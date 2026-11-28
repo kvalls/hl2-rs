@@ -14,8 +14,8 @@ tested**. Details: docs/validation.md.
 ## Debug objectives: timed playtest plans in hl2-debug (2026-11-28)
 
 `hl2-debug` runs JSON plans of timed tasks for guided profiling captures
-(`debug_obj load|push|start|pause|resume|skip|stop|clear|status`, locally, as
-`+debug_obj` startup commands and over RCON). Tasks form a graph: sequential
+(`objectives load|push|start|pause|resume|skip|stop|clear|status`, locally, as
+`+objectives` startup commands and over RCON). Tasks form a graph: sequential
 steps, `after` lists and parallel groups with optional members. A card in the
 retail key-hint look lists the tasks available now, with live progress, and
 `render.simulation.debug_objectives` stamps every transition with

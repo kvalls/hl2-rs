@@ -1,4 +1,4 @@
-//! Adapter tests: `debug_obj` through the console and the runtime extension's `effect`, plan
+//! Adapter tests: `objectives` through the console and the runtime extension's `effect`, plan
 //! files read off the frame thread, finish actions on the host, and the idle path.
 use super::{Objectives, profiling};
 use crate::bevy::host::State;
@@ -44,11 +44,11 @@ fn output(ui: &Console) -> String {
 const PLAN: &str = "{'title': 'Smoke', 'on_finish': 'auto_exit', 'steps': [{'id': 'light', 'label': 'Press %impulse 100%', 'condition': {'flashlight': {'on': true}}}]}";
 
 #[test]
-fn debug_obj_pushes_reports_and_stops_a_plan_through_the_console() {
+fn objectives_pushes_reports_and_stops_a_plan_through_the_console() {
     let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
-    submit(&mut state, &mut sim, &mut ui, "debug_obj status");
+    submit(&mut state, &mut sim, &mut ui, "objectives status");
     assert!(
-        output(&ui).contains(r#"\"phase\":\"idle\""#),
+        output(&ui).contains("objectives: no plan"),
         "{}",
         output(&ui)
     );
@@ -56,7 +56,7 @@ fn debug_obj_pushes_reports_and_stops_a_plan_through_the_console() {
         &mut state,
         &mut sim,
         &mut ui,
-        &format!("debug_obj push \"{PLAN}\""),
+        &format!("objectives push \"{PLAN}\""),
     );
     assert!(
         output(&ui).contains("loaded \\\"Smoke\\\""),
@@ -66,30 +66,30 @@ fn debug_obj_pushes_reports_and_stops_a_plan_through_the_console() {
     let report = state.report().unwrap();
     assert_eq!(report["debug_objectives"]["phase"], "armed");
     assert_eq!(report["debug_objectives"]["tasks"][0]["id"], "light");
-    submit(&mut state, &mut sim, &mut ui, "debug_obj skip");
+    submit(&mut state, &mut sim, &mut ui, "objectives skip");
     assert!(output(&ui).contains("has not started"), "{}", output(&ui));
     // Stopping finishes the session and applies `auto_exit`: the trace finishes and the game
     // quits, which takes the report's last snapshot with the finished session in it.
-    submit(&mut state, &mut sim, &mut ui, "debug_obj stop");
+    submit(&mut state, &mut sim, &mut ui, "objectives stop");
     assert!(ui.quit_requested && sim.finish_trace);
     let report = state.report().unwrap();
     assert_eq!(report["debug_objectives"]["finish_reason"], "manual");
     let entries = &report["debug_objectives"]["timeline"]["entries"];
     assert_eq!(entries[0]["event"], "finish");
-    submit(&mut state, &mut sim, &mut ui, "debug_obj clear");
+    submit(&mut state, &mut sim, &mut ui, "objectives clear");
     assert!(state.report().unwrap()["debug_objectives"].is_null());
 }
 
 #[test]
-fn debug_obj_rejects_bad_usage_and_invalid_plans() {
+fn objectives_rejects_bad_usage_and_invalid_plans() {
     let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
-    assert!(ui.source.submit("debug_obj load").is_empty());
-    assert!(ui.source.submit("debug_obj frobnicate").is_empty());
+    assert!(ui.source.submit("objectives load").is_empty());
+    assert!(ui.source.submit("objectives frobnicate").is_empty());
     submit(
         &mut state,
         &mut sim,
         &mut ui,
-        "debug_obj push \"{'title': 'x', 'steps': []}\"",
+        "objectives push \"{'title': 'x', 'steps': []}\"",
     );
     assert!(output(&ui).contains("1..=256 steps"), "{}", output(&ui));
     assert!(state.report().unwrap()["debug_objectives"].is_null());

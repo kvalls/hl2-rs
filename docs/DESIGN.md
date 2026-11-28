@@ -3159,7 +3159,7 @@ completed; tasks still open then close as `dropped`. Optional tasks never block 
 unless `min_completed` needs them. Load validates unique ids, known `after` references, at least
 one node and no cycles. The session completes when every node is closed. The HUD lists the tasks
 active now (an `optional` badge on optional ones) and updates on each completion or unlock;
-`debug_obj skip` skips every active task, `debug_obj skip <id>` one task or group.
+`objectives skip` skips every active task, `objectives skip <id>` one task or group.
 
 ### Tracking rules
 
@@ -3188,11 +3188,15 @@ active now (an `optional` badge on optional ones) and updates on each completion
 
 ### Commands, input paths and report
 
-- `debug_obj load <path> | push <json> | start | pause | resume | skip | stop | clear | status`,
-  locally, through `+debug_obj ...` startup commands and over RCON (same command table). `load`
+- `objectives load <path> | push <json> | start | pause | resume | skip | stop | clear | status`,
+  locally, through `+objectives ...` startup commands and over RCON (same command table). `load`
   reads the file on a worker thread (adopted next frame), never on the frame thread. `push`
   takes inline JSON written with single quotes, because the console tokenizer strips `"`; `load`
   is the primary path (an RCON agent can write the file).
+- `objectives status` prints the plan line (title, phase, tasks completed of all, session time,
+  finish reason) and then every step, group and group member with its state: locked, active
+  (with progress), done, skipped, dropped, timed out, failed or incomplete. Console completion
+  lists the operations with what each does, through the generic `Arg::Choices` (source-ui).
 - The report gains `render.simulation.debug_objectives`: plan title, state, finish reason, per
   task and group outcome (`completed`, `timed_out`, `failed`, `skipped`, `dropped`) and active
   seconds, and a bounded
@@ -3209,7 +3213,7 @@ The card reuses the retail CHudHintKeyDisplay look (SDK `client/hud_hintdisplay.
 `%command%` keys in HudHintTextLarge, text in HudHintTextSmall, the PaintBackgroundType 2
 rounded card with the installed corner textures, the scheme's FgColor/BgColor. It does not use
 the retail key-hint slot (`scene.intro.key_hint` / `set_key_hint`): that hint fades after 12 s
-and a map's `env_hudhint` overwrites it. Rows: a header (`OBJ 2/5 · 0:18 / 1:00`, amber then red
+and a map's `env_hudhint` overwrites it. Rows: a header (`<plan title> 2/5 · 0:18 / 1:00`, tasks completed of all tasks, amber then red
 under 10 s, a `PAUSED` badge, `REC 24s / 60s · 410 MB` while a profiler records), then one row
 per active task: its label and live progress (`340 u`, `3.2 / 5.0 s`, remaining time), at most
 six rows and a `+N` row. A completed task's row flashes the retail hint flash color (255 220 0 255) and plays the preloaded `ui/buttonclickrelease.wav`.
@@ -3217,7 +3221,7 @@ Rows are rebuilt only when their text changes; the progress text is quantized. P
 words are `HL2RS_` placeholders registered by the plugin and resolved through the console's
 localization, which the HUD's own table does not include.
 
-### Core changes (plugin rule 1; both reported as exceptions)
+### Core changes (plugin rule 1; each reported as an exception)
 
 1. **hl2-ui hint card.** `hud::key_hint` gains a public hint-card API (labels for a message, label
    sizes, the card painter, the base colors), and the retail key hint draws through it. Without
@@ -3230,6 +3234,9 @@ localization, which the HUD's own table does not include.
    work running. Finishing a trace early is a generic profiling control. The finish blocks that
    frame while the trace writer joins, which is acceptable at a session's end; it applies one
    frame after the request, because the status system may run before `input()`.
+3. **Described completion values.** `source_ui::console::command::Arg::Choices` lists fixed
+   argument values with a description each, which completion shows like a command's help.
+   `Arg::Values` has no room for one; any command with subcommands can use it.
 
 No other accessor is added (`host_tick`, a per-tick hook and named-entity lookup are not needed).
 

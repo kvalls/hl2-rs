@@ -203,7 +203,7 @@ impl Session {
         self.stamp(Event::Start, Subject::Session, stamp);
         self.outputs
             .log
-            .push(format!("debug_obj: started \"{}\"", self.plan.title));
+            .push(format!("objectives: started \"{}\"", self.plan.title));
     }
     /// Folds or starts objective time; pause and resume are stamped.
     fn set_running(&mut self, running: bool, stamp: Stamp) {
@@ -250,7 +250,7 @@ impl Session {
             .filter(|t| t.slot.outcome() == Some(Outcome::Completed))
             .count();
         self.outputs.log.push(format!(
-            "debug_obj: finished \"{}\" ({}): {completed}/{} tasks completed, {:.1} s session, {:.1} s active",
+            "objectives: finished \"{}\" ({}): {completed}/{} tasks completed, {:.1} s session, {:.1} s active",
             self.plan.title,
             serde_json::to_value(reason).unwrap_or_default().as_str().unwrap_or("?"),
             self.tasks.len(),
@@ -313,7 +313,7 @@ impl Runner {
     /// Replaces any session with an armed one for `plan`.
     pub fn load(&mut self, plan: Plan) -> String {
         let line = format!(
-            "debug_obj: loaded \"{}\" ({} steps, {} tasks, start {})",
+            "objectives: loaded \"{}\" ({} steps, {} tasks, start {})",
             plan.title,
             plan.steps.len(),
             plan.steps.iter().map(|n| n.tasks().len()).sum::<usize>(),
@@ -334,7 +334,7 @@ impl Runner {
         if session.finished.is_some() {
             *session = Session::new(session.plan.clone());
         } else if session.clock.is_some() {
-            return Err("debug_obj: the session is already running".into());
+            return Err("objectives: the session is already running".into());
         }
         session.start_requested = true;
         Ok(())
@@ -352,7 +352,7 @@ impl Runner {
     pub fn stop(&mut self, stamp: Stamp) -> Result<(), String> {
         let session = self.session.as_mut().ok_or(NO_PLAN)?;
         if session.finished.is_some() {
-            return Err("debug_obj: the session has already finished".into());
+            return Err("objectives: the session has already finished".into());
         }
         session.finish(FinishReason::Manual, stamp);
         Ok(())
@@ -372,10 +372,10 @@ impl Runner {
     fn live_session(&mut self) -> Result<&mut Session, String> {
         match self.session.as_mut() {
             None => Err(NO_PLAN.into()),
-            Some(s) if s.clock.is_none() => Err("debug_obj: the session has not started".into()),
-            Some(s) if s.finished.is_some() => Err("debug_obj: the session has finished".into()),
+            Some(s) if s.clock.is_none() => Err("objectives: the session has not started".into()),
+            Some(s) if s.finished.is_some() => Err("objectives: the session has finished".into()),
             Some(s) => Ok(s),
         }
     }
 }
-const NO_PLAN: &str = "debug_obj: no plan loaded (debug_obj load <path>)";
+const NO_PLAN: &str = "objectives: no plan loaded (objectives load <path>)";

@@ -565,6 +565,17 @@ fn a_parallel_group_unlocks_the_next_step_once_its_required_tasks_close() {
     // Both required tasks completed: the optional one is dropped and the frag unlocks.
     assert_eq!(rig.state("bonus"), "dropped");
     assert_eq!(rig.active_ids(), ["frag"]);
+    assert_eq!(
+        rig.runner.session().unwrap().status_lines(rig.now()),
+        [
+            "objectives: Groups · running · 2/4 done · 0:00",
+            "1. warmup (group) — Warm up: done",
+            "     - light — light: done",
+            "     - smg — smg: done",
+            "     - bonus — bonus (optional): dropped",
+            "2. frag — frag: active",
+        ]
+    );
     let report = rig.runner.session().unwrap().report(rig.now());
     assert_eq!(report["groups"][0]["state"], "completed");
     rig.counters.player_launches[0] = 1;
@@ -795,7 +806,7 @@ fn counter_folding_survives_map_loads_that_reset_raw_counters() {
 }
 
 #[test]
-fn debug_obj_parses_each_operation() {
+fn objectives_parses_each_operation() {
     let words = |line: &str| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         parse(&words("load plans/a.json")),
@@ -837,7 +848,10 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
     hud_text::header(&mut out, &words, "Seq", &header);
     assert_eq!(out, "Seq 0/2 · waiting for gameplay");
     hud_text::header(&mut out, &words, " ", &header);
-    assert_eq!(out, "OBJ 0/2 · waiting for gameplay", "an untitled plan");
+    assert_eq!(
+        out, "Objectives 0/2 · waiting for gameplay",
+        "an untitled plan"
+    );
     rig.frame(0.);
     rig.frame(52.);
     let header = rig.runner.session().unwrap().header(rig.now());

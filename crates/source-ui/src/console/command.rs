@@ -23,6 +23,8 @@ pub enum Arg<N> {
     Command,
     /// One of these literal values.
     Values(&'static [&'static str]),
+    /// One of these literal values, each with what it does (completion shows it).
+    Choices(&'static [(&'static str, &'static str)]),
     /// Free text or a number: nothing to complete.
     Free,
 }

@@ -6,11 +6,11 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
+use crate::objectives::Runner;
 use crate::objectives::command::Command;
 use crate::objectives::hud_text::Words;
 use crate::objectives::plan::{MAX_PLAN_BYTES, OnFinish, Plan};
 use crate::objectives::world::{Profiling, Stamp, TraceFacts, WorldSnapshot};
-use crate::objectives::{Phase, Runner};
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
@@ -135,7 +135,7 @@ impl Objectives {
         };
         let line = match result {
             Ok(plan) => self.adopt(plan.clone(), ui),
-            Err(error) => format!("debug_obj: could not load {path}: {error}"),
+            Err(error) => format!("objectives: could not load {path}: {error}"),
         };
         ui.source.log(line);
         self.pending = None;
@@ -188,7 +188,7 @@ impl Objectives {
             Some(OnFinish::KeepOpen) | None => {}
         }
     }
-    /// `debug_obj`; lines logged here reach a remote console client too.
+    /// `objectives`; lines logged here reach a remote console client too.
     pub fn command(
         &mut self,
         sim: &mut Simulation,
@@ -199,7 +199,7 @@ impl Objectives {
         let stamp = stamp(self.frame);
         let result = match command {
             Command::Load(path) => {
-                let line = format!("debug_obj: loading {path}");
+                let line = format!("objectives: loading {path}");
                 self.pending = Some((path.clone(), read_plan(&path)));
                 Ok(Some(line))
             }
@@ -210,14 +210,19 @@ impl Objectives {
             Command::Skip(target) => self
                 .runner
                 .skip(target.as_deref(), stamp)
-                .map(|n| Some(format!("debug_obj: skipped {n} task(s)"))),
+                .map(|n| Some(format!("objectives: skipped {n} task(s)"))),
             Command::Stop => self.runner.stop(stamp).map(|()| None),
             Command::Clear => {
                 self.runner.clear();
                 self.pending = None;
-                Ok(Some("debug_obj: cleared".to_owned()))
+                Ok(Some("objectives: cleared".to_owned()))
             }
-            Command::Status => Ok(Some(format!("debug_obj status {}", self.status(stamp.now)))),
+            Command::Status => {
+                for line in self.status(stamp.now) {
+                    ui.source.log(line);
+                }
+                Ok(None)
+            }
         };
         match result {
             Ok(Some(line)) | Err(line) => ui.source.log(line),
@@ -225,11 +230,13 @@ impl Objectives {
         }
         self.drain(ui, sim, game, stamp.now);
     }
-    fn status(&self, now: Instant) -> serde_json::Value {
-        self.runner.session().map_or_else(
-            || serde_json::json!({"phase": Phase::Idle, "loading": self.pending.as_ref().map(|p| &p.0)}),
-            |s| s.status(now),
-        )
+    /// `objectives status`: the session's lines, or what is loading.
+    fn status(&self, now: Instant) -> Vec<String> {
+        match (self.runner.session(), &self.pending) {
+            (Some(session), _) => session.status_lines(now),
+            (None, Some((path, _))) => vec![format!("objectives: loading {path}")],
+            (None, None) => vec!["objectives: no plan (objectives load <path>)".to_owned()],
+        }
     }
     pub fn map_installed(&mut self) {
         if self.runner.is_idle() {

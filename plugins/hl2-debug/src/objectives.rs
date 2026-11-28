@@ -12,6 +12,7 @@ pub mod hud_text;
 pub mod plan;
 pub mod report;
 pub mod runner;
+mod status;
 pub mod timeline;
 pub mod world;
 

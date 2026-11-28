@@ -1,7 +1,7 @@
 //! The declarative plan: session settings and an objective graph of tasks and parallel groups.
 use serde::{Deserialize, Serialize};
 
-/// Largest plan file `debug_obj load` reads.
+/// Largest plan file `objectives load` reads.
 pub const MAX_PLAN_BYTES: u64 = 256 * 1024;
 const MAX_NODES: usize = 256;
 const MAX_TASKS: usize = 1024;
@@ -16,7 +16,7 @@ pub enum StartMode {
     /// Once `--profile` stage samples record (after their warm-up); like `OnGameplay` when no
     /// profiler runs.
     AfterProfileWarmup,
-    /// Only `debug_obj start`.
+    /// Only `objectives start`.
     Manual,
 }
 

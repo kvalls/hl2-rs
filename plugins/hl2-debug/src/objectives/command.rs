@@ -1,4 +1,4 @@
-//! `debug_obj`: loads, steers and inspects a session from the local console, `+` startup
+//! `objectives`: loads, steers and inspects a session from the local console, `+` startup
 //! commands and the remote console, which share one command table.
 use crate::commands::{Host, Request};
 use source_ui::console::command::{Arg, Outcome, Spec};
@@ -20,15 +20,33 @@ pub enum Command {
     Status,
 }
 
-const OPS: &[&str] = &[
-    "load", "push", "start", "pause", "resume", "skip", "stop", "clear", "status",
+/// The operations, with what each does (the console's completion shows it).
+const OPS: &[(&str, &str)] = &[
+    ("load", "load <path>: read a plan file and arm it"),
+    (
+        "push",
+        "push <json>: arm an inline plan, written with ' for \"",
+    ),
+    (
+        "start",
+        "start an armed plan on the next gameplay frame, or restart a finished one",
+    ),
+    ("pause", "pause the objective clock and the deadlines"),
+    ("resume", "resume a paused plan"),
+    (
+        "skip",
+        "skip [id]: close every active task, or one task or group, as skipped",
+    ),
+    ("stop", "finish the plan now"),
+    ("clear", "drop the plan and its card"),
+    ("status", "print every step, group and task with its state"),
 ];
 
 pub const fn spec<C: Host>() -> Spec<C> {
     Spec {
-        name: "debug_obj",
-        help: "debug_obj <load <path>|push <json>|start|pause|resume|skip [id]|stop|clear|status>: run a timed objectives plan",
-        args: &[Arg::Values(OPS), Arg::Free],
+        name: "objectives",
+        help: "objectives <load|push|start|pause|resume|skip|stop|clear|status> [path|json|id]: run a timed objectives plan",
+        args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
         setting: None,
@@ -37,7 +55,7 @@ pub const fn spec<C: Host>() -> Spec<C> {
 
 fn run<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     let command = parse(args).ok_or_else(|| spec.usage())?;
-    Ok(Some(C::effect(Request::DebugObj(command))))
+    Ok(Some(C::effect(Request::Objectives(command))))
 }
 
 pub fn parse(args: &[String]) -> Option<Command> {

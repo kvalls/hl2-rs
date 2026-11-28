@@ -116,7 +116,7 @@ impl Session {
             self.outputs.completed.push(task);
         }
         self.outputs.log.push(format!(
-            "debug_obj: {} {} after {:.1} s",
+            "objectives: {} {} after {:.1} s",
             spec.id,
             serde_json::to_value(outcome)
                 .unwrap_or_default()
@@ -190,7 +190,7 @@ impl Session {
         }
         false
     }
-    /// `debug_obj skip`: every active task, or one task or group by id.
+    /// `objectives skip`: every active task, or one task or group by id.
     pub(super) fn skip(&mut self, target: Option<&str>, stamp: Stamp) -> Result<usize, String> {
         let active = |slot: Slot| matches!(slot, Slot::Active { .. });
         let group = target.and_then(|id| {
@@ -212,8 +212,8 @@ impl Session {
             .collect();
         if tasks.is_empty() && group.is_none() {
             return Err(match target {
-                Some(id) => format!("debug_obj: no active task or group {id:?}"),
-                None => "debug_obj: no active task".into(),
+                Some(id) => format!("objectives: no active task or group {id:?}"),
+                None => "objectives: no active task".into(),
             });
         }
         for &task in &tasks {

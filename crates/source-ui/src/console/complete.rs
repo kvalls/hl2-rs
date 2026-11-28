@@ -134,6 +134,13 @@ pub fn candidates<'a, C: Context>(
                         detail: String::new(),
                     })
                     .collect(),
+                Some(Arg::Choices(choices)) => choices
+                    .iter()
+                    .map(|(value, detail)| Candidate {
+                        text: (*value).to_owned(),
+                        detail: (*detail).to_owned(),
+                    })
+                    .collect(),
                 Some(Arg::Free) | None => Vec::new(),
             };
             (&line[..line.len() - token.len()], token, pool)
@@ -188,6 +195,36 @@ pub fn arg_help<C: Context>(line: &str, commands: &[Spec<C>]) -> Option<ArgHelp>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Plans;
+    impl Context for Plans {
+        type Effect = ();
+        type Names = ();
+    }
+    fn nothing(_: &mut Plans, _: &Spec<Plans>, _: &[String]) -> command::Outcome<()> {
+        Ok(None)
+    }
+
+    #[test]
+    fn described_choices_complete_with_what_each_does() {
+        const OPS: &[(&str, &str)] = &[("load", "read a plan"), ("list", "show the plans")];
+        let specs = [Spec::<Plans> {
+            name: "plan",
+            help: "plan <op>: plans",
+            args: &[Arg::Choices(OPS)],
+            run: nothing,
+            value: None,
+            setting: None,
+        }];
+        let completion = candidates("plan l", &specs, |()| &[]);
+        let items: Vec<_> = completion
+            .items
+            .iter()
+            .map(|c| (c.text.as_str(), c.detail.as_str()))
+            .collect();
+        assert_eq!(items, [("list", "show the plans"), ("load", "read a plan")]);
+        assert_eq!(completion.head, "plan ");
+    }
 
     #[test]
     fn ranking_prefers_prefix_then_substring_then_scattered_letters() {

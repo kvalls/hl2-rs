@@ -183,13 +183,15 @@ members and an optional `min_completed`. A card in the retail key-hint look at t
 right lists the tasks you can do now, with live progress and `%command%` keys. It also
 shows the capture time and, while a profiler records, the trace size.
 
-- `debug_obj load <path>` arms a plan file, read off the frame thread. Paths are
+- `objectives load <path>` arms a plan file, read off the frame thread. Paths are
   relative to the working directory.
-- `debug_obj push <json>` arms an inline plan. Write it with `'` quotes, because the
+- `objectives push <json>` arms an inline plan. Write it with `'` quotes, because the
   console strips `"`.
-- `debug_obj start | pause | resume | skip [id] | stop | clear | status`: `skip` with no
+- `objectives start | pause | resume | skip [id] | stop | clear | status`: `skip` with no
   id skips every active task, so a blocked door never stalls a capture.
-- At startup, use `+debug_obj load <path>`. Every command also works over the remote
+  `status` lists every step, group and task with its state (active, done, skipped,
+  dropped, timed out, failed). Completion shows what each operation does.
+- At startup, use `+objectives load <path>`. Every command also works over the remote
   console.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.

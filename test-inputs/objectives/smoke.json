@@ -6,8 +6,8 @@
     {
       "id": "walk",
       "label": "Walk to the marker",
-      "on_start": ["echo debug_obj walk started"],
-      "on_complete": ["echo debug_obj walk done"],
+      "on_start": ["echo objectives walk started"],
+      "on_complete": ["echo objectives walk done"],
       "condition": {"reach": {"pos": [-3728, -700, 128], "radius": 48}}
     },
     {

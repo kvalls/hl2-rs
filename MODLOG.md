@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-11-28 — `objectives` console command, readable status, described completion
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — `debug_obj` is now `objectives`: the command, its console lines, `Request::Objectives`,
+  test names, the replay fixture, the smoke plan and the docs. The untitled-card fallback word
+  is `Objectives` instead of `OBJ`. `objectives status` prints readable lines instead of JSON,
+  from the new portable `objectives/status.rs`: a plan line (title, phase, completed of all
+  tasks, session time and deadline, finish reason), then every step, group and group member
+  with its state (locked, active with progress, done, skipped, dropped, timed out, failed,
+  incomplete). Console completion now shows what each operation does, through a new generic
+  `source_ui::console::command::Arg::Choices` (values with descriptions).
+- Why — owner review: `debug_obj` was a confusing name, the JSON status was hard to read, and
+  completion gave no hint of what each operation does.
+- Tested how — new tests: `Session::status_lines` for a group with a dropped optional task, and
+  described choices completing with their details (source-ui). validate.sh passed (2126 tests,
+  Clippy, fmt), and so did check_windows.sh. The packaged `debug_objectives` replay passed and
+  printed `objectives: Replay smoke · finished · 5/7 done · 0:03 · all steps closed`, then each
+  step (`5. late — Times out: timed out`, the dropped optional bonus).
+- Result — as described. The run report key stays `render.simulation.debug_objectives`.
+- Still broken or not tested — status labels show `%command%` tokens raw. The completion popup's
+  look was not checked in live play.
+- Next — none.
+
 ## 2026-11-28 — Debug objectives card: plan title, only completed tasks counted
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

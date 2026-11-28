@@ -1379,10 +1379,11 @@ def check_debug_objectives():
         e["unix_seconds"] > 0 and e["frame"] > 0 and e["session_s"] >= e["active_s"] for e in entries))
     output = run.console()["output"]
     holds("on_start and on_complete lines ran",
-          any("debug_obj walk started" in line for line in output)
-          and any("debug_obj walk done" in line for line in output))
-    holds("status reported the plan", any(line.startswith("debug_obj status ") and '"title":"Replay smoke"' in line
-                                          for line in output))
+          any("objectives walk started" in line for line in output)
+          and any("objectives walk done" in line for line in output))
+    holds("status printed the plan and its steps", any(line.startswith("objectives: Replay smoke · ") for line in output)
+          and "1. walk — Walk to the marker: done" in output
+          and "     - bonus — Break 99 crates (optional): dropped" in output)
 
 
 def check_supply_physics():

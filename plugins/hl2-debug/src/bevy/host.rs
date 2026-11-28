@@ -42,7 +42,7 @@ pub struct State {
     usable_weapons: Option<PropListing>,
     /// Async late-precache status shown in the F4 footer until `spawn_log` advances.
     loading_status: Option<(usize, String)>,
-    /// `debug_obj` plans: the timed objectives runner and its card.
+    /// `objectives` plans: the timed objectives runner and its card.
     objectives: crate::bevy::objectives::Objectives,
     /// The bottom of the developer overlays drawn across the top of the canvas.
     overlay_bottom: f32,
@@ -205,7 +205,7 @@ impl RuntimeExtension for State {
                 super::agent::agent_resume(context.simulation, ui)
             }
             crate::commands::Request::AgentRcon => self.agent_rcon(ui),
-            crate::commands::Request::DebugObj(command) => self.objectives.command(
+            crate::commands::Request::Objectives(command) => self.objectives.command(
                 context.simulation,
                 context.gameplay.as_deref_mut(),
                 ui,

@@ -42,8 +42,8 @@ Dependencies point one way: application (`apps/hl2rs`, package `hl2-app`) -> plu
 
 `hl2-debug` also runs timed playtest plans, called debug objectives. They are a graph of
 sequential steps and parallel groups with optional tasks, driven by
-`debug_obj <load <path>|push <json>|start|pause|resume|skip [id]|stop|clear|status>`
-(local console, `+debug_obj` startup commands and RCON). The portable runner is
+`objectives <load <path>|push <json>|start|pause|resume|skip [id]|stop|clear|status>`
+(local console, `+objectives` startup commands and RCON). The portable runner is
 `objectives/`; the adapter is `bevy/objectives/`. It polls in `input()`, draws its card in
 `present()`, and reports `render.simulation.debug_objectives`. A core-only build has no
 objectives state, command or frame work, and an idle runner returns at once from every hook.

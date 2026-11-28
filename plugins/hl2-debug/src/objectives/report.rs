@@ -1,4 +1,4 @@
-//! Read-only views of a session: the HUD rows, `debug_obj status` and the run report.
+//! Read-only views of a session: the HUD rows, `objectives status` and the run report.
 use super::condition::{Progress, targetnames};
 use super::plan::Node;
 use super::runner::{Outcome, Phase, Session, Slot};
@@ -117,25 +117,6 @@ impl Session {
             Subject::Task(t) => Some(self.task_id(t).to_owned()),
             Subject::Group(n) => Some(self.plan.steps[n].id().to_owned()),
         }
-    }
-    /// One line for `debug_obj status`.
-    pub fn status(&self, now: Instant) -> Value {
-        let header = self.header(now);
-        json!({
-            "title": self.plan.title,
-            "phase": header.phase,
-            "finish_reason": self.finish_reason(),
-            "closed": header.closed,
-            "completed": header.completed,
-            "total": header.total,
-            "session_s": header.session.as_secs_f64(),
-            "active_s": self.active_elapsed(now).as_secs_f64(),
-            "active": self.active_tasks(now).map(|t| json!({
-                "id": self.task_id(t.index),
-                "progress": t.progress,
-                "remaining_s": t.remaining.map(|r| r.as_secs_f64()),
-            })).collect::<Vec<_>>(),
-        })
     }
     /// `render.simulation.debug_objectives` in the run report.
     pub fn report(&self, now: Instant) -> Value {

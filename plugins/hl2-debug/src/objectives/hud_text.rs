@@ -17,7 +17,7 @@ pub const WAITING: &str = "#HL2RS_ObjectivesWaiting";
 pub const SAMPLES: &str = "#HL2RS_ObjectivesSamples";
 /// Placeholder text for the tokens above, registered by the plugin.
 pub const PLACEHOLDERS: &[(&str, &str)] = &[
-    ("HL2RS_Objectives", "OBJ"),
+    ("HL2RS_Objectives", "Objectives"),
     ("HL2RS_ObjectivesPaused", "PAUSED"),
     ("HL2RS_ObjectivesRecording", "REC"),
     ("HL2RS_ObjectivesOptional", "optional"),
@@ -72,7 +72,7 @@ impl Urgency {
 }
 
 /// `m:ss`.
-fn clock(out: &mut String, time: Duration) {
+pub(super) fn clock(out: &mut String, time: Duration) {
     let seconds = time.as_secs();
     let _ = write!(out, "{}:{:02}", seconds / 60, seconds % 60);
 }
