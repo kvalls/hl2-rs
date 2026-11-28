@@ -121,11 +121,14 @@ fn start_job(props: &RuntimeProps, game: &Gameplay, cache: &ModelCache, request:
             .map_or("prop_physics", |e| e.class())
             .to_owned();
         let out = slot.clone();
-        std::thread::spawn(move || {
+        if let Err(error) = crate::priority::spawn_background("hl2-prop-precache", move || {
             let result = crate::assets::prepare_model(&vfs, &name, &class, &known)
                 .map_err(|e| format!("{e:#}"));
             *out.lock().expect("prop slot") = Some(result);
-        });
+        }) {
+            *slot.lock().expect("prop slot") =
+                Some(Err(format!("prop precache thread failed: {error}")));
+        }
     }
     Job {
         request,

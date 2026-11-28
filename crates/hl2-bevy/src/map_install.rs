@@ -218,9 +218,7 @@ fn insert_runtime_loaders(
 fn drop_elsewhere<R: bevy::prelude::Resource>(commands: &mut Commands) {
     commands.queue(|world: &mut World| {
         if let Some(old) = world.remove_resource::<R>() {
-            let spawned = std::thread::Builder::new()
-                .name("hl2-map-drop".into())
-                .spawn(move || drop(old));
+            let spawned = crate::priority::spawn_background("hl2-map-drop", move || drop(old));
             if let Err(error) = spawned {
                 bevy::log::warn!("dropping the previous map on the main thread: {error}");
             }

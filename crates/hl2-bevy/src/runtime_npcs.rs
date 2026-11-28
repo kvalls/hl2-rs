@@ -416,7 +416,7 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
         let allow_bc = host.texture_caps.as_deref().is_some_and(|c| c.bc);
         let class_label = label.clone();
         let out = slot.clone();
-        std::thread::spawn(move || {
+        if let Err(error) = crate::priority::spawn_background("hl2-npc-precache", move || {
             let result = prepare_npc_template(PrepareInput {
                 vfs: &vfs,
                 map_name: &map_name,
@@ -432,7 +432,10 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
             })
             .map_err(|e| format!("{e:#}"));
             *out.lock().expect("npc precache slot") = Some(result);
-        });
+        }) {
+            *slot.lock().expect("npc precache slot") =
+                Some(Err(format!("npc precache thread failed: {error}")));
+        }
         npcs.jobs.insert(
             label,
             Job {
@@ -581,7 +584,12 @@ pub fn poll(
     }
     enqueue_requests(&mut npcs, &mut host, &render);
     let mut pending_jobs = BTreeMap::new();
+    let mut installed_one = false;
     for (label, job) in std::mem::take(&mut npcs.jobs) {
+        if installed_one {
+            pending_jobs.insert(label, job);
+            continue;
+        }
         let finished = match job.result.lock() {
             Ok(mut slot) => Ok(slot.take()),
             Err(_) => Err(()),
@@ -605,6 +613,7 @@ pub fn poll(
                     job.waiters,
                     load_ms,
                 );
+                installed_one = true;
             }
             Err(e) => {
                 for pending in job.waiters {

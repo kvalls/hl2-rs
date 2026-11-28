@@ -13,9 +13,9 @@ use bevy::{
     image::Image,
     prelude::{Res, ResMut, Resource},
     render::{
-        ExtractSchedule, MainWorld, RenderApp,
+        ExtractSchedule, MainWorld, RenderApp, RenderStartup,
         render_asset::RenderAssets,
-        renderer::{RenderContext, RenderGraph, RenderGraphSystems, RenderQueue},
+        renderer::{RenderContext, RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue},
         texture::GpuImage,
     },
 };
@@ -36,10 +36,17 @@ pub(super) fn install(app: &mut App) {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<Pending>()
+            .add_systems(RenderStartup, init_raster)
             .add_systems(ExtractSchedule, extract)
             .add_systems(RenderGraph, draw.in_set(RenderGraphSystems::Begin));
         app.insert_resource(GpuSilhouettes);
     }
+}
+
+fn init_raster(device: Res<RenderDevice>, mut pending: ResMut<Pending>) {
+    pending
+        .raster
+        .get_or_insert_with(|| raster::Raster::new(&device));
 }
 
 #[derive(Resource, Default)]

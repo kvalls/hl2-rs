@@ -251,6 +251,7 @@ fn add_runtime_plugins(app: &mut App) {
                 preload_material_shaders,
             ),
         )
+        .add_plugins(priority::RenderThreadPriorityPlugin)
         .add_plugins((
             MaterialPlugin::<rendering::SourceMaterial>::default(),
             rendering::simple_pass::SimplePassPlugin,

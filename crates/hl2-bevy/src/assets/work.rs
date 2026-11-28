@@ -35,21 +35,19 @@ impl<T: Send + 'static> Work<T> {
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancel = Cancellation::default();
         let token = cancel.clone();
-        std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    token.check()?;
-                    let value = work(token.clone())?;
-                    token.check()?;
-                    Ok(value)
-                }))
-                .map_err(|_| "owned resource worker panicked".to_owned())
-                .and_then(|r: Result<T>| r.map_err(|e| format!("{e:#}")));
-                // The receiver can disappear after replacement. Dispose on this worker.
-                let _ = sender.send(result);
-            })
-            .map_err(|e| format!("Cannot start owned resource worker: {e}"))?;
+        crate::priority::spawn_background(name, move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                token.check()?;
+                let value = work(token.clone())?;
+                token.check()?;
+                Ok(value)
+            }))
+            .map_err(|_| "owned resource worker panicked".to_owned())
+            .and_then(|r: Result<T>| r.map_err(|e| format!("{e:#}")));
+            // The receiver can disappear after replacement. Dispose on this worker.
+            let _ = sender.send(result);
+        })
+        .map_err(|e| format!("Cannot start owned resource worker: {e}"))?;
         Ok(Self {
             result: Mutex::new(receiver),
             cancel,

@@ -121,6 +121,32 @@ mod windows {
     }
 }
 
+/// Spawns a named background thread at [`Priority::Background`] so it never inherits
+/// [`Priority::Frame`] QoS from the main thread on macOS.
+pub(crate) fn spawn_background<F: FnOnce() + Send + 'static>(
+    name: &str,
+    work: F,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            set_current_thread(Priority::Background);
+            work();
+        })
+}
+
+/// Gives Bevy's pipelined render thread [`Priority::Frame`] scheduling on startup.
+pub(crate) struct RenderThreadPriorityPlugin;
+impl bevy::app::Plugin for RenderThreadPriorityPlugin {
+    fn build(&self, app: &mut bevy::app::App) {
+        if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            render.add_systems(bevy::render::RenderStartup, || {
+                set_current_thread(Priority::Frame);
+            });
+        }
+    }
+}
+
 /// Bevy's task pools with each thread's priority set as it spawns.
 pub fn task_pools() -> TaskPoolPlugin {
     let defaults = TaskPoolOptions::default();
@@ -186,5 +212,39 @@ mod tests {
             .unwrap();
             assert_eq!(class, expected, "{priority:?}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn spawn_background_drops_inherited_frame_qos() {
+        unsafe extern "C" {
+            fn pthread_self() -> usize;
+            fn pthread_get_qos_class_np(thread: usize, class: *mut u32, relative: *mut i32) -> i32;
+        }
+        let observed = std::thread::spawn(|| {
+            super::set_current_thread(Priority::Frame);
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            super::spawn_background("qos-check", move || {
+                let (mut class, mut relative) = (0u32, 0i32);
+                let status =
+                    unsafe { pthread_get_qos_class_np(pthread_self(), &mut class, &mut relative) };
+                assert_eq!(status, 0);
+                let _ = tx.send(class);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+            rx.recv().unwrap()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(observed, 0x19);
+    }
+
+    #[test]
+    fn render_thread_priority_plugin_builds_without_render_subapp() {
+        use bevy::app::Plugin;
+        let mut app = bevy::app::App::new();
+        super::RenderThreadPriorityPlugin.build(&mut app);
     }
 }

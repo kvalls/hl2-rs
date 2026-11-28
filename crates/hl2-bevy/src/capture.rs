@@ -123,7 +123,11 @@ pub(crate) fn console_screenshot(
         .spawn(source)
         .observe(move |event: On<ScreenshotCaptured>| {
             let (image, folder, stem) = (event.image.clone(), folder.clone(), stem.clone());
-            std::thread::spawn(move || save_numbered(image, &folder, &stem));
+            if let Err(error) = crate::priority::spawn_background("hl2-screenshot", move || {
+                save_numbered(image, &folder, &stem)
+            }) {
+                bevy::log::warn!("screenshot thread failed: {error}");
+            }
         });
 }
 
