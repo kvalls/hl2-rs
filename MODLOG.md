@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-11-28 — Live play capture on d1_canals_01: first-use compiles named, GPU-bound stretches (O9, O22)
+
+- Agent/model — Claude Code desktop (claude-opus-5-5); the owner played.
+- Changed — documentation only: O9's row records the run.
+- Why — O9's long live run and O22's live pacing need a composited window with a player.
+- Tested how — everyday package `d45b47dd` (`5b5fa9b6`) launched by the performance-trace skill (`pacing` mode,
+  `--profile`, process sampler, a 20 s Metal System Trace from the first gameplay frame), saved settings (maxed
+  Retina), window in front; 154 s of play with `impulse 101`, every weapon, the flashlight, props, a grenade and
+  combat; the owner was asked to mark hitches in chat.
+- Result — no hitch marked. The pipeline log names the first-use compiles of real play: the flashlight's shadow
+  pipelines on its first switch-on (four at once), six `effects.wesl` blends, and late-installed `impulse 101`
+  weapons (nine in one `~64 ms` frame; a developer loadout only). The three largest frames (`74-111 ms`) were the
+  quit. 62 of 129 one-second windows ran under 115 FPS (87-106 FPS) with `render_views`, which holds the swapchain
+  acquire, at `4.7 ms` mean (p95 `11.8`): GPU or display bound; the Metal slice fell in a fast stretch (`118.3 FPS`,
+  98.9% single-refresh frames). Free memory near `70 MB` through the run; idle GPU was 64% before launch.
+- Still broken or not tested — GPU passes inside a slow stretch **not captured** (the 20 s slice missed them); which
+  play the slow stretches belong to is not attributed.
+- Next — warm the flashlight shadow and effect pipelines behind the loading cover; a second live run with the
+  Metal trace started inside a slow stretch.
+
 ## 2026-11-28 — Fix five O50 weapon-precache defects: pickups before assets, retries, clones, sounds (O50)
 
 - Agent/model — Claude Code desktop (claude-opus-5-5); the defects were found by claude-sonnet-5-5 review subagents
