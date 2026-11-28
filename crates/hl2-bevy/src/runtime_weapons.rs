@@ -10,7 +10,7 @@ use crate::{
     gameplay::Gameplay,
     rendering::{
         AnimatedMesh, Batch, ModelCache, ModelLit, SourceMaterial, WeaponMesh, WeaponSkin,
-        alpha_mode, gpu_image_filtered, lod, runtime::draw_material,
+        alpha_mode, lod, model_cache::prebuild_materials, runtime::draw_material,
     },
     ui_host::Console,
 };
@@ -167,7 +167,7 @@ pub(crate) struct PrebuiltWeaponDraw {
 pub(crate) struct PreparedWeaponBundle {
     spec: WeaponBundleSpec,
     world: modkit_core::World,
-    gibs: BTreeMap<String, Vec<Surface>>,
+    prebuilt_gibs: BTreeMap<String, Vec<(String, Mesh)>>,
     prebuilt_images: Vec<(String, Image)>,
     material_defs: BTreeMap<String, MaterialData>,
     draws: Vec<PrebuiltWeaponDraw>,
@@ -347,11 +347,9 @@ fn decode_bundle_materials(
     let filtering = input.config.video.texture_sampling().0;
     let (mut tex_cache, mut frame_cache, mut decoded, mut errors) =
         (BTreeMap::new(), BTreeMap::new(), 0usize, Vec::new());
-    let mut material_defs = BTreeMap::new();
-    let mut seen_textures = input.known.textures.clone();
-    let mut prebuilt_images = Vec::new();
+    let mut loaded = BTreeMap::new();
     for name in names {
-        let mut material = load_material(
+        let material = load_material(
             &input.vfs,
             &name,
             &mut tex_cache,
@@ -360,31 +358,10 @@ fn decode_bundle_materials(
             &mut errors,
             (picmip, hdr, allow_bc),
         );
-        let mut convert =
-            |image: Option<Arc<source_assets::vtf::GpuImage>>, path: &Option<String>, repeat| {
-                let (Some(image), Some(path)) = (image, path) else {
-                    return;
-                };
-                if !seen_textures.insert(path.clone()) {
-                    return;
-                }
-                let owned = Arc::try_unwrap(image).unwrap_or_else(|a| (*a).clone());
-                prebuilt_images.push((
-                    path.clone(),
-                    gpu_image_filtered(owned, repeat, false, filtering),
-                ));
-            };
-        convert(material.base.take(), &material.base_path, true);
-        convert(material.iris.take(), &material.iris_path, false);
-        convert(
-            material.envmap_mask.take(),
-            &material.envmap_mask_path,
-            true,
-        );
-        material_defs.insert(name, material);
+        loaded.insert(name, material);
     }
     mini_world.warnings.extend(errors);
-    (prebuilt_images, material_defs)
+    prebuild_materials(loaded, &input.known.textures, filtering)
 }
 
 fn build_weapon_draws(
@@ -493,6 +470,7 @@ fn prepare_weapon_bundle(input: WorkerInput) -> Result<PreparedWeaponBundle> {
     load_extra_models(&input, &mut mini_world);
     let gibs = load_projectile_models(&input, &mut mini_world);
     let (prebuilt_images, material_defs) = decode_bundle_materials(&input, &mut mini_world, &gibs);
+    let prebuilt_gibs = crate::effects::prebuild_models(gibs, &material_defs, &input.known.defs);
     let draws = build_weapon_draws(&input, &mini_world, &material_defs);
     let mut cues: BTreeSet<String> = input.spec.sound_cues.iter().cloned().collect();
     for rig in mini_world.rigs.values() {
@@ -507,7 +485,7 @@ fn prepare_weapon_bundle(input: WorkerInput) -> Result<PreparedWeaponBundle> {
     Ok(PreparedWeaponBundle {
         spec: input.spec,
         world: mini_world,
-        gibs,
+        prebuilt_gibs,
         prebuilt_images,
         material_defs,
         draws,
@@ -734,8 +712,8 @@ fn install_bundle(
         bundle.material_defs,
     );
     if let Some(effects) = render.effects.as_deref_mut() {
-        effects.add_models(
-            bundle.gibs,
+        effects.add_prebuilt_models(
+            bundle.prebuilt_gibs,
             &render.cache,
             &mut render.meshes,
             &mut render.materials,
@@ -901,7 +879,7 @@ mod tests {
         PreparedWeaponBundle {
             spec: WeaponBundleSpec::from_weapon(weapon, Vec::new()),
             world,
-            gibs: BTreeMap::new(),
+            prebuilt_gibs: BTreeMap::new(),
             prebuilt_images: Vec::new(),
             material_defs: BTreeMap::new(),
             draws: vec![PrebuiltWeaponDraw {

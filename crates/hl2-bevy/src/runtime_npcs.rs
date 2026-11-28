@@ -6,12 +6,15 @@
 //! subsequent spawns.
 use crate::{
     assets::{MaterialData, faces, load_material, names},
-    effects::Effects,
+    effects::{self, Effects},
     eyes::Eyes,
     gameplay::{Gameplay, PendingNpcSpawn},
     rendering::{
-        FlexModels, ModelCache, SourceMaterial,
+        self, FlexModels, ModelCache, SourceMaterial,
         runtime::{TemplateDrawAssets, TemplateDrawWorld, build_npc_template_draws},
+        runtime_prebuilt::{
+            PrebuiltTemplateDraws, install_prebuilt_npc_template_draws, prebuild_npc_template_draws,
+        },
     },
     simulation::Simulation,
     ui_host::Console,
@@ -41,12 +44,21 @@ use std::{
 
 type Slot = Arc<Mutex<Option<Result<PreparedNpc, String>>>>;
 
+struct Known {
+    sizes: [usize; 3],
+    defs: BTreeMap<String, MaterialData>,
+    def_names: BTreeSet<String>,
+    textures: BTreeSet<String>,
+    models: BTreeSet<String>,
+}
+
 /// Mounted VFS handle, shared audio decode cache, and in-flight worker jobs for late-precached NPCs.
 #[derive(Resource)]
 pub struct RuntimeNpcs {
     vfs: Arc<source_assets::vpk::Vfs>,
     audio_reuse: Arc<crate::audio::reuse::AudioReuse>,
     jobs: BTreeMap<String, Job>,
+    known: Option<Arc<Known>>,
 }
 
 struct Job {
@@ -64,7 +76,28 @@ impl RuntimeNpcs {
             vfs,
             audio_reuse,
             jobs: BTreeMap::new(),
+            known: None,
         }
+    }
+
+    fn known(&mut self, cache: &ModelCache, world: &modkit_core::World) -> Arc<Known> {
+        let sizes = [
+            cache.definitions.len(),
+            cache.textures.len(),
+            world.model_assets.len(),
+        ];
+        if let Some(known) = self.known.as_ref().filter(|k| k.sizes == sizes) {
+            return known.clone();
+        }
+        let known = Arc::new(Known {
+            sizes,
+            def_names: cache.definitions.keys().cloned().collect(),
+            defs: cache.definitions.clone(),
+            textures: cache.textures.keys().cloned().collect(),
+            models: world.model_assets.keys().cloned().collect(),
+        });
+        self.known = Some(known.clone());
+        known
     }
 }
 
@@ -72,13 +105,15 @@ pub(crate) struct PreparedTemplate {
     entity: modkit_core::Entity,
     instance: Option<modkit_core::ModelInstance>,
     actor: Option<hl2_simulation::actors::PreparedActor>,
+    draws: Option<PrebuiltTemplateDraws>,
 }
 
 pub(crate) struct PreparedNpc {
     world: modkit_core::World,
     templates: Vec<PreparedTemplate>,
-    materials: BTreeMap<String, MaterialData>,
-    gibs: BTreeMap<String, Vec<modkit_core::Surface>>,
+    prebuilt_images: Vec<(String, Image)>,
+    material_defs: BTreeMap<String, MaterialData>,
+    prebuilt_gibs: BTreeMap<String, Vec<(String, Mesh)>>,
     faces: faces::Faces,
     audio: crate::audio::late::PreparedLateAudio,
 }
@@ -89,11 +124,14 @@ pub(crate) struct PrepareInput<'a> {
     pub label: &'a str,
     pub equipment: &'a str,
     pub known: &'a BTreeSet<String>,
+    pub known_defs: &'a BTreeMap<String, MaterialData>,
+    pub known_textures: &'a BTreeSet<String>,
     pub existing_templates: &'a BTreeSet<String>,
     pub existing_models: &'a BTreeSet<String>,
     pub loaded_waves: &'a BTreeSet<String>,
     pub audio_reuse: &'a crate::audio::reuse::AudioReuse,
     pub config: &'a hl2_ui::config::Config,
+    pub cpu_skinning: bool,
     pub allow_bc: bool,
 }
 
@@ -285,6 +323,7 @@ fn prepare_audio(
 fn collect_templates(
     mini_world: &mut modkit_core::World,
     actors: Vec<Option<hl2_simulation::actors::PreparedActor>>,
+    draws: Vec<Option<PrebuiltTemplateDraws>>,
 ) -> Vec<PreparedTemplate> {
     let mut instances: BTreeMap<usize, modkit_core::ModelInstance> = BTreeMap::new();
     for inst in std::mem::take(&mut mini_world.model_instances) {
@@ -295,18 +334,20 @@ fn collect_templates(
     std::mem::take(&mut mini_world.entities)
         .into_iter()
         .zip(actors)
+        .zip(draws)
         .enumerate()
-        .map(|(idx, (entity, actor))| PreparedTemplate {
+        .map(|(idx, ((entity, actor), draws))| PreparedTemplate {
             entity,
             instance: instances.remove(&idx),
             actor,
+            draws,
         })
         .collect()
 }
 
 /// Prepare one unpooled NPC class (plus dependent classes/gibs) on a worker thread:
 /// entity templates, models, rigs, ragdolls, locomotion clips, gibs, missing materials,
-/// face/eye metadata, and audio waves.
+/// Bevy meshes/LODs/images, face/eye metadata, and audio waves.
 pub(crate) fn prepare_npc_template(input: PrepareInput<'_>) -> anyhow::Result<PreparedNpc> {
     let entities = build_template_entities(input.label, input.existing_templates)?;
     let mut mini_world = modkit_core::World {
@@ -336,16 +377,41 @@ pub(crate) fn prepare_npc_template(input: PrepareInput<'_>) -> anyhow::Result<Pr
         ),
         &mut gibs,
     );
+    let (prebuilt_images, material_defs) = rendering::model_cache::prebuild_materials(
+        materials,
+        input.known_textures,
+        input.config.video.texture_sampling().0,
+    );
+    let prebuilt_gibs = effects::prebuild_models(gibs, &material_defs, input.known_defs);
     let mut face_errors = Vec::new();
     let faces = faces::load(input.vfs, &mini_world, &mut face_errors);
     mini_world.warnings.extend(face_errors);
     let audio = prepare_audio(&mini_world, &input);
-    let templates = collect_templates(&mut mini_world, actors);
+    let weapon_defs = hl2_simulation::npc_weapons::definitions(input.vfs).unwrap_or_default();
+    let defs = rendering::runtime_prebuilt::MaterialDefs {
+        primary: &material_defs,
+        secondary: Some(input.known_defs),
+    };
+    let draws: Vec<_> = (0..mini_world.entities.len())
+        .map(|idx| {
+            prebuild_npc_template_draws(
+                &mini_world,
+                idx,
+                input.equipment,
+                defs,
+                &faces,
+                &weapon_defs,
+                input.cpu_skinning,
+            )
+        })
+        .collect();
+    let templates = collect_templates(&mut mini_world, actors, draws);
     Ok(PreparedNpc {
         world: mini_world,
         templates,
-        materials,
-        gibs,
+        prebuilt_images,
+        material_defs,
+        prebuilt_gibs,
         faces,
         audio,
     })
@@ -402,10 +468,8 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
         let vfs = npcs.vfs.clone();
         let audio_reuse = npcs.audio_reuse.clone();
         let map_name = host.game.world.name.clone();
-        let known: BTreeSet<String> = render.cache.definitions.keys().cloned().collect();
+        let known = npcs.known(&render.cache, &host.game.world);
         let existing_templates = existing_pool_labels(&host.game.world);
-        let existing_models: BTreeSet<String> =
-            host.game.world.model_assets.keys().cloned().collect();
         let equipment = pending.request.equipment.clone();
         let loaded_waves = host
             .audio
@@ -413,6 +477,7 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
             .map(crate::audio::Audio::loaded_wave_paths)
             .unwrap_or_default();
         let config = host.console.source.config.clone();
+        let cpu_skinning = host.options.as_deref().is_some_and(|o| o.cpu_skinning);
         let allow_bc = host.texture_caps.as_deref().is_some_and(|c| c.bc);
         let class_label = label.clone();
         let out = slot.clone();
@@ -422,12 +487,15 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
                 map_name: &map_name,
                 label: &class_label,
                 equipment: &equipment,
-                known: &known,
+                known: &known.def_names,
+                known_defs: &known.defs,
+                known_textures: &known.textures,
                 existing_templates: &existing_templates,
-                existing_models: &existing_models,
+                existing_models: &known.models,
                 loaded_waves: &loaded_waves,
                 audio_reuse: &audio_reuse,
                 config: &config,
+                cpu_skinning,
                 allow_bc,
             })
             .map_err(|e| format!("{e:#}"));
@@ -488,22 +556,29 @@ fn install_template(
         );
     }
     let world = host.game.world.clone();
-    build_npc_template_draws(
-        commands,
-        TemplateDrawAssets {
-            meshes: &mut render.meshes,
-            materials: &mut render.materials,
-            inverse_binds: &mut render.inverse_binds,
-        },
-        TemplateDrawWorld {
-            cache: &render.cache,
-            world: &world,
-            ai: &host.game.ai,
-            eyes: &faces.eyes,
-            cpu_skinning,
-        },
-        template_id,
-    );
+    let draw_assets = TemplateDrawAssets {
+        meshes: &mut render.meshes,
+        materials: &mut render.materials,
+        inverse_binds: &mut render.inverse_binds,
+    };
+    let draw_world = TemplateDrawWorld {
+        cache: &render.cache,
+        world: &world,
+        ai: &host.game.ai,
+        eyes: &faces.eyes,
+        cpu_skinning,
+    };
+    if let Some(prebuilt) = template.draws {
+        install_prebuilt_npc_template_draws(
+            commands,
+            draw_assets,
+            draw_world,
+            template_id,
+            prebuilt,
+        );
+    } else {
+        build_npc_template_draws(commands, draw_assets, draw_world, template_id);
+    }
 }
 
 fn install_prepared(
@@ -515,19 +590,20 @@ fn install_prepared(
     load_ms: f64,
 ) {
     let cpu_skinning = host.options.as_deref().is_some_and(|o| o.cpu_skinning);
-    let filtering = host.console.source.config.video.texture_sampling().0;
     if let Some(audio) = host.audio.as_deref_mut()
         && audio.is_ready()
     {
         let game = &mut *host.game;
         audio.merge_late(prepared.audio, &mut game.scene.lipsync);
     }
-    render
-        .cache
-        .add_materials_filtered(&mut render.images, prepared.materials, filtering);
+    render.cache.add_prebuilt_materials(
+        &mut render.images,
+        prepared.prebuilt_images,
+        prepared.material_defs,
+    );
     if let Some(effects) = render.effects.as_deref_mut() {
-        effects.add_models(
-            prepared.gibs,
+        effects.add_prebuilt_models(
+            prepared.prebuilt_gibs,
             &render.cache,
             &mut render.meshes,
             &mut render.materials,
@@ -727,6 +803,7 @@ mod tests {
             entity,
             instance: Some(instance),
             actor: None,
+            draws: None,
         }
     }
 
@@ -737,8 +814,12 @@ mod tests {
         PreparedNpc {
             world: mini_world,
             templates: vec![template],
-            materials: BTreeMap::from([("models/test/vort".to_owned(), MaterialData::default())]),
-            gibs: BTreeMap::new(),
+            prebuilt_images: Vec::new(),
+            material_defs: BTreeMap::from([(
+                "models/test/vort".to_owned(),
+                MaterialData::default(),
+            )]),
+            prebuilt_gibs: BTreeMap::new(),
             faces: faces::Faces::default(),
             audio: crate::audio::late::PreparedLateAudio::default(),
         }
@@ -957,8 +1038,12 @@ mod tests {
         let prepared = PreparedNpc {
             world: mini_world,
             templates,
-            materials: BTreeMap::from([("models/test/vort".to_owned(), MaterialData::default())]),
-            gibs: BTreeMap::new(),
+            prebuilt_images: Vec::new(),
+            material_defs: BTreeMap::from([(
+                "models/test/vort".to_owned(),
+                MaterialData::default(),
+            )]),
+            prebuilt_gibs: BTreeMap::new(),
             faces: faces::Faces::default(),
             audio: crate::audio::late::PreparedLateAudio::default(),
         };
@@ -1029,8 +1114,12 @@ mod tests {
         let second = PreparedNpc {
             world: second_world,
             templates: second_templates,
-            materials: BTreeMap::from([("models/test/vort".to_owned(), MaterialData::default())]),
-            gibs: BTreeMap::new(),
+            prebuilt_images: Vec::new(),
+            material_defs: BTreeMap::from([(
+                "models/test/vort".to_owned(),
+                MaterialData::default(),
+            )]),
+            prebuilt_gibs: BTreeMap::new(),
             faces: faces::Faces::default(),
             audio: crate::audio::late::PreparedLateAudio::default(),
         };
@@ -1089,8 +1178,12 @@ mod tests {
         let prepared = PreparedNpc {
             world: mini_world,
             templates,
-            materials: BTreeMap::from([("models/test/vort".to_owned(), MaterialData::default())]),
-            gibs: BTreeMap::new(),
+            prebuilt_images: Vec::new(),
+            material_defs: BTreeMap::from([(
+                "models/test/vort".to_owned(),
+                MaterialData::default(),
+            )]),
+            prebuilt_gibs: BTreeMap::new(),
             faces: faces::Faces::default(),
             audio: crate::audio::late::PreparedLateAudio::default(),
         };
@@ -1118,6 +1211,8 @@ mod tests {
         let vfs = source_assets::vpk::Vfs::mount_game(&game_dir, "hl2").unwrap();
         let config = hl2_ui::config::Config::default();
         let known = BTreeSet::new();
+        let known_defs = BTreeMap::new();
+        let known_textures = BTreeSet::new();
         let existing_templates = BTreeSet::new();
         let existing_models = BTreeSet::new();
         let loaded_waves = BTreeSet::new();
@@ -1129,17 +1224,20 @@ mod tests {
                 label: class,
                 equipment: "",
                 known: &known,
+                known_defs: &known_defs,
+                known_textures: &known_textures,
                 existing_templates: &existing_templates,
                 existing_models: &existing_models,
                 loaded_waves: &loaded_waves,
                 audio_reuse: &audio_reuse,
                 config: &config,
+                cpu_skinning: false,
                 allow_bc: false,
             })
             .unwrap();
             assert!(!prepared.world.model_assets.is_empty(), "{class}: meshes");
             assert!(!prepared.world.rigs.is_empty(), "{class}: rig");
-            assert!(!prepared.materials.is_empty(), "{class}: materials");
+            assert!(!prepared.material_defs.is_empty(), "{class}: materials");
             assert!(
                 prepared.world.entities.is_empty(),
                 "{class}: drained entities"
@@ -1149,8 +1247,10 @@ mod tests {
                 "{class}: drained instances"
             );
             assert!(
-                !prepared.templates.is_empty() && prepared.templates[0].actor.is_some(),
-                "{class}: prepared actor"
+                !prepared.templates.is_empty()
+                    && prepared.templates[0].actor.is_some()
+                    && prepared.templates[0].draws.is_some(),
+                "{class}: prepared actor and draws"
             );
         }
     }

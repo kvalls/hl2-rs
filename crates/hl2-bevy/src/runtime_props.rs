@@ -4,17 +4,43 @@
 //! native engine loads it synchronously and hitches; ours appears a few frames later)
 //! and is inserted when ready.
 use crate::{
-    assets::PreparedModel,
+    assets::MaterialData,
+    effects::{self, Effects},
     gameplay::Gameplay,
-    rendering::{ModelCache, SourceMaterial},
+    rendering::{
+        self, ModelCache, SourceMaterial,
+        runtime_prebuilt::{
+            BodyPrebuildContext, MaterialDefs, PrebuiltBodyDraw, install_prebuilt_prop_draws,
+            prebuild_body_draws,
+        },
+    },
     simulation::Simulation,
     ui_host::Console,
 };
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use hl2_simulation::npc_probe::{Hull, NpcCollisionWorld, Query};
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
 
-type Slot = Arc<Mutex<Option<Result<PreparedModel, String>>>>;
+struct PrebuiltProp {
+    world: modkit_core::World,
+    hull: (glam::Vec3, glam::Vec3),
+    prebuilt_images: Vec<(String, Image)>,
+    material_defs: BTreeMap<String, MaterialData>,
+    prebuilt_gibs: BTreeMap<String, Vec<(String, Mesh)>>,
+    draws: Option<Vec<PrebuiltBodyDraw>>,
+}
+
+type Slot = Arc<Mutex<Option<Result<PrebuiltProp, String>>>>;
+
+struct Known {
+    sizes: [usize; 2],
+    defs: BTreeMap<String, MaterialData>,
+    def_names: BTreeSet<String>,
+    textures: BTreeSet<String>,
+}
 
 /// The map's content for worker loads and the loads in flight (outcomes go to the
 /// gameplay spawn log).
@@ -22,6 +48,7 @@ type Slot = Arc<Mutex<Option<Result<PreparedModel, String>>>>;
 pub struct RuntimeProps {
     vfs: Arc<source_assets::vpk::Vfs>,
     jobs: Vec<Job>,
+    known: Option<Arc<Known>>,
 }
 pub(crate) struct Request {
     pub model: String,
@@ -86,9 +113,99 @@ impl RuntimeProps {
         Self {
             vfs,
             jobs: Vec::new(),
+            known: None,
         }
     }
+    fn known(&mut self, cache: &ModelCache) -> Arc<Known> {
+        let sizes = [cache.definitions.len(), cache.textures.len()];
+        if let Some(known) = self.known.as_ref().filter(|k| k.sizes == sizes) {
+            return known.clone();
+        }
+        let known = Arc::new(Known {
+            sizes,
+            def_names: cache.definitions.keys().cloned().collect(),
+            defs: cache.definitions.clone(),
+            textures: cache.textures.keys().cloned().collect(),
+        });
+        self.known = Some(known.clone());
+        known
+    }
 }
+
+#[derive(SystemParam)]
+pub struct HostState<'w> {
+    game: ResMut<'w, Gameplay>,
+    sim: ResMut<'w, Simulation>,
+    console: ResMut<'w, Console>,
+    texture_caps: Option<Res<'w, crate::TextureCaps>>,
+}
+
+#[derive(SystemParam)]
+pub struct RenderAssets<'w> {
+    cache: ResMut<'w, ModelCache>,
+    effects: ResMut<'w, Effects>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<SourceMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
+    inverse_binds: ResMut<'w, Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+}
+
+fn prepare_prop_worker(
+    vfs: &source_assets::vpk::Vfs,
+    name: &str,
+    class: &str,
+    known: &Known,
+    config: &hl2_ui::config::Config,
+    allow_bc: bool,
+) -> Result<PrebuiltProp, String> {
+    let prepared = crate::assets::prepare_model_with_options(
+        vfs,
+        name,
+        class,
+        &known.def_names,
+        config,
+        allow_bc,
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    let filtering = config.video.texture_sampling().0;
+    let (prebuilt_images, material_defs) =
+        rendering::model_cache::prebuild_materials(prepared.materials, &known.textures, filtering);
+    let prebuilt_gibs = effects::prebuild_models(prepared.gibs, &material_defs, &known.defs);
+    let empty_faces = BTreeMap::new();
+    let empty_eyes = BTreeMap::new();
+    let draws = prepared.world.model_instances.first().map(|instance| {
+        let asset_key = instance.asset_key();
+        let rig_present = prepared
+            .world
+            .rigs
+            .get(&asset_key)
+            .is_some_and(|r| !r.bones.is_empty() && r.bones.len() < 256);
+        prebuild_body_draws(
+            &prepared.world,
+            instance,
+            0,
+            &BodyPrebuildContext {
+                defs: MaterialDefs {
+                    primary: &material_defs,
+                    secondary: Some(&known.defs),
+                },
+                faces: &empty_faces,
+                eyes: &empty_eyes,
+                cpu_skinning: false,
+                split_faces: !rig_present,
+            },
+        )
+    });
+    Ok(PrebuiltProp {
+        world: prepared.world,
+        hull: prepared.hull,
+        prebuilt_images,
+        material_defs,
+        prebuilt_gibs,
+        draws,
+    })
+}
+
 /// CC_Prop_Physics_Create's model name: "models/" + the argument, ".mdl" by default.
 pub fn model_path(argument: &str) -> String {
     let name = argument.trim().replace('\\', "/").to_lowercase();
@@ -100,20 +217,27 @@ pub fn model_path(argument: &str) -> String {
     }
 }
 /// A prop request's load: on a worker, unless a map prop_physics already brought the model in.
-fn start_job(props: &RuntimeProps, game: &Gameplay, cache: &ModelCache, request: Request) -> Job {
+fn start_job(
+    props: &mut RuntimeProps,
+    host: &HostState<'_>,
+    cache: &ModelCache,
+    request: Request,
+) -> Job {
     let slot: Slot = Arc::default();
     let key = format!("{}#0", request.model);
-    if game.world.model_physics.contains_key(&key)
+    if host.game.world.model_physics.contains_key(&key)
         || request
             .pickup
             .as_ref()
             .is_some_and(|e| e.class() != "prop_physics")
-            && game.world.model_assets.contains_key(&key)
+            && host.game.world.model_assets.contains_key(&key)
     {
         *slot.lock().expect("prop slot") = Some(Err(String::new()));
     } else {
         let vfs = props.vfs.clone();
-        let known = cache.definitions.keys().cloned().collect();
+        let known = props.known(cache);
+        let config = host.console.source.config.clone();
+        let allow_bc = host.texture_caps.as_deref().is_some_and(|c| c.bc);
         let name = request.model.clone();
         let class = request
             .pickup
@@ -122,8 +246,7 @@ fn start_job(props: &RuntimeProps, game: &Gameplay, cache: &ModelCache, request:
             .to_owned();
         let out = slot.clone();
         if let Err(error) = crate::priority::spawn_background("hl2-prop-precache", move || {
-            let result = crate::assets::prepare_model(&vfs, &name, &class, &known)
-                .map_err(|e| format!("{e:#}"));
+            let result = prepare_prop_worker(&vfs, &name, &class, &known, &config, allow_bc);
             *out.lock().expect("prop slot") = Some(result);
         }) {
             *slot.lock().expect("prop slot") =
@@ -136,45 +259,133 @@ fn start_job(props: &RuntimeProps, game: &Gameplay, cache: &ModelCache, request:
         result: slot,
     }
 }
-fn queue_jobs(props: &mut RuntimeProps, game: &mut Gameplay, cache: &ModelCache) {
-    let props_to_spawn =
-        std::mem::take(&mut game.prop_requests)
-            .into_iter()
-            .map(|(model, eye, forward)| Request {
-                model,
-                placement: ModelPlacement::Aim(eye, forward),
-                pickup: None,
-            });
-    for request in props_to_spawn.chain(std::mem::take(&mut game.pickup_requests)) {
-        let job = start_job(props, game, cache, request);
+fn queue_jobs(props: &mut RuntimeProps, host: &mut HostState<'_>, cache: &ModelCache) {
+    let props_to_spawn = std::mem::take(&mut host.game.prop_requests)
+        .into_iter()
+        .map(|(model, eye, forward)| Request {
+            model,
+            placement: ModelPlacement::Aim(eye, forward),
+            pickup: None,
+        });
+    for request in props_to_spawn.chain(std::mem::take(&mut host.game.pickup_requests)) {
+        let job = start_job(props, host, cache, request);
         props.jobs.push(job);
     }
 }
 
-/// Queued requests start loading; finished loads are merged, placed and drawn.
-#[allow(clippy::too_many_arguments)]
+fn install_prop_job(
+    commands: &mut Commands,
+    host: &mut HostState<'_>,
+    render: &mut RenderAssets<'_>,
+    job: &Job,
+    result: Result<PrebuiltProp, String>,
+) {
+    let load_ms = job.started.elapsed().as_secs_f64() * 1000.;
+    let (hull, prebuilt_draws) = match result {
+        Ok(prepared) => {
+            render.cache.add_prebuilt_materials(
+                &mut render.images,
+                prepared.prebuilt_images,
+                prepared.material_defs,
+            );
+            render.effects.add_prebuilt_models(
+                prepared.prebuilt_gibs,
+                &render.cache,
+                &mut render.meshes,
+                &mut render.materials,
+            );
+            host.game.merge_model(prepared.world);
+            (Ok(Some(prepared.hull)), prepared.draws)
+        }
+        // Already loaded.
+        Err(e) if e.is_empty() => (Ok(None), None),
+        Err(e) => (
+            Err(format!("Can't create {}: {e}", job.request.model)),
+            None,
+        ),
+    };
+    let started = std::time::Instant::now();
+    let message = hull.and_then(|hull| create(&mut host.game, &mut host.sim, job, hull));
+    let install_ms = started.elapsed().as_secs_f64() * 1000.;
+    let message = match message {
+        Ok(id) => {
+            let world = host.game.world.clone();
+            let (origin, rotation) = (
+                host.game.scene.states[id].origin,
+                host.game.scene.states[id].rotation,
+            );
+            let transform = rendering::entity_transform(origin, rotation);
+            let draws = if let Some(prebuilt) = prebuilt_draws {
+                install_prebuilt_prop_draws(
+                    commands,
+                    (
+                        &mut render.meshes,
+                        &mut render.materials,
+                        &mut render.inverse_binds,
+                    ),
+                    &render.cache,
+                    &world,
+                    (id, transform),
+                    prebuilt,
+                )
+            } else {
+                rendering::build_model_draws(
+                    commands,
+                    (
+                        &mut render.meshes,
+                        &mut render.materials,
+                        &mut render.inverse_binds,
+                    ),
+                    &render.cache,
+                    &world,
+                    id,
+                    transform,
+                    None,
+                )
+            };
+            let class = world.entities[id].class();
+            let body = host.sim.physics.entity_mass(id);
+            let name = world.entities[id].get("targetname");
+            host.game.spawn_log.push(serde_json::json!({
+                "prop":job.request.model,"class":class,"name":name,"entity":id,"draws":draws,
+                "load_ms":load_ms,"install_ms":install_ms,"origin":origin.to_array(),"mass":body
+            }));
+            format!(
+                "Created {class} {} at {:.0} {:.0} {:.0} (entity {id}, {load_ms:.0} ms)",
+                job.request.model, origin.x, origin.y, origin.z
+            )
+        }
+        Err(e) => {
+            host.game
+                .spawn_log
+                .push(serde_json::json!({"prop":job.request.model,"error":e,"load_ms":load_ms}));
+            e
+        }
+    };
+    host.console.source.log(message);
+}
+
+/// Queued requests start loading; finished loads are merged, placed and drawn (at most one new
+/// model install per frame so burst spawns amortize smoothly).
 pub fn poll(
     mut commands: Commands,
     mut props: ResMut<RuntimeProps>,
-    mut game: ResMut<Gameplay>,
-    mut sim: ResMut<Simulation>,
-    mut cache: ResMut<ModelCache>,
-    mut console: ResMut<Console>,
-    mut effects: ResMut<crate::effects::Effects>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<SourceMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    mut inverse_binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+    mut host: HostState<'_>,
+    mut render: RenderAssets<'_>,
 ) {
-    queue_jobs(&mut props, &mut game, &cache);
-    for id in std::mem::take(&mut game.model_draws) {
-        let world = game.world.clone();
-        let state = &game.scene.states[id];
-        let transform = crate::rendering::entity_transform(state.origin, state.rotation);
-        crate::rendering::build_model_draws(
+    queue_jobs(&mut props, &mut host, &render.cache);
+    for id in std::mem::take(&mut host.game.model_draws) {
+        let world = host.game.world.clone();
+        let state = &host.game.scene.states[id];
+        let transform = rendering::entity_transform(state.origin, state.rotation);
+        rendering::build_model_draws(
             &mut commands,
-            (&mut meshes, &mut materials, &mut inverse_binds),
-            &cache,
+            (
+                &mut render.meshes,
+                &mut render.materials,
+                &mut render.inverse_binds,
+            ),
+            &render.cache,
             &world,
             id,
             transform,
@@ -182,7 +393,12 @@ pub fn poll(
         );
     }
     let mut pending = Vec::new();
+    let mut installed_heavy = false;
     for job in std::mem::take(&mut props.jobs) {
+        if installed_heavy {
+            pending.push(job);
+            continue;
+        }
         let finished = match job.result.lock() {
             Ok(mut slot) => Ok(slot.take()),
             Err(_) => Err(()),
@@ -195,56 +411,8 @@ pub fn poll(
             }
             Err(_) => Err("model loader stopped".into()),
         };
-        let load_ms = job.started.elapsed().as_secs_f64() * 1000.;
-        let hull = match result {
-            Ok(prepared) => {
-                cache.add_materials(&mut images, prepared.materials);
-                effects.add_models(prepared.gibs, &cache, &mut meshes, &mut materials);
-                game.merge_model(prepared.world);
-                Ok(Some(prepared.hull))
-            }
-            // Already loaded.
-            Err(e) if e.is_empty() => Ok(None),
-            Err(e) => Err(format!("Can't create {}: {e}", job.request.model)),
-        };
-        let started = std::time::Instant::now();
-        let message = hull.and_then(|hull| create(&mut game, &mut sim, &job, hull));
-        let install_ms = started.elapsed().as_secs_f64() * 1000.;
-        let message = match message {
-            Ok(id) => {
-                let world = game.world.clone();
-                let (origin, rotation) =
-                    (game.scene.states[id].origin, game.scene.states[id].rotation);
-                let transform = crate::rendering::entity_transform(origin, rotation);
-                let draws = crate::rendering::build_model_draws(
-                    &mut commands,
-                    (&mut meshes, &mut materials, &mut inverse_binds),
-                    &cache,
-                    &world,
-                    id,
-                    transform,
-                    None,
-                );
-                let class = world.entities[id].class();
-                let body = sim.physics.entity_mass(id);
-                let name = world.entities[id].get("targetname");
-                game.spawn_log.push(serde_json::json!({
-                    "prop":job.request.model,"class":class,"name":name,"entity":id,"draws":draws,
-                    "load_ms":load_ms,"install_ms":install_ms,"origin":origin.to_array(),"mass":body
-                }));
-                format!(
-                    "Created {class} {} at {:.0} {:.0} {:.0} (entity {id}, {load_ms:.0} ms)",
-                    job.request.model, origin.x, origin.y, origin.z
-                )
-            }
-            Err(e) => {
-                game.spawn_log.push(
-                    serde_json::json!({"prop":job.request.model,"error":e,"load_ms":load_ms}),
-                );
-                e
-            }
-        };
-        console.source.log(message);
+        installed_heavy = result.is_ok();
+        install_prop_job(&mut commands, &mut host, &mut render, &job, result);
     }
     props.jobs = pending;
 }

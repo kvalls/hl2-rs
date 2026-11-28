@@ -35,7 +35,7 @@ mod map_geometry;
 mod material;
 pub use material::MaterialKey;
 mod mesh_build;
-mod model_cache;
+pub(crate) mod model_cache;
 mod model_lighting;
 pub use model_lighting::ModelLighting;
 mod npc_weapon_draws;
@@ -43,6 +43,7 @@ mod placement;
 pub(crate) use placement::draw_hidden;
 pub(crate) mod main_pass;
 pub(crate) mod runtime;
+pub(crate) mod runtime_prebuilt;
 pub(crate) mod simple_pass;
 pub mod variant_warmup;
 mod weapons;
@@ -636,7 +637,7 @@ pub(crate) fn build_model_draws(
     draws
 }
 /// Source render color/alpha of an entity (rendercolor, renderamt when rendermode != 0).
-fn entity_modulation(world: &modkit_core::World, id: usize) -> Vec4 {
+pub(super) fn entity_modulation(world: &modkit_core::World, id: usize) -> Vec4 {
     let Some(e) = world.entities.get(id) else {
         return Vec4::ONE;
     };

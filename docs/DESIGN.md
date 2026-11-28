@@ -3093,16 +3093,11 @@ Plan:
      meshes, planned skeletons, rigs, `Image`s, projectile models, and late audio — and install in
      `PostUpdate` at most 1 completed weapon per frame (`weapon_crowbar` prioritized on `F3`), before
      granting inventory/switching so gameplay never sees a half-loaded weapon.
-2. **Workstream B — Cross-platform Bevy 0.20.1 async optimizations (`priority.rs`, `runtime_npcs.rs`, `runtime_props.rs`):**
-   - Rebalance `TaskPoolOptions` (`io = 1`, `async_compute = 1..=2`, rest `compute`) and set
-     `Priority::Frame` on Bevy's pipelined `"Render thread"` in `RenderStartup`.
-   - Route mid-play background work onto `AsyncComputeTaskPool` / `Priority::Background` and cap
-     inner model-prefetch fan-out during live play.
-   - Move `runtime_npcs` and `runtime_props` mesh/LOD/Image/collider construction off-thread and
-     amortize template/prop installs per frame; set `RenderAssetBytesPerFrame` during live play
-     (unlimited while `sim.loading()`). Account for Bevy 0.20.1's synchronous macOS pipeline
-     compilation and uncached `wgpu::PipelineCache` by relying on startup representative shader-def
-     warming behind the loading cover.
+2. **Workstream B — Cross-platform Bevy 0.20.1 async optimizations (`priority.rs`, `rendering/runtime_prebuilt.rs`, `runtime_npcs.rs`, `runtime_props.rs`, `runtime_weapons.rs`):**
+   - Keep `TaskPoolOptions` unchanged (`O48` showed task-pool rebalancing yielded no frame-time gain); add `priority::RenderThreadPriorityPlugin` (`RenderStartup` -> `Priority::Frame` on Bevy's pipelined render thread) and `priority::spawn_background` (`Priority::Background` on raw background worker/drop/screenshot threads).
+   - Leave inner model-prefetch fan-out (`source-assets/src/models/prefetch.rs`) uncapped because spawned helper threads inherit `Priority::Background` QoS and cap to `min(available_parallelism, items.len())`.
+   - Snapshot known material definitions, texture keys, and model keys (`Known` caches in `runtime_npcs` and `runtime_props`) instead of cloning `BTreeMap`s or calling `Config::load_or_default()` per request; prebuild missing `Image`s (`model_cache::prebuild_materials`), gib meshes (`effects::prebuild_models`), and root/LOD/morph/skinned body and NPC-weapon meshes (`rendering::runtime_prebuilt`) on background workers, leaving only lightweight handle insertion, Rapier hull creation, and entity spawning in `PostUpdate` (amortized to at most 1 completed template/prop per frame).
+   - Omit `RenderAssetBytesPerFrame` throttling during live play: Bevy 0.20.1's `prepare_assets` removes updated render assets before checking the shared `GpuImage` + `RenderMesh` byte limiter, which drops/defers per-frame HUD `RenderMesh` updates during texture bursts. Account for Bevy 0.20.1's synchronous macOS pipeline compilation and uncached `wgpu::PipelineCache` by relying on startup representative shader-def warming behind the loading cover.
 
 Validation: unit tests for selective weapon/projectile/script filtering, `runtime_weapons`
 amortized async grant, owned `d1_trainstation_02` unarmed load + uncached `F3` test, full

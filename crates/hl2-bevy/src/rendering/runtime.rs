@@ -129,7 +129,11 @@ struct SkeletonParams<'a, 'w, 's> {
     id: usize,
 }
 
-fn spawn_skeleton_root(commands: &mut Commands, id: usize, visibility: Visibility) -> Entity {
+pub(super) fn spawn_skeleton_root(
+    commands: &mut Commands,
+    id: usize,
+    visibility: Visibility,
+) -> Entity {
     commands
         .spawn((
             crate::campaign::MapOwned,
@@ -138,6 +142,141 @@ fn spawn_skeleton_root(commands: &mut Commands, id: usize, visibility: Visibilit
             SourceEntity(id),
         ))
         .id()
+}
+
+pub(super) fn named_material(
+    materials: &mut Assets<SourceMaterial>,
+    cache: &ModelCache,
+    name: &str,
+    lit: bool,
+    modulation: bevy::math::Vec4,
+) -> Handle<SourceMaterial> {
+    let fallback = crate::assets::MaterialData::default();
+    let definition = cache.definitions.get(name).unwrap_or(&fallback);
+    materials.add(draw_material(cache, definition, lit, modulation))
+}
+
+pub(super) fn entity_instance(
+    world: &modkit_core::World,
+    id: usize,
+) -> Option<&modkit_core::ModelInstance> {
+    world.model_instances.iter().find(|i| i.entity == Some(id))
+}
+
+pub(super) struct BodyDrawTarget<'a> {
+    pub id: usize,
+    pub instance: &'a modkit_core::ModelInstance,
+    pub transform: Transform,
+    pub visibility: Visibility,
+}
+
+pub(super) struct BodyDrawSpec<'a> {
+    pub name: &'a str,
+    pub mesh: Handle<Mesh>,
+    pub material: Handle<SourceMaterial>,
+    pub lit: bool,
+    pub triangles: usize,
+}
+
+pub(super) struct BodyDrawExtras {
+    pub eye: Option<source_assets::eyes::Eyeball>,
+    pub levels: Option<lod::ModelLevels>,
+    pub animation: Option<super::AnimatedMesh>,
+}
+
+pub(super) fn spawn_body_draw_entity(
+    commands: &mut Commands,
+    cache: &ModelCache,
+    target: BodyDrawTarget<'_>,
+    spec: BodyDrawSpec<'_>,
+    extras: BodyDrawExtras,
+) {
+    let BodyDrawTarget {
+        id,
+        instance,
+        transform,
+        visibility,
+    } = target;
+    let BodyDrawSpec {
+        name,
+        mesh,
+        material,
+        lit,
+        triangles,
+    } = spec;
+    let BodyDrawExtras {
+        eye,
+        levels,
+        animation,
+    } = extras;
+    let mut draw = commands.spawn((
+        crate::campaign::MapOwned,
+        Name::new(name.to_owned()),
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        transform,
+        visibility,
+        SourceEntity(id),
+        crate::visibility::PvsDraw::default(),
+        DrawTriangles(triangles),
+    ));
+    let fallback = crate::assets::MaterialData::default();
+    let definition = cache.definitions.get(name).unwrap_or(&fallback);
+    if let Some(eye) = eye {
+        draw.insert(EyeMesh {
+            key: instance.asset_key(),
+            eye,
+            scale: instance.scale,
+        });
+    } else if let Some(levels) = levels {
+        draw.insert(levels);
+    }
+    if lit {
+        draw.insert(cache.model_lit(id, instance, definition));
+    }
+    if let Some(animation) = animation {
+        if let Some(skel) = &animation.gpu {
+            draw.insert((
+                skel.component(),
+                bevy::camera::visibility::DynamicSkinnedMeshBounds,
+            ));
+        }
+        animation.insert_into(&mut draw);
+    }
+}
+
+pub(super) fn spawn_npc_weapon_draw_entity(
+    commands: &mut Commands,
+    cache: &ModelCache,
+    (id, instance, name, lit, triangles): (usize, &modkit_core::ModelInstance, &str, bool, usize),
+    (weapon_key, mesh, material, merged, animation): (
+        String,
+        Handle<Mesh>,
+        Handle<SourceMaterial>,
+        crate::gpu_skinning::Skeleton,
+        super::AnimatedMesh,
+    ),
+) {
+    let mut draw = commands.spawn((
+        crate::campaign::MapOwned,
+        Name::new(name.to_owned()),
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        entity_transform(instance.origin, glam::Quat::IDENTITY),
+        Visibility::Hidden,
+        SourceEntity(id),
+        NpcWeaponDraw(weapon_key),
+        crate::visibility::PvsDraw::default(),
+        DrawTriangles(triangles),
+        merged.component(),
+        bevy::camera::visibility::DynamicSkinnedMeshBounds,
+        animation,
+    ));
+    if lit {
+        let fallback = crate::assets::MaterialData::default();
+        let definition = cache.definitions.get(name).unwrap_or(&fallback);
+        draw.insert(cache.model_lit(id, instance, definition));
+    }
 }
 
 fn runtime_gpu_skeleton(
@@ -403,12 +542,7 @@ pub(crate) fn build_npc_template_draws(
     ctx: TemplateDrawWorld<'_>,
     template_id: usize,
 ) -> usize {
-    let Some(instance) = ctx
-        .world
-        .model_instances
-        .iter()
-        .find(|i| i.entity == Some(template_id))
-    else {
+    let Some(instance) = entity_instance(ctx.world, template_id) else {
         return 0;
     };
     let (draws, skeleton) =
@@ -489,9 +623,7 @@ fn template_material(
     let fallback = crate::assets::MaterialData::default();
     let definition = ctx.cache.definitions.get(name).unwrap_or(&fallback);
     let lit = batch.model && !definition.unlit && !definition.camera;
-    let material = assets
-        .materials
-        .add(draw_material(ctx.cache, definition, lit, modulation));
+    let material = named_material(assets.materials, ctx.cache, name, lit, modulation);
     (material, lit, batch.indices.len() / 3)
 }
 
@@ -529,7 +661,7 @@ fn spawn_template_body_batch(
         });
         animation.gpu = Some(skel.clone());
     }
-    let eye = ctx.eyes.get(&(asset_key.clone(), name.clone()));
+    let eye = ctx.eyes.get(&(asset_key, name.clone())).cloned();
     let handle = state.shared_levels.mesh_for_draw(
         batch,
         &name,
@@ -537,47 +669,62 @@ fn spawn_template_body_batch(
         assets.meshes,
         eye.is_some(),
     );
-    let mut draw = commands.spawn((
-        crate::campaign::MapOwned,
-        Name::new(name.clone()),
-        Mesh3d(handle.clone()),
-        MeshMaterial3d(material),
-        entity_transform(instance.origin, glam::Quat::IDENTITY),
-        Visibility::Hidden,
-        SourceEntity(id),
-        crate::visibility::PvsDraw::default(),
-        DrawTriangles(triangles),
-    ));
     let fallback = crate::assets::MaterialData::default();
     let definition = ctx.cache.definitions.get(&name).unwrap_or(&fallback);
-    if let Some(eye) = eye {
-        draw.insert(EyeMesh {
-            key: asset_key,
-            eye: eye.clone(),
-            scale: instance.scale,
-        });
-    } else if let Some(levels) = lod::levels_for_draw(
-        ctx.world,
-        id,
-        &name,
-        definition,
-        (&handle, animation.as_ref()),
-        (assets.meshes, state.shared_levels),
-    ) {
-        draw.insert(levels);
+    let levels = eye
+        .is_none()
+        .then(|| {
+            lod::levels_for_draw(
+                ctx.world,
+                id,
+                &name,
+                definition,
+                (&handle, animation.as_ref()),
+                (assets.meshes, state.shared_levels),
+            )
+        })
+        .flatten();
+    spawn_body_draw_entity(
+        commands,
+        ctx.cache,
+        BodyDrawTarget {
+            id,
+            instance,
+            transform: entity_transform(instance.origin, glam::Quat::IDENTITY),
+            visibility: Visibility::Hidden,
+        },
+        BodyDrawSpec {
+            name: &name,
+            mesh: handle,
+            material,
+            lit,
+            triangles,
+        },
+        BodyDrawExtras {
+            eye,
+            levels,
+            animation,
+        },
+    );
+}
+
+pub(super) fn npc_weapon_draw_keys(
+    ctx: &TemplateDrawWorld<'_>,
+    owner_rig: &modkit_core::animation::Rig,
+    id: usize,
+) -> std::collections::BTreeSet<String> {
+    let class = ctx.world.entities[id].class();
+    let mut keys: std::collections::BTreeSet<String> = ctx
+        .ai
+        .usable_weapons(class, &owner_rig.activities)
+        .into_iter()
+        .filter_map(|w| ctx.ai.weapon_model(&w))
+        .map(|m| format!("{m}#0"))
+        .collect();
+    if let Some(active) = ctx.ai.weapon_world_model(id) {
+        keys.insert(format!("{active}#0"));
     }
-    if lit {
-        draw.insert(ctx.cache.model_lit(id, instance, definition));
-    }
-    if let Some(animation) = animation {
-        if let Some(skel) = &animation.gpu {
-            draw.insert((
-                skel.component(),
-                bevy::camera::visibility::DynamicSkinnedMeshBounds,
-            ));
-        }
-        animation.insert_into(&mut draw);
-    }
+    keys
 }
 
 fn build_template_weapon_draws(
@@ -591,27 +738,35 @@ fn build_template_weapon_draws(
         return 0;
     }
     let asset_key = instance.asset_key();
+    let Some(owner_rig) = ctx.world.rigs.get(&asset_key) else {
+        return 0;
+    };
+    let keys = npc_weapon_draw_keys(ctx, owner_rig, id);
+    build_template_weapon_draws_for_keys(commands, assets, ctx, (instance, id), skeleton, &keys)
+}
+
+pub(super) fn build_template_weapon_draws_for_keys(
+    commands: &mut Commands,
+    assets: &mut TemplateDrawAssets<'_>,
+    ctx: &TemplateDrawWorld<'_>,
+    (instance, id): (&modkit_core::ModelInstance, usize),
+    skeleton: Option<&crate::gpu_skinning::Skeleton>,
+    keys: &std::collections::BTreeSet<String>,
+) -> usize {
+    if ctx.cpu_skinning {
+        return 0;
+    }
+    let asset_key = instance.asset_key();
     let (Some(skeleton), Some(owner_rig)) = (skeleton, ctx.world.rigs.get(&asset_key)) else {
         return 0;
     };
-    let class = ctx.world.entities[id].class();
-    let mut keys: std::collections::BTreeSet<String> = ctx
-        .ai
-        .usable_weapons(class, &owner_rig.activities)
-        .into_iter()
-        .filter_map(|w| ctx.ai.weapon_model(&w))
-        .map(|m| format!("{m}#0"))
-        .collect();
-    if let Some(active) = ctx.ai.weapon_world_model(id) {
-        keys.insert(format!("{active}#0"));
-    }
     let modulation = super::entity_modulation(ctx.world, id);
     let scale_mat = bevy::math::Mat4::from_scale(bevy::math::Vec3::splat(instance.scale));
     let mut draws = 0;
     for weapon_key in keys {
         let (Some(surfaces), Some(weapon_rig)) = (
-            ctx.world.model_assets.get(&weapon_key),
-            ctx.world.rigs.get(&weapon_key),
+            ctx.world.model_assets.get(weapon_key),
+            ctx.world.rigs.get(weapon_key),
         ) else {
             continue;
         };
@@ -631,7 +786,7 @@ fn build_template_weapon_draws(
                 WeaponBatchState {
                     instance,
                     id,
-                    weapon_key: &weapon_key,
+                    weapon_key,
                     owner_rig,
                     weapon_rig,
                     skeleton,
@@ -687,25 +842,17 @@ fn spawn_template_weapon_batch(
     mesh.asset_usage =
         bevy::asset::RenderAssetUsages::MAIN_WORLD | bevy::asset::RenderAssetUsages::RENDER_WORLD;
     animation.gpu = Some(merged.clone());
-    let mut draw = commands.spawn((
-        crate::campaign::MapOwned,
-        Name::new(name.clone()),
-        Mesh3d(assets.meshes.add(mesh)),
-        MeshMaterial3d(material),
-        entity_transform(state.instance.origin, glam::Quat::IDENTITY),
-        Visibility::Hidden,
-        SourceEntity(state.id),
-        NpcWeaponDraw(weapon_key),
-        crate::visibility::PvsDraw::default(),
-        DrawTriangles(triangles),
-        merged.component(),
-        bevy::camera::visibility::DynamicSkinnedMeshBounds,
-        animation,
-    ));
-    if lit {
-        let fallback = crate::assets::MaterialData::default();
-        let definition = ctx.cache.definitions.get(&name).unwrap_or(&fallback);
-        draw.insert(ctx.cache.model_lit(state.id, state.instance, definition));
-    }
+    spawn_npc_weapon_draw_entity(
+        commands,
+        ctx.cache,
+        (state.id, state.instance, &name, lit, triangles),
+        (
+            weapon_key,
+            assets.meshes.add(mesh),
+            material,
+            merged,
+            animation,
+        ),
+    );
     true
 }

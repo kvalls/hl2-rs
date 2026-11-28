@@ -35,25 +35,61 @@ pub(super) fn split_entity_batch(
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct MaterialDefs<'a> {
+    pub primary: &'a std::collections::BTreeMap<String, super::MaterialData>,
+    pub secondary: Option<&'a std::collections::BTreeMap<String, super::MaterialData>>,
+}
+
+impl<'a> MaterialDefs<'a> {
+    pub(crate) fn get(&self, name: &str) -> Option<&'a super::MaterialData> {
+        self.primary
+            .get(name)
+            .or_else(|| self.secondary.and_then(|s| s.get(name)))
+    }
+}
+
 /// A runtime entity's draws: one batch per material, its faces split by their flexes.
 pub(super) fn model_batches(
     surfaces: &[modkit_core::Surface],
     scale: f32,
     cache: &super::ModelCache,
+    entity: (&modkit_core::World, usize),
+    split_faces: bool,
+) -> Vec<(String, Batch)> {
+    model_batches_with(
+        surfaces,
+        scale,
+        MaterialDefs {
+            primary: &cache.definitions,
+            secondary: None,
+        },
+        &cache.faces,
+        entity,
+        split_faces,
+    )
+}
+
+/// Worker-safe variant of [`model_batches`] taking a definition lookup and face map.
+pub(super) fn model_batches_with(
+    surfaces: &[modkit_core::Surface],
+    scale: f32,
+    defs: MaterialDefs<'_>,
+    faces: &std::collections::BTreeMap<String, std::sync::Arc<FaceModel>>,
     (world, id): (&modkit_core::World, usize),
     split_faces: bool,
 ) -> Vec<(String, Batch)> {
     let scale = bevy::math::Mat4::from_scale(bevy::math::Vec3::splat(scale));
     let mut batches = std::collections::BTreeMap::<String, Batch>::new();
     for surface in surfaces.iter().filter(|s| !s.indices.is_empty()) {
-        let material = cache.definitions.get(&surface.material);
+        let material = defs.get(&surface.material);
         (batches.entry(surface.material.clone()).or_default()).append(surface, scale, material);
     }
     if !split_faces {
         return batches.into_iter().collect();
     }
     let split = |(name, batch): (String, Batch)| {
-        let parts = split_entity_batch(batch, world, &cache.faces, id);
+        let parts = split_entity_batch(batch, world, faces, id);
         parts.into_iter().map(move |batch| (name.clone(), batch))
     };
     batches.into_iter().flat_map(split).collect()

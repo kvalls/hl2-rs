@@ -85,6 +85,33 @@ impl ModelLevels {
     pub(super) fn root(&self) -> Handle<Mesh> {
         self.levels[0].mesh.clone()
     }
+
+    /// Assemble [`ModelLevels`] from a root mesh and coarser levels already built on a worker.
+    pub(super) fn from_prebuilt(
+        root: Handle<Mesh>,
+        root_triangles: usize,
+        root_vertices: Option<Arc<Vertices>>,
+        coarser: BuiltLevels,
+        meshes: &mut Assets<Mesh>,
+    ) -> Self {
+        let mut switches = Vec::with_capacity(1 + coarser.len());
+        switches.push(0.);
+        let mut levels = Vec::with_capacity(1 + coarser.len());
+        levels.push(Level {
+            mesh: root,
+            vertices: root_vertices,
+            triangles: root_triangles,
+        });
+        for (switch, level) in upload_levels(coarser, meshes) {
+            switches.push(switch);
+            levels.push(level);
+        }
+        Self {
+            switches,
+            levels,
+            current: 0,
+        }
+    }
 }
 
 /// A mesh of one triangle collapsed to a point: what a draw shows at a level whose model has no

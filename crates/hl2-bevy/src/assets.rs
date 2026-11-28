@@ -241,23 +241,14 @@ pub struct PreparedModel {
     /// Its breakable gibs/chunks by render key (the map preloads these per prop).
     pub gibs: BTreeMap<String, Vec<modkit_core::Surface>>,
 }
-/// Load a model on a worker thread (no GPU work): `known` materials are skipped.
-pub fn prepare_model(
-    vfs: &Vfs,
-    model: &str,
-    class: &str,
-    known: &std::collections::BTreeSet<String>,
-) -> Result<PreparedModel> {
-    let config = hl2_ui::config::Config::load_or_default();
-    prepare_model_with_config(vfs, model, class, known, &config)
-}
-/// Load a model on a worker thread with explicit video configuration.
-pub fn prepare_model_with_config(
+/// Load a model on a worker thread with explicit video configuration and block-compression support.
+pub fn prepare_model_with_options(
     vfs: &Vfs,
     model: &str,
     class: &str,
     known: &std::collections::BTreeSet<String>,
     config: &hl2_ui::config::Config,
+    allow_bc: bool,
 ) -> Result<PreparedModel> {
     let root_lod = config.video.root_lod();
     let picmip = config.video.picmip();
@@ -307,7 +298,7 @@ pub fn prepare_model_with_config(
             &mut frames,
             &mut decoded,
             &mut errors,
-            (picmip, hdr, false),
+            (picmip, hdr, allow_bc),
         );
         materials.insert(name, material);
     }

@@ -4,7 +4,7 @@
    "dead_code allowances": 11,
    "glob imports": 27,
    "mutable statics": 4,
-   "too_many_arguments allowances": 6
+   "too_many_arguments allowances": 5
   },
   "hl2-simulation": {
    "glob imports": 13,
@@ -343,7 +343,7 @@
  },
  "min_tests": {
   "hl2-advanced-options": 55,
-  "hl2-bevy": 318,
+  "hl2-bevy": 325,
   "hl2-debug": 61,
   "hl2-simulation": 918,
   "hl2-ui": 346,

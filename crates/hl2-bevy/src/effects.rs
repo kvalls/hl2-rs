@@ -143,6 +143,57 @@ pub(crate) struct GrenadeDraw {
 }
 /// One projectile model surface: mesh and material.
 pub(crate) type ModelPart = (Handle<Mesh>, Handle<rendering::SourceMaterial>);
+
+fn part_material(
+    material_name: &str,
+    cache: &rendering::ModelCache,
+    materials: &mut Assets<rendering::SourceMaterial>,
+) -> Handle<rendering::SourceMaterial> {
+    let fallback = crate::assets::MaterialData::default();
+    let definition = cache.definitions.get(material_name).unwrap_or(&fallback);
+    let base = definition
+        .base_path
+        .as_ref()
+        .and_then(|p| cache.textures.get(p))
+        .unwrap_or(&cache.white)
+        .clone();
+    materials.add(rendering::make_material(
+        definition,
+        base,
+        cache.white.clone(),
+        None,
+        (&cache.white, &cache.black_cube, &cache.flashlight),
+    ))
+}
+
+/// Build gib/projectile meshes on a worker thread before main-thread installation.
+pub(crate) fn prebuild_models(
+    models: BTreeMap<String, Vec<Surface>>,
+    new_defs: &BTreeMap<String, crate::assets::MaterialData>,
+    known_defs: &BTreeMap<String, crate::assets::MaterialData>,
+) -> BTreeMap<String, Vec<(String, Mesh)>> {
+    let fallback = crate::assets::MaterialData::default();
+    models
+        .into_iter()
+        .map(|(key, surfaces)| {
+            let parts = surfaces
+                .iter()
+                .map(|surface| {
+                    let definition = new_defs
+                        .get(&surface.material)
+                        .or_else(|| known_defs.get(&surface.material))
+                        .unwrap_or(&fallback);
+                    (
+                        surface.material.clone(),
+                        rendering::mesh_from_surface(surface, definition),
+                    )
+                })
+                .collect();
+            (key, parts)
+        })
+        .collect()
+}
+
 impl Effects {
     /// Gib models loaded after the map (DESIGN 14r part B) by render key, textured from
     /// the model cache like the map's gibs.
@@ -153,35 +204,27 @@ impl Effects {
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<rendering::SourceMaterial>,
     ) {
+        let prebuilt = prebuild_models(models, &BTreeMap::new(), &cache.definitions);
+        self.add_prebuilt_models(prebuilt, cache, meshes, materials);
+    }
+
+    /// Install gib/projectile meshes that were already built on a background worker.
+    pub(crate) fn add_prebuilt_models(
+        &mut self,
+        models: BTreeMap<String, Vec<(String, Mesh)>>,
+        cache: &rendering::ModelCache,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<rendering::SourceMaterial>,
+    ) {
         for (key, surfaces) in models {
             if self.grenade_meshes.contains_key(&key) {
                 continue;
             }
             let parts = surfaces
-                .iter()
-                .map(|surface| {
-                    let fallback = crate::assets::MaterialData::default();
-                    let definition = cache
-                        .definitions
-                        .get(&surface.material)
-                        .unwrap_or(&fallback);
-                    let base = definition
-                        .base_path
-                        .as_ref()
-                        .and_then(|p| cache.textures.get(p))
-                        .unwrap_or(&cache.white)
-                        .clone();
-                    let material = materials.add(rendering::make_material(
-                        definition,
-                        base,
-                        cache.white.clone(),
-                        None,
-                        (&cache.white, &cache.black_cube, &cache.flashlight),
-                    ));
-                    (
-                        meshes.add(rendering::mesh_from_surface(surface, definition)),
-                        material,
-                    )
+                .into_iter()
+                .map(|(material_name, mesh)| {
+                    let material = part_material(&material_name, cache, materials);
+                    (meshes.add(mesh), material)
                 })
                 .collect();
             self.grenade_meshes.insert(key, parts);

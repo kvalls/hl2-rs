@@ -7,7 +7,10 @@ use bevy::{
     ecs::resource::Resource,
     image::Image,
 };
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// The loaded map's GPU textures and material definitions, kept for models drawn after
 /// the map load (DESIGN 14r part B): texture handles by VTF path (shared with the map's
@@ -112,6 +115,44 @@ impl ModelCache {
         let mask = definition.envmap_mask_path.as_ref();
         definition.model_envmap && !self.plain && mask.is_none_or(|p| self.textures.contains_key(p))
     }
+}
+
+/// Convert a batch of worker-loaded materials into ready-to-insert Bevy `Image`s and stripped
+/// `MaterialData` definitions off the main thread.
+pub(crate) fn prebuild_materials(
+    loaded: BTreeMap<String, MaterialData>,
+    known_textures: &BTreeSet<String>,
+    filtering: hl2_ui::config::Filtering,
+) -> (Vec<(String, Image)>, BTreeMap<String, MaterialData>) {
+    let mut seen = known_textures.clone();
+    let mut images = Vec::new();
+    let mut definitions = BTreeMap::new();
+    for (name, mut material) in loaded {
+        let mut convert =
+            |image: Option<Arc<source_assets::vtf::GpuImage>>, path: &Option<String>, repeat| {
+                let (Some(image), Some(path)) = (image, path) else {
+                    return;
+                };
+                if !seen.insert(path.clone()) {
+                    return;
+                }
+                let owned = Arc::try_unwrap(image).unwrap_or_else(|a| (*a).clone());
+                images.push((
+                    path.clone(),
+                    gpu_image_filtered(owned, repeat, false, filtering),
+                ));
+            };
+        convert(material.base.take(), &material.base_path, true);
+        convert(material.iris.take(), &material.iris_path, false);
+        convert(
+            material.envmap_mask.take(),
+            &material.envmap_mask_path,
+            true,
+        );
+        strip_pixels(&mut material);
+        definitions.insert(name, material);
+    }
+    (images, definitions)
 }
 
 /// A material definition without decoded images (their GPU copies stay in ModelCache).
