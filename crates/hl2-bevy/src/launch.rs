@@ -181,6 +181,10 @@ pub(super) fn add_presentation_systems(app: &mut App) {
             rendering::variant_warmup::warm_world_variants
                 .before(rendering::variant_warmup::warm_hidden_variants)
                 .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>),
+            effects::warmup::warm_effect_variants
+                .before(rendering::variant_warmup::warm_hidden_variants)
+                .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>)
+                .run_if(crate::isolation::run_effects),
             effects::present.run_if(crate::isolation::run_effects),
             effects::present_gibs.run_if(crate::isolation::run_effects),
             studio_decals::present,

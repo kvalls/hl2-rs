@@ -101,6 +101,7 @@ pub(crate) fn update(
     mut host: ResMut<HostFlashlight>,
     mut camera: FlyCameraQuery,
     mut lights: Query<(&mut Transform, &mut SpotLight), Without<FlyCamera>>,
+    warmup: Option<Res<crate::rendering::variant_warmup::VariantWarmup>>,
 ) {
     let Some(mut game) = game else {
         return;
@@ -156,6 +157,14 @@ pub(crate) fn update(
         host.placer
             .place(view(camera), &trace, (power, context.now as f32))
     });
+    // Behind the loading cover (the variant warm-up) a light with the flashlight's settings is lit
+    // at the camera, so its shadow views and the camera's light clusters compile there, not at the
+    // first switch-on in play. Every map draw is unculled then, so each caster's variant is drawn.
+    let warming = warmup.is_some_and(|w| w.active()) && !sim.background_level;
+    let placed = placed.or_else(|| {
+        let (_, camera, _) = camera.single().ok().filter(|_| warming)?;
+        Some(warming_light(view(camera)))
+    });
     host.light = placed;
     let detail = ui
         .as_ref()
@@ -163,6 +172,23 @@ pub(crate) fn update(
     host.depth_shadows = depth::enabled(placed, detail == Some(hl2_ui::config::ShadowDetail::High));
     show(&mut commands, host, &mut lights);
     sync_camera_clusters(&mut commands, &mut camera, host.light.is_some());
+}
+
+/// The warm-up's light: the flashlight's beam (45 degrees, 4-750 units, linear attenuation on so
+/// the High depth pass runs) from the camera. Only its kind matters to the pipelines it compiles.
+fn warming_light(
+    (origin, direction, right, up): (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3),
+) -> Light {
+    Light {
+        origin,
+        direction,
+        right,
+        up,
+        fov: 45.,
+        near: 4.,
+        far: 750.,
+        attenuation: [0., 100., 0.],
+    }
 }
 
 /// Spawns, moves or removes the flashlight's spot light.
@@ -230,6 +256,7 @@ impl bevy::app::Plugin for FlashlightPlugin {
             bevy::app::PostUpdate,
             update
                 .before(crate::rendering::present_lighting)
+                .before(crate::rendering::variant_warmup::warm_hidden_variants)
                 .before(bevy::transform::TransformSystems::Propagate),
         );
     }
@@ -310,5 +337,75 @@ mod tests {
             Some(ClusterConfig::Single)
         ));
         let _ = Update;
+    }
+
+    fn warming_test_app(background_level: bool) -> (bevy::app::App, Entity) {
+        use crate::rendering::variant_warmup::{VariantWarmup, warm_hidden_variants};
+        use bevy::app::{App, Update};
+        use bevy::ecs::schedule::IntoScheduleConfigs;
+        let mut app = App::new();
+        let mut console = Console::new(Default::default());
+        console.source.config.video.advanced.shadow_detail = hl2_ui::config::ShadowDetail::High;
+        let mut sim = Simulation::new(
+            &modkit_core::World::default(),
+            glam::Vec3::ZERO,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+        sim.background_level = background_level;
+        app.insert_resource(Time::<Virtual>::default());
+        app.insert_resource(console);
+        app.insert_resource(Campaign::default());
+        app.insert_resource(Gameplay::synthetic(modkit_core::World::default()));
+        app.insert_resource(sim);
+        app.insert_resource(HostFlashlight::default());
+        app.insert_resource(VariantWarmup::new());
+        let cam = app.world_mut().spawn((FlyCamera, Transform::IDENTITY)).id();
+        app.add_systems(
+            Update,
+            (update.before(warm_hidden_variants), warm_hidden_variants),
+        );
+        (app, cam)
+    }
+
+    #[test]
+    fn flashlight_warms_behind_loading_cover_skips_background_and_cleans_up() {
+        let (mut bg_app, bg_cam) = warming_test_app(true);
+        bg_app.update();
+        assert!(bg_app.world().resource::<HostFlashlight>().light.is_none());
+        assert!(!bg_app.world().resource::<HostFlashlight>().depth_shadows);
+        assert!(matches!(
+            bg_app.world().get::<ClusterConfig>(bg_cam),
+            Some(ClusterConfig::Single)
+        ));
+
+        let (mut app, cam) = warming_test_app(false);
+        app.update();
+        let host = app.world().resource::<HostFlashlight>();
+        assert!(host.light.is_some());
+        assert!(host.depth_shadows);
+        assert!(host.entity.is_some());
+        assert!(matches!(
+            app.world().get::<ClusterConfig>(cam),
+            Some(ClusterConfig::FixedZ { .. })
+        ));
+        let mut spots = app.world_mut().query::<&SpotLight>();
+        assert_eq!(spots.iter(app.world()).count(), 1);
+
+        for _ in 0..4 {
+            app.update();
+        }
+        let host = app.world().resource::<HostFlashlight>();
+        assert!(host.light.is_none());
+        assert!(!host.depth_shadows);
+        assert!(host.entity.is_none());
+        assert!(matches!(
+            app.world().get::<ClusterConfig>(cam),
+            Some(ClusterConfig::Single)
+        ));
+        let mut spots = app.world_mut().query::<&SpotLight>();
+        assert_eq!(spots.iter(app.world()).count(), 0);
     }
 }

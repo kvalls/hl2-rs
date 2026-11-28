@@ -8,6 +8,7 @@ mod model_reading;
 mod quads;
 mod shots;
 mod sprite_modes;
+pub(crate) mod warmup;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
 use bevy::{
     asset::RenderAssetUsages,
