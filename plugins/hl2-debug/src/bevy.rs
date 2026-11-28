@@ -4,6 +4,7 @@ pub mod background;
 pub mod host;
 pub mod input;
 mod map_dump;
+pub mod objectives;
 pub mod repeat;
 
 pub fn install(app: &mut bevy::prelude::App) {

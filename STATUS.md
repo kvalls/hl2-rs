@@ -1,5 +1,24 @@
 # STATUS
 
+## Debug objectives: timed playtest plans in hl2-debug (2026-11-28)
+
+`hl2-debug` runs JSON plans of timed tasks for guided profiling captures
+(`debug_obj load|push|start|pause|resume|skip|stop|clear|status`, locally, as
+`+debug_obj` startup commands and over RCON). Tasks form a graph: sequential
+steps, `after` lists and parallel groups with optional members. A card in the
+retail key-hint look lists the tasks available now, with live progress, and
+`render.simulation.debug_objectives` stamps every transition with
+`unix_seconds` and `stage_sample`. Core gained two generic services: the
+public hint-card painter `hl2_ui::hud::key_hint` (which the retail key hint
+draws through) and `Simulation::finish_trace`.
+
+Evidence: 94 hl2-debug unit tests, the hint-card and trace-finish core tests,
+and the packaged `debug_objectives` replay (every task outcome and the
+timeline). A busy six-task card costs about 0.05 ms a frame (`PostUpdate`
+medians, headless `--profile`, 3 runs each); an idle runner costs nothing
+measurable. Live interactive play with a profiler running
+and Windows runtime are **not tested**.
+
 ## Console history across launches moved to hl2-debug (2026-11-27)
 
 Retail keeps the console command history for one run only (Source SDK

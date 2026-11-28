@@ -89,12 +89,21 @@ pub struct ProfilingSnapshot {
     pub trace: Option<TraceRecorder>,
 }
 
+/// Why a frame finishes the trace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TraceFinish {
+    /// The file reached [`TraceRecording::max_bytes`].
+    SizeLimit,
+    /// The host asked for it (`Simulation::finish_trace`).
+    Requested,
+}
+
 /// What one frame asks of the recorders.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Actions {
     gameplay_started: bool,
     start_trace: bool,
-    finish_trace: bool,
+    finish_trace: Option<TraceFinish>,
     restart_stages: bool,
 }
 
@@ -143,8 +152,15 @@ impl Profiling {
             .map(|totals| totals())
     }
     /// One frame: `gameplay` when the world runs for the player; `recorded`, the stage samples
-    /// kept so far.
-    fn update(&mut self, now: Instant, gameplay: bool, recorded: Option<usize>) -> Actions {
+    /// kept so far; `finish_requested` finishes a recording trace as its size limit does (it has
+    /// no effect on a frame where the trace waits for gameplay, or after the trace finished).
+    fn update(
+        &mut self,
+        now: Instant,
+        gameplay: bool,
+        recorded: Option<usize>,
+        finish_requested: bool,
+    ) -> Actions {
         let mut actions = Actions::default();
         if gameplay {
             if self.gameplay_started.is_none() {
@@ -164,7 +180,7 @@ impl Profiling {
         let stages = self
             .stages
             .then(|| self.stage_recorder(now, recorded, &actions));
-        let trace = self.trace_recorder(now, &mut actions);
+        let trace = self.trace_recorder(now, finish_requested, &mut actions);
         self.snapshot = ProfilingSnapshot { stages, trace };
         actions
     }
@@ -190,7 +206,12 @@ impl Profiling {
             frames,
         }
     }
-    fn trace_recorder(&mut self, now: Instant, actions: &mut Actions) -> Option<TraceRecorder> {
+    fn trace_recorder(
+        &mut self,
+        now: Instant,
+        finish_requested: bool,
+        actions: &mut Actions,
+    ) -> Option<TraceRecorder> {
         let trace = self.trace.as_ref()?;
         let Some(started) = self.gameplay_started else {
             return Some(TraceRecorder {
@@ -199,21 +220,27 @@ impl Profiling {
                 bytes: None,
             });
         };
-        if self.trace_finished.is_none()
-            && let Some(file) = trace.file.as_ref()
-            && self
-                .trace_read
-                .is_none_or(|read| now.duration_since(read) >= TRACE_SIZE_INTERVAL)
-        {
-            self.trace_read = Some(now);
-            self.trace_bytes = std::fs::metadata(file).ok().map(|m| m.len());
-        }
-        if self.trace_finished.is_none()
-            && let (Some(limit), Some(bytes)) = (trace.max_bytes, self.trace_bytes)
-            && bytes >= limit
-        {
-            self.trace_finished = Some(now);
-            actions.finish_trace = true;
+        if self.trace_finished.is_none() {
+            if let Some(file) = trace.file.as_ref()
+                && self
+                    .trace_read
+                    .is_none_or(|read| now.duration_since(read) >= TRACE_SIZE_INTERVAL)
+            {
+                self.trace_read = Some(now);
+                self.trace_bytes = std::fs::metadata(file).ok().map(|m| m.len());
+            }
+            let at_limit = matches!(
+                (trace.max_bytes, self.trace_bytes),
+                (Some(limit), Some(bytes)) if bytes >= limit
+            );
+            actions.finish_trace = if at_limit {
+                Some(TraceFinish::SizeLimit)
+            } else {
+                finish_requested.then_some(TraceFinish::Requested)
+            };
+            if actions.finish_trace.is_some() {
+                self.trace_finished = Some(now);
+            }
         }
         let state = if self.trace_finished.is_some() {
             RecorderState::Finished
@@ -255,10 +282,11 @@ fn update(
     if let Some(performance) = performance.as_deref() {
         performance.set_loading(sim.as_deref().is_some_and(|sim| sim.loading()));
     }
+    let finish_requested = sim.as_deref().is_some_and(|sim| sim.finish_trace);
     let gameplay = sim.is_some_and(|sim| !sim.paused() && !sim.background_level)
         && !ui.is_some_and(|ui| ui.source.paused());
     let recorded = performance.as_deref().map(|p| p.recorded(FRAME_TOTAL));
-    let actions = profiling.update(Instant::now(), gameplay, recorded);
+    let actions = profiling.update(Instant::now(), gameplay, recorded, finish_requested);
     if actions.gameplay_started {
         bevy::log::info!("profiling: gameplay started");
         if let Some(performance) = performance.as_deref() {
@@ -276,25 +304,32 @@ fn update(
         let file = profiling.trace.as_ref().and_then(|t| t.file.as_deref());
         (switch.0)(TraceCommand::Start(file));
     }
-    if actions.finish_trace
+    if let Some(reason) = actions.finish_trace
         && let Some(switch) = switch.as_deref()
     {
-        let bytes = profiling
-            .snapshot()
-            .trace
-            .and_then(|t| t.bytes)
-            .unwrap_or(0);
-        bevy::log::warn!(
-            "trace reached size limit ({:.2} GB); finishing trace cleanly",
-            bytes as f64 / (1024. * 1024. * 1024.)
-        );
+        match reason {
+            TraceFinish::SizeLimit => {
+                let bytes = profiling
+                    .snapshot()
+                    .trace
+                    .and_then(|t| t.bytes)
+                    .unwrap_or(0);
+                bevy::log::warn!(
+                    "trace reached size limit ({:.2} GB); finishing trace cleanly",
+                    bytes as f64 / (1024. * 1024. * 1024.)
+                );
+            }
+            TraceFinish::Requested => bevy::log::info!("trace finished on request"),
+        }
         (switch.0)(TraceCommand::Finish);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Actions, Profiling, RecorderState, STAGE_WARM_UP_FRAMES, TraceRecording};
+    use super::{
+        Actions, Profiling, RecorderState, STAGE_WARM_UP_FRAMES, TraceFinish, TraceRecording,
+    };
     use std::time::{Duration, Instant};
 
     #[test]
@@ -303,20 +338,25 @@ mod tests {
         let mut p = Profiling::new(true, None);
         // Menu and loading frames: nothing starts.
         for _ in 0..500 {
-            assert_eq!(p.update(t0, false, Some(4096)), Actions::default());
+            assert_eq!(p.update(t0, false, Some(4096), false), Actions::default());
         }
         assert_eq!(p.snapshot().stages.unwrap().state, RecorderState::Idle);
         for frame in 1..STAGE_WARM_UP_FRAMES {
-            let step = p.update(t0 + Duration::from_secs(1), true, Some(frame as usize));
+            let step = p.update(
+                t0 + Duration::from_secs(1),
+                true,
+                Some(frame as usize),
+                false,
+            );
             assert_eq!(step.gameplay_started, frame == 1);
         }
         assert_eq!(p.snapshot().stages.unwrap().state, RecorderState::Idle);
-        let actions = p.update(t0 + Duration::from_secs(2), true, Some(200));
+        let actions = p.update(t0 + Duration::from_secs(2), true, Some(200), false);
         assert!(actions.restart_stages && !actions.start_trace && !actions.gameplay_started);
         let s = p.snapshot().stages.unwrap();
         assert_eq!((s.state, s.frames), (RecorderState::Recording, 0));
-        p.update(t0 + Duration::from_secs(5), false, Some(4096));
-        p.update(t0 + Duration::from_secs(9), true, Some(8192));
+        p.update(t0 + Duration::from_secs(5), false, Some(4096), false);
+        p.update(t0 + Duration::from_secs(9), true, Some(8192), false);
         let s = p.snapshot().stages.unwrap();
         assert_eq!((s.state, s.frames), (RecorderState::Recording, 8192));
         assert_eq!(s.elapsed, Duration::from_secs(7));
@@ -327,17 +367,17 @@ mod tests {
     fn the_trace_starts_once_with_gameplay_and_times_from_there() {
         let t0 = Instant::now();
         let mut p = Profiling::new(false, Some(TraceRecording::default()));
-        assert_eq!(p.update(t0, false, None), Actions::default());
+        assert_eq!(p.update(t0, false, None, false), Actions::default());
         let trace = p.snapshot().trace.unwrap();
         assert_eq!((trace.state, trace.bytes), (RecorderState::Idle, None));
-        let actions = p.update(t0 + Duration::from_secs(4), true, None);
+        let actions = p.update(t0 + Duration::from_secs(4), true, None, false);
         assert!(actions.gameplay_started && actions.start_trace && !actions.restart_stages);
         assert!(
-            !p.update(t0 + Duration::from_secs(5), false, None)
+            !p.update(t0 + Duration::from_secs(5), false, None, false)
                 .gameplay_started
         );
         assert!(
-            !p.update(t0 + Duration::from_secs(6), true, None)
+            !p.update(t0 + Duration::from_secs(6), true, None, false)
                 .start_trace
         );
         let trace = p.snapshot().trace.unwrap();
@@ -346,14 +386,17 @@ mod tests {
         assert!(p.snapshot().stages.is_none());
     }
 
-    #[test]
-    fn trace_stays_idle_while_ui_paused_or_window_unfocused_and_starts_on_gameplay() {
+    /// The trace events a test app's `TraceSwitch` received.
+    type TraceEvents = std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>;
+
+    /// An app with the status installed for a trace build, a primary window (`focused` or not)
+    /// and a `TraceSwitch` that records each command it gets.
+    fn trace_app(focused: bool) -> (bevy::prelude::App, bevy::prelude::Entity, TraceEvents) {
         use bevy::prelude::*;
         use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, WindowResolution};
-        use std::sync::{Arc, Mutex};
 
         let mut app = App::new();
-        let events: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let events = TraceEvents::default();
         let recorded = events.clone();
 
         app.add_plugins((MinimalPlugins, crate::ui_system::UiPlugin))
@@ -389,7 +432,7 @@ mod tests {
             .spawn((
                 Window {
                     resolution: WindowResolution::new(1024, 768),
-                    focused: false,
+                    focused,
                     ..default()
                 },
                 CursorOptions {
@@ -400,58 +443,128 @@ mod tests {
                 PrimaryWindow,
             ))
             .id();
+        (app, window, events)
+    }
+
+    fn trace_state(app: &bevy::prelude::App) -> RecorderState {
+        app.world()
+            .resource::<Profiling>()
+            .snapshot()
+            .trace
+            .unwrap()
+            .state
+    }
+
+    fn set_console_mode(app: &mut bevy::prelude::App, mode: hl2_ui::console::Mode) {
+        app.world_mut()
+            .resource_mut::<crate::ui_host::Console>()
+            .source
+            .set_mode(mode);
+    }
+
+    #[test]
+    fn trace_stays_idle_while_ui_paused_or_window_unfocused_and_starts_on_gameplay() {
+        let (mut app, window, events) = trace_app(false);
 
         // Unfocused window: `update_ui` pauses before `status::update` inspects gameplay.
         app.update();
         assert!(events.lock().unwrap().is_empty());
-        assert_eq!(
-            app.world()
-                .resource::<Profiling>()
-                .snapshot()
-                .trace
-                .unwrap()
-                .state,
-            RecorderState::Idle
-        );
+        assert_eq!(trace_state(&app), RecorderState::Idle);
 
         // Focused window with console open: trace still stays idle.
         app.world_mut()
             .entity_mut(window)
-            .get_mut::<Window>()
+            .get_mut::<bevy::prelude::Window>()
             .unwrap()
             .focused = true;
-        app.world_mut()
-            .resource_mut::<crate::ui_host::Console>()
-            .source
-            .set_mode(hl2_ui::console::Mode::Console);
+        set_console_mode(&mut app, hl2_ui::console::Mode::Console);
         app.update();
         assert!(events.lock().unwrap().is_empty());
-        assert_eq!(
-            app.world()
-                .resource::<Profiling>()
-                .snapshot()
-                .trace
-                .unwrap()
-                .state,
-            RecorderState::Idle
-        );
+        assert_eq!(trace_state(&app), RecorderState::Idle);
 
         // Console closed into gameplay: trace starts cleanly once.
-        app.world_mut()
-            .resource_mut::<crate::ui_host::Console>()
-            .source
-            .set_mode(hl2_ui::console::Mode::Gameplay);
+        set_console_mode(&mut app, hl2_ui::console::Mode::Gameplay);
         app.update();
         assert_eq!(*events.lock().unwrap(), vec!["start"]);
+        assert_eq!(trace_state(&app), RecorderState::Recording);
+    }
+
+    #[test]
+    fn the_simulation_finish_request_finishes_the_trace_once() {
+        let (mut app, _, events) = trace_app(true);
+        set_console_mode(&mut app, hl2_ui::console::Mode::Gameplay);
+        app.update();
+        assert_eq!(*events.lock().unwrap(), vec!["start"]);
+
+        app.world_mut()
+            .resource_mut::<crate::simulation::Simulation>()
+            .finish_trace = true;
+        app.update();
+        assert_eq!(*events.lock().unwrap(), vec!["start", "finish"]);
+        assert_eq!(trace_state(&app), RecorderState::Finished);
+        assert!(!app.world().resource::<Profiling>().trace_recording());
+
+        // The request stays set: later frames finish nothing more.
+        app.update();
+        app.update();
+        assert_eq!(*events.lock().unwrap(), vec!["start", "finish"]);
+        assert_eq!(trace_state(&app), RecorderState::Finished);
+    }
+
+    #[test]
+    fn a_request_finishes_a_recording_trace_once_and_freezes_elapsed() {
+        let t0 = Instant::now();
+        let mut p = Profiling::new(false, Some(TraceRecording::default()));
+        let start = p.update(t0, true, None, false);
+        assert!(start.start_trace && start.finish_trace.is_none());
+        assert!(p.trace_recording());
+
+        let finish = p.update(t0 + Duration::from_secs(2), true, None, true);
+        assert_eq!(finish.finish_trace, Some(TraceFinish::Requested));
+        assert!(!finish.start_trace && !p.trace_recording());
+        let snap = p.snapshot().trace.unwrap();
+        assert_eq!(snap.state, RecorderState::Finished);
+        assert_eq!(snap.elapsed, Duration::from_secs(2));
+
+        // Repeated requests, paused or not, do nothing and the elapsed time stays frozen.
+        for (secs, gameplay) in [(3, true), (4, false), (9, true)] {
+            let again = p.update(t0 + Duration::from_secs(secs), gameplay, None, true);
+            assert_eq!(again, Actions::default());
+            let snap = p.snapshot().trace.unwrap();
+            assert_eq!(snap.state, RecorderState::Finished);
+            assert_eq!(snap.elapsed, Duration::from_secs(2));
+        }
+    }
+
+    #[test]
+    fn a_request_while_the_trace_waits_for_gameplay_does_nothing_until_it_records() {
+        let t0 = Instant::now();
+        let mut p = Profiling::new(false, Some(TraceRecording::default()));
+        for _ in 0..10 {
+            assert_eq!(p.update(t0, false, None, true), Actions::default());
+        }
+        let trace = p.snapshot().trace.unwrap();
+        assert_eq!((trace.state, trace.bytes), (RecorderState::Idle, None));
+        assert!(!p.trace_recording());
+
+        // A request still set when gameplay starts finishes the trace on its first frame,
+        // as the size limit does.
+        let first = p.update(t0 + Duration::from_secs(1), true, None, true);
+        assert!(first.start_trace);
+        assert_eq!(first.finish_trace, Some(TraceFinish::Requested));
+        let trace = p.snapshot().trace.unwrap();
         assert_eq!(
-            app.world()
-                .resource::<Profiling>()
-                .snapshot()
-                .trace
-                .unwrap()
-                .state,
-            RecorderState::Recording
+            (trace.state, trace.elapsed),
+            (RecorderState::Finished, Duration::ZERO)
         );
+
+        // Without a trace there is nothing to finish.
+        let mut stages_only = Profiling::new(true, None);
+        for gameplay in [false, true] {
+            let actions = stages_only.update(t0, gameplay, None, true);
+            assert!(actions.finish_trace.is_none() && !actions.start_trace);
+        }
+        assert!(stages_only.snapshot().trace.is_none());
     }
 
     #[test]
@@ -472,8 +585,9 @@ mod tests {
                 allocations: None,
             }),
         );
-        let first = p.update(t0, true, None);
-        assert!(first.start_trace && first.finish_trace);
+        let first = p.update(t0, true, None, false);
+        assert!(first.start_trace);
+        assert_eq!(first.finish_trace, Some(TraceFinish::SizeLimit));
         assert!(!p.trace_recording());
         let snap = p.snapshot().trace.unwrap();
         assert_eq!(snap.state, RecorderState::Finished);
@@ -489,21 +603,22 @@ mod tests {
                 allocations: None,
             }),
         );
-        let a0 = p2.update(t0, true, None);
-        assert!(a0.start_trace && !a0.finish_trace);
+        let a0 = p2.update(t0, true, None, false);
+        assert!(a0.start_trace && a0.finish_trace.is_none());
         assert!(p2.trace_recording());
 
         std::fs::write(&path, [b'b'; 80]).unwrap();
-        let a1 = p2.update(t0 + Duration::from_secs(1), true, None);
-        assert!(a1.finish_trace);
+        // The size limit wins over a request on the same frame, so its warning is logged.
+        let a1 = p2.update(t0 + Duration::from_secs(1), true, None, true);
+        assert_eq!(a1.finish_trace, Some(TraceFinish::SizeLimit));
         assert!(!p2.trace_recording());
         let s1 = p2.snapshot().trace.unwrap();
         assert_eq!(s1.state, RecorderState::Finished);
         assert_eq!(s1.bytes, Some(80));
         assert_eq!(s1.elapsed, Duration::from_secs(1));
 
-        let a2 = p2.update(t0 + Duration::from_secs(5), true, None);
-        assert!(!a2.finish_trace);
+        let a2 = p2.update(t0 + Duration::from_secs(5), true, None, false);
+        assert!(a2.finish_trace.is_none());
         assert_eq!(p2.snapshot().trace.unwrap().elapsed, Duration::from_secs(1));
 
         let _ = std::fs::remove_file(&path);

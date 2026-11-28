@@ -40,6 +40,21 @@ Dependencies point one way: application (`apps/hl2rs`, package `hl2-app`) -> plu
 | `hl2-advanced-options` | Potato items below retail's lowest in Model, Texture, Shader, Shadow and Filtering; Advanced and Ultra motion blur, Fit Display and the extra aspect choices, the 15-second keep-or-revert dialog (on an aspect-choice change), vertical and viewmodel FOV |
 | `hl2-debug` | `viewmodel_debug_mode`, `background_debug_mode`, the console command history saved across launches (`hl2-console-history.txt` next to the settings file; retail keeps it for one run), F1 statistics (shown or hidden is saved in `extensions.developer_overlay`; when a profiler runs, header rows give the `--profile` and trace state (idle until gameplay starts), elapsed time and trace size), `ai_enable [0|1]` (retail has only `ai_disable`), `background_force_default_blur [0|1]` and its `-` key, F2 flight shortcut, F3 loadout shortcut, F4 NPC and prop panel, their tuning and presentation, non-retail console shortcuts (`Ctrl+R` reverse history search and `#HL2RS_Console_ReverseSearch`, `Ctrl+U/K/W/E/L`, `Ctrl+Backspace/Delete`, and macOS `Option` word / `Command` line navigation & deletion); the agent link (`agent_status <thinking|waiting|clear|text>` controls a temporary console status pinned at the bottom of the console until the next remote chat reply, `ui_dump`: the UI state as one JSON line for a debugging agent following the console log or the remote console; `npc_dump [radius|id <entity>]`: live NPC AI, actbusy, and goal state as one JSON line; `map_dump [page <first_id>]` lists up to 12 loaded entities by ID and returns the next ID, and `map_dump near <x> <y> <z> <radius>` returns the closest 12 live entity origins in range and the total matching count; `agent_resume`: the launch arguments that restart at the same map, view and open menus) |
 
+`hl2-debug` also runs timed playtest plans, called debug objectives. They are a graph of
+sequential steps and parallel groups with optional tasks, driven by
+`debug_obj <load <path>|push <json>|start|pause|resume|skip [id]|stop|clear|status>`
+(local console, `+debug_obj` startup commands and RCON). The portable runner is
+`objectives/`; the adapter is `bevy/objectives/`. It polls in `input()`, draws its card in
+`present()`, and reports `render.simulation.debug_objectives`. A core-only build has no
+objectives state, command or frame work, and an idle runner returns at once from every hook.
+Two generic core services back it, both used by core itself:
+
+- the public hint-card painter `hl2_ui::hud::key_hint`, which the retail key hint draws
+  through;
+- `Simulation::finish_trace`, which finishes the trace like the size limit does.
+
+The user guide is `non-retail-features.md`; the design is `DESIGN.md` (Debug objectives).
+
 With `sv_cheats 1`, `hl2-debug` registers
 `spawn_at <class> pos <x> <y> <z>`. It supports NPC classes and the F4 NPC variants,
 loose pickups, world weapons and `prop_physics`. Optional key-value pairs are
@@ -102,6 +117,9 @@ Opaque events (`Effect::Extension`, the replay `extension` field, UI `Action::Ex
 - Plugin developer text in the F4 panel and debug overlays still has English literals, and the string audit does not scan `plugins/`.
 - F4 usable-weapon resolution (`source_assets::animation::activity_names`) and the Props listing both start on background threads when a map is adopted, so opening F4 immediately after a load can briefly show the initial subset until both background scans finish. A generic prepare hook on the loading worker would precompute both earlier.
 - Packaged replays assume both plugins, so other selections have no replay coverage.
+- Debug objectives read the profiler status only in `present()`. Under `--no-hud`,
+  `after_profile_warmup` therefore starts with gameplay and the card's capture row is absent.
+  `func_button` presses have no per-entity state to observe, so there is no button predicate.
 - Not gaps: the window-following frame, the projection parameter and the background-selection services stay in core as generic mechanisms, because they pass the core test.
 - `modkit_core::ModPlugin` is an older, unused simulation contract, not this mechanism.
 

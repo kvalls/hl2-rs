@@ -1,0 +1,340 @@
+//! Evaluates a task's condition tree against the snapshot, with per-node state captured when
+//! the task unlocks. Transient one-tick events are never tested directly: everything compares
+//! monotonic session counters with the task's [`Baseline`].
+use super::plan::{Condition, ProjectileKind};
+use super::world::{Counters, EntityRef, Pose, WorldSnapshot};
+use glam::Vec3;
+use std::time::Duration;
+
+/// What a task shows as progress: its first measurable leaf.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Progress {
+    #[default]
+    None,
+    /// Units left to the target point.
+    Distance {
+        units: f32,
+    },
+    Held {
+        seconds: f64,
+        of: f64,
+    },
+    Count {
+        done: u64,
+        of: u64,
+    },
+    Moved {
+        units: f32,
+        degrees: f32,
+    },
+}
+
+/// The facts a task compares against, captured when it unlocks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Baseline {
+    pub counters: Counters,
+    /// Runtime entities created before the task unlocked.
+    pub spawned: usize,
+}
+impl Baseline {
+    pub fn capture(world: &WorldSnapshot<'_>) -> Self {
+        Self {
+            counters: world.counters,
+            spawned: world.spawned.len(),
+        }
+    }
+}
+
+/// Per-node state, in the tree's pre-order.
+#[derive(Clone, Debug, PartialEq)]
+enum NodeState {
+    Stateless,
+    Flashlight { seen_other: bool },
+    Hold { since: Option<Duration> },
+    Spawned { seen: usize, matched: u64 },
+    Moved { base: Option<Pose> },
+}
+
+/// One frame's inputs to an evaluation.
+pub struct Eval<'a, 'w> {
+    pub world: &'a WorldSnapshot<'w>,
+    pub baseline: &'a Baseline,
+    /// Objective time now.
+    pub active: Duration,
+}
+
+/// A condition tree's state for one task.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracker {
+    states: Vec<NodeState>,
+}
+impl Tracker {
+    pub fn new(condition: &Condition, world: &WorldSnapshot<'_>) -> Self {
+        let mut states = Vec::new();
+        initial_states(condition, world, &mut states);
+        Self { states }
+    }
+    /// Whether the condition holds now, and its progress. Call only on live frames: holds
+    /// neither advance nor reset while the session is paused.
+    pub fn evaluate(&mut self, condition: &Condition, eval: &Eval<'_, '_>) -> (bool, Progress) {
+        let mut cursor = 0;
+        let mut progress = Progress::None;
+        let met = self.node(condition, eval, &mut cursor, &mut progress);
+        (met, progress)
+    }
+    fn node(
+        &mut self,
+        condition: &Condition,
+        eval: &Eval<'_, '_>,
+        cursor: &mut usize,
+        progress: &mut Progress,
+    ) -> bool {
+        let index = *cursor;
+        *cursor += 1;
+        match condition {
+            // Every child is evaluated (no short circuit), so stateful children such as holds
+            // and toggles keep their state current.
+            Condition::All(list) => {
+                let mut met = true;
+                for child in list {
+                    met &= self.node(child, eval, cursor, progress);
+                }
+                met
+            }
+            Condition::Any(list) => {
+                let mut met = false;
+                for child in list {
+                    met |= self.node(child, eval, cursor, progress);
+                }
+                met
+            }
+            Condition::Not(inner) => !self.node(inner, eval, cursor, progress),
+            Condition::Hold { seconds, during } => {
+                let mut inner = Progress::None;
+                let holding = during
+                    .as_ref()
+                    .is_none_or(|c| self.node(c, eval, cursor, &mut inner));
+                let NodeState::Hold { since } = &mut self.states[index] else {
+                    unreachable!("hold state")
+                };
+                let held = if holding {
+                    eval.active - *since.get_or_insert(eval.active)
+                } else {
+                    *since = None;
+                    Duration::ZERO
+                };
+                let shown = if holding || inner == Progress::None {
+                    Progress::Held {
+                        seconds: held.as_secs_f64(),
+                        of: *seconds,
+                    }
+                } else {
+                    inner
+                };
+                note(progress, shown);
+                held.as_secs_f64() >= *seconds
+            }
+            leaf => self.leaf(leaf, index, eval, progress),
+        }
+    }
+    fn leaf(
+        &mut self,
+        condition: &Condition,
+        index: usize,
+        eval: &Eval<'_, '_>,
+        progress: &mut Progress,
+    ) -> bool {
+        let world = eval.world;
+        let base = &eval.baseline.counters;
+        let now = &world.counters;
+        let mut count = |done: u64, of: u64| {
+            note(progress, Progress::Count { done, of });
+            done >= of
+        };
+        match condition {
+            Condition::Reach {
+                pos,
+                radius,
+                yaw,
+                pitch,
+                angle_tol,
+            } => {
+                let units = world.eye.distance(Vec3::from(*pos));
+                note(progress, Progress::Distance { units });
+                let near = |want: Option<f32>, have: f32| {
+                    want.is_none_or(|want| angle_difference(want, have) <= *angle_tol)
+                };
+                units <= *radius && near(*yaw, world.yaw) && near(*pitch, world.pitch)
+            }
+            Condition::Flashlight { on, require_change } => {
+                let NodeState::Flashlight { seen_other } = &mut self.states[index] else {
+                    unreachable!("flashlight state")
+                };
+                *seen_other |= world.flashlight != *on;
+                world.flashlight == *on && (!require_change || *seen_other)
+            }
+            Condition::WeaponEquipped { class } => world.active_weapon.eq_ignore_ascii_case(class),
+            Condition::LoadoutOwned { min_count } => {
+                count(world.owned_weapons as u64, *min_count as u64)
+            }
+            Condition::ShotsFired { count: of } => count(now.shots.saturating_sub(base.shots), *of),
+            Condition::ProjectileSpawned {
+                count: of,
+                kind,
+                by_player,
+            } => {
+                let pick = |c: &Counters| {
+                    let launches = if *by_player {
+                        c.player_launches
+                    } else {
+                        c.launches
+                    };
+                    kind.map_or(launches.iter().sum(), |k| launches[kind_index(k)])
+                };
+                count(pick(now).saturating_sub(pick(base)), *of)
+            }
+            Condition::GibsCreated { count: of } => count(now.gibs.saturating_sub(base.gibs), *of),
+            Condition::LaunchImpact { count: of } => {
+                count(now.launch_impacts.saturating_sub(base.launch_impacts), *of)
+            }
+            Condition::EntitySpawned {
+                count: of,
+                classname,
+            } => {
+                let matched = self.spawned(index, world, classname.as_deref());
+                count(matched, *of)
+            }
+            Condition::EntityMoved { .. } => self.moved(condition, index, world, progress),
+            Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
+                unreachable!("combinators are evaluated by `node`")
+            }
+        }
+    }
+    /// Runtime entities (of `classname`) created since the task unlocked; reads only the new
+    /// entries each frame.
+    fn spawned(&mut self, index: usize, world: &WorldSnapshot<'_>, classname: Option<&str>) -> u64 {
+        let NodeState::Spawned { seen, matched } = &mut self.states[index] else {
+            unreachable!("spawn state")
+        };
+        let fresh = world.spawned.get(*seen..).unwrap_or_default();
+        *matched += fresh
+            .iter()
+            .filter(|class| classname.is_none_or(|c| c.eq_ignore_ascii_case(class)))
+            .count() as u64;
+        *seen = world.spawned.len();
+        *matched
+    }
+    /// Displacement or turn from the pose at unlock (taken on the first frame the entity
+    /// resolves when it did not at unlock).
+    fn moved(
+        &mut self,
+        condition: &Condition,
+        index: usize,
+        world: &WorldSnapshot<'_>,
+        progress: &mut Progress,
+    ) -> bool {
+        let Condition::EntityMoved {
+            min_dist,
+            min_angle,
+            ..
+        } = condition
+        else {
+            unreachable!("entity_moved")
+        };
+        let NodeState::Moved { base } = &mut self.states[index] else {
+            unreachable!("moved state")
+        };
+        let Some(pose) = entity(condition).and_then(|e| world.entities.pose(e)) else {
+            return false;
+        };
+        let start = *base.get_or_insert(pose);
+        let units = pose.origin.distance(start.origin);
+        let degrees = start.rotation.angle_between(pose.rotation).to_degrees();
+        note(progress, Progress::Moved { units, degrees });
+        min_dist.is_some_and(|m| units >= m) || min_angle.is_some_and(|m| degrees >= m)
+    }
+}
+
+fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Vec<NodeState>) {
+    out.push(match condition {
+        Condition::Flashlight { on, .. } => NodeState::Flashlight {
+            seen_other: world.flashlight != *on,
+        },
+        Condition::Hold { .. } => NodeState::Hold { since: None },
+        Condition::EntitySpawned { .. } => NodeState::Spawned {
+            seen: world.spawned.len(),
+            matched: 0,
+        },
+        Condition::EntityMoved { .. } => NodeState::Moved {
+            base: entity(condition).and_then(|e| world.entities.pose(e)),
+        },
+        _ => NodeState::Stateless,
+    });
+    match condition {
+        Condition::All(list) | Condition::Any(list) => {
+            for child in list {
+                initial_states(child, world, out);
+            }
+        }
+        Condition::Not(inner)
+        | Condition::Hold {
+            during: Some(inner),
+            ..
+        } => initial_states(inner, world, out),
+        _ => {}
+    }
+}
+
+/// The entity an `entity_moved` names.
+fn entity(condition: &Condition) -> Option<EntityRef<'_>> {
+    match condition {
+        Condition::EntityMoved {
+            targetname: Some(name),
+            ..
+        } => Some(EntityRef::Name(name)),
+        Condition::EntityMoved {
+            entity: Some(id), ..
+        } => Some(EntityRef::Id(*id)),
+        _ => None,
+    }
+}
+
+/// The names `entity_moved` conditions use, for the adapter's per-map lookup.
+pub fn targetnames<'a>(condition: &'a Condition, out: &mut Vec<&'a str>) {
+    match condition {
+        Condition::All(list) | Condition::Any(list) => {
+            list.iter().for_each(|c| targetnames(c, out));
+        }
+        Condition::Not(inner)
+        | Condition::Hold {
+            during: Some(inner),
+            ..
+        } => targetnames(inner, out),
+        Condition::EntityMoved {
+            targetname: Some(name),
+            ..
+        } => out.push(name),
+        _ => {}
+    }
+}
+
+pub fn kind_index(kind: ProjectileKind) -> usize {
+    match kind {
+        ProjectileKind::Grenade => 0,
+        ProjectileKind::Bolt => 1,
+        ProjectileKind::Missile => 2,
+        ProjectileKind::Ball => 3,
+    }
+}
+
+/// The smallest absolute difference between two angles in degrees.
+fn angle_difference(a: f32, b: f32) -> f32 {
+    ((a - b + 180.).rem_euclid(360.) - 180.).abs()
+}
+
+fn note(progress: &mut Progress, value: Progress) {
+    if *progress == Progress::None {
+        *progress = value;
+    }
+}

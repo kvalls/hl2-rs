@@ -1,0 +1,28 @@
+{
+  "title": "Replay smoke",
+  "start_mode": "on_gameplay",
+  "on_finish": "keep_open",
+  "steps": [
+    {
+      "id": "walk",
+      "label": "Walk to the marker",
+      "on_start": ["echo debug_obj walk started"],
+      "on_complete": ["echo debug_obj walk done"],
+      "condition": {"reach": {"pos": [-3728, -700, 145], "radius": 48}}
+    },
+    {
+      "group": "kit",
+      "label": "Gear up",
+      "tasks": [
+        {"id": "loadout", "label": "Take the loadout", "condition": {"loadout_owned": {"min_count": 3}}},
+        {"id": "light", "label": "Toggle the flashlight %impulse 100%",
+         "condition": {"flashlight": {"on": true, "require_change": true}}},
+        {"id": "bonus", "label": "Break 99 crates", "optional": true,
+         "condition": {"gibs_created": {"count": 99}}}
+      ]
+    },
+    {"id": "fire", "label": "Attack %+attack%", "condition": {"shots_fired": {"count": 1}}},
+    {"id": "hold", "label": "Hold still", "condition": {"hold": {"seconds": 0.5}}},
+    {"id": "late", "label": "Times out", "deadline_s": 0.5, "condition": {"gibs_created": {"count": 99}}}
+  ]
+}

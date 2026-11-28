@@ -1,0 +1,908 @@
+//! Portable runner tests: plans, both clocks, baselines, edges, deadlines, the graph, skips,
+//! the timeline, commands and the card text. A fake world and a hand-driven clock stand in for
+//! the host.
+use super::command::{Command, parse};
+use super::condition::Progress;
+use super::hud_text;
+use super::plan::{OnFinish, Plan, StartMode};
+use super::runner::{FinishReason, Phase, Runner};
+use super::timeline::Event;
+use super::world::{
+    CounterFold, Counters, EntityPoses, EntityRef, Pose, Profiling, RawCounters, Stamp, TraceFacts,
+    WorldSnapshot,
+};
+use glam::{Quat, Vec3};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+struct Poses(BTreeMap<String, Pose>);
+impl EntityPoses for Poses {
+    fn pose(&self, entity: EntityRef<'_>) -> Option<Pose> {
+        match entity {
+            EntityRef::Name(name) => self.0.get(name).copied(),
+            EntityRef::Id(id) => self.0.get(&id.to_string()).copied(),
+        }
+    }
+}
+
+/// A fake world, a hand-driven clock and the profiler facts.
+struct Rig {
+    runner: Runner,
+    base: Instant,
+    seconds: f64,
+    frame: u64,
+    live: bool,
+    loading: bool,
+    eye: Vec3,
+    yaw: f32,
+    flashlight: bool,
+    weapon: String,
+    counters: Counters,
+    spawned: Vec<String>,
+    poses: Poses,
+    profiling: Profiling,
+}
+impl Rig {
+    fn new(plan: &str) -> Self {
+        let mut runner = Runner::default();
+        runner.load(Plan::parse(plan).expect("plan"));
+        Self {
+            runner,
+            base: Instant::now(),
+            seconds: 0.,
+            frame: 0,
+            live: true,
+            loading: false,
+            eye: Vec3::ZERO,
+            yaw: 0.,
+            flashlight: false,
+            weapon: String::new(),
+            counters: Counters::default(),
+            spawned: vec![],
+            poses: Poses::default(),
+            profiling: Profiling::default(),
+        }
+    }
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            now: self.base + Duration::from_secs_f64(self.seconds),
+            unix_seconds: 1_000_000. + self.seconds,
+            frame: self.frame,
+        }
+    }
+    /// Advances `dt` seconds, then runs one frame.
+    fn frame(&mut self, dt: f64) {
+        self.seconds += dt;
+        self.frame += 1;
+        let stamp = self.stamp();
+        let world = WorldSnapshot {
+            live: self.live,
+            eye: self.eye,
+            yaw: self.yaw,
+            pitch: 0.,
+            flashlight: self.flashlight,
+            active_weapon: &self.weapon,
+            owned_weapons: 2,
+            counters: self.counters,
+            spawned: &self.spawned,
+            entities: &self.poses,
+        };
+        let world = (!self.loading).then_some(&world);
+        self.runner.update(stamp, world, &self.profiling);
+    }
+    fn frames(&mut self, count: usize, dt: f64) {
+        for _ in 0..count {
+            self.frame(dt);
+        }
+    }
+    fn now(&self) -> Instant {
+        self.stamp().now
+    }
+    fn phase(&self) -> Phase {
+        self.runner.phase()
+    }
+    fn state(&self, id: &str) -> serde_json::Value {
+        let report = self.runner.session().unwrap().report(self.now());
+        let tasks = report["tasks"].as_array().unwrap().clone();
+        tasks
+            .into_iter()
+            .find(|t| t["id"] == id)
+            .unwrap_or_else(|| panic!("task {id}"))["state"]
+            .clone()
+    }
+    fn active_ids(&self) -> Vec<String> {
+        let session = self.runner.session().unwrap();
+        let now = self.now();
+        session
+            .active_tasks(now)
+            .map(|t| {
+                session
+                    .plan()
+                    .steps
+                    .iter()
+                    .flat_map(|n| n.tasks())
+                    .nth(t.index)
+                    .unwrap()
+                    .id
+                    .clone()
+            })
+            .collect()
+    }
+    fn events(&self) -> Vec<(Event, Option<String>)> {
+        let report = self.runner.session().unwrap().report(self.now());
+        report["timeline"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    serde_json::from_value(e["event"].clone()).unwrap(),
+                    e["id"].as_str().map(str::to_owned),
+                )
+            })
+            .collect()
+    }
+    fn active_seconds(&self) -> f64 {
+        self.runner
+            .session()
+            .unwrap()
+            .active_elapsed(self.now())
+            .as_secs_f64()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Event {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        Ok(match name.as_str() {
+            "start" => Event::Start,
+            "pause" => Event::Pause,
+            "resume" => Event::Resume,
+            "unlock" => Event::Unlock,
+            "complete" => Event::Complete,
+            "timeout" => Event::Timeout,
+            "fail" => Event::Fail,
+            "skip" => Event::Skip,
+            "drop" => Event::Drop,
+            "incomplete" => Event::Incomplete,
+            _ => Event::Finish,
+        })
+    }
+}
+
+const SEQUENCE: &str = r#"{"title": "Seq", "steps": [
+    {"id": "light", "label": "Press %impulse 100%", "condition": {"flashlight": {"on": true}}},
+    {"id": "shoot", "label": "Fire %+attack%", "condition": {"shots_fired": {"count": 3}}}
+]}"#;
+
+#[test]
+fn every_predicate_round_trips_through_json() {
+    let text = r#"{"title": "All", "session_deadline_s": 60, "trace_budget_mb": 512,
+      "start_mode": "after_profile_warmup", "on_finish": "auto_exit", "steps": [
+      {"id": "a", "label": "A", "on_start": ["impulse 101"], "on_complete": ["echo a"],
+       "deadline_s": 5, "on_timeout": "stop", "on_fail": "stop",
+       "fail_if": {"not": {"weapon_equipped": {"class": "weapon_smg1"}}},
+       "condition": {"all": [
+         {"reach": {"pos": [1, 2, 3], "radius": 64, "yaw": 90, "pitch": -10, "angle_tol": 20}},
+         {"hold": {"seconds": 2, "while": {"any": [{"loadout_owned": {"min_count": 2}}]}}},
+         {"flashlight": {"on": true, "require_change": true}},
+         {"shots_fired": {"count": 1}},
+         {"projectile_spawned": {"count": 1, "kind": "grenade", "by_player": false}},
+         {"gibs_created": {"count": 1}}, {"launch_impact": {"count": 1}},
+         {"entity_spawned": {"count": 1, "classname": "npc_zombie"}},
+         {"entity_moved": {"targetname": "door", "min_angle": 30}},
+         {"entity_moved": {"entity": 42, "min_dist": 8}}]}},
+      {"group": "g", "label": "Group", "after": [], "min_completed": 1, "deadline_s": 9,
+       "tasks": [{"id": "b", "label": "B", "optional": true,
+                  "condition": {"hold": {"seconds": 1}}}]}]}"#;
+    let plan = Plan::parse(text).unwrap();
+    assert_eq!(plan.start_mode, StartMode::AfterProfileWarmup);
+    assert_eq!(plan.on_finish, OnFinish::AutoExit);
+    let again = Plan::parse(&serde_json::to_string(&plan).unwrap()).unwrap();
+    assert_eq!(plan, again);
+}
+
+#[test]
+fn invalid_plans_are_rejected_with_a_reason() {
+    let task = |id: &str, extra: &str| {
+        format!(
+            r#"{{"id": "{id}", "label": "x", {extra} "condition": {{"hold": {{"seconds": 1}}}}}}"#
+        )
+    };
+    let plan = |steps: String| format!(r#"{{"title": "t", "steps": [{steps}]}}"#);
+    let cases = [
+        (plan(String::new()), "steps"),
+        (plan(format!("{},{}", task("a", ""), task("A", ""))), "duplicate"),
+        (plan(task("a", r#""after": ["nope"],"#)), "unknown step"),
+        (
+            plan(format!("{},{}", task("a", r#""after": ["b"],"#), task("b", r#""after": ["a"],"#))),
+            "cycle",
+        ),
+        (plan(r#"{"group": "g", "tasks": []}"#.into()), "no tasks"),
+        (
+            plan(format!(r#"{{"group": "g", "tasks": [{}]}}"#, task("a", r#""optional": true,"#))),
+            "only optional",
+        ),
+        (
+            plan(format!(r#"{{"group": "g", "tasks": [{}]}}"#, task("a", r#""after": [],"#))),
+            "only steps take",
+        ),
+        (
+            plan(r#"{"id": "a", "label": "x", "condition": {"entity_moved": {"min_dist": 1}}}"#.into()),
+            "exactly one",
+        ),
+        (
+            plan(r#"{"id": "a", "label": "x", "condition": {"reach": {"pos": [0,0,0], "radius": 0}}}"#.into()),
+            "positive radius",
+        ),
+        (plan(task("a", r#""deadline_s": -1,"#)), "positive"),
+        (plan(task("a", r#""bogus": 1,"#)), "unknown field"),
+    ];
+    for (text, reason) in cases {
+        let error = Plan::parse(&text).expect_err(&text);
+        assert!(error.contains(reason), "{text}: {error}");
+    }
+}
+
+#[test]
+fn steps_default_to_a_sequence_and_after_builds_a_graph() {
+    let plan = Plan::parse(
+        r#"{"title": "t", "steps": [
+        {"id": "a", "label": "a", "condition": {"hold": {"seconds": 1}}},
+        {"id": "b", "label": "b", "condition": {"hold": {"seconds": 1}}},
+        {"id": "c", "label": "c", "after": [], "condition": {"hold": {"seconds": 1}}},
+        {"id": "d", "label": "d", "after": ["a", "c"], "condition": {"hold": {"seconds": 1}}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        plan.predecessors(),
+        vec![vec![], vec![0], vec![], vec![0, 2]]
+    );
+}
+
+#[test]
+fn a_sequence_unlocks_the_next_task_after_each_completion() {
+    let mut rig = Rig::new(SEQUENCE);
+    assert_eq!(rig.phase(), Phase::Armed);
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Running);
+    assert_eq!(rig.active_ids(), ["light"]);
+    rig.flashlight = true;
+    rig.frame(0.016);
+    assert_eq!(rig.state("light"), "completed");
+    assert_eq!(rig.active_ids(), ["shoot"]);
+    let outputs = rig.runner.outputs().unwrap();
+    assert_eq!(outputs.completed, [0]);
+    rig.counters.shots += 3;
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Finished);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.finish_reason(), Some(FinishReason::Completed));
+    assert_eq!(
+        rig.runner.outputs().unwrap().finish,
+        Some(OnFinish::KeepOpen)
+    );
+}
+
+#[test]
+fn objective_time_stops_while_paused_or_loading_but_the_session_clock_runs() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.frame(1.);
+    rig.frame(1.);
+    assert!((rig.active_seconds() - 1.).abs() < 1e-9);
+    rig.live = false;
+    rig.frame(5.);
+    rig.frame(5.);
+    assert_eq!(rig.phase(), Phase::Paused);
+    rig.loading = true;
+    rig.frame(5.);
+    rig.loading = false;
+    rig.live = true;
+    rig.frame(1.);
+    rig.frame(2.);
+    // 1 s before the pause, the pause frame folds its span (5 s, which elapsed while live was
+    // last seen true), then 2 s after the resume.
+    assert!(
+        (rig.active_seconds() - 8.).abs() < 1e-9,
+        "{}",
+        rig.active_seconds()
+    );
+    let session = rig.runner.session().unwrap();
+    assert!((session.session_elapsed(rig.now()).as_secs_f64() - 19.).abs() < 1e-9);
+    let events: Vec<Event> = rig.events().into_iter().map(|e| e.0).collect();
+    assert_eq!(
+        events,
+        [Event::Start, Event::Unlock, Event::Pause, Event::Resume]
+    );
+}
+
+#[test]
+fn a_user_pause_stops_objective_time_until_resumed() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.frame(0.5);
+    rig.runner.set_paused(true).unwrap();
+    rig.frame(1.);
+    rig.frame(10.);
+    assert_eq!(rig.phase(), Phase::Paused);
+    rig.runner.set_paused(false).unwrap();
+    rig.frame(1.);
+    rig.frame(1.);
+    assert!(
+        (rig.active_seconds() - 2.).abs() < 1e-9,
+        "{}",
+        rig.active_seconds()
+    );
+}
+
+#[test]
+fn start_modes_wait_for_gameplay_the_profile_warm_up_or_a_command() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.live = false;
+    rig.frame(1.);
+    assert_eq!(rig.phase(), Phase::Armed);
+    rig.live = true;
+    rig.frame(1.);
+    assert_eq!(rig.phase(), Phase::Running);
+
+    let warm = SEQUENCE.replace(
+        r#""title": "Seq","#,
+        r#""title": "Seq", "start_mode": "after_profile_warmup","#,
+    );
+    let mut rig = Rig::new(&warm);
+    rig.profiling.stages_present = true;
+    rig.frames(5, 0.016);
+    assert_eq!(rig.phase(), Phase::Armed);
+    rig.profiling.stages_recording = true;
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Running);
+    // Without a profiler it starts with gameplay.
+    let mut rig = Rig::new(&warm);
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Running);
+
+    let manual = SEQUENCE.replace(
+        r#""title": "Seq","#,
+        r#""title": "Seq", "start_mode": "manual","#,
+    );
+    let mut rig = Rig::new(&manual);
+    rig.frames(3, 0.016);
+    assert_eq!(rig.phase(), Phase::Armed);
+    rig.runner.start().unwrap();
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Running);
+    assert!(rig.runner.start().is_err());
+}
+
+#[test]
+fn counters_compare_against_the_baseline_taken_when_the_task_unlocks() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.counters.shots = 50;
+    rig.frame(0.016);
+    rig.counters.shots = 60;
+    rig.flashlight = true;
+    rig.frame(0.016);
+    // `shoot` unlocked at 60 shots: the 60 before it do not count.
+    rig.counters.shots = 62;
+    rig.frame(0.016);
+    assert_eq!(rig.state("shoot"), "active");
+    rig.counters.shots = 63;
+    rig.frame(0.016);
+    assert_eq!(rig.state("shoot"), "completed");
+}
+
+#[test]
+fn require_change_needs_a_toggle_but_a_level_check_accepts_the_current_state() {
+    let plan = |change: bool| {
+        format!(
+            r#"{{"title": "t", "steps": [{{"id": "f", "label": "f",
+            "condition": {{"flashlight": {{"on": true, "require_change": {change}}}}}}}]}}"#
+        )
+    };
+    let mut rig = Rig::new(&plan(false));
+    rig.flashlight = true;
+    rig.frames(2, 0.016);
+    assert_eq!(rig.state("f"), "completed");
+
+    let mut rig = Rig::new(&plan(true));
+    rig.flashlight = true;
+    rig.frames(3, 0.016);
+    assert_eq!(rig.state("f"), "active");
+    rig.flashlight = false;
+    rig.frame(0.016);
+    assert_eq!(rig.state("f"), "active");
+    rig.flashlight = true;
+    rig.frame(0.016);
+    assert_eq!(rig.state("f"), "completed");
+}
+
+#[test]
+fn a_hold_counts_objective_time_while_its_condition_holds_and_resets_when_it_breaks() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [{"id": "h", "label": "hold",
+        "condition": {"hold": {"seconds": 5, "while":
+          {"reach": {"pos": [0, 0, 0], "radius": 32, "yaw": 90, "angle_tol": 10}}}}}]}"#,
+    );
+    rig.yaw = 95.;
+    rig.frame(0.016);
+    rig.frames(3, 1.);
+    rig.yaw = 120.;
+    rig.frame(1.);
+    assert_eq!(rig.state("h"), "active");
+    rig.yaw = -265.;
+    rig.frames(4, 1.);
+    // A pause neither counts nor resets the hold. The frame that notices it folds its own
+    // span (0.5 s here; one render frame in play), then nothing counts until the resume.
+    rig.live = false;
+    rig.frame(0.5);
+    rig.frames(3, 10.);
+    rig.live = true;
+    rig.frame(0.5);
+    assert_eq!(rig.state("h"), "active");
+    let session = rig.runner.session().unwrap();
+    let task = session.active_tasks(rig.now()).next().unwrap();
+    let Progress::Held { seconds, of } = task.progress else {
+        panic!("{:?}", task.progress)
+    };
+    assert!((seconds - 3.5).abs() < 1e-6 && of == 5., "{seconds}");
+    rig.frame(1.);
+    assert_eq!(rig.state("h"), "active");
+    rig.frame(0.5);
+    assert_eq!(rig.state("h"), "completed");
+}
+
+#[test]
+fn a_missed_deadline_advances_by_default_and_stops_the_session_under_stop() {
+    let plan = |policy: &str| {
+        format!(
+            r#"{{"title": "t", "steps": [
+            {{"id": "a", "label": "a", "deadline_s": 2, "on_timeout": "{policy}",
+              "condition": {{"shots_fired": {{"count": 1}}}}}},
+            {{"id": "b", "label": "b", "condition": {{"shots_fired": {{"count": 1}}}}}}]}}"#
+        )
+    };
+    let mut rig = Rig::new(&plan("advance"));
+    rig.frame(0.016);
+    rig.live = false;
+    rig.frames(2, 5.);
+    assert_eq!(rig.state("a"), "active");
+    rig.live = true;
+    rig.frames(3, 1.);
+    assert_eq!(rig.state("a"), "timed_out");
+    assert_eq!(rig.active_ids(), ["b"]);
+
+    let mut rig = Rig::new(&plan("stop"));
+    rig.frames(4, 1.);
+    assert_eq!(rig.phase(), Phase::Finished);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.finish_reason(), Some(FinishReason::Stopped));
+    assert_eq!(rig.state("b"), "locked");
+}
+
+#[test]
+fn fail_if_fails_a_task() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [{"id": "a", "label": "a",
+        "fail_if": {"weapon_equipped": {"class": "weapon_crowbar"}},
+        "condition": {"shots_fired": {"count": 1}}}]}"#,
+    );
+    rig.frame(0.016);
+    rig.weapon = "WEAPON_CROWBAR".into();
+    rig.frame(0.016);
+    assert_eq!(rig.state("a"), "failed");
+    assert_eq!(rig.phase(), Phase::Finished);
+}
+
+#[test]
+fn the_session_deadline_runs_on_wall_time_through_pauses() {
+    let text = SEQUENCE.replace(
+        r#""title": "Seq","#,
+        r#""title": "Seq", "session_deadline_s": 10, "on_finish": "finish_trace","#,
+    );
+    let mut rig = Rig::new(&text);
+    rig.frame(0.016);
+    rig.live = false;
+    rig.frames(2, 4.);
+    assert_eq!(rig.phase(), Phase::Paused);
+    rig.frame(4.);
+    assert_eq!(rig.phase(), Phase::Finished);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.finish_reason(), Some(FinishReason::SessionTimeout));
+    assert_eq!(
+        rig.runner.outputs().unwrap().finish,
+        Some(OnFinish::FinishTrace)
+    );
+}
+
+#[test]
+fn the_trace_budget_or_the_hosts_size_limit_ends_the_session() {
+    let text = SEQUENCE.replace(
+        r#""title": "Seq","#,
+        r#""title": "Seq", "trace_budget_mb": 1,"#,
+    );
+    let mut rig = Rig::new(&text);
+    let trace = |bytes: u64, finished: bool| TraceFacts {
+        recording: !finished,
+        finished,
+        elapsed: Duration::from_secs(1),
+        bytes: Some(bytes),
+    };
+    rig.profiling.trace = Some(trace(1000, false));
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Running);
+    rig.profiling.trace = Some(trace(1024 * 1024, false));
+    rig.frame(0.016);
+    let reason = rig.runner.session().unwrap().finish_reason();
+    assert_eq!(reason, Some(FinishReason::DiskLimit));
+
+    let mut rig = Rig::new(SEQUENCE);
+    rig.profiling.trace = Some(trace(10, false));
+    rig.frame(0.016);
+    rig.profiling.trace = Some(trace(10, true));
+    rig.frame(0.016);
+    let reason = rig.runner.session().unwrap().finish_reason();
+    assert_eq!(reason, Some(FinishReason::DiskLimit));
+}
+
+const GROUPS: &str = r#"{"title": "Groups", "steps": [
+    {"group": "warmup", "label": "Warm up", "tasks": [
+        {"id": "light", "label": "light", "condition": {"flashlight": {"on": true}}},
+        {"id": "smg", "label": "smg", "condition": {"weapon_equipped": {"class": "weapon_smg1"}}},
+        {"id": "bonus", "label": "bonus", "optional": true, "condition": {"gibs_created": {"count": 1}}}]},
+    {"id": "frag", "label": "frag", "condition": {"projectile_spawned": {"count": 1, "kind": "grenade"}}}
+]}"#;
+
+#[test]
+fn a_parallel_group_unlocks_the_next_step_once_its_required_tasks_close() {
+    let mut rig = Rig::new(GROUPS);
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["light", "smg", "bonus"]);
+    rig.weapon = "weapon_smg1".into();
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["light", "bonus"]);
+    rig.flashlight = true;
+    rig.frame(0.016);
+    // Both required tasks completed: the optional one is dropped and the frag unlocks.
+    assert_eq!(rig.state("bonus"), "dropped");
+    assert_eq!(rig.active_ids(), ["frag"]);
+    let report = rig.runner.session().unwrap().report(rig.now());
+    assert_eq!(report["groups"][0]["state"], "completed");
+    rig.counters.player_launches[0] = 1;
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Finished);
+}
+
+#[test]
+fn min_completed_closes_a_group_early_and_an_unmet_rule_is_incomplete() {
+    let text = GROUPS.replace(
+        r#""label": "Warm up","#,
+        r#""label": "Warm up", "min_completed": 2,"#,
+    );
+    let mut rig = Rig::new(&text);
+    rig.frame(0.016);
+    rig.counters.gibs = 1;
+    rig.weapon = "weapon_smg1".into();
+    rig.frame(0.016);
+    assert_eq!(rig.state("light"), "dropped");
+    assert_eq!(rig.active_ids(), ["frag"]);
+
+    let mut rig = Rig::new(GROUPS);
+    rig.frame(0.016);
+    rig.runner.skip(Some("light"), rig.stamp()).unwrap();
+    rig.weapon = "weapon_smg1".into();
+    rig.frame(0.016);
+    let report = rig.runner.session().unwrap().report(rig.now());
+    assert_eq!(report["groups"][0]["state"], "incomplete");
+    assert_eq!(rig.active_ids(), ["frag"]);
+}
+
+#[test]
+fn a_group_deadline_times_out_its_open_tasks() {
+    let text = GROUPS.replace(
+        r#""label": "Warm up","#,
+        r#""label": "Warm up", "deadline_s": 3,"#,
+    );
+    let mut rig = Rig::new(&text);
+    rig.frame(0.016);
+    rig.frames(4, 1.);
+    assert_eq!(rig.state("light"), "timed_out");
+    assert_eq!(rig.state("bonus"), "timed_out");
+    let report = rig.runner.session().unwrap().report(rig.now());
+    assert_eq!(report["groups"][0]["state"], "timed_out");
+    assert_eq!(rig.active_ids(), ["frag"]);
+}
+
+#[test]
+fn a_graph_runs_independent_branches_in_parallel() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [
+        {"id": "a", "label": "a", "condition": {"shots_fired": {"count": 1}}},
+        {"id": "b", "label": "b", "after": [], "condition": {"gibs_created": {"count": 1}}},
+        {"id": "c", "label": "c", "after": ["a", "b"], "condition": {"launch_impact": {"count": 1}}}]}"#,
+    );
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["a", "b"]);
+    rig.counters.shots = 1;
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["b"]);
+    rig.counters.gibs = 1;
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["c"]);
+}
+
+#[test]
+fn combinators_compose_predicates() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [{"id": "a", "label": "a", "condition": {"all": [
+        {"any": [{"shots_fired": {"count": 1}}, {"gibs_created": {"count": 1}}]},
+        {"not": {"flashlight": {"on": true}}}]}}]}"#,
+    );
+    rig.flashlight = true;
+    rig.counters.gibs = 1;
+    rig.frame(0.016);
+    rig.counters.gibs = 2;
+    rig.frame(0.016);
+    assert_eq!(rig.state("a"), "active");
+    rig.flashlight = false;
+    rig.frame(0.016);
+    assert_eq!(rig.state("a"), "completed");
+}
+
+#[test]
+fn spawned_entities_and_moved_entities_compare_with_the_unlock_state() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [
+        {"id": "z", "label": "z", "condition": {"entity_spawned": {"count": 2, "classname": "npc_zombie"}}},
+        {"id": "door", "label": "door", "condition": {"entity_moved": {"targetname": "door", "min_angle": 30}}},
+        {"id": "lift", "label": "lift", "condition": {"entity_moved": {"entity": 7, "min_dist": 16}}}]}"#,
+    );
+    rig.spawned.push("npc_zombie".into());
+    let pose = Pose {
+        origin: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+    };
+    rig.poses.0.insert("door".into(), pose);
+    rig.poses.0.insert("7".into(), pose);
+    rig.frame(0.016);
+    rig.spawned
+        .extend(["npc_citizen".into(), "NPC_Zombie".into()]);
+    rig.frame(0.016);
+    assert_eq!(rig.state("z"), "active");
+    rig.spawned.push("npc_zombie".into());
+    rig.frame(0.016);
+    assert_eq!(rig.state("z"), "completed");
+    rig.frame(0.016);
+    rig.poses.0.get_mut("door").unwrap().rotation = Quat::from_rotation_z(20f32.to_radians());
+    rig.frame(0.016);
+    assert_eq!(rig.state("door"), "active");
+    rig.poses.0.get_mut("door").unwrap().rotation = Quat::from_rotation_z(35f32.to_radians());
+    rig.frame(0.016);
+    assert_eq!(rig.state("door"), "completed");
+    rig.frame(0.016);
+    rig.poses.0.get_mut("7").unwrap().origin = Vec3::new(0., 0., 20.);
+    rig.frame(0.016);
+    assert_eq!(rig.state("lift"), "completed");
+}
+
+#[test]
+fn skip_closes_every_active_task_one_task_or_a_group() {
+    let mut rig = Rig::new(GROUPS);
+    assert!(rig.runner.skip(None, rig.stamp()).is_err());
+    rig.frame(0.016);
+    assert!(rig.runner.skip(Some("frag"), rig.stamp()).is_err());
+    assert_eq!(rig.runner.skip(Some("WARMUP"), rig.stamp()), Ok(3));
+    rig.frame(0.016);
+    let report = rig.runner.session().unwrap().report(rig.now());
+    assert_eq!(report["groups"][0]["state"], "skipped");
+    assert_eq!(rig.active_ids(), ["frag"]);
+    assert_eq!(rig.runner.skip(None, rig.stamp()), Ok(1));
+    rig.frame(0.016);
+    assert_eq!(rig.phase(), Phase::Finished);
+}
+
+#[test]
+fn stop_clear_and_restart_follow_the_lifecycle() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.frame(0.016);
+    rig.runner.stop(rig.stamp()).unwrap();
+    assert_eq!(rig.phase(), Phase::Finished);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.finish_reason(), Some(FinishReason::Manual));
+    assert!(rig.runner.stop(rig.stamp()).is_err());
+    rig.runner.start().unwrap();
+    assert_eq!(rig.phase(), Phase::Armed);
+    rig.frame(0.016);
+    assert_eq!(rig.active_ids(), ["light"]);
+    rig.runner.clear();
+    assert_eq!(rig.phase(), Phase::Idle);
+    assert!(rig.runner.start().is_err());
+}
+
+#[test]
+fn every_transition_is_stamped_with_the_report_join_keys() {
+    let mut rig = Rig::new(SEQUENCE);
+    rig.profiling.stage_sample = Some(42);
+    rig.frame(0.5);
+    rig.flashlight = true;
+    rig.frame(0.5);
+    let report = rig.runner.session().unwrap().report(rig.now());
+    let entries = report["timeline"]["entries"].as_array().unwrap();
+    let complete = entries.iter().find(|e| e["event"] == "complete").unwrap();
+    assert_eq!(complete["id"], "light");
+    assert_eq!(complete["frame"], 2);
+    assert_eq!(complete["stage_sample"], 42);
+    assert_eq!(complete["unix_seconds"], 1_000_001.);
+    assert_eq!(complete["session_s"], 0.5);
+    assert_eq!(complete["active_s"], 0.5);
+    assert_eq!(
+        rig.events(),
+        [
+            (Event::Start, None),
+            (Event::Unlock, Some("light".into())),
+            (Event::Complete, Some("light".into())),
+            (Event::Unlock, Some("shoot".into())),
+        ]
+    );
+    let tasks = report["tasks"].as_array().unwrap();
+    assert_eq!(tasks[0]["open_s"], 0.5);
+    assert_eq!(tasks[1]["state"], "active");
+}
+
+#[test]
+fn on_start_and_on_complete_commands_are_handed_to_the_host() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [{"id": "a", "label": "a", "on_start": ["impulse 101"],
+        "on_complete": ["echo done", "noclip"], "condition": {"shots_fired": {"count": 1}}}]}"#,
+    );
+    rig.frame(0.016);
+    let outputs = rig.runner.outputs().unwrap();
+    assert_eq!(outputs.commands, ["impulse 101"]);
+    outputs.commands.clear();
+    rig.counters.shots = 1;
+    rig.frame(0.016);
+    let outputs = rig.runner.outputs().unwrap();
+    assert_eq!(outputs.commands, ["echo done", "noclip"]);
+    assert!(
+        outputs
+            .log
+            .iter()
+            .any(|l| l.contains("finished \"t\" (completed)"))
+    );
+}
+
+#[test]
+fn counter_folding_survives_map_loads_that_reset_raw_counters() {
+    let mut fold = CounterFold::default();
+    let raw = |shots, gibs| RawCounters {
+        shots,
+        gibs,
+        ..RawCounters::default()
+    };
+    fold.fold(raw(10, 3));
+    assert_eq!(fold.totals.shots, 0);
+    fold.fold(raw(15, 5));
+    fold.fold(raw(2, 1));
+    fold.fold(raw(4, 1));
+    assert_eq!((fold.totals.shots, fold.totals.gibs), (5 + 2 + 2, 2 + 1));
+    fold.add_player_launches([1, 0, 2, 0]);
+    assert_eq!(fold.totals.player_launches, [1, 0, 2, 0]);
+}
+
+#[test]
+fn debug_obj_parses_each_operation() {
+    let words = |line: &str| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        parse(&words("load plans/a.json")),
+        Some(Command::Load("plans/a.json".into()))
+    );
+    assert_eq!(parse(&words("SKIP")), Some(Command::Skip(None)));
+    assert_eq!(
+        parse(&words("skip door")),
+        Some(Command::Skip(Some("door".into())))
+    );
+    assert_eq!(
+        parse(&words("push {'title': 'x'}")),
+        Some(Command::Push(r#"{"title": "x"}"#.into()))
+    );
+    for op in ["start", "pause", "resume", "stop", "clear", "status"] {
+        assert!(parse(&words(op)).is_some(), "{op}");
+    }
+    assert_eq!(parse(&words("load")), None);
+    assert_eq!(parse(&words("start now")), None);
+    assert_eq!(parse(&[]), None);
+}
+
+#[test]
+fn the_card_text_shows_the_header_capture_budget_and_progress() {
+    let words = hud_text::Words::resolve(|token| {
+        hud_text::PLACEHOLDERS
+            .iter()
+            .find(|(t, _)| *t == &token[1..])
+            .unwrap()
+            .1
+            .to_owned()
+    });
+    let mut rig = Rig::new(&SEQUENCE.replace(
+        r#""title": "Seq","#,
+        r#""title": "Seq", "session_deadline_s": 60,"#,
+    ));
+    let mut out = String::new();
+    let header = rig.runner.session().unwrap().header(rig.now());
+    hud_text::header(&mut out, &words, &header);
+    assert_eq!(out, "OBJ 0/2 · waiting for gameplay");
+    rig.frame(0.);
+    rig.frame(52.);
+    let header = rig.runner.session().unwrap().header(rig.now());
+    let urgency = hud_text::header(&mut out, &words, &header);
+    assert_eq!(out, "OBJ 0/2 · 0:52 / 1:00");
+    assert_eq!(urgency, hud_text::Urgency::Warning);
+    rig.runner.set_paused(true).unwrap();
+    rig.frame(6.);
+    let header = rig.runner.session().unwrap().header(rig.now());
+    assert_eq!(
+        hud_text::header(&mut out, &words, &header),
+        hud_text::Urgency::Critical
+    );
+    assert_eq!(out, "OBJ 0/2 · 0:58 / 1:00 · PAUSED");
+
+    let profiling = Profiling {
+        trace: Some(TraceFacts {
+            recording: true,
+            finished: false,
+            elapsed: Duration::from_secs(24),
+            bytes: Some(410 * 1024 * 1024),
+        }),
+        ..Profiling::default()
+    };
+    hud_text::recording(
+        &mut out,
+        &words,
+        &profiling,
+        Some(Duration::from_secs(60)),
+        Some(2048.),
+    );
+    assert_eq!(out, "REC 0:24 / 1:00 · 410 MB / 2048 MB");
+    let stages = Profiling {
+        stages_present: true,
+        stages_recording: true,
+        stage_elapsed: Duration::from_secs(5),
+        stage_sample: Some(600),
+        trace: None,
+    };
+    hud_text::recording(&mut out, &words, &stages, None, None);
+    assert_eq!(out, "REC 0:05 · 600 samples");
+    hud_text::recording(&mut out, &words, &Profiling::default(), None, None);
+    assert!(out.is_empty());
+
+    hud_text::progress(&mut out, Progress::Distance { units: 343.4 }, None);
+    assert_eq!(out, "340 u");
+    hud_text::progress(
+        &mut out,
+        Progress::Held {
+            seconds: 3.24,
+            of: 5.,
+        },
+        Some(Duration::from_secs(12)),
+    );
+    assert_eq!(out, "3.2 / 5.0 s · 0:12");
+    hud_text::progress(&mut out, Progress::Count { done: 5, of: 3 }, None);
+    assert_eq!(out, "3 / 3");
+}
+
+#[test]
+fn card_rows_stack_and_center_their_labels() {
+    use glam::vec2;
+    let rows = [vec![vec2(40., 10.), vec2(20., 14.)], vec![vec2(30., 10.)]];
+    let mut origins = vec![vec![], vec![], vec![vec2(1., 1.)]];
+    let size = hud_text::layout(
+        rows.iter().map(Vec::as_slice),
+        vec2(8., 6.),
+        4.,
+        &mut origins,
+    );
+    assert_eq!(
+        origins,
+        [vec![vec2(8., 8.), vec2(48., 6.)], vec![vec2(8., 24.)]]
+    );
+    assert_eq!(size, vec2(76., 40.));
+}

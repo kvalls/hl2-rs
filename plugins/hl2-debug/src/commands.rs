@@ -32,6 +32,7 @@ pub enum Request {
     AgentRcon,
     AiEnable(Option<bool>),
     SpawnAt(SpawnAt),
+    DebugObj(crate::objectives::command::Command),
 }
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SpawnAt {

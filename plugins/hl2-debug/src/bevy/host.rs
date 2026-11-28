@@ -42,6 +42,10 @@ pub struct State {
     usable_weapons: Option<PropListing>,
     /// Async late-precache status shown in the F4 footer until `spawn_log` advances.
     loading_status: Option<(usize, String)>,
+    /// `debug_obj` plans: the timed objectives runner and its card.
+    objectives: crate::bevy::objectives::Objectives,
+    /// The bottom of the developer overlays drawn across the top of the canvas.
+    overlay_bottom: f32,
 }
 type PropListing =
     std::sync::Arc<std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>>>;
@@ -136,6 +140,7 @@ impl RuntimeExtension for State {
         }
         self.adopt_finished_usable();
         self.adopt_finished_props();
+        self.objectives.input(context);
         let sim = &mut *context.simulation;
         if input.focused && input.keys.just_pressed(crate::bevy::input::OVERLAY_KEY) {
             self.dev_overlay = !self.dev_overlay;
@@ -200,6 +205,12 @@ impl RuntimeExtension for State {
                 super::agent::agent_resume(context.simulation, ui)
             }
             crate::commands::Request::AgentRcon => self.agent_rcon(ui),
+            crate::commands::Request::DebugObj(command) => self.objectives.command(
+                context.simulation,
+                context.gameplay.as_deref_mut(),
+                ui,
+                command,
+            ),
             crate::commands::Request::AgentCaption(line) => self.subtitles.push(&line),
             crate::commands::Request::AiEnable(value) => {
                 if let Some(game) = context.gameplay.as_deref_mut() {
@@ -243,6 +254,7 @@ impl RuntimeExtension for State {
         status: &hl2_bevy::Status,
     ) {
         self.draw(context, hud, status);
+        self.objectives.present(context, hud, self.overlay_bottom);
     }
     fn loading(&mut self, context: &mut Context<'_>, event: &hl2_bevy::extensions::MapLoad<'_>) {
         if let Some(ui) = context.console.as_deref_mut() {
@@ -262,6 +274,7 @@ impl RuntimeExtension for State {
         vfs: &std::sync::Arc<source_assets::vpk::Vfs>,
     ) {
         self.overlay = Overlay::default();
+        self.objectives.map_installed();
         self.loading_status = None;
         self.overlay
             .set_usable(hl2_bevy::gameplay::spawn_usable_weapons(
@@ -353,7 +366,7 @@ impl RuntimeExtension for State {
     }
     fn report(&self) -> Option<serde_json::Value> {
         Some(
-            serde_json::json!({"dev_overlay":self.dev_overlay,"viewmodel_debug":self.viewmodel_debug.enabled}),
+            serde_json::json!({"dev_overlay":self.dev_overlay,"viewmodel_debug":self.viewmodel_debug.enabled,"debug_objectives":self.objectives.report()}),
         )
     }
     fn hud_report(&self, hud: &hl2_bevy::canvas_renderer::Hud) -> Option<serde_json::Value> {

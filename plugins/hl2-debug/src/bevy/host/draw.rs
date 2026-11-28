@@ -47,6 +47,7 @@ impl State {
         // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);
+            self.overlay_bottom = stack_top;
             // F4 NPC spawn panel (ours, outside the hl2-ui menus).
             self.panel_switches = Some((game.ai.enabled, game.ai.ignore_player));
             refresh_loading_status(&mut self.loading_status, game.spawn_log.len());

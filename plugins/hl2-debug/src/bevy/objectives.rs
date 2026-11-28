@@ -1,0 +1,307 @@
+//! Host adapter for the objectives runner. `input()` (every frame, also in replays and without
+//! a HUD) samples the world and advances the runner; `present()` caches the profiler status
+//! (only reachable there) and draws the card. While no plan is loaded every hook returns at once.
+mod card;
+mod snapshot;
+#[cfg(test)]
+mod tests;
+
+use crate::objectives::command::Command;
+use crate::objectives::hud_text::Words;
+use crate::objectives::plan::{MAX_PLAN_BYTES, OnFinish, Plan};
+use crate::objectives::world::{Profiling, Stamp, TraceFacts, WorldSnapshot};
+use crate::objectives::{Phase, Runner};
+use hl2_bevy::extensions::Context;
+use hl2_bevy::gameplay::Gameplay;
+use hl2_bevy::simulation::Simulation;
+use hl2_bevy::ui_host::Console;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+/// The preloaded UI wave played when a task completes.
+const COMPLETE_SOUND: &str = "ui/buttonclickrelease.wav";
+
+type PendingPlan = Arc<OnceLock<Result<Plan, String>>>;
+
+#[derive(Default)]
+pub struct Objectives {
+    runner: Runner,
+    /// A plan file being read off the frame thread.
+    pending: Option<(String, PendingPlan)>,
+    tracking: snapshot::Tracking,
+    /// Entity ids of the plan's targetnames on the current map.
+    names: BTreeMap<String, Option<usize>>,
+    names_stale: bool,
+    profiling: Profiling,
+    frame: u64,
+    /// Tasks just completed, shown in the flash color for a moment.
+    recent: Vec<(usize, Instant)>,
+    words: Option<Words>,
+    card: card::Card,
+}
+
+fn stamp(frame: u64) -> Stamp {
+    let unix_seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0., |d| d.as_secs_f64());
+    Stamp {
+        now: Instant::now(),
+        unix_seconds,
+        frame,
+    }
+}
+
+/// Reads and validates a plan file on a background thread.
+fn read_plan(path: &str) -> PendingPlan {
+    let cell = PendingPlan::default();
+    let (result, path) = (cell.clone(), path.to_owned());
+    std::thread::spawn(move || {
+        hl2_bevy::priority::set_current_thread(hl2_bevy::priority::Priority::Background);
+        let read = || -> Result<Plan, String> {
+            let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+            if size > MAX_PLAN_BYTES {
+                return Err(format!("{size} bytes; plans are at most {MAX_PLAN_BYTES}"));
+            }
+            Plan::parse(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?)
+        };
+        let _ = result.set(read());
+    });
+    cell
+}
+
+impl Objectives {
+    /// One frame: adopts a finished plan read, samples the world and advances the session.
+    pub fn input(&mut self, context: &mut Context<'_>) {
+        if self.runner.is_idle() && self.pending.is_none() {
+            return;
+        }
+        self.frame += 1;
+        let Some(ui) = context.console.as_deref_mut() else {
+            return;
+        };
+        self.adopt_pending(ui);
+        if self.runner.is_idle() {
+            return;
+        }
+        let sim = &mut *context.simulation;
+        let game = context.gameplay.as_deref_mut();
+        let stamp = stamp(self.frame);
+        match game {
+            Some(game) if !sim.loading => {
+                self.sample(game);
+                let live = snapshot::live(sim, game, Some(&*ui));
+                let poses = snapshot::Poses {
+                    game,
+                    physics: &sim.physics,
+                    names: &self.names,
+                };
+                let (yaw, pitch) = (sim.yaw.to_degrees(), -sim.pitch.to_degrees());
+                let world = WorldSnapshot {
+                    live,
+                    eye: sim.eye(),
+                    yaw,
+                    pitch,
+                    flashlight: game.scene.flashlight.state().is_some_and(|f| f.on),
+                    active_weapon: &game.inventory.active,
+                    owned_weapons: game.inventory.owned.len(),
+                    counters: self.tracking.fold.totals,
+                    spawned: &self.tracking.spawned,
+                    entities: &poses,
+                };
+                self.runner.update(stamp, Some(&world), &self.profiling);
+                self.drain(ui, sim, Some(game), stamp.now);
+            }
+            game => {
+                self.runner.update(stamp, None, &self.profiling);
+                self.drain(ui, sim, game, stamp.now);
+            }
+        }
+    }
+    fn sample(&mut self, game: &Gameplay) {
+        if self.names_stale {
+            let session = self.runner.session().expect("session");
+            self.names = snapshot::resolve_names(game, &session.targetnames());
+            self.names_stale = false;
+        }
+        self.tracking.sample(game);
+    }
+    fn adopt_pending(&mut self, ui: &mut Console) {
+        let Some((path, cell)) = &self.pending else {
+            return;
+        };
+        let Some(result) = cell.get() else {
+            return;
+        };
+        let line = match result {
+            Ok(plan) => self.adopt(plan.clone(), ui),
+            Err(error) => format!("debug_obj: could not load {path}: {error}"),
+        };
+        ui.source.log(line);
+        self.pending = None;
+    }
+    /// Arms `plan`, resetting tracking and the per-map name lookup.
+    fn adopt(&mut self, plan: Plan, ui: &Console) -> String {
+        self.words = Some(Words::resolve(|token| {
+            ui.source.resources().localization.text(token)
+        }));
+        self.tracking = snapshot::Tracking::default();
+        self.names_stale = true;
+        self.recent.clear();
+        self.runner.load(plan)
+    }
+    /// Applies what the runner asked for: console lines (deferred, so every contributor's
+    /// effects dispatch outside this hook), log lines, completion feedback and the finish action.
+    fn drain(
+        &mut self,
+        ui: &mut Console,
+        sim: &mut Simulation,
+        game: Option<&mut Gameplay>,
+        now: Instant,
+    ) {
+        let Some(outputs) = self.runner.outputs() else {
+            return;
+        };
+        for line in outputs.log.drain(..) {
+            ui.source.log(line);
+        }
+        for line in outputs.commands.drain(..) {
+            for effect in ui.source.execute(&line) {
+                ui.source.defer(effect);
+            }
+        }
+        let completed = !outputs.completed.is_empty();
+        self.recent
+            .retain(|(_, at)| now.saturating_duration_since(*at) < card::FLASH);
+        self.recent
+            .extend(outputs.completed.drain(..).map(|task| (task, now)));
+        if completed && let Some(game) = game {
+            game.sound_requests
+                .push(hl2_simulation::sounds::SoundRequest::ui(COMPLETE_SOUND));
+        }
+        match outputs.finish.take() {
+            Some(OnFinish::FinishTrace) => sim.finish_trace = true,
+            Some(OnFinish::AutoExit) => {
+                sim.finish_trace = true;
+                ui.quit_requested = true;
+            }
+            Some(OnFinish::KeepOpen) | None => {}
+        }
+    }
+    /// `debug_obj`; lines logged here reach a remote console client too.
+    pub fn command(
+        &mut self,
+        sim: &mut Simulation,
+        game: Option<&mut Gameplay>,
+        ui: &mut Console,
+        command: Command,
+    ) {
+        let stamp = stamp(self.frame);
+        let result = match command {
+            Command::Load(path) => {
+                let line = format!("debug_obj: loading {path}");
+                self.pending = Some((path.clone(), read_plan(&path)));
+                Ok(Some(line))
+            }
+            Command::Push(json) => Plan::parse(&json).map(|plan| Some(self.adopt(plan, ui))),
+            Command::Start => self.runner.start().map(|()| None),
+            Command::Pause => self.runner.set_paused(true).map(|()| None),
+            Command::Resume => self.runner.set_paused(false).map(|()| None),
+            Command::Skip(target) => self
+                .runner
+                .skip(target.as_deref(), stamp)
+                .map(|n| Some(format!("debug_obj: skipped {n} task(s)"))),
+            Command::Stop => self.runner.stop(stamp).map(|()| None),
+            Command::Clear => {
+                self.runner.clear();
+                self.pending = None;
+                Ok(Some("debug_obj: cleared".to_owned()))
+            }
+            Command::Status => Ok(Some(format!("debug_obj status {}", self.status(stamp.now)))),
+        };
+        match result {
+            Ok(Some(line)) | Err(line) => ui.source.log(line),
+            Ok(None) => {}
+        }
+        self.drain(ui, sim, game, stamp.now);
+    }
+    fn status(&self, now: Instant) -> serde_json::Value {
+        self.runner.session().map_or_else(
+            || serde_json::json!({"phase": Phase::Idle, "loading": self.pending.as_ref().map(|p| &p.0)}),
+            |s| s.status(now),
+        )
+    }
+    pub fn map_installed(&mut self) {
+        if self.runner.is_idle() {
+            return;
+        }
+        self.tracking.map_installed();
+        self.names_stale = true;
+    }
+    /// Caches this frame's profiler status and draws the card over gameplay and the pause
+    /// menu (not on menu background levels or under the open console).
+    pub fn present(
+        &mut self,
+        context: &mut Context<'_>,
+        hud: &hl2_bevy::canvas_renderer::Hud,
+        top: f32,
+    ) {
+        if self.runner.is_idle() {
+            return;
+        }
+        self.profiling = profiling(hud.profiling());
+        let (Some(ui), Some(weapon), Some(words)) = (
+            context.console.as_deref(),
+            hud.source.weapon.as_ref(),
+            self.words.as_ref(),
+        ) else {
+            return;
+        };
+        let sim = &*context.simulation;
+        if sim.background_level || sim.loading || ui.source.console_open() {
+            return;
+        }
+        let now = Instant::now();
+        self.recent
+            .retain(|(_, at)| now.saturating_duration_since(*at) < card::FLASH);
+        self.card.draw(&card::Frame {
+            runner: &self.runner,
+            profiling: &self.profiling,
+            recent: &self.recent,
+            now,
+            hud: weapon,
+            loc: &ui.source.resources().localization,
+            keys: &ui.source.config.keys,
+            words,
+            top,
+        });
+    }
+    /// `render.simulation.debug_objectives` while a plan is loaded.
+    pub fn report(&self) -> Option<serde_json::Value> {
+        self.runner
+            .session()
+            .map(|session| session.report(Instant::now()))
+    }
+}
+
+/// The runner's view of the host's profiler status.
+fn profiling(snapshot: Option<hl2_bevy::performance::status::ProfilingSnapshot>) -> Profiling {
+    use hl2_bevy::performance::status::RecorderState;
+    let Some(snapshot) = snapshot else {
+        return Profiling::default();
+    };
+    Profiling {
+        stages_present: snapshot.stages.is_some(),
+        stages_recording: snapshot
+            .stages
+            .is_some_and(|s| s.state == RecorderState::Recording),
+        stage_elapsed: snapshot.stages.map(|s| s.elapsed).unwrap_or_default(),
+        stage_sample: snapshot.stages.map(|s| s.frames),
+        trace: snapshot.trace.map(|t| TraceFacts {
+            recording: t.state == RecorderState::Recording,
+            finished: t.state == RecorderState::Finished,
+            elapsed: t.elapsed,
+            bytes: t.bytes,
+        }),
+    }
+}

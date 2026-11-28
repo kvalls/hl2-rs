@@ -1,5 +1,58 @@
 # MODLOG
 
+## 2026-11-28 — Debug objectives: timed playtest plans with an objective graph (hl2-debug)
+
+- Agent/model — Claude Code desktop (claude-opus-5-5); host-API mapping and the two core changes
+  by workflow subagents of the same session (model id not recorded separately).
+- Changed — `plugins/hl2-debug/src/objectives/` (new, portable): the serde plan (session deadline,
+  trace budget, start mode, finish action, an objective graph of tasks and parallel groups with
+  `after` lists, optional tasks and `min_completed`), composable conditions (`all`/`any`/`not`,
+  `reach`, `hold`, `flashlight`, `weapon_equipped`, `loadout_owned`, `shots_fired`,
+  `projectile_spawned`, `gibs_created`, `launch_impact`, `entity_spawned`, `entity_moved`), the
+  wall-clock session clock and the objective clock that only runs on live frames, per-task
+  baselines over session counters folded across map loads, the lifecycle and graph runner, the
+  timeline, the `debug_obj` command and the card text. `plugins/hl2-debug/src/bevy/objectives/`
+  (new): `input()` samples the world and advances the runner, `present()` caches the profiler
+  status and draws the card, plan files load on a worker thread, `on_start`/`on_complete` lines run
+  through `Console::execute` and are deferred, and the finish action sets `quit_requested` and/or
+  `Simulation::finish_trace`. Core: `hl2_ui::hud::key_hint` is public (`labels`, `HintLabel`,
+  `WeaponHud::{hint_label_size, hint_colors, draw_hint_card, draw_hint_labels}`), and the retail
+  key hint draws through it; `Simulation::finish_trace` is consumed by `performance::status`
+  like its size limit. Also: `test-inputs/objectives/smoke.json` and
+  `test-inputs/bevy-debug-objectives.json` (with the `debug_objectives` replay check), the
+  `.gitignore` whitelist, the architecture baseline test floors (hl2-debug 61 -> 94, hl2-bevy
+  325 -> 328, hl2-ui 346 -> 348), and `docs/DESIGN.md`, `docs/plugins.md`,
+  `docs/non-retail-features.md` and `STATUS.md`.
+- Why — owner request: guided live profiling captures ("use the flashlight, open the door, walk
+  to a point, throw a grenade") that time each task and the capture, finish the trace or quit on
+  budget, and slice the report per task. The plan format is meant to grow into a challenge format.
+  Tasks can be parallel, sequential or optional; the card lists what can be done now.
+- Tested how — 28 portable runner tests and 5 adapter tests (`cargo test -p hl2-debug --features
+  bevy`), the hint-card tests (including the owned-install comparison with the retail key hint),
+  and the trace-finish tests (`performance::status`). The full validation (tests, strict Clippy,
+  fmt, architecture, isolation, and the core-only, advanced-options, debug-tools and combined
+  plugin builds), Windows-target strict Clippy, the full packaged replays (112/112, 243 s), and
+  the packaged build
+  (`scripts/build-bevy.sh --plugins advanced-options,debug-tools`). The packaged
+  `debug_objectives` replay on `d1_trainstation_02`. Frame cost: headless `--profile` at
+  1280x720 on `d1_trainstation_02` from the map's spawn point, 2400 frames, alternating three
+  runs with no plan and three with a busy plan (six active tasks, an eight-row card). A first
+  set placed the camera with a fly-mode `--position` but without flight, so the player fell
+  below the floor; that set was discarded.
+- Result — the replay completes the plan with the expected outcomes: walk, loadout, flashlight
+  toggle, attack and hold completed, the optional task dropped when its group closed, and the
+  deadline task timed out. The timeline holds 18 stamped entries, and the `on_start` and
+  `on_complete` echo lines ran. Frame cost of the busy card: `frame_total` mean
+  3.07/2.91/2.91 ms idle against 3.01/2.97/2.96 ms (medians +0.06 ms), and `PostUpdate`, where
+  the card draws, 1.44/1.36/1.36 against 1.43/1.41/1.40 ms (medians +0.05 ms). That is the
+  glyph quads of about nine text rows. An idle runner costs one early return per hook.
+- Still broken or not tested — live interactive play with the card and an Instruments or trace
+  capture is **not tested**. Windows runtime is **not tested**. `func_button` has no per-entity
+  state, so there is no button predicate. Under `--no-hud`, `after_profile_warmup` starts with
+  gameplay. `push` needs `'` quotes because the console tokenizer strips `"`.
+- Next — a guided live capture on `d1_canals_01` with a plan (`after_profile_warmup`,
+  `finish_trace`), then slice its `frame_windows` and `pipeline_compiles` per task.
+
 ## 2026-11-28 — Move runtime NPC/prop mesh, LOD, image, and gib building off-thread (O50)
 
 - Agent/model — Antigravity (Gemini; model id not recorded).

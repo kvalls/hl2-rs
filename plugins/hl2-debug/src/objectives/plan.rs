@@ -1,0 +1,436 @@
+//! The declarative plan: session settings and an objective graph of tasks and parallel groups.
+use serde::{Deserialize, Serialize};
+
+/// Largest plan file `debug_obj load` reads.
+pub const MAX_PLAN_BYTES: u64 = 256 * 1024;
+const MAX_NODES: usize = 256;
+const MAX_TASKS: usize = 1024;
+const MAX_CONDITION_DEPTH: usize = 16;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartMode {
+    /// The first live gameplay frame.
+    #[default]
+    OnGameplay,
+    /// Once `--profile` stage samples record (after their warm-up); like `OnGameplay` when no
+    /// profiler runs.
+    AfterProfileWarmup,
+    /// Only `debug_obj start`.
+    Manual,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnFinish {
+    #[default]
+    KeepOpen,
+    /// Finish the trace file so it stops growing; the game stays open.
+    FinishTrace,
+    /// Quit cleanly, which writes the report and finishes the trace.
+    AutoExit,
+}
+
+/// What a missed deadline or a `fail_if` does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Policy {
+    /// Close it and unlock what waits for it.
+    #[default]
+    Advance,
+    /// End the session.
+    Stop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectileKind {
+    /// SMG grenades, frags and bug bait.
+    Grenade,
+    Bolt,
+    Missile,
+    Ball,
+}
+
+/// A predicate over the world snapshot, composable with `all`, `any` and `not`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Condition {
+    All(Vec<Condition>),
+    Any(Vec<Condition>),
+    Not(Box<Condition>),
+    /// The eye within `radius` units of `pos`; `yaw`/`pitch` (Source degrees) within `angle_tol`.
+    Reach {
+        pos: [f32; 3],
+        radius: f32,
+        #[serde(default)]
+        yaw: Option<f32>,
+        #[serde(default)]
+        pitch: Option<f32>,
+        #[serde(default = "default_angle_tol")]
+        angle_tol: f32,
+    },
+    /// `seconds` of objective time, while `while` holds (always without it); a break resets it.
+    Hold {
+        seconds: f64,
+        #[serde(default, rename = "while")]
+        during: Option<Box<Condition>>,
+    },
+    /// The flashlight in state `on`; `require_change` needs the other state seen since the task
+    /// unlocked, so an already-on flashlight does not complete a toggle task.
+    Flashlight {
+        on: bool,
+        #[serde(default)]
+        require_change: bool,
+    },
+    WeaponEquipped {
+        class: String,
+    },
+    LoadoutOwned {
+        min_count: usize,
+    },
+    /// Player rounds fired since the task unlocked.
+    ShotsFired {
+        count: u64,
+    },
+    /// Projectiles launched since the task unlocked: the player's only unless `by_player` is false.
+    ProjectileSpawned {
+        count: u64,
+        #[serde(default)]
+        kind: Option<ProjectileKind>,
+        #[serde(default = "yes")]
+        by_player: bool,
+    },
+    /// Prop break gibs since the task unlocked.
+    GibsCreated {
+        count: u64,
+    },
+    /// First collisions of gravity gun launches since the task unlocked.
+    LaunchImpact {
+        count: u64,
+    },
+    /// Runtime entities created since the task unlocked, optionally of one class.
+    EntitySpawned {
+        count: u64,
+        #[serde(default)]
+        classname: Option<String>,
+    },
+    /// An entity (by `targetname` or map `entity` id) moved `min_dist` units or turned
+    /// `min_angle` degrees from its pose when the task unlocked; either threshold suffices.
+    EntityMoved {
+        #[serde(default)]
+        targetname: Option<String>,
+        #[serde(default)]
+        entity: Option<usize>,
+        #[serde(default)]
+        min_dist: Option<f32>,
+        #[serde(default)]
+        min_angle: Option<f32>,
+    },
+}
+fn default_angle_tol() -> f32 {
+    15.
+}
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    pub id: String,
+    /// Raw text, an installed `#token`, with `%command%` keys.
+    pub label: String,
+    /// Never blocks its group (unless `min_completed` needs it) and is not required.
+    #[serde(default)]
+    pub optional: bool,
+    /// Predecessors by node id (top-level tasks only); omitted: the node before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_start: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_complete: Vec<String>,
+    pub condition: Condition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_if: Option<Condition>,
+    /// Objective seconds from unlocking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_s: Option<f64>,
+    #[serde(default)]
+    pub on_timeout: Policy,
+    #[serde(default)]
+    pub on_fail: Policy,
+}
+
+/// Tasks that are all active at once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    /// The group's node id.
+    pub group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Vec<String>>,
+    pub tasks: Vec<Task>,
+    /// Close once this many tasks (optional ones count) are completed; otherwise once every
+    /// required task is closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_completed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_start: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_complete: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_s: Option<f64>,
+    #[serde(default)]
+    pub on_timeout: Policy,
+}
+
+/// One node of the objective graph: a single task or a parallel group.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Node {
+    Group(Group),
+    Task(Task),
+}
+impl<'de> Deserialize<'de> for Node {
+    /// A node with a `group` key is a group; anything else is a task. Deciding first keeps the
+    /// error message of the matching shape (untagged enums only say that no variant matched).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = serde_json::Value::deserialize(deserializer)?;
+        if value.get("group").is_some() {
+            serde_json::from_value(value).map(Node::Group)
+        } else {
+            serde_json::from_value(value).map(Node::Task)
+        }
+        .map_err(D::Error::custom)
+    }
+}
+impl Node {
+    pub fn id(&self) -> &str {
+        match self {
+            Node::Group(group) => &group.group,
+            Node::Task(task) => &task.id,
+        }
+    }
+    pub fn after(&self) -> Option<&[String]> {
+        match self {
+            Node::Group(group) => group.after.as_deref(),
+            Node::Task(task) => task.after.as_deref(),
+        }
+    }
+    /// The node's tasks: a group's members, or the task itself.
+    pub fn tasks(&self) -> &[Task] {
+        match self {
+            Node::Group(group) => &group.tasks,
+            Node::Task(task) => std::slice::from_ref(task),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub title: String,
+    /// Wall-clock seconds from the start; it never pauses (traces keep writing in menus).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_deadline_s: Option<f64>,
+    /// End the session once the trace file reaches this many MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_budget_mb: Option<f64>,
+    #[serde(default)]
+    pub start_mode: StartMode,
+    #[serde(default)]
+    pub on_finish: OnFinish,
+    pub steps: Vec<Node>,
+}
+
+impl Plan {
+    /// Parses and validates a plan.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let plan: Plan = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        plan.validate()?;
+        Ok(plan)
+    }
+    /// Each node's predecessors as node indices.
+    pub fn predecessors(&self) -> Vec<Vec<usize>> {
+        let index = |id: &str| self.steps.iter().position(|n| n.id() == id);
+        self.steps
+            .iter()
+            .enumerate()
+            .map(|(i, node)| match node.after() {
+                Some(ids) => ids.iter().filter_map(|id| index(id)).collect(),
+                None => i.checked_sub(1).into_iter().collect(),
+            })
+            .collect()
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        if self.steps.is_empty() || self.steps.len() > MAX_NODES {
+            return Err(format!("a plan needs 1..={MAX_NODES} steps"));
+        }
+        let tasks: Vec<&Task> = self.steps.iter().flat_map(Node::tasks).collect();
+        if tasks.len() > MAX_TASKS {
+            return Err(format!("a plan has at most {MAX_TASKS} tasks"));
+        }
+        let mut ids: Vec<String> = self.steps.iter().map(|n| n.id().to_owned()).collect();
+        for node in &self.steps {
+            if let Node::Group(group) = node {
+                ids.extend(group.tasks.iter().map(|t| t.id.clone()));
+            }
+        }
+        unique(&ids)?;
+        for node in &self.steps {
+            validate_node(node, &self.steps)?;
+        }
+        for task in tasks {
+            validate_task(task)?;
+        }
+        positive(self.session_deadline_s, "session_deadline_s")?;
+        positive(self.trace_budget_mb, "trace_budget_mb")?;
+        acyclic(&self.predecessors())
+    }
+}
+
+fn unique(ids: &[String]) -> Result<(), String> {
+    for (i, id) in ids.iter().enumerate() {
+        if id.trim().is_empty() {
+            return Err("every task and group needs an id".into());
+        }
+        if ids[..i].iter().any(|other| other.eq_ignore_ascii_case(id)) {
+            return Err(format!("duplicate id {id:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_node(node: &Node, steps: &[Node]) -> Result<(), String> {
+    for id in node.after().unwrap_or_default() {
+        if !steps.iter().any(|n| n.id() == id) {
+            return Err(format!("{:?} waits for unknown step {id:?}", node.id()));
+        }
+    }
+    let Node::Group(group) = node else {
+        return Ok(());
+    };
+    if group.tasks.is_empty() {
+        return Err(format!("group {:?} has no tasks", group.group));
+    }
+    if let Some(task) = group.tasks.iter().find(|t| t.after.is_some()) {
+        return Err(format!(
+            "task {:?} is in group {:?}: only steps take `after`",
+            task.id, group.group
+        ));
+    }
+    if group.min_completed.is_none() && group.tasks.iter().all(|t| t.optional) {
+        return Err(format!(
+            "group {:?} has only optional tasks: give it min_completed",
+            group.group
+        ));
+    }
+    if group
+        .min_completed
+        .is_some_and(|n| n == 0 || n > group.tasks.len())
+    {
+        return Err(format!(
+            "group {:?}: min_completed must be 1..={}",
+            group.group,
+            group.tasks.len()
+        ));
+    }
+    positive(group.deadline_s, "deadline_s")
+}
+
+fn validate_task(task: &Task) -> Result<(), String> {
+    let context = |e: String| format!("task {:?}: {e}", task.id);
+    positive(task.deadline_s, "deadline_s").map_err(context)?;
+    validate_condition(&task.condition, 0).map_err(context)?;
+    if let Some(fail) = &task.fail_if {
+        validate_condition(fail, 0).map_err(context)?;
+    }
+    Ok(())
+}
+
+fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String> {
+    if depth > MAX_CONDITION_DEPTH {
+        return Err(format!(
+            "conditions nest at most {MAX_CONDITION_DEPTH} deep"
+        ));
+    }
+    let finite = |values: &[f32]| values.iter().all(|v| v.is_finite());
+    match condition {
+        Condition::All(list) | Condition::Any(list) if list.is_empty() => {
+            Err("`all` and `any` need at least one condition".into())
+        }
+        Condition::All(list) | Condition::Any(list) => list
+            .iter()
+            .try_for_each(|c| validate_condition(c, depth + 1)),
+        Condition::Not(inner) => validate_condition(inner, depth + 1),
+        Condition::Reach {
+            pos,
+            radius,
+            angle_tol,
+            ..
+        } if !finite(pos) || !(radius.is_finite() && *radius > 0.) || !angle_tol.is_finite() => {
+            Err("reach needs a finite pos and a positive radius".into())
+        }
+        Condition::Hold { seconds, .. } if !(seconds.is_finite() && *seconds >= 0.) => {
+            Err("hold needs seconds >= 0".into())
+        }
+        Condition::Hold {
+            during: Some(inner),
+            ..
+        } => validate_condition(inner, depth + 1),
+        Condition::EntityMoved {
+            targetname,
+            entity,
+            min_dist,
+            min_angle,
+        } => {
+            if targetname.is_some() == entity.is_some() {
+                return Err("entity_moved needs exactly one of targetname and entity".into());
+            }
+            if min_dist.is_none() && min_angle.is_none() {
+                return Err("entity_moved needs min_dist or min_angle".into());
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn positive(value: Option<f64>, name: &str) -> Result<(), String> {
+    match value {
+        Some(v) if !(v.is_finite() && v > 0.) => Err(format!("{name} must be positive")),
+        _ => Ok(()),
+    }
+}
+
+/// Fails when the `after` graph has a cycle (depth-first search with three colors).
+fn acyclic(predecessors: &[Vec<usize>]) -> Result<(), String> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mark {
+        New,
+        Open,
+        Done,
+    }
+    fn visit(node: usize, edges: &[Vec<usize>], marks: &mut [Mark]) -> bool {
+        match marks[node] {
+            Mark::Done => return true,
+            Mark::Open => return false,
+            Mark::New => {}
+        }
+        marks[node] = Mark::Open;
+        let ok = edges[node].iter().all(|&p| visit(p, edges, marks));
+        marks[node] = Mark::Done;
+        ok
+    }
+    let mut marks = vec![Mark::New; predecessors.len()];
+    if (0..predecessors.len()).all(|n| visit(n, predecessors, &mut marks)) {
+        Ok(())
+    } else {
+        Err("the steps' `after` lists form a cycle".into())
+    }
+}

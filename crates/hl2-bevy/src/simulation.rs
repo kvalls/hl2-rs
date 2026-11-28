@@ -114,6 +114,10 @@ pub struct Simulation {
     death_buttons_released: bool,
     /// `impulse 100` presses and commands since the flashlight last read them.
     pub flashlight_toggles: u32,
+    /// Set to finish this run's trace file now; the profiling status finishes it once, as at its
+    /// size limit (no effect without a trace; while the trace waits for gameplay, it finishes on
+    /// its first recording frame).
+    pub finish_trace: bool,
 }
 impl Simulation {
     pub fn new(
@@ -167,6 +171,7 @@ impl Simulation {
             viewmodel_fov: hl2_simulation::viewmodel_effects::VIEWMODEL_FOV,
             death_buttons_released: true,
             flashlight_toggles: 0,
+            finish_trace: false,
         }
     }
     /// The player's eye.

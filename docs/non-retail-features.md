@@ -172,6 +172,36 @@ forwarding entry at
 `.claude/skills/hl2-session/SKILL.md` for
 Claude Code.
 
+## Debug objectives (timed playtests)
+
+`hl2-debug` runs timed playtest plans for guided profiling captures. A plan is a JSON file
+of tasks: walk to a point, toggle the flashlight, equip or fire a weapon, throw a grenade,
+break props, spawn entities, open a door (`entity_moved` with `min_angle` for rotating
+doors), or hold a view for N seconds. Tasks form a graph. Steps run in order by default,
+`after` lists unlock in any order, and a `group` makes tasks parallel, with `optional`
+members and an optional `min_completed`. A card in the retail key-hint look at the top
+right lists the tasks you can do now, with live progress and `%command%` keys. It also
+shows the capture time and, while a profiler records, the trace size.
+
+- `debug_obj load <path>` arms a plan file, read off the frame thread. Paths are
+  relative to the working directory.
+- `debug_obj push <json>` arms an inline plan. Write it with `'` quotes, because the
+  console strips `"`.
+- `debug_obj start | pause | resume | skip [id] | stop | clear | status`: `skip` with no
+  id skips every active task, so a blocked door never stalls a capture.
+- At startup, use `+debug_obj load <path>`. Every command also works over the remote
+  console.
+
+Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
+Task deadlines and `hold` count only live play, so menus, the console, loading and
+death pause them. `on_finish` is `keep_open`, `finish_trace` or `auto_exit`, which quits
+on budget and writes the report. The run report gains
+`render.simulation.debug_objectives`: each task's outcome and a timeline of every
+transition. Each entry is stamped with `unix_seconds` (to slice `frame_windows` and
+resource samples) and `stage_sample` (to slice `pipeline_compiles` and `cpu_stages`).
+`test-inputs/objectives/smoke.json` is an example; `docs/DESIGN.md` (Debug objectives)
+describes every field.
+
 ## Performance tracing (`/hl2-performance-trace`)
 
 The `/hl2-performance-trace` skill and its cross-platform Python 3 scripts

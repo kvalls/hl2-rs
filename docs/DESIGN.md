@@ -3103,3 +3103,140 @@ Validation: unit tests for selective weapon/projectile/script filtering, `runtim
 amortized async grant, owned `d1_trainstation_02` unarmed load + uncached `F3` test, full
 `scripts/checks/validate.sh`, Windows target Clippy, before/after load-time/profile comparisons,
 and `111/111` packaged replays.
+
+## Debug objectives and timed playtest runner (hl2-debug, 2026-11-28, bounded plan)
+
+Goal (owner request): guided live profiling captures. The game shows a short ordered list of
+tasks (switch the flashlight on, open a door, walk to a point, throw a grenade, hold a view for
+5 s), times each one and the whole capture, stamps every transition into the run report and can
+finish the trace or exit on budget. The format should later serve as a minigame/challenge format.
+Retail HL2 has no objectives tracker (`scripts/HudLayout.res` has only HudHintKeyDisplay,
+HudHintDisplay, HudMessage, HudSquadStatus and the EP2 radar/locator), so the runner, its
+commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build has none of it.
+
+### Layers
+
+1. **Portable runner** (`plugins/hl2-debug/src/objectives/`, no Bevy). A serde `Plan`
+   (`title`, `session_deadline_s`, `trace_budget_mb`, `start_mode` `on_gameplay` |
+   `after_profile_warmup` | `manual`, `on_finish` `keep_open` | `finish_trace` | `auto_exit`,
+   and an objective graph of `steps`, below). A task has `id`, `label` (raw text, an installed
+   `#token`, `%command%` keys), `optional`, `on_start`/`on_complete` console lines, `condition`,
+   optional `fail_if`, optional `deadline_s`, and `on_timeout`/`on_fail` (`advance`, the
+   default, or `stop`). Conditions
+   compose with `all`/`any`/`not` over the v1 predicates `reach` (eye within `radius` of `pos`,
+   optional `yaw`/`pitch` within `angle_tol`), `hold` (N active seconds, optionally while a
+   nested condition stays true, reset when it breaks), `flashlight` (`on`, `require_change`),
+   `weapon_equipped`, `loadout_owned`, `shots_fired`, `projectile_spawned` (optional `kind`,
+   `by_player`), `gibs_created`, `launch_impact`, `entity_spawned` (optional `classname`) and
+   `entity_moved` (`targetname` or map `entity` id; `min_dist` and/or `min_angle`). The runner
+   consumes a plain `WorldSnapshot` and an `Instant`; it never reads the clock or the world
+   itself, so every behavior is unit-tested without Bevy.
+2. **Clocks.** The session/capture clock is a monotonic `Instant` from the start and never
+   pauses: traces keep writing while a menu or the console is open. The objective clock
+   accumulates `Instant` deltas only on live frames (not loading, not a background level, not
+   paused, console closed, no transition, no user pause): a pause folds the running span into
+   `accumulated` and clears `running_since`, a resume sets it again. Step deadlines and `hold`
+   use the objective clock, `session_deadline_s` the session clock. Lifecycle:
+   `idle -> armed -> running <-> paused -> finished(completed | session_timeout | disk_limit |
+   manual)`.
+3. **Bevy adapter and HUD** (`plugins/hl2-debug/src/bevy/objectives/`). `input()` (runs every
+   frame, also in replays and under `--no-hud`) builds the snapshot and advances the runner;
+   `present()` draws the card and caches the frame's `ProfilingSnapshot` for the next `input()`
+   (the snapshot is only reachable there, so `after_profile_warmup` behaves as `on_gameplay` when
+   no profiler runs or under `--no-hud`). Idle costs one early return: no snapshot, no draw.
+
+### Objective graph
+
+`steps` is a list of nodes. A node is a task, or a parallel group
+(`{"group": id, "label", "tasks": [...], "min_completed", "deadline_s", "on_timeout"}`) whose
+tasks are all active at once. By default a node waits for the node before it, so a plain list
+stays a sequence; `after: [ids]` replaces that with explicit predecessors (`[]` is available at
+the start), which allows any directed acyclic graph of tasks and groups. A node unlocks when
+every predecessor is closed: completed, or timed out, failed or skipped under `advance`, so one
+missed task never stalls a capture (`stop` ends the session instead). A group closes once each of
+its non-optional tasks is closed, or once `min_completed` of its tasks (optional ones count) are
+completed; tasks still open then close as `dropped`. Optional tasks never block their group
+unless `min_completed` needs them. Load validates unique ids, known `after` references, at least
+one node and no cycles. The session completes when every node is closed. The HUD lists the tasks
+active now (an `optional` badge on optional ones) and updates on each completion or unlock;
+`debug_obj skip` skips every active task, `debug_obj skip <id>` one task or group.
+
+### Tracking rules
+
+- Events are polled once per render frame while 0-4 fixed ticks run, so no predicate tests a
+  one-tick event. Each task captures a `StepBaseline` when it unlocks and compares monotonic
+  counters against it. The adapter folds per-frame deltas into session counters (`cur < last` is a
+  reset: a direct map load restarts `inventory.shots`, the projectile and gib counters,
+  `launch_impacts` and `runtime_entities`), so a map change mid-step never goes negative or
+  double counts.
+- Counter sources: `inventory.shots` (player rounds; `shot_serial` numbers every shot effect,
+  NPC muzzle flashes included, so it is not used), `projectiles.diagnostics.*_spawned` (NPC
+  launches included) or, with `by_player`, player-owned `projectiles.active` ids above the last
+  seen id (ids are monotonic, grenades live many frames), `gibs.spawned`,
+  `launch_impacts.len()`, runtime entity ids and their classes.
+- Level vs edge: `flashlight { on, require_change: true }` needs the opposite state observed
+  since the step began, so an already-on flashlight does not complete a toggle task.
+- `entity_moved` compares displacement and rotation angle with the pose at step start
+  (`physics.entity_pose`, else `scene.states[id]`): `func_door`/`func_movelinear` move the
+  origin (a travel offset for brush entities without an origin key), rotating doors only
+  rotate. Names resolve once per map. `func_button` has no observable per-entity state: no
+  button predicate in v1.
+- `on_start`/`on_complete` lines run through `Console::execute` and each effect is deferred
+  (`Console::defer`): calling `Simulation::console_effects` from inside a hook would reject the
+  plugin's own extension effects. There is no `give` command; plans use `impulse 101`,
+  `spawn_at` or `ent_create`.
+
+### Commands, input paths and report
+
+- `debug_obj load <path> | push <json> | start | pause | resume | skip | stop | clear | status`,
+  locally, through `+debug_obj ...` startup commands and over RCON (same command table). `load`
+  reads the file on a worker thread (adopted next frame), never on the frame thread. `push`
+  takes inline JSON written with single quotes, because the console tokenizer strips `"`; `load`
+  is the primary path (an RCON agent can write the file).
+- The report gains `render.simulation.debug_objectives`: plan title, state, finish reason, per
+  task and group outcome (`completed`, `timed_out`, `failed`, `skipped`, `dropped`) and active
+  seconds, and a bounded
+  timeline of transitions (`start`, `pause`, `resume`, `unlock`, `complete`, `timeout`,
+  `fail`, `skip`, `drop`, `finish`), each stamped with `unix_seconds` (join key for `frame_windows` and
+  external resource samples), `stage_sample` (join key for `pipeline_compiles` and `cpu_stages`),
+  the plugin's frame count, session and active seconds. The runner finalizes on the frame that
+  sets `quit_requested`, because the report's last snapshot is taken then (`shutdown()` is too
+  late). hl2-debug's existing `hud_report` benchmark path is unchanged.
+
+### HUD
+
+The card reuses the retail CHudHintKeyDisplay look (SDK `client/hud_hintdisplay.cpp`):
+`%command%` keys in HudHintTextLarge, text in HudHintTextSmall, the PaintBackgroundType 2
+rounded card with the installed corner textures, the scheme's FgColor/BgColor. It does not use
+the retail key-hint slot (`scene.intro.key_hint` / `set_key_hint`): that hint fades after 12 s
+and a map's `env_hudhint` overwrites it. Rows: a header (`OBJ 2/5 · 0:18 / 1:00`, amber then red
+under 10 s, a `PAUSED` badge, `REC 24s / 60s · 410 MB` while a profiler records), then one row
+per active task: its label and live progress (`340 u`, `3.2 / 5.0 s`, remaining time), at most
+six rows and a `+N` row. A completed task's row flashes the retail hint flash color (255 220 0 255) and plays the preloaded `ui/buttonclickrelease.wav`.
+Rows are rebuilt only when their text changes; the progress text is quantized. Plugin chrome
+words are `HL2RS_` placeholders registered by the plugin and resolved through the console's
+localization, which the HUD's own table does not include.
+
+### Core changes (plugin rule 1; both reported as exceptions)
+
+1. **hl2-ui hint card.** `hud::key_hint` gains a public hint-card API (labels for a message, label
+   sizes, the card painter, the base colors), and the retail key hint draws through it. Without
+   it the plugin would copy `HudFont` sizing, the Verdana stand-in faces and `rounded_box`, which
+   breaks "say it once"; `Painter::rounded_fill` uses chamfers, not the retail corners. It is the
+   retail panel's own painter made callable and holds no plugin state, tokens or commands.
+2. **Early trace finish.** `Simulation` gains a request flag that `performance::status` consumes
+   like its size limit, so `Profiling` reports `Finished` and per-frame trace spans stop. Calling
+   `TraceSwitch` directly would leave F1 showing a growing "profiling" time and keep the span
+   work running. Finishing a trace early is a generic profiling control. The finish blocks that
+   frame while the trace writer joins, which is acceptable at a session's end; it applies one
+   frame after the request, because the status system may run before `input()`.
+
+No other accessor is added (`host_tick`, a per-tick hook and named-entity lookup are not needed).
+
+Validation: portable runner tests (both clocks across pause, resume and loading, baselines,
+edge vs level, step and session deadlines, combinators, JSON round-trip, timeline stamps),
+adapter tests (`cargo test -p hl2-debug --features bevy`), the core tests of both changes,
+`scripts/checks/validate.sh` with all four plugin selections, Windows-target Clippy, the
+packaged build, a packaged replay fixture that loads a plan and asserts the report's timeline
+(listed in the replay checks, so the suite grows to 112), frame time with a plan running vs
+idle, and the full replays.
