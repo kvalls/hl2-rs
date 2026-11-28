@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-11-28 — Debug objectives card: plan title, only completed tasks counted
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — the card header shows the plan's `title` instead of the `#HL2RS_Objectives`
+  word (which remains the fallback for a blank title). Its count is now tasks completed out of
+  all tasks (`Header::completed`): skipped, dropped, timed-out and failed tasks still close
+  their step but are no longer counted as done. `debug_obj status` adds `completed` next to
+  `closed`.
+- Why — owner review: the header should name the plan, and dropping or skipping an optional
+  task should not raise the done count.
+- Tested how — new assertions in the hl2-debug tests: a dropped optional task gives 3 completed
+  out of 4 closed, and a blank title falls back to `OBJ`. validate.sh passed (2125 tests, Clippy,
+  fmt), and so did the packaged `debug_objectives` replay.
+- Result — the header reads `Replay smoke 2/7 · 0:18`, counting only completed tasks.
+- Still broken or not tested — not checked visually in live play.
+- Next — none.
+
 ## 2026-11-28 — Replay positions in bounds, checked from the map files
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

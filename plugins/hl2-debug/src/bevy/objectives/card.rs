@@ -110,7 +110,7 @@ impl Card {
         let session = frame.runner.session().expect("session");
         let words = frame.words;
         self.used = 0;
-        let urgency = hud_text::header(&mut self.text, words, header);
+        let urgency = hud_text::header(&mut self.text, words, &session.plan().title, header);
         self.row(frame, urgency.into(), resized);
         let deadline = header.deadline;
         let budget = session.plan().trace_budget_mb;

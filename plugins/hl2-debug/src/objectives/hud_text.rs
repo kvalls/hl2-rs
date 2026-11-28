@@ -77,11 +77,17 @@ fn clock(out: &mut String, time: Duration) {
     let _ = write!(out, "{}:{:02}", seconds / 60, seconds % 60);
 }
 
-/// The header: `OBJ 2/5 · 0:18 / 1:00 · PAUSED`, or the waiting and finished words.
-pub fn header(out: &mut String, words: &Words, header: &Header) -> Urgency {
+/// The header: `<plan title> 2/5 · 0:18 / 1:00 · PAUSED` (completed of all tasks), or the waiting
+/// and finished words. An untitled plan shows the objectives word.
+pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> Urgency {
     use super::runner::Phase;
     out.clear();
-    let _ = write!(out, "{} {}/{}", words.title, header.closed, header.total);
+    let title = if title.trim().is_empty() {
+        &words.title
+    } else {
+        title
+    };
+    let _ = write!(out, "{title} {}/{}", header.completed, header.total);
     if header.phase == Phase::Armed {
         let _ = write!(out, " · {}", words.waiting);
         return Urgency::Normal;

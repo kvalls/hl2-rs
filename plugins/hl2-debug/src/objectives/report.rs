@@ -1,7 +1,7 @@
 //! Read-only views of a session: the HUD rows, `debug_obj status` and the run report.
 use super::condition::{Progress, targetnames};
 use super::plan::Node;
-use super::runner::{Phase, Session, Slot};
+use super::runner::{Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 pub struct Header {
     pub phase: Phase,
     pub closed: usize,
+    /// Tasks completed: skipped, dropped, failed and timed-out ones are closed but not done.
+    pub completed: usize,
     pub total: usize,
     /// The capture budget's wall time.
     pub session: Duration,
@@ -58,6 +60,11 @@ impl Session {
         Header {
             phase: self.phase(),
             closed: self.tasks.iter().filter(|t| t.slot.closed()).count(),
+            completed: self
+                .tasks
+                .iter()
+                .filter(|t| t.slot.outcome() == Some(Outcome::Completed))
+                .count(),
             total: self.tasks.len(),
             session: self.session_elapsed(now),
             deadline: self.plan.session_deadline_s.map(Duration::from_secs_f64),
@@ -119,6 +126,7 @@ impl Session {
             "phase": header.phase,
             "finish_reason": self.finish_reason(),
             "closed": header.closed,
+            "completed": header.completed,
             "total": header.total,
             "session_s": header.session.as_secs_f64(),
             "active_s": self.active_elapsed(now).as_secs_f64(),

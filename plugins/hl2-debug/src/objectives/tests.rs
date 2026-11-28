@@ -570,6 +570,12 @@ fn a_parallel_group_unlocks_the_next_step_once_its_required_tasks_close() {
     rig.counters.player_launches[0] = 1;
     rig.frame(0.016);
     assert_eq!(rig.phase(), Phase::Finished);
+    let header = rig.runner.session().unwrap().header(rig.now());
+    assert_eq!(
+        (header.completed, header.closed, header.total),
+        (3, 4, 4),
+        "the dropped optional task is closed but not done"
+    );
 }
 
 #[test]
@@ -828,22 +834,24 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
     ));
     let mut out = String::new();
     let header = rig.runner.session().unwrap().header(rig.now());
-    hud_text::header(&mut out, &words, &header);
-    assert_eq!(out, "OBJ 0/2 · waiting for gameplay");
+    hud_text::header(&mut out, &words, "Seq", &header);
+    assert_eq!(out, "Seq 0/2 · waiting for gameplay");
+    hud_text::header(&mut out, &words, " ", &header);
+    assert_eq!(out, "OBJ 0/2 · waiting for gameplay", "an untitled plan");
     rig.frame(0.);
     rig.frame(52.);
     let header = rig.runner.session().unwrap().header(rig.now());
-    let urgency = hud_text::header(&mut out, &words, &header);
-    assert_eq!(out, "OBJ 0/2 · 0:52 / 1:00");
+    let urgency = hud_text::header(&mut out, &words, "Seq", &header);
+    assert_eq!(out, "Seq 0/2 · 0:52 / 1:00");
     assert_eq!(urgency, hud_text::Urgency::Warning);
     rig.runner.set_paused(true).unwrap();
     rig.frame(6.);
     let header = rig.runner.session().unwrap().header(rig.now());
     assert_eq!(
-        hud_text::header(&mut out, &words, &header),
+        hud_text::header(&mut out, &words, "Seq", &header),
         hud_text::Urgency::Critical
     );
-    assert_eq!(out, "OBJ 0/2 · 0:58 / 1:00 · PAUSED");
+    assert_eq!(out, "Seq 0/2 · 0:58 / 1:00 · PAUSED");
 
     let profiling = Profiling {
         trace: Some(TraceFacts {
