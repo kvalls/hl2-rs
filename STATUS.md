@@ -1,5 +1,16 @@
 # STATUS
 
+## Replay positions in bounds (2026-11-28)
+
+`scripts/checks/replay_coords.py` (in validate.sh) judges every replay
+placement against the installed maps, outside the game: eye inside the map,
+hull clear of brushes and displacements, ground below. It reuses the
+`source-assets` readers through an owned-install test, and reads maps only for
+new or changed coordinates. 15 fixtures moved into bounds; 4 deliberate falls
+are allowlisted. Evidence: 125 placements judged, 0 out of bounds; the 14
+affected replay checks pass. Static props and crouched hulls are **not
+tested**. Details: docs/validation.md.
+
 ## Debug objectives: timed playtest plans in hl2-debug (2026-11-28)
 
 `hl2-debug` runs JSON plans of timed tasks for guided profiling captures

@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-11-28 — Replay positions in bounds, checked from the map files
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — new `scripts/checks/replay_coords.py`, which validate.sh runs. It lists every
+  placement a movement-script fixture makes (`eye` steps, flying or walking, and `setpos`
+  commands), with its map (`GAMEPLAY_MAPS`, `UI_MAPS`, `map` commands, `MAP_CHANGES`). New or
+  changed placements are judged against the installed BSP by the owned-install test
+  `crates/source-assets/tests/replay_coords.rs`, which uses the existing `source-assets`
+  BSP/VPK/visibility readers and `World::trace`, so no game code changed. Judged positions are
+  kept in `scripts/checks/replay-coords.json`. Unit tests are in
+  `scripts/checks/test_replay_coords.py`. 15 fixtures were moved into the playable space, and the
+  gravity-gun/use ones were re-aimed at the same prop (details in docs/validation.md). The
+  expected reports of 10 fixtures were re-recorded. AGENTS.md now asks for in-bounds replay
+  positions.
+- Why — several fixtures had the player inside walls or floors, or the camera outside the
+  map. Stuck players never moved (`grounded: false`), so those replays did not test what a
+  player can do. Future coordinates are now checked once, when they are added or changed.
+- Tested how — `RECHECK=1 python3 scripts/checks/replay_coords.py`: 125 placements, 19 flagged
+  before (4 deliberate falls allowlisted, 2 campaign false alarms fixed by `MAP_CHANGES`), 0
+  after. Affected replays: `ONLY="activity-idle crate-drop-rest crate-on-box-stack
+  physcannon-npc-impact physcannon-props player-on-npc-hull use-carry studio-decal-bugbait-cop
+  trace-bleed-cop-wall player-hurt campaign spawn_at debug_objectives coverage"`: 14 checks, 0
+  failed. Expected-report diffs were reviewed before `UPDATE_EXPECTED=1`: only feet, grounding
+  and the first-tick aim ray changed, and pickups still grab entity 700. validate.sh: architecture check, Python tests, 2125 workspace tests passed (0 failed), strict Clippy and fmt clean after fixing 3 Clippy lints in the new test; check_windows.sh passed.
+- Result — every replay position is in bounds or allowlisted with a reason. The check costs
+  nothing at runtime (it is outside the game) and reads the maps only for changed coordinates
+  (all 125 in about 5 s, release build).
+- Still broken or not tested — static props are not judged, and crouched placements are judged
+  with the standing hull. The full replay suite was not rerun, only the 14 affected checks. The
+  check was run on macOS only; its unit tests run on every CI platform.
+- Next — none.
+
 ## 2026-11-28 — Debug objectives: timed playtest plans with an objective graph (hl2-debug)
 
 - Agent/model — Claude Code desktop (claude-opus-5-5); host-API mapping and the two core changes

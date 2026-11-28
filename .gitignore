@@ -28,6 +28,7 @@
 !/scripts/checks/*.py
 !/scripts/checks/architecture-baseline.json
 !/scripts/checks/coverage-baseline.json
+!/scripts/checks/replay-coords.json
 !/profiles/*.json
 !/profiles/README.md
 !/test-inputs/*.json
@@ -45,6 +46,7 @@
 !/plugins/*/assets/display/*.json
 !/crates/**/Cargo.toml
 !/crates/**/src/**/*.rs
+!/crates/source-assets/tests/replay_coords.rs
 !/crates/hl2-bevy/assets/shaders/*.wgsl
 !/crates/hl2-bevy/assets/shaders/*.wesl
 !/crates/source-ui/assets/fonts/ProggyClean.ttf

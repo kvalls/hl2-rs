@@ -1,5 +1,18 @@
 # Local validation — 2026-10-05
 
+## Replay positions in bounds (2026-11-28)
+
+Replay fixtures place the player (a step's `eye`, a `setpos` command) where the test needs it, and those positions must be playable: the eye inside the sealed map (BSP cluster ≥ 0), the 32×32×72 player hull clear of brushes and displacements (within 1 unit), and ground within 64 units below a walking player. A flying camera keeps its 1-unit near-plane box clear. `scripts/checks/replay_coords.py` checks this outside the game. It reads each map with the game's own `source-assets` BSP and visibility code, through the owned-install test `crates/source-assets/tests/replay_coords.rs`; no game code changed. Positions already judged are listed in `scripts/checks/replay-coords.json`, so the maps are read only for new or changed coordinates. Without coordinate changes the check needs no installation (CI). `RECHECK=1` judges every position again. A failure prints the nearest valid standing eye when one is within 64 units. Placements that leave the playable space on purpose go into its `OUT_OF_BOUNDS` with the reason. For now that is the fatal falls in `bevy-player-death` and `bevy-flashlight-availability`, the bench drop in `bevy-movement` and the drop onto an NPC in `bevy-player-on-npc-hull`. Fixtures run by UI checks need their start map in `UI_MAPS`, and trigger-driven level changes need an entry in `MAP_CHANGES`. Static props are not judged.
+
+The first full run flagged 15 fixtures (125 positions). They were moved by the smallest amount that clears the geometry while keeping each fixture's intent:
+
+- The gravity-gun and use fixtures stood 16 units inside a wall at (-3490, -2110). They moved to -3506 and were re-aimed at the same prop: `use-carry` yaw 247 / pitch -43, `physcannon-props` and `physcannon-npc-impact` yaw 245 / pitch -37.
+- `crate-on-box-stack` now watches the stack from the north (-3356, -2520, yaw 270) instead of from inside the wall.
+- The campaign's station 01 exit is now (-3104, -130, 1), still inside its changelevel trigger.
+- The others were small lifts or slides out of floors and walls, or flying cameras moved from outside the map to the nearest open space: `spawn_at`, `debug_objectives` and its smoke plan's marker, `activity-idle`, `crate-drop-rest`, `studio-decal-bugbait-cop`, `trace-bleed-cop-wall`, `player-hurt`.
+
+Before the move, players inside walls stayed stuck there (`grounded: false`). The affected fixtures with expected reports now record standing players. Their other outcomes are unchanged, apart from the first-tick aim ray of the two gravity-gun pickups, which still grab entity 700. The affected replays passed: 14 checks, 0 failed.
+
 ## Runtime collider registration and synchronized wakes (2026-11-25)
 
 Use the everyday release package with `advanced-options,debug-tools`.

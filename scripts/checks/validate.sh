@@ -6,6 +6,9 @@ cd "$(dirname "$0")/../.."
 echo "=== Checking architecture guardrails ==="
 python3 scripts/checks/architecture.py
 
+echo "=== Checking replay coordinates (only new or changed ones read the maps) ==="
+python3 scripts/checks/replay_coords.py
+
 echo "=== Checking Python helpers ==="
 python3 -m unittest discover -s scripts/checks -p 'test_*.py'
 

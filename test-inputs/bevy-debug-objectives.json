@@ -1,7 +1,7 @@
 [
-  {"tick":1,"eye":[-3728,-545,145],"yaw":270,"fly":true,"ui":[{"action":"command","command":"sv_cheats 1; notarget; debug_obj load test-inputs/objectives/smoke.json"}],"label":"loading"},
+  {"tick":1,"eye":[-3728,-780,128],"yaw":270,"fly":true,"ui":[{"action":"command","command":"sv_cheats 1; notarget; debug_obj load test-inputs/objectives/smoke.json"}],"label":"loading"},
   {"tick":20,"ui":[{"action":"command","command":"debug_obj status"}],"label":"armed"},
-  {"tick":30,"eye":[-3728,-700,145],"label":"walked"},
+  {"tick":30,"eye":[-3728,-700,128],"label":"walked"},
   {"tick":40,"ui":[{"action":"command","command":"impulse 101"}]},
   {"tick":45,"ui":[{"action":"command","command":"impulse 100"}],"label":"geared"},
   {"tick":150,"primary":true,"label":"attack"},

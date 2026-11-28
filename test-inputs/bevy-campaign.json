@@ -37,8 +37,8 @@
     "tick": 100,
     "eye": [
       -3104,
-      -152,
-      64
+      -130,
+      1
     ],
     "label": "station01-exit-trigger",
     "fly": false

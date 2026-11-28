@@ -8,7 +8,7 @@
       "label": "Walk to the marker",
       "on_start": ["echo debug_obj walk started"],
       "on_complete": ["echo debug_obj walk done"],
-      "condition": {"reach": {"pos": [-3728, -700, 145], "radius": 48}}
+      "condition": {"reach": {"pos": [-3728, -700, 128], "radius": 48}}
     },
     {
       "group": "kit",
