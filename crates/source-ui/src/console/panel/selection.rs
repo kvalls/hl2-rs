@@ -1,6 +1,7 @@
-//! Character-level history selection, word lookup, and highlighted row drawing.
+//! Character-level history selection, word and line lookup, and highlighted row drawing.
 use super::super::dialog::{DialogLayout, HistoryPos, Selection};
 use super::super::editor::{char_index, word_bounds};
+use super::mouse::HistoryUnit;
 use super::printed::chat_label_end;
 use super::{Canvas, Color, ConsolePanel, HistoryRow, HistoryView, CONSOLE_ROW, TAB_SPACES, WHITE};
 use glam::Vec2;
@@ -72,12 +73,23 @@ impl ConsolePanel {
         Some(HistoryPos::new(row.number, row.text.start + rel_offset))
     }
 
-    pub(super) fn history_word_selection(&self, pos: HistoryPos) -> Option<Selection> {
+    /// The word (double click) or whole line (triple click) around `pos`.
+    pub(super) fn history_unit_selection(
+        &self,
+        pos: HistoryPos,
+        unit: HistoryUnit,
+    ) -> Option<Selection> {
         let (_, line) = self
             .shown_lines()
             .into_iter()
             .find(|(num, _)| *num == pos.line)?;
         let text = self.shown_text(line);
+        if unit == HistoryUnit::Line {
+            return Some(Selection {
+                anchor: HistoryPos::new(pos.line, 0),
+                head: HistoryPos::new(pos.line, text.len()),
+            });
+        }
         let clamped = pos.offset.min(text.len());
         let char_pos = text[..clamped].chars().count();
         let chars = word_bounds(&text, char_pos);
@@ -253,7 +265,7 @@ mod tests {
             2
         );
         // Word select on second line picks `sv_cheats`.
-        panel.selection = panel.history_word_selection(HistoryPos::new(1, 3));
+        panel.selection = panel.history_unit_selection(HistoryPos::new(1, 3), HistoryUnit::Word);
         assert_eq!(panel.selected_text().as_deref(), Some("sv_cheats"));
         // Partial span across lines joins the sliced substrings with a newline.
         panel.selection = Some(Selection {

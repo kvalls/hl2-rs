@@ -1,5 +1,5 @@
 //! Console mouse interaction: buttons, history scroll bar/wheel, entry caret/word/triple-click
-//! selection, and output history character/word selection.
+//! selection, and output history character/word/line selection.
 use super::super::dialog::{DialogLayout, HistoryPos, Selection};
 use super::super::editor::word_bounds;
 use super::{Action, Canvas, ConsoleButton, ConsolePanel, HistoryView, WHEEL_ROWS};
@@ -18,7 +18,15 @@ pub(super) enum WordAnchor {
         start: usize,
         end: usize,
     },
-    History(Selection),
+    /// The word or line a double or triple click in the history selected, and which it was.
+    History(Selection, HistoryUnit),
+}
+
+/// What a history multi-click selects, and what a drag after it extends by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HistoryUnit {
+    Word,
+    Line,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,17 +304,18 @@ impl ConsolePanel {
                 .click_streak
                 .register(ClickTarget::History, p_canvas, input.time);
             let pos = self.history_pos_at(canvas, layout, view, p_local, p_canvas, false);
-            self.selection = pos.and_then(|pos| {
-                if count == 2 {
-                    self.history_word_selection(pos)
-                } else {
-                    Some(Selection::at_pos(pos))
-                }
+            let unit = match count {
+                2 => Some(HistoryUnit::Word),
+                3 => Some(HistoryUnit::Line),
+                _ => None,
+            };
+            self.selection = pos.and_then(|pos| match unit {
+                Some(unit) => self.history_unit_selection(pos, unit),
+                None => Some(Selection::at_pos(pos)),
             });
-            self.drag_word = if count == 2 {
-                self.selection.map_or(WordAnchor::None, WordAnchor::History)
-            } else {
-                WordAnchor::None
+            self.drag_word = match (self.selection, unit) {
+                (Some(selection), Some(unit)) => WordAnchor::History(selection, unit),
+                _ => WordAnchor::None,
             };
         } else if self.selecting && (input.click || input.held) {
             if p_local.y < view.text.y {
@@ -321,10 +330,10 @@ impl ConsolePanel {
     }
 
     fn extend_history_drag(&mut self, pos: HistoryPos) {
-        if let WordAnchor::History(anchor_word) = self.drag_word {
+        if let WordAnchor::History(anchor_word, unit) = self.drag_word {
             let (ws, we) = anchor_word.ordered();
             let cur = self
-                .history_word_selection(pos)
+                .history_unit_selection(pos, unit)
                 .map(Selection::ordered)
                 .unwrap_or((pos, pos));
             self.selection = Some(if pos < ws {
@@ -564,6 +573,55 @@ mod tests {
         assert_eq!(
             panel.take_copied().as_deref(),
             Some("d1_trainstation_02 end")
+        );
+    }
+
+    #[test]
+    fn history_triple_click_selects_lines_and_drag_extends_by_line() {
+        let canvas = Canvas::default();
+        let mut panel = ConsolePanel::new(SCALING);
+        let nothing = &crate::console::panel::test_helpers::Nothing;
+        panel.print(&canvas, Level::Normal, "first line here");
+        panel.print(&canvas, Level::Normal, "second line");
+        panel.print(&canvas, Level::Normal, "third");
+        let layout = panel.dialog_layout(&canvas);
+        let area = layout.canvas(HistoryView::new(&layout).text);
+        let row = super::super::CONSOLE_ROW * layout.scale;
+        let x = area.x + panel.text_width("sec", layout.scale);
+        // Lines fill the history area from the top.
+        let second = area.y + row * 1.5;
+        let bottom = second + row;
+        let held = |at: Vec2, time: f64| Input {
+            pointer: Some(at),
+            held: true,
+            time: Some(time),
+            ..Default::default()
+        };
+        for (i, time) in [1.0, 1.1, 1.2].into_iter().enumerate() {
+            panel.input(&canvas, &click_at(vec2(x, second), time), nothing);
+            if i < 2 {
+                panel.input(
+                    &canvas,
+                    &Input {
+                        pointer: Some(vec2(x, second)),
+                        released: true,
+                        time: Some(time + 0.02),
+                        ..Default::default()
+                    },
+                    nothing,
+                );
+            }
+        }
+        panel.input(&canvas, &held(vec2(x, second), 1.22), nothing);
+        assert_eq!(panel.selected_text().as_deref(), Some("second line"));
+        // Dragging onto the next line takes it whole, wherever the pointer is on it.
+        panel.input(&canvas, &held(vec2(area.x + 1., bottom), 1.24), nothing);
+        assert_eq!(panel.selected_text().as_deref(), Some("second line\nthird"));
+        // Dragging back above the anchor line keeps the anchor line and takes the first whole.
+        panel.input(&canvas, &held(vec2(x, second - row), 1.26), nothing);
+        assert_eq!(
+            panel.selected_text().as_deref(),
+            Some("first line here\nsecond line")
         );
     }
 

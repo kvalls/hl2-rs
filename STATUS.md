@@ -232,7 +232,7 @@ Core (`source-ui`, `hl2-ui`, `hl2-bevy`) now implements retail Source
 (`TextEntry` / `RichText`) console selection and editing: character-accurate
 mouse click, drag-to-select (with horizontal auto-scroll on edge drag),
 double-click word selection, and triple-click select-all in the entry;
-character-accurate mouse drag and double-click word selection (plus EOL
+character-accurate mouse drag, double-click word and triple-click line selection (plus EOL
 highlight) in the output history; and `Cmd/Ctrl+A/C/V/X/Z`, `Shift+Delete`,
 and retail `Cmd/Ctrl+Left/Right` word navigation. Non-retail shortcuts
 (`Ctrl+R` reverse history search and `#HL2RS_Console_ReverseSearch`,

@@ -270,7 +270,7 @@ pub struct ConsolePanel {
     pub output: VecDeque<Line>,
     /// Line number (since start) of `output[0]`: lines dropped from the front count on.
     pub output_start: u64,
-    /// Output span selected by dragging or double-clicking in the history, copied by copy.
+    /// Output span selected by dragging or double- or triple-clicking in the history, copied by copy.
     pub selection: Option<Selection>,
     /// A drag that started in the history is extending the selection.
     selecting: bool,
@@ -280,9 +280,9 @@ pub struct ConsolePanel {
     entry_scroll: usize,
     /// Last user interaction timestamp in the input line for caret blink reset.
     entry_interaction: Option<f64>,
-    /// Multi-click timing tracker for entry (double/triple-click) and history (double-click).
+    /// Multi-click timing tracker for entry and history (double/triple-click).
     click_streak: mouse::ClickStreak,
-    /// Anchor word captured on double-click so holding/dragging preserves and extends by word.
+    /// Anchor word or line captured on a multi-click so dragging extends by that unit.
     drag_word: mouse::WordAnchor,
     /// Where the dialog was dragged or resized.
     pub placement: Placement,

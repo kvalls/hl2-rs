@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-11-29 — Console history: triple click selects whole lines
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — a triple click in the console history selects the whole line under the pointer,
+  and holding and dragging after it extends the selection by whole lines (as a double click
+  already selects and extends by words). The history multi-click anchor now carries its unit
+  (`HistoryUnit::{Word, Line}`); `history_unit_selection` replaces `history_word_selection`.
+- Why — owner request: line selection by triple click, like word selection by double click.
+- Tested how — new source-ui test
+  `history_triple_click_selects_lines_and_drag_extends_by_line` (triple click selects one line,
+  dragging down and back above the anchor takes whole lines); validate.sh.
+- Result — as described. The entry line keeps its triple-click select-all.
+- Still broken or not tested — not checked by hand in the running game.
+- Next — none.
+
 ## 2026-11-28 — `objectives` console command, readable status, described completion
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).
