@@ -1,0 +1,136 @@
+{
+  "title": "The Manhack Trilogy",
+  "steps": [
+    {
+      "group": "hall",
+      "label": "Attack of the Manhacks",
+      "tasks": [
+        {
+          "id": "revolver",
+          "label": "Kill 5 manhacks with the .357",
+          "progress_label": "manhacks with the .357",
+          "deadline_s": 40,
+          "on_complete": [
+            "mh_reward_357"
+          ],
+          "on_timed_out": [
+            "mh_punish_slow"
+          ],
+          "on_failed": [
+            "mh_punish_fail"
+          ],
+          "condition": {
+            "kills": {
+              "count": 5,
+              "classname": "npc_manhack",
+              "weapon": "weapon_357"
+            }
+          },
+          "fail_if": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
+          "id": "crowbar",
+          "label": "Kill a manhack with the crowbar",
+          "progress_label": "manhack with the crowbar",
+          "on_complete": [
+            "mh_reward_crowbar"
+          ],
+          "condition": {
+            "kills": {
+              "count": 1,
+              "classname": "npc_manhack",
+              "weapon": "weapon_crowbar"
+            }
+          },
+          "fail_if": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
+          "id": "all",
+          "label": "Kill all 10 manhacks",
+          "optional": true,
+          "on_complete": [
+            "mh_reward_all"
+          ],
+          "on_dropped": [
+            "mh_wave3"
+          ],
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "group": "trash_talk",
+      "label": "Manhacks 2: Trash Talk",
+      "tasks": [
+        {
+          "id": "trash",
+          "label": "Throw a manhack gib in the trash can by the cop",
+          "deadline_s": 120,
+          "on_timed_out": [
+            "mh_restart"
+          ],
+          "condition": {
+            "deliver": {
+              "parent_classname": "npc_manhack",
+              "mins": [
+                -3726,
+                -936,
+                60
+              ],
+              "maxs": [
+                -3686,
+                -896,
+                108
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "group": "plaza",
+      "label": "Manhacks 3: Plaza or Bust",
+      "tasks": [
+        {
+          "id": "escape",
+          "label": "Reach the plaza",
+          "deadline_s": 60,
+          "on_complete": [
+            "echo The Manhack Trilogy is complete."
+          ],
+          "on_timed_out": [
+            "mh_restart"
+          ],
+          "condition": {
+            "reach": {
+              "pos": [
+                -2491,
+                -1202,
+                1
+              ],
+              "radius": 256
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

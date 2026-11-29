@@ -6,8 +6,8 @@
 section 11, "Console scripts"); retail `give <classname>` gives weapons and items. With
 `hl2-debug`, `exec test_manhacks` from anywhere loads `d1_trainstation_02` fresh and, through
 `on_map_loaded`, places and equips the player (suit, crowbar, .357 6 + 6, 100 armor), spawns ten
-manhacks and pushes the first of three chained stage plans (the hall, a gib carried to the trash
-can, the plaza), whose outcome hooks reward, punish or push the next stage
+manhacks and loads the three-stage plan file `cfg/test_manhacks_objectives.json` (the hall, a gib
+carried to the trash can, the plaza), whose outcome hooks reward or punish
 (docs/non-retail-features.md). The packaged `test_manhacks` replay checks the reload, setup, the
 .357 timeout and its punishment wave; stages 2-3, success rewards, the drop wave and the
 restart are unit-tested or untested, the main-menu start and Windows runtime are **not tested**.

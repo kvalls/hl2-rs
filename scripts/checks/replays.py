@@ -1389,14 +1389,14 @@ def check_debug_objectives():
 def check_test_manhacks():
     """exec test_manhacks reloads d1_trainstation_02; once it has loaded, on_map_loaded runs
     mh_setup: it places the player, gives the loadout through retail `give` (6+6 .357, full
-    armor), spawns 10 manhacks and pushes stage 1. The .357 task times out at 40 s, its
+    armor), spawns 10 manhacks and loads the three-stage plan file. The .357 task times out at 40 s, its
     on_timed_out line spawns three more manhacks and play goes on with the crowbar task."""
     script = REPO / "test-inputs/bevy-test-manhacks.json"
     run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     output = run.console()["output"]
     holds("exec found and ran test_manhacks and its setup (the plan is armed, no exec or give error)",
-          any(line.startswith("objectives: Attack of the Manhacks · ") for line in output)
+          any(line.startswith("objectives: The Manhack Trilogy · ") for line in output)
           and not any(line.startswith(("exec ", "give: ")) or "not present; not executing" in line
                       for line in output),
           output)
@@ -1416,8 +1416,9 @@ def check_test_manhacks():
           output)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
-    expect("revolver timed out; the rest of stage 1 still runs", states,
-           {"revolver": "timed_out", "crowbar": "active", "all": "active"})
+    expect("revolver timed out; the rest of stage 1 runs and stages 2-3 wait", states,
+           {"revolver": "timed_out", "crowbar": "active", "all": "active", "trash": "locked",
+            "escape": "locked"})
     late = run.sample("complete")["gameplay"]
     spawned = [e for e in late["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
     holds("the timeout's punishment spawned three more manhacks",

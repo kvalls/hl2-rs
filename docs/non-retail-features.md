@@ -222,8 +222,9 @@ enter `exec test_manhacks` anywhere: from the main menu, on any map or again aft
 health) and, through `on_map_loaded`, its `mh_setup` alias then places the player before the
 opening to the hall behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
 rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
-spawns two waves of five manhacks in the hall and pushes stage 1. Each stage is its own plan,
-and each task's outcome lines reward, punish or push the next stage:
+spawns two waves of five manhacks in the hall and loads `cfg/test_manhacks_objectives.json`, one
+plan with a step per stage, so `objectives status` lists the done, current and coming tasks.
+Each task's outcome lines call the reward and punishment aliases in `test_manhacks.cfg`:
 
 - stage 1, together: kill five manhacks with the revolver in 40 seconds of live play (success
   gives a large .357 box and a shotgun; a timeout spawns three manhacks behind the player; no
@@ -236,9 +237,8 @@ and each task's outcome lines reward, punish or push the next stage:
 - stage 3: reach the plaza cop within a minute. Missing stage 2 or 3 starts over (`map` and
   `on_map_loaded` again).
 
-`objectives status` shows each task's progress and time. A stage plan lives in an alias, so it
-stays under the 1024-byte alias limit (a longer value is cut, as in retail) and names its reward
-and punishment aliases instead of spelling them out.
+`objectives status` shows each task's progress and time. A plan file has no 1024-byte alias
+limit; outcome lines can still chain a different plan with `objectives push` or `objectives load`.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
 Task deadlines and `hold` count only live play, so menus, the console, loading and

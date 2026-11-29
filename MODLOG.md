@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-11-29 — The manhack trilogy in one plan file
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — the three stages move out of the stage aliases into `cfg/test_manhacks_objectives.json`:
+  - one pretty-printed plan, "The Manhack Trilogy", with a group per stage ("Attack of the
+    Manhacks", "Manhacks 2: Trash Talk", "Manhacks 3: Plaza or Bust");
+  - `mh_setup` loads it with `objectives load`;
+  - the reward, punishment and restart aliases stay in `cfg/test_manhacks.cfg`.
+- Why — owner request: `objectives status` lists every stage (done, current and next tasks),
+  and the plan is readable JSON.
+- Tested how — the full validation; the packaged `test_manhacks` replay, whose status shows all
+  three stages (the hall active, stages 2-3 locked), the .357 timeout and its punishment wave.
+- Result — passes.
+- Still broken or not tested — stages 2-3, rewards, the drop wave and the restart in play;
+  Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Objective outcome hooks; the manhack playtest in three chained stages
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).
