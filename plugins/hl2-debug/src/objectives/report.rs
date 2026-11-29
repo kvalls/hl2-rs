@@ -1,6 +1,6 @@
 //! Read-only views of a session: the HUD rows, `objectives status` and the run report.
 use super::condition::{Progress, targetnames};
-use super::plan::Node;
+use super::plan::{Group, Node};
 use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
@@ -18,17 +18,29 @@ pub struct Header {
     pub session: Duration,
     pub deadline: Option<Duration>,
     pub outcome: Option<Outcome>,
+    /// One-based current step, or the furthest step reached after finishing.
+    pub step: usize,
+    pub steps: usize,
 }
 
-/// A task that can be completed now.
+/// The task details used by the objectives card.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ActiveTask<'a> {
+pub struct TaskRow<'a> {
     pub index: usize,
+    pub step: usize,
     pub label: &'a str,
     pub optional: bool,
     pub progress: Progress,
     /// Objective time left before the task's (or its group's) deadline.
     pub remaining: Option<Duration>,
+    pub outcome: Option<Outcome>,
+}
+
+/// Heading for a group of tasks on the current step.
+pub struct StepRow<'a> {
+    pub label: &'a str,
+    pub completed: usize,
+    pub required: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -63,25 +75,47 @@ fn open_seconds(slot: Slot, active: Duration) -> Option<f64> {
     open_time(slot, active).map(|open| open.as_secs_f64())
 }
 
+fn group_label(group: &Group) -> &str {
+    group
+        .label
+        .as_deref()
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or(&group.group)
+}
+
 impl Session {
-    /// A task by its index in plan order (as [`ActiveTask::index`] and `Outputs::completed`).
+    /// A task by its index in plan order (as [`TaskRow::index`] and `Outputs::completed`).
     pub fn task(&self, index: usize) -> &super::plan::Task {
         let state = &self.tasks[index];
         &self.plan.steps[state.node].tasks()[state.member]
     }
     pub fn header(&self, now: Instant) -> Header {
-        Header {
-            phase: self.phase(),
-            closed: self.tasks.iter().filter(|t| t.slot.closed()).count(),
-            completed: self
-                .tasks
+        let phase = self.phase();
+        let step = if phase == Phase::Finished {
+            self.nodes
                 .iter()
-                .filter(|t| t.slot.outcome() == Some(Outcome::Completed))
-                .count(),
+                .rposition(|node| node.slot != Slot::Locked)
+        } else {
+            self.nodes
+                .iter()
+                .position(|node| matches!(node.slot, Slot::Active { .. }))
+        };
+        let (closed, completed) = self.tasks.iter().fold((0, 0), |(closed, completed), task| {
+            (
+                closed + usize::from(task.slot.closed()),
+                completed + usize::from(task.slot.outcome() == Some(Outcome::Completed)),
+            )
+        });
+        Header {
+            phase,
+            closed,
+            completed,
             total: self.tasks.len(),
             session: self.session_elapsed(now),
             deadline: self.plan.session_deadline_s.map(Duration::from_secs_f64),
             outcome: self.outcome(),
+            step: step.map_or(0, |index| index + 1),
+            steps: self.nodes.len(),
         }
     }
     fn outcome(&self) -> Option<Outcome> {
@@ -124,7 +158,7 @@ impl Session {
         Some(TaskTime { open, limit })
     }
     /// The tasks active now, in plan order.
-    pub fn active_tasks(&self, now: Instant) -> impl Iterator<Item = ActiveTask<'_>> + '_ {
+    pub fn active_tasks(&self, now: Instant) -> impl Iterator<Item = TaskRow<'_>> + '_ {
         let active = self.active.elapsed(now);
         self.tasks
             .iter()
@@ -133,15 +167,69 @@ impl Session {
                 if !matches!(task.slot, Slot::Active { .. }) {
                     return None;
                 }
-                let spec = self.task(index);
-                Some(ActiveTask {
-                    index,
-                    label: &spec.label,
-                    optional: spec.optional,
-                    progress: task.progress,
-                    remaining: self.task_time(index, active).and_then(TaskTime::left),
-                })
+                Some(self.task_row(index, active))
             })
+    }
+    pub fn step_row(&self, step: usize) -> Option<StepRow<'_>> {
+        let index = step.checked_sub(1)?;
+        let Node::Group(group) = self.plan.steps.get(index)? else {
+            return None;
+        };
+        let mut row = StepRow {
+            label: group_label(group),
+            completed: 0,
+            required: 0,
+        };
+        for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
+            if !spec.optional {
+                row.required += 1;
+                row.completed +=
+                    usize::from(self.tasks[task].slot.outcome() == Some(Outcome::Completed));
+            }
+        }
+        Some(row)
+    }
+    pub fn step_tasks(
+        &self,
+        step: usize,
+        now: Instant,
+        optional: bool,
+    ) -> impl Iterator<Item = TaskRow<'_>> + '_ {
+        let active = self.active.elapsed(now);
+        let members = step
+            .checked_sub(1)
+            .and_then(|i| self.nodes.get(i))
+            .map_or(0..0, |node| node.tasks.clone());
+        members
+            .filter(move |&index| self.task(index).optional == optional)
+            .map(move |index| self.task_row(index, active))
+    }
+    pub fn task_row(&self, index: usize, active: Duration) -> TaskRow<'_> {
+        let spec = self.task(index);
+        let task = &self.tasks[index];
+        TaskRow {
+            index,
+            step: task.node + 1,
+            label: &spec.label,
+            optional: spec.optional,
+            progress: task.progress,
+            remaining: matches!(task.slot, Slot::Active { .. })
+                .then(|| self.task_time(index, active).and_then(TaskTime::left))
+                .flatten(),
+            outcome: task.slot.outcome(),
+        }
+    }
+    pub fn stop_cause(&self) -> Option<(&str, Progress)> {
+        match self.stopped_by?.0 {
+            Subject::Task(index) => Some((&self.task(index).label, self.tasks[index].progress)),
+            Subject::Group(index) => {
+                let Node::Group(group) = &self.plan.steps[index] else {
+                    return None;
+                };
+                Some((group_label(group), Progress::None))
+            }
+            Subject::Session => None,
+        }
     }
     /// Final rows use required tasks that actually closed, in plan order.
     pub fn final_tasks(&self) -> impl Iterator<Item = (usize, Outcome)> + '_ {

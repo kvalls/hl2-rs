@@ -97,7 +97,7 @@ fn group_timeout_keeps_the_task_result_for_the_finished_card() {
         hud_text::header(&mut text, &test_words(), "Drill", &header),
         hud_text::Urgency::Critical
     );
-    assert_eq!(text, "Drill 0/2 · 0:40 · TIMED OUT");
+    assert_eq!(text, "Drill: Timed out");
     assert!(
         runner
             .outputs()

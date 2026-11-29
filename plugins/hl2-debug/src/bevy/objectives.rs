@@ -172,8 +172,9 @@ impl Objectives {
             }
         }
         let completed = !outputs.completed.is_empty();
-        self.recent
-            .retain(|(_, _, at)| now.saturating_duration_since(*at) < card::FLASH);
+        self.recent.retain(|&(_, outcome, at)| {
+            card::recent_visible(outcome, now.saturating_duration_since(at))
+        });
         self.recent.extend(
             outputs
                 .completed
@@ -281,8 +282,9 @@ impl Objectives {
             return;
         }
         let now = Instant::now();
-        self.recent
-            .retain(|(_, _, at)| now.saturating_duration_since(*at) < card::FLASH);
+        self.recent.retain(|&(_, outcome, at)| {
+            card::recent_visible(outcome, now.saturating_duration_since(at))
+        });
         self.card.draw(&card::Frame {
             runner: &self.runner,
             profiling: &self.profiling,

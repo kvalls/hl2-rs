@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-11-29 — Objectives card shows the current step
+
+- Agent/model — Codex desktop (gpt-6.2-sol). Claude Code desktop (claude-opus-5-5)
+  coordinated the card design and scope.
+- Changed — The HUD names the current step, labels the required task count, and uses
+  task markers and a text cue for short countdowns. Completed rows use a bracketed
+  checkmark and stay visible for ten seconds. The title and step sections have extra
+  vertical spacing, and current-step tasks stay together. Finished cards preserve the
+  stopping cause, reached step, elapsed time and capped final task rows.
+- Why — A single task needs no fraction, and a longer plan should show what is actionable
+  in the current step. Optional tasks appear first and stay outside the required count.
+- Tested how — `cargo test --locked -p hl2-debug` and the same with `--features bevy`,
+  plus `bash scripts/checks/validate.sh` on macOS. Card text snapshots use a single
+  task, the trilogy and a timeout.
+- Result — 73 portable and 110 Bevy tests pass. Workspace validation passes, including
+  all app plugin combinations, architecture, strict Clippy and fmt. The trilogy snapshot advances from step 1 to
+  step 2, and the layout test checks the extra section gap. Console status tests still
+  pass. The installed DejaVu Sans hint face contains U+2713.
+- Still broken or not tested — Packaged visual checks, frame-time measurement and
+  Windows runtime are **not tested**.
+- Next — Verify the card in a packaged playtest.
+
 ## 2026-11-29 — The manhack trilogy in one plan file
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

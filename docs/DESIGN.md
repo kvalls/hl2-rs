@@ -3218,10 +3218,24 @@ The card reuses the retail CHudHintKeyDisplay look (SDK `client/hud_hintdisplay.
 `%command%` keys in HudHintTextLarge, text in HudHintTextSmall, the PaintBackgroundType 2
 rounded card with the installed corner textures, the scheme's FgColor/BgColor. It does not use
 the retail key-hint slot (`scene.intro.key_hint` / `set_key_hint`): that hint fades after 12 s
-and a map's `env_hudhint` overwrites it. Rows: a header (`<plan title> 2/5 · 0:18 / 1:00`, tasks completed of all tasks, amber then red
-under 10 s, a `PAUSED` badge, `REC 24s / 60s · 410 MB` while a profiler records), then one row
-per active task: its label and live progress (`340 u`, `3.2 / 5.0 s`, remaining time), at most
-six rows and a `+N` row. A completed task's row flashes the retail hint flash color (255 220 0 255) and plays the preloaded `ui/buttonclickrelease.wav`.
+and a map's `env_hudhint` overwrites it. The live header shows the plan title, the step
+position for a multi-step plan and the capture clock. The card lists only the earliest
+active step in plan order. A group heading counts completed required tasks when there
+are at least two. The title and visible step sections have extra vertical spacing,
+with tighter spacing between tasks in the current step. The card displays at most
+six task rows and a `+N` overflow row.
+Task markers distinguish open, completed and failed work. Optional rows have a suffix
+and appear before required rows so they can be attempted before the group closes.
+A countdown gains an exclamation mark along with the warning color in the last ten
+seconds. A completed task's `[✓]` row flashes and plays the preloaded
+`ui/buttonclickrelease.wav`. The row stays visible for ten wall-clock seconds, including
+after a step advances or the plan finishes.
+
+On finish, the card shows the outcome, the stopping task or group when available, the
+step reached and total time, and up to six rows of recent optional completions and
+closed required tasks. `objectives status`
+continues to list every step and task. Check the card text using a single-task plan and
+the three-stage manhack plan, with a counted task, a unit task and an optional task.
 Rows are rebuilt only when their text changes; the progress text is quantized. Plugin chrome
 words are `HL2RS_` placeholders registered by the plugin and resolved through the console's
 localization, which the HUD's own table does not include.

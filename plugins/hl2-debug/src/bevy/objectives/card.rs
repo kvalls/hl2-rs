@@ -1,9 +1,10 @@
 //! The objectives card in the retail hint panel's look (`hl2_ui::hud::key_hint`): the header,
-//! the capture budget while a profiler records, one row per task active now and, for a moment,
-//! the tasks just completed. Row text is refreshed at most ten times a second and a row's labels
+//! the capture budget while a profiler records, the current step and its tasks. Row text is
+//! refreshed at most ten times a second and a row's labels
 //! are rebuilt only when its text changes, so a steady card allocates nothing.
 use crate::objectives::hud_text::{self, Urgency, Words};
-use crate::objectives::report::Header;
+use crate::objectives::report::{Header, TaskRow};
+use crate::objectives::runner::Session;
 use crate::objectives::world::Profiling;
 use crate::objectives::{Outcome, Phase, Runner};
 use glam::{Vec2, vec2};
@@ -17,8 +18,15 @@ use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_millis(100);
 const MAX_TASK_ROWS: usize = 6;
-/// How long a completed task stays on the card in the flash color.
-pub(super) const FLASH: Duration = Duration::from_millis(1000);
+/// How long a task uses the attention color after it closes.
+const FLASH: Duration = Duration::from_secs(1);
+pub(super) fn recent_visible(outcome: Outcome, age: Duration) -> bool {
+    if outcome == Outcome::Completed {
+        hud_text::completion_visible(age)
+    } else {
+        age < FLASH
+    }
+}
 /// The retail key hint's flash (HudAnimations.txt KeyHintMessageShow FgColor).
 const FLASH_COLOR: Color = Color::from_rgba(255, 220, 0, 255);
 /// HudHintKeyDisplay's TextColor in scripts/HudLayout.res (retail leaves it unused).
@@ -29,6 +37,7 @@ const CRITICAL_COLOR: Color = Color::from_rgba(255, 64, 32, 255);
 const MARGIN: f32 = 20.;
 const INSET: f32 = 8.;
 const ROW_GAP: f32 = 3.;
+const SECTION_GAP: f32 = 6.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tone {
@@ -37,6 +46,7 @@ enum Tone {
     Warning,
     Critical,
     Flash,
+    Muted,
 }
 impl From<Urgency> for Tone {
     fn from(urgency: Urgency) -> Self {
@@ -64,6 +74,15 @@ struct Row {
     labels: Vec<HintLabel>,
     sizes: Vec<Vec2>,
     tone: Tone,
+    section: Section,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Section {
+    #[default]
+    Header,
+    Summary,
+    Step(usize),
 }
 
 /// What one frame's card shows.
@@ -83,9 +102,9 @@ pub(super) struct Frame<'a> {
 #[derive(Default)]
 pub(super) struct Card {
     rows: Vec<Row>,
+    completions: Vec<Option<Instant>>,
     used: usize,
     text: String,
-    progress: String,
     origins: Vec<Vec<Vec2>>,
     size: Vec2,
     viewport: Vec2,
@@ -100,12 +119,7 @@ impl Card {
         };
         let viewport = frame.hud.canvas.screen_size();
         let header = session.header(frame.now);
-        let active = if header.phase == Phase::Finished {
-            0
-        } else {
-            session.active_tasks(frame.now).count()
-        };
-        let signature = (header.phase, header.closed, active, frame.recent.len());
+        let signature = (header.phase, header.closed, header.step, frame.recent.len());
         let due = self.viewport != viewport
             || self.signature != Some(signature)
             || self
@@ -124,77 +138,191 @@ impl Card {
         let session = frame.runner.session().expect("session");
         let words = frame.words;
         self.used = 0;
-        let urgency = hud_text::header(&mut self.text, words, &session.plan().title, header);
-        self.row(frame, urgency.into(), resized);
+        self.completions.resize(header.total, None);
+        self.completions.fill(None);
+        for &(index, outcome, at) in frame.recent {
+            if outcome == Outcome::Completed
+                && hud_text::completion_visible(frame.now.saturating_duration_since(at))
+            {
+                self.completions[index] = Some(at);
+            }
+        }
+        let title = resolve_label(frame.loc, &session.plan().title);
+        let urgency = hud_text::header(&mut self.text, words, title, header);
+        self.row(frame, urgency.into(), resized, Section::Header);
+        if header.phase == Phase::Finished {
+            self.finished_rows(frame, session, header, resized);
+        }
         let deadline = header.deadline;
         let budget = session.plan().trace_budget_mb;
         hud_text::recording(&mut self.text, words, frame.profiling, deadline, budget);
         if !self.text.is_empty() {
-            self.row(frame, Tone::Normal, resized);
+            self.row(frame, Tone::Normal, resized, Section::Header);
         }
-        if header.phase == Phase::Finished {
-            for (task, outcome) in session.final_tasks().take(MAX_TASK_ROWS) {
-                self.outcome_row(frame, task, outcome, resized);
-            }
-        } else {
-            self.live_rows(frame, resized);
+        if header.phase != Phase::Finished {
+            self.live_rows(frame, session, header.step, resized);
         }
-        let rows = self.rows[..self.used].iter().map(|r| r.sizes.as_slice());
         let scale = hl2_ui::proportional::scale(self.viewport);
+        let rows = self.rows[..self.used]
+            .iter()
+            .scan(Section::Header, |previous, row| {
+                let extra = if *previous == row.section {
+                    0.
+                } else {
+                    (SECTION_GAP * scale).trunc()
+                };
+                *previous = row.section;
+                Some((row.sizes.as_slice(), extra))
+            });
         let pad = vec2(INSET * scale, INSET * scale).trunc();
         self.size = hud_text::layout(rows, pad, (ROW_GAP * scale).trunc(), &mut self.origins);
     }
-    fn live_rows(&mut self, frame: &Frame<'_>, resized: bool) {
-        let session = frame.runner.session().expect("session");
-        for (shown, task) in session.active_tasks(frame.now).enumerate() {
-            if shown == MAX_TASK_ROWS {
-                self.text.clear();
-                let _ = write!(
-                    self.text,
-                    "+{}",
-                    session.active_tasks(frame.now).count() - shown
-                );
-                self.row(frame, Tone::Normal, resized);
-                break;
-            }
-            hud_text::progress(&mut self.progress, task.progress, task.remaining);
-            self.label(frame, task.label, task.optional);
-            if !self.progress.is_empty() {
-                let _ = write!(self.text, "   {}", self.progress);
-            }
-            self.row(frame, Urgency::of(task.remaining).into(), resized);
+    fn live_rows(&mut self, frame: &Frame<'_>, session: &Session, step: usize, resized: bool) {
+        let mut shown = 0;
+        self.previous_completions(frame, session, step, true, resized, &mut shown);
+        if let Some(group) = session.step_row(step) {
+            let label = resolve_label(frame.loc, group.label);
+            hud_text::step_row(&mut self.text, frame.words, label, &group);
+            self.row(frame, Tone::Normal, resized, Section::Step(step));
         }
-        for &(task, outcome, _) in frame.recent.iter().rev().take(MAX_TASK_ROWS).rev() {
-            self.outcome_row(frame, task, outcome, resized);
+        for optional in [true, false] {
+            for task in session.step_tasks(step, frame.now, optional) {
+                if self.task_visible(task) {
+                    self.live_task_row(frame, task, resized, &mut shown);
+                }
+            }
+        }
+        self.previous_completions(frame, session, step, false, resized, &mut shown);
+        let extra = shown.saturating_sub(MAX_TASK_ROWS);
+        if extra > 0 {
+            self.text.clear();
+            let _ = write!(self.text, "+{extra}");
+            let section = self.rows[self.used - 1].section;
+            self.row(frame, Tone::Normal, resized, section);
         }
     }
-    fn outcome_row(&mut self, frame: &Frame<'_>, task: usize, outcome: Outcome, resized: bool) {
-        let spec = frame.runner.session().expect("session").task(task);
-        self.label(frame, &spec.label, spec.optional);
-        let _ = write!(self.text, "   {}", frame.words.outcome(outcome));
-        self.row(frame, outcome.into(), resized);
-    }
-    /// A task's label into `text`: an installed `#token` resolved, `%command%`s kept for the
-    /// hint formatter.
-    fn label(&mut self, frame: &Frame<'_>, label: &str, optional: bool) {
-        self.text.clear();
-        if optional {
-            let _ = write!(self.text, "({}) ", frame.words.optional);
+    fn previous_completions(
+        &mut self,
+        frame: &Frame<'_>,
+        session: &Session,
+        step: usize,
+        optional: bool,
+        resized: bool,
+        shown: &mut usize,
+    ) {
+        let active = session.active_elapsed(frame.now);
+        for &(index, outcome, _) in frame.recent.iter().rev() {
+            if outcome == Outcome::Completed && self.completions[index].is_some() {
+                let task = session.task_row(index, active);
+                if task.step != step && task.optional == optional {
+                    self.live_task_row(frame, task, resized, shown);
+                }
+            }
         }
-        let resolved = match label.strip_prefix('#') {
-            Some(_) => frame.loc.lookup(label).unwrap_or(label),
-            None => label,
-        };
-        self.text.push_str(resolved);
+    }
+    fn live_task_row(
+        &mut self,
+        frame: &Frame<'_>,
+        task: TaskRow<'_>,
+        resized: bool,
+        shown: &mut usize,
+    ) {
+        *shown += 1;
+        if *shown <= MAX_TASK_ROWS {
+            let urgency = self.task_text(frame, task);
+            let tone = self.task_tone(task, frame.now, urgency);
+            self.row(frame, tone, resized, Section::Step(task.step));
+        }
+    }
+    fn task_visible(&self, task: TaskRow<'_>) -> bool {
+        task.outcome != Some(Outcome::Completed) || self.completions[task.index].is_some()
+    }
+    fn task_tone(&self, task: TaskRow<'_>, now: Instant, urgency: Urgency) -> Tone {
+        if urgency != Urgency::Normal {
+            return urgency.into();
+        }
+        match task.outcome {
+            Some(Outcome::Failed | Outcome::TimedOut) => Tone::Critical,
+            Some(Outcome::Completed)
+                if self.completions[task.index]
+                    .is_some_and(|at| now.saturating_duration_since(at) < FLASH) =>
+            {
+                Tone::Flash
+            }
+            _ if task.optional => Tone::Muted,
+            _ => Tone::Normal,
+        }
+    }
+    fn finished_rows(
+        &mut self,
+        frame: &Frame<'_>,
+        session: &Session,
+        header: &Header,
+        resized: bool,
+    ) {
+        let cause = session
+            .stop_cause()
+            .map(|(label, progress)| (resolve_label(frame.loc, label), progress));
+        hud_text::cause(
+            &mut self.text,
+            frame.words,
+            session.finish_reason(),
+            header.outcome,
+            cause,
+        );
+        if !self.text.is_empty() {
+            self.row(
+                frame,
+                header.outcome.map_or(Tone::Normal, Tone::from),
+                resized,
+                Section::Summary,
+            );
+        }
+        hud_text::finished_summary(&mut self.text, frame.words, header);
+        self.row(frame, Tone::Normal, resized, Section::Summary);
+        let active = session.active_elapsed(frame.now);
+        let optional_completions = frame
+            .recent
+            .iter()
+            .rev()
+            .filter_map(|&(index, outcome, _)| {
+                (outcome == Outcome::Completed && session.task(index).optional)
+                    .then_some((index, outcome))
+            });
+        let mut remaining = MAX_TASK_ROWS;
+        for (index, outcome) in optional_completions.chain(session.final_tasks()) {
+            let task = session.task_row(index, active);
+            if self.task_visible(task) {
+                self.task_text(frame, task);
+                if outcome != Outcome::Completed {
+                    let _ = write!(self.text, "   {}", frame.words.outcome(outcome));
+                }
+                let tone = self.task_tone(task, frame.now, Urgency::Normal);
+                self.row(frame, tone, resized, Section::Step(task.step));
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    fn task_text(&mut self, frame: &Frame<'_>, task: TaskRow<'_>) -> Urgency {
+        hud_text::task_row(
+            &mut self.text,
+            frame.words,
+            resolve_label(frame.loc, task.label),
+            task,
+        )
     }
     /// Takes `text` as the next row; its labels are rebuilt only when the text changed.
-    fn row(&mut self, frame: &Frame<'_>, tone: Tone, resized: bool) {
+    fn row(&mut self, frame: &Frame<'_>, tone: Tone, resized: bool, section: Section) {
         if self.rows.len() == self.used {
             self.rows.push(Row::default());
         }
         let row = &mut self.rows[self.used];
         self.used += 1;
         row.tone = tone;
+        row.section = section;
         if row.text == self.text && !resized {
             return;
         }
@@ -224,10 +352,23 @@ impl Card {
                 Tone::Warning => WARNING_COLOR,
                 Tone::Critical => CRITICAL_COLOR,
                 Tone::Flash => FLASH_COLOR,
+                Tone::Muted => Color {
+                    a: foreground.a * 0.75,
+                    ..foreground
+                },
             };
             frame
                 .hud
                 .draw_hint_labels(corner, &row.labels, origins, color);
         }
+    }
+}
+
+// Keep %command% keys for the hint formatter.
+fn resolve_label<'a>(loc: &'a Localization, label: &'a str) -> &'a str {
+    if label.starts_with('#') {
+        loc.lookup(label).unwrap_or(label)
+    } else {
+        label
     }
 }

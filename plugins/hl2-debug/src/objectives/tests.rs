@@ -872,17 +872,17 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
     let mut out = String::new();
     let header = rig.runner.session().unwrap().header(rig.now());
     hud_text::header(&mut out, &words, "Seq", &header);
-    assert_eq!(out, "Seq 0/2 · waiting for gameplay");
+    assert_eq!(out, "Seq · Step 1 of 2 · waiting for gameplay");
     hud_text::header(&mut out, &words, " ", &header);
     assert_eq!(
-        out, "Objectives 0/2 · waiting for gameplay",
+        out, "Objectives · Step 1 of 2 · waiting for gameplay",
         "an untitled plan"
     );
     rig.frame(0.);
     rig.frame(52.);
     let header = rig.runner.session().unwrap().header(rig.now());
     let urgency = hud_text::header(&mut out, &words, "Seq", &header);
-    assert_eq!(out, "Seq 0/2 · 0:52 / 1:00");
+    assert_eq!(out, "Seq · Step 1 of 2 · 0:52 / 1:00");
     assert_eq!(urgency, hud_text::Urgency::Warning);
     rig.runner.set_paused(true).unwrap();
     rig.frame(6.);
@@ -891,7 +891,7 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
         hud_text::header(&mut out, &words, "Seq", &header),
         hud_text::Urgency::Critical
     );
-    assert_eq!(out, "Seq 0/2 · 0:58 / 1:00 · PAUSED");
+    assert_eq!(out, "Seq · Step 1 of 2 · 0:58 / 1:00 · PAUSED");
 
     let profiling = Profiling {
         trace: Some(TraceFacts {
@@ -940,19 +940,27 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
 #[test]
 fn card_rows_stack_and_center_their_labels() {
     use glam::vec2;
-    let rows = [vec![vec2(40., 10.), vec2(20., 14.)], vec![vec2(30., 10.)]];
+    let rows = [
+        (vec![vec2(40., 10.), vec2(20., 14.)], 0.),
+        (vec![vec2(30., 10.)], 6.),
+        (vec![vec2(30., 10.)], 0.),
+    ];
     let mut origins = vec![vec![], vec![], vec![vec2(1., 1.)]];
     let size = hud_text::layout(
-        rows.iter().map(Vec::as_slice),
+        rows.iter().map(|(sizes, gap)| (sizes.as_slice(), *gap)),
         vec2(8., 6.),
         4.,
         &mut origins,
     );
     assert_eq!(
         origins,
-        [vec![vec2(8., 8.), vec2(48., 6.)], vec![vec2(8., 24.)]]
+        [
+            vec![vec2(8., 8.), vec2(48., 6.)],
+            vec![vec2(8., 30.)],
+            vec![vec2(8., 44.)],
+        ]
     );
-    assert_eq!(size, vec2(76., 40.));
+    assert_eq!(size, vec2(76., 60.));
 }
 
 #[test]
