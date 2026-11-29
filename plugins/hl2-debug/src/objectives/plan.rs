@@ -140,6 +140,9 @@ pub enum Condition {
     EntitiesAlive {
         #[serde(default)]
         classname: Option<String>,
+        /// Only entities with this targetname (case-insensitive), e.g. one named boss.
+        #[serde(default)]
+        targetname: Option<String>,
         #[serde(default)]
         min: Option<usize>,
         #[serde(default)]
@@ -154,7 +157,13 @@ pub enum Condition {
         parent_classname: String,
         mins: [f32; 3],
         maxs: [f32; 3],
+        /// Distinct remains to deliver; each counts once, even if it is picked up again.
+        #[serde(default = "one_remain")]
+        count: u64,
     },
+}
+fn one_remain() -> u64 {
+    1
 }
 fn default_angle_tol() -> f32 {
     15.
@@ -466,9 +475,13 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             parent_classname,
             mins,
             maxs,
+            count,
         } => {
             if parent_classname.trim().is_empty() {
                 return Err("deliver needs a parent_classname".into());
+            }
+            if *count == 0 {
+                return Err("deliver count must be at least 1".into());
             }
             if mins.iter().chain(maxs).any(|v| !v.is_finite()) || (0..3).any(|i| mins[i] > maxs[i])
             {

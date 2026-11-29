@@ -73,6 +73,8 @@ enum NodeState {
     /// Remains the player has held since unlock.
     Deliver {
         carried: Vec<usize>,
+        /// Carried remains let go inside the box; each counts once.
+        delivered: Vec<usize>,
     },
 }
 
@@ -181,20 +183,7 @@ impl Tracker {
             done >= of
         };
         match condition {
-            Condition::Reach {
-                pos,
-                radius,
-                yaw,
-                pitch,
-                angle_tol,
-            } => {
-                let units = world.eye.distance(Vec3::from(*pos));
-                note(progress, Progress::Distance { units });
-                let near = |want: Option<f32>, have: f32| {
-                    want.is_none_or(|want| angle_difference(want, have) <= *angle_tol)
-                };
-                units <= *radius && near(*yaw, world.yaw) && near(*pitch, world.pitch)
-            }
+            Condition::Reach { .. } => reach(condition, world, progress),
             Condition::Flashlight { on, require_change } => {
                 let NodeState::Flashlight { seen_other } = &mut self.states[index] else {
                     unreachable!("flashlight state")
@@ -244,13 +233,14 @@ impl Tracker {
             }
             Condition::EntitiesAlive {
                 classname,
+                targetname,
                 min,
                 max,
                 require_seen,
             } => self.entities_alive(
                 index,
                 world,
-                classname.as_deref(),
+                (classname.as_deref(), targetname.as_deref()),
                 *min,
                 *max,
                 *require_seen,
@@ -259,12 +249,36 @@ impl Tracker {
                 parent_classname,
                 mins,
                 maxs,
-            } => self.deliver(index, world, parent_classname, *mins, *maxs),
+                count,
+            } => self.deliver(index, world, parent_classname, (*mins, *maxs), *count),
             Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
                 unreachable!("combinators are evaluated by `node`")
             }
         }
     }
+}
+
+/// The player's eye within `radius` of `pos`, facing `yaw`/`pitch` within `angle_tol` when given.
+fn reach(condition: &Condition, world: &WorldSnapshot<'_>, progress: &mut Progress) -> bool {
+    let Condition::Reach {
+        pos,
+        radius,
+        yaw,
+        pitch,
+        angle_tol,
+    } = condition
+    else {
+        unreachable!("reach condition")
+    };
+    let units = world.eye.distance(Vec3::from(*pos));
+    note(progress, Progress::Distance { units });
+    let near = |want: Option<f32>, have: f32| {
+        want.is_none_or(|want| angle_difference(want, have) <= *angle_tol)
+    };
+    units <= *radius && near(*yaw, world.yaw) && near(*pitch, world.pitch)
+}
+
+impl Tracker {
     /// Runtime entities (of `classname`) created since the task unlocked; reads only the new
     /// entries each frame.
     fn spawned(&mut self, index: usize, world: &WorldSnapshot<'_>, classname: Option<&str>) -> u64 {
@@ -333,7 +347,7 @@ impl Tracker {
         &mut self,
         index: usize,
         world: &WorldSnapshot<'_>,
-        classname: Option<&str>,
+        (classname, targetname): (Option<&str>, Option<&str>),
         min: Option<usize>,
         max: Option<usize>,
         require_seen: bool,
@@ -341,7 +355,7 @@ impl Tracker {
         let NodeState::EntitiesAlive { peak } = &mut self.states[index] else {
             unreachable!("entities_alive state")
         };
-        let alive = world.entities.alive_count(classname);
+        let alive = world.entities.alive_count(classname, targetname);
         *peak = (*peak).max(alive);
         if max == Some(0) && require_seen && *peak > 0 {
             note(
@@ -361,14 +375,13 @@ impl Tracker {
         index: usize,
         world: &WorldSnapshot<'_>,
         parent_classname: &str,
-        mins: [f32; 3],
-        maxs: [f32; 3],
+        (mins, maxs): ([f32; 3], [f32; 3]),
+        count: u64,
     ) -> bool {
-        let NodeState::Deliver { carried } = &mut self.states[index] else {
+        let NodeState::Deliver { carried, delivered } = &mut self.states[index] else {
             unreachable!("deliver state")
         };
         let (lo, hi) = (glam::Vec3::from_array(mins), glam::Vec3::from_array(maxs));
-        let mut met = false;
         world
             .entities
             .for_each_remain(parent_classname, &mut |id, centre, held| {
@@ -376,12 +389,19 @@ impl Tracker {
                     if !carried.contains(&id) {
                         carried.push(id);
                     }
-                } else if carried.contains(&id) && centre.cmpge(lo).all() && centre.cmple(hi).all()
+                } else if carried.contains(&id)
+                    && !delivered.contains(&id)
+                    && centre.cmpge(lo).all()
+                    && centre.cmple(hi).all()
                 {
-                    met = true;
+                    delivered.push(id);
                 }
             });
-        met
+        let done = delivered.len() as u64;
+        if count > 1 {
+            note(&mut self.cleared, Progress::Count { done, of: count });
+        }
+        done >= count
     }
 }
 
@@ -402,11 +422,21 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
             seen: world.kills.len(),
             matched: 0,
         },
-        Condition::EntitiesAlive { classname, max, .. } => NodeState::EntitiesAlive {
-            peak: max.map_or(0, |_| world.entities.alive_count(classname.as_deref())),
+        Condition::EntitiesAlive {
+            classname,
+            targetname,
+            max,
+            ..
+        } => NodeState::EntitiesAlive {
+            peak: max.map_or(0, |_| {
+                world
+                    .entities
+                    .alive_count(classname.as_deref(), targetname.as_deref())
+            }),
         },
         Condition::Deliver { .. } => NodeState::Deliver {
             carried: Vec::new(),
+            delivered: Vec::new(),
         },
         _ => NodeState::Stateless,
     });

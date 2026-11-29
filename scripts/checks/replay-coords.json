@@ -120,6 +120,7 @@
 "bevy-supply-physics d1_trainstation_02 fly -2454 -2556 28",
 "bevy-supply-physics d1_trainstation_02 fly -2456 -2556 128",
 "bevy-test-manhacks d1_trainstation_02 fly -4300 100 -60",
+"bevy-test-manhacks d1_trainstation_02 walk -3280 -2048 128",
 "bevy-test-manhacks d1_trainstation_02 walk -4304 -224 0",
 "bevy-tictactoe-use-spins-block d1_trainstation_02 walk -4540 -3599 64",
 "bevy-trace-bleed-cop-wall d1_trainstation_02 walk -3230 -2560 128",

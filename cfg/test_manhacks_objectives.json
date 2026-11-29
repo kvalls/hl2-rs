@@ -74,14 +74,19 @@
       "tasks": [
         {
           "id": "trash",
-          "label": "Throw a manhack gib in the trash can by the cop",
+          "label": "Throw 3 manhack gibs in the trash can by the cop",
+          "progress_label": "gibs in the trash",
           "deadline_s": 120,
+          "on_complete": [
+            "mh_boss_spawn"
+          ],
           "on_timed_out": [
             "mh_restart"
           ],
           "condition": {
             "deliver": {
               "parent_classname": "npc_manhack",
+              "count": 3,
               "mins": [
                 -3726,
                 -936,
@@ -98,15 +103,45 @@
       ]
     },
     {
-      "group": "plaza",
-      "label": "Manhacks 3: Plaza or Bust",
+      "group": "return",
+      "label": "Manhacks 3: Return of the Manhack",
+      "on_complete": [
+        "caption <clr:255,160,40>The Manhack Trilogy is complete."
+      ],
       "tasks": [
         {
-          "id": "escape",
-          "label": "Reach the plaza",
-          "deadline_s": 60,
+          "id": "crowbar_boss",
+          "label": "Finish the reborn manhack with the crowbar",
+          "optional": true,
           "on_complete": [
-            "caption <clr:255,160,40>The Manhack Trilogy is complete."
+            "caption <clr:255,160,40>Personally finished: no rebel needed."
+          ],
+          "condition": {
+            "all": [
+              {
+                "kills": {
+                  "count": 1,
+                  "classname": "npc_manhack",
+                  "weapon": "weapon_crowbar"
+                }
+              },
+              {
+                "entities_alive": {
+                  "classname": "npc_manhack",
+                  "targetname": "mh_boss",
+                  "max": 0,
+                  "require_seen": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "lure",
+          "label": "Lead the reborn manhack to the plaza doors",
+          "deadline_s": 90,
+          "on_complete": [
+            "mh_rebels"
           ],
           "on_timed_out": [
             "mh_restart"
@@ -114,11 +149,27 @@
           "condition": {
             "reach": {
               "pos": [
-                -2491,
-                -1202,
-                1
+                -3280,
+                -2048,
+                128
               ],
-              "radius": 256
+              "radius": 112
+            }
+          }
+        },
+        {
+          "id": "finish",
+          "label": "Let the rebels finish it",
+          "deadline_s": 180,
+          "on_timed_out": [
+            "mh_restart"
+          ],
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "targetname": "mh_boss",
+              "max": 0,
+              "require_seen": true
             }
           }
         }

@@ -3,5 +3,9 @@
   {"tick":600,"ui":[{"action":"command","command":"notarget; objectives status"}],"label":"ready"},
   {"tick":3400,"ui":[{"action":"command","command":"objectives status"}],"label":"complete"},
   {"tick":3500,"ui":[{"action":"command","command":"ent_fire mh_wave1 kill; ent_fire mh_wave2 kill; ent_fire mh_slow kill"}]},
-  {"tick":3700,"ui":[{"action":"command","command":"objectives status"}],"label":"cleared"}
+  {"tick":3700,"ui":[{"action":"command","command":"objectives status"}],"label":"cleared"},
+  {"tick":3750,"ui":[{"action":"command","command":"mh_boss_spawn; objectives skip trash"}]},
+  {"tick":3900,"ui":[{"action":"command","command":"setpos -3280 -2048 64"}]},
+  {"tick":4300,"ui":[{"action":"command","command":"ent_fire mh_boss sethealth 0"}]},
+  {"tick":4400,"ui":[{"action":"command","command":"objectives status"}],"label":"finale"}
 ]

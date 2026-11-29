@@ -1,5 +1,42 @@
 # MODLOG
 
+## 2026-11-29 — Manhack trilogy finale: three gibs, the reborn manhack and the rebel squad
+
+- Agent/model — Claude Code desktop (claude-opus-5-5); the finale idea is the owner's, and
+  Codex (GPT-6 family; exact model id not recorded) reviewed the stage 3 options.
+- Changed — hl2-debug objectives:
+  - `entities_alive` takes an optional `targetname`, to follow one named entity among others of
+    its class;
+  - `deliver` takes `count`: distinct carried gibs let go inside the box, each counted once,
+    shown as progress when above 1.
+  `cfg/test_manhacks*`:
+  - stage 2 asks for three gibs in the trash can, and its success spawns `mh_boss` above the
+    can ("Three gibs, one manhack. Somehow, the manhack returned."), its health set to 5000 a
+    second later;
+  - stage 3, "Manhacks 3: Return of the Manhack": an optional crowbar finish, lead the boss to
+    the plaza doors (`station_entrance`), and let the rebels finish it;
+  - reaching the doors spawns a four-rebel SMG squad just behind them and, three seconds later,
+    sets the boss to 1 health;
+  - the trilogy's completion is a caption.
+- Why — owner request: a finale that belongs to the manhack story (stage 3 was only "reach the
+  plaza"), with three gibs making the combined manhack.
+- Tested how — new unit tests `entities_alive_can_follow_one_named_entity` and
+  `deliver_counts_distinct_remains_and_each_only_once`; hl2-debug tests (113); the full
+  validation; the packaged `test_manhacks` replay. By command the replay:
+  - clears stage 1;
+  - spawns the boss, then skips the carry;
+  - teleports to the plaza doors;
+  - kills `mh_boss` by name.
+  It checks every task's outcome, the boss and the four rebels spawning, and the finale
+  captions.
+- Result — passes.
+- Still broken or not tested —
+  - rebels actually shooting the 1-health boss in play;
+  - the boss following the player 1100 units to the doors;
+  - carrying three gibs in play;
+  - Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Objectives card: two-line header, bold step titles and tracking, 15 s done rows
 
 - Agent/model — Codex (GPT-6 family; exact model id not recorded) wrote the card changes on

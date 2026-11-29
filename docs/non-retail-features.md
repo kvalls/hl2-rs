@@ -205,11 +205,15 @@ projectile, physics and NPC kills are not counted. `{"entities_alive": {"classna
 `"max": 0, "require_seen": true` it holds only after a live target was seen and none is left, which
 leaves time for late-loaded spawns; as `fail_if` it fails a kill task once every target is dead,
 whoever killed it. When the last target also gives the last required kill, completion wins.
+`"targetname": "name"` narrows the count to entities with that name, for example one named boss
+among other manhacks.
 
-Delivery condition: `{"deliver": {"parent_classname": "npc_manhack", "mins": [x, y, z], "maxs":
-[x, y, z]}}` completes when a gib of an entity of that class, which the player has held (by hand
-or with the gravity gun) since the task unlocked, is let go and its centre is inside the world box.
-A gib held inside the box, or one lying there that was never carried, does not count.
+Delivery condition: `{"deliver": {"parent_classname": "npc_manhack", "count": n, "mins": [x, y,
+z], "maxs": [x, y, z]}}` completes once `n` (default 1) distinct gibs of entities of that class,
+each held by the player (by hand or with the gravity gun) since the task unlocked, have been let go
+with their centre inside the world box; a gib counts once however often it is delivered. A gib held
+inside the box, or one lying there that was never carried, does not count. With `n` above 1 the
+task shows its count.
 
 **`spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname n] [model p]
 [additionalequipment w]`.** Spawns one entity per `pos` (up to 32), in order, at exact
@@ -247,11 +251,15 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG).
   Killing one with the crowbar is optional (two batteries); if the required tasks close first it
   is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
-- stage 2: carry a manhack gib (+USE; the gravity gun comes later in the campaign) to the trash
-  can next to the can cop and let it go inside within two minutes. Gibs fade 25 seconds after
-  they fall once out of view, so pick one up soon;
-- stage 3: reach the plaza cop within a minute. Missing stage 2 or 3 starts over (`map` and
-  `on_map_loaded` again).
+- stage 2: carry three manhack gibs (+USE; the gravity gun comes later in the campaign) to the
+  trash can next to the can cop and let them go inside within two minutes. Gibs fade 25 seconds
+  after they fall once out of view, so pick them up soon;
+- stage 3, "Return of the Manhack": the three gibs combine and come back to life above the can
+  as one practically unkillable manhack (5000 health, set by `ent_fire mh_boss sethealth`).
+  Lead it to the plaza doors (`station_entrance`); as you reach them a rebel squad appears just
+  behind the doors and, three seconds on, the boss drops to 1 health, so the first rebel hit
+  finishes it (rebels and manhacks are enemies). Killing it with the crowbar yourself first is
+  optional. Missing stage 2 or 3 starts over (`map` and `on_map_loaded` again).
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias
 limit; outcome lines can still chain a different plan with `objectives push` or `objectives load`.

@@ -29,7 +29,7 @@ impl EntityPoses for Alive {
     fn pose(&self, _entity: EntityRef<'_>) -> Option<Pose> {
         None
     }
-    fn alive_count(&self, _classname: Option<&str>) -> usize {
+    fn alive_count(&self, _classname: Option<&str>, _targetname: Option<&str>) -> usize {
         self.0
     }
 }
@@ -150,7 +150,7 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
             "The Manhack Trilogy",
             "Step 2 of 3 · 0:33",
             "Manhacks 2: Trash Talk · 0 of 1 done",
-            "[ ] Throw a manhack gib in the trash can by the cop   2:00 left",
+            "[ ] Throw 3 manhack gibs in the trash can by the cop   2:00 left",
         ]
     );
     println!("{}", stage_two.join("\n"));

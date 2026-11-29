@@ -36,7 +36,10 @@ impl EntityPoses for Poses {
             EntityRef::Id(id) => self.poses.get(&id.to_string()).copied(),
         }
     }
-    fn alive_count(&self, classname: Option<&str>) -> usize {
+    fn alive_count(&self, classname: Option<&str>, targetname: Option<&str>) -> usize {
+        if let Some(name) = targetname {
+            return self.alive.get(name).copied().unwrap_or(0);
+        }
         match classname {
             Some(class) => self
                 .alive
@@ -1144,4 +1147,47 @@ fn each_outcome_runs_its_own_lines() {
         commands,
         ["echo slow", "echo lost", "mh_wave3", "echo group failed"]
     );
+}
+
+#[test]
+fn entities_alive_can_follow_one_named_entity() {
+    let mut rig = Rig::new(
+        r#"{"title": "Boss", "steps": [{"id": "boss", "label": "Let the rebels finish it",
+            "condition": {"entities_alive": {"classname": "npc_manhack", "targetname": "mh_boss",
+                                             "max": 0, "require_seen": true}}}]}"#,
+    );
+    // Other manhacks stay alive throughout; only the named one counts.
+    rig.poses.alive.insert("npc_manhack".into(), 5);
+    rig.poses.alive.insert("mh_boss".into(), 1);
+    rig.frame(0.1);
+    assert_eq!(rig.state("boss"), "active");
+    rig.poses.alive.insert("mh_boss".into(), 0);
+    rig.frame(0.1);
+    assert_eq!(rig.state("boss"), "completed");
+}
+
+#[test]
+fn deliver_counts_distinct_remains_and_each_only_once() {
+    let mut rig = Rig::new(
+        r#"{"title": "Trash", "steps": [{"id": "trash", "label": "Three gibs",
+            "condition": {"deliver": {"parent_classname": "npc_manhack", "count": 3,
+                                      "mins": [0, 0, 0], "maxs": [10, 10, 10]}}}]}"#,
+    );
+    let (inside, outside) = (Vec3::new(5., 5., 5.), Vec3::new(50., 0., 0.));
+    // Each gib is carried, then let go inside; one gib delivered twice still counts once.
+    for id in [1, 2, 1] {
+        rig.poses.remains.retain(|r| r.0 != id);
+        rig.poses.remains.push((id, "npc_manhack", outside, true));
+        rig.frame(0.1);
+        let gib = rig.poses.remains.iter_mut().find(|r| r.0 == id).unwrap();
+        (gib.2, gib.3) = (inside, false);
+        rig.frame(0.1);
+    }
+    assert_eq!(rig.state("trash"), "active");
+    rig.poses.remains.push((3, "npc_manhack", outside, true));
+    rig.frame(0.1);
+    rig.poses.remains.last_mut().unwrap().2 = inside;
+    rig.poses.remains.last_mut().unwrap().3 = false;
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "completed");
 }

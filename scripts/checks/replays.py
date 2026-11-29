@@ -1416,11 +1416,23 @@ def check_test_manhacks():
           output)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
-    # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes, the
-    # optional crowbar task is dropped and stage 2 unlocks.
-    expect("stage 1 closed by the commanded kills; stage 2 runs, stage 3 waits", states,
-           {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "active",
-            "escape": "locked"})
+    # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes and the
+    # optional crowbar task is dropped. Stage 2 is skipped by command once the boss spawns; the
+    # teleport reaches the plaza (the rebels arrive) and killing mh_boss by name ends stage 3.
+    expect("every stage closed by command", states,
+           {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
+            "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
+    finale = run.sample("finale")["gameplay"]
+    by_class = lambda c: [e for e in finale["npc_spawns"] if e.get("request", {}).get("classname") == c]
+    holds("the reborn manhack and a four-rebel squad spawned",
+          len(by_class("npc_citizen") + by_class("npc_citizen_rebel")) == 4
+          and any(e.get("request", {}).get("name") == "mh_boss" for e in by_class("npc_manhack")),
+          [e.get("request") for e in finale["npc_spawns"][-6:]])
+    holds("the finale's captions ran",
+          all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
+              for text in ("Three gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",
+                           "The Manhack Trilogy is complete.")),
+          [line for line in output if line.startswith("caption:")])
     late = run.sample("complete")["gameplay"]
     spawned = [e for e in late["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
     holds("the timeout's punishment spawned three more manhacks",

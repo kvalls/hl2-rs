@@ -134,7 +134,7 @@ impl EntityPoses for Poses<'_> {
             .unwrap_or((state.origin, state.rotation));
         Some(Pose { origin, rotation })
     }
-    fn alive_count(&self, classname: Option<&str>) -> usize {
+    fn alive_count(&self, classname: Option<&str>, targetname: Option<&str>) -> usize {
         self.game
             .world
             .entities
@@ -142,6 +142,9 @@ impl EntityPoses for Poses<'_> {
             .enumerate()
             .filter(|(id, e)| {
                 classname.is_none_or(|c| e.class().eq_ignore_ascii_case(c))
+                    && targetname.is_none_or(|n| {
+                        e.get("targetname").is_some_and(|t| t.eq_ignore_ascii_case(n))
+                    })
                     // Hidden spawn-pool templates are never alive in the world.
                     && e.get(hl2_simulation::ai::spawn::POOL_KEY).is_none()
                     && self
