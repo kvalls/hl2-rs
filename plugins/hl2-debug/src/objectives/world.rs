@@ -82,6 +82,9 @@ pub enum EntityRef<'a> {
 /// Live entity poses; the adapter resolves names once per map.
 pub trait EntityPoses {
     fn pose(&self, entity: EntityRef<'_>) -> Option<Pose>;
+    fn alive_count(&self, _classname: Option<&str>) -> usize {
+        0
+    }
 }
 /// No entities (tests and frames without gameplay).
 pub struct NoEntities;
@@ -106,6 +109,8 @@ pub struct WorldSnapshot<'a> {
     pub counters: Counters,
     /// Classes of the runtime entities created since the session started, in order.
     pub spawned: &'a [String],
+    /// `(weapon class, victim class)` for each player bullet/melee kill since tracking began.
+    pub kills: &'a [(String, String)],
     pub entities: &'a dyn EntityPoses,
 }
 

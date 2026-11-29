@@ -164,20 +164,48 @@ pub fn run<C: Context>(
     (spec.run)(context, spec, &tokens[1..])
 }
 
-/// Semicolons outside quotes separate commands; quoted arguments preserve spaces and separators.
+/// Semicolons outside quotes and newlines separate commands; `//` outside quotes comments out
+/// the rest of its line; quoted arguments preserve spaces, semicolons and `//`.
 pub fn tokenize(line: &str) -> Result<Vec<Vec<String>>, String> {
     let mut commands = Vec::new();
     let mut tokens = Vec::new();
     let mut token = String::new();
     let mut quoted = false;
     let mut started = false;
-    for c in line.chars() {
+    let mut in_comment = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_comment {
+            if c == '\n' {
+                in_comment = false;
+                if !tokens.is_empty() {
+                    commands.push(std::mem::take(&mut tokens));
+                }
+            }
+            continue;
+        }
+        if quoted {
+            match c {
+                '"' => quoted = false,
+                '\n' => return Err("Unterminated quoted argument; no commands executed".into()),
+                _ => token.push(c),
+            }
+            continue;
+        }
         match c {
             '"' => {
-                quoted = !quoted;
+                quoted = true;
                 started = true;
             }
-            ';' if !quoted => {
+            '/' if chars.peek() == Some(&'/') => {
+                chars.next();
+                if started {
+                    tokens.push(std::mem::take(&mut token));
+                    started = false;
+                }
+                in_comment = true;
+            }
+            ';' | '\n' => {
                 if started {
                     tokens.push(std::mem::take(&mut token));
                     started = false;
@@ -186,7 +214,7 @@ pub fn tokenize(line: &str) -> Result<Vec<Vec<String>>, String> {
                     commands.push(std::mem::take(&mut tokens));
                 }
             }
-            c if c.is_whitespace() && !quoted => {
+            c if c.is_whitespace() => {
                 if started {
                     tokens.push(std::mem::take(&mut token));
                     started = false;
@@ -208,6 +236,12 @@ pub fn tokenize(line: &str) -> Result<Vec<Vec<String>>, String> {
         commands.push(tokens);
     }
     Ok(commands)
+}
+
+/// Splits an `exec` script into lines, skipping `#` comment/directive lines.
+pub fn script_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
 }
 
 #[cfg(test)]
@@ -288,6 +322,25 @@ mod tests {
             tokenize(r#"echo "open; volume 1"#),
             Err("Unterminated quoted argument; no commands executed".into())
         );
+        assert_eq!(
+            tokenize("echo \"open\nvolume 1"),
+            Err("Unterminated quoted argument; no commands executed".into())
+        );
+    }
+
+    #[test]
+    fn newlines_and_slash_comments_split_commands_unless_quoted() {
+        assert_eq!(
+            words("echo one // comment\r\nvolume 1; // end\n\techo \"two // still\" // tail"),
+            [
+                vec!["echo", "one"],
+                vec!["volume", "1"],
+                vec!["echo", "two // still"],
+            ]
+        );
+        assert!(words("// pure comment\n   // another").is_empty());
+        let lines: Vec<_> = script_lines("# header\n  # indented\necho hi\r\n// c\n").collect();
+        assert_eq!(lines, ["echo hi", "// c"]);
     }
 
     #[test]

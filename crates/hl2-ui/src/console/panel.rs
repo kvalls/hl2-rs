@@ -30,6 +30,15 @@ impl Console {
         }
     }
 
+    /// Shows (or clears) the live snapshot a remote command left, once the remote reply is done.
+    pub fn flush_remote_snapshot(&mut self) {
+        match self.remote.snapshot.take() {
+            Some(Some((level, text))) => self.log_snapshot_with_level(level, text),
+            Some(None) => self.clear_snapshot(),
+            None => {}
+        }
+    }
+
     /// Removes the current live snapshot line, if any.
     pub fn clear_snapshot(&mut self) {
         if self.remote.from_rcon {
@@ -112,15 +121,9 @@ impl Console {
                 return Vec::new();
             }
         };
-        let mut effects = Vec::new();
-        for tokens in commands {
-            match self.interpret(&tokens) {
-                Ok(Some(effect)) => effects.push(effect),
-                Ok(None) => (),
-                Err(error) => self.log(error),
-            }
-        }
-        effects
+        let remote = self.remote.from_rcon;
+        self.buffer.push_submission(commands, false, 0, remote);
+        self.drain_command_buffer()
     }
 
     /// Queues the command line's `+` commands: like Source's command buffer they run after the

@@ -1202,7 +1202,7 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                "bevy-options-motion-blur", "bevy-viewmodel-motion-blur", "bevy-flashlight-viewmodel-pistol", "bevy-flashlight-viewmodel-smg", "bevy-canals-lamp", "bevy-flashlight-availability",
                "bevy-options-status-mouse", "bevy-options-status-audio", "bevy-options-status-advanced",
                "bevy-lostcoast-commentary", "bevy-supply-physics", "bevy-spawn-at", "bevy-video",
-               "bevy-debug-objectives")
+               "bevy-debug-objectives", "bevy-test-manhacks")
 SKIPPED: dict[str, str] = {}  # fixture: why it is not run
 # Sounds the installed maps reference but the installation does not have.
 MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suck1.wav",
@@ -1384,6 +1384,36 @@ def check_debug_objectives():
     holds("status printed the plan and its steps", any(line.startswith("objectives: Replay smoke · ") for line in output)
           and "1. walk — Walk to the marker: done" in output
           and "     - bonus — Break 99 crates (optional): dropped" in output)
+
+
+def check_test_manhacks():
+    """exec test_manhacks spawns 10 manhacks, grants the .357 loadout (6+6) and times out at 40 s."""
+    script = REPO / "test-inputs/bevy-test-manhacks.json"
+    run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    output = run.console()["output"]
+    holds("exec found and ran test_manhacks (its plan is armed, no exec error)",
+          any(line.startswith("objectives: Manhacks · ") for line in output)
+          and not any(line.startswith("exec ") or "not present; not executing" in line
+                      for line in output),
+          output)
+    ready = run.sample("ready")["gameplay"]
+    manhacks = [e for e in ready["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
+    expect("ten manhacks spawned", len(manhacks), 10)
+    holds("all ten manhacks got entities", all(e.get("entity") is not None for e in manhacks), manhacks)
+    inv = ready["inventory"]
+    expect("player has suit", inv["suit"], True)
+    expect("player owns crowbar and .357", sorted(inv["owned"]), ["weapon_357", "weapon_crowbar"])
+    expect(".357 loaded clip", inv["owned"]["weapon_357"], 6)
+    expect(".357 reserve ammo", inv["reserve_ammo"].get("357", 0), 6)
+    holds("status printed active revolver kill task",
+          any("revolver — Kill 5 manhacks with the .357: active · 0 / 5" in line for line in output),
+          output)
+    objectives = run.report["render"]["simulation"]["debug_objectives"]
+    expect("objectives finish reason", objectives["finish_reason"], "stopped")
+    expect("revolver task timed out",
+           {t["id"]: t["state"] for t in objectives["tasks"]},
+           {"revolver": "timed_out"})
 
 
 def check_supply_physics():
@@ -1912,6 +1942,7 @@ CHECKS = [
     Check("supply_physics", check_supply_physics, "shared", "gameplay", real_time=True),
     Check("spawn_at", check_spawn_at, "shared", "gameplay", real_time=True),
     Check("debug_objectives", check_debug_objectives, "shared", "gameplay", real_time=True),
+    Check("test_manhacks", check_test_manhacks, "shared", "gameplay", real_time=True),
     Check("dev_overlay", check_dev_overlay, "shared"),
     Check("hud", check_hud, "shared"),
     Check("hud_aspect", check_hud_aspect, "shared", real_time=True),

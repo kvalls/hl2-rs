@@ -47,6 +47,7 @@ UI_MAPS = {
     "bevy-lostcoast-commentary": "lostcoast:d2_lostcoast",
     "bevy-spawn-at": "d1_trainstation_02",
     "bevy-supply-physics": "d1_trainstation_02",
+    "bevy-test-manhacks": "d1_trainstation_02",
     "bevy-viewmodel-motion-blur": "d1_trainstation_02",
 }
 # Level changes a fixture causes without a console `map` command: fixture -> {tick: map}; a
@@ -64,11 +65,56 @@ OUT_OF_BOUNDS: dict[tuple[str, int], str] = {
 
 MAP_COMMAND = re.compile(r"(?:^|;)\s*(?:map|changelevel)\s+(\S+)")
 SETPOS = re.compile(r"(?:^|;)\s*setpos\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)")
+SPAWN_AT = re.compile(r"\bspawn_at\s+\S+\s+pos\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)")
+EXEC_CMD = re.compile(r"(?:^|;)\s*exec\s+(\S+)")
 EYE_HEIGHT = 64
 
 
 def number(value: float) -> str:
     return f"{value:g}"
+
+
+def strip_comment(line: str) -> str:
+    """The line before a `//` comment outside quotes, as the console tokenizer reads it."""
+    quoted = False
+    for i, c in enumerate(line):
+        if c == "\"":
+            quoted = not quoted
+        elif not quoted and line.startswith("//", i):
+            return line[:i]
+    return line
+
+
+def _resolve_cfg(name: str) -> Path | None:
+    raw = name.strip("\"'")
+    if not raw or "\\" in raw or ":" in raw or ".." in raw or raw.startswith("/"):
+        return None
+    rel = raw if "." in raw.rsplit("/", 1)[-1] else f"{raw}.cfg"
+    path = REPO / "cfg" / rel
+    return path if path.is_file() else None
+
+
+def _scan_command(command: str, level: str, label: str, tick: int,
+                  found: list[dict], seen_cfgs: set[Path]) -> str:
+    for x, y, z in SETPOS.findall(command):
+        found.append({"map": level, "mode": "walk", "label": label, "tick": tick,
+                      "eye": [float(x), float(y), float(z) + EYE_HEIGHT]})
+    for x, y, z in SPAWN_AT.findall(command):
+        found.append({"map": level, "mode": "fly", "label": label, "tick": tick,
+                      "eye": [float(x), float(y), float(z)]})
+    for target in EXEC_CMD.findall(command):
+        cfg = _resolve_cfg(target)
+        if cfg is not None and cfg not in seen_cfgs:
+            seen_cfgs.add(cfg)
+            for raw_line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+                if raw_line.lstrip().startswith("#"):
+                    continue
+                clean = strip_comment(raw_line)
+                if clean.strip():
+                    level = _scan_command(clean, level, f"{label}:{cfg.name}", tick,
+                                          found, seen_cfgs)
+    changed = MAP_COMMAND.findall(command)
+    return changed[-1] if changed else level
 
 
 def placements(name: str, steps: list, start_map: str) -> list[dict]:
@@ -86,13 +132,7 @@ def placements(name: str, steps: list, start_map: str) -> list[dict]:
                           "label": label, "tick": tick})
         for ui in step.get("ui", []):
             command = ui.get("command", "") if ui.get("action") == "command" else ""
-            for x, y, z in SETPOS.findall(command):
-                found.append({"map": level, "mode": "walk", "label": label, "tick": tick,
-                              "eye": [float(x), float(y), float(z) + EYE_HEIGHT]})
-            # The new map takes the following steps.
-            changed = MAP_COMMAND.findall(command)
-            if changed:
-                level = changed[-1]
+            level = _scan_command(command, level, label, tick, found, set())
     return found
 
 

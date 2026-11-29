@@ -54,6 +54,8 @@ enum NodeState {
     Hold { since: Option<Duration> },
     Spawned { seen: usize, matched: u64 },
     Moved { base: Option<Pose> },
+    Kills { seen: usize, matched: u64 },
+    EntitiesAlive { seen_above_max: bool },
 }
 
 /// One frame's inputs to an evaluation.
@@ -206,6 +208,27 @@ impl Tracker {
                 count(matched, *of)
             }
             Condition::EntityMoved { .. } => self.moved(condition, index, world, progress),
+            Condition::Kills {
+                count: of,
+                classname,
+                weapon,
+            } => {
+                let matched = self.kills(index, world, classname.as_deref(), weapon.as_deref());
+                count(matched, *of)
+            }
+            Condition::EntitiesAlive {
+                classname,
+                min,
+                max,
+                require_seen,
+            } => self.entities_alive(
+                index,
+                world,
+                classname.as_deref(),
+                *min,
+                *max,
+                *require_seen,
+            ),
             Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
                 unreachable!("combinators are evaluated by `node`")
             }
@@ -254,6 +277,44 @@ impl Tracker {
         note(progress, Progress::Moved { units, degrees });
         min_dist.is_some_and(|m| units >= m) || min_angle.is_some_and(|m| degrees >= m)
     }
+    fn kills(
+        &mut self,
+        index: usize,
+        world: &WorldSnapshot<'_>,
+        classname: Option<&str>,
+        weapon: Option<&str>,
+    ) -> u64 {
+        let NodeState::Kills { seen, matched } = &mut self.states[index] else {
+            unreachable!("kills state")
+        };
+        let fresh = world.kills.get(*seen..).unwrap_or_default();
+        *matched += fresh
+            .iter()
+            .filter(|(killed_with, victim)| {
+                weapon.is_none_or(|w| w.eq_ignore_ascii_case(killed_with))
+                    && classname.is_none_or(|c| c.eq_ignore_ascii_case(victim))
+            })
+            .count() as u64;
+        *seen = world.kills.len();
+        *matched
+    }
+    fn entities_alive(
+        &mut self,
+        index: usize,
+        world: &WorldSnapshot<'_>,
+        classname: Option<&str>,
+        min: Option<usize>,
+        max: Option<usize>,
+        require_seen: bool,
+    ) -> bool {
+        let NodeState::EntitiesAlive { seen_above_max } = &mut self.states[index] else {
+            unreachable!("entities_alive state")
+        };
+        let alive = world.entities.alive_count(classname);
+        *seen_above_max |= max.is_some_and(|m| alive > m);
+        min.is_none_or(|m| alive >= m)
+            && max.is_none_or(|m| alive <= m && (!require_seen || *seen_above_max))
+    }
 }
 
 fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Vec<NodeState>) {
@@ -268,6 +329,14 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
         },
         Condition::EntityMoved { .. } => NodeState::Moved {
             base: entity(condition).and_then(|e| world.entities.pose(e)),
+        },
+        Condition::Kills { .. } => NodeState::Kills {
+            seen: world.kills.len(),
+            matched: 0,
+        },
+        Condition::EntitiesAlive { classname, max, .. } => NodeState::EntitiesAlive {
+            seen_above_max: max
+                .is_some_and(|m| world.entities.alive_count(classname.as_deref()) > m),
         },
         _ => NodeState::Stateless,
     });

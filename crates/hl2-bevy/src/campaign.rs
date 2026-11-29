@@ -241,6 +241,7 @@ pub fn poll(
     campaign.history.push(serde_json::json!({"from":game.world.name,"to":loaded.world.name,"direct":job.request.direct,"landmark":job.request.landmark,
         "previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));
     loading::record_loaded(&mut campaign, &loaded, &job);
+    ui.exec_vfs = Some(loaded.vfs.clone());
     for entity in &old_draws {
         commands.entity(entity).try_despawn();
     }

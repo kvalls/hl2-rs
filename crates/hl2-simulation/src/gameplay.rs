@@ -14,6 +14,7 @@ use pickups::ammo_pickup;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
+use weapon_script::fallback_duration;
 
 mod health;
 mod hits;
@@ -386,6 +387,9 @@ pub struct Inventory {
     pub bullets: u64,
     pub hits: u64,
     pub kills: u64,
+    /// `(weapon class, victim class)` for each kill scored through [`Inventory::hit`].
+    #[serde(skip)]
+    pub kill_log: Vec<(String, String)>,
     #[serde(skip)]
     pub animation: String,
     #[serde(skip)]
@@ -478,6 +482,7 @@ impl Default for Inventory {
             bullets: 0,
             hits: 0,
             kills: 0,
+            kill_log: Vec::new(),
             animation: "idle01".into(),
             animation_at: 0.,
             delayed_attack: false,
@@ -1758,6 +1763,10 @@ impl Inventory {
         self.blood = blood;
         if killed {
             self.kills += 1;
+            if let Some(victim) = world.entities.get(hit.entity) {
+                self.kill_log
+                    .push((weapon.class.clone(), victim.class().to_owned()));
+            }
         }
     }
     /// CWeaponFrag::ItemPostFrame with the base attack dispatch: animation events
@@ -2085,10 +2094,9 @@ pub fn apply_hit(
         }
         return false;
     }
-    // FireBullets accumulates every pellet's force in one multidamage before the NPC
-    // dies: pellets traced against it after an earlier pellet of the same shot killed
-    // it add their force to the death force.
-    if scene.states[id].killed {
+    // FireBullets: a pellet after the one that killed the NPC (or hit its corpse: a manhack,
+    // barnacle or scanner stays one, `remove_killed`) adds its force to the death force.
+    if scene.states[id].killed || scene.states[id].corpse {
         if let Some((death_force, _)) = scene.npc_death_forces.get_mut(&id) {
             *death_force += direction * force;
         }
@@ -2713,31 +2721,7 @@ fn weapon_class(weapon: &Weapon) -> &str {
         _ => "weapon_crowbar",
     }
 }
-// Measured installed MDL durations (frames - 1)/fps; loaded clips take precedence.
-fn fallback_duration(class: &str, animation: &str) -> f64 {
-    match (class, animation) {
-        ("weapon_smg1", "draw") | ("weapon_ar2", "ir_draw") => 25. / 30.,
-        ("weapon_357", "draw") => 1.,
-        ("weapon_pistol", "draw") => 24. / 30.,
-        ("weapon_pistol", "drawempty") => 29. / 30.,
-        ("weapon_crowbar", "draw") => 28. / 30.,
-        ("weapon_shotgun", "draw") => 22. / 30.,
-        ("weapon_smg1", "reload") => 1.5,
-        ("weapon_smg1", "altfire") => 16. / 30.,
-        ("weapon_ar2", "ir_fire2") => 21. / 30.,
-        ("weapon_ar2", "shake") => 1.,
-        ("weapon_ar2", "ir_reload") => 47. / 30.,
-        ("weapon_357", "reload") => 110. / 30.,
-        ("weapon_pistol", "reload") => 43. / 30.,
-        ("weapon_shotgun", "reload1") => 0.5,
-        ("weapon_shotgun", "reload2") => 0.4,
-        ("weapon_shotgun", "reload3") => 13. / 30.,
-        ("weapon_shotgun", "pump") => 16. / 30.,
-        ("weapon_shotgun", "fire01" | "dryfire") => 10. / 30.,
-        ("weapon_shotgun", "altfire") => 15. / 30.,
-        (_, "dryfire") => 0.2,
-        _ => 0.5,
-    }
-}
+#[cfg(test)]
+mod kill_log_tests;
 #[cfg(test)]
 mod tests;

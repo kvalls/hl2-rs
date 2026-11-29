@@ -32,6 +32,30 @@ class Placements(unittest.TestCase):
         finally:
             del replay_coords.MAP_CHANGES["changes"]
 
+    def test_spawn_at_and_an_execd_repository_cfg_are_placements(self):
+        import tempfile
+        from pathlib import Path
+        saved = replay_coords.REPO
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "cfg").mkdir()
+            (Path(root) / "cfg" / "scene.cfg").write_text(
+                "# a hash line\n"
+                "echo \"a//b\"; setpos 10 20 30 // a comment: setpos 1 1 1\n"
+                "spawn_at npc_manhack pos 4 5 6 targetname m\n", encoding="utf-8")
+            replay_coords.REPO = Path(root)
+            try:
+                steps = [{"tick": 1, "ui": [{"action": "command",
+                                             "command": "spawn_at item_battery pos 1 2 3; exec scene"}]}]
+                found = replay_coords.placements("f", steps, "m")
+            finally:
+                replay_coords.REPO = saved
+        self.assertEqual([(p["mode"], p["eye"]) for p in found], [
+            ("fly", [1.0, 2.0, 3.0]), ("walk", [10.0, 20.0, 94.0]), ("fly", [4.0, 5.0, 6.0])])
+
+    def test_comments_outside_quotes_only(self):
+        self.assertEqual(replay_coords.strip_comment('echo "a//b"; x // c'), 'echo "a//b"; x ')
+        self.assertEqual(replay_coords.strip_comment("no comment"), "no comment")
+
     def test_every_placing_fixture_has_a_map_and_the_record_is_current(self):
         found, unmapped = replay_coords.collect()
         self.assertEqual(unmapped, [])

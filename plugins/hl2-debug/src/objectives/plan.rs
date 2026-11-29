@@ -127,6 +127,27 @@ pub enum Condition {
         #[serde(default)]
         min_angle: Option<f32>,
     },
+    /// Player bullet or melee kills since the task unlocked, optionally filtered by victim
+    /// `classname` and `weapon`.
+    Kills {
+        count: u64,
+        #[serde(default)]
+        classname: Option<String>,
+        #[serde(default)]
+        weapon: Option<String>,
+    },
+    /// Living entities (optionally of one `classname`) currently in the world.
+    EntitiesAlive {
+        #[serde(default)]
+        classname: Option<String>,
+        #[serde(default)]
+        min: Option<usize>,
+        #[serde(default)]
+        max: Option<usize>,
+        /// For `max`: require seeing strictly more than `max` alive at least once since unlock.
+        #[serde(default)]
+        require_seen: bool,
+    },
 }
 fn default_angle_tol() -> f32 {
     15.
@@ -394,6 +415,17 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             }
             if min_dist.is_none() && min_angle.is_none() {
                 return Err("entity_moved needs min_dist or min_angle".into());
+            }
+            Ok(())
+        }
+        Condition::EntitiesAlive { min, max, .. } => {
+            if min.is_none() && max.is_none() {
+                return Err("entities_alive needs min or max".into());
+            }
+            if let (Some(lo), Some(hi)) = (min, max)
+                && lo > hi
+            {
+                return Err("entities_alive min cannot exceed max".into());
             }
             Ok(())
         }

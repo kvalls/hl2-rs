@@ -1372,9 +1372,28 @@ complete}`, HL2's glue (texts, look, actions to effects) in `hl2-ui::console::pa
   target) use HL2-RS colors. Source's `con_filter_enable` (1 shows only lines containing
   `con_filter_text`, 2 shows them brighter) and `con_timestamp` apply to the shown output. The run
   report still records lines as text.
-- Not ported: binds, aliases, `exec`, cvar registries for unimplemented engine cvars,
+- Not ported: binds, cvar registries for unimplemented engine cvars,
   game-specific commands from other titles, moving and resizing the console dialog (and the
   bounds retail remembers), and right-click Cut/Copy/Paste context menus on the entry and history.
+- Console scripts (2026-11-29): `exec <filename>`, `alias [name [commands...]]` and `wait [ticks]`
+  are retail console commands. A semicolon or a line break separates commands; double quotes keep
+  a semicolon or a literal `//`; outside quotes `//` comments out the rest of the line, and in an
+  exec'd file lines starting with `#` are skipped. Bare `alias` lists the aliases newest first;
+  names may be up to 31 bytes; redefining replaces the body in place; aliases are looked up in any
+  case before commands and cvars. `wait` delays the rest of its own submission by one command tick
+  (`wait n` by n); an alias body and each line of an exec'd file are submissions of their own, so
+  after `alias pair "echo one; wait; echo two"`, `pair; echo three` prints `one` and `three`, then
+  `two` on the next tick. `exec example` reads `cfg/example.cfg` (no `.cfg` added when the name
+  has an extension): the working directory's `cfg/` first, then the mounted game's search path,
+  at most 1 MiB, off the frame thread. The rest of the caller's line waits for the file and command
+  time stands still meanwhile, so the order matches retail and only the timing moves (usually one
+  frame); lines from elsewhere still run during the read, and an `exec` arriving then queues
+  behind it. At most 4,096 commands run in a frame (retail hangs on an alias that calls itself
+  without `wait`) and exec nesting stops at 32. Not covered: path IDs (a second `exec` argument
+  prints the usage line), running `config.cfg`/`autoexec.cfg` at startup, and key binds running
+  console lines. Output that a remote console's `wait` delays prints in the local console after
+  the remote reply. Installed examples: `hl2/cfg/e3demo.cfg` (aliases chained with `wait`) and
+  `hl2/cfg/skill_manifest.cfg` (`exec skill.cfg`).
 
 ## 12. Moving and resizing dialogs (2026-10-17)
 

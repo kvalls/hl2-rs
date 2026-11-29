@@ -1,5 +1,15 @@
 # STATUS
 
+## Console scripts and the station manhack playtest (2026-11-29)
+
+`exec`, `alias` and `wait` run through a tick-based console command buffer (docs/gameui.md
+section 11, "Console scripts"). With `hl2-debug`, load `d1_trainstation_02`, enter
+`exec test_manhacks` at the spawn and close the console: five .357 kills among ten manhacks in
+40 seconds, failing once no manhack is left; `objectives status` shows progress and the outcome.
+The packaged `test_manhacks` replay checks the setup (ten spawns, suit, crowbar, .357 with 6 + 6)
+and the timeout; the win and fail paths are covered by unit tests only. Windows runtime is
+**not tested**.
+
 ## Replay positions in bounds (2026-11-28)
 
 `scripts/checks/replay_coords.py` (in validate.sh) judges every replay

@@ -45,12 +45,17 @@ pub(super) struct Tracking {
     pub spawned: Vec<String>,
     /// `runtime_entities` already read on this map.
     spawned_seen: usize,
+    /// `(weapon class, victim class)` kills recorded since tracking began.
+    pub kills: Vec<(String, String)>,
+    /// `Inventory::kill_log` entries already read on this map.
+    kills_seen: usize,
 }
 impl Tracking {
     /// A new map restarts projectile ids and runtime entity lists.
     pub fn map_installed(&mut self) {
         self.last_projectile = 0;
         self.spawned_seen = 0;
+        self.kills_seen = 0;
     }
     /// One frame of gameplay; allocation-free unless an entity was created.
     pub fn sample(&mut self, game: &Gameplay) {
@@ -86,6 +91,12 @@ impl Tracking {
             }
         }
         self.spawned_seen = game.runtime_entities.len();
+        if game.inventory.kill_log.len() < self.kills_seen {
+            self.kills_seen = 0;
+        }
+        self.kills
+            .extend(game.inventory.kill_log[self.kills_seen..].iter().cloned());
+        self.kills_seen = game.inventory.kill_log.len();
     }
 }
 
@@ -122,5 +133,24 @@ impl EntityPoses for Poses<'_> {
             .entity_pose(id)
             .unwrap_or((state.origin, state.rotation));
         Some(Pose { origin, rotation })
+    }
+    fn alive_count(&self, classname: Option<&str>) -> usize {
+        self.game
+            .world
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(id, e)| {
+                classname.is_none_or(|c| e.class().eq_ignore_ascii_case(c))
+                    // Hidden spawn-pool templates are never alive in the world.
+                    && e.get(hl2_simulation::ai::spawn::POOL_KEY).is_none()
+                    && self
+                        .game
+                        .scene
+                        .states
+                        .get(*id)
+                        .is_some_and(|s| !s.killed && !s.corpse)
+            })
+            .count()
     }
 }

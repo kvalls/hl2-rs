@@ -35,6 +35,8 @@
 !/test-inputs/expected/*.json
 !/test-inputs/performance-research/*.json
 !/test-inputs/objectives/*.json
+!/cfg/
+!/cfg/test_manhacks.cfg
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png
 !/plugins/*/Cargo.toml

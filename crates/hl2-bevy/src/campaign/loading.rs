@@ -426,6 +426,8 @@ pub(super) fn carry_state(
         loaded.gameplay.scene.globals.carry(&previous);
         super::carry_player_state(&mut loaded.gameplay, game);
         loaded.gameplay.inventory = std::mem::take(&mut game.inventory);
+        // Kill attribution is per map: objectives read the new map's log from its start.
+        loaded.gameplay.inventory.kill_log.clear();
         loaded
             .gameplay
             .inventory

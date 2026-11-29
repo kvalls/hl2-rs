@@ -46,6 +46,15 @@ pub enum Effect {
         width: Option<u32>,
         height: Option<u32>,
     },
+    /// Read a console script (`cfg/<filename>.cfg`) off the frame thread; the host delivers
+    /// the bytes via `Console::complete_exec`.
+    Exec {
+        request: String,
+        path: String,
+    },
+    /// An effect of a command the remote console delayed (`wait`, an alias or an exec'd file):
+    /// the host handles it as remote, so local-only requests stay refused.
+    Remote(Box<Effect>),
 }
 
 /// A map of one installed game, named by the game's installation folder (`hl2`, `episodic`,

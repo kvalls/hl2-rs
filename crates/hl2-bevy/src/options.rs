@@ -315,7 +315,8 @@ fn split_startup_commands(args: impl IntoIterator<Item = String>) -> (Vec<String
 
 /// A command-line word as one console word: quoted when it has spaces or separators.
 fn console_word(word: &str) -> String {
-    if word.is_empty() || word.contains([' ', ';', '"']) {
+    // `//` would start a comment outside quotes.
+    if word.is_empty() || word.contains([' ', ';', '"']) || word.contains("//") {
         format!("\"{}\"", word.replace('"', ""))
     } else {
         word.to_owned()
@@ -328,6 +329,14 @@ mod startup_command_tests {
 
     fn split(args: &[&str]) -> (Vec<String>, Vec<String>) {
         split_startup_commands(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn a_word_with_double_slashes_stays_one_console_word() {
+        let (_, commands) = split(&["+echo", "maps//demo"]);
+        assert_eq!(commands, ["echo \"maps//demo\""]);
+        let tokens = source_ui::console::command::tokenize(&commands[0]).unwrap();
+        assert_eq!(tokens, [vec!["echo", "maps//demo"]]);
     }
 
     #[test]

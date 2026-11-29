@@ -106,7 +106,7 @@ pub fn update_ui(
     mut game: Option<ResMut<crate::gameplay::Gameplay>>,
     mut exit: MessageWriter<AppExit>,
     mut ui: Option<ResMut<crate::ui_host::Console>>,
-    global_volume: Option<ResMut<bevy::audio::GlobalVolume>>,
+    mut global_volume: Option<ResMut<bevy::audio::GlobalVolume>>,
 ) {
     if keys.just_pressed(KeyCode::F10) {
         if let Some(ui) = ui.as_deref_mut() {
@@ -126,10 +126,8 @@ pub fn update_ui(
         game.as_deref_mut(),
         real_time.as_deref().map(Time::elapsed_secs_f64),
     ) {
-        let effects = ui.source.tick(now);
-        if !effects.is_empty() {
-            sim.console_effects(ui, game, effects);
-        }
+        tick_console(&mut sim, ui, game, now);
+        sync_master_volume(global_volume.as_mut(), &ui.source.config);
     }
     if !sim.commands.is_empty() {
         return;
@@ -229,15 +227,8 @@ pub fn update_ui(
             {
                 warn!("[ui] console copy failed: {error:?}");
             }
-            let has_apply = effects
-                .iter()
-                .any(|e| matches!(e, hl2_ui::console::Effect::ApplyConfig(_)));
             sim.console_effects(ui, game, effects);
-            if has_apply && let Some(mut gv) = global_volume {
-                *gv = bevy::audio::GlobalVolume::from(bevy::audio::Volume::Linear(
-                    ui.source.config.audio.volume,
-                ));
-            }
+            sync_master_volume(global_volume.as_mut(), &ui.source.config);
         }
         // Applied video settings (`sim.pending_video_config`) are carried out by
         // `video::apply_video_settings`.
@@ -324,6 +315,38 @@ struct UiInputContext<'a> {
     paste: Option<String>,
     time: Option<f64>,
     bg_debug: bool,
+}
+
+/// One console tick: the UI clock and the command buffer's due commands, plus a finished
+/// `exec` read (its file's commands run before the commands it held).
+fn tick_console(
+    sim: &mut crate::simulation::Simulation,
+    ui: &mut crate::ui_host::Console,
+    game: &mut crate::gameplay::Gameplay,
+    now: f64,
+) {
+    let mut effects = ui.source.tick(now);
+    if let Some(result) = ui.take_finished_exec() {
+        effects.extend(ui.source.complete_exec(result));
+    }
+    if !effects.is_empty() {
+        sim.console_effects(ui, game, effects);
+    }
+}
+
+/// Bevy's master gain follows the stored `volume`, whichever path changed it (the Options
+/// dialog, a typed command, a buffered or exec'd one). It compares through a read so an
+/// unchanged volume does not mark the resource changed.
+fn sync_master_volume(
+    global: Option<&mut ResMut<bevy::audio::GlobalVolume>>,
+    config: &hl2_ui::config::Config,
+) {
+    let want = bevy::audio::Volume::Linear(config.audio.volume);
+    if let Some(global) = global
+        && global.volume != want
+    {
+        **global = bevy::audio::GlobalVolume::from(want);
+    }
 }
 
 fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {

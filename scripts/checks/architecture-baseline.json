@@ -130,7 +130,7 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2345,
   "crates/hl2-simulation/src/entities/choreography.rs": 1221,
-  "crates/hl2-simulation/src/gameplay.rs": 2741,
+  "crates/hl2-simulation/src/gameplay.rs": 2723,
   "crates/hl2-simulation/src/npc.rs": 1093,
   "crates/hl2-simulation/src/physics.rs": 3062,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
@@ -158,7 +158,7 @@
    156
   ],
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
-   215
+   206
   ],
   "crates/hl2-simulation/src/ai/ally_speech.rs::speak": [
    119
@@ -203,7 +203,7 @@
    147
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_hit": [
-   127
+   126
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_projectile_damage": [
    227
@@ -343,13 +343,13 @@
  },
  "min_tests": {
   "hl2-advanced-options": 55,
-  "hl2-bevy": 328,
-  "hl2-debug": 94,
-  "hl2-simulation": 918,
-  "hl2-ui": 348,
+  "hl2-bevy": 330,
+  "hl2-debug": 97,
+  "hl2-simulation": 919,
+  "hl2-ui": 363,
   "modkit-core": 78,
   "source-assets": 146,
-  "source-ui": 160
+  "source-ui": 163
  },
  "test_files": {
   "crates/hl2-ui/src/console/tests.rs": 4459,

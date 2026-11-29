@@ -107,6 +107,7 @@ impl Objectives {
                     owned_weapons: game.inventory.owned.len(),
                     counters: self.tracking.fold.totals,
                     spawned: &self.tracking.spawned,
+                    kills: &self.tracking.kills,
                     entities: &poses,
                 };
                 self.runner.update(stamp, Some(&world), &self.profiling);

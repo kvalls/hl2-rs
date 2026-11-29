@@ -184,14 +184,15 @@ fn run(
     let effects = ui.source.execute_parsed(commands);
     if let Some(game) = game {
         sim.console_effects(ui, game, effects);
+    } else {
+        // Without gameplay the effects wait for the next tick (an `exec` read among them).
+        for effect in effects {
+            ui.source.defer(effect);
+        }
     }
     let lines = ui.source.shell.panel.finish_redirect(redirect);
     ui.source.remote.from_rcon = false;
-    match ui.source.remote.snapshot.take() {
-        Some(Some((level, text))) => ui.source.log_snapshot_with_level(level, text),
-        Some(None) => ui.source.clear_snapshot(),
-        None => {}
-    }
+    ui.source.flush_remote_snapshot();
     let console_open = ui.source.console_open();
     for line in std::mem::take(&mut ui.source.remote.broadcast) {
         if !console_open {

@@ -1,5 +1,53 @@
 # MODLOG
 
+## 2026-11-29 — Console `exec`, `alias` and `wait`; kill objectives; the manhack playtest
+
+- Agent/model — Antigravity (model shown as "Gemini 4 Neon (High)"; exact id not recorded)
+  wrote the command buffer, the exec reader, kill attribution, the `kills` and `entities_alive`
+  conditions and the scenario. Codex (GPT-6 family; exact model id not recorded) reviewed it and
+  drafted the docs. Claude Code desktop (claude-opus-5-5) completed the host wiring, fixed the
+  review findings, validated and committed.
+- Changed — the console has a command buffer (`hl2-ui console/buffer.rs`): `wait [n]` delays the
+  rest of its own submission by n command ticks, `alias` defines, lists and runs aliases (looked up
+  before commands and cvars), and `exec <file>` reads `cfg/<file>[.cfg]` off the frame thread,
+  first from the working directory's `cfg/`, then from the mounted game, at most 1 MiB. The
+  tokenizer ends a command at a line break and skips `//` comments outside quotes. While a read is
+  in flight only the rest of the caller's line waits (command time stands still); other lines run,
+  and an `exec` arriving then queues behind it. Delayed commands keep their origin, so a remote
+  `wait; say` still speaks as remote. Guards: 4,096 commands per frame, exec depth 32. The
+  simulation records `(weapon class, victim class)` in `Inventory::kill_log` for each player
+  bullet or melee kill, cleared when the inventory carries across a level change. A manhack,
+  barnacle or scanner corpse no longer takes a second kill. hl2-debug adds the `kills` condition
+  (count, optional `classname` and `weapon`) and `entities_alive` (`min`/`max`, `require_seen`;
+  spawn-pool templates do not count). `cfg/test_manhacks.cfg` is a playtest:
+  - ten manhacks behind the d1_trainstation_02 start;
+  - a suit, crowbar and .357 (6 loaded, 6 in reserve);
+  - five revolver kills in 40 seconds, failing once no manhack is left.
+
+  Its `test_manhacks` replay check runs it. replay_coords follows `exec` into the repository
+  `cfg/` and checks `spawn_at` origins. Bevy's master gain now follows the stored volume on every
+  path. Startup words containing `//` are quoted.
+- Why — owner requests: retail `exec`, `alias` and `wait` in the core; a revolver-only manhack
+  test scenario with an inline objective; the objective fails when no manhacks are left.
+- Tested how — `validate.sh` (2150 tests, strict Clippy, fmt, architecture, isolation) and the
+  Windows-target Clippy passed. New tests: the hl2-ui buffer (16: wait ordering, alias order and
+  listing, exec hold and release, other lines during a read, queued execs, unclosed quotes, the
+  frame cap, depth, the remote origin of delayed commands and their effects), source-ui
+  splitting, the hl2-simulation kill log (weapon and victim, no second kill on a corpse), the
+  hl2-debug `kills` and `entities_alive` conditions, startup word quoting and the replay_coords
+  cfg scan. The full packaged replay suite passed (113 checks) before the last two fixes (remote
+  origin of host effects, change-tracked volume); `test_manhacks`, `debug_objectives`,
+  `spawn_at`, `coverage`, `console` and `console_map` passed again on the final build.
+- Result — as described.
+- Still broken or not tested:
+  - Projectile, physics and NPC kills carry no weapon.
+  - Key binds do not run console lines.
+  - Path IDs (a second `exec` argument) are refused.
+  - The fail-when-none-left path and a player win are covered by unit tests only, not by the replay.
+  - The pool-template exclusion has no unit test.
+  - Windows runtime is not tested.
+- Next — none.
+
 ## 2026-11-29 — Console history: triple click selects whole lines
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

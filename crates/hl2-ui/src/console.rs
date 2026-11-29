@@ -1,5 +1,6 @@
 //! A bounded standalone console. Commands without a Rust implementation report an error.
 pub(crate) mod background_select;
+mod buffer;
 mod chapter_dialog;
 pub mod commands;
 pub mod complete;
@@ -22,6 +23,7 @@ use crate::gameui::{
     options::OptionsDialog,
     resources::{self, fallback_game_menu, GameUiResources},
 };
+pub use buffer::ExecRead;
 pub use effect::{getpos_text, Effect, GameMap};
 use glam::{vec2, Vec2};
 use serde::Serialize;
@@ -100,6 +102,8 @@ pub struct Console {
     pub remote: remote::Remote,
     /// Command-line `+` commands, run once the first level loaded (or failed to).
     startup_commands: Vec<String>,
+    /// Queued commands, aliases, `wait` tick delays and held `exec` reads.
+    buffer: buffer::CommandBuffer,
     /// History lines kept for this run only: chat (`say` lines and chat routed by an extension)
     /// is left out of the saved history.
     session_only_history: std::collections::HashSet<String>,
@@ -302,6 +306,7 @@ impl Default for Console {
             cheats: false,
             remote: remote::Remote::default(),
             startup_commands: Vec::new(),
+            buffer: buffer::CommandBuffer::default(),
             session_only_history: Default::default(),
             quit_placement: Placement::default(),
             completion: complete::Context::default(),
@@ -431,6 +436,9 @@ impl Console {
     /// Advances the UI clock to `now` (real seconds), once per frame whatever drives the input
     /// (scripted replays too): a keep-video confirmation counts down and reverts at its timeout.
     pub fn tick(&mut self, now: f64) -> Vec<Effect> {
+        self.buffer.advance_tick();
+        let buffered = self.drain_command_buffer();
+        self.deferred.extend(buffered);
         let dt = if self.ui_clock > 0.0 {
             (now - self.ui_clock).max(0.0) as f32
         } else {

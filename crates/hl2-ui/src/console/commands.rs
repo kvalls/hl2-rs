@@ -13,6 +13,7 @@ mod map;
 mod mouse;
 mod movie;
 mod remote;
+mod script;
 mod video;
 
 use super::{Console, Effect};
@@ -735,6 +736,24 @@ pub const COMMANDS: &[Spec] = &[
         &[],
         map::migrate_episodic_data,
     ),
+    command(
+        "alias",
+        "alias [name [commands...]]: alias a command",
+        &[Arg::Free, Arg::Free],
+        script::alias,
+    ),
+    command(
+        "exec",
+        "exec <filename>: execute script file",
+        &[Arg::Free, Arg::Free],
+        script::exec,
+    ),
+    command(
+        "wait",
+        "wait [ticks]: pause command buffer execution for ticks frames",
+        &[Arg::Free],
+        script::wait,
+    ),
 ];
 
 /// The implemented command or cvar named `name` (case-insensitive).
@@ -814,7 +833,7 @@ mod tests {
                 Ok(Some(Effect::NpcCommand(line))) if free.contains(&spec.name) => {
                     assert!(line.starts_with(&format!("{} x", spec.name)), "{line}");
                 }
-                Ok(None) if matches!(spec.name, "echo" | "say" | "gamemenucommand") => {}
+                Ok(None) if matches!(spec.name, "echo" | "say" | "gamemenucommand" | "alias") => {}
                 Ok(Some(Effect::PlayVideo {
                     exit_command: Some(_),
                     ..

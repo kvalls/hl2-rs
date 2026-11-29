@@ -16,12 +16,26 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Poses(BTreeMap<String, Pose>);
+struct Poses {
+    poses: BTreeMap<String, Pose>,
+    alive: BTreeMap<String, usize>,
+}
 impl EntityPoses for Poses {
     fn pose(&self, entity: EntityRef<'_>) -> Option<Pose> {
         match entity {
-            EntityRef::Name(name) => self.0.get(name).copied(),
-            EntityRef::Id(id) => self.0.get(&id.to_string()).copied(),
+            EntityRef::Name(name) => self.poses.get(name).copied(),
+            EntityRef::Id(id) => self.poses.get(&id.to_string()).copied(),
+        }
+    }
+    fn alive_count(&self, classname: Option<&str>) -> usize {
+        match classname {
+            Some(class) => self
+                .alive
+                .iter()
+                .filter(|(c, _)| c.eq_ignore_ascii_case(class))
+                .map(|(_, count)| *count)
+                .sum(),
+            None => self.alive.values().sum(),
         }
     }
 }
@@ -40,6 +54,7 @@ struct Rig {
     weapon: String,
     counters: Counters,
     spawned: Vec<String>,
+    kills: Vec<(String, String)>,
     poses: Poses,
     profiling: Profiling,
 }
@@ -60,6 +75,7 @@ impl Rig {
             weapon: String::new(),
             counters: Counters::default(),
             spawned: vec![],
+            kills: vec![],
             poses: Poses::default(),
             profiling: Profiling::default(),
         }
@@ -86,6 +102,7 @@ impl Rig {
             owned_weapons: 2,
             counters: self.counters,
             spawned: &self.spawned,
+            kills: &self.kills,
             entities: &self.poses,
         };
         let world = (!self.loading).then_some(&world);
@@ -678,8 +695,8 @@ fn spawned_entities_and_moved_entities_compare_with_the_unlock_state() {
         origin: Vec3::ZERO,
         rotation: Quat::IDENTITY,
     };
-    rig.poses.0.insert("door".into(), pose);
-    rig.poses.0.insert("7".into(), pose);
+    rig.poses.poses.insert("door".into(), pose);
+    rig.poses.poses.insert("7".into(), pose);
     rig.frame(0.016);
     rig.spawned
         .extend(["npc_citizen".into(), "NPC_Zombie".into()]);
@@ -689,14 +706,14 @@ fn spawned_entities_and_moved_entities_compare_with_the_unlock_state() {
     rig.frame(0.016);
     assert_eq!(rig.state("z"), "completed");
     rig.frame(0.016);
-    rig.poses.0.get_mut("door").unwrap().rotation = Quat::from_rotation_z(20f32.to_radians());
+    rig.poses.poses.get_mut("door").unwrap().rotation = Quat::from_rotation_z(20f32.to_radians());
     rig.frame(0.016);
     assert_eq!(rig.state("door"), "active");
-    rig.poses.0.get_mut("door").unwrap().rotation = Quat::from_rotation_z(35f32.to_radians());
+    rig.poses.poses.get_mut("door").unwrap().rotation = Quat::from_rotation_z(35f32.to_radians());
     rig.frame(0.016);
     assert_eq!(rig.state("door"), "completed");
     rig.frame(0.016);
-    rig.poses.0.get_mut("7").unwrap().origin = Vec3::new(0., 0., 20.);
+    rig.poses.poses.get_mut("7").unwrap().origin = Vec3::new(0., 0., 20.);
     rig.frame(0.016);
     assert_eq!(rig.state("lift"), "completed");
 }
@@ -927,4 +944,109 @@ fn card_rows_stack_and_center_their_labels() {
         [vec![vec2(8., 8.), vec2(48., 6.)], vec![vec2(8., 24.)]]
     );
     assert_eq!(size, vec2(76., 40.));
+}
+
+#[test]
+fn kills_condition_filters_by_weapon_and_classname_since_unlock() {
+    let plan = r#"{
+        "title": "Revolver",
+        "steps": [
+            {"id": "gate", "label": "Start", "condition": {"flashlight": {"on": true}}},
+            {"id": "revolver", "label": "Kill 2 manhacks with .357", "condition": {"kills": {"count": 2, "classname": "npc_manhack", "weapon": "weapon_357"}}}
+        ]
+    }"#;
+    let mut rig = Rig::new(plan);
+    rig.kills.push(("weapon_357".into(), "npc_manhack".into()));
+    rig.frame(0.1);
+    rig.flashlight = true;
+    rig.frame(0.1);
+    assert_eq!(rig.runner.phase(), Phase::Running);
+
+    rig.kills
+        .push(("weapon_crowbar".into(), "npc_manhack".into()));
+    rig.kills.push(("weapon_357".into(), "npc_zombie".into()));
+    rig.kills.push(("weapon_357".into(), "npc_manhack".into()));
+    rig.frame(0.1);
+    assert_eq!(rig.state("revolver"), "active");
+    assert_eq!(rig.runner.phase(), Phase::Running);
+
+    rig.kills.push(("weapon_357".into(), "npc_manhack".into()));
+    rig.frame(0.1);
+    assert_eq!(rig.state("revolver"), "completed");
+    assert_eq!(rig.runner.phase(), Phase::Finished);
+    assert_eq!(
+        rig.runner.session().unwrap().finish_reason(),
+        Some(FinishReason::Completed)
+    );
+}
+
+#[test]
+fn entities_alive_fail_if_waits_for_seen_and_fails_when_zero_remain() {
+    let plan = r#"{
+        "title": "Manhacks",
+        "steps": [{
+            "id": "revolver",
+            "label": "Kill 5 manhacks with .357",
+            "condition": {"kills": {"count": 5, "classname": "npc_manhack", "weapon": "weapon_357"}},
+            "fail_if": {"entities_alive": {"classname": "npc_manhack", "max": 0, "require_seen": true}},
+            "on_fail": "stop"
+        }]
+    }"#;
+    let mut rig = Rig::new(plan);
+    // Still 0 alive while async spawns have not landed: must not fail prematurely.
+    rig.frame(0.1);
+    rig.frame(0.1);
+    assert_eq!(rig.runner.phase(), Phase::Running);
+
+    // 10 manhacks spawn, then 3 die to .357 and 7 die to crowbar/NPCs -> 0 left alive.
+    rig.poses.alive.insert("npc_manhack".into(), 10);
+    rig.frame(0.1);
+    assert_eq!(rig.runner.phase(), Phase::Running);
+
+    for _ in 0..3 {
+        rig.kills.push(("weapon_357".into(), "npc_manhack".into()));
+    }
+    rig.poses.alive.insert("npc_manhack".into(), 0);
+    rig.frame(0.1);
+    assert_eq!(rig.runner.phase(), Phase::Finished);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.finish_reason(), Some(FinishReason::Stopped));
+    assert_eq!(
+        session.header(rig.now()).completed,
+        0,
+        "failed task is not completed"
+    );
+    assert!(
+        session
+            .status_lines(rig.now())
+            .iter()
+            .any(|l| l.contains("revolver") && l.contains(": failed"))
+    );
+}
+
+#[test]
+fn kills_met_wins_when_final_required_kill_clears_last_target() {
+    let plan = r#"{
+        "title": "Manhacks",
+        "steps": [{
+            "id": "revolver",
+            "label": "Kill 5 manhacks with .357",
+            "condition": {"kills": {"count": 5, "classname": "npc_manhack", "weapon": "weapon_357"}},
+            "fail_if": {"entities_alive": {"classname": "npc_manhack", "max": 0, "require_seen": true}},
+            "on_fail": "stop"
+        }]
+    }"#;
+    let mut rig = Rig::new(plan);
+    rig.poses.alive.insert("npc_manhack".into(), 5);
+    rig.frame(0.1);
+    for _ in 0..5 {
+        rig.kills.push(("weapon_357".into(), "npc_manhack".into()));
+    }
+    rig.poses.alive.insert("npc_manhack".into(), 0);
+    rig.frame(0.1);
+    assert_eq!(rig.runner.phase(), Phase::Finished);
+    assert_eq!(
+        rig.runner.session().unwrap().finish_reason(),
+        Some(FinishReason::Completed)
+    );
 }

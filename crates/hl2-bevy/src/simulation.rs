@@ -6,6 +6,7 @@ pub(crate) mod movie;
 mod ride;
 mod running;
 pub(crate) mod script;
+mod scripts;
 mod view;
 use hl2_simulation::physics::Physics;
 use modkit_core::{
@@ -473,6 +474,8 @@ impl Simulation {
                 } => {
                     movie::play_video(self, ui, game, filename, exit_command, width, height);
                 }
+                Effect::Remote(effect) => self.remote_effect(ui, game, *effect),
+                Effect::Exec { path, .. } => scripts::exec(ui, path),
             }
         }
     }

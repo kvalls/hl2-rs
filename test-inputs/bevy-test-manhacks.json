@@ -1,0 +1,5 @@
+[
+  {"tick":1,"eye":[-4304,-224,0],"yaw":270,"fly":false,"ui":[{"action":"command","command":"sv_cheats 1; notarget; exec test_manhacks"}]},
+  {"tick":240,"ui":[{"action":"command","command":"objectives status"}],"label":"ready"},
+  {"tick":2900,"ui":[{"action":"command","command":"objectives status"}],"label":"complete"}
+]

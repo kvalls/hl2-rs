@@ -193,6 +193,26 @@ shows the capture time and, while a profiler records, the trace size.
   dropped, timed out, failed). Completion shows what each operation does.
 - At startup, use `+objectives load <path>`. Every command also works over the remote
   console.
+- A plan whose text contains `//` must be pushed in double quotes with single quotes inside,
+  for example `objectives push "{'title':'A//B','steps':[...]}"`, because `//` outside quotes
+  starts a console comment.
+
+Kill and survivor conditions: `{"kills": {"count": 5, "weapon": "weapon_357", "classname":
+"npc_manhack"}}` completes after five matching kills since the task unlocked (both filters
+optional, class names in any case). Only the player's bullet and melee kills carry a weapon;
+projectile, physics and NPC kills are not counted. `{"entities_alive": {"classname": "...",
+"min": m, "max": n}}` compares the live count with inclusive bounds (give at least one). With
+`"max": 0, "require_seen": true` it holds only after a live target was seen and none is left, which
+leaves time for late-loaded spawns; as `fail_if` it fails a kill task once every target is dead,
+whoever killed it. When the last target also gives the last required kill, completion wins.
+
+**Station manhack challenge.** With `hl2-debug` and the repository as the working directory,
+enter `map d1_trainstation_02` and, once it loads, `exec test_manhacks` at the spawn.
+`cfg/test_manhacks.cfg` turns on cheats, spawns two waves of five manhacks in the hall behind the
+start and drops a suit, crowbar, .357 and a box of .357 rounds at the spawn: six rounds loaded and
+six in reserve. Close the console: you have 40 seconds of live play to kill five manhacks with
+the revolver, and the task fails when no manhack is left before that. `objectives status` shows
+the result.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
 Task deadlines and `hold` count only live play, so menus, the console, loading and

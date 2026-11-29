@@ -3247,3 +3247,68 @@ adapter tests (`cargo test -p hl2-debug --features bevy`), the core tests of bot
 packaged build, a packaged replay fixture that loads a plan and asserts the report's timeline
 (listed in the replay checks, so the suite grows to 112), frame time with a plan running vs
 idle, and the full replays.
+
+## Console command buffer: `exec`, `alias`, `wait` (2026-11-29, bounded plan)
+
+Retail behavior comes from Source SDK `tier1/commandbuffer.cpp` (text splitting, ticks, `wait`)
+and the installed `bin/engine.dll` messages; the installed `hl2/cfg/e3demo.cfg` (aliases chained
+with `wait`) and `skill_manifest.cfg` (`exec skill.cfg`) are real scripts that use them.
+
+- **Splitting** (source-ui `command::tokenize`): `;` outside quotes and every newline end a
+  command; `//` outside quotes comments out the rest of its line; empty commands are skipped.
+  `command::script_lines` splits an exec'd file into its lines and skips lines starting with `#`.
+- **Buffer** (hl2-ui `console/buffer.rs`, owned by `Console`): a queue of tokenized commands
+  stamped with a tick, the alias table, and a hold while an `exec` read is in flight. Each text
+  submission (a typed, remote, startup or plugin line, an alias body, one line of an exec'd file)
+  starts at the current tick; `wait [n]` moves the rest of that same submission `n` ticks later
+  (default 1, non-numeric 0) and is never queued itself. Commands due now still run in the same
+  call, so lines without `wait` behave exactly as before (effects in that call, the remote
+  console's reply capture). Commands added while the buffer runs (an alias body, a file's lines)
+  run before what was already queued. `Console::tick` advances one tick per frame and runs what is
+  due; its effects join the tick's deferred effects.
+- **`alias [name [commands...]]`**: no arguments lists `Current alias commands:` and `name : value`
+  (newest first); a name of 32 characters or more prints `Alias name is too long`; the value is
+  the remaining arguments joined by spaces; redefining replaces in place. Aliases are looked up
+  (any case) before commands and cvars, so one shadows a command of the same name. `+name` and
+  `-name` aliases work when typed; key binds do not run console lines yet (not tested).
+- **`exec <filename>`**: `cfg/<filename>`, plus `.cfg` when the last path part has no `.`;
+  `\`, `:`, `..` and line breaks are rejected (`exec <path>: invalid path.`), as are executable or
+  archive types (`exec <path>: invalid file type.`). The file is read off the frame thread: the
+  working directory's `cfg/` first (repository scenarios, owner decision 2026-11-29), then the
+  mounted game's search path. Missing: `'<filename>' not present; not executing.` (silent for
+  `autoexec.cfg`, `joystick.cfg`, `game.cfg`); over 1 MiB: `exec <path>: file size larger than
+  1 MB!`. Retail runs the file in place before the rest of the caller's text; here the rest of the
+  caller's text is held until the read lands (usually the next frame) and command time stands
+  still meanwhile, then the file's lines run first and the held commands follow, so the order is
+  retail's and only the timing differs. Other lines still run during the read; an `exec` arriving
+  then queues behind it. A command keeps its origin: one the remote console delayed runs as
+  remote, and its effect reaches the host wrapped (`Effect::Remote`) so local-only handlers still
+  refuse it.
+- **Guards**: at most 4096 commands run per frame; past that the due commands are dropped with
+  a message (retail hangs on a self-recursive alias without `wait`). Nested `exec` depth is at most
+  32.
+- **Not in scope**: `bind`, `unalias` (retail has none), path IDs (the second `exec` argument is
+  ignored), running `config.cfg`/`autoexec.cfg` at startup.
+
+Kill attribution for objectives (owner request, 2026-11-29): `Inventory` records each kill the
+player's bullets or melee score through `Inventory::hit` as `(weapon class, victim class)` in
+`kill_log` (a push only when something dies, never per frame); kills by projectiles, physics,
+impact or NPC contact are not attributed. hl2-debug's new `kills` condition
+(`{"kills": {"count": n, "classname": "...", "weapon": "..."}}`) counts the entries since the
+task unlocked that match both filters. A new `entities_alive` condition
+(`{"entities_alive": {"classname": "...", "min": m, "max": n, "require_seen": true}}`) counts
+living entities (`!state.killed && !state.corpse`), so `fail_if` can fail a kill objective when
+no matching targets remain alive (with `require_seen` preventing false failure while asynchronous
+`spawn_at` late-precaches them; because completion `met` is evaluated before `fail_if`, killing
+the last target for the final required kill still completes).
+
+Validation: source-ui splitting tests; hl2-ui buffer tests (wait ordering across a line and an
+alias body, alias shadowing and listing, exec hold and release order, nested exec, the frame cap);
+an hl2-simulation test that a `.357` and a crowbar kill land in `kill_log` with their weapons;
+an hl2-debug test that only the matching weapon counts and that `entities_alive` fails when 0
+targets remain alive without meeting the kill count (while still completing when the final kill
+hits the target); `scripts/checks/validate.sh`, Windows Clippy, and a packaged replay that runs
+`exec test_manhacks` (the repository's `cfg/test_manhacks.cfg`: ten `npc_manhack` behind the
+d1_trainstation_02 start, suit, crowbar, `.357` with 6 loaded and 6 in reserve, and a 40-second
+revolver-only objective) and asserts the spawns, the loadout, the objective's status lines and its
+timeout.

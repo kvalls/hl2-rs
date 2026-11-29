@@ -12,6 +12,7 @@ mod coords;
 use capture::{capture_complete, monitor_capture_complete, save_capture};
 use {flashlight::FlashlightPlugin, shadows::ShadowPlugin};
 mod effects;
+mod exec_script;
 pub mod extensions;
 mod eyes;
 mod flashlight;
@@ -385,6 +386,7 @@ fn setup(
     let yaw = options.yaw.unwrap_or(yaw);
     let mut ui = hl2_ui::console::Console::load(&loaded.vfs, loaded.canvas.clone());
     contributions.0.install(&mut ui);
+    let exec_vfs = loaded.vfs.clone();
     install_loaded_map(
         loaded,
         &mut commands,
@@ -397,7 +399,9 @@ fn setup(
         ),
         None,
     );
-    commands.insert_resource(init_console_ui(ui, adapter.as_deref(), &target, &options));
+    let mut console_ui = init_console_ui(ui, adapter.as_deref(), &target, &options);
+    console_ui.exec_vfs = Some(exec_vfs);
+    commands.insert_resource(console_ui);
     video::install_frame(
         &mut commands,
         &mut assets.2,

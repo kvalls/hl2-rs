@@ -19,6 +19,8 @@ pub struct Console {
     /// `screenshot` asked for the next frame.
     pub screenshot_requested: bool,
     pub(crate) remote_console: Option<crate::rcon::RemoteConsole>,
+    pub(crate) exec_vfs: Option<std::sync::Arc<source_assets::vpk::Vfs>>,
+    pub(crate) pending_exec: Option<crate::exec_script::PendingExec>,
 }
 impl Console {
     pub fn new(source: hl2_ui::console::Console) -> Self {
@@ -30,7 +32,14 @@ impl Console {
             quit_requested: false,
             screenshot_requested: false,
             remote_console: None,
+            exec_vfs: None,
+            pending_exec: None,
         }
+    }
+    pub(crate) fn take_finished_exec(&mut self) -> Option<hl2_ui::console::ExecRead> {
+        let result = self.pending_exec.as_mut()?.try_take()?;
+        self.pending_exec = None;
+        Some(result)
     }
     /// Resolves a console log name the same way as the console log writer.
     pub fn console_log_path(name: &str) -> std::io::Result<Option<std::path::PathBuf>> {
