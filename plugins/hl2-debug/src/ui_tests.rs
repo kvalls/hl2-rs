@@ -320,17 +320,35 @@ fn spawn_at_preserves_coordinates_and_only_accepts_known_options() {
         console.submit("spawn_at npc_citizen_rebel pos -4310 84 -57 targetname scout additionalequipment weapon_smg1"),
         vec![effect(Request::SpawnAt(crate::commands::SpawnAt {
             class: "npc_citizen_rebel".into(),
-            origin: [-4310., 84., -57.],
+            origins: vec![[-4310., 84., -57.]],
             name: Some("scout".into()),
             model: None,
             equipment: Some("weapon_smg1".into()),
         }))]
+    );
+    // A batch: `pos` repeats, before or after the options, which apply to every spawn.
+    assert_eq!(
+        console.submit("spawn_at npc_manhack pos 1 2 3 targetname wave pos 4 5 6 pos -7 8 9"),
+        vec![effect(Request::SpawnAt(crate::commands::SpawnAt {
+            class: "npc_manhack".into(),
+            origins: vec![[1., 2., 3.], [4., 5., 6.], [-7., 8., 9.]],
+            name: Some("wave".into()),
+            model: None,
+            equipment: None,
+        }))]
+    );
+    let too_many = format!(
+        "spawn_at npc_manhack{}",
+        " pos 0 0 0".repeat(crate::commands::MAX_SPAWN_BATCH + 1)
     );
     for command in [
         "spawn_at item_battery pos -4300 nan -57",
         "spawn_at item_battery pos 1 2",
         "spawn_at item_battery pos 1 2 3 bogus 4",
         "spawn_at item_battery pos 1 2 3 targetname one targetname two",
+        "spawn_at item_battery targetname one",
+        "spawn_at item_battery pos 1 2 3 pos 4 5",
+        too_many.as_str(),
     ] {
         assert!(console.submit(command).is_empty(), "{command}");
     }

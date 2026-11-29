@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-11-29 — Batch `spawn_at`; manhack waves as one batch each
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — hl2-debug `spawn_at` takes one or more `pos x y z` groups (up to 32), spawning one
+  entity per position in order:
+  - the options (`targetname`, `model`, `additionalequipment`) apply to each spawn;
+  - `pos` groups may come before or after the options, as space-separated keyword pairs like
+    the SDK's `ent_create`.
+  `cfg/test_manhacks.cfg` writes each wave as one batch with a shared targetname (`mh_wave1`,
+  `mh_wave2`, `mh_wave3`, `mh_slow`), and the replay clears the courtyard with one
+  `ent_fire <wave> kill` per wave.
+- Why — owner request: batch spawns, rated worth doing (shorter scenario lines, one name per wave).
+- Tested how —
+  - the `spawn_at` parser test covers a batch, options between positions, a missing `pos`,
+    an incomplete position and more than 32 positions;
+  - hl2-debug tests (111);
+  - the full validation;
+  - the packaged `test_manhacks` replay: the shared-name kills clear every batch, and 18
+    manhacks are spawned as before.
+- Result — passes.
+- Still broken or not tested — Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Manhack playtest: the courtyard, an optional crowbar kill, stage 1 replayed to its end
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

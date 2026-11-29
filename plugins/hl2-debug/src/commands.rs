@@ -36,10 +36,14 @@ pub enum Request {
     Caption(String),
     Objectives(crate::objectives::command::Command),
 }
+/// Most positions one `spawn_at` takes.
+pub const MAX_SPAWN_BATCH: usize = 32;
+
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SpawnAt {
     pub class: String,
-    pub origin: [f32; 3],
+    /// One spawn per position, in order; the options apply to each.
+    pub origins: Vec<[f32; 3]>,
     pub name: Option<String>,
     pub model: Option<String>,
     pub equipment: Option<String>,
@@ -48,28 +52,38 @@ pub struct SpawnAt {
 impl SpawnAt {
     pub(crate) fn valid(&self) -> bool {
         !self.class.is_empty()
+            && (1..=MAX_SPAWN_BATCH).contains(&self.origins.len())
             && self
-                .origin
+                .origins
                 .iter()
+                .flatten()
                 .all(|v| v.is_finite() && v.abs() < 65536.)
     }
 }
 
+/// `<class> pos x y z [pos x y z ...] [targetname n] [model p] [additionalequipment w]`: space
+/// separated keyword arguments like the SDK's `ent_create` key/value pairs; `pos` repeats.
 fn parse_spawn_at(args: &[String]) -> Option<SpawnAt> {
-    let [class, pos, x, y, z, pairs @ ..] = args else {
-        return None;
-    };
-    if !pos.eq_ignore_ascii_case("pos") || !pairs.len().is_multiple_of(2) {
-        return None;
-    }
+    let (class, mut rest) = args.split_first()?;
     let mut request = SpawnAt {
         class: class.to_ascii_lowercase(),
-        origin: [x.parse().ok()?, y.parse().ok()?, z.parse().ok()?],
+        origins: Vec::new(),
         name: None,
         model: None,
         equipment: None,
     };
-    for [key, value] in pairs.as_chunks::<2>().0 {
+    while let Some((key, tail)) = rest.split_first() {
+        if key.eq_ignore_ascii_case("pos") {
+            let [x, y, z, after @ ..] = tail else {
+                return None;
+            };
+            request
+                .origins
+                .push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
+            rest = after;
+            continue;
+        }
+        let (value, after) = tail.split_first()?;
         let field = match key.to_ascii_lowercase().as_str() {
             "targetname" => &mut request.name,
             "model" => &mut request.model,
@@ -79,6 +93,7 @@ fn parse_spawn_at(args: &[String]) -> Option<SpawnAt> {
         if field.replace(value.clone()).is_some() {
             return None;
         }
+        rest = after;
     }
     request.valid().then_some(request)
 }
@@ -214,7 +229,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 17] {
         ),
         command(
             "spawn_at",
-            "spawn_at <class> pos <x> <y> <z> [targetname name] [model path] [additionalequipment weapon]",
+            "spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname name] [model path] [additionalequipment weapon]: one spawn per pos, up to 32",
             &[
                 Arg::Free,
                 Arg::Values(&["pos"]),

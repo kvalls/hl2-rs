@@ -211,6 +211,13 @@ Delivery condition: `{"deliver": {"parent_classname": "npc_manhack", "mins": [x,
 or with the gravity gun) since the task unlocked, is let go and its centre is inside the world box.
 A gib held inside the box, or one lying there that was never carried, does not count.
 
+**`spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname n] [model p]
+[additionalequipment w]`.** Spawns one entity per `pos` (up to 32), in order, at exact
+coordinates; the options apply to each, and `pos` groups may come before or after them, as
+space-separated keyword pairs like `ent_create`'s. A batch sharing one targetname is reached by a
+single `ent_fire <name> <input>`, for example `ent_fire mh_wave1 kill`. NPCs go through the NPC
+spawner, everything else (items, weapons, `prop_physics` with `model`) is queued as a model spawn.
+
 **`caption <text>`.** Shows the text as a subtitle on the game HUD for 4-15 seconds (by length),
 through the same runtime-speech path as the remote Console speaker, so it appears whatever the
 Options > Audio closed-caption setting is. Plain text is white; the retail caption tags style it
