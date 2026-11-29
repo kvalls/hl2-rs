@@ -6,11 +6,11 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
-use crate::objectives::Runner;
 use crate::objectives::command::Command;
 use crate::objectives::hud_text::Words;
 use crate::objectives::plan::{MAX_PLAN_BYTES, OnFinish, Plan};
 use crate::objectives::world::{Profiling, Stamp, TraceFacts, WorldSnapshot};
+use crate::objectives::{Outcome, Runner};
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
@@ -35,8 +35,8 @@ pub struct Objectives {
     names_stale: bool,
     profiling: Profiling,
     frame: u64,
-    /// Tasks just completed, shown in the flash color for a moment.
-    recent: Vec<(usize, Instant)>,
+    /// Recently completed, failed and timed-out tasks.
+    recent: Vec<(usize, Outcome, Instant)>,
     words: Option<Words>,
     card: card::Card,
 }
@@ -173,9 +173,19 @@ impl Objectives {
         }
         let completed = !outputs.completed.is_empty();
         self.recent
-            .retain(|(_, at)| now.saturating_duration_since(*at) < card::FLASH);
-        self.recent
-            .extend(outputs.completed.drain(..).map(|task| (task, now)));
+            .retain(|(_, _, at)| now.saturating_duration_since(*at) < card::FLASH);
+        self.recent.extend(
+            outputs
+                .completed
+                .drain(..)
+                .map(|task| (task, Outcome::Completed, now))
+                .chain(
+                    outputs
+                        .unsuccessful
+                        .drain(..)
+                        .map(|(task, outcome)| (task, outcome, now)),
+                ),
+        );
         if completed && let Some(game) = game {
             game.sound_requests
                 .push(hl2_simulation::sounds::SoundRequest::ui(COMPLETE_SOUND));
@@ -234,7 +244,8 @@ impl Objectives {
     /// `objectives status`: the session's lines, or what is loading.
     fn status(&self, now: Instant) -> Vec<String> {
         match (self.runner.session(), &self.pending) {
-            (Some(session), _) => session.status_lines(now),
+            (Some(session), _) => session
+                .localized_status_lines(now, self.words.as_ref().expect("loaded plan's words")),
             (None, Some((path, _))) => vec![format!("objectives: loading {path}")],
             (None, None) => vec!["objectives: no plan (objectives load <path>)".to_owned()],
         }
@@ -271,7 +282,7 @@ impl Objectives {
         }
         let now = Instant::now();
         self.recent
-            .retain(|(_, at)| now.saturating_duration_since(*at) < card::FLASH);
+            .retain(|(_, _, at)| now.saturating_duration_since(*at) < card::FLASH);
         self.card.draw(&card::Frame {
             runner: &self.runner,
             profiling: &self.profiling,

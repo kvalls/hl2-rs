@@ -89,6 +89,8 @@ pub struct Outputs {
     pub commands: Vec<String>,
     /// Tasks completed since the last drain (the HUD flashes them).
     pub completed: Vec<usize>,
+    /// Tasks that failed or timed out since the last drain.
+    pub unsuccessful: Vec<(usize, Outcome)>,
     pub log: Vec<String>,
     pub finish: Option<OnFinish>,
 }
@@ -102,6 +104,7 @@ pub struct Session {
     pub(super) user_paused: bool,
     pub(super) start_requested: bool,
     pub(super) finished: Option<FinishReason>,
+    pub(super) stopped_by: Option<(Subject, Outcome)>,
     pub(super) trace_seen_recording: bool,
     pub(super) profiling: Profiling,
     pub(super) timeline: Timeline,
@@ -143,6 +146,7 @@ impl Session {
             user_paused: false,
             start_requested: false,
             finished: None,
+            stopped_by: None,
             trace_seen_recording: false,
             profiling: Profiling::default(),
             timeline: Timeline::default(),

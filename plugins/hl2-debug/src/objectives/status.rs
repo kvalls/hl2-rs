@@ -1,7 +1,9 @@
 //! `objectives status`: the session in plain console lines, a header and then every step,
-//! group and group member with its state (and, while active, its progress).
-use super::hud_text;
+//! group and group member with its latest state, progress and objective time.
+use super::condition::Progress;
+use super::hud_text::{self, Words};
 use super::plan::{Node, Task};
+use super::report::TaskTime;
 use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
 use std::fmt::Write;
 use std::time::Instant;
@@ -42,8 +44,13 @@ fn state(slot: Slot) -> &'static str {
 }
 
 impl Session {
-    /// The status lines, first the plan's own.
+    #[cfg(test)]
     pub fn status_lines(&self, now: Instant) -> Vec<String> {
+        self.localized_status_lines(now, &test_words())
+    }
+
+    /// The status lines, first the plan's own.
+    pub fn localized_status_lines(&self, now: Instant, words: &Words) -> Vec<String> {
         let header = self.header(now);
         let mut line = format!(
             "objectives: {} · {} · {}/{} done · ",
@@ -61,28 +68,49 @@ impl Session {
             let _ = write!(line, " · {}", finish(reason));
         }
         let mut lines = vec![line];
-        let active: Vec<_> = self.active_tasks(now).collect();
+        let active = self.active_elapsed(now);
         let mut progress = String::new();
         let mut task_line = |index: usize, spec: &Task, indent: &str| {
             let mut line = format!("{indent}{} — {}", spec.id, spec.label);
             if spec.optional {
                 line.push_str(" (optional)");
             }
-            let _ = write!(line, ": {}", state(self.tasks[index].slot));
-            if let Some(task) = active.iter().find(|t| t.index == index) {
-                hud_text::progress(&mut progress, task.progress, task.remaining);
-                if !progress.is_empty() {
-                    let _ = write!(line, " · {progress}");
+            let task = &self.tasks[index];
+            let slot = task.slot;
+            let timed_out = slot.outcome() == Some(Outcome::TimedOut);
+            let description = match slot {
+                Slot::Active { .. } if header.phase == Phase::Finished => "incomplete",
+                Slot::Active { .. } => &words.in_progress,
+                _ if timed_out => "failed",
+                _ => state(slot),
+            };
+            let _ = write!(line, ": {description}");
+            if let Some(time) = self.task_time(index, active) {
+                progress.clear();
+                if let Progress::Count { done, of } = task.progress {
+                    let _ = write!(progress, "{}/{of}", done.min(of));
+                } else {
+                    hud_text::progress(&mut progress, task.progress, None);
                 }
+                if !progress.is_empty()
+                    && let Some(label) = &spec.progress_label
+                {
+                    let _ = write!(progress, " {}", label.trim());
+                }
+                line.push_str(" (");
+                if !progress.is_empty() {
+                    let _ = write!(line, "{progress}, ");
+                }
+                task_clock(&mut line, time, slot, words);
+                line.push(')');
             }
             line
         };
         for (n, node) in self.plan.steps.iter().enumerate() {
-            let members = self.tasks.iter().enumerate().filter(|(_, t)| t.node == n);
+            let members = self.nodes[n].tasks.clone();
             match node {
                 Node::Task(spec) => {
-                    let (index, _) = members.clone().next().expect("a task step has its task");
-                    lines.push(task_line(index, spec, &format!("{}. ", n + 1)));
+                    lines.push(task_line(members.start, spec, &format!("{}. ", n + 1)));
                 }
                 Node::Group(group) => {
                     let label = group.label.as_deref().unwrap_or("");
@@ -92,8 +120,8 @@ impl Session {
                         group.group,
                         state(self.nodes[n].slot)
                     ));
-                    for (index, task) in members {
-                        lines.push(task_line(index, &group.tasks[task.member], "     - "));
+                    for (index, spec) in members.zip(&group.tasks) {
+                        lines.push(task_line(index, spec, "     - "));
                     }
                 }
             }
@@ -101,3 +129,38 @@ impl Session {
         lines
     }
 }
+
+#[cfg(test)]
+fn test_words() -> Words {
+    Words::resolve(|token| {
+        hud_text::PLACEHOLDERS
+            .iter()
+            .find(|(name, _)| *name == &token[1..])
+            .expect("objective status placeholder")
+            .1
+            .to_owned()
+    })
+}
+
+fn task_clock(line: &mut String, time: TaskTime, slot: Slot, words: &Words) {
+    if slot.outcome() == Some(Outcome::TimedOut) {
+        hud_text::full_clock(line, time.limit.unwrap_or(time.open));
+        let _ = write!(line, " {}", words.timeout);
+    } else if let (Some(remaining), Some(limit)) = (time.left(), time.limit) {
+        hud_text::full_clock(line, remaining);
+        line.push('/');
+        hud_text::full_clock(line, limit);
+        let suffix = if slot.closed() {
+            &words.remained
+        } else {
+            &words.left
+        };
+        let _ = write!(line, " {suffix}");
+    } else {
+        hud_text::full_clock(line, time.open);
+    }
+}
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;

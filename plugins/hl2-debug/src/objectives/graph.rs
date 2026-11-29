@@ -94,6 +94,7 @@ impl Session {
             };
             self.close_task(task, outcome, stamp);
             if policy == Policy::Stop {
+                self.stopped_by = Some((Subject::Task(task), outcome));
                 return true;
             }
         }
@@ -114,6 +115,8 @@ impl Session {
                 .commands
                 .extend(spec.on_complete.iter().cloned());
             self.outputs.completed.push(task);
+        } else if matches!(outcome, Outcome::Failed | Outcome::TimedOut) {
+            self.outputs.unsuccessful.push((task, outcome));
         }
         self.outputs.log.push(format!(
             "objectives: {} {} after {:.1} s",
@@ -185,6 +188,7 @@ impl Session {
             }
             self.close_group(node, outcome, stamp);
             if stop {
+                self.stopped_by = Some((Subject::Group(node), outcome));
                 return true;
             }
         }
