@@ -2,24 +2,24 @@
   "title": "The Manhack Trilogy",
   "steps": [
     {
-      "group": "hall",
+      "group": "courtyard",
       "label": "Attack of the Manhacks",
       "tasks": [
         {
-          "id": "all",
-          "label": "Kill all 10 manhacks",
+          "id": "crowbar",
+          "label": "Kill a manhack with the crowbar",
           "optional": true,
           "on_complete": [
-            "mh_reward_all"
+            "mh_reward_crowbar"
           ],
           "on_dropped": [
             "mh_wave3"
           ],
           "condition": {
-            "entities_alive": {
+            "kills": {
+              "count": 1,
               "classname": "npc_manhack",
-              "max": 0,
-              "require_seen": true
+              "weapon": "weapon_crowbar"
             }
           }
         },
@@ -53,20 +53,12 @@
           }
         },
         {
-          "id": "crowbar",
-          "label": "Kill a manhack with the crowbar",
-          "progress_label": "manhack with the crowbar",
+          "id": "all",
+          "label": "Kill all 10 manhacks",
           "on_complete": [
-            "mh_reward_crowbar"
+            "mh_reward_all"
           ],
           "condition": {
-            "kills": {
-              "count": 1,
-              "classname": "npc_manhack",
-              "weapon": "weapon_crowbar"
-            }
-          },
-          "fail_if": {
             "entities_alive": {
               "classname": "npc_manhack",
               "max": 0,

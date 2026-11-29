@@ -229,17 +229,17 @@ have no such wait (maps use `logic_auto` OnMapSpawn).
 enter `exec test_manhacks` anywhere: from the main menu, on any map or again after a run.
 `cfg/test_manhacks.cfg` loads `d1_trainstation_02` as a fresh game (no suit, weapons or ammo, 100
 health) and, through `on_map_loaded`, its `mh_setup` alias then places the player before the
-opening to the hall behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
+opening to the courtyard behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
 rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
-spawns two waves of five manhacks in the hall and loads `cfg/test_manhacks_objectives.json`, one
+spawns two waves of five manhacks in the walled courtyard and loads `cfg/test_manhacks_objectives.json`, one
 plan with a step per stage, so `objectives status` lists the done, current and coming tasks.
 Each task's outcome lines call the reward and punishment aliases in `test_manhacks.cfg`:
 
 - stage 1, together: kill five manhacks with the revolver in 40 seconds of live play (success
   gives a large .357 box and a shotgun; a timeout spawns three manhacks behind the player; no
-  manhack left first brings a stunstick metrocop) and kill one with the crowbar (two batteries).
-  Killing all ten is optional (the SMG); if the required tasks close first it is dropped and a
-  second wave of five arrives. However stage 1 ends, stage 2 follows;
+  manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG).
+  Killing one with the crowbar is optional (two batteries); if the required tasks close first it
+  is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
 - stage 2: carry a manhack gib (+USE; the gravity gun comes later in the campaign) to the trash
   can next to the can cop and let it go inside within two minutes. Gibs fade 25 seconds after
   they fall once out of view, so pick one up soon;

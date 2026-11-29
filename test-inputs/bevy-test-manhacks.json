@@ -1,5 +1,7 @@
 [
   {"tick":1,"eye":[-4304,-224,0],"yaw":270,"fly":false,"ui":[{"action":"command","command":"exec test_manhacks"}]},
   {"tick":600,"ui":[{"action":"command","command":"notarget; objectives status"}],"label":"ready"},
-  {"tick":3400,"ui":[{"action":"command","command":"objectives status"}],"label":"complete"}
+  {"tick":3400,"ui":[{"action":"command","command":"objectives status"}],"label":"complete"},
+  {"tick":3500,"ui":[{"action":"command","command":"ent_fire mh1 kill; ent_fire mh2 kill; ent_fire mh3 kill; ent_fire mh4 kill; ent_fire mh5 kill; ent_fire mh6 kill; ent_fire mh7 kill; ent_fire mh8 kill; ent_fire mh9 kill; ent_fire mh10 kill; ent_fire mhs1 kill; ent_fire mhs2 kill; ent_fire mhs3 kill"}]},
+  {"tick":3700,"ui":[{"action":"command","command":"objectives status"}],"label":"cleared"}
 ]

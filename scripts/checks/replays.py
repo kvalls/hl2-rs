@@ -1416,14 +1416,23 @@ def check_test_manhacks():
           output)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
-    expect("revolver timed out; the rest of stage 1 runs and stages 2-3 wait", states,
-           {"revolver": "timed_out", "crowbar": "active", "all": "active", "trash": "locked",
+    # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes, the
+    # optional crowbar task is dropped and stage 2 unlocks.
+    expect("stage 1 closed by the commanded kills; stage 2 runs, stage 3 waits", states,
+           {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "active",
             "escape": "locked"})
     late = run.sample("complete")["gameplay"]
     spawned = [e for e in late["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
     holds("the timeout's punishment spawned three more manhacks",
           len(spawned) == 13 and any(line == "caption: <clr:255,160,40>Too slow: three more behind you." for line in output),
           len(spawned))
+    cleared = run.sample("cleared")["gameplay"]
+    holds("clearing the courtyard gave the SMG", "weapon_smg1" in cleared["inventory"]["owned"],
+          sorted(cleared["inventory"]["owned"]))
+    waves = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
+    holds("the dropped crowbar task called a second wave of five",
+          len(waves) == 18 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),
+          len(waves))
 
 
 def check_supply_physics():

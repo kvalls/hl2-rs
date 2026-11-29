@@ -4,7 +4,9 @@ use super::{
 };
 use crate::objectives::Plan;
 use crate::objectives::runner::{Outcome, Runner, Session};
-use crate::objectives::world::{Counters, NoEntities, Profiling, Stamp, WorldSnapshot};
+use crate::objectives::world::{
+    Counters, EntityPoses, EntityRef, NoEntities, Pose, Profiling, Stamp, WorldSnapshot,
+};
 use glam::Vec3;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -21,7 +23,28 @@ fn words() -> Words {
     })
 }
 
+/// Every live entity is a manhack.
+struct Alive(usize);
+impl EntityPoses for Alive {
+    fn pose(&self, _entity: EntityRef<'_>) -> Option<Pose> {
+        None
+    }
+    fn alive_count(&self, _classname: Option<&str>) -> usize {
+        self.0
+    }
+}
+
 fn frame(runner: &mut Runner, start: Instant, seconds: u64, kills: &[(String, String)]) -> Instant {
+    frame_with(runner, start, seconds, kills, &NoEntities)
+}
+
+fn frame_with(
+    runner: &mut Runner,
+    start: Instant,
+    seconds: u64,
+    kills: &[(String, String)],
+    entities: &dyn EntityPoses,
+) -> Instant {
     let now = start + Duration::from_secs(seconds);
     runner.update(
         Stamp {
@@ -40,7 +63,7 @@ fn frame(runner: &mut Runner, start: Instant, seconds: u64, kills: &[(String, St
             counters: Counters::default(),
             spawned: &[],
             kills,
-            entities: &NoEntities,
+            entities,
         }),
         &Profiling::default(),
     );
@@ -78,37 +101,37 @@ fn trilogy_card_shows_only_the_current_step_and_required_count() {
     let words = words();
     let revolver_kill = ("weapon_357".into(), "npc_manhack".into());
     let mut kills = vec![("weapon_crowbar".into(), "npc_manhack".into())];
-    frame(&mut runner, start, 0, &[]);
-    let now = frame(&mut runner, start, 12, &[]);
+    frame_with(&mut runner, start, 0, &[], &Alive(10));
+    let now = frame_with(&mut runner, start, 12, &[], &Alive(10));
     let open = live_text(runner.session().unwrap(), now, &words);
     assert_eq!(
         open,
         [
             "The Manhack Trilogy · Step 1 of 3 · 0:12",
             "Attack of the Manhacks   0 of 2 done",
-            "[ ] Kill all 10 manhacks (optional)",
+            "[ ] Kill a manhack with the crowbar (optional)",
             "[ ] Kill 5 manhacks with the .357   0/5   0:28 left",
-            "[ ] Kill a manhack with the crowbar",
+            "[ ] Kill all 10 manhacks",
         ]
     );
     println!("{}", open.join("\n"));
     kills.extend(std::iter::repeat_n(revolver_kill.clone(), 3));
-    let now = frame(&mut runner, start, 32, &kills);
+    let now = frame_with(&mut runner, start, 32, &kills, &Alive(6));
     let stage_one = live_text(runner.session().unwrap(), now, &words);
     assert_eq!(
         stage_one,
         [
             "The Manhack Trilogy · Step 1 of 3 · 0:32",
-            "Attack of the Manhacks   1 of 2 done",
-            "[ ] Kill all 10 manhacks (optional)",
+            "Attack of the Manhacks   0 of 2 done",
+            "[✓] Kill a manhack with the crowbar (optional)",
             "[ ] Kill 5 manhacks with the .357   3/5   0:08 left!",
-            "[✓] Kill a manhack with the crowbar",
+            "[ ] Kill all 10 manhacks",
         ]
     );
     println!("{}", stage_one.join("\n"));
 
     kills.extend(std::iter::repeat_n(revolver_kill, 2));
-    let now = frame(&mut runner, start, 33, &kills);
+    let now = frame_with(&mut runner, start, 33, &kills, &Alive(0));
     let stage_two = live_text(runner.session().unwrap(), now, &words);
     assert_eq!(
         stage_two,

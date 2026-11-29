@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-11-29 — Manhack playtest: the courtyard, an optional crowbar kill, stage 1 replayed to its end
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — `cfg/test_manhacks.cfg` and `cfg/test_manhacks_objectives.json`:
+  - the walled, open-air space behind the start is the courtyard (it was called the hall);
+  - killing all ten manhacks is now required and the crowbar kill optional, listed first; with
+    only a crowbar and a .357, the old optional "all ten" was nearly always dropped;
+  - the dropped crowbar task calls the second wave;
+  - the timeout's punishment manhacks are named.
+  The `test_manhacks` replay clears the courtyard with `ent_fire <name> kill`, and the card
+  test reads the new order with a live manhack count.
+- Why — owner requests: the courtyard name, an optional task the player can actually reach, and
+  deterministic coverage of stage 1's end by command.
+- Tested how — hl2-debug tests (card tests); the full validation; the packaged `test_manhacks`
+  replay. It checks the setup, the timeout's punishment wave, and that the commanded kills
+  complete "all", drop the crowbar task (second wave of five, 18 manhacks spawned), give the
+  SMG and unlock stage 2.
+- Result — passes.
+- Still broken or not tested — stages 2-3 in play; the card's look in a live run; Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — `caption <text>`; the manhack playtest's messages on screen
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).
