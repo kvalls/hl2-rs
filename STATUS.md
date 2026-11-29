@@ -3,12 +3,14 @@
 ## Console scripts and the station manhack playtest (2026-11-29)
 
 `exec`, `alias` and `wait` run through a tick-based console command buffer (docs/gameui.md
-section 11, "Console scripts"). With `hl2-debug`, load `d1_trainstation_02`, enter
-`exec test_manhacks` at the spawn and close the console: five .357 kills among ten manhacks in
-40 seconds, failing once no manhack is left; `objectives status` shows progress and the outcome.
-The packaged `test_manhacks` replay checks the setup (ten spawns, suit, crowbar, .357 with 6 + 6)
-and the timeout; the win and fail paths are covered by unit tests only. Windows runtime is
-**not tested**.
+section 11, "Console scripts"); retail `give <classname>` gives weapons and items. With
+`hl2-debug`, `exec test_manhacks` from anywhere loads `d1_trainstation_02` fresh and, through
+`on_map_loaded`, places and equips the player (suit, crowbar, .357 6 + 6, 100 armor), spawns ten
+manhacks and pushes the plan: five .357 kills in 40 s and one crowbar kill together, all ten as an
+optional branch, then a manhack gib carried into the trash can by the can cop
+(docs/non-retail-features.md). The packaged `test_manhacks` replay checks the reload, setup and
+timeout; winning step 1 and the `deliver` carry are unit-tested only, the main-menu start and
+Windows runtime are **not tested**.
 Effects of a remote command run without gameplay are deferred as remote, like delayed remote
 commands.
 

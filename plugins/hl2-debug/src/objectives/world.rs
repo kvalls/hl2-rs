@@ -85,6 +85,9 @@ pub trait EntityPoses {
     fn alive_count(&self, _classname: Option<&str>) -> usize {
         0
     }
+    /// Each live remain (gib) of an entity of `parent_classname`: its id, centre and whether the
+    /// player holds it now.
+    fn for_each_remain(&self, _parent_classname: &str, _visit: &mut dyn FnMut(usize, Vec3, bool)) {}
 }
 /// No entities (tests and frames without gameplay).
 pub struct NoEntities;

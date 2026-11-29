@@ -153,4 +153,20 @@ impl EntityPoses for Poses<'_> {
             })
             .count()
     }
+    fn for_each_remain(
+        &self,
+        parent_classname: &str,
+        visit: &mut dyn FnMut(usize, glam::Vec3, bool),
+    ) {
+        let inventory = &self.game.inventory;
+        let carried = inventory.carry.as_ref().map(|c| c.entity);
+        for gib in &self.game.gibs.active {
+            let parent = self.game.world.entities.get(gib.parent);
+            if parent.is_some_and(|e| e.class().eq_ignore_ascii_case(parent_classname)) {
+                let id = gib.entity();
+                let held = carried == Some(id) || inventory.physcannon.held == Some(id);
+                visit(id, gib.position, held);
+            }
+        }
+    }
 }

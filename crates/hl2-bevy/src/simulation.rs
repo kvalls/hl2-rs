@@ -416,6 +416,7 @@ impl Simulation {
                     }
                 }
                 Effect::Loadout => grant_loadout(ui, game),
+                Effect::Give(class) => scripts::give(ui, game, &class),
                 effect @ (Effect::AiDisable | Effect::Notarget) => {
                     ai_effect(game, ui, effect);
                 }

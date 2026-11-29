@@ -1,5 +1,49 @@
 # MODLOG
 
+## 2026-11-29 — Retail `give`, `on_map_loaded`, delivery objectives; the manhack playtest from anywhere
+
+- Agent/model — Claude Code desktop (claude-opus-5-5) built this slice and merged Codex's branch.
+  Codex (GPT-6 family; exact model id not recorded) wrote the objective status and card outcome
+  work on its own branch (its MODLOG entry follows the merge).
+- Changed — the console has retail `give <classname>` (Source SDK `game/server/client.cpp`
+  CC_Player_Give, `CBasePlayer::GiveNamedItem`):
+  - a weapon the player owns is not given again, and one still loading arrives when its assets
+    are in;
+  - items (ammo, suit, health, batteries) follow their touch rules through
+    `Inventory::take_item`, which touch pickup now shares;
+  - like retail single player it needs no cheats.
+  hl2-debug adds `on_map_loaded ["line"]` and the `deliver` objective condition:
+  - `on_map_loaded` runs a console line once the next gameplay map has loaded, after the
+    loading screen; a failed load drops it;
+  - `deliver` completes when a gib of a given parent class, which the player held since unlock,
+    is let go inside a world box.
+  `cfg/test_manhacks.cfg` now loads `d1_trainstation_02` as a fresh game. Its `mh_setup` alias
+  then:
+  - places the player before the hall opening, facing it;
+  - gives the suit, crowbar, .357 (6 + 6 rounds) and seven batteries (100 armor);
+  - spawns the ten manhacks and pushes the plan.
+  The plan:
+  - step 1, together: five .357 kills in 40 s and one crowbar kill;
+  - optional, on its own branch: all ten dead;
+  - step 2: a manhack gib carried into the trash can by the can cop.
+- Why — owner requests:
+  - the scenario is idempotent and runs from anywhere;
+  - the parallel and optional tasks, and the carry task;
+  - retail behaviour in core, debug-only behaviour in the plugin.
+- Tested how —
+  - The full validation (architecture, all tests, strict Clippy, fmt, the isolation check).
+  - New tests: `take_item_follows_the_touch_rules`, `deliver_needs_a_carried_remain_let_go_inside_the_box`,
+    `deliver_rejects_an_inverted_or_unnamed_box`, `a_line_waits_for_the_next_loaded_map_and_a_failed_load_drops_it`.
+  - Packaged replay `test_manhacks`: `exec test_manhacks` on a loaded map reloads it and runs the
+    setup. It checks ten spawns, the suit, crowbar and .357 (6 + 6), health 100, armor 100, the
+    .357 timeout, and the other tasks still running or waiting.
+- Result — passes.
+- Still broken or not tested —
+  - a player winning step 1 or carrying a gib into the can (the `deliver` condition is unit-tested only);
+  - `exec test_manhacks` from the main menu;
+  - Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Remote console: effects deferred without gameplay stay remote
 
 - Agent/model — Codex (GPT-6 family; exact model id not recorded) found it in review; Claude Code

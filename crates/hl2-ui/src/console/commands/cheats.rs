@@ -42,6 +42,15 @@ pub(super) fn impulse(console: &mut Console, spec: &Spec, args: &[String]) -> Ou
     }
 }
 
+/// `give <classname>` (Source SDK `game/server/client.cpp` CC_Player_Give): a cheat in multiplayer
+/// only, so always allowed in this single-player game.
+pub(super) fn give(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    match args {
+        [class] if !class.is_empty() => Ok(Some(Effect::Give(class.to_ascii_lowercase()))),
+        _ => Err(spec.usage()),
+    }
+}
+
 pub(super) fn noclip(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     let value = match args {
         [] => None,

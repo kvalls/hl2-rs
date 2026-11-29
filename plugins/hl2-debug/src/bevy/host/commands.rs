@@ -210,3 +210,82 @@ pub(super) fn spawn_at(
     game.queue_model_at(entity, origin)
         .map_or_else(|error| error, |()| "Queued model spawn".to_owned())
 }
+
+/// `on_map_loaded`: a line replaces the pending one (`""` clears it); no line prints it.
+pub(super) fn on_map_loaded(
+    pending: &mut Option<String>,
+    ui: &mut hl2_bevy::ui_host::Console,
+    line: Option<String>,
+) {
+    match line {
+        None => ui.source.log(match pending {
+            Some(line) => format!("on_map_loaded: \"{line}\""),
+            None => "on_map_loaded: nothing pending".to_owned(),
+        }),
+        Some(line) if line.trim().is_empty() => *pending = None,
+        Some(line) => *pending = Some(line),
+    }
+}
+
+/// Runs the pending `on_map_loaded` line once a gameplay map has finished loading; a failed
+/// load drops it. Its effects reach the host on the next console tick, with the map in place.
+pub(super) fn run_on_map_loaded(
+    pending: &mut Option<String>,
+    ui: &mut hl2_bevy::ui_host::Console,
+    map: &str,
+    success: bool,
+) {
+    let Some(line) = pending.take() else {
+        return;
+    };
+    if !success {
+        ui.source.log(format!(
+            "on_map_loaded: {map} did not load; dropped \"{line}\""
+        ));
+        return;
+    }
+    for effect in ui.source.execute(&line) {
+        ui.source.defer(effect);
+    }
+}
+
+#[cfg(test)]
+mod on_map_loaded_tests {
+    use super::{on_map_loaded, run_on_map_loaded};
+
+    #[test]
+    fn a_line_waits_for_the_next_loaded_map_and_a_failed_load_drops_it() {
+        let mut ui = hl2_bevy::ui_host::Console::new(Default::default());
+        let mut pending = None;
+        on_map_loaded(&mut pending, &mut ui, Some("echo first".into()));
+        on_map_loaded(&mut pending, &mut ui, Some("echo loaded".into()));
+        assert_eq!(
+            pending.as_deref(),
+            Some("echo loaded"),
+            "a second line replaces the first"
+        );
+        run_on_map_loaded(&mut pending, &mut ui, "missing_map", false);
+        assert!(pending.is_none());
+        on_map_loaded(&mut pending, &mut ui, Some("echo loaded".into()));
+        run_on_map_loaded(&mut pending, &mut ui, "d1_trainstation_02", true);
+        assert!(pending.is_none(), "it runs once");
+        let output: Vec<_> = ui
+            .source
+            .shell
+            .panel
+            .output
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
+        assert!(
+            output
+                .iter()
+                .any(|l| l.contains("missing_map did not load")),
+            "{output:?}"
+        );
+        assert!(output.iter().any(|l| l == "loaded"), "{output:?}");
+        on_map_loaded(&mut pending, &mut ui, Some("echo x".into()));
+        on_map_loaded(&mut pending, &mut ui, Some(String::new()));
+        assert!(pending.is_none(), "\"\" clears it");
+    }
+}

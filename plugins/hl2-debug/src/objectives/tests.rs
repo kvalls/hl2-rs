@@ -19,8 +19,17 @@ use std::time::{Duration, Instant};
 struct Poses {
     poses: BTreeMap<String, Pose>,
     alive: BTreeMap<String, usize>,
+    /// `(id, parent class, centre, held)` for each live remain.
+    remains: Vec<(usize, &'static str, Vec3, bool)>,
 }
 impl EntityPoses for Poses {
+    fn for_each_remain(&self, parent_classname: &str, visit: &mut dyn FnMut(usize, Vec3, bool)) {
+        for (id, parent, centre, held) in &self.remains {
+            if parent.eq_ignore_ascii_case(parent_classname) {
+                visit(*id, *centre, *held);
+            }
+        }
+    }
     fn pose(&self, entity: EntityRef<'_>) -> Option<Pose> {
         match entity {
             EntityRef::Name(name) => self.poses.get(name).copied(),
@@ -1049,4 +1058,52 @@ fn kills_met_wins_when_final_required_kill_clears_last_target() {
         rig.runner.session().unwrap().finish_reason(),
         Some(FinishReason::Completed)
     );
+}
+
+#[test]
+fn deliver_needs_a_carried_remain_let_go_inside_the_box() {
+    let plan = r#"{
+        "title": "Trash",
+        "steps": [{
+            "id": "trash",
+            "label": "Throw a manhack gib in the trash",
+            "condition": {"deliver": {"parent_classname": "npc_manhack",
+                                      "mins": [0, 0, 0], "maxs": [10, 10, 10]}}
+        }]
+    }"#;
+    let mut rig = Rig::new(plan);
+    let inside = Vec3::new(5., 5., 5.);
+    // Already lying inside but never carried, or another class's gib carried in: not met.
+    rig.poses.remains = vec![
+        (7, "npc_manhack", inside, false),
+        (8, "npc_cscanner", inside, false),
+    ];
+    rig.frame(0.1);
+    rig.poses.remains[1].3 = true;
+    rig.frame(0.1);
+    rig.poses.remains[1].3 = false;
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "active");
+    // Held inside does not count; carried, then let go inside does.
+    rig.poses.remains = vec![(9, "npc_manhack", Vec3::new(50., 0., 0.), true)];
+    rig.frame(0.1);
+    rig.poses.remains[0].2 = inside;
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "active");
+    rig.poses.remains[0].3 = false;
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "completed");
+}
+
+#[test]
+fn deliver_rejects_an_inverted_or_unnamed_box() {
+    for condition in [
+        r#"{"deliver": {"parent_classname": "npc_manhack", "mins": [1, 0, 0], "maxs": [0, 1, 1]}}"#,
+        r#"{"deliver": {"parent_classname": " ", "mins": [0, 0, 0], "maxs": [1, 1, 1]}}"#,
+    ] {
+        let plan = format!(
+            r#"{{"title": "T", "steps": [{{"id": "a", "label": "a", "condition": {condition}}}]}}"#
+        );
+        assert!(Plan::parse(&plan).is_err(), "{condition}");
+    }
 }

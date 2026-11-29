@@ -10,7 +10,6 @@ use crate::{
 use anyhow::{Context, Result};
 use glam::Vec3;
 use modkit_core::World;
-use pickups::ammo_pickup;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
@@ -782,26 +781,10 @@ impl Inventory {
             {
                 continue;
             }
-            let taken = if let Some((ammo, amount)) = ammo_pickup(e.class()) {
-                self.give_ammo(ammo, amount, weapons) > 0
+            let taken = if let Some(taken) = self.take_item(e.class(), weapons) {
+                taken
             } else {
                 match e.class() {
-                    "item_suit" if !self.suit => {
-                        self.suit = true;
-                        true
-                    }
-                    "item_healthkit" if self.health < 100. => {
-                        self.health = (self.health + 25.).min(100.);
-                        true
-                    }
-                    "item_healthvial" if self.health < 100. => {
-                        self.health = (self.health + 10.).min(100.);
-                        true
-                    }
-                    "item_battery" if self.suit && self.armor < 100. => {
-                        self.armor = (self.armor + 15.).min(100.);
-                        true
-                    }
                     class if self.takes_weapon(class, weapons) => {
                         let w = &weapons[class];
                         if !self.owned.contains_key(class) {

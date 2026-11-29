@@ -206,13 +206,32 @@ projectile, physics and NPC kills are not counted. `{"entities_alive": {"classna
 leaves time for late-loaded spawns; as `fail_if` it fails a kill task once every target is dead,
 whoever killed it. When the last target also gives the last required kill, completion wins.
 
+Delivery condition: `{"deliver": {"parent_classname": "npc_manhack", "mins": [x, y, z], "maxs":
+[x, y, z]}}` completes when a gib of an entity of that class, which the player has held (by hand
+or with the gravity gun) since the task unlocked, is let go and its centre is inside the world box.
+A gib held inside the box, or one lying there that was never carried, does not count.
+
+**`on_map_loaded ["line"]`.** Runs one console line once the next gameplay map has finished
+loading, after the loading screen; a failed load drops it with a console line. No argument prints
+the pending line, `""` clears it, and a new line replaces the pending one. Retail console scripts
+have no such wait (maps use `logic_auto` OnMapSpawn).
+
 **Station manhack challenge.** With `hl2-debug` and the repository as the working directory,
-enter `map d1_trainstation_02` and, once it loads, `exec test_manhacks` at the spawn.
-`cfg/test_manhacks.cfg` turns on cheats, spawns two waves of five manhacks in the hall behind the
-start and drops a suit, crowbar, .357 and a box of .357 rounds at the spawn: six rounds loaded and
-six in reserve. Close the console: you have 40 seconds of live play to kill five manhacks with
-the revolver, and the task fails when no manhack is left before that. `objectives status` shows
-the result.
+enter `exec test_manhacks` anywhere: from the main menu, on any map or again after a run.
+`cfg/test_manhacks.cfg` loads `d1_trainstation_02` as a fresh game (no suit, weapons or ammo, 100
+health) and, through `on_map_loaded`, its `mh_setup` alias then places the player before the
+opening to the hall behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
+rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
+spawns two waves of five manhacks in the hall and pushes the plan:
+
+- step 1, together: kill five manhacks with the revolver in 40 seconds of live play (it fails
+  when no manhack is left first) and kill one with the crowbar; a failure or timeout moves on;
+- optional, on its own branch: kill all ten manhacks with anything;
+- step 2: carry a manhack gib (+USE; the gravity gun comes later in the campaign) to the trash
+  can next to the can cop and let it go inside. Gibs fade 25 seconds after they fall once they are
+  out of view, so pick one up soon.
+
+`objectives status` shows each task's progress and time.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
 Task deadlines and `hold` count only live play, so menus, the console, loading and

@@ -46,6 +46,8 @@ pub struct State {
     objectives: crate::bevy::objectives::Objectives,
     /// The bottom of the developer overlays drawn across the top of the canvas.
     overlay_bottom: f32,
+    /// `on_map_loaded`: the console line run once the next gameplay map has loaded.
+    on_map_loaded: Option<String>,
 }
 type PropListing =
     std::sync::Arc<std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>>>;
@@ -212,6 +214,9 @@ impl RuntimeExtension for State {
                 command,
             ),
             crate::commands::Request::AgentCaption(line) => self.subtitles.push(&line),
+            crate::commands::Request::OnMapLoaded(line) => {
+                commands::on_map_loaded(&mut self.on_map_loaded, ui, line)
+            }
             crate::commands::Request::AiEnable(value) => {
                 if let Some(game) = context.gameplay.as_deref_mut() {
                     let on = hl2_bevy::simulation::set_ai_enabled(
@@ -260,7 +265,17 @@ impl RuntimeExtension for State {
         if let Some(ui) = context.console.as_deref_mut() {
             match event.result {
                 None => loading::log_debug_load_start(event, self, ui),
-                Some(success) => loading::log_debug_load_finish(event, success, self, ui),
+                Some(success) => {
+                    loading::log_debug_load_finish(event, success, self, ui);
+                    if !event.background {
+                        commands::run_on_map_loaded(
+                            &mut self.on_map_loaded,
+                            ui,
+                            event.map,
+                            success,
+                        );
+                    }
+                }
             }
         }
     }

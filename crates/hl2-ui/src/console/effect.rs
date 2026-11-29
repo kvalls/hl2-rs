@@ -5,6 +5,8 @@ pub enum Effect {
     /// An opaque contribution event, interpreted by an application-installed handler.
     Extension(serde_json::Value),
     Loadout,
+    /// `give <classname>` (CC_Player_Give): the item or weapon straight into the inventory.
+    Give(String),
     /// ai_disable (CC_AI_Disable): toggle the AI, Source's messages.
     AiDisable,
     /// notarget (CC_Notarget_f): toggle whether NPCs sense the player, Source's messages.

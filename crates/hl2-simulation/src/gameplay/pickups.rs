@@ -10,6 +10,31 @@ impl Inventory {
         weapons.contains_key(class) && !self.pickup_blocked.contains(class)
     }
 
+    /// An item (not a weapon) the player takes on touch or through `give`: ammunition, the
+    /// suit, health and batteries (the SDK items' MyTouch). `Some(false)` when the player does
+    /// not need it, so it stays where it lies; `None` when `class` is not such an item.
+    pub fn take_item(&mut self, class: &str, weapons: &BTreeMap<String, Weapon>) -> Option<bool> {
+        if let Some((ammo, amount)) = ammo_pickup(class) {
+            return Some(self.give_ammo(ammo, amount, weapons) > 0);
+        }
+        let (gauge, limit, amount, needs_suit) = match class {
+            "item_suit" => {
+                let taken = !self.suit;
+                self.suit = true;
+                return Some(taken);
+            }
+            "item_healthkit" => (&mut self.health, 100., 25., false),
+            "item_healthvial" => (&mut self.health, 100., 10., false),
+            "item_battery" => (&mut self.armor, 100., 15., true),
+            _ => return None,
+        };
+        if *gauge >= limit || (needs_suit && !self.suit) {
+            return Some(false);
+        }
+        *gauge = (*gauge + amount).min(limit);
+        Some(true)
+    }
+
     pub fn give_ammo(
         &mut self,
         ammo_type: &str,
@@ -54,4 +79,31 @@ pub(super) fn ammo_pickup(class: &str) -> Option<(&'static str, i32)> {
         "item_ammo_ar2_altfire" => ("AR2AltFire", 1),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Inventory;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn take_item_follows_the_touch_rules() {
+        let weapons = BTreeMap::new();
+        let mut inv = Inventory {
+            health: 100.,
+            ..Inventory::default()
+        };
+        // A battery needs the suit; a second suit is not taken.
+        assert_eq!(inv.take_item("item_battery", &weapons), Some(false));
+        assert_eq!(inv.take_item("item_suit", &weapons), Some(true));
+        assert_eq!(inv.take_item("item_suit", &weapons), Some(false));
+        for _ in 0..7 {
+            assert_eq!(inv.take_item("item_battery", &weapons), Some(true));
+        }
+        assert_eq!(inv.armor, 100.);
+        assert_eq!(inv.take_item("item_battery", &weapons), Some(false));
+        assert_eq!(inv.take_item("item_healthkit", &weapons), Some(false));
+        assert_eq!(inv.take_item("weapon_357", &weapons), None);
+        assert_eq!(inv.take_item("npc_manhack", &weapons), None);
+    }
 }

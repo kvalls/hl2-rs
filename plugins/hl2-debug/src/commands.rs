@@ -32,6 +32,7 @@ pub enum Request {
     AgentRcon,
     AiEnable(Option<bool>),
     SpawnAt(SpawnAt),
+    OnMapLoaded(Option<String>),
     Objectives(crate::objectives::command::Command),
 }
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -123,6 +124,15 @@ const fn command<C: Host>(
         setting: None,
     }
 }
+const fn on_map_loaded_spec<C: Host>() -> Spec<C> {
+    command(
+        "on_map_loaded",
+        "on_map_loaded [\"line\"]: run a console line once the next map has loaded; no argument prints it, \"\" clears it",
+        &[Arg::Free],
+        on_map_loaded,
+    )
+}
+
 const fn map_dump_spec<C: Host>() -> Spec<C> {
     command(
         "map_dump",
@@ -138,7 +148,7 @@ const fn map_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 15] {
+pub const fn specs<C: Host>() -> [Spec<C>; 16] {
     [
         command(
             "viewmodel_debug_mode",
@@ -195,6 +205,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 15] {
             ],
             spawn_at,
         ),
+        on_map_loaded_spec::<C>(),
         command(
             "chat_mode",
             "chat_mode <0|1>: route local console submissions to chat",
@@ -424,6 +435,18 @@ fn agent_rcon<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Out
     } else {
         Err(spec.usage())
     }
+}
+
+/// `on_map_loaded ["line"]`: run one console line once the next gameplay map has loaded (no
+/// argument prints the pending line, `""` clears it). Retail scripts have no such wait; maps use
+/// `logic_auto` OnMapSpawn instead.
+fn on_map_loaded<C: Host>(
+    _console: &mut C,
+    _spec: &Spec<C>,
+    args: &[String],
+) -> Outcome<C::Effect> {
+    let line = (!args.is_empty()).then(|| args.join(" "));
+    Ok(Some(C::effect(Request::OnMapLoaded(line))))
 }
 
 fn ai_enable<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {

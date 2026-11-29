@@ -3183,8 +3183,10 @@ active now (an `optional` badge on optional ones) and updates on each completion
   button predicate in v1.
 - `on_start`/`on_complete` lines run through `Console::execute` and each effect is deferred
   (`Console::defer`): calling `Simulation::console_effects` from inside a hook would reject the
-  plugin's own extension effects. There is no `give` command; plans use `impulse 101`,
-  `spawn_at` or `ent_create`.
+  plugin's own extension effects. Plans give items with retail `give <classname>` (an owned
+  weapon is not given again; items follow their touch rules) or `impulse 101`, and place
+  entities with `spawn_at` or `ent_create`. hl2-debug's `on_map_loaded` runs a line once the next
+  map has loaded (from its `loading` hook after the reveal), so a script can start with `map`.
 
 ### Commands, input paths and report
 

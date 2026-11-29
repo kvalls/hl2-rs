@@ -178,6 +178,12 @@ pub const COMMANDS: &[Spec] = &[
         cheats::impulse,
     ),
     command(
+        "give",
+        "give <classname>: give the player a weapon or item (an owned weapon is not given twice)",
+        &[Arg::Free],
+        cheats::give,
+    ),
+    command(
         "noclip",
         "noclip [0|1]: toggle collision-free flight (cheat)",
         BOOLEAN,

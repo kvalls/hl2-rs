@@ -50,12 +50,30 @@ impl Baseline {
 #[derive(Clone, Debug, PartialEq)]
 enum NodeState {
     Stateless,
-    Flashlight { seen_other: bool },
-    Hold { since: Option<Duration> },
-    Spawned { seen: usize, matched: u64 },
-    Moved { base: Option<Pose> },
-    Kills { seen: usize, matched: u64 },
-    EntitiesAlive { seen_above_max: bool },
+    Flashlight {
+        seen_other: bool,
+    },
+    Hold {
+        since: Option<Duration>,
+    },
+    Spawned {
+        seen: usize,
+        matched: u64,
+    },
+    Moved {
+        base: Option<Pose>,
+    },
+    Kills {
+        seen: usize,
+        matched: u64,
+    },
+    EntitiesAlive {
+        seen_above_max: bool,
+    },
+    /// Remains the player has held since unlock.
+    Deliver {
+        carried: Vec<usize>,
+    },
 }
 
 /// One frame's inputs to an evaluation.
@@ -229,6 +247,11 @@ impl Tracker {
                 *max,
                 *require_seen,
             ),
+            Condition::Deliver {
+                parent_classname,
+                mins,
+                maxs,
+            } => self.deliver(index, world, parent_classname, *mins, *maxs),
             Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
                 unreachable!("combinators are evaluated by `node`")
             }
@@ -315,6 +338,34 @@ impl Tracker {
         min.is_none_or(|m| alive >= m)
             && max.is_none_or(|m| alive <= m && (!require_seen || *seen_above_max))
     }
+    /// Met once a remain the player held since unlock is let go inside the box.
+    fn deliver(
+        &mut self,
+        index: usize,
+        world: &WorldSnapshot<'_>,
+        parent_classname: &str,
+        mins: [f32; 3],
+        maxs: [f32; 3],
+    ) -> bool {
+        let NodeState::Deliver { carried } = &mut self.states[index] else {
+            unreachable!("deliver state")
+        };
+        let (lo, hi) = (glam::Vec3::from_array(mins), glam::Vec3::from_array(maxs));
+        let mut met = false;
+        world
+            .entities
+            .for_each_remain(parent_classname, &mut |id, centre, held| {
+                if held {
+                    if !carried.contains(&id) {
+                        carried.push(id);
+                    }
+                } else if carried.contains(&id) && centre.cmpge(lo).all() && centre.cmple(hi).all()
+                {
+                    met = true;
+                }
+            });
+        met
+    }
 }
 
 fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Vec<NodeState>) {
@@ -337,6 +388,9 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
         Condition::EntitiesAlive { classname, max, .. } => NodeState::EntitiesAlive {
             seen_above_max: max
                 .is_some_and(|m| world.entities.alive_count(classname.as_deref()) > m),
+        },
+        Condition::Deliver { .. } => NodeState::Deliver {
+            carried: Vec::new(),
         },
         _ => NodeState::Stateless,
     });

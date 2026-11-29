@@ -148,6 +148,13 @@ pub enum Condition {
         #[serde(default)]
         require_seen: bool,
     },
+    /// A remain (gib) of an entity of `parent_classname` that the player carried (by hand or
+    /// gravity gun) since unlock, then let go, now inside the world box `mins`..`maxs`.
+    Deliver {
+        parent_classname: String,
+        mins: [f32; 3],
+        maxs: [f32; 3],
+    },
 }
 fn default_angle_tol() -> f32 {
     15.
@@ -426,6 +433,20 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                 && lo > hi
             {
                 return Err("entities_alive min cannot exceed max".into());
+            }
+            Ok(())
+        }
+        Condition::Deliver {
+            parent_classname,
+            mins,
+            maxs,
+        } => {
+            if parent_classname.trim().is_empty() {
+                return Err("deliver needs a parent_classname".into());
+            }
+            if mins.iter().chain(maxs).any(|v| !v.is_finite()) || (0..3).any(|i| mins[i] > maxs[i])
+            {
+                return Err("deliver needs finite mins no greater than maxs".into());
             }
             Ok(())
         }

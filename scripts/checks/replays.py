@@ -1387,14 +1387,17 @@ def check_debug_objectives():
 
 
 def check_test_manhacks():
-    """exec test_manhacks spawns 10 manhacks, grants the .357 loadout (6+6) and times out at 40 s."""
+    """exec test_manhacks reloads d1_trainstation_02; once it has loaded, on_map_loaded runs
+    mh_setup: it places the player, gives the loadout through retail `give` (6+6 .357, full
+    armor), spawns 10 manhacks and arms the plan. The .357 task times out at 40 s and play goes
+    on with the crowbar task."""
     script = REPO / "test-inputs/bevy-test-manhacks.json"
     run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     output = run.console()["output"]
-    holds("exec found and ran test_manhacks (its plan is armed, no exec error)",
+    holds("exec found and ran test_manhacks and its setup (the plan is armed, no exec or give error)",
           any(line.startswith("objectives: Manhacks · ") for line in output)
-          and not any(line.startswith("exec ") or "not present; not executing" in line
+          and not any(line.startswith(("exec ", "give: ")) or "not present; not executing" in line
                       for line in output),
           output)
     ready = run.sample("ready")["gameplay"]
@@ -1406,14 +1409,15 @@ def check_test_manhacks():
     expect("player owns crowbar and .357", sorted(inv["owned"]), ["weapon_357", "weapon_crowbar"])
     expect(".357 loaded clip", inv["owned"]["weapon_357"], 6)
     expect(".357 reserve ammo", inv["reserve_ammo"].get("357", 0), 6)
-    holds("status printed active revolver kill task",
-          any("revolver — Kill 5 manhacks with the .357: active · 0 / 5" in line for line in output),
+    expect("fresh-map health and seven batteries of armor", (inv["health"], inv["armor"]), (100.0, 100.0))
+    holds("status printed the revolver and crowbar tasks",
+          any("revolver — Kill 5 manhacks with the .357" in line for line in output)
+          and any("crowbar — Kill a manhack with the crowbar" in line for line in output),
           output)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
-    expect("objectives finish reason", objectives["finish_reason"], "stopped")
-    expect("revolver task timed out",
-           {t["id"]: t["state"] for t in objectives["tasks"]},
-           {"revolver": "timed_out"})
+    states = {t["id"]: t["state"] for t in objectives["tasks"]}
+    expect("revolver timed out; the rest still runs or waits", states,
+           {"revolver": "timed_out", "crowbar": "active", "all": "active", "trash": "locked"})
 
 
 def check_supply_physics():
