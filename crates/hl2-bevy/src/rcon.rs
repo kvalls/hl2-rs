@@ -185,9 +185,11 @@ fn run(
     if let Some(game) = game {
         sim.console_effects(ui, game, effects);
     } else {
-        // Without gameplay the effects wait for the next tick (an `exec` read among them).
+        // Without gameplay the effects wait for the next tick (an `exec` read among them), still
+        // remote so handlers that refuse remote callers do.
         for effect in effects {
-            ui.source.defer(effect);
+            ui.source
+                .defer(hl2_ui::console::Effect::Remote(Box::new(effect)));
         }
     }
     let lines = ui.source.shell.panel.finish_redirect(redirect);
@@ -400,5 +402,25 @@ mod tests {
                 .iter()
                 .any(|line| line.text == "Console: reply")
         );
+    }
+
+    #[test]
+    fn effects_deferred_without_gameplay_stay_remote() {
+        use hl2_ui::console::Effect;
+
+        let mut console = Console::new(Default::default());
+        let mut sim = Simulation::new(
+            &modkit_core::World::default(),
+            glam::Vec3::ZERO,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+        let from = "127.0.0.1:27015".parse().unwrap();
+        run(&mut console, &mut sim, None, "getpos", from);
+        let effects = console.source.tick(0.016);
+        assert!(effects.contains(&Effect::Remote(Box::new(Effect::Getpos))));
+        assert!(!effects.contains(&Effect::Getpos));
     }
 }

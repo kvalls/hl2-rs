@@ -9,6 +9,8 @@ section 11, "Console scripts"). With `hl2-debug`, load `d1_trainstation_02`, ent
 The packaged `test_manhacks` replay checks the setup (ten spawns, suit, crowbar, .357 with 6 + 6)
 and the timeout; the win and fail paths are covered by unit tests only. Windows runtime is
 **not tested**.
+Effects of a remote command run without gameplay are deferred as remote, like delayed remote
+commands.
 
 ## Replay positions in bounds (2026-11-28)
 

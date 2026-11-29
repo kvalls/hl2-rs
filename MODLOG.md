@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-11-29 — Remote console: effects deferred without gameplay stay remote
+
+- Agent/model — Codex (GPT-6 family; exact model id not recorded) found it in review; Claude Code
+  desktop (claude-opus-5-5) fixed and committed.
+- Changed — when a remote console command runs with no gameplay installed, `rcon.rs` defers its
+  host effects to the next tick; they are now wrapped in `Effect::Remote`, like delayed remote
+  commands, so host handlers that refuse remote callers still see a remote origin.
+- Why — before, those deferred effects ran with the local origin.
+- Tested how — new unit test `rcon::tests::effects_deferred_without_gameplay_stay_remote`
+  (a remote `getpos` without gameplay ticks out as `Effect::Remote(Getpos)`); all rcon tests;
+  validate.sh.
+- Result — passes.
+- Still broken or not tested — a packaged run of the no-gameplay path is **not tested**.
+- Next — none.
+
 ## 2026-11-29 — Console `exec`, `alias` and `wait`; kill objectives; the manhack playtest
 
 - Agent/model — Antigravity (model shown as "Gemini 4 Neon (High)"; exact id not recorded)
