@@ -9,7 +9,8 @@
   {"tick":3876,"eye":[-3706,-996,128],"yaw":90,"ui":[{"action":"command","command":"notarget"}]},
   {"tick":3940,"label":"boss_chase"},
   {"tick":3975,"ui":[{"action":"command","command":"notarget; setpos -3280 -2048 64"}]},
-  {"tick":3990,"actions":[{"action":"actor_pose","target":"mh_boss","origin":[-3340,-2048,128],"yaw":0}]},
+  {"tick":3990,"actions":[{"action":"actor_pose","target":"mh_boss","origin":[-2400,-1990,80],"yaw":0}]},
   {"tick":4110,"label":"rebel_engagement"},
-  {"tick":4500,"ui":[{"action":"command","command":"objectives status"}],"label":"finale"}
+  {"tick":4220,"actions":[{"action":"actor_pose","target":"mh_boss","origin":[-2400,-1990,68],"yaw":0}]},
+  {"tick":4660,"ui":[{"action":"command","command":"objectives status"}],"label":"finale"}
 ]

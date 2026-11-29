@@ -257,8 +257,8 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
 - stage 3, "Return of the Manhack": the two gibs combine and come back to life above the can
   as one practically unkillable manhack (5000 health, set by `ent_fire mh_boss sethealth`).
   Its one-way `SetRelationship` overrides make the player its only hostile target.
-  Lead it to the plaza doors (`station_entrance`); as you reach them a rebel squad appears
-  on the terminal side, facing the approach. The squad is hostile to the boss. Three
+  Lead it to the plaza doors (`station_entrance`); as you reach them two rebels appear
+  in the plaza. The squad is hostile to the boss. Three
   seconds on, the boss drops to 1 health, so the next rebel hit finishes it. At completion
   the rebels become unarmed and use the map's act-busy goal to find civilian activity spots.
   Killing it with the crowbar yourself first is optional. Missing stage 2 or 3 starts over

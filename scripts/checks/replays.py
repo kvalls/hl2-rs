@@ -1418,14 +1418,14 @@ def check_test_manhacks():
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
     # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes and the
     # optional crowbar task is dropped. Stage 2 is skipped by command once the boss spawns; the
-    # replay places the boss at the plaza approach, then lets the rebels finish it.
+    # replay stages the boss in the plaza before and after it weakens, then lets the rebels finish it.
     expect("the rebels close the finale", states,
            {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
             "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
     finale = run.sample("finale")["gameplay"]
     by_class = lambda c: [e for e in finale["npc_spawns"] if e.get("request", {}).get("classname") == c]
-    holds("the reborn manhack and a four-rebel squad spawned",
-          len(by_class("npc_citizen") + by_class("npc_citizen_rebel")) == 4
+    holds("the reborn manhack and a two-rebel squad spawned",
+          len(by_class("npc_citizen") + by_class("npc_citizen_rebel")) == 2
           and any(e.get("request", {}).get("name") == "mh_boss" for e in by_class("npc_manhack")),
           [e.get("request") for e in finale["npc_spawns"][-6:]])
     ignored = run.sample("boss_no_target")["gameplay"]
@@ -1442,7 +1442,7 @@ def check_test_manhacks():
     squad = [e["entity"] for e in finale["npc_spawns"]
              if (e["request"].get("name") or "").startswith("mh_squad")]
     holds("the armed rebels target the boss",
-          len(squad) == 4 and any(engagement["actors"][str(rebel)]["npc"]["enemy"] == boss
+          len(squad) == 2 and any(engagement["actors"][str(rebel)]["npc"]["enemy"] == boss
                                   for rebel in squad), engagement["relationship_overrides"])
     holds("a rebel fired and the boss died without a scripted kill",
           any(engagement["actors"][str(rebel)]["weapon"]["shots"] > 0 for rebel in squad)
