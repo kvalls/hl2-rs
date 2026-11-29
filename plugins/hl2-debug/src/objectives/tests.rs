@@ -1107,3 +1107,32 @@ fn deliver_rejects_an_inverted_or_unnamed_box() {
         assert!(Plan::parse(&plan).is_err(), "{condition}");
     }
 }
+
+#[test]
+fn each_outcome_runs_its_own_lines() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [
+            {"group": "g", "label": "g", "on_failed": ["echo group failed"],
+             "on_complete": ["echo group done"], "tasks": [
+                {"id": "fast", "label": "fast", "deadline_s": 1, "on_timed_out": ["echo slow"],
+                 "on_complete": ["echo quick"], "condition": {"shots_fired": {"count": 5}}},
+                {"id": "kill", "label": "kill", "on_complete": ["echo killed"],
+                 "on_failed": ["echo lost"], "condition": {"kills": {"count": 1}},
+                 "fail_if": {"entities_alive": {"max": 0, "require_seen": true}}},
+                {"id": "bonus", "label": "bonus", "optional": true, "on_dropped": ["mh_wave3"],
+                 "condition": {"shots_fired": {"count": 99}}}]}]}"#,
+    );
+    rig.poses.alive.insert("npc_manhack".into(), 3);
+    rig.frame(0.016);
+    rig.runner.outputs().unwrap().commands.clear();
+    // The deadline passes, then the targets die without a kill: both fail, the optional task is
+    // dropped as the group closes, and the group reports its failure.
+    rig.frame(1.1);
+    rig.poses.alive.insert("npc_manhack".into(), 0);
+    rig.frame(0.016);
+    let commands = rig.runner.outputs().unwrap().commands.clone();
+    assert_eq!(
+        commands,
+        ["echo slow", "echo lost", "mh_wave3", "echo group failed"]
+    );
+}

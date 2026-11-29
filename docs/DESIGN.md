@@ -3120,9 +3120,12 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
    (`title`, `session_deadline_s`, `trace_budget_mb`, `start_mode` `on_gameplay` |
    `after_profile_warmup` | `manual`, `on_finish` `keep_open` | `finish_trace` | `auto_exit`,
    and an objective graph of `steps`, below). A task has `id`, `label` (raw text, an installed
-   `#token`, `%command%` keys), `optional`, `on_start`/`on_complete` console lines, `condition`,
-   optional `fail_if`, optional `deadline_s`, and `on_timeout`/`on_fail` (`advance`, the
-   default, or `stop`). Conditions
+   `#token`, `%command%` keys), `optional`, console lines per outcome (`on_start`, `on_complete`,
+   `on_failed`, `on_timed_out`, `on_dropped`; a group has `on_start`, `on_complete`,
+   `on_failed` for an incomplete close and `on_timed_out`), `condition`,
+   optional `fail_if`, optional `deadline_s`, and the policies `on_timeout`/`on_fail` (`advance`,
+   the default, or `stop`). A line may push the next plan: hook lines run on the next tick,
+   after the current plan has closed, so `objectives push` there chains stages. Conditions
    compose with `all`/`any`/`not` over the v1 predicates `reach` (eye within `radius` of `pos`,
    optional `yaw`/`pitch` within `angle_tol`), `hold` (N active seconds, optionally while a
    nested condition stays true, reset when it breaks), `flashlight` (`on`, `require_change`),

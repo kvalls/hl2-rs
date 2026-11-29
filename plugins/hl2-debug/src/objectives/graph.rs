@@ -110,10 +110,15 @@ impl Session {
         state.slot = Slot::Closed { outcome, open_for };
         let node = state.node;
         let spec = &self.plan.steps[node].tasks()[state.member];
+        let lines = match outcome {
+            Outcome::Completed => &spec.on_complete,
+            Outcome::Failed => &spec.on_failed,
+            Outcome::TimedOut => &spec.on_timed_out,
+            Outcome::Dropped => &spec.on_dropped,
+            _ => &Vec::new(),
+        };
+        self.outputs.commands.extend(lines.iter().cloned());
         if outcome == Outcome::Completed {
-            self.outputs
-                .commands
-                .extend(spec.on_complete.iter().cloned());
             self.outputs.completed.push(task);
         } else if matches!(outcome, Outcome::Failed | Outcome::TimedOut) {
             self.outputs.unsuccessful.push((task, outcome));
@@ -138,10 +143,14 @@ impl Session {
         };
         let open_for = self.active.elapsed(stamp.now).saturating_sub(unlocked);
         self.nodes[node].slot = Slot::Closed { outcome, open_for };
-        if let (Node::Group(group), Outcome::Completed) = (&self.plan.steps[node], outcome) {
-            self.outputs
-                .commands
-                .extend(group.on_complete.iter().cloned());
+        if let Node::Group(group) = &self.plan.steps[node] {
+            let lines = match outcome {
+                Outcome::Completed => &group.on_complete,
+                Outcome::TimedOut => &group.on_timed_out,
+                Outcome::Incomplete | Outcome::Failed => &group.on_failed,
+                _ => &Vec::new(),
+            };
+            self.outputs.commands.extend(lines.iter().cloned());
         }
         self.stamp(event(outcome), Subject::Group(node), stamp);
     }

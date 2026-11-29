@@ -182,6 +182,14 @@ pub struct Task {
     pub on_start: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_complete: Vec<String>,
+    /// Console lines run when `fail_if` fails the task, its deadline passes, or its group
+    /// closes around it (the `on_fail` / `on_timeout` policies say what happens next).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_failed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_timed_out: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_dropped: Vec<String>,
     pub condition: Condition,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fail_if: Option<Condition>,
@@ -213,6 +221,12 @@ pub struct Group {
     pub on_start: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_complete: Vec<String>,
+    /// Console lines run when the group closes with a required task not completed, or when its
+    /// deadline passes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_failed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_timed_out: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline_s: Option<f64>,
     #[serde(default)]

@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-11-29 — Objective outcome hooks; the manhack playtest in three chained stages
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — debug objectives run console lines per outcome:
+  - tasks: `on_failed`, `on_timed_out`, `on_dropped` beside `on_complete`;
+  - groups: `on_failed` when they close incomplete, and `on_timed_out`.
+  The lines run on the next tick, after the closing plan has finished, so `objectives push` in
+  one chains the next stage. `cfg/test_manhacks.cfg` becomes three stage plans, each in its own
+  alias:
+  - stage 1, the hall: the .357, crowbar and optional all-ten tasks, with rewards, punishments
+    and a second wave when all-ten is dropped;
+  - stage 2: the gib carried to the trash can within two minutes;
+  - stage 3: reach the plaza within a minute.
+  Missing stage 2 or 3 reloads the map and starts over.
+- Why — owner request: run commands on success, failure or drop (rewards, punishments, more
+  waves, chained plans), with the plan broken into stages that push each other.
+- Tested how —
+  - unit test `each_outcome_runs_its_own_lines` (timeout, failure, drop and group failure lines,
+    in order);
+  - the full validation;
+  - the packaged `test_manhacks` replay, which also checks that the 40 s timeout's punishment
+    spawns three more manhacks.
+- Result — passes.
+- Still broken or not tested — stages 2 and 3, rewards on success, the drop wave and the restart
+  are not played through; Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Retail `give`, `on_map_loaded`, delivery objectives; the manhack playtest from anywhere
 
 - Agent/model — Claude Code desktop (claude-opus-5-5) built this slice and merged Codex's branch.
