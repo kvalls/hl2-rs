@@ -21,11 +21,15 @@ manhacks and loads the three-stage plan file `cfg/test_manhacks_objectives.json`
 carried to the trash can, the reborn manhack lured to the plaza doors for a rebel squad), whose
 outcome hooks reward or punish (docs/non-retail-features.md). The packaged `test_manhacks` replay
 checks the reload, setup, stage 1 closed by commanded kills, the .357 timeout and its punishment
-wave, the SMG reward, the drop wave, and stage 3 by command (boss and rebel spawns, finale
-captions). The boss has no NPC target under `notarget` and acquires the visible player
-when it is turned off. Carrying gibs, luring the boss along the route, rebels killing the
-boss in play, the .357 reward and the restart are unit-tested or untested. The main-menu
-start and Windows runtime are **not tested**.
+wave, and the SMG reward and drop wave. In stage 3 the replay seeds the boss at the plaza
+approach, then rebel gunfire kills it. The boss has no NPC target under `notarget` and
+acquires the visible player when it is turned off. All four rebels become unarmed and
+receive act-busy goals. Two walked toward their destinations in the captured interval, and two
+reported path failures. Centering the shooters blocked the engagement, and a delayed
+act-busy attempt with door inputs did not improve movement. Earlier captures exposed an
+input sent before the squad spawned, then gunfire that aimed above the centered hull.
+Manual gib delivery, the full lure route, the .357 reward and the restart are unit-tested or
+untested. The main-menu start and Windows runtime are **not tested**.
 Effects of a remote command run without gameplay are deferred as remote, like delayed remote
 commands.
 

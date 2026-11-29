@@ -9,6 +9,26 @@ fn entity(pairs: &[(&str, &str)]) -> Entity {
             .collect(),
     }
 }
+
+#[test]
+fn a_gun_aims_at_a_manhacks_centered_body() {
+    let mut world = world();
+    let manhack = world.entities.len();
+    world.entities.push(entity(&[
+        ("classname", "npc_manhack"),
+        ("origin", "120 0 100"),
+    ]));
+    let scene = Scene::new(&world);
+    let mut ai = AiRuntime::new(&world, None);
+    ai.actors.get_mut(&0).unwrap().npc.enemy = Some(manhack);
+    for _ in 0..32 {
+        let (_, target, _) = ai
+            .weapon_aim(0, &world, &scene, PlayerState::default(), 0.)
+            .unwrap();
+        assert_eq!(target.truncate(), glam::vec2(120., 0.));
+        assert!((100. ..=100. + crate::ai::manhack::EYE_HEIGHT).contains(&target.z));
+    }
+}
 /// A cop at the origin facing +X, a police goal with the player as its target and a
 /// relay that counts the goal's first warning (synthetic map data).
 fn world() -> World {

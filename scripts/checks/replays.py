@@ -1418,8 +1418,8 @@ def check_test_manhacks():
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
     # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes and the
     # optional crowbar task is dropped. Stage 2 is skipped by command once the boss spawns; the
-    # teleport reaches the plaza (the rebels arrive) and killing mh_boss by name ends stage 3.
-    expect("every stage closed by command", states,
+    # replay places the boss at the plaza approach, then lets the rebels finish it.
+    expect("the rebels close the finale", states,
            {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
             "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
     finale = run.sample("finale")["gameplay"]
@@ -1438,6 +1438,23 @@ def check_test_manhacks():
           and ai["actors"][str(boss)]["npc"]["enemy"] is None, ai["relationship_overrides"])
     chase = run.sample("boss_chase")["gameplay"]["ai"]
     expect("the boss acquires the visible player", chase["actors"][str(boss)]["npc"]["enemy"], player_id)
+    engagement = run.sample("rebel_engagement")["gameplay"]["ai"]
+    squad = [e["entity"] for e in finale["npc_spawns"]
+             if (e["request"].get("name") or "").startswith("mh_squad")]
+    holds("the armed rebels target the boss",
+          len(squad) == 4 and any(engagement["actors"][str(rebel)]["npc"]["enemy"] == boss
+                                  for rebel in squad), engagement["relationship_overrides"])
+    holds("a rebel fired and the boss died without a scripted kill",
+          any(engagement["actors"][str(rebel)]["weapon"]["shots"] > 0 for rebel in squad)
+          and (finale["npc_health"].get(str(boss)) or 0) <= 0, squad)
+    post_fight = [finale["ai"]["actors"][str(rebel)] for rebel in squad]
+    holds("the rebels put away their weapons and get act-busy goals",
+          all(actor["weapon"] is None and actor["class"]["Humanoid"]["actbusy"]["enabled"]
+              for actor in post_fight), squad)
+    holds("at least one rebel walks toward an authored activity spot",
+          any(actor["class"]["Humanoid"]["actbusy"]["hint"] is not None
+              and math.dist(actor["origin"], engagement["actors"][str(rebel)]["origin"]) > 24
+              for actor, rebel in zip(post_fight, squad)), [actor["origin"] for actor in post_fight])
     holds("the finale's captions ran",
           all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
               for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",

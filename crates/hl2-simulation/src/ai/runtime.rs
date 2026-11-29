@@ -877,7 +877,7 @@ impl AiRuntime {
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);
-                let aim = self.weapon_aim(id, scene, player, now);
+                let aim = self.weapon_aim(id, world, scene, player, now);
                 let def = self.actors[&id]
                     .weapon
                     .as_ref()

@@ -222,6 +222,7 @@ impl AiRuntime {
     pub(super) fn weapon_aim(
         &mut self,
         id: usize,
+        world: &modkit_core::World,
         scene: &Scene,
         player: PlayerState,
         now: f64,
@@ -236,8 +237,18 @@ impl AiRuntime {
             let view = if player.crouched { 28. } else { 64. };
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
-            let feet = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
-            feet + Vec3::Z * (27. + 37. * (0.5 * self.random() + 0.5 * self.random()))
+            let origin = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
+            let class = world.entities.get(enemy)?.class();
+            // BodyTarget starts at 75% of the height of WorldSpaceCenter. For a
+            // centered flyer that is its origin, not a point above a humanoid's feet.
+            let (low, high) = if crate::ai_hull::class_hull(class)
+                == Some(crate::ai_hull::HullType::TinyCentered)
+            {
+                (0., crate::ai_hull::eye_height(class))
+            } else {
+                (27., 64.)
+            };
+            origin + Vec3::Z * (low + (high - low) * (0.5 * self.random() + 0.5 * self.random()))
         };
         Some((shoot, target, since_valid))
     }

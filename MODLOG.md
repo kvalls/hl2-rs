@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-11-29 — Rebels finish the manhack and return to civilian activity
+
+- Agent/model — Codex desktop (GPT-6 family, exact model ID not recorded).
+- Changed — The squad spawns on the terminal side of the plaza doors and receives explicit
+  hostility toward the named boss after spawning. NPC gunfire uses the centered body and eye
+  offset for tiny centered flyers. After completion, the four named rebels become unarmed and
+  receive individual goals through the map's existing act-busy entity.
+- Why — The dormant squad spawned behind the doors with no hostility. With hostility applied,
+  its bullets aimed above the manhack's body.
+- Tested how — The simulation aim test and packaged `test_manhacks` replay on macOS. The
+  replay seeds the boss near the doors, checks rebel targeting and shooting, then requires the
+  boss to die and the disarmed squad to receive act-busy goals.
+- Result — Rebel gunfire killed the boss. Two rebels were walking toward activity spots when
+  sampled. The earlier failed-shooting capture measured 0.82 ms simulation step time at the
+  engagement sample and 1.32 ms at the finale. A successful capture measured 1.38 ms and
+  1.26 ms, respectively. These are single samples from different combat states.
+- Still broken or not tested — Two rebels reported navigation failures from their firing
+  positions. Centering the shooters and opening the doors after combat were rejected by replay.
+  The full player-led lure route, visual inspection and Windows runtime are **not tested**.
+- Next — Observe the civilian routine and the complete lure route in normal play.
+
 ## 2026-11-29 — Two gibs and a player-targeted manhack boss
 
 - Agent/model — Codex desktop (GPT-6 family, exact model ID not recorded).

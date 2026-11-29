@@ -3339,3 +3339,10 @@ hits the target); `scripts/checks/validate.sh`, Windows Clippy, and a packaged r
 d1_trainstation_02 start, suit, crowbar, `.357` with 6 loaded and 6 in reserve, and a 40-second
 revolver-only objective) and asserts the spawns, the loadout, the objective's status lines and its
 timeout.
+
+Manhack finale follow-up: give the finale squad one-way hostility toward the named boss after
+its asynchronous spawn, with the squad on the terminal side of the plaza doors. NPC gunfire
+uses the centered hull and eye offset for small flying targets (Source SDK
+`CAI_BaseNPC::BodyTarget` in `game/server/ai_basenpc.cpp`). After the boss dies, remove the
+squad's weapons and start the map's existing act-busy behavior for each named rebel. The
+packaged check seeds the boss at the approach and requires NPC gunfire to finish the stage.
