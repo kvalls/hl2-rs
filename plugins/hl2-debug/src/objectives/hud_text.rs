@@ -7,6 +7,7 @@ use super::runner::{FinishReason, Outcome, Phase};
 use super::world::Profiling;
 use glam::{Vec2, vec2};
 use std::fmt::Write;
+use std::ops::Range;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -32,10 +33,10 @@ pub const SAMPLES: &str = "#HL2RS_ObjectivesSamples";
 /// Placeholder text for the tokens above, registered by the plugin.
 pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ("HL2RS_Objectives", "Objectives"),
-    ("HL2RS_ObjectivesPaused", "PAUSED"),
+    ("HL2RS_ObjectivesPaused", "Paused"),
     ("HL2RS_ObjectivesRecording", "REC"),
     ("HL2RS_ObjectivesOptional", "optional"),
-    ("HL2RS_ObjectivesDone", "DONE"),
+    ("HL2RS_ObjectivesDone", "Done"),
     ("HL2RS_ObjectivesFailed", "FAILED"),
     ("HL2RS_ObjectivesTimedOut", "TIMED OUT"),
     ("HL2RS_ObjectivesIncomplete", "INCOMPLETE"),
@@ -187,17 +188,22 @@ pub(super) fn full_clock(out: &mut String, time: Duration) {
     );
 }
 
-/// Plan title, step position and capture clock, or the finished outcome.
-pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> Urgency {
-    out.clear();
-    let title = if title.trim().is_empty() {
+pub fn title<'a>(words: &'a Words, title: &'a str) -> &'a str {
+    if title.trim().is_empty() {
         &words.title
     } else {
         title
-    };
-    out.push_str(title);
+    }
+}
+
+/// The status beneath the plan title.
+pub fn header(out: &mut String, words: &Words, header: &Header) -> Urgency {
+    out.clear();
     if header.phase == Phase::Finished {
-        let _ = write!(out, ": {}", words.result(header.outcome));
+        out.push_str(match header.outcome {
+            Some(Outcome::Completed) => &words.done,
+            outcome => words.result(outcome),
+        });
         return if matches!(header.outcome, Some(Outcome::Failed | Outcome::TimedOut)) {
             Urgency::Critical
         } else {
@@ -205,14 +211,13 @@ pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> 
         };
     }
     if header.steps > 1 {
-        out.push_str(" · ");
         step_position(out, words, &words.step, header.step.max(1), header.steps);
+        out.push_str(" · ");
     }
     if header.phase == Phase::Armed {
-        let _ = write!(out, " · {}", words.waiting);
+        out.push_str(&words.waiting);
         return Urgency::Normal;
     }
-    out.push_str(" · ");
     clock(out, header.session);
     if let Some(deadline) = header.deadline {
         out.push_str(" / ");
@@ -231,26 +236,40 @@ fn step_position(out: &mut String, words: &Words, label: &str, step: usize, tota
 pub fn step_row(out: &mut String, words: &Words, label: &str, step: &StepRow<'_>) {
     out.clear();
     out.push_str(label);
-    if step.required > 1 {
-        let _ = write!(
-            out,
-            "   {} {} {} {}",
-            step.completed, words.of, step.required, words.count_done
-        );
-    }
+    let _ = write!(
+        out,
+        " · {} {} {} {}",
+        step.completed, words.of, step.total, words.count_done
+    );
 }
 
-pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>) -> Urgency {
+pub const TASK_MARKERS: [&str; 3] = ["[ ]", "[✓]", "[!]"];
+
+pub struct TaskText {
+    pub urgency: Urgency,
+    pub marker: &'static str,
+    pub count: Option<Range<usize>>,
+}
+
+pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>) -> TaskText {
     out.clear();
     let marker = match task.outcome {
-        Some(Outcome::Completed) => "[✓]",
-        Some(Outcome::Failed | Outcome::TimedOut) => "[!]",
-        _ => "[ ]",
+        Some(Outcome::Completed) => TASK_MARKERS[1],
+        Some(Outcome::Failed | Outcome::TimedOut) => TASK_MARKERS[2],
+        _ => TASK_MARKERS[0],
     };
     let _ = write!(out, "{marker} {label}");
-    if task.outcome != Some(Outcome::Completed) {
-        count(out, task.progress, false);
+    if task.optional {
+        let _ = write!(out, " ({})", words.optional);
     }
+    let count = if let Progress::Count { done, of } = task.progress {
+        out.push_str(" · ");
+        let start = out.len();
+        let _ = write!(out, "{}/{of}", done.min(of));
+        Some(start..out.len())
+    } else {
+        None
+    };
     let urgency = Urgency::of(task.remaining);
     if let Some(remaining) = task.remaining {
         out.push_str("   ");
@@ -260,27 +279,16 @@ pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>)
             out.push('!');
         }
     }
-    if task.optional {
-        let _ = write!(out, " ({})", words.optional);
+    TaskText {
+        urgency,
+        marker,
+        count,
     }
-    urgency
 }
 
-/// A completed task remains on the HUD for ten wall-clock seconds.
+/// A completed task remains on the HUD for fifteen wall-clock seconds.
 pub fn completion_visible(age: Duration) -> bool {
-    age < Duration::from_secs(10)
-}
-
-fn count(out: &mut String, progress: Progress, parenthesized: bool) {
-    if let Progress::Count { done, of } = progress
-        && of > 1
-    {
-        if parenthesized {
-            let _ = write!(out, " ({}/{of})", done.min(of));
-        } else {
-            let _ = write!(out, "   {}/{of}", done.min(of));
-        }
-    }
+    age < Duration::from_secs(15)
 }
 
 pub fn cause(
@@ -293,7 +301,11 @@ pub fn cause(
     out.clear();
     if let Some((label, progress)) = task_or_group {
         let _ = write!(out, "{}: {label}", words.result(outcome));
-        count(out, progress, true);
+        if let Progress::Count { done, of } = progress
+            && of > 1
+        {
+            let _ = write!(out, " ({}/{of})", done.min(of));
+        }
         return;
     }
     let label = match reason {

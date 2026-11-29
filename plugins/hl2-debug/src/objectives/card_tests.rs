@@ -73,8 +73,11 @@ fn frame_with(
 fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
     let mut text = String::new();
     let facts = session.header(now);
-    header(&mut text, words, &session.plan().title, &facts);
-    let mut rows = vec![text.clone()];
+    header(&mut text, words, &facts);
+    let mut rows = vec![
+        super::title(words, &session.plan().title).to_owned(),
+        text.clone(),
+    ];
     if let Some(step) = session.step_row(facts.step) {
         step_row(&mut text, words, step.label, &step);
         rows.push(text.clone());
@@ -89,7 +92,7 @@ fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
 }
 
 #[test]
-fn trilogy_card_shows_only_the_current_step_and_required_count() {
+fn trilogy_card_shows_the_current_step_and_all_task_counts() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -107,11 +110,12 @@ fn trilogy_card_shows_only_the_current_step_and_required_count() {
     assert_eq!(
         open,
         [
-            "The Manhack Trilogy · Step 1 of 3 · 0:12",
-            "Attack of the Manhacks   0 of 2 done",
-            "[ ] Kill a manhack with the crowbar (optional)",
-            "[ ] Kill 5 manhacks with the .357   0/5   0:28 left",
-            "[ ] Kill all 10 manhacks",
+            "The Manhack Trilogy",
+            "Step 1 of 3 · 0:12",
+            "Attack of the Manhacks · 0 of 3 done",
+            "[ ] Kill a manhack with the crowbar (optional) · 0/1",
+            "[ ] Kill 5 manhacks with the .357 · 0/5   0:28 left",
+            "[ ] Kill all 10 manhacks · 0/10",
         ]
     );
     println!("{}", open.join("\n"));
@@ -121,12 +125,19 @@ fn trilogy_card_shows_only_the_current_step_and_required_count() {
     assert_eq!(
         stage_one,
         [
-            "The Manhack Trilogy · Step 1 of 3 · 0:32",
-            "Attack of the Manhacks   0 of 2 done",
-            "[✓] Kill a manhack with the crowbar (optional)",
-            "[ ] Kill 5 manhacks with the .357   3/5   0:08 left!",
-            "[ ] Kill all 10 manhacks",
+            "The Manhack Trilogy",
+            "Step 1 of 3 · 0:32",
+            "Attack of the Manhacks · 1 of 3 done",
+            "[✓] Kill a manhack with the crowbar (optional) · 1/1",
+            "[ ] Kill 5 manhacks with the .357 · 3/5   0:08 left!",
+            "[ ] Kill all 10 manhacks · 4/10",
         ]
+    );
+    let console = runner.session().unwrap().status_lines(now);
+    assert!(
+        console
+            .iter()
+            .any(|line| line.contains("Kill all 10 manhacks") && !line.contains("4/10"))
     );
     println!("{}", stage_one.join("\n"));
 
@@ -136,8 +147,9 @@ fn trilogy_card_shows_only_the_current_step_and_required_count() {
     assert_eq!(
         stage_two,
         [
-            "The Manhack Trilogy · Step 2 of 3 · 0:33",
-            "Manhacks 2: Trash Talk",
+            "The Manhack Trilogy",
+            "Step 2 of 3 · 0:33",
+            "Manhacks 2: Trash Talk · 0 of 1 done",
             "[ ] Throw a manhack gib in the trash can by the cop   2:00 left",
         ]
     );
@@ -145,14 +157,14 @@ fn trilogy_card_shows_only_the_current_step_and_required_count() {
 }
 
 #[test]
-fn completions_are_visible_until_ten_seconds() {
+fn completions_are_visible_until_fifteen_seconds() {
     assert!(completion_visible(Duration::ZERO));
-    assert!(completion_visible(Duration::from_millis(9_999)));
-    assert!(!completion_visible(Duration::from_secs(10)));
+    assert!(completion_visible(Duration::from_millis(14_999)));
+    assert!(!completion_visible(Duration::from_secs(15)));
 }
 
 #[test]
-fn single_task_card_omits_redundant_step_and_unit_count() {
+fn single_task_card_shows_its_unit_count_and_omits_the_step_number() {
     let mut runner = Runner::default();
     runner.load(
         Plan::parse(
@@ -168,7 +180,7 @@ fn single_task_card_omits_redundant_step_and_unit_count() {
     let now = frame(&mut runner, start, 1, &[]);
     assert_eq!(
         live_text(runner.session().unwrap(), now, &words()),
-        ["Single · 0:01", "[ ] Finish the drill   0:39 left",]
+        ["Single", "0:01", "[ ] Finish the drill · 0/1   0:39 left"]
     );
 }
 
@@ -198,18 +210,15 @@ fn finished_card_names_the_stopping_task_and_reached_step() {
         .unwrap();
     let mut text = String::new();
     assert_eq!(
-        task_row(&mut text, &words, task.label, task),
+        task_row(&mut text, &words, task.label, task).urgency,
         Urgency::Warning
     );
     let now = frame(&mut runner, start, 40, &[]);
     let session = runner.session().unwrap();
     let facts = session.header(now);
     assert_eq!(facts.outcome, Some(Outcome::TimedOut));
-    assert_eq!(
-        header(&mut text, &words, &session.plan().title, &facts),
-        Urgency::Critical
-    );
-    assert_eq!(text, "Practice: Timed out");
+    assert_eq!(header(&mut text, &words, &facts), Urgency::Critical);
+    assert_eq!(text, "Timed out");
     cause(
         &mut text,
         &words,

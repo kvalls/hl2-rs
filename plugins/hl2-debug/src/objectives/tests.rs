@@ -871,27 +871,28 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
     ));
     let mut out = String::new();
     let header = rig.runner.session().unwrap().header(rig.now());
-    hud_text::header(&mut out, &words, "Seq", &header);
-    assert_eq!(out, "Seq · Step 1 of 2 · waiting for gameplay");
-    hud_text::header(&mut out, &words, " ", &header);
+    hud_text::header(&mut out, &words, &header);
+    assert_eq!(out, "Step 1 of 2 · waiting for gameplay");
+    assert_eq!(hud_text::title(&words, "Seq"), "Seq");
     assert_eq!(
-        out, "Objectives · Step 1 of 2 · waiting for gameplay",
+        hud_text::title(&words, " "),
+        "Objectives",
         "an untitled plan"
     );
     rig.frame(0.);
     rig.frame(52.);
     let header = rig.runner.session().unwrap().header(rig.now());
-    let urgency = hud_text::header(&mut out, &words, "Seq", &header);
-    assert_eq!(out, "Seq · Step 1 of 2 · 0:52 / 1:00");
+    let urgency = hud_text::header(&mut out, &words, &header);
+    assert_eq!(out, "Step 1 of 2 · 0:52 / 1:00");
     assert_eq!(urgency, hud_text::Urgency::Warning);
     rig.runner.set_paused(true).unwrap();
     rig.frame(6.);
     let header = rig.runner.session().unwrap().header(rig.now());
     assert_eq!(
-        hud_text::header(&mut out, &words, "Seq", &header),
+        hud_text::header(&mut out, &words, &header),
         hud_text::Urgency::Critical
     );
-    assert_eq!(out, "Seq · Step 1 of 2 · 0:58 / 1:00 · PAUSED");
+    assert_eq!(out, "Step 1 of 2 · 0:58 / 1:00 · Paused");
 
     let profiling = Profiling {
         trace: Some(TraceFacts {
