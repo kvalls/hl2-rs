@@ -1,7 +1,7 @@
 //! Read-only views of a session: the HUD rows, `objectives status` and the run report.
 use super::condition::{Progress, targetnames};
 use super::plan::Node;
-use super::runner::{Outcome, Phase, Session, Slot};
+use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ pub struct Header {
     /// The capture budget's wall time.
     pub session: Duration,
     pub deadline: Option<Duration>,
+    pub outcome: Option<Outcome>,
 }
 
 /// A task that can be completed now.
@@ -30,8 +31,16 @@ pub struct ActiveTask<'a> {
     pub remaining: Option<Duration>,
 }
 
-fn left(deadline: Option<f64>, unlocked: Duration, active: Duration) -> Option<Duration> {
-    deadline.map(|d| Duration::from_secs_f64(d).saturating_sub(active.saturating_sub(unlocked)))
+#[derive(Clone, Copy)]
+pub(super) struct TaskTime {
+    pub open: Duration,
+    pub limit: Option<Duration>,
+}
+
+impl TaskTime {
+    pub fn left(self) -> Option<Duration> {
+        self.limit.map(|limit| limit.saturating_sub(self.open))
+    }
 }
 
 fn state(slot: Slot) -> Value {
@@ -42,12 +51,16 @@ fn state(slot: Slot) -> Value {
     }
 }
 
-fn open_seconds(slot: Slot, active: Duration) -> Option<f64> {
+fn open_time(slot: Slot, active: Duration) -> Option<Duration> {
     match slot {
         Slot::Locked => None,
-        Slot::Active { unlocked } => Some(active.saturating_sub(unlocked).as_secs_f64()),
-        Slot::Closed { open_for, .. } => Some(open_for.as_secs_f64()),
+        Slot::Active { unlocked } => Some(active.saturating_sub(unlocked)),
+        Slot::Closed { open_for, .. } => Some(open_for),
     }
+}
+
+fn open_seconds(slot: Slot, active: Duration) -> Option<f64> {
+    open_time(slot, active).map(|open| open.as_secs_f64())
 }
 
 impl Session {
@@ -68,7 +81,47 @@ impl Session {
             total: self.tasks.len(),
             session: self.session_elapsed(now),
             deadline: self.plan.session_deadline_s.map(Duration::from_secs_f64),
+            outcome: self.outcome(),
         }
+    }
+    fn outcome(&self) -> Option<Outcome> {
+        match self.finished? {
+            FinishReason::Stopped => self.stopped_by.map(|(_, outcome)| outcome),
+            FinishReason::SessionTimeout => Some(Outcome::TimedOut),
+            FinishReason::Completed
+                if self.tasks.iter().enumerate().all(|(index, state)| {
+                    self.task(index).optional || state.slot.outcome() == Some(Outcome::Completed)
+                }) && self
+                    .plan
+                    .steps
+                    .iter()
+                    .zip(&self.nodes)
+                    .all(|(node, state)| {
+                        !matches!(node, Node::Group(_))
+                            || state.slot.outcome() == Some(Outcome::Completed)
+                    }) =>
+            {
+                Some(Outcome::Completed)
+            }
+            _ => Some(Outcome::Incomplete),
+        }
+    }
+    pub(super) fn task_time(&self, index: usize, active: Duration) -> Option<TaskTime> {
+        let task = &self.tasks[index];
+        let open = open_time(task.slot, active)?;
+        let node = &self.plan.steps[task.node];
+        // All members unlock on the same objective tick as their group.
+        let group = match node {
+            Node::Group(group) => group.deadline_s,
+            Node::Task(_) => None,
+        };
+        let own = node.tasks()[task.member].deadline_s;
+        let limit = own
+            .into_iter()
+            .chain(group)
+            .filter_map(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .min();
+        Some(TaskTime { open, limit })
     }
     /// The tasks active now, in plan order.
     pub fn active_tasks(&self, now: Instant) -> impl Iterator<Item = ActiveTask<'_>> + '_ {
@@ -77,26 +130,27 @@ impl Session {
             .iter()
             .enumerate()
             .filter_map(move |(index, task)| {
-                let Slot::Active { unlocked } = task.slot else {
+                if !matches!(task.slot, Slot::Active { .. }) {
                     return None;
-                };
-                let node = &self.plan.steps[task.node];
-                let spec = &node.tasks()[task.member];
-                let group = match (node, self.nodes[task.node].slot) {
-                    (Node::Group(g), Slot::Active { unlocked }) => {
-                        left(g.deadline_s, unlocked, active)
-                    }
-                    _ => None,
-                };
-                let own = left(spec.deadline_s, unlocked, active);
+                }
+                let spec = self.task(index);
                 Some(ActiveTask {
                     index,
                     label: &spec.label,
                     optional: spec.optional,
                     progress: task.progress,
-                    remaining: own.into_iter().chain(group).min(),
+                    remaining: self.task_time(index, active).and_then(TaskTime::left),
                 })
             })
+    }
+    /// Final rows use required tasks that actually closed, in plan order.
+    pub fn final_tasks(&self) -> impl Iterator<Item = (usize, Outcome)> + '_ {
+        self.tasks.iter().enumerate().filter_map(|(index, state)| {
+            if self.task(index).optional {
+                return None;
+            }
+            state.slot.outcome().map(|outcome| (index, outcome))
+        })
     }
     /// Every `entity_moved` targetname in the plan, for the adapter's per-map lookup.
     pub fn targetnames(&self) -> Vec<&str> {

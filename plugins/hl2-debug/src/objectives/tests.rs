@@ -587,10 +587,10 @@ fn a_parallel_group_unlocks_the_next_step_once_its_required_tasks_close() {
         [
             "objectives: Groups · running · 2/4 done · 0:00",
             "1. warmup (group) — Warm up: done",
-            "     - light — light: done",
-            "     - smg — smg: done",
-            "     - bonus — bonus (optional): dropped",
-            "2. frag — frag: active",
+            "     - light — light: done (00:00:00)",
+            "     - smg — smg: done (00:00:00)",
+            "     - bonus — bonus (optional): dropped (0/1, 00:00:00)",
+            "2. frag — frag: in progress (00:00:00)",
         ]
     );
     let report = rig.runner.session().unwrap().report(rig.now());

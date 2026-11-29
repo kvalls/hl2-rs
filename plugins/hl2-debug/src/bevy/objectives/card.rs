@@ -5,7 +5,7 @@
 use crate::objectives::hud_text::{self, Urgency, Words};
 use crate::objectives::report::Header;
 use crate::objectives::world::Profiling;
-use crate::objectives::{Phase, Runner};
+use crate::objectives::{Outcome, Phase, Runner};
 use glam::{Vec2, vec2};
 use hl2_ui::gameui::localize::Localization;
 use hl2_ui::hud::WeaponHud;
@@ -48,6 +48,16 @@ impl From<Urgency> for Tone {
     }
 }
 
+impl From<Outcome> for Tone {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Completed => Self::Flash,
+            Outcome::Failed | Outcome::TimedOut => Self::Critical,
+            _ => Self::Normal,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Row {
     text: String,
@@ -60,7 +70,7 @@ struct Row {
 pub(super) struct Frame<'a> {
     pub runner: &'a Runner,
     pub profiling: &'a Profiling,
-    pub recent: &'a [(usize, Instant)],
+    pub recent: &'a [(usize, Outcome, Instant)],
     pub now: Instant,
     pub hud: &'a WeaponHud,
     pub loc: &'a Localization,
@@ -90,7 +100,11 @@ impl Card {
         };
         let viewport = frame.hud.canvas.screen_size();
         let header = session.header(frame.now);
-        let active = session.active_tasks(frame.now).count();
+        let active = if header.phase == Phase::Finished {
+            0
+        } else {
+            session.active_tasks(frame.now).count()
+        };
         let signature = (header.phase, header.closed, active, frame.recent.len());
         let due = self.viewport != viewport
             || self.signature != Some(signature)
@@ -118,6 +132,20 @@ impl Card {
         if !self.text.is_empty() {
             self.row(frame, Tone::Normal, resized);
         }
+        if header.phase == Phase::Finished {
+            for (task, outcome) in session.final_tasks().take(MAX_TASK_ROWS) {
+                self.outcome_row(frame, task, outcome, resized);
+            }
+        } else {
+            self.live_rows(frame, resized);
+        }
+        let rows = self.rows[..self.used].iter().map(|r| r.sizes.as_slice());
+        let scale = hl2_ui::proportional::scale(self.viewport);
+        let pad = vec2(INSET * scale, INSET * scale).trunc();
+        self.size = hud_text::layout(rows, pad, (ROW_GAP * scale).trunc(), &mut self.origins);
+    }
+    fn live_rows(&mut self, frame: &Frame<'_>, resized: bool) {
+        let session = frame.runner.session().expect("session");
         for (shown, task) in session.active_tasks(frame.now).enumerate() {
             if shown == MAX_TASK_ROWS {
                 self.text.clear();
@@ -136,15 +164,15 @@ impl Card {
             }
             self.row(frame, Urgency::of(task.remaining).into(), resized);
         }
-        for &(task, _) in frame.recent {
-            self.label(frame, &session.task(task).label, false);
-            let _ = write!(self.text, "   {}", words.done);
-            self.row(frame, Tone::Flash, resized);
+        for &(task, outcome, _) in frame.recent.iter().rev().take(MAX_TASK_ROWS).rev() {
+            self.outcome_row(frame, task, outcome, resized);
         }
-        let rows = self.rows[..self.used].iter().map(|r| r.sizes.as_slice());
-        let scale = hl2_ui::proportional::scale(self.viewport);
-        let pad = vec2(INSET * scale, INSET * scale).trunc();
-        self.size = hud_text::layout(rows, pad, (ROW_GAP * scale).trunc(), &mut self.origins);
+    }
+    fn outcome_row(&mut self, frame: &Frame<'_>, task: usize, outcome: Outcome, resized: bool) {
+        let spec = frame.runner.session().expect("session").task(task);
+        self.label(frame, &spec.label, spec.optional);
+        let _ = write!(self.text, "   {}", frame.words.outcome(outcome));
+        self.row(frame, outcome.into(), resized);
     }
     /// A task's label into `text`: an installed `#token` resolved, `%command%`s kept for the
     /// hint formatter.

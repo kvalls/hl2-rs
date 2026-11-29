@@ -162,6 +162,9 @@ pub struct Task {
     pub id: String,
     /// Raw text, an installed `#token`, with `%command%` keys.
     pub label: String,
+    /// Optional text following a progress value in the console status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_label: Option<String>,
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
@@ -366,6 +369,15 @@ fn validate_node(node: &Node, steps: &[Node]) -> Result<(), String> {
 
 fn validate_task(task: &Task) -> Result<(), String> {
     let context = |e: String| format!("task {:?}: {e}", task.id);
+    if task
+        .progress_label
+        .as_deref()
+        .is_some_and(|label| label.trim().is_empty() || label.chars().any(char::is_control))
+    {
+        return Err(context(
+            "progress_label needs nonempty single-line text".into(),
+        ));
+    }
     positive(task.deadline_s, "deadline_s").map_err(context)?;
     validate_condition(&task.condition, 0).map_err(context)?;
     if let Some(fail) = &task.fail_if {

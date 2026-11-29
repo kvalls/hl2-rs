@@ -3,6 +3,7 @@
 //! with the retail hint fonts' label sizes, which the host supplies.
 use super::condition::Progress;
 use super::report::Header;
+use super::runner::Outcome;
 use super::world::Profiling;
 use glam::{Vec2, vec2};
 use std::fmt::Write;
@@ -13,6 +14,15 @@ pub const PAUSED: &str = "#HL2RS_ObjectivesPaused";
 pub const RECORDING: &str = "#HL2RS_ObjectivesRecording";
 pub const OPTIONAL: &str = "#HL2RS_ObjectivesOptional";
 pub const DONE: &str = "#HL2RS_ObjectivesDone";
+const FAILED: &str = "#HL2RS_ObjectivesFailed";
+const TIMED_OUT: &str = "#HL2RS_ObjectivesTimedOut";
+const INCOMPLETE: &str = "#HL2RS_ObjectivesIncomplete";
+const SKIPPED: &str = "#HL2RS_ObjectivesSkipped";
+const DROPPED: &str = "#HL2RS_ObjectivesDropped";
+const IN_PROGRESS: &str = "#HL2RS_ObjectivesInProgress";
+const LEFT: &str = "#HL2RS_ObjectivesTimeLeft";
+const REMAINED: &str = "#HL2RS_ObjectivesTimeRemained";
+const TIMEOUT: &str = "#HL2RS_ObjectivesTimeout";
 pub const WAITING: &str = "#HL2RS_ObjectivesWaiting";
 pub const SAMPLES: &str = "#HL2RS_ObjectivesSamples";
 /// Placeholder text for the tokens above, registered by the plugin.
@@ -22,6 +32,15 @@ pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ("HL2RS_ObjectivesRecording", "REC"),
     ("HL2RS_ObjectivesOptional", "optional"),
     ("HL2RS_ObjectivesDone", "DONE"),
+    ("HL2RS_ObjectivesFailed", "FAILED"),
+    ("HL2RS_ObjectivesTimedOut", "TIMED OUT"),
+    ("HL2RS_ObjectivesIncomplete", "INCOMPLETE"),
+    ("HL2RS_ObjectivesSkipped", "SKIPPED"),
+    ("HL2RS_ObjectivesDropped", "DROPPED"),
+    ("HL2RS_ObjectivesInProgress", "in progress"),
+    ("HL2RS_ObjectivesTimeLeft", "left"),
+    ("HL2RS_ObjectivesTimeRemained", "remained"),
+    ("HL2RS_ObjectivesTimeout", "timeout"),
     ("HL2RS_ObjectivesWaiting", "waiting for gameplay"),
     ("HL2RS_ObjectivesSamples", "samples"),
 ];
@@ -34,6 +53,15 @@ pub struct Words {
     pub recording: String,
     pub optional: String,
     pub done: String,
+    pub failed: String,
+    pub timed_out: String,
+    pub incomplete: String,
+    skipped: String,
+    dropped: String,
+    pub in_progress: String,
+    pub left: String,
+    pub remained: String,
+    pub timeout: String,
     pub waiting: String,
     pub samples: String,
 }
@@ -45,8 +73,27 @@ impl Words {
             recording: text(RECORDING),
             optional: text(OPTIONAL),
             done: text(DONE),
+            failed: text(FAILED),
+            timed_out: text(TIMED_OUT),
+            incomplete: text(INCOMPLETE),
+            skipped: text(SKIPPED),
+            dropped: text(DROPPED),
+            in_progress: text(IN_PROGRESS),
+            left: text(LEFT),
+            remained: text(REMAINED),
+            timeout: text(TIMEOUT),
             waiting: text(WAITING),
             samples: text(SAMPLES),
+        }
+    }
+    pub fn outcome(&self, outcome: Outcome) -> &str {
+        match outcome {
+            Outcome::Completed => &self.done,
+            Outcome::Failed => &self.failed,
+            Outcome::TimedOut => &self.timed_out,
+            Outcome::Skipped => &self.skipped,
+            Outcome::Dropped => &self.dropped,
+            Outcome::Incomplete => &self.incomplete,
         }
     }
 }
@@ -77,6 +124,18 @@ pub(super) fn clock(out: &mut String, time: Duration) {
     let _ = write!(out, "{}:{:02}", seconds / 60, seconds % 60);
 }
 
+/// `hh:mm:ss`, used for the console's detailed task timing.
+pub(super) fn full_clock(out: &mut String, time: Duration) {
+    let seconds = time.as_secs();
+    let _ = write!(
+        out,
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    );
+}
+
 /// The header: `<plan title> 2/5 · 0:18 / 1:00 · PAUSED` (completed of all tasks), or the waiting
 /// and finished words. An untitled plan shows the objectives word.
 pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> Urgency {
@@ -103,13 +162,21 @@ pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> 
             let _ = write!(out, " · {}", words.paused);
         }
         Phase::Finished => {
-            let _ = write!(out, " · {}", words.done);
+            let _ = write!(
+                out,
+                " · {}",
+                words.outcome(header.outcome.unwrap_or(Outcome::Incomplete))
+            );
         }
         _ => {}
     }
     let remaining = header.deadline.map(|d| d.saturating_sub(header.session));
     if header.phase == Phase::Finished {
-        Urgency::Normal
+        if matches!(header.outcome, Some(Outcome::Failed | Outcome::TimedOut)) {
+            Urgency::Critical
+        } else {
+            Urgency::Normal
+        }
     } else {
         Urgency::of(remaining)
     }
