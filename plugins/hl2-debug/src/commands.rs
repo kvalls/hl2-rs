@@ -33,6 +33,7 @@ pub enum Request {
     AiEnable(Option<bool>),
     SpawnAt(SpawnAt),
     OnMapLoaded(Option<String>),
+    Caption(String),
     Objectives(crate::objectives::command::Command),
 }
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -124,6 +125,24 @@ const fn command<C: Host>(
         setting: None,
     }
 }
+const fn caption_spec<C: Host>() -> Spec<C> {
+    command(
+        "caption",
+        "caption <text>: show text as a subtitle on the game HUD, whatever the closed-caption setting",
+        &[Arg::Free],
+        caption,
+    )
+}
+
+/// `caption <text>`: the words joined as typed; caption tags such as `<clr:r,g,b>` pass through.
+fn caption<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    let text = args.join(" ");
+    if text.trim().is_empty() {
+        return Err(spec.usage());
+    }
+    Ok(Some(C::effect(Request::Caption(text))))
+}
+
 const fn on_map_loaded_spec<C: Host>() -> Spec<C> {
     command(
         "on_map_loaded",
@@ -148,7 +167,7 @@ const fn map_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 16] {
+pub const fn specs<C: Host>() -> [Spec<C>; 17] {
     [
         command(
             "viewmodel_debug_mode",
@@ -206,6 +225,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 16] {
             spawn_at,
         ),
         on_map_loaded_spec::<C>(),
+        caption_spec::<C>(),
         command(
             "chat_mode",
             "chat_mode <0|1>: route local console submissions to chat",

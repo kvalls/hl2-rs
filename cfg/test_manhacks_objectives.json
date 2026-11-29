@@ -6,6 +6,24 @@
       "label": "Attack of the Manhacks",
       "tasks": [
         {
+          "id": "all",
+          "label": "Kill all 10 manhacks",
+          "optional": true,
+          "on_complete": [
+            "mh_reward_all"
+          ],
+          "on_dropped": [
+            "mh_wave3"
+          ],
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
           "id": "revolver",
           "label": "Kill 5 manhacks with the .357",
           "progress_label": "manhacks with the .357",
@@ -55,24 +73,6 @@
               "require_seen": true
             }
           }
-        },
-        {
-          "id": "all",
-          "label": "Kill all 10 manhacks",
-          "optional": true,
-          "on_complete": [
-            "mh_reward_all"
-          ],
-          "on_dropped": [
-            "mh_wave3"
-          ],
-          "condition": {
-            "entities_alive": {
-              "classname": "npc_manhack",
-              "max": 0,
-              "require_seen": true
-            }
-          }
         }
       ]
     },
@@ -114,7 +114,7 @@
           "label": "Reach the plaza",
           "deadline_s": 60,
           "on_complete": [
-            "echo The Manhack Trilogy is complete."
+            "caption <clr:255,160,40>The Manhack Trilogy is complete."
           ],
           "on_timed_out": [
             "mh_restart"

@@ -1,4 +1,5 @@
-//! Captions for the Console speaker, submitted to the shared game HUD.
+//! Runtime captions submitted to the shared game HUD: the remote Console speaker's chat and
+//! `caption` lines. Runtime speech shows whatever the closed-caption setting says.
 use hl2_ui::closecaption::CaptionHud;
 use source_ui::console::panel::{CHAT_REMOTE_RGB, Level, chat_label_end};
 use std::collections::VecDeque;
@@ -7,10 +8,21 @@ const PENDING_LIMIT: usize = 4;
 const CHARACTER_LIMIT: usize = 512;
 
 #[derive(Default)]
-pub(super) struct RemoteSubtitles(VecDeque<String>);
+pub(super) struct RemoteSubtitles(VecDeque<(String, bool)>);
 
 impl RemoteSubtitles {
+    /// A remote Console chat line: its speaker label stays uncolored, its body takes the remote
+    /// chat color.
     pub(super) fn push(&mut self, text: &str) {
+        self.queue(text, false);
+    }
+
+    /// A `caption` line: shown as written (native caption tags such as `<clr:r,g,b>` pass).
+    pub(super) fn push_caption(&mut self, text: &str) {
+        self.queue(text, true);
+    }
+
+    fn queue(&mut self, text: &str, plain: bool) {
         if text.trim().is_empty() {
             return;
         }
@@ -22,13 +34,18 @@ impl RemoteSubtitles {
         if self.0.len() == PENDING_LIMIT {
             self.0.pop_front();
         }
-        self.0.push_back(text);
+        self.0.push_back((text, plain));
     }
 
     pub(super) fn submit(&mut self, captions: &CaptionHud) {
-        for line in self.0.drain(..) {
+        for (line, plain) in self.0.drain(..) {
             let duration = (4. + line.chars().count() as f32 / 24.).min(15.);
-            captions.speak(&console_speech(&line), duration);
+            if plain {
+                // As written: white by default, colored and styled by its own caption tags.
+                captions.speak(&line, duration);
+            } else {
+                captions.speak(&console_speech(&line), duration);
+            }
         }
     }
 }
@@ -46,6 +63,22 @@ mod tests {
         assert_eq!(
             super::console_speech("Console: <B>bold<B>"),
             "Console:<clr:115,230,255> <B>bold<B>"
+        );
+    }
+
+    #[test]
+    fn caption_lines_queue_as_written_and_chat_lines_keep_their_color() {
+        let mut subtitles = super::RemoteSubtitles::default();
+        subtitles.push_caption("Too slow: three more behind you.");
+        subtitles.push("Console: hi");
+        subtitles.push_caption("   ");
+        let queued: Vec<_> = subtitles.0.iter().cloned().collect();
+        assert_eq!(
+            queued,
+            [
+                ("Too slow: three more behind you.".to_owned(), true),
+                ("Console: hi".to_owned(), false)
+            ]
         );
     }
 }

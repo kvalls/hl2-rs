@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-11-29 — `caption <text>`; the manhack playtest's messages on screen
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — hl2-debug `caption <text>`:
+  - it shows the text as a subtitle on the game HUD through the runtime-speech path the remote
+    Console speaker uses, so it appears whatever the closed-caption setting is;
+  - plain text is white, and the retail caption tags (`<clr:r,g,b>`, `<B>`, `<I>`, `<cr>`) style
+    it through the shared caption HUD;
+  - each line is also logged as `caption: <text>`.
+  `cfg/test_manhacks.cfg` and its plan:
+  - announce rewards, punishments, the second wave and the restart with orange captions
+    (`<clr:255,160,40>`) in place of `echo`;
+  - list the optional "kill all 10" task first in its stage.
+- Why — owner requests: messages visible in play, styled the way retail captions are, ignoring
+  the subtitle setting, with optional tasks ahead of required ones.
+- Tested how — hl2-debug tests, including `caption_lines_queue_as_written_and_chat_lines_keep_their_color`;
+  the full validation; the packaged `test_manhacks` replay (its timeout punishment logs the
+  orange caption).
+- Result — passes.
+- Still broken or not tested — how the caption looks on screen, in a live run.
+- Next — merge the card layout (Codex, `codex/objectives-card`).
+
 ## 2026-11-29 — The manhack trilogy in one plan file
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

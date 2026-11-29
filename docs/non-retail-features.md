@@ -211,6 +211,15 @@ Delivery condition: `{"deliver": {"parent_classname": "npc_manhack", "mins": [x,
 or with the gravity gun) since the task unlocked, is let go and its centre is inside the world box.
 A gib held inside the box, or one lying there that was never carried, does not count.
 
+**`caption <text>`.** Shows the text as a subtitle on the game HUD for 4-15 seconds (by length),
+through the same runtime-speech path as the remote Console speaker, so it appears whatever the
+Options > Audio closed-caption setting is. Plain text is white; the retail caption tags style it
+the same way the installed captions are, through the shared caption HUD: `<clr:r,g,b>` colors the
+text after it, `<B>` and `<I>` toggle bold and italic, `<cr>` breaks the line. The line is also
+logged to the console as `caption: <text>`. The manhack playtest writes its objective messages in
+orange, `caption <clr:255,160,40>Too slow: three more behind you.`, apart from the game's white
+captions and the agent's cyan chat.
+
 **`on_map_loaded ["line"]`.** Runs one console line once the next gameplay map has finished
 loading, after the loading screen; a failed load drops it with a console line. No argument prints
 the pending line, `""` clears it, and a new line replaces the pending one. Retail console scripts

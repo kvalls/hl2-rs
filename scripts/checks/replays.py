@@ -1422,7 +1422,7 @@ def check_test_manhacks():
     late = run.sample("complete")["gameplay"]
     spawned = [e for e in late["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
     holds("the timeout's punishment spawned three more manhacks",
-          len(spawned) == 13 and any("Too slow: three more behind you." in line for line in output),
+          len(spawned) == 13 and any(line == "caption: <clr:255,160,40>Too slow: three more behind you." for line in output),
           len(spawned))
 
 

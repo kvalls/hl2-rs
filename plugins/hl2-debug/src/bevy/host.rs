@@ -214,6 +214,11 @@ impl RuntimeExtension for State {
                 command,
             ),
             crate::commands::Request::AgentCaption(line) => self.subtitles.push(&line),
+            crate::commands::Request::Caption(line) => {
+                // Logged too, so a replay or the console history shows what was captioned.
+                ui.source.log(format!("caption: {line}"));
+                self.subtitles.push_caption(&line);
+            }
             crate::commands::Request::OnMapLoaded(line) => {
                 commands::on_map_loaded(&mut self.on_map_loaded, ui, line)
             }
