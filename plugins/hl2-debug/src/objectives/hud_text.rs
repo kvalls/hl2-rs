@@ -2,12 +2,16 @@
 //! the console's localization once per plan; rows are written into reused buffers and laid out
 //! with the retail hint fonts' label sizes, which the host supplies.
 use super::condition::Progress;
-use super::report::Header;
-use super::runner::Outcome;
+use super::report::{Header, StepRow, TaskRow};
+use super::runner::{FinishReason, Outcome, Phase};
 use super::world::Profiling;
 use glam::{Vec2, vec2};
 use std::fmt::Write;
 use std::time::Duration;
+
+#[cfg(test)]
+#[path = "card_tests.rs"]
+mod card_tests;
 
 pub const TITLE: &str = "#HL2RS_Objectives";
 pub const PAUSED: &str = "#HL2RS_ObjectivesPaused";
@@ -43,6 +47,19 @@ pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ("HL2RS_ObjectivesTimeout", "timeout"),
     ("HL2RS_ObjectivesWaiting", "waiting for gameplay"),
     ("HL2RS_ObjectivesSamples", "samples"),
+    ("HL2RS_ObjectivesStep", "Step"),
+    ("HL2RS_ObjectivesSteps", "Steps"),
+    ("HL2RS_ObjectivesReachedStep", "Reached step"),
+    ("HL2RS_ObjectivesOf", "of"),
+    ("HL2RS_ObjectivesCountDone", "done"),
+    ("HL2RS_ObjectivesResultComplete", "Complete"),
+    ("HL2RS_ObjectivesResultFailed", "Failed"),
+    ("HL2RS_ObjectivesResultTimedOut", "Timed out"),
+    ("HL2RS_ObjectivesResultIncomplete", "Incomplete"),
+    ("HL2RS_ObjectivesSessionDeadline", "Session deadline"),
+    ("HL2RS_ObjectivesTraceSizeLimit", "Trace size limit"),
+    ("HL2RS_ObjectivesStopped", "Stopped"),
+    ("HL2RS_ObjectivesTotalTime", "Total time"),
 ];
 
 /// The card's words, localized.
@@ -64,6 +81,19 @@ pub struct Words {
     pub timeout: String,
     pub waiting: String,
     pub samples: String,
+    step: String,
+    steps: String,
+    reached_step: String,
+    of: String,
+    count_done: String,
+    complete_result: String,
+    failed_result: String,
+    timed_out_result: String,
+    incomplete_result: String,
+    session_deadline: String,
+    trace_size_limit: String,
+    stopped: String,
+    total_time: String,
 }
 impl Words {
     pub fn resolve(text: impl Fn(&str) -> String) -> Self {
@@ -84,6 +114,19 @@ impl Words {
             timeout: text(TIMEOUT),
             waiting: text(WAITING),
             samples: text(SAMPLES),
+            step: text("#HL2RS_ObjectivesStep"),
+            steps: text("#HL2RS_ObjectivesSteps"),
+            reached_step: text("#HL2RS_ObjectivesReachedStep"),
+            of: text("#HL2RS_ObjectivesOf"),
+            count_done: text("#HL2RS_ObjectivesCountDone"),
+            complete_result: text("#HL2RS_ObjectivesResultComplete"),
+            failed_result: text("#HL2RS_ObjectivesResultFailed"),
+            timed_out_result: text("#HL2RS_ObjectivesResultTimedOut"),
+            incomplete_result: text("#HL2RS_ObjectivesResultIncomplete"),
+            session_deadline: text("#HL2RS_ObjectivesSessionDeadline"),
+            trace_size_limit: text("#HL2RS_ObjectivesTraceSizeLimit"),
+            stopped: text("#HL2RS_ObjectivesStopped"),
+            total_time: text("#HL2RS_ObjectivesTotalTime"),
         }
     }
     pub fn outcome(&self, outcome: Outcome) -> &str {
@@ -94,6 +137,14 @@ impl Words {
             Outcome::Skipped => &self.skipped,
             Outcome::Dropped => &self.dropped,
             Outcome::Incomplete => &self.incomplete,
+        }
+    }
+    fn result(&self, outcome: Option<Outcome>) -> &str {
+        match outcome {
+            Some(Outcome::Completed) => &self.complete_result,
+            Some(Outcome::Failed) => &self.failed_result,
+            Some(Outcome::TimedOut) => &self.timed_out_result,
+            _ => &self.incomplete_result,
         }
     }
 }
@@ -136,17 +187,27 @@ pub(super) fn full_clock(out: &mut String, time: Duration) {
     );
 }
 
-/// The header: `<plan title> 2/5 · 0:18 / 1:00 · PAUSED` (completed of all tasks), or the waiting
-/// and finished words. An untitled plan shows the objectives word.
+/// Plan title, step position and capture clock, or the finished outcome.
 pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> Urgency {
-    use super::runner::Phase;
     out.clear();
     let title = if title.trim().is_empty() {
         &words.title
     } else {
         title
     };
-    let _ = write!(out, "{title} {}/{}", header.completed, header.total);
+    out.push_str(title);
+    if header.phase == Phase::Finished {
+        let _ = write!(out, ": {}", words.result(header.outcome));
+        return if matches!(header.outcome, Some(Outcome::Failed | Outcome::TimedOut)) {
+            Urgency::Critical
+        } else {
+            Urgency::Normal
+        };
+    }
+    if header.steps > 1 {
+        out.push_str(" · ");
+        step_position(out, words, &words.step, header.step.max(1), header.steps);
+    }
     if header.phase == Phase::Armed {
         let _ = write!(out, " · {}", words.waiting);
         return Urgency::Normal;
@@ -157,29 +218,103 @@ pub fn header(out: &mut String, words: &Words, title: &str, header: &Header) -> 
         out.push_str(" / ");
         clock(out, deadline);
     }
-    match header.phase {
-        Phase::Paused => {
-            let _ = write!(out, " · {}", words.paused);
-        }
-        Phase::Finished => {
-            let _ = write!(
-                out,
-                " · {}",
-                words.outcome(header.outcome.unwrap_or(Outcome::Incomplete))
-            );
-        }
-        _ => {}
+    if header.phase == Phase::Paused {
+        let _ = write!(out, " · {}", words.paused);
     }
-    let remaining = header.deadline.map(|d| d.saturating_sub(header.session));
-    if header.phase == Phase::Finished {
-        if matches!(header.outcome, Some(Outcome::Failed | Outcome::TimedOut)) {
-            Urgency::Critical
+    Urgency::of(header.deadline.map(|d| d.saturating_sub(header.session)))
+}
+
+fn step_position(out: &mut String, words: &Words, label: &str, step: usize, total: usize) {
+    let _ = write!(out, "{label} {step} {} {total}", words.of);
+}
+
+pub fn step_row(out: &mut String, words: &Words, label: &str, step: &StepRow<'_>) {
+    out.clear();
+    out.push_str(label);
+    if step.required > 1 {
+        let _ = write!(
+            out,
+            "   {} {} {} {}",
+            step.completed, words.of, step.required, words.count_done
+        );
+    }
+}
+
+pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>) -> Urgency {
+    out.clear();
+    let marker = match task.outcome {
+        Some(Outcome::Completed) => "[✓]",
+        Some(Outcome::Failed | Outcome::TimedOut) => "[!]",
+        _ => "[ ]",
+    };
+    let _ = write!(out, "{marker} {label}");
+    if task.outcome != Some(Outcome::Completed) {
+        count(out, task.progress, false);
+    }
+    let urgency = Urgency::of(task.remaining);
+    if let Some(remaining) = task.remaining {
+        out.push_str("   ");
+        clock(out, remaining);
+        let _ = write!(out, " {}", words.left);
+        if urgency != Urgency::Normal {
+            out.push('!');
+        }
+    }
+    if task.optional {
+        let _ = write!(out, " ({})", words.optional);
+    }
+    urgency
+}
+
+/// A completed task remains on the HUD for ten wall-clock seconds.
+pub fn completion_visible(age: Duration) -> bool {
+    age < Duration::from_secs(10)
+}
+
+fn count(out: &mut String, progress: Progress, parenthesized: bool) {
+    if let Progress::Count { done, of } = progress
+        && of > 1
+    {
+        if parenthesized {
+            let _ = write!(out, " ({}/{of})", done.min(of));
         } else {
-            Urgency::Normal
+            let _ = write!(out, "   {}/{of}", done.min(of));
         }
-    } else {
-        Urgency::of(remaining)
     }
+}
+
+pub fn cause(
+    out: &mut String,
+    words: &Words,
+    reason: Option<FinishReason>,
+    outcome: Option<Outcome>,
+    task_or_group: Option<(&str, Progress)>,
+) {
+    out.clear();
+    if let Some((label, progress)) = task_or_group {
+        let _ = write!(out, "{}: {label}", words.result(outcome));
+        count(out, progress, true);
+        return;
+    }
+    let label = match reason {
+        Some(FinishReason::SessionTimeout) => &words.session_deadline,
+        Some(FinishReason::DiskLimit) => &words.trace_size_limit,
+        Some(FinishReason::Manual) => &words.stopped,
+        _ => return,
+    };
+    out.push_str(label);
+}
+
+pub fn finished_summary(out: &mut String, words: &Words, header: &Header) {
+    out.clear();
+    let label = if header.outcome == Some(Outcome::Completed) {
+        &words.steps
+    } else {
+        &words.reached_step
+    };
+    step_position(out, words, label, header.step, header.steps);
+    let _ = write!(out, " · {} ", words.total_time);
+    clock(out, header.session);
 }
 
 /// The capture row while a profiler records: `REC 0:24 / 1:00 · 410 MB / 2048 MB`, or the
@@ -247,10 +382,11 @@ pub fn progress(out: &mut String, progress: Progress, remaining: Option<Duration
 }
 
 /// Places rows of inline labels: each row's labels left to right, vertically centered in the
-/// row, rows stacked with `gap`. Writes each label's origin into `origins` (reusing its rows)
+/// row, with `gap` between rows and an extra gap before each section. Writes each label's
+/// origin into `origins` (reusing its rows)
 /// and returns the panel size, with `pad` around the content.
 pub fn layout<'a>(
-    rows: impl Iterator<Item = &'a [Vec2]>,
+    rows: impl Iterator<Item = (&'a [Vec2], f32)>,
     pad: Vec2,
     gap: f32,
     origins: &mut Vec<Vec<Vec2>>,
@@ -258,7 +394,8 @@ pub fn layout<'a>(
     let mut y = pad.y;
     let mut width: f32 = 0.;
     let mut count = 0;
-    for (index, sizes) in rows.enumerate() {
+    for (index, (sizes, section_gap)) in rows.enumerate() {
+        y += section_gap;
         if origins.len() <= index {
             origins.push(Vec::new());
         }

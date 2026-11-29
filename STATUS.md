@@ -1,5 +1,16 @@
 # STATUS
 
+## Objectives card step and task layout (2026-11-29)
+
+The debug HUD shows the current step and its task markers, the required task count
+when a step has multiple required tasks, and a text warning during short countdowns.
+Completed tasks show `[✓]` and stay visible for ten seconds. The layout gives the
+title and visible step sections more space while keeping current-step tasks together.
+Finished cards show the result, stopping cause when available, step position and
+elapsed time. Console status still lists the entire plan. Portable and Bevy tests
+cover the text from a single task, the first two steps of the trilogy and a timeout.
+Packaged visual checks, frame-time measurement and Windows runtime are **not tested**.
+
 ## Console scripts and the station manhack playtest (2026-11-29)
 
 `exec`, `alias` and `wait` run through a tick-based console command buffer (docs/gameui.md
