@@ -3228,8 +3228,16 @@ Task markers distinguish open, completed and failed work. Optional rows have a s
 and appear before required rows so they can be attempted before the group closes.
 A countdown gains an exclamation mark along with the warning color in the last ten
 seconds. A completed task's `[✓]` row flashes and plays the preloaded
-`ui/buttonclickrelease.wav`. The row stays visible for ten wall-clock seconds, including
+`ui/buttonclickrelease.wav`. The row stays visible for fifteen wall-clock seconds, including
 after a step advances or the plan finishes.
+
+Card layout (owner review, 2026-11-29): the header takes two lines, the plan title in the
+installed bold hint face, then `Step N of M · m:ss[ · Paused]` with state words in sentence
+case, then a spacer. The step line is the step title in bold with ` · K of N done`, where the
+count includes optional tasks, then a spacer. Every countable task shows its tracking after
+` · `, and the tracking text (`2/10`, `K of N done`) is bold. An `entities_alive` clear
+(`max` 0, `require_seen`) counts the peak seen alive minus those alive now. The open and done
+markers share one measured column, so labels line up.
 
 On finish, the card shows the outcome, the stopping task or group when available, the
 step reached and total time, and up to six rows of recent optional completions and

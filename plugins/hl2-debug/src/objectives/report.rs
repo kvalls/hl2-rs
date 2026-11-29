@@ -40,7 +40,7 @@ pub struct TaskRow<'a> {
 pub struct StepRow<'a> {
     pub label: &'a str,
     pub completed: usize,
-    pub required: usize,
+    pub total: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -178,15 +178,13 @@ impl Session {
         let mut row = StepRow {
             label: group_label(group),
             completed: 0,
-            required: 0,
+            total: group.tasks.len(),
         };
-        for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
-            if !spec.optional {
-                row.required += 1;
-                row.completed +=
-                    usize::from(self.tasks[task].slot.outcome() == Some(Outcome::Completed));
-            }
-        }
+        row.completed = self.nodes[index]
+            .tasks
+            .clone()
+            .filter(|&task| self.tasks[task].slot.outcome() == Some(Outcome::Completed))
+            .count();
         Some(row)
     }
     pub fn step_tasks(
@@ -212,7 +210,13 @@ impl Session {
             step: task.node + 1,
             label: &spec.label,
             optional: spec.optional,
-            progress: task.progress,
+            progress: if task.progress == Progress::None {
+                task.condition
+                    .as_ref()
+                    .map_or(Progress::None, super::condition::Tracker::cleared)
+            } else {
+                task.progress
+            },
             remaining: matches!(task.slot, Slot::Active { .. })
                 .then(|| self.task_time(index, active).and_then(TaskTime::left))
                 .flatten(),

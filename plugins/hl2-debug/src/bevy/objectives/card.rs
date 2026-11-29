@@ -14,6 +14,7 @@ use hl2_ui::hud::key_hint::{HintLabel, labels};
 use source_ui::canvas::{Color, Rect};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_millis(100);
@@ -75,6 +76,18 @@ struct Row {
     sizes: Vec<Vec2>,
     tone: Tone,
     section: Section,
+    style: RowStyle,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum RowStyle {
+    #[default]
+    Plain,
+    Bold,
+    Task {
+        marker: &'static str,
+        count: Option<Range<usize>>,
+    },
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -82,6 +95,7 @@ enum Section {
     #[default]
     Header,
     Summary,
+    StepHeading(usize),
     Step(usize),
 }
 
@@ -108,6 +122,7 @@ pub(super) struct Card {
     origins: Vec<Vec<Vec2>>,
     size: Vec2,
     viewport: Vec2,
+    marker_width: f32,
     refreshed: Option<Instant>,
     signature: Option<(Phase, usize, usize, usize)>,
 }
@@ -138,6 +153,19 @@ impl Card {
         let session = frame.runner.session().expect("session");
         let words = frame.words;
         self.used = 0;
+        if resized || self.marker_width == 0. {
+            self.marker_width = hud_text::TASK_MARKERS.iter().fold(0f32, |width, marker| {
+                width.max(
+                    frame
+                        .hud
+                        .hint_label_size(&HintLabel {
+                            text: (*marker).to_owned(),
+                            key: false,
+                        })
+                        .x,
+                )
+            });
+        }
         self.completions.resize(header.total, None);
         self.completions.fill(None);
         for &(index, outcome, at) in frame.recent {
@@ -148,7 +176,16 @@ impl Card {
             }
         }
         let title = resolve_label(frame.loc, &session.plan().title);
-        let urgency = hud_text::header(&mut self.text, words, title, header);
+        self.text.clear();
+        self.text.push_str(hud_text::title(words, title));
+        self.styled_row(
+            frame,
+            Tone::Normal,
+            resized,
+            Section::Header,
+            RowStyle::Bold,
+        );
+        let urgency = hud_text::header(&mut self.text, words, header);
         self.row(frame, urgency.into(), resized, Section::Header);
         if header.phase == Phase::Finished {
             self.finished_rows(frame, session, header, resized);
@@ -183,7 +220,13 @@ impl Card {
         if let Some(group) = session.step_row(step) {
             let label = resolve_label(frame.loc, group.label);
             hud_text::step_row(&mut self.text, frame.words, label, &group);
-            self.row(frame, Tone::Normal, resized, Section::Step(step));
+            self.styled_row(
+                frame,
+                Tone::Normal,
+                resized,
+                Section::StepHeading(step),
+                RowStyle::Bold,
+            );
         }
         for optional in [true, false] {
             for task in session.step_tasks(step, frame.now, optional) {
@@ -229,9 +272,9 @@ impl Card {
     ) {
         *shown += 1;
         if *shown <= MAX_TASK_ROWS {
-            let urgency = self.task_text(frame, task);
-            let tone = self.task_tone(task, frame.now, urgency);
-            self.row(frame, tone, resized, Section::Step(task.step));
+            let text = self.task_text(frame, task);
+            let tone = self.task_tone(task, frame.now, text.urgency);
+            self.task_row(frame, task.step, tone, resized, text);
         }
     }
     fn task_visible(&self, task: TaskRow<'_>) -> bool {
@@ -293,12 +336,12 @@ impl Card {
         for (index, outcome) in optional_completions.chain(session.final_tasks()) {
             let task = session.task_row(index, active);
             if self.task_visible(task) {
-                self.task_text(frame, task);
+                let text = self.task_text(frame, task);
                 if outcome != Outcome::Completed {
                     let _ = write!(self.text, "   {}", frame.words.outcome(outcome));
                 }
                 let tone = self.task_tone(task, frame.now, Urgency::Normal);
-                self.row(frame, tone, resized, Section::Step(task.step));
+                self.task_row(frame, task.step, tone, resized, text);
                 remaining -= 1;
                 if remaining == 0 {
                     break;
@@ -306,7 +349,7 @@ impl Card {
             }
         }
     }
-    fn task_text(&mut self, frame: &Frame<'_>, task: TaskRow<'_>) -> Urgency {
+    fn task_text(&mut self, frame: &Frame<'_>, task: TaskRow<'_>) -> hud_text::TaskText {
         hud_text::task_row(
             &mut self.text,
             frame.words,
@@ -314,8 +357,37 @@ impl Card {
             task,
         )
     }
+    fn task_row(
+        &mut self,
+        frame: &Frame<'_>,
+        step: usize,
+        tone: Tone,
+        resized: bool,
+        text: hud_text::TaskText,
+    ) {
+        self.styled_row(
+            frame,
+            tone,
+            resized,
+            Section::Step(step),
+            RowStyle::Task {
+                marker: text.marker,
+                count: text.count,
+            },
+        );
+    }
     /// Takes `text` as the next row; its labels are rebuilt only when the text changed.
     fn row(&mut self, frame: &Frame<'_>, tone: Tone, resized: bool, section: Section) {
+        self.styled_row(frame, tone, resized, section, RowStyle::Plain);
+    }
+    fn styled_row(
+        &mut self,
+        frame: &Frame<'_>,
+        tone: Tone,
+        resized: bool,
+        section: Section,
+        style: RowStyle,
+    ) {
         if self.rows.len() == self.used {
             self.rows.push(Row::default());
         }
@@ -323,14 +395,36 @@ impl Card {
         self.used += 1;
         row.tone = tone;
         row.section = section;
-        if row.text == self.text && !resized {
+        if row.text == self.text && row.style == style && !resized {
             return;
         }
         row.text.clone_from(&self.text);
-        row.labels = labels(&row.text, frame.loc, frame.keys).unwrap_or_default();
+        row.labels.clear();
+        match &style {
+            RowStyle::Plain => append_labels(&mut row.labels, &row.text, frame, false),
+            RowStyle::Bold => append_labels(&mut row.labels, &row.text, frame, true),
+            RowStyle::Task { marker, count } => {
+                row.labels.push(HintLabel {
+                    text: (*marker).to_owned(),
+                    key: false,
+                });
+                let body = marker.len();
+                if let Some(count) = count {
+                    append_labels(&mut row.labels, &row.text[body..count.start], frame, false);
+                    append_labels(&mut row.labels, &row.text[count.clone()], frame, true);
+                    append_labels(&mut row.labels, &row.text[count.end..], frame, false);
+                } else {
+                    append_labels(&mut row.labels, &row.text[body..], frame, false);
+                }
+            }
+        }
         row.sizes.clear();
         row.sizes
             .extend(row.labels.iter().map(|l| frame.hud.hint_label_size(l)));
+        if matches!(style, RowStyle::Task { .. }) {
+            row.sizes[0].x = self.marker_width;
+        }
+        row.style = style;
     }
     fn paint(&self, frame: &Frame<'_>) {
         let scale = hl2_ui::proportional::scale(self.viewport);
@@ -361,6 +455,15 @@ impl Card {
                 .hud
                 .draw_hint_labels(corner, &row.labels, origins, color);
         }
+    }
+}
+
+fn append_labels(out: &mut Vec<HintLabel>, text: &str, frame: &Frame<'_>, bold: bool) {
+    if let Some(mut runs) = labels(text, frame.loc, frame.keys) {
+        if bold {
+            runs.iter_mut().for_each(|label| label.key = true);
+        }
+        out.append(&mut runs);
     }
 }
 

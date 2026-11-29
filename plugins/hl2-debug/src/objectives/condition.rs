@@ -68,7 +68,7 @@ enum NodeState {
         matched: u64,
     },
     EntitiesAlive {
-        seen_above_max: bool,
+        peak: usize,
     },
     /// Remains the player has held since unlock.
     Deliver {
@@ -88,18 +88,26 @@ pub struct Eval<'a, 'w> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tracker {
     states: Vec<NodeState>,
+    cleared: Progress,
 }
 impl Tracker {
     pub fn new(condition: &Condition, world: &WorldSnapshot<'_>) -> Self {
         let mut states = Vec::new();
         initial_states(condition, world, &mut states);
-        Self { states }
+        Self {
+            states,
+            cleared: Progress::None,
+        }
+    }
+    pub fn cleared(&self) -> Progress {
+        self.cleared
     }
     /// Whether the condition holds now, and its progress. Call only on live frames: holds
     /// neither advance nor reset while the session is paused.
     pub fn evaluate(&mut self, condition: &Condition, eval: &Eval<'_, '_>) -> (bool, Progress) {
         let mut cursor = 0;
         let mut progress = Progress::None;
+        self.cleared = Progress::None;
         let met = self.node(condition, eval, &mut cursor, &mut progress);
         (met, progress)
     }
@@ -330,13 +338,22 @@ impl Tracker {
         max: Option<usize>,
         require_seen: bool,
     ) -> bool {
-        let NodeState::EntitiesAlive { seen_above_max } = &mut self.states[index] else {
+        let NodeState::EntitiesAlive { peak } = &mut self.states[index] else {
             unreachable!("entities_alive state")
         };
         let alive = world.entities.alive_count(classname);
-        *seen_above_max |= max.is_some_and(|m| alive > m);
+        *peak = (*peak).max(alive);
+        if max == Some(0) && require_seen && *peak > 0 {
+            note(
+                &mut self.cleared,
+                Progress::Count {
+                    done: (*peak - alive) as u64,
+                    of: *peak as u64,
+                },
+            );
+        }
         min.is_none_or(|m| alive >= m)
-            && max.is_none_or(|m| alive <= m && (!require_seen || *seen_above_max))
+            && max.is_none_or(|m| alive <= m && (!require_seen || *peak > m))
     }
     /// Met once a remain the player held since unlock is let go inside the box.
     fn deliver(
@@ -386,8 +403,7 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
             matched: 0,
         },
         Condition::EntitiesAlive { classname, max, .. } => NodeState::EntitiesAlive {
-            seen_above_max: max
-                .is_some_and(|m| world.entities.alive_count(classname.as_deref()) > m),
+            peak: max.map_or(0, |_| world.entities.alive_count(classname.as_deref())),
         },
         Condition::Deliver { .. } => NodeState::Deliver {
             carried: Vec::new(),

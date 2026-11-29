@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-11-29 — Objectives card: two-line header, bold step titles and tracking, 15 s done rows
+
+- Agent/model — Codex (GPT-6 family; exact model id not recorded) wrote the card changes on
+  `codex/objectives-card-2`; Claude Code desktop (claude-opus-5-5) merged, documented and
+  committed.
+- Changed — the objectives card follows the owner's review:
+  - a two-line header: the bold plan title, then `Step N of M · time · Paused` in sentence case,
+    then a spacer;
+  - the step line is a bold step title with ` · K of N done`, counting optional tasks, then a
+    spacer;
+  - every countable task shows its tracking in bold, including an `entities_alive` clear
+    (peak seen alive minus alive now, e.g. `Kill all 10 manhacks · 2/10`);
+  - the open and done markers share one measured width;
+  - done rows stay 15 s.
+  Bold uses the installed bold hint face.
+- Why — owner review of the card.
+- Tested how — Codex: 73 portable and 111 Bevy hl2-debug tests, strict Clippy, fmt. After the
+  merge: the full validation and the packaged `test_manhacks` replay.
+- Result — passes.
+- Still broken or not tested — the card's look in a live run.
+- Next — none.
+
 ## 2026-11-29 — Batch `spawn_at`; manhack waves as one batch each
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

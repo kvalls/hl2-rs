@@ -94,10 +94,10 @@ fn group_timeout_keeps_the_task_result_for_the_finished_card() {
     );
     let mut text = String::new();
     assert_eq!(
-        hud_text::header(&mut text, &test_words(), "Drill", &header),
+        hud_text::header(&mut text, &test_words(), &header),
         hud_text::Urgency::Critical
     );
-    assert_eq!(text, "Drill: Timed out");
+    assert_eq!(text, "Timed out");
     assert!(
         runner
             .outputs()
