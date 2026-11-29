@@ -17,13 +17,15 @@ Packaged visual checks, frame-time measurement and Windows runtime are **not tes
 section 11, "Console scripts"); retail `give <classname>` gives weapons and items. With
 `hl2-debug`, `exec test_manhacks` from anywhere loads `d1_trainstation_02` fresh and, through
 `on_map_loaded`, places and equips the player (suit, crowbar, .357 6 + 6, 100 armor), spawns ten
-manhacks and loads the three-stage plan file `cfg/test_manhacks_objectives.json` (the courtyard, three gibs
+manhacks and loads the three-stage plan file `cfg/test_manhacks_objectives.json` (the courtyard, two gibs
 carried to the trash can, the reborn manhack lured to the plaza doors for a rebel squad), whose
 outcome hooks reward or punish (docs/non-retail-features.md). The packaged `test_manhacks` replay
 checks the reload, setup, stage 1 closed by commanded kills, the .357 timeout and its punishment
 wave, the SMG reward, the drop wave, and stage 3 by command (boss and rebel spawns, finale
-captions); carrying gibs, rebels killing the boss in play, the .357 reward and the restart are
-unit-tested or untested, the main-menu start and Windows runtime are **not tested**.
+captions). The boss has no NPC target under `notarget` and acquires the visible player
+when it is turned off. Carrying gibs, luring the boss along the route, rebels killing the
+boss in play, the .357 reward and the restart are unit-tested or untested. The main-menu
+start and Windows runtime are **not tested**.
 Effects of a remote command run without gameplay are deferred as remote, like delayed remote
 commands.
 

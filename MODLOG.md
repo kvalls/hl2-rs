@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-11-29 — Two gibs and a player-targeted manhack boss
+
+- Agent/model — Codex desktop (GPT-6 family, exact model ID not recorded).
+- Changed — Stage 2 requires two distinct delivered gibs. The boss spawn uses the existing
+  one-way `SetRelationship` input so it hunts the player and ignores terminal citizens.
+  The rebel squad can still target the boss when it arrives.
+- Why — The boss chose terminal citizens and left the player with nothing to lure.
+- Tested how — `ONLY=test_manhacks JOBS=1 NO_BUILD=1 python3 scripts/checks/replays.py`
+  on macOS, using the packaged finale build. Workspace validation checks the live stage 2
+  HUD at `0/2` and validates the replay placement against the owned map.
+- Result — The boss had no alternate target with `notarget` on. It chose the player and
+  moved about 20 units horizontally toward them after `notarget` was turned off.
+- Still broken or not tested — Manual gib delivery, the full lure route, a rebel landing
+  the killing shot, and Windows runtime are **not tested**.
+- Next — Check the full lure in ordinary play.
+
 ## 2026-11-29 — Manhack trilogy finale: three gibs, the reborn manhack and the rebel squad
 
 - Agent/model — Claude Code desktop (claude-opus-5-5); the finale idea is the owner's, and

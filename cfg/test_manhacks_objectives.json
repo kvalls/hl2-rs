@@ -74,7 +74,7 @@
       "tasks": [
         {
           "id": "trash",
-          "label": "Throw 3 manhack gibs in the trash can by the cop",
+          "label": "Throw 2 manhack gibs in the trash can by the cop",
           "progress_label": "gibs in the trash",
           "deadline_s": 120,
           "on_complete": [
@@ -86,7 +86,7 @@
           "condition": {
             "deliver": {
               "parent_classname": "npc_manhack",
-              "count": 3,
+              "count": 2,
               "mins": [
                 -3726,
                 -936,

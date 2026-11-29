@@ -251,14 +251,15 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG).
   Killing one with the crowbar is optional (two batteries); if the required tasks close first it
   is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
-- stage 2: carry three manhack gibs (+USE; the gravity gun comes later in the campaign) to the
+- stage 2: carry two manhack gibs (+USE; the gravity gun comes later in the campaign) to the
   trash can next to the can cop and let them go inside within two minutes. Gibs fade 25 seconds
   after they fall once out of view, so pick them up soon;
-- stage 3, "Return of the Manhack": the three gibs combine and come back to life above the can
+- stage 3, "Return of the Manhack": the two gibs combine and come back to life above the can
   as one practically unkillable manhack (5000 health, set by `ent_fire mh_boss sethealth`).
+  Its one-way `SetRelationship` overrides make the player its only hostile target.
   Lead it to the plaza doors (`station_entrance`); as you reach them a rebel squad appears just
   behind the doors and, three seconds on, the boss drops to 1 health, so the first rebel hit
-  finishes it (rebels and manhacks are enemies). Killing it with the crowbar yourself first is
+  finishes it. The rebels still target it. Killing it with the crowbar yourself first is
   optional. Missing stage 2 or 3 starts over (`map` and `on_map_loaded` again).
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias

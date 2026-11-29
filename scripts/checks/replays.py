@@ -1428,9 +1428,19 @@ def check_test_manhacks():
           len(by_class("npc_citizen") + by_class("npc_citizen_rebel")) == 4
           and any(e.get("request", {}).get("name") == "mh_boss" for e in by_class("npc_manhack")),
           [e.get("request") for e in finale["npc_spawns"][-6:]])
+    ignored = run.sample("boss_no_target")["gameplay"]
+    boss, = (spawn["entity"] for spawn in ignored["npc_spawns"]
+             if spawn["request"].get("name") == "mh_boss")
+    player_id = 2 * sys.maxsize + 1  # AI serializes the player as usize::MAX.
+    ai = ignored["ai"]
+    holds("the boss has a hostile player relationship but no alternate target under notarget",
+          ai["ignore_player"] and [boss, player_id, "HT"] in ai["relationship_overrides"]
+          and ai["actors"][str(boss)]["npc"]["enemy"] is None, ai["relationship_overrides"])
+    chase = run.sample("boss_chase")["gameplay"]["ai"]
+    expect("the boss acquires the visible player", chase["actors"][str(boss)]["npc"]["enemy"], player_id)
     holds("the finale's captions ran",
           all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
-              for text in ("Three gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",
+              for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",
                            "The Manhack Trilogy is complete.")),
           [line for line in output if line.startswith("caption:")])
     late = run.sample("complete")["gameplay"]
