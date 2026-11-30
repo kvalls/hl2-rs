@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-11-30 — Static decals no longer mirror on mirrored face textures
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — `modkit_core::decals::static_decal` takes its axes from the new `decal_axes`.
+  This keeps the receiving face's texture v (down) axis. When the face texture is mirrored
+  (u x v along the face normal), it reverses u so the decal reads left to right from the
+  front. Splitting out the helper also brought `static_decal` under the 100-line limit; the
+  architecture baseline was tightened.
+- Why — owner report with a retail comparison: on d1_trainstation_02's plaza, the
+  `decals/decal_posters001a/002a` infodecals on the stone pillar and the shopfront were
+  mirrored left to right. An owned-install probe found those receivers have left-handed
+  texture axes (u x v = +normal, e.g. the -X pillar face at -1944 -1798 135). Correctly
+  drawn posters sit on faces with Hammer's default mapping (u x v = -normal). Retail draws
+  both upright and unmirrored.
+- Tested how —
+  - new unit test: the same wall mapped with u along +X and along -X puts the decal's
+    u = 0 edge on the viewer's left both times and keeps v = 0 on top;
+  - existing decal tests; the full local validation;
+  - a packaged capture at the owner's view (setpos -2687.54 -1124.46 128.03, setang
+    16.18 340.36 0): both poster groups now match retail;
+  - packaged replays `campaign`, `hud_aspect` and `flashlight_shadows`.
+- Result — passes.
+- Still broken or not tested — the full replay suite; Windows runtime. Impact decals
+  (`project`) keep their own basis and are unchanged.
+- Next — none.
+
 ## 2026-11-30 — Translucent surfaces no longer cast flashlight shadows
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

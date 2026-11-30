@@ -307,9 +307,6 @@
   "crates/hl2-ui/src/hud.rs::load": [
    151
   ],
-  "crates/modkit-core/src/decals.rs::static_decal": [
-   101
-  ],
   "crates/modkit-core/src/movement.rs::step": [
    227
   ],
@@ -339,12 +336,12 @@
   ]
  },
  "min_tests": {
-  "hl2-advanced-options": 55,
-  "hl2-bevy": 331,
-  "hl2-debug": 113,
+  "hl2-advanced-options": 56,
+  "hl2-bevy": 332,
+  "hl2-debug": 114,
   "hl2-simulation": 922,
-  "hl2-ui": 364,
-  "modkit-core": 78,
+  "hl2-ui": 367,
+  "modkit-core": 79,
   "source-assets": 146,
   "source-ui": 163
  },
