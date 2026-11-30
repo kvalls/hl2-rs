@@ -8,6 +8,9 @@ use hl2_ui::{
 #[derive(Debug)]
 pub struct AdvancedPolicy;
 impl VideoExtension for AdvancedPolicy {
+    fn fov_range(&self) -> (f32, f32) {
+        crate::fov::fov_range()
+    }
     fn render_budget(&self, video: &VideoSettings) -> hl2_ui::extensions::RenderBudget {
         crate::settings::potato_budget(&video.advanced)
     }

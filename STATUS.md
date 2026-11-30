@@ -2774,7 +2774,7 @@ Current private handoff: work/publishing/research-native-exit-continuation-20261
 
 - **Video Advanced FOV options cvar parity (`crates/hl2-ui/src/console`, `crates/hl2-ui/src/console/commands`):**
   - Implemented console cvars for all FOV sliders in Options > Video > Advanced:
-    - `fov_desired`: retail cvar alias for `fov`, queries and assigns desired horizontal 4:3 field of view (50..120).
+    - `fov_desired`: retail cvar alias for `fov`, queries and assigns desired horizontal 4:3 field of view (retail 75..110; 50..120 with `hl2-advanced-options`).
     - `vertical_fov`: queries, assigns, and clamps vertical field of view (0 = automatic, clamped to 40..100).
     - `viewmodel_fov`: queries, assigns, and clamps viewmodel field of view (40..80, default 54).
   - All three cvars integrate directly with camera rendering in `hl2-bevy::simulation` (`self.fov`, `self.vertical_fov`, `self.viewmodel_fov`) and `hl2-bevy::video`.

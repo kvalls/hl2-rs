@@ -6,7 +6,7 @@ current behavior; implementation history is in [GameUI notes](gameui.md).
 
 They are optional source-built plugins, both on by default, and a build can leave
 either out ([plugins](plugins.md)). `hl2-advanced-options` owns motion blur tiers,
-aspect choices, the keep-or-revert dialog, the FOV sliders and portrait and ultrawide
+aspect choices, the keep-or-revert dialog, the FOV sliders, the wider console FOV and portrait and ultrawide
 weapon framing. `hl2-debug` owns the debug modes below, the F1, F2, F3, F4 and F10 keys and G. It also adds
 `mainmenu` (show the main menu), lets `exec` read `cfg/` beside the launch folder before the
 game's own files, and lets `spawn_at` and the F4 panel spawn named variants such as
@@ -60,6 +60,12 @@ The current trigger compares aspect-ratio choices: changing only the resolution
 within the same aspect ratio, or only the display mode, does not open this dialog.
 It is therefore not a confirmation for every resolution change. The dialog shares
 `source-ui::MessageBox` layout with the quit and return-to-menu confirmations.
+
+## Wider console FOV
+
+Retail keeps `fov` and `fov_desired` within its Options slider, 75–110 degrees. With
+`hl2-advanced-options` the console accepts 50–120. A value outside retail's range stays
+saved without the plugin, which then uses it clamped to 75–110.
 
 ## Vertical FOV slider
 

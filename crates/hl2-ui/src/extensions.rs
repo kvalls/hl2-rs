@@ -9,7 +9,9 @@ mod framing;
 mod video;
 pub use confirmation::{Confirmation, ConfirmationHandler};
 pub use framing::{FramingEdits, FramingProfiles, ViewmodelFraming, STANDARD_PROFILE};
-pub use video::{RenderBudget, VideoExtension, VideoPolicy, RETAIL_VIEWMODEL_FOV};
+pub use video::{
+    RenderBudget, VideoExtension, VideoPolicy, RETAIL_FOV_RANGE, RETAIL_VIEWMODEL_FOV,
+};
 
 /// A contributor's rule: the menu background keeps its standard (4:3) presentation (blur
 /// artwork and field of view) on wide frames when it returns true for the video settings.

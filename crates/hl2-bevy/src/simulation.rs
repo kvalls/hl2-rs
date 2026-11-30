@@ -240,7 +240,7 @@ impl Simulation {
         target: &crate::startup::StartupTarget,
     ) {
         self.video_policy = options.config.video.policy.clone();
-        self.fov = options.config.video.fov;
+        self.fov = options.config.video.effective_fov();
         self.projection_parameter = options.config.video.projection_parameter();
         self.standard_background = !options.config.video.background_uses_widescreen(true);
         self.viewmodel_fov = options.config.video.effective_viewmodel_fov();
@@ -481,7 +481,7 @@ impl Simulation {
         cfg: &hl2_ui::config::Config,
     ) {
         self.video_policy = cfg.video.policy.clone();
-        self.fov = cfg.video.fov;
+        self.fov = cfg.video.effective_fov();
         self.projection_parameter = cfg.video.projection_parameter();
         self.standard_background = !cfg.video.background_uses_widescreen(true);
         self.viewmodel_fov = cfg.video.effective_viewmodel_fov();

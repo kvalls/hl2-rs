@@ -15,7 +15,8 @@ pub(super) fn fov_value(console: &Console) -> Option<String> {
 }
 
 pub(super) fn set_fov(console: &mut Console, arg: &str) -> Result<(), Invalid> {
-    console.config.video.fov = parse::<f32>(arg)?.clamp(50.0, 120.0);
+    let (min, max) = console.config.video.policy.0.fov_range();
+    console.config.video.fov = parse::<f32>(arg)?.clamp(min, max);
     Ok(())
 }
 

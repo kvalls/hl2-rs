@@ -261,9 +261,9 @@ fov
     value Some("100")
   x: error "fov [degrees]: query or set camera field of view"
     value Some("75")
-  9: ApplyConfig [video.fov: 75.0 -> 50.0]
-    | fov 50
-    value Some("50")
+  9: ApplyConfig []
+    | fov 75
+    value Some("75")
   1 1: error "fov [degrees]: query or set camera field of view"
     value Some("75")
 fov_desired
@@ -275,9 +275,9 @@ fov_desired
     value Some("100")
   x: error "fov_desired [degrees]: query or set desired field of view (alias for fov)"
     value Some("75")
-  9: ApplyConfig [video.fov: 75.0 -> 50.0]
-    | fov 50
-    value Some("50")
+  9: ApplyConfig []
+    | fov 75
+    value Some("75")
   1 1: error "fov_desired [degrees]: query or set desired field of view (alias for fov)"
     value Some("75")
 mat_aaquality

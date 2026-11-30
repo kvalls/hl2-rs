@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 #[derive(Deserialize)]
 struct Tuning {
     video_confirm_seconds: f64,
+    fov_range: (f32, f32),
     vertical_fov_range: (f32, f32),
     viewmodel_fov_range: (f32, f32),
     world_fov_offset: Offsets,
@@ -18,6 +19,10 @@ static TUNING: LazyLock<Tuning> = LazyLock::new(|| {
 });
 pub fn video_confirm_seconds() -> f64 {
     TUNING.video_confirm_seconds
+}
+/// The console `fov`/`fov_desired` range, wider than retail's 75..110.
+pub fn fov_range() -> (f32, f32) {
+    TUNING.fov_range
 }
 pub fn vertical_fov_range() -> (f32, f32) {
     TUNING.vertical_fov_range

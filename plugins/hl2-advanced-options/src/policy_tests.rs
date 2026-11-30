@@ -426,3 +426,15 @@ fn the_motion_blur_cvar_returns_to_the_retail_tiers() {
         crate::motion_blur::MotionBlurMode::Enabled
     );
 }
+
+#[test]
+fn the_policy_widens_the_console_fov_range_past_retail() {
+    let mut console = console();
+    console.submit("fov 120");
+    assert_eq!(console.config.video.fov, 120.);
+    assert_eq!(console.config.video.effective_fov(), 120.);
+    console.submit("fov 40");
+    assert_eq!(console.config.video.fov, 50., "the plugin's own floor");
+    let saved = Config::from_json(br#"{ "video": { "fov": 120 } }"#).unwrap();
+    assert_eq!(with_policy(saved).video.effective_fov(), 120.);
+}

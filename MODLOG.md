@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-11-30 — Console FOV: retail range in core, the wider one in hl2-advanced-options
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed —
+  - Core now uses and sets `fov`/`fov_desired` within retail's 75..110, the installed
+    FovSlider bounds, through a new `VideoExtension::fov_range` (default `RETAIL_FOV_RANGE`)
+    and `VideoSettings::effective_fov`. The Options slider shares the same constant.
+  - `hl2-advanced-options` returns 50..120 from its tuning file.
+  - Loading no longer clamps the saved value (it only resets a non-finite one). A value
+    outside retail's range survives a build without the plugin, which uses it clamped.
+- Why — owner: non-retail stored settings belong to `hl2-advanced-options`. The settings
+  audit found `fov` stored 50..120 against retail's 75..110.
+- Tested how —
+  - new core and plugin tests: a saved 120 is kept but used as 110 without the plugin and as
+    120 with it; the console floor is 50 with the plugin and 75 without;
+  - the updated cvar golden transcript; workspace tests; the full local validation;
+  - the full packaged replay suite, 113 of 113.
+- Result — passes.
+- Still broken or not tested —
+  - the Options and console window positions are still stored across runs (owner chose to
+    leave them);
+  - Windows runtime.
+- Next — none.
+
 ## 2026-11-29 — Non-retail commands and command output out of core
 
 - Agent/model — Claude Code desktop (claude-opus-5-5). Its audit and review subagents ran on the

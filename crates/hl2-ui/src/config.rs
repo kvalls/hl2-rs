@@ -335,6 +335,13 @@ impl VideoSettings {
         self.policy.0.viewmodel_fov(self)
     }
 
+    /// The field of view in use: the stored `fov_desired` within the policy's range (retail's
+    /// 75..110 without one). The stored value is kept as saved.
+    pub fn effective_fov(&self) -> f32 {
+        let (min, max) = self.policy.0.fov_range();
+        self.fov.clamp(min, max)
+    }
+
     /// Effective artwork variant; presentation aspect and gameplay FOV are independent.
     pub fn background_uses_widescreen(&self, widescreen: bool) -> bool {
         widescreen && !self.standard_background.0.is_some_and(|rule| rule(self))
@@ -841,7 +848,10 @@ impl Config {
             2.,
             defaults.gamepad.aim_assist_scale,
         );
-        clamp(&mut self.video.fov, 50., 120., defaults.video.fov);
+        // Kept as saved: the policy's range applies when it is used (`effective_fov`).
+        if !self.video.fov.is_finite() {
+            self.video.fov = defaults.video.fov;
+        }
         self.gameplay.skill = self.gameplay.skill.clamp(1, 3);
         drop_legacy_bindings(&mut self.keys);
         self.gameplay.clean_background();
@@ -1003,6 +1013,15 @@ mod tests {
         assert!(Config::from_json(b"not json").is_none());
         assert_eq!(HdrMode::from_level(1), Some(HdrMode::Bloom));
         assert_eq!(HdrMode::from_level(3), None);
+    }
+
+    #[test]
+    fn a_saved_fov_outside_retail_is_kept_but_used_within_retail_bounds() {
+        let saved = Config::from_json(br#"{ "video": { "fov": 120 } }"#).unwrap();
+        assert_eq!(saved.video.fov, 120., "kept for the policy that set it");
+        assert_eq!(saved.video.effective_fov(), 110.);
+        let low = Config::from_json(br#"{ "video": { "fov": 50 } }"#).unwrap();
+        assert_eq!(low.video.effective_fov(), 75.);
     }
 
     #[test]
