@@ -705,6 +705,36 @@ fn picked_up_debris_hits_npcs_until_it_sleeps() {
     assert_eq!(groups(&physics), DEBRIS_GROUPS);
 }
 #[test]
+fn a_prop_created_asleep_stays_asleep_on_fixed_geometry() {
+    // The synthetic prop rests on a static copy of itself. With SF_PHYSPROP_START_ASLEEP
+    // the fixed body under it never wakes it (IVP tests only moving objects; Rapier
+    // 0.36 wakes a body on every new contact unless the contact filter drops it).
+    for (flags, asleep) in [("1", true), ("0", false)] {
+        let mut world = native_prop_world();
+        let mut floor = world.model_instances[0].clone();
+        floor.origin.z -= 40.;
+        world.model_instances[0].kind = "prop_physics".into();
+        world.model_instances[0].entity = Some(0);
+        world.model_instances.push(floor);
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "prop_physics".into()),
+                ("spawnflags".into(), flags.into()),
+            ],
+        });
+        let mut physics = Physics::new(&world);
+        let body = physics.dynamic[&0];
+        let start = physics.bodies[body].translation();
+        for _ in 0..20 {
+            physics.tick(TICK);
+        }
+        assert_eq!(physics.bodies[body].is_sleeping(), asleep, "flags {flags}");
+        if asleep {
+            assert_eq!(physics.bodies[body].translation(), start);
+        }
+    }
+}
+#[test]
 fn hinged_prop_keeps_its_pivot_while_ropes_stay_off() {
     let (mut physics, body) = constrained_prop(&[
         ("classname", "phys_hinge"),

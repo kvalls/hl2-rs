@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 mod brush_entities;
 mod diagnostics;
+mod hooks;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
 mod physbox;
@@ -543,105 +544,6 @@ impl WorldSideMaterials {
             .max_by(|a, b| a.normal.dot(outward).total_cmp(&b.normal.dot(outward)))
     }
 }
-impl PhysicsHooks for WorldSideMaterials {
-    /// The player controller's contact filter: the shadow touches only movable
-    /// (dynamic) bodies within the push mass limit, never world geometry, doors or
-    /// the object the player holds.
-    fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        if self.hitboxes.contains(&context.collider1) || self.hitboxes.contains(&context.collider2)
-        {
-            return None;
-        }
-        if let (Some(a), Some(b)) = (context.rigid_body1, context.rigid_body2) {
-            if let (Some(ra), Some(rb)) = (self.ragdoll_bodies.get(&a), self.ragdoll_bodies.get(&b))
-            {
-                if ra == rb && !self.ragdoll_pairs.contains(&(a, b)) {
-                    return None;
-                }
-            }
-        }
-        if self.clip_brushes.contains(&context.collider1)
-            || self.clip_brushes.contains(&context.collider2)
-        {
-            return None;
-        }
-        if !self.world_disabled_bodies.is_empty() {
-            let world = |c| {
-                context
-                    .colliders
-                    .get(c)
-                    .is_some_and(|c| c.parent().is_none() && c.user_data == 0)
-            };
-            let disabled = |b: Option<RigidBodyHandle>| {
-                b.is_some_and(|b| self.world_disabled_bodies.contains(&b))
-            };
-            if (disabled(context.rigid_body1) && world(context.collider2))
-                || (disabled(context.rigid_body2) && world(context.collider1))
-            {
-                return None;
-            }
-        }
-        if !self.disabled_pairs.is_empty() {
-            let entity = |c| {
-                context
-                    .colliders
-                    .get(c)
-                    .and_then(|c| (c.user_data as usize).checked_sub(1))
-            };
-            if let (Some(a), Some(b)) = (entity(context.collider1), entity(context.collider2)) {
-                if self.disabled_pairs.contains(&(a.min(b), a.max(b))) {
-                    return None;
-                }
-            }
-        }
-        let other = if self.shadow.contains(&context.collider1) {
-            context.rigid_body2
-        } else if self.shadow.contains(&context.collider2) {
-            context.rigid_body1
-        } else {
-            return Some(SolverFlags::COMPUTE_RIGID_IMPULSES);
-        };
-        let (handle, body) = other.and_then(|h| context.bodies.get(h).map(|b| (h, b)))?;
-        (body.is_dynamic()
-            && body.mass() <= PLAYER_PUSH_MASS_LIMIT
-            && !self.shadow_excluded.contains(&handle))
-        .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
-    }
-    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
-        // VPhysics keeps one collision margin per contact pair, but Rapier adds both
-        // colliders' skins: two props would rest a full margin further apart than a
-        // prop on the floor (owner report: stacked crates sat higher than native).
-        let colliders = context.colliders;
-        let skin = |c| colliders.get(c).map_or(0., |c| c.contact_skin());
-        let shared = skin(context.collider1).min(skin(context.collider2));
-        let (collider1, collider2) = (context.collider1, context.collider2);
-        let ModifiableContacts::Rigid(manifold) = &mut context.contacts else {
-            return;
-        };
-        if shared > 0. {
-            for contact in manifold.solver_contacts.iter_mut() {
-                contact.dist += shared;
-            }
-            return;
-        }
-        let n = *manifold.normal;
-        let (side, other) = if let Some(side) = self.side(collider1, n) {
-            (side, collider2)
-        } else if let Some(side) = self.side(collider2, -n) {
-            (side, collider1)
-        } else {
-            return;
-        };
-        // Multiply combine, as for every other surfaceprop pair.
-        let (friction, restitution) = colliders
-            .get(other)
-            .map_or((1., 0.), |c| (c.friction(), c.restitution()));
-        // Rapier 0.36 keeps friction and restitution per manifold (0.26: per contact,
-        // where every contact got these same values).
-        *manifold.friction = side.friction * friction;
-        *manifold.restitution = side.restitution * restitution;
-    }
-}
 #[derive(Default)]
 pub struct Physics {
     pub bodies: RigidBodySet,
@@ -890,6 +792,7 @@ impl Physics {
         }
         p.add_constraints(world);
         p.add_collision_pairs(world);
+        p.filter_sleeping_contacts();
         p.refresh_queries();
         p
     }
@@ -1400,6 +1303,7 @@ impl Physics {
         if let Some(body) = handle.and_then(|h| self.bodies.get_mut(h)) {
             body.recompute_mass_properties_from_colliders(&self.colliders);
         }
+        self.filter_sleeping_contacts();
     }
     /// Dynamic bodies the island manager keeps awake.
     pub fn awake_bodies(&self) -> usize {
