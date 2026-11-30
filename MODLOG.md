@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-11-30 — Translucent surfaces no longer cast flashlight shadows
+
+- Agent/model — Claude Code desktop (claude-opus-5-5).
+- Changed — `SourceMaterial::specialize` gives translucent materials (Blend, Add, Multiply)
+  a depth pipeline with no fragment stage, no depth write and a `Never` depth compare, so
+  their draws in light depth views rasterize nothing. Their colour pipelines are unchanged.
+  `MaterialKey` gains `translucent`; the rule is `casts_depth`.
+- Why — owner report: with the flashlight on at High shadow detail, dark slabs and wedges
+  appeared on the floor and wall by the d1_trainstation_02 soda machine. Bevy queues
+  translucent meshes as shadow casters. There, the two additive `effects/vol_light128x256`
+  light-shaft models cast those shapes. Source draws only opaque and alpha-tested surfaces
+  into the flashlight depth view.
+- Tested how —
+  - a new unit test for `casts_depth` and the `translucent` key; the full local validation;
+  - packaged captures at the owner's view (setpos -3786.55 -794.60 128.03, setang
+    19.48 -9.198 0). With the flashlight on, High minus Low changed 28,992 pixels before the
+    fix and 526 after. The shapes are gone at 1280x720 and 3456x2168;
+  - packaged replays `flashlight_shadows` (alpha-tested fence and actor casters still cast),
+    `flashlight_viewmodel`, `flashlight_availability` and `power_hud`.
+- Result — passes. The change only removes depth writes. Frame time was not compared
+  beyond the single capture runs.
+- Still broken or not tested — the full replay suite; Windows runtime.
+- Next — none.
+
 ## 2026-11-30 — Console FOV: retail range in core, the wider one in hl2-advanced-options
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

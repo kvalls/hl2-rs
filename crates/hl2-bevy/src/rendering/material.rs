@@ -348,6 +348,7 @@ pub struct MaterialKey {
     may_discard: bool,
     model_lit: bool,
     envmap: bool,
+    translucent: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -358,6 +359,10 @@ impl From<&SourceMaterial> for MaterialKey {
                 || material.dynamic.z >= 0.
                 || (material.parameters.w > 0.5 && material.parameters.w < 1.5),
             envmap: material.envmap_tint.w > 0.5,
+            translucent: matches!(
+                material.alpha,
+                AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply
+            ),
         }
     }
 }
@@ -389,6 +394,16 @@ impl bevy::pbr::Material for SourceMaterial {
             key.bind_group_data.two_sided,
             key.mesh_key,
         );
+        if !casts_depth(key.bind_group_data.translucent, key.mesh_key) {
+            // Bevy queues translucent meshes into light depth views too; the pipeline keeps
+            // its vertex stage (the draw stays valid) but rasterizes no depth.
+            descriptor.fragment = None;
+            if let Some(depth) = &mut descriptor.depth_stencil {
+                depth.depth_write_enabled = Some(false);
+                depth.depth_compare = Some(bevy::render::render_resource::CompareFunction::Never);
+            }
+            return Ok(());
+        }
         if let Some(fragment) = &mut descriptor.fragment {
             if key.bind_group_data.may_discard {
                 fragment.shader_defs.push("SOURCE_MAY_DISCARD".into());
@@ -402,6 +417,16 @@ impl bevy::pbr::Material for SourceMaterial {
         }
         Ok(())
     }
+}
+
+/// Source renders only opaque and alpha-tested surfaces into the flashlight's depth view
+/// (translucent renderables are drawn after it), so a light shaft or a fading ragdoll casts
+/// no flashlight shadow. Translucent materials reach a pipeline without a blend state only
+/// as shadow casters: the camera prepasses take opaque and alpha-masked meshes alone.
+fn casts_depth(translucent: bool, mesh_key: MeshPipelineKey) -> bool {
+    !translucent
+        || mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS)
+            != MeshPipelineKey::BLEND_OPAQUE
 }
 
 /// Bevy's prepass culls nothing unless the material says so. A motion prepass must match the
@@ -723,6 +748,50 @@ mod tests {
             Some(Face::Back)
         );
         assert_eq!(faces_culled(Some(Face::Back), true, colour), None);
+    }
+
+    #[test]
+    fn translucent_materials_draw_colour_but_cast_no_light_depth() {
+        let shadow = MeshPipelineKey::DEPTH_PREPASS;
+        assert!(casts_depth(false, shadow));
+        assert!(!casts_depth(true, shadow));
+        for blend in [
+            MeshPipelineKey::BLEND_ALPHA,
+            MeshPipelineKey::BLEND_PREMULTIPLIED_ALPHA,
+            MeshPipelineKey::BLEND_MULTIPLY,
+        ] {
+            assert!(casts_depth(true, blend | shadow));
+        }
+        let mut images = Assets::<Image>::default();
+        let white = images.add(image(1, 1, vec![255; 4], false));
+        let (cube, cookie) = (Handle::default(), Handle::default());
+        let key = |data: MaterialData| {
+            MaterialKey::from(&make_material(
+                &data,
+                white.clone(),
+                white.clone(),
+                None,
+                (&white, &cube, &cookie),
+            ))
+            .translucent
+        };
+        assert!(!key(MaterialData::default()));
+        assert!(!key(MaterialData {
+            alpha_cutoff: Some(0.5),
+            ..Default::default()
+        }));
+        for (translucent, additive, modulate) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            assert!(key(MaterialData {
+                translucent,
+                additive,
+                modulate,
+                ..Default::default()
+            }));
+        }
     }
 
     #[test]
