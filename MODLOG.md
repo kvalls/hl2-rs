@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-11-30 — Retail differences sweep
+
+- Agent/model — Claude Code desktop (claude-opus-5-5) with workflow subagents (same model).
+- Changed — new docs/retail-differences.md: about 60 verified gaps between retail and HL2-RS
+  in HUD/GameUI/input, world rendering, map entities, audio and player systems. Each gap
+  gives retail behavior, the HL2-RS state, installed-content counts, and whether the docs
+  already tracked it. Linked from the README's "Fidelity work remaining" and from
+  docs/features.md. Corrected DESIGN.md, which claimed that `env_message` plays its
+  `messagesound`; the code does not.
+- Why — owner request after the flashlight and decal fixes: find what HL2-RS misses
+  compared to retail and document it.
+- Tested how — six read-only finders, one per area, compared HL2-RS code against the Source
+  SDK, the installed files and two screenshots of the d1_trainstation_02 plaza. One
+  verifier per area then tried to refute each claim: 69 of 77 confirmed, 8 partial,
+  0 refuted. Merging duplicates left about 60 gaps. Documentation checks only.
+- Result — documented. Among the gaps not tracked before: the HUD and captions read hl2's
+  `ClientScheme.res` instead of hl2_complete's (wrong caption fonts, slanted italics); no
+  pickup history; most Keyboard-page actions do nothing when bound; no wall chargers, item
+  or ammo crates; no `$detail` textures; scene speech not played from loudspeakers.
+- Still broken or not tested — it compares code, files and two screenshots, not a
+  playthrough. Episodic, Episode Two and Lost Coast content was not counted.
+- Next — the caption/HUD scheme source is in the current UI scope and visible in normal play.
+
 ## 2026-11-30 — Static decals no longer mirror on mirrored face textures
 
 - Agent/model — Claude Code desktop (claude-opus-5-5).

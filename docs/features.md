@@ -1,6 +1,6 @@
 # Implemented features
 
-Detailed list of what the Rust rewrite implements today, moved out of the README. Items describe implemented behavior and, where stated, its test scope; none of them establishes 1:1 fidelity. Evidence and test scope are in [validation](validation.md), [performance](performance.md) and the newest [MODLOG](../MODLOG.md) entries; current problems are in [STATUS](../STATUS.md). Remaining gaps are listed in the README under "Fidelity work remaining".
+Detailed list of what the Rust rewrite implements today, moved out of the README. Items describe implemented behavior and, where stated, its test scope; none of them establishes 1:1 fidelity. Evidence and test scope are in [validation](validation.md), [performance](performance.md) and the newest [MODLOG](../MODLOG.md) entries; current problems are in [STATUS](../STATUS.md). Remaining gaps are listed in the README under "Fidelity work remaining" and, by area, in [retail differences](retail-differences.md).
 
 - Read-only VPK v1/v2 and loose content mounting, map ZIP content, custom content directories/VPKs, CRC checks, bounded readers.
 - BSP 19/20 and compressed lumps, world geometry, brush submodels, displacement geometry and collision, duplicate entity outputs.
