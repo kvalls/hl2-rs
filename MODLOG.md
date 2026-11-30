@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-11-30 — Objectives and scenarios documentation
+
+- Agent/model — Claude Code desktop (claude-opus-5-5), Codex desktop (exact model not recorded).
+- Changed — documented the scenario, plan controls, RCON workflow and capture slicing.
+- Why — make timed playtests repeatable and explain how to restart them and measure tasks.
+- Tested how — reviewed the runner and capture code and loaded the README plan headlessly.
+- Result — the flashlight task became active and the marker task stayed locked.
+- Still broken or not tested — completing the route in ordinary play and live capture retries are **not tested**.
+- Next — use an objectives plan to label task windows in a live capture.
+
 ## 2026-11-30 — Retail differences sweep
 
 - Agent/model — Claude Code desktop (claude-opus-5-5) with workflow subagents (same model).

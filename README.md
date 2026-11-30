@@ -206,6 +206,7 @@ temporary settings, and current limits.
 | Viewmodel FOV slider | Options > Video > Advanced: the weapon camera's base FOV. |
 | Viewmodel debug mode | Console: `viewmodel_debug_mode 1`; tune weapon FOV and position offsets for the current aspect profile. |
 | Menu background debug mode | Console from the main menu: `background_debug_mode 1`; compare background FOV, blur opacity and chapter artwork. |
+| Objectives and scenarios | Console: `exec test_manhacks` runs a scenario; `objectives load <plan.json>` runs your own timed tasks (see [Objectives and scenarios](#objectives-and-scenarios)). |
 | Live AI debug session | Invoke `/hl2-session` in Claude Code, Codex, or Gemini (see [Live AI debug session](#live-ai-debug-session-hl2-session)). |
 | Performance tracing | Invoke `/hl2-performance-trace` in Claude Code, Codex, or Gemini (see [Performance tracing](#performance-tracing-hl2-performance-trace)). |
 
@@ -215,6 +216,72 @@ Normal artwork keeps its authored 4:3 proportions by cropping the top and bottom
 on wide frames. The background camera follows the same crop while enabled;
 `0` preserves the existing camera FOV behavior. It is saved independently of debug mode. While background debug is enabled, `-`
 toggles it and the overlay shows its state.
+
+### Objectives and scenarios
+
+The `hl2-debug` plugin (on by default) runs timed objective plans: a card at the top right
+lists the tasks you can do now, with live progress, keys and timers, and every transition
+is stamped into the run report. A **scenario** is a console script in `cfg/` that sets the
+game up (map, loadout, spawns) and loads a plan. Every command below works in the console,
+as a `+` launch argument and over RCON. Run the game from the repository root: plan and
+`exec` paths are relative to the working directory, and `exec` reads its `cfg/` first.
+
+**Run a scenario.** `exec test_manhacks` works from the main menu, on any map or after a
+run: it loads `d1_trainstation_02` fresh, places and equips you, spawns the manhacks and
+loads `cfg/test_manhacks_objectives.json`, three stages whose outcomes give rewards or
+punishments. Enter it again to start over.
+
+**Write a plan.** Try this JSON plan on `d1_trainstation_02` with the HEV suit
+equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
+
+```json
+{
+  "title": "Flashlight tour",
+  "start_mode": "on_gameplay",
+  "on_finish": "keep_open",
+  "steps": [
+    {"id": "light", "label": "Turn on the flashlight %impulse 100%",
+     "condition": {"flashlight": {"on": true, "require_change": true}}},
+    {"id": "walk", "label": "Walk to the marker", "deadline_s": 60,
+     "condition": {"reach": {"pos": [-3728, -700, 128], "radius": 48}},
+     "on_complete": ["caption <clr:255,160,40>Found it."]}
+  ]
+}
+```
+
+- Steps run in order; `after: [ids]` unlocks a step by other steps instead, and a
+  `{"group": id, "tasks": [...]}` step runs its tasks together (`optional` members,
+  `min_completed`).
+- Conditions: `reach`, `hold`, `flashlight`, `weapon_equipped`, `loadout_owned`,
+  `shots_fired`, `projectile_spawned`, `gibs_created`, `launch_impact`, `entity_spawned`,
+  `entity_moved`, `kills`, `entities_alive`, `deliver`, combined with `all`, `any`, `not`;
+  `fail_if` fails a task.
+- Each task can run console lines `on_start`, `on_complete`, `on_failed`, `on_timed_out` and
+  `on_dropped`: `give`, `spawn_at`, `ent_fire`, `caption`, `exec`, or `objectives push` /
+  `load` to chain the next plan.
+- `start_mode`: `on_gameplay`, `after_profile_warmup` or `manual`. `on_finish`:
+  `keep_open`, `finish_trace` or `auto_exit`. `session_deadline_s` and `trace_budget_mb` bound
+  a capture.
+
+**Manage a plan.**
+
+| Command | Effect |
+| --- | --- |
+| `objectives load <path>` | Loads asynchronously. On success it replaces the current plan and progress. Reload to reset or apply edits. |
+| `objectives push "<json>"` | Arms an inline plan; write its quotes as `'` (the console strips `"`). |
+| `objectives start` | Starts any armed plan on the next live gameplay frame. Restarts a finished plan from the beginning. |
+| `objectives pause` / `resume` | Holds and resumes task timers. Menus, the console, loading and death pause them by themselves. |
+| `objectives skip [id]` | Closes every active task, or one task or group, as skipped. |
+| `objectives stop` | Finishes the plan now and runs its `on_finish` action. |
+| `objectives clear` | Drops the plan and its card. |
+| `objectives status` | Lists every step and task with its state and progress. |
+
+**Make a scenario.** Put a `cfg/<name>.cfg` script next to its plan: `sv_cheats 1`, then
+`on_map_loaded <alias>` before `map <name>` so setup runs once the map has loaded, the
+setup alias (`setpos`/`setang`, `give`, `spawn_at`) and `objectives load cfg/<name>.json`;
+outcome lines call the script's reward and punishment aliases. `exec <name>` runs it.
+Fields, conditions and the report format: [non-retail features](docs/non-retail-features.md)
+"Debug objectives" and docs/DESIGN.md "Debug objectives".
 
 ### Live AI debug session (`/hl2-session`)
 
