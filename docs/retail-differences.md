@@ -13,89 +13,100 @@ and Lost Coast content was not counted, and multiplayer is out of scope. An item
 is not proven to match retail. Items already tracked elsewhere say where; the rest were not
 named in the docs before this sweep.
 
-Fixed during the sweep (MODLOG 2026-11-30):
+## Tracking
+
+This file is the backlog of retail differences. Every agent keeps it current:
+- Before work on a retail difference, find its row (or add one in the matching section)
+  and set Status to `in progress (<agent>, <date>)`.
+- When the fix is verified and committed, set `done (<date>, MODLOG "<entry title>")` and
+  correct the "HL2-RS today" text. Leave the row so later readers see what changed.
+- Partly fixed: `partial (<date>): <what is left>`. Owner decided against it:
+  `won't fix (owner, <date>)`.
+- A new difference found while working on something else gets a new row with `open`.
+
+Done before this file existed (MODLOG 2026-11-30):
 - translucent surfaces (the plaza's additive light-shaft models) cast flashlight shadows;
 - static infodecals mirrored left to right on faces with mirrored texture axes.
 
 ## HUD, GameUI and input (current scope)
 
-| Difference | Retail | HL2-RS today | Content / tracked |
-|---|---|---|---|
-| HUD and caption fonts come from the wrong scheme | The anniversary game reads `hl2_complete/resource/clientscheme.res`: `CloseCaption_Italic` is GorDIN, weight 600. | `hud/font.rs` reads `resource/ClientScheme.res` from the plain game search path, i.e. hl2's scheme (Tahoma, or Verdana Italic on macOS). Captions fall back to a substitute face, so italic captions are a slanted sans instead of retail's upright-looking GorDIN. Only the console uses the hl2_complete-aware scheme reader. | Every caption and HUD label; not tracked |
-| No pickup history | `HudHistoryResource` shows fading weapon, ammo and item icons with counts on each pickup. | No element; only the ammo panel's own pulse. | Every pickup; README mentions "History ... panels" |
-| Most Keyboard-page actions do nothing when bound | `kb_act.lst` actions run as console commands: `+zoom`, `phys_swap`, `impulse 50`, caption toggle, `jpeg`, `save quick` / `load quick`, `pause`, `+moveup`, `+klook`. | `input.rs` routes only use, reload, last weapon, weapon cycling, slots, attacks, movement, jump, duck, sprint, walk and `impulse 100`. The `screenshot` command exists but `jpeg` is not routed to it. | Options > Keyboard; not tracked |
-| No suit zoom | `+zoom` with the suit; `HudZoom` darkens the edges. | Zoom only for the crossbow, env_zoom and view control. | Not tracked |
-| No squad HUD or squad command | `HudSquadStatus` shows followers; `impulse 50` sends or recalls the player squad. | No player squad; `impulse` accepts 100 and 101 only. | `player_squad` in 8 maps; not tracked |
-| No outro credits | `env_credits` `RollOutroCredits` scrolls `scripts/credits.txt` in `HudCredits`. | Only intro credits and the logo (`entities/inputs/env.rs` notes "RollOutroCredits is not in"). | d3_breen_01, credits; code comment only |
-| No Geiger counter | `HudGeiger` clicks faster near radiation (`trigger_hurt` with DMG_RADIATION). | Radiation only reaches the damage indicator. | 8 maps; not tracked |
-| Load/Save Game and Achievements are placeholders | Working dialogs, autosaves, quick saves and unlock popups. | Disabled placeholders; no save system. | Tracked in docs/gameui.md and README |
-| No code-driven hint panel | `HudHintDisplay` shows hints sent by code (ladder, jeep, airboat keys). | Only `env_hudhint` key hints. | Not tracked |
-| Common console commands missing | `bind`/`unbind`/`unbindall`, `god`, `buddha`, `kill`, `cvarlist`, `changelevel`, `save`/`load`, `cl_drawhud`, `incrementvar`. | None registered; bindings come only from the Keyboard page and config. | README: "the full Source command registry" |
-| `env_message` sound (**partial**) | `messagesound` plays with the message. | Not played. No installed HL2, Episode One or Episode Two map sets it, so normal play never shows it. | Code comment only |
-| Aim assist (**partial**) | On Easy and Normal, weapons fire along `GetAutoaimVector`; the reticle is not normally shown on PC. | `m_autoaim_*` / `sk_autoaim_*` are stored only; shots go straight. | Tracked in docs/gameui.md and STATUS |
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| HUD and caption fonts come from the wrong scheme | The anniversary game reads `hl2_complete/resource/clientscheme.res`: `CloseCaption_Italic` is GorDIN, weight 600. | `hud/font.rs` reads `resource/ClientScheme.res` from the plain game search path, i.e. hl2's scheme (Tahoma, or Verdana Italic on macOS). Captions fall back to a substitute face, so italic captions are a slanted sans instead of retail's upright-looking GorDIN. Only the console uses the hl2_complete-aware scheme reader. | Every caption and HUD label; not tracked | open |
+| No pickup history | `HudHistoryResource` shows fading weapon, ammo and item icons with counts on each pickup. | No element; only the ammo panel's own pulse. | Every pickup; README mentions "History ... panels" | open |
+| Most Keyboard-page actions do nothing when bound | `kb_act.lst` actions run as console commands: `+zoom`, `phys_swap`, `impulse 50`, caption toggle, `jpeg`, `save quick` / `load quick`, `pause`, `+moveup`, `+klook`. | `input.rs` routes only use, reload, last weapon, weapon cycling, slots, attacks, movement, jump, duck, sprint, walk and `impulse 100`. The `screenshot` command exists but `jpeg` is not routed to it. | Options > Keyboard; not tracked | open |
+| No suit zoom | `+zoom` with the suit; `HudZoom` darkens the edges. | Zoom only for the crossbow, env_zoom and view control. | Not tracked | open |
+| No squad HUD or squad command | `HudSquadStatus` shows followers; `impulse 50` sends or recalls the player squad. | No player squad; `impulse` accepts 100 and 101 only. | `player_squad` in 8 maps; not tracked | open |
+| No outro credits | `env_credits` `RollOutroCredits` scrolls `scripts/credits.txt` in `HudCredits`. | Only intro credits and the logo (`entities/inputs/env.rs` notes "RollOutroCredits is not in"). | d3_breen_01, credits; code comment only | open |
+| No Geiger counter | `HudGeiger` clicks faster near radiation (`trigger_hurt` with DMG_RADIATION). | Radiation only reaches the damage indicator. | 8 maps; not tracked | open |
+| Load/Save Game and Achievements are placeholders | Working dialogs, autosaves, quick saves and unlock popups. | Disabled placeholders; no save system. | Tracked in docs/gameui.md and README | open |
+| No code-driven hint panel | `HudHintDisplay` shows hints sent by code (ladder, jeep, airboat keys). | Only `env_hudhint` key hints. | Not tracked | open |
+| Common console commands missing | `bind`/`unbind`/`unbindall`, `god`, `buddha`, `kill`, `cvarlist`, `changelevel`, `save`/`load`, `cl_drawhud`, `incrementvar`. | None registered; bindings come only from the Keyboard page and config. | README: "the full Source command registry" | open |
+| `env_message` sound (**partial**) | `messagesound` plays with the message. | Not played. No installed HL2, Episode One or Episode Two map sets it, so normal play never shows it. | Code comment only | open |
+| Aim assist (**partial**) | On Easy and Normal, weapons fire along `GetAutoaimVector`; the reticle is not normally shown on PC. | `m_autoaim_*` / `sk_autoaim_*` are stored only; shots go straight. | Tracked in docs/gameui.md and STATUS | open |
 
 ## World rendering
 
-| Difference | Retail | HL2-RS today | Content / tracked |
-|---|---|---|---|
-| Detail props (grass, weeds) | Camera-facing sprites from the `dprp` game lump with the worldspawn `detailmaterial`, distance-faded. The plaza's fenced park shows grass. | Only the `sprp` static-prop lump is read; no detail sprites. | 78 of 79 maps; d1_trainstation_02 has 3,622 records. DESIGN 11c, STATUS |
-| Map fog | `env_fog_controller` fog on world and models; `sky_camera` fog on the 3D sky. d1_trainstation_02: colour 223 216 173, start 512, end 20000. | None; only monitor cameras read fog keys, for their far plane. | 69 of 79 maps; README |
-| Water | `Water` shader: reflection and refraction targets, scrolling normal map, underwater fog, `water_lod_control`. | No water path. A water VMT without `$basetexture` or `$refracttinttexture` fails planning and draws the missing-texture image. | 42-43 VMTs, 29 maps (canals, coast); README |
-| Ropes and cables | `keyframe_rope` / `move_rope` draw sagging, wind-swayed `Cable` splines. | Not drawn. | 1,704 + 714 entities in 67 maps (46 on d1_trainstation_02); README as a physics leftover |
-| Bumped diffuse lighting | Bumped lightmaps (three basis directions) on world brushes; per-pixel bump on models. | `$bumpmap` only bends the world envmap; only the first of the four bumped lightmaps is used. | README |
-| `$detail` textures | A tiled detail layer at `$detailscale` over the base (`$detailblendmode`). | Ignored. | About 1,056 VMTs; not tracked |
-| `$phong`, `$rimlight`, `$lightwarptexture` | Specular and rim light on characters and viewmodels. | Not implemented. | 76 VMTs; features.md "bump/specular ... absent" |
-| Material proxies | AnimatedTexture flipbooks, Sine, TextureScroll, GaussianNoise and TextureTransform on any material. | Only bounded cases: monitors, the PlayerProximity chain, sky TextureTransform, beam alpha. | README: "many material proxies" |
-| Refraction | `Refract` distorts the scene behind glass, the Combine shield and lenses. | No framebuffer copy; `$refracttinttexture` is drawn as a flat base, others get the missing texture. | README: "water/refraction" |
-| Overlays on displacements | `info_overlay` fragments are also built on displacements (road marks, dirt on terrain). | Brush faces only (`source-assets` overlays module). | features.md |
-| Model envmaps and lighting (**partial**) | VertexLitGeneric and brush-entity `$envmap`; the plaza's Combine wall reads darker and higher-contrast with a green door light. | Models use the ambient cube and up to four lights (implemented). Envmaps are world LightmappedGeneric only; the wall is lighter and flatter, and the green light's source was not found. | README |
-| Sun and light glows | `env_sun` sun disc and overlay; `env_lightglow` halos. | Neither class. d1_trainstation_02 has an `env_sun`. | Not tracked |
-| Smoke, steam, dust | `func_smokevolume`, `env_steam`, `env_smokestack`, `func_dustmotes`, `func_dustcloud`. | None. | env_steam 70 in 16 maps, env_smokestack 25 in 9; README lists fire only |
-| Sparks and splashes | `env_spark` showers with sound, `env_splash`, `env_shooter` debris. | None as map entities; weapon and NPC sparks exist. | env_spark 269 in 42 maps; not tracked |
-| `env_sprite` materials | Any sprite named by `model`. | A fixed preload list (flare1, glow01, glow06 plus effect lists); others such as glow02, light_glow01 and glow03 never appear. | env_sprite module header |
-| Sprite orientation | `$spriteorientation`: vp_parallel, parallel_upright, oriented. | All sprites face the view. | Not tracked |
-| WorldVertexTransition extras (**partial**) | `$blendmodulatetexture`, `$bumpmap2`. | Two-base vertex-alpha blend works; these are missing. | STATUS |
-| `$selfillummask`, `$selfillumfresnel` (**partial**) | Separate mask texture and Fresnel ranges on VertexLitGeneric. | `$selfillum` with base-alpha mask works; these modes are unsupported. | 5 VMTs; code comment |
-| Eyes and teeth | EyeRefract cornea, AO and parallax; `Teeth` darkens with mouth direction. | EyeRefract uses its Eyes_dx8 fallback; no Teeth shader. | AGENTS runtime invariants (EyeRefract) |
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Detail props (grass, weeds) | Camera-facing sprites from the `dprp` game lump with the worldspawn `detailmaterial`, distance-faded. The plaza's fenced park shows grass. | Only the `sprp` static-prop lump is read; no detail sprites. | 78 of 79 maps; d1_trainstation_02 has 3,622 records. DESIGN 11c, STATUS | open |
+| Map fog | `env_fog_controller` fog on world and models; `sky_camera` fog on the 3D sky. d1_trainstation_02: colour 223 216 173, start 512, end 20000. | None; only monitor cameras read fog keys, for their far plane. | 69 of 79 maps; README | open |
+| Water | `Water` shader: reflection and refraction targets, scrolling normal map, underwater fog, `water_lod_control`. | No water path. A water VMT without `$basetexture` or `$refracttinttexture` fails planning and draws the missing-texture image. | 42-43 VMTs, 29 maps (canals, coast); README | open |
+| Ropes and cables | `keyframe_rope` / `move_rope` draw sagging, wind-swayed `Cable` splines. | Not drawn. | 1,704 + 714 entities in 67 maps (46 on d1_trainstation_02); README as a physics leftover | open |
+| Bumped diffuse lighting | Bumped lightmaps (three basis directions) on world brushes; per-pixel bump on models. | `$bumpmap` only bends the world envmap; only the first of the four bumped lightmaps is used. | README | open |
+| `$detail` textures | A tiled detail layer at `$detailscale` over the base (`$detailblendmode`). | Ignored. | About 1,056 VMTs; not tracked | open |
+| `$phong`, `$rimlight`, `$lightwarptexture` | Specular and rim light on characters and viewmodels. | Not implemented. | 76 VMTs; features.md "bump/specular ... absent" | open |
+| Material proxies | AnimatedTexture flipbooks, Sine, TextureScroll, GaussianNoise and TextureTransform on any material. | Only bounded cases: monitors, the PlayerProximity chain, sky TextureTransform, beam alpha. | README: "many material proxies" | open |
+| Refraction | `Refract` distorts the scene behind glass, the Combine shield and lenses. | No framebuffer copy; `$refracttinttexture` is drawn as a flat base, others get the missing texture. | README: "water/refraction" | open |
+| Overlays on displacements | `info_overlay` fragments are also built on displacements (road marks, dirt on terrain). | Brush faces only (`source-assets` overlays module). | features.md | open |
+| Model envmaps and lighting (**partial**) | VertexLitGeneric and brush-entity `$envmap`; the plaza's Combine wall reads darker and higher-contrast with a green door light. | Models use the ambient cube and up to four lights (implemented). Envmaps are world LightmappedGeneric only; the wall is lighter and flatter, and the green light's source was not found. | README | open |
+| Sun and light glows | `env_sun` sun disc and overlay; `env_lightglow` halos. | Neither class. d1_trainstation_02 has an `env_sun`. | Not tracked | open |
+| Smoke, steam, dust | `func_smokevolume`, `env_steam`, `env_smokestack`, `func_dustmotes`, `func_dustcloud`. | None. | env_steam 70 in 16 maps, env_smokestack 25 in 9; README lists fire only | open |
+| Sparks and splashes | `env_spark` showers with sound, `env_splash`, `env_shooter` debris. | None as map entities; weapon and NPC sparks exist. | env_spark 269 in 42 maps; not tracked | open |
+| `env_sprite` materials | Any sprite named by `model`. | A fixed preload list (flare1, glow01, glow06 plus effect lists); others such as glow02, light_glow01 and glow03 never appear. | env_sprite module header | open |
+| Sprite orientation | `$spriteorientation`: vp_parallel, parallel_upright, oriented. | All sprites face the view. | Not tracked | open |
+| WorldVertexTransition extras (**partial**) | `$blendmodulatetexture`, `$bumpmap2`. | Two-base vertex-alpha blend works; these are missing. | STATUS | open |
+| `$selfillummask`, `$selfillumfresnel` (**partial**) | Separate mask texture and Fresnel ranges on VertexLitGeneric. | `$selfillum` with base-alpha mask works; these modes are unsupported. | 5 VMTs; code comment | open |
+| Eyes and teeth | EyeRefract cornea, AO and parallax; `Teeth` darkens with mouth direction. | EyeRefract uses its Eyes_dx8 fallback; no Teeth shader. | AGENTS runtime invariants (EyeRefract) | open |
 
 ## Map entities and set pieces
 
-| Difference | Retail | HL2-RS today | Content / tracked |
-|---|---|---|---|
-| Wall chargers | `item_suitcharger` / `item_healthcharger` give armor or health on use, with sounds and a gauge. | No model and no handler. | item_suitcharger 33 in 23 maps; not tracked |
-| Crates and resupply | `item_item_crate` breaks into its items; `item_ammo_crate` opens on use; `item_dynamic_resupply` tops up by need. | None. | item_dynamic_resupply 444 in 43 maps, item_ammo_crate 24 in 18; not tracked |
-| Vehicles | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README |
-| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | NPC ladder links exist; the player cannot climb. | README |
-| Saves | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README |
-| Level transitions | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory and global state carry; entities in the volume do not. | trigger_transition 119 in 51 maps; README, STATUS |
-| Breakable glass | `func_breakable_surf` cracks and shatters progressively. | Not handled. | Not tracked |
-| Mounted guns | `func_tank` family, manned by the player or NPCs. | None. | func_tank 31 in 11 maps; not tracked |
-| Push, teleport and hazard triggers (**partial**) | `trigger_push` pushes, `trigger_teleport` moves to its destination, `trigger_waterydeath` leeches, `trigger_weapon_strip`. | Generic touch outputs fire; none of the class behavior. `point_teleport` works. | push 51 in 23 maps, teleport 38 in 9; not tracked |
-| Fire | `env_fire`, `env_firesource`: flames that damage and ignite. | Burning props only, with no flames shown. | env_fire 450 in 35 maps; README "fire" |
-| Set-piece spawners | `env_headcrabcanister`, `env_entity_maker`, `npc_launcher`. | None. | canister 27 in 6 maps, entity_maker 70 in 30; not tracked |
-| Combine effects | `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner`, `point_hurt`. | None. | Not tracked |
-| Ally and AI coordinators | `ai_goal_follow`, `ai_goal_lead`, `ai_goal_standoff`, `ai_battle_line`, `ai_ally_manager`, `ai_speechfilter`, `ai_sound`, `logic_compare`. | Inputs dropped; actbusy, assault and police goals exist. | README "most other NPC classes" |
-| Achievements | `logic_achievement` and code events. | None. | 83 in 50 maps; docs/gameui.md placeholders |
-| Speed and client commands | `player_speedmod`, `point_clientcommand`. | None. | 2 and 4 entities; not tracked |
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Wall chargers | `item_suitcharger` / `item_healthcharger` give armor or health on use, with sounds and a gauge. | No model and no handler. | item_suitcharger 33 in 23 maps; not tracked | open |
+| Crates and resupply | `item_item_crate` breaks into its items; `item_ammo_crate` opens on use; `item_dynamic_resupply` tops up by need. | None. | item_dynamic_resupply 444 in 43 maps, item_ammo_crate 24 in 18; not tracked | open |
+| Vehicles | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README | open |
+| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | NPC ladder links exist; the player cannot climb. | README | open |
+| Saves | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README | open |
+| Level transitions | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory and global state carry; entities in the volume do not. | trigger_transition 119 in 51 maps; README, STATUS | open |
+| Breakable glass | `func_breakable_surf` cracks and shatters progressively. | Not handled. | Not tracked | open |
+| Mounted guns | `func_tank` family, manned by the player or NPCs. | None. | func_tank 31 in 11 maps; not tracked | open |
+| Push, teleport and hazard triggers (**partial**) | `trigger_push` pushes, `trigger_teleport` moves to its destination, `trigger_waterydeath` leeches, `trigger_weapon_strip`. | Generic touch outputs fire; none of the class behavior. `point_teleport` works. | push 51 in 23 maps, teleport 38 in 9; not tracked | open |
+| Fire | `env_fire`, `env_firesource`: flames that damage and ignite. | Burning props only, with no flames shown. | env_fire 450 in 35 maps; README "fire" | open |
+| Set-piece spawners | `env_headcrabcanister`, `env_entity_maker`, `npc_launcher`. | None. | canister 27 in 6 maps, entity_maker 70 in 30; not tracked | open |
+| Combine effects | `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner`, `point_hurt`. | None. | Not tracked | open |
+| Ally and AI coordinators | `ai_goal_follow`, `ai_goal_lead`, `ai_goal_standoff`, `ai_battle_line`, `ai_ally_manager`, `ai_speechfilter`, `ai_sound`, `logic_compare`. | Inputs dropped; actbusy, assault and police goals exist. | README "most other NPC classes" | open |
+| Achievements | `logic_achievement` and code events. | None. | 83 in 50 maps; docs/gameui.md placeholders | open |
+| Speed and client commands | `player_speedmod`, `point_clientcommand`. | None. | 2 and 4 entities; not tracked | open |
 
 ## Audio
 
-| Difference | Retail | HL2-RS today | Content / tracked |
-|---|---|---|---|
-| Stereo panning | Positioned sounds pan by facing across the speaker layout. | Mono voices play equally in both ears; distance gain only. | README |
-| DSP room effects | Soundscape `dsp` presets from `scripts/dsp_presets.txt`, scaled by `dsp_volume`; explosion ear ringing. | No DSP stage. | README, DESIGN 12d |
-| Loudspeaker speech (**partial**) | `env_microphone` replays heard sounds at its speaker with `speaker_dsp_preset`, so Breencasts come from the speakers. | Microphones only widen caption range; scene speech plays unpositioned at full volume everywhere. | features.md describes captions only |
-| Sound mixer | `scripts/soundmixers.txt` group gains (Default_Mix: Player_Suit 0.56, Weapons 0.79, Music 0.81, All 0.72 ...). | Not applied, so relative loudness differs. | DESIGN 12d |
-| `ambient_generic` dynamics | Volume, Pitch, FadeIn and FadeOut inputs; spin-up/down, fade and LFO presets. | Only PlaySound, StopSound, ToggleSound. | DESIGN 12d |
-| HEV out-of-ammo voice | `HEV_AMO0` when any weapon runs dry. | Crossbow only. | Not tracked |
-| Physics scrape sounds | Per-material `scraperough` / `scrapesmooth` while sliding. | Impact and break sounds only. | STATUS (VPhysics) |
-| Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | None (no aux-power sprint model). | Not tracked |
-| Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d |
-| Water and ladder steps | Wade, swim and ladder step sounds. | No water level or ladder state. | README |
-| Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md |
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Stereo panning | Positioned sounds pan by facing across the speaker layout. | Mono voices play equally in both ears; distance gain only. | README | open |
+| DSP room effects | Soundscape `dsp` presets from `scripts/dsp_presets.txt`, scaled by `dsp_volume`; explosion ear ringing. | No DSP stage. | README, DESIGN 12d | open |
+| Loudspeaker speech (**partial**) | `env_microphone` replays heard sounds at its speaker with `speaker_dsp_preset`, so Breencasts come from the speakers. | Microphones only widen caption range; scene speech plays unpositioned at full volume everywhere. | features.md describes captions only | open |
+| Sound mixer | `scripts/soundmixers.txt` group gains (Default_Mix: Player_Suit 0.56, Weapons 0.79, Music 0.81, All 0.72 ...). | Not applied, so relative loudness differs. | DESIGN 12d | open |
+| `ambient_generic` dynamics | Volume, Pitch, FadeIn and FadeOut inputs; spin-up/down, fade and LFO presets. | Only PlaySound, StopSound, ToggleSound. | DESIGN 12d | open |
+| HEV out-of-ammo voice | `HEV_AMO0` when any weapon runs dry. | Crossbow only. | Not tracked | open |
+| Physics scrape sounds | Per-material `scraperough` / `scrapesmooth` while sliding. | Impact and break sounds only. | STATUS (VPhysics) | open |
+| Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | None (no aux-power sprint model). | Not tracked | open |
+| Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d | open |
+| Water and ladder steps | Wade, swim and ladder step sounds. | No water level or ladder state. | README | open |
+| Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md | open |
 
 ## Player systems
 
-| Difference | Retail | HL2-RS today | Content / tracked |
-|---|---|---|---|
-| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment |
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment | open |
