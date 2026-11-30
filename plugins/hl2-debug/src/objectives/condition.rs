@@ -75,6 +75,7 @@ enum NodeState {
         carried: Vec<usize>,
         /// Carried remains let go inside the box; each counts once.
         delivered: Vec<usize>,
+        available: u64,
     },
 }
 
@@ -84,6 +85,8 @@ pub struct Eval<'a, 'w> {
     pub baseline: &'a Baseline,
     /// Objective time now.
     pub active: Duration,
+    /// Evaluated by the same task's delivery tracker before fail_if.
+    pub delivery_shortfall: bool,
 }
 
 /// A condition tree's state for one task.
@@ -103,6 +106,20 @@ impl Tracker {
     }
     pub fn cleared(&self) -> Progress {
         self.cleared
+    }
+    pub fn delivery_shortfall(&self, condition: &Condition) -> bool {
+        let (
+            Some(NodeState::Deliver {
+                delivered,
+                available,
+                ..
+            }),
+            Condition::Deliver { count, .. },
+        ) = (self.states.first(), condition)
+        else {
+            return false;
+        };
+        *available < count.saturating_sub(delivered.len() as u64)
     }
     /// Whether the condition holds now, and its progress. Call only on live frames: holds
     /// neither advance nor reset while the session is paused.
@@ -251,6 +268,7 @@ impl Tracker {
                 maxs,
                 count,
             } => self.deliver(index, world, parent_classname, (*mins, *maxs), *count),
+            Condition::DeliveryShortfall => eval.delivery_shortfall,
             Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
                 unreachable!("combinators are evaluated by `node`")
             }
@@ -378,23 +396,30 @@ impl Tracker {
         (mins, maxs): ([f32; 3], [f32; 3]),
         count: u64,
     ) -> bool {
-        let NodeState::Deliver { carried, delivered } = &mut self.states[index] else {
+        let NodeState::Deliver {
+            carried,
+            delivered,
+            available,
+        } = &mut self.states[index]
+        else {
             unreachable!("deliver state")
         };
+        *available = 0;
         let (lo, hi) = (glam::Vec3::from_array(mins), glam::Vec3::from_array(maxs));
         world
             .entities
             .for_each_remain(parent_classname, &mut |id, centre, held| {
-                if held {
-                    if !carried.contains(&id) {
+                let was_carried = carried.contains(&id);
+                if was_carried && delivered.contains(&id) {
+                    return;
+                }
+                if !held && was_carried && centre.cmpge(lo).all() && centre.cmple(hi).all() {
+                    delivered.push(id);
+                } else {
+                    *available += 1;
+                    if held && !was_carried {
                         carried.push(id);
                     }
-                } else if carried.contains(&id)
-                    && !delivered.contains(&id)
-                    && centre.cmpge(lo).all()
-                    && centre.cmple(hi).all()
-                {
-                    delivered.push(id);
                 }
             });
         let done = delivered.len() as u64;
@@ -437,6 +462,7 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
         Condition::Deliver { .. } => NodeState::Deliver {
             carried: Vec::new(),
             delivered: Vec::new(),
+            available: 0,
         },
         _ => NodeState::Stateless,
     });

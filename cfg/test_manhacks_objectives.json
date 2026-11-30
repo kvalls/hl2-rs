@@ -71,18 +71,33 @@
     {
       "group": "trash_talk",
       "label": "Manhacks 2: Trash Talk",
+      "on_start": [
+        "spawn_at npc_manhack targetname mh_trash_fallback pos -3830 -810 120 pos -3630 -780 120"
+      ],
       "tasks": [
         {
           "id": "trash",
           "label": "Throw 2 manhack gibs in the trash can by the cop",
           "progress_label": "gibs in the trash",
-          "deadline_s": 120,
           "on_complete": [
             "mh_boss_spawn"
           ],
-          "on_timed_out": [
+          "on_failed": [
+            "caption <clr:255,160,40>Not enough manhack gibs left.",
             "mh_restart"
           ],
+          "fail_if": {
+            "all": [
+              "delivery_shortfall",
+              {
+                "entities_alive": {
+                  "classname": "npc_manhack",
+                  "max": 0,
+                  "require_seen": true
+                }
+              }
+            ]
+          },
           "condition": {
             "deliver": {
               "parent_classname": "npc_manhack",

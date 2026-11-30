@@ -222,7 +222,10 @@ z], "maxs": [x, y, z]}}` completes once `n` (default 1) distinct gibs of entitie
 each held by the player (by hand or with the gravity gun) since the task unlocked, have been let go
 with their centre inside the world box; a gib counts once however often it is delivered. A gib held
 inside the box, or one lying there that was never carried, does not count. With `n` above 1 the
-task shows its count.
+task shows its count. On a task with a single `deliver` condition, the predicate
+`"delivery_shortfall"` in `fail_if` checks whether live, undelivered gibs of the right class
+can still cover the remaining count. A held gib is available, and a delivery stays credited
+after it fades.
 
 **`spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname n] [model p]
 [additionalequipment w]`.** Spawns one entity per `pos` (up to 32), in order, at exact
@@ -261,8 +264,10 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   Killing one with the crowbar is optional (two batteries); if the required tasks close first it
   is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
 - stage 2: carry two manhack gibs (+USE; the gravity gun comes later in the campaign) to the
-  trash can next to the can cop and let them go inside within two minutes. Gibs fade 25 seconds
-  after they fall once out of view, so pick them up soon;
+  trash can next to the can cop and let them go inside. Two manhacks spawn away from the
+  bin when the step opens, supplying fresh gibs if the courtyard pieces faded. There is no
+  countdown. Once all manhacks are gone, too few undelivered gibs fails the step
+  and restarts the scenario. Gibs can begin fading 25 seconds after they fall when out of view;
 - stage 3, "Return of the Manhack": the two gibs combine and come back to life above the can
   as one practically unkillable manhack (5000 health, set by `ent_fire mh_boss sethealth`).
   Its one-way `SetRelationship` overrides make the player its only hostile target.

@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-11-30 — Trash Talk gib supply and fallback manhacks
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — removed the 120-second deadline. Two fallback manhacks spawn roughly
+  160 units from the bin. Once no manhacks remain, a delivery shortfall fails the step
+  and triggers its restart. Credited gibs stay credited after despawn.
+- Why — challenge from gib lifespan, with nearby replacements if the courtyard gibs fade.
+- Tested how — delivery runner tests, core-only and individual/combined plugin checks,
+  packaged manhack and objectives replays, and a packaged gib-fade probe on macOS.
+- Result — Step 2 stayed active with zero gibs while the extra courtyard wave lived.
+  Its 30 gibs kept the task open after the last manhack died. Once those faded,
+  the task failed and reloaded the scenario.
+- Rejected checks — the first replay assertion read a health field that omits untouched NPCs.
+  The corrected check verifies flight activity and movement above the spawn. The
+  courtyard drop-wave check counts that named wave separately from the fallback pair.
+- Still broken or not tested — ordinary carry-and-drop play and Windows runtime are
+  **not tested**.
+
 ## 2026-11-30 — Objectives and scenarios documentation
 
 - Agent/model — Claude Code desktop (claude-opus-5-5), Codex desktop (exact model not recorded).

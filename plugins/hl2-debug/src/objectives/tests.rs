@@ -1191,3 +1191,96 @@ fn deliver_counts_distinct_remains_and_each_only_once() {
     rig.frame(0.1);
     assert_eq!(rig.state("trash"), "completed");
 }
+
+#[test]
+fn delivery_shortfall_counts_held_and_credited_gibs_once() {
+    for finish_delivery in [false, true] {
+        let mut rig = Rig::new(
+            r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+                "fail_if":"delivery_shortfall",
+                "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
+                                        "mins":[0,0,0],"maxs":[10,10,10]}}}]}"#,
+        );
+        let inside = Vec3::splat(5.);
+        rig.poses.remains = vec![
+            (1, "npc_manhack", inside, true),
+            (2, "npc_manhack", inside, false),
+            (3, "npc_cscanner", inside, false),
+        ];
+        rig.frame(0.1);
+        rig.frame(0.1);
+        rig.poses.remains[0].3 = false;
+        rig.frame(0.1);
+        rig.poses.remains.remove(0);
+        rig.frame(121.);
+        assert_eq!(rig.state("trash"), "active");
+        rig.poses.remains[0].3 = true;
+        rig.frame(0.1);
+        assert_eq!(rig.state("trash"), "active");
+        if finish_delivery {
+            rig.poses.remains[0].3 = false;
+        } else {
+            rig.poses.remains.remove(0);
+        }
+        rig.frame(0.1);
+        assert_eq!(
+            rig.state("trash"),
+            if finish_delivery {
+                "completed"
+            } else {
+                "failed"
+            }
+        );
+    }
+}
+
+#[test]
+fn delivery_fails_if_a_live_credited_gib_is_the_only_one_left() {
+    let mut rig = Rig::new(
+        r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+            "fail_if":"delivery_shortfall","on_failed":["restart"],
+            "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
+                                    "mins":[0,0,0],"maxs":[10,10,10]}}}]}"#,
+    );
+    rig.poses.remains = vec![
+        (1, "npc_manhack", Vec3::splat(5.), true),
+        (2, "npc_manhack", Vec3::ZERO, false),
+    ];
+    rig.frame(0.1);
+    rig.frame(0.1);
+    rig.poses.remains[0].3 = false;
+    rig.frame(0.1);
+    rig.poses.remains.pop();
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "failed");
+    assert_eq!(rig.runner.outputs().unwrap().commands, ["restart"]);
+}
+
+#[test]
+fn delivery_shortfall_waits_for_any_living_manhack() {
+    let mut rig = Rig::new(
+        r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+            "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
+                                    "mins":[0,0,0],"maxs":[10,10,10]}},
+            "fail_if":{"all":["delivery_shortfall",
+                {"entities_alive":{"classname":"npc_manhack","max":0,"require_seen":true}}]}}]}"#,
+    );
+    rig.frame(0.1);
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "active");
+    rig.poses.alive.insert("npc_manhack".into(), 3);
+    rig.frame(0.1);
+    rig.poses.alive.insert("npc_manhack".into(), 1);
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "active");
+    rig.poses.alive.insert("npc_manhack".into(), 0);
+    rig.poses.remains = vec![
+        (1, "npc_manhack", Vec3::ZERO, false),
+        (2, "npc_manhack", Vec3::ZERO, false),
+    ];
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "active");
+    rig.poses.remains.pop();
+    rig.frame(0.1);
+    assert_eq!(rig.state("trash"), "failed");
+}

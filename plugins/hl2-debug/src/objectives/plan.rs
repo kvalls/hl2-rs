@@ -161,6 +161,8 @@ pub enum Condition {
         #[serde(default = "one_remain")]
         count: u64,
     },
+    /// In a delivery task's fail_if, the live undelivered supply cannot cover the remainder.
+    DeliveryShortfall,
 }
 fn one_remain() -> u64 {
     1
@@ -191,8 +193,7 @@ pub struct Task {
     pub on_start: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_complete: Vec<String>,
-    /// Console lines run when `fail_if` fails the task, its deadline passes, or its group
-    /// closes around it (the `on_fail` / `on_timeout` policies say what happens next).
+    /// Console lines run when the task fails (`on_fail` says what happens next).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_failed: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -409,14 +410,19 @@ fn validate_task(task: &Task) -> Result<(), String> {
         ));
     }
     positive(task.deadline_s, "deadline_s").map_err(context)?;
-    validate_condition(&task.condition, 0).map_err(context)?;
+    validate_condition(&task.condition, 0, false).map_err(context)?;
     if let Some(fail) = &task.fail_if {
-        validate_condition(fail, 0).map_err(context)?;
+        validate_condition(fail, 0, matches!(task.condition, Condition::Deliver { .. }))
+            .map_err(context)?;
     }
     Ok(())
 }
 
-fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String> {
+fn validate_condition(
+    condition: &Condition,
+    depth: usize,
+    delivery_failure: bool,
+) -> Result<(), String> {
     if depth > MAX_CONDITION_DEPTH {
         return Err(format!(
             "conditions nest at most {MAX_CONDITION_DEPTH} deep"
@@ -429,8 +435,8 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
         }
         Condition::All(list) | Condition::Any(list) => list
             .iter()
-            .try_for_each(|c| validate_condition(c, depth + 1)),
-        Condition::Not(inner) => validate_condition(inner, depth + 1),
+            .try_for_each(|c| validate_condition(c, depth + 1, delivery_failure)),
+        Condition::Not(inner) => validate_condition(inner, depth + 1, delivery_failure),
         Condition::Reach {
             pos,
             radius,
@@ -445,7 +451,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
         Condition::Hold {
             during: Some(inner),
             ..
-        } => validate_condition(inner, depth + 1),
+        } => validate_condition(inner, depth + 1, delivery_failure),
         Condition::EntityMoved {
             targetname,
             entity,
@@ -488,6 +494,9 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                 return Err("deliver needs finite mins no greater than maxs".into());
             }
             Ok(())
+        }
+        Condition::DeliveryShortfall if !delivery_failure => {
+            Err("delivery_shortfall requires fail_if on a task with a deliver condition".into())
         }
         _ => Ok(()),
     }

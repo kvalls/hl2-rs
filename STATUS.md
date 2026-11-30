@@ -1,5 +1,16 @@
 # STATUS
 
+## Trash Talk fallback gibs (2026-11-30)
+
+Step 2 of `exec test_manhacks` spawns two fallback manhacks in the trash-can room
+about 160 units from the bin. It has no timer. A delivery stays credited after its
+gib fades. Once all manhacks are gone, the task fails and restarts the
+scenario if the matching live, undelivered gibs cannot cover the outstanding count.
+A packaged macOS probe let the courtyard and fallback gibs fade while the
+additional courtyard wave was still alive. Step 2 stayed active with zero gibs.
+Killing that wave supplied 30 more gibs. When those faded, Step 2 failed and the
+scenario reloaded. Ordinary carry-and-drop play is **not tested**.
+
 ## Objectives card step and task layout (2026-11-29)
 
 The debug HUD shows the current step and its task markers, the required task count

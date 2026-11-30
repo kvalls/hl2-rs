@@ -3166,6 +3166,14 @@ active now (an `optional` badge on optional ones) and updates on each completion
 
 ### Tracking rules
 
+Delivery tasks can use `delivery_shortfall` in `fail_if`. A single `deliver` condition
+tracks distinct deliveries and live, undelivered gibs of the same parent class in one scan.
+Banked deliveries survive despawn and a held gib is still available. The shortfall predicate
+checks whether the two counts can still meet the goal. Trash Talk combines this with
+`entities_alive` so the fallback pair has time to spawn and any surviving manhack can
+supply gibs. Test equality at the goal, credited gibs after despawn, and expiry when the
+last surviving manhack and its gibs are gone.
+
 - Events are polled once per render frame while 0-4 fixed ticks run, so no predicate tests a
   one-tick event. Each task captures a `StepBaseline` when it unlocks and compares monotonic
   counters against it. The adapter folds per-frame deltas into session counters (`cur < last` is a

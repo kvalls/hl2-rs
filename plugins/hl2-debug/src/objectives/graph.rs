@@ -72,12 +72,22 @@ impl Session {
                 world,
                 baseline: &state.baseline,
                 active,
+                delivery_shortfall: false,
             };
             let tracker = state.condition.as_mut().expect("active task tracker");
             let (met, progress) = tracker.evaluate(&spec.condition, &eval);
             state.progress = progress;
             let failed = match (&spec.fail_if, state.fail.as_mut()) {
-                (Some(condition), Some(tracker)) => tracker.evaluate(condition, &eval).0,
+                (Some(condition), Some(fail)) => {
+                    fail.evaluate(
+                        condition,
+                        &Eval {
+                            delivery_shortfall: tracker.delivery_shortfall(&spec.condition),
+                            ..eval
+                        },
+                    )
+                    .0
+                }
                 _ => false,
             };
             let expired = spec

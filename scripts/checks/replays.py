@@ -1415,9 +1415,18 @@ def check_test_manhacks():
           any("revolver — Kill 5 manhacks with the .357" in line for line in output)
           and any("crowbar — Kill a manhack with the crowbar" in line for line in output),
           output)
+    cleared = run.sample("cleared")["gameplay"]
+    fallback = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_trash_fallback"]
+    expect("two fallback manhacks spawned when Trash Talk opened", len(fallback), 2)
+    actors = cleared["ai"]["actors"]
+    holds("both fallback manhacks have room to hover away from the bin",
+          all(str(e["entity"]) in actors
+              and actors[str(e["entity"])]["npc"]["activity"] == "ACT_FLY"
+              and actors[str(e["entity"])]["origin"][2] > e["placement"]["origin"][2] + 10
+              and math.dist(e["placement"]["origin"], [-3706, -916, 84]) > 140 for e in fallback), fallback)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
-    # The commanded kills (ent_fire <name> kill) clear the courtyard: "all" completes and the
+    # Commanded NPC damage clears the courtyard and spawns the gibs: "all" completes and the
     # optional crowbar task is dropped. Stage 2 is skipped by command once the boss spawns; the
     # replay stages the boss in the plaza before and after it weakens, then lets the rebels finish it.
     expect("the rebels close the finale", states,
@@ -1466,13 +1475,12 @@ def check_test_manhacks():
     holds("the timeout's punishment spawned three more manhacks",
           len(spawned) == 13 and any(line == "caption: <clr:255,160,40>Too slow: three more behind you." for line in output),
           len(spawned))
-    cleared = run.sample("cleared")["gameplay"]
     holds("clearing the courtyard gave the SMG", "weapon_smg1" in cleared["inventory"]["owned"],
           sorted(cleared["inventory"]["owned"]))
-    waves = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
+    drop_wave = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_wave3"]
     holds("the dropped crowbar task called a second wave of five",
-          len(waves) == 18 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),
-          len(waves))
+          len(drop_wave) == 5 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),
+          len(drop_wave))
 
 
 def check_supply_physics():

@@ -150,7 +150,7 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
             "The Manhack Trilogy",
             "Step 2 of 3 · 0:33",
             "Manhacks 2: Trash Talk · 0 of 1 done",
-            "[ ] Throw 2 manhack gibs in the trash can by the cop   2:00 left",
+            "[ ] Throw 2 manhack gibs in the trash can by the cop",
         ]
     );
     println!("{}", stage_two.join("\n"));
