@@ -144,16 +144,17 @@ impl Session {
         let task = &self.tasks[index];
         let open = open_time(task.slot, active)?;
         let node = &self.plan.steps[task.node];
-        // All members unlock on the same objective tick as their group.
         let group = match node {
             Node::Group(group) => group.deadline_s,
             Node::Task(_) => None,
-        };
+        }
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+        .map(|deadline| deadline.saturating_sub(task.group_delay));
         let own = node.tasks()[task.member].deadline_s;
         let limit = own
             .into_iter()
-            .chain(group)
             .filter_map(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .chain(group)
             .min();
         Some(TaskTime { open, limit })
     }
@@ -178,13 +179,15 @@ impl Session {
         let mut row = StepRow {
             label: group_label(group),
             completed: 0,
-            total: group.tasks.len(),
+            total: 0,
         };
-        row.completed = self.nodes[index]
-            .tasks
-            .clone()
-            .filter(|&task| self.tasks[task].slot.outcome() == Some(Outcome::Completed))
-            .count();
+        for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
+            let state = &self.tasks[task];
+            if !spec.complete_if_met_on_unlock || state.condition.is_some() {
+                row.total += 1;
+                row.completed += usize::from(state.slot.outcome() == Some(Outcome::Completed));
+            }
+        }
         Some(row)
     }
     pub fn step_tasks(
@@ -199,7 +202,9 @@ impl Session {
             .and_then(|i| self.nodes.get(i))
             .map_or(0..0, |node| node.tasks.clone());
         members
-            .filter(move |&index| self.task(index).optional == optional)
+            .filter(move |&index| {
+                self.tasks[index].condition.is_some() && self.task(index).optional == optional
+            })
             .map(move |index| self.task_row(index, active))
     }
     pub fn task_row(&self, index: usize, active: Duration) -> TaskRow<'_> {
@@ -235,10 +240,10 @@ impl Session {
             Subject::Session => None,
         }
     }
-    /// Final rows use required tasks that actually closed, in plan order.
+    /// Final rows use required tasks that were started and closed, in plan order.
     pub fn final_tasks(&self) -> impl Iterator<Item = (usize, Outcome)> + '_ {
         self.tasks.iter().enumerate().filter_map(|(index, state)| {
-            if self.task(index).optional {
+            if self.task(index).optional || state.condition.is_none() {
                 return None;
             }
             state.slot.outcome().map(|outcome| (index, outcome))

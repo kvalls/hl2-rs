@@ -71,6 +71,7 @@
     {
       "group": "trash_talk",
       "label": "Manhacks 2: Trash Talk",
+      "sequential": true,
       "on_start": [
         "spawn_at npc_manhack targetname mh_trash_fallback pos -3830 -810 120 pos -3630 -780 120"
       ],
@@ -79,9 +80,7 @@
           "id": "trash",
           "label": "Throw 2 manhack gibs in the trash can by the cop",
           "progress_label": "gibs in the trash",
-          "on_complete": [
-            "mh_boss_spawn"
-          ],
+          "on_fail": "stop",
           "on_failed": [
             "caption <clr:255,160,40>Not enough manhack gibs left.",
             "mh_restart"
@@ -114,12 +113,26 @@
               ]
             }
           }
+        },
+        {
+          "id": "trash_cleanup",
+          "label": "Kill the remaining manhacks",
+          "complete_if_met_on_unlock": true,
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0
+            }
+          }
         }
       ]
     },
     {
       "group": "return",
       "label": "Manhacks 3: Return of the Manhack",
+      "on_start": [
+        "mh_boss_spawn"
+      ],
       "on_complete": [
         "caption <clr:255,160,40>The Manhack Trilogy is complete.",
         "ent_fire mh_squad1_weapon Kill",

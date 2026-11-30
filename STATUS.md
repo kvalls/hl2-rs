@@ -1,5 +1,11 @@
 # STATUS
 
+## Trash Talk cleanup (2026-11-30)
+
+After successful gib delivery, the cleanup appears within Step 2 if any manhacks
+survive. With none alive, the cleanup never starts or appears. Step 3 spawns the
+reborn manhack once Step 2 is clear.
+
 ## Trash Talk fallback gibs (2026-11-30)
 
 Step 2 of `exec test_manhacks` spawns two fallback manhacks in the trash-can room

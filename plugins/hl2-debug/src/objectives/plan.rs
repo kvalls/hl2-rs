@@ -201,6 +201,9 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_dropped: Vec<String>,
     pub condition: Condition,
+    /// Credit a condition already met at unlock without starting or displaying the task.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub complete_if_met_on_unlock: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fail_if: Option<Condition>,
     /// Objective seconds from unlocking.
@@ -212,7 +215,7 @@ pub struct Task {
     pub on_fail: Policy,
 }
 
-/// Tasks that are all active at once.
+/// Tasks that share one numbered step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {
@@ -223,6 +226,9 @@ pub struct Group {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<String>>,
     pub tasks: Vec<Task>,
+    /// Unlock one task at a time in list order. An unsuccessful task ends the sequence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sequential: bool,
     /// Close once this many tasks (optional ones count) are completed; otherwise once every
     /// required task is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1427,11 +1427,14 @@ def check_test_manhacks():
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
     # Commanded NPC damage clears the courtyard and spawns the gibs: "all" completes and the
-    # optional crowbar task is dropped. Stage 2 is skipped by command once the boss spawns; the
-    # replay stages the boss in the plaza before and after it weakens, then lets the rebels finish it.
+    # optional crowbar task is dropped. Skipping the gib delivery leaves cleanup unstarted.
+    # The replay stages the boss in the plaza before and after it weakens.
     expect("the rebels close the finale", states,
            {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
-            "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
+            "trash_cleanup": "dropped", "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
+    holds("cleanup was never started after a skipped delivery",
+          not any(e["id"] == "trash_cleanup" and e["event"] == "unlock"
+                  for e in objectives["timeline"]["entries"]))
     finale = run.sample("finale")["gameplay"]
     by_class = lambda c: [e for e in finale["npc_spawns"] if e.get("request", {}).get("classname") == c]
     holds("the reborn manhack and a two-rebel squad spawned",

@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-11-30 — Finish clearing manhacks in Step 2
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — Step 2 only starts and shows its cleanup after successful delivery
+  with manhacks still alive. The boss spawns on Step 3 entry. Gib shortfall still
+  restarts the scenario.
+- Why — let the player clear the remaining courtyard or fallback manhacks
+  before starting the finale.
+- Tested how — delivery and cleanup on the authored plan with simulated carried
+  gibs and live enemy counts. The packaged finale replay checks that skipping
+  delivery leaves the cleanup unopened, then exercises the boss and rebels.
+- Result — the HUD revealed cleanup only on successful delivery with survivors.
+  Workspace validation and the `test_manhacks` and `debug_objectives` packaged
+  replays passed on macOS.
+- Still broken or not tested — ordinary carry-and-drop play and Windows runtime
+  are **not tested**.
+
 ## 2026-11-30 — Trash Talk gib supply and fallback manhacks
 
 - Agent/model — Codex desktop (exact model not recorded).

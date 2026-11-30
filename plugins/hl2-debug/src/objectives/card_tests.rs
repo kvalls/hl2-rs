@@ -91,8 +91,7 @@ fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
     rows
 }
 
-#[test]
-fn trilogy_card_shows_the_current_step_and_all_task_counts() {
+fn trilogy() -> Runner {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -100,6 +99,12 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
     let json = std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap();
     let mut runner = Runner::default();
     runner.load(Plan::parse(&json).unwrap());
+    runner
+}
+
+#[test]
+fn trilogy_card_shows_the_current_step_and_all_task_counts() {
+    let mut runner = trilogy();
     let start = Instant::now();
     let words = words();
     let revolver_kill = ("weapon_357".into(), "npc_manhack".into());
@@ -157,6 +162,120 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
     let now = frame_with(&mut runner, start, 34, &kills, &Alive(0));
     let stage_two = live_text(runner.session().unwrap(), now, &words);
     assert!(stage_two.last().unwrap().contains(" · 0/2"));
+}
+
+struct TrashFrame {
+    alive: usize,
+    held: [bool; 2],
+}
+impl EntityPoses for TrashFrame {
+    fn pose(&self, _entity: EntityRef<'_>) -> Option<Pose> {
+        None
+    }
+    fn alive_count(&self, _classname: Option<&str>, _targetname: Option<&str>) -> usize {
+        self.alive
+    }
+    fn for_each_remain(&self, parent: &str, visit: &mut dyn FnMut(usize, Vec3, bool)) {
+        assert_eq!(parent, "npc_manhack");
+        for (id, held) in self.held.into_iter().enumerate() {
+            visit(id, Vec3::new(-3706., -916., 84.), held);
+        }
+    }
+}
+
+#[test]
+fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_alive() {
+    for survivors in [0, 2] {
+        let mut runner = trilogy();
+        let start = Instant::now();
+        let mut kills = vec![("weapon_crowbar".into(), "npc_manhack".into())];
+        kills.extend(std::iter::repeat_n(
+            ("weapon_357".into(), "npc_manhack".into()),
+            5,
+        ));
+        frame_with(&mut runner, start, 0, &[], &Alive(10));
+        frame_with(&mut runner, start, 1, &kills, &Alive(0));
+        for (i, held) in [[true, false], [false, true], [false, false]]
+            .into_iter()
+            .enumerate()
+        {
+            frame_with(
+                &mut runner,
+                start,
+                i as u64 + 2,
+                &kills,
+                &TrashFrame {
+                    alive: survivors,
+                    held,
+                },
+            );
+        }
+        assert!(
+            !runner
+                .outputs()
+                .unwrap()
+                .commands
+                .iter()
+                .any(|line| line == "mh_boss_spawn")
+        );
+        let delivery_tick = start + Duration::from_secs(4);
+        let rows = live_text(runner.session().unwrap(), delivery_tick, &words());
+        assert_eq!(
+            rows.iter()
+                .any(|line| line.contains("Kill the remaining manhacks")),
+            survivors != 0
+        );
+        let now = frame_with(&mut runner, start, 5, &kills, &Alive(survivors));
+        if survivors != 0 {
+            let rows = live_text(runner.session().unwrap(), now, &words());
+            assert_eq!(rows[1], "Step 2 of 3 · 0:05");
+            assert!(rows[3].starts_with("[✓] Throw 2 manhack gibs"));
+            assert_eq!(rows[4], "[ ] Kill the remaining manhacks");
+            assert!(
+                !runner
+                    .outputs()
+                    .unwrap()
+                    .commands
+                    .iter()
+                    .any(|line| line == "mh_boss_spawn")
+            );
+            frame_with(&mut runner, start, 6, &kills, &Alive(0));
+        }
+        assert_eq!(
+            runner
+                .session()
+                .unwrap()
+                .header(start + Duration::from_secs(6))
+                .step,
+            3
+        );
+        assert_eq!(
+            runner
+                .outputs()
+                .unwrap()
+                .commands
+                .iter()
+                .filter(|line| *line == "mh_boss_spawn")
+                .count(),
+            1
+        );
+        let session = runner.session().unwrap();
+        let report = session.report(start + Duration::from_secs(6));
+        assert_eq!(
+            report["timeline"]["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["event"] == "unlock" && event["id"] == "trash_cleanup"),
+            survivors != 0
+        );
+        assert_eq!(
+            session
+                .final_tasks()
+                .any(|(i, _)| session.task(i).id == "trash_cleanup"),
+            survivors != 0
+        );
+    }
 }
 
 #[test]

@@ -643,6 +643,33 @@ fn min_completed_closes_a_group_early_and_an_unmet_rule_is_incomplete() {
 }
 
 #[test]
+fn closing_a_sequential_group_also_closes_pending_tasks_without_running_their_hooks() {
+    let plan = r#"{"title":"Sequence","steps":[
+        {"group":"group","sequential":true,"deadline_s":1,"tasks":[
+            {"id":"first","label":"First","condition":{"hold":{"seconds":5}}},
+            {"id":"second","label":"Second","condition":{"hold":{"seconds":5}},
+             "on_start":["started"],"on_timed_out":["timed out"]}
+        ]}
+    ]}"#;
+    for skip in [true, false] {
+        let mut rig = Rig::new(plan);
+        rig.frame(0.1);
+        assert_eq!(rig.state("first"), "active");
+        assert_eq!(rig.state("second"), "locked");
+        if skip {
+            assert_eq!(rig.runner.skip(Some("group"), rig.stamp()).unwrap(), 1);
+        }
+        rig.frame(1.1);
+        assert_eq!(
+            rig.state("second"),
+            if skip { "skipped" } else { "timed_out" }
+        );
+        assert!(rig.runner.outputs().unwrap().commands.is_empty());
+        assert_eq!(rig.runner.phase(), Phase::Finished);
+    }
+}
+
+#[test]
 fn a_group_deadline_times_out_its_open_tasks() {
     let text = GROUPS.replace(
         r#""label": "Warm up","#,

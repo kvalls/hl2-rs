@@ -267,7 +267,9 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   trash can next to the can cop and let them go inside. Two manhacks spawn away from the
   bin when the step opens, supplying fresh gibs if the courtyard pieces faded. There is no
   countdown. Once all manhacks are gone, too few undelivered gibs fails the step
-  and restarts the scenario. Gibs can begin fading 25 seconds after they fall when out of view;
+  and restarts the scenario. Gibs can begin fading 25 seconds after they fall when out of view.
+  After both deliveries, kill any remaining manhacks as the last task within stage 2.
+  If none are alive, the cleanup stays hidden and the finale starts automatically;
 - stage 3, "Return of the Manhack": the two gibs combine and come back to life above the can
   as one practically unkillable manhack (5000 health, set by `ent_fire mh_boss sethealth`).
   Its one-way `SetRelationship` overrides make the player its only hostile target.

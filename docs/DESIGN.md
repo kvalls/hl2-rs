@@ -3150,9 +3150,20 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
+Trash Talk needs delivery and conditional cleanup under the same numbered step.
+Its sequential group starts cleanup after successful delivery when manhacks
+remain. If the room is clear, credit cleanup without opening it or drawing a row.
+The boss spawns on entry to the finale. Shortfall stops the run and restarts the
+scenario. Verify the HUD and task order with survivors and with none, and the
+packaged finale after a console skip.
+
 `steps` is a list of nodes. A node is a task, or a parallel group
 (`{"group": id, "label", "tasks": [...], "min_completed", "deadline_s", "on_timeout"}`) whose
-tasks are all active at once. By default a node waits for the node before it, so a plain list
+tasks are all active at once unless `sequential: true` starts them one by one in list order,
+each after the previous task succeeds. A group that closes early closes its waiting tasks
+without running their hooks. A task with `complete_if_met_on_unlock: true` that already meets
+its condition counts as complete without starting, running hooks or appearing on the card. By default
+a node waits for the node before it, so a plain list
 stays a sequence; `after: [ids]` replaces that with explicit predecessors (`[]` is available at
 the start), which allows any directed acyclic graph of tasks and groups. A node unlocks when
 every predecessor is closed: completed, or timed out, failed or skipped under `advance`, so one
