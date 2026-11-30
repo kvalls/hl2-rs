@@ -158,7 +158,7 @@
    156
   ],
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
-   206
+   200
   ],
   "crates/hl2-simulation/src/ai/ally_speech.rs::speak": [
    119
@@ -277,9 +277,6 @@
   "crates/hl2-simulation/src/weapon_crossbow.rs::bolt_tick": [
    115
   ],
-  "crates/hl2-ui/src/config.rs::migrate": [
-   107
-  ],
   "crates/hl2-ui/src/gameui/chapters.rs::assign": [
    102
   ],
@@ -344,15 +341,15 @@
  "min_tests": {
   "hl2-advanced-options": 55,
   "hl2-bevy": 331,
-  "hl2-debug": 100,
-  "hl2-simulation": 920,
+  "hl2-debug": 113,
+  "hl2-simulation": 922,
   "hl2-ui": 364,
   "modkit-core": 78,
   "source-assets": 146,
   "source-ui": 163
  },
  "test_files": {
-  "crates/hl2-ui/src/console/tests.rs": 4459,
+  "crates/hl2-ui/src/console/tests.rs": 4458,
   "crates/hl2-ui/src/gameui/options/tests.rs": 2839
  },
  "untested_modules": [

@@ -46,7 +46,6 @@ pub enum Action {
     Previous,
     Reload,
     Use,
-    Impulse,
     /// Seed an isolated test actor; never called by ordinary campaign play.
     ActorPose {
         target: String,

@@ -50,6 +50,9 @@ pub struct Extensions {
     /// Commands that are not logged when they arrive over the remote console (`sv_rcon_log`),
     /// such as a contributor's status updates; `say` is never logged there either.
     pub quiet_remote: Vec<&'static str>,
+    /// Folders searched for an `exec` script (`<folder>/cfg/<file>`) before the game's own
+    /// search paths, in order; retail reads only the game's.
+    pub script_folders: Vec<std::path::PathBuf>,
     local_submit: Option<(&'static str, LocalSubmit)>,
     console_input: Option<(&'static str, ConsoleInputHook, Option<&'static str>)>,
     pub standard_background: StandardBackground,
@@ -66,6 +69,7 @@ impl Default for Extensions {
             bindings: Vec::new(),
             after_apply: Vec::new(),
             quiet_remote: Vec::new(),
+            script_folders: Vec::new(),
             local_submit: None,
             console_input: None,
             standard_background: StandardBackground::default(),

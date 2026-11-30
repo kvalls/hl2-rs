@@ -282,3 +282,25 @@ fn swap_background_map(
     ui.background_request = true;
     sim.loading = true;
 }
+
+/// The debug bindings that act at once: `push` shoves the physics object within 128 units of the
+/// eye along the view, and `debug_quit` exits without the quit confirmation.
+pub(super) fn debug_keys(
+    context: &mut hl2_bevy::extensions::Context<'_>,
+    input: &hl2_bevy::extensions::Input<'_>,
+) {
+    let config = context.console.as_ref().map(|ui| &ui.source.config);
+    let pressed =
+        |action| hl2_bevy::input::action_just_pressed(action, input.keys, input.buttons, config);
+    let (push, quit) = (pressed("push"), pressed("debug_quit"));
+    if quit && let Some(ui) = context.console.as_deref_mut() {
+        ui.quit_requested = true;
+    }
+    let sim = &mut *context.simulation;
+    if push && input.cursor_grabbed && context.gameplay.is_some() && !sim.paused() {
+        let (eye, direction) = (sim.eye(), sim.forward());
+        if let Some((id, _)) = sim.physics.ray(eye, direction, 128.) {
+            sim.physics.impulse(id, direction, 6.);
+        }
+    }
+}

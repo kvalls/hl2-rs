@@ -238,7 +238,7 @@ mod tests {
                 2,
                 &["ent_create npc_metropolice additionalequipment weapon_smg1"],
             ),
-            command_at(3, &["npc_create npc_citizen_rebel"]),
+            command_at(3, &["npc_create npc_citizen"]),
             command_at(
                 4,
                 &[
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(
             requested_npc_classes(&commands),
             [
-                "npc_citizen_rebel",
+                "npc_citizen",
                 "npc_combine_s",
                 "npc_metropolice",
                 "npc_zombie",

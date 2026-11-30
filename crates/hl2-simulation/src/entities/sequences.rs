@@ -6,8 +6,9 @@ use crate::physics;
 use glam::Vec3;
 use modkit_core::World;
 
-/// The internal input name of a scripted_sequence's search think.
-pub(super) const SCRIPT_THINK: &str = "ScriptThink";
+/// The internal input name of a scripted_sequence's search think (CAI_ScriptedSequence::ScriptThink is
+/// a think, not an input): its leading NUL keeps `ent_fire` and map outputs from reaching it.
+pub(super) const SCRIPT_THINK: &str = "\0scriptthink";
 /// A scripted move's arrival to TASK_PLANT_ON_SCRIPT: two thinks of the AI (0.1 s each, seven
 /// 15 ms ticks). Native (owned game, npc_task_text with point_proximity_sensor positions,
 /// d1_trainstation_01's vortigaunt): on the mark at 105.96 and 119.17 s, planted (and

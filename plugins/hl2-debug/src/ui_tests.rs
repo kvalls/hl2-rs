@@ -353,3 +353,24 @@ fn spawn_at_preserves_coordinates_and_only_accepts_known_options() {
         assert!(console.submit(command).is_empty(), "{command}");
     }
 }
+
+#[test]
+fn mainmenu_and_debug_bindings_come_from_the_plugin() {
+    let mut console = console();
+    console.set_mode(Mode::Gameplay);
+    assert!(console.submit("mainmenu").is_empty());
+    assert_eq!(console.mode(), Mode::MainMenu);
+    assert!(
+        hl2_ui::console::commands::find("mainmenu").is_none(),
+        "not a core command"
+    );
+    let key = |action: &str| console.config.keys.get(action).map(String::as_str);
+    assert_eq!(
+        (key("push"), key("debug_quit")),
+        (Some("KeyG"), Some("F10"))
+    );
+    assert_eq!(
+        console.extensions.script_folders,
+        [std::path::PathBuf::from(".")]
+    );
+}

@@ -12,7 +12,9 @@ pub mod spawn_panel;
 pub mod standard_background;
 pub mod viewmodel;
 /// Additional default bindings installed only by the debug feature.
-pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[("loadout", "F3")];
+/// `push` shoves the physics object in front of the player; `debug_quit` exits at once.
+pub const DEFAULT_BINDINGS: &[(&str, &str)] =
+    &[("loadout", "F3"), ("push", "KeyG"), ("debug_quit", "F10")];
 
 pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), String> {
     extensions.localization.extend([
@@ -38,6 +40,8 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         Some(console_editing::CONSOLE_REVERSE_SEARCH),
     )?;
     extensions.bindings.extend_from_slice(DEFAULT_BINDINGS);
+    // `exec` finds playtest scripts such as `cfg/test_manhacks.cfg` beside the launch folder.
+    extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.
     extensions.quiet_remote.push("agent_status");
     Ok(())

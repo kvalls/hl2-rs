@@ -36,7 +36,11 @@ pub(super) fn give(ui: &mut Console, game: &mut Gameplay, class: &str) {
 
 /// Starts reading an `exec`'d file off the frame thread (`ui_system` delivers it).
 pub(super) fn exec(ui: &mut Console, path: String) {
-    ui.pending_exec = Some(crate::exec_script::start(path, ui.exec_vfs.clone()));
+    ui.pending_exec = Some(crate::exec_script::start(
+        path,
+        ui.source.extensions.script_folders.clone(),
+        ui.exec_vfs.clone(),
+    ));
 }
 
 impl Simulation {

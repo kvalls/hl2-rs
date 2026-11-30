@@ -600,6 +600,40 @@ impl Default for GameplaySettings {
     }
 }
 
+impl GameplaySettings {
+    /// A stored background map must be a simple map name (`.bsp` dropped), and its game a
+    /// simple folder name; anything else falls back to the installed default.
+    fn clean_background(&mut self) {
+        if let Some(map) = self.background_map.take() {
+            let clean = map
+                .trim()
+                .strip_suffix(".bsp")
+                .unwrap_or(map.trim())
+                .to_owned();
+            if !clean.is_empty()
+                && clean.len() <= 128
+                && clean
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                self.background_map = Some(clean);
+            }
+        }
+        if let Some(game) = self.background_game.take() {
+            let game = game.trim();
+            if self.background_map.is_some()
+                && !game.is_empty()
+                && game.len() <= 64
+                && game
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                self.background_game = Some(game.to_owned());
+            }
+        }
+    }
+}
+
 choice_enum! {
     /// Gamepad weapon selection style (`hud_weaponui_gamepad` 2 cross, 3 carousel).
     WeaponSelectionStyle {
@@ -704,7 +738,6 @@ impl Default for Config {
         keys.insert("lastinv".into(), "KeyQ".into());
         keys.insert("invprev".into(), "MWHEELUP".into());
         keys.insert("invnext".into(), "MWHEELDOWN".into());
-        keys.insert("impulse".into(), "KeyG".into());
         // config_default.cfg: `bind "f" "impulse 100"`.
         keys.insert("impulse 100".into(), "KeyF".into());
         keys.insert("slot1".into(), "Digit1".into());
@@ -810,35 +843,8 @@ impl Config {
         );
         clamp(&mut self.video.fov, 50., 120., defaults.video.fov);
         self.gameplay.skill = self.gameplay.skill.clamp(1, 3);
-        if let Some(map) = self.gameplay.background_map.take() {
-            let clean = map
-                .trim()
-                .strip_suffix(".bsp")
-                .unwrap_or(map.trim())
-                .to_owned();
-            if !clean.is_empty()
-                && clean.len() <= 128
-                && clean
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
-                self.gameplay.background_map = Some(clean);
-            } else {
-                self.gameplay.background_map = None;
-            }
-        }
-        if let Some(game) = self.gameplay.background_game.take() {
-            let game = game.trim();
-            if self.gameplay.background_map.is_some()
-                && !game.is_empty()
-                && game.len() <= 64
-                && game
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            {
-                self.gameplay.background_game = Some(game.to_owned());
-            }
-        }
+        drop_legacy_bindings(&mut self.keys);
+        self.gameplay.clean_background();
         // A hand-edited or corrupt placement opens the dialog at its default place instead.
         for placement in [&mut self.dialogs.options, &mut self.dialogs.console] {
             let valid = placement.is_some_and(|p| {
@@ -869,6 +875,14 @@ impl Config {
         }
         let data = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(path, data)
+    }
+}
+
+/// Earlier builds bound a bare `impulse` (no number) on G to a prop push retail does not have; the
+/// push is now a debug binding of its own.
+fn drop_legacy_bindings(keys: &mut BTreeMap<String, String>) {
+    if keys.get("impulse").is_some_and(|key| key == "KeyG") {
+        keys.remove("impulse");
     }
 }
 
@@ -989,6 +1003,14 @@ mod tests {
         assert!(Config::from_json(b"not json").is_none());
         assert_eq!(HdrMode::from_level(1), Some(HdrMode::Bloom));
         assert_eq!(HdrMode::from_level(3), None);
+    }
+
+    #[test]
+    fn migrate_drops_the_old_bare_impulse_push_binding_only() {
+        let old = Config::from_json(br#"{ "keys": { "impulse": "KeyG" } }"#).unwrap();
+        assert_eq!(old.keys.get("impulse"), None);
+        let user = Config::from_json(br#"{ "keys": { "impulse": "KeyH" } }"#).unwrap();
+        assert_eq!(user.keys.get("impulse").map(String::as_str), Some("KeyH"));
     }
 
     #[test]

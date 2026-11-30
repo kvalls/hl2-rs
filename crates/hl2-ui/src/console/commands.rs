@@ -154,7 +154,7 @@ const BOOLEAN: &[Arg] = &[Arg::Values(&["0", "1"])];
 pub const COMMANDS: &[Spec] = &[
     command(
         "help",
-        "help [command]: describe implemented commands",
+        "help <cvarname>: describe a command or cvar",
         &[Arg::Command],
         developer::help,
     ),
@@ -173,7 +173,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     command(
         "impulse",
-        "impulse 100: toggle the flashlight; impulse 101: grant the six implemented weapons, ammunition and suit (cheat)",
+        "impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",
         &[Arg::Values(&["101"])],
         cheats::impulse,
     ),
@@ -185,8 +185,8 @@ pub const COMMANDS: &[Spec] = &[
     ),
     command(
         "noclip",
-        "noclip [0|1]: toggle collision-free flight (cheat)",
-        BOOLEAN,
+        "noclip: toggle collision-free flight (cheat)",
+        &[],
         cheats::noclip,
     ),
     command(
@@ -317,7 +317,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     command(
         "quit",
-        "quit: exit and save the runtime report",
+        "quit: exit the engine",
         &[],
         developer::quit,
     ),
@@ -620,14 +620,8 @@ pub const COMMANDS: &[Spec] = &[
         map::gameui_hide,
     ),
     command(
-        "mainmenu",
-        "mainmenu: show the main menu",
-        &[],
-        map::mainmenu,
-    ),
-    command(
         "map_background",
-        "map_background <name>: load an installed map as the main-menu background and persist it",
+        "map_background <name>: load an installed map as the main-menu background",
         &[Arg::Names(Names::Map)],
         map::map_background,
     ),
@@ -844,9 +838,29 @@ mod tests {
                     exit_command: Some(_),
                     ..
                 })) if spec.name == "playvideo_exitcommand" => {}
+                // The engine's own usage line.
+                Err(line) if spec.name == "help" => assert_eq!(line, "Usage:  help <cvarname>"),
+                // CC_Player_NoClip ignores its arguments.
+                Ok(Some(Effect::Noclip)) if spec.name == "noclip" => {}
                 other => assert_eq!(other, Err(spec.usage()), "{}", spec.name),
             }
         }
+    }
+
+    #[test]
+    fn help_prints_one_description_or_the_engine_miss_line() {
+        let mut console = Console::default();
+        let last = |c: &Console| c.shell.panel.output.back().map(|l| l.text.clone());
+        assert!(console.submit("help noclip").is_empty());
+        assert_eq!(
+            last(&console).as_deref(),
+            Some(find("noclip").unwrap().help)
+        );
+        console.submit("help no_such_cvar");
+        assert_eq!(
+            last(&console).as_deref(),
+            Some("help:  no cvar or command named no_such_cvar")
+        );
     }
 
     #[test]

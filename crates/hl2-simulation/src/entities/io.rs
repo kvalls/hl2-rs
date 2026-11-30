@@ -506,7 +506,7 @@ fn is_ai_input(class: &str, input: &str) -> bool {
     match class {
         "npc_metropolice" => matches!(
             input,
-            "setpolicegoal" | "activatebaton" | "enablemanhacktoss" | "disablemanhacktoss"
+            "setpolicegoal" | "activatebaton" | "enablemanhacktoss"
         ),
         "ai_goal_police" => matches!(input, "enableknockout" | "disableknockout"),
         "npc_barnacle" => matches!(input, "droptongue" | "setdroptonguespeed" | "letgo"),

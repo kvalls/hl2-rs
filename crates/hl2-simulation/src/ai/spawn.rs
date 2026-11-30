@@ -580,26 +580,19 @@ impl Console {
                 let class = args
                     .get(1)
                     .ok_or_else(|| format!("{c}: missing npc class"))?;
-                if !class.starts_with("npc_") {
-                    // CreateEntityByName succeeds only for CAI_BaseNPC classes.
+                // CreateEntityByName succeeds only for CAI_BaseNPC classes; the spawn panel's variants
+                // (npc_citizen_rebel ...) are not entity classes.
+                if !class.starts_with("npc_") || spawn_class(class).0 != *class {
                     return Err(format!("{c}: {class} is not an NPC class"));
                 }
-                // Our citizen variants (npc_citizen_rebel ...) are npc_citizen with
-                // keyvalues; native npc_create has only npc_citizen.
-                let (classname, _) = spawn_class(class);
-                let variant = if classname != *class {
-                    (*class).to_owned()
-                } else {
-                    String::new()
-                };
                 Ok(Some(Command::Spawn(SpawnRequest {
-                    classname: classname.to_owned(),
+                    classname: (*class).to_owned(),
                     // CC_NPC_Create names the NPC when given exactly two arguments.
                     name: (args.len() == 3).then(|| args[2].to_owned()),
                     equipment: self.equipment.clone(),
                     aimed: c == "npc_create_aimed",
                     allegiance: Allegiance::Default,
-                    variant,
+                    variant: String::new(),
                     grenades: None,
                     ..Default::default()
                 })))
@@ -918,12 +911,9 @@ mod tests {
             panic!()
         };
         assert!(r.aimed && r.name.is_none());
-        let Some(Command::Spawn(r)) = console.parse("npc_create npc_citizen_rebel").unwrap() else {
-            panic!()
-        };
-        assert_eq!(
-            (r.classname.as_str(), r.pool_label()),
-            ("npc_citizen", "npc_citizen_rebel")
+        assert!(
+            console.parse("npc_create npc_citizen_rebel").is_err(),
+            "a spawn panel variant is no entity class, so retail creates nothing"
         );
         assert!(console.parse("npc_create prop_physics").is_err());
         assert!(console.parse("npc_create").is_err());

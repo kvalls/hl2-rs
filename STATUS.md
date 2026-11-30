@@ -4913,6 +4913,6 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-Expected: controlled replays finish with captures/reports, no station02 texture errors or pose disagreements. F3 gives developer weapons; E uses doors, wheel/slots select, F1 toggles diagnostics and Escape/tilde open pause/console. Console help lists implemented commands; `sv_cheats 1; impulse 101` is supported. Crosshairs are small five-dot reticles. Developer loadouts/landmark replays are not ordinary campaign proof. Add --world-partition only for the experimental path. Retained uses scripts/build.ps1 and launch-borderless.cmd, without an extra view argument.
+Expected: controlled replays finish with captures/reports, no station02 texture errors or pose disagreements. F3 gives developer weapons; E uses doors, wheel/slots select, F1 toggles diagnostics and Escape/tilde open pause/console. Console `find <text>` lists matching implemented commands; `sv_cheats 1; impulse 101` is supported. Crosshairs are small five-dot reticles. Developer loadouts/landmark replays are not ordinary campaign proof. Add --world-partition only for the experimental path. Retained uses scripts/build.ps1 and launch-borderless.cmd, without an extra view argument.
 
 Template basis: [STATUS handoff](https://github.com/trevaintdead/ai-game-modding-guides/blob/main/templates/STATUS-handoff.md), adapted for a rewrite.

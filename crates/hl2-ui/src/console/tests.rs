@@ -26,7 +26,7 @@ fn cheats_are_gated_in_order_and_queries_do_not_change_them() {
         .is_empty());
     assert_eq!(
         console.submit("sv_cheats 1; impulse 101; noclip 1"),
-        vec![Effect::Loadout, Effect::Noclip(Some(true))]
+        vec![Effect::Loadout, Effect::Noclip]
     );
     assert!(console.submit("sv_cheats").is_empty());
     assert!(console.cheats);
@@ -1491,21 +1491,20 @@ fn map_background_console_command() {
     );
     assert_eq!(console.background_map(), Some("background01"));
 
-    // map_background loads as background map and persists to config
+    // map_background loads a background map for this run only, like the engine command.
     let effects = console.submit("map_background background04");
     assert_eq!(
         effects,
         vec![Effect::MainMenuMap(GameMap::new("hl2", "background04"))]
     );
     assert_eq!(
-        console.config.gameplay.background_map.as_deref(),
-        Some("background04")
+        console.config.gameplay.background_map, None,
+        "nothing is stored"
     );
-    assert_eq!(console.background_map(), Some("background04"));
     assert!(console.is_loading());
     assert_eq!(console.loading_dialog.as_ref().unwrap().map, "background04");
 
-    // Setting background map while gameplay map is loading persists without interrupting load
+    // A gameplay load in progress is not interrupted.
     console.start_loading("d1_trainstation_01");
     console.background_level = false;
     assert!(console.is_loading());
@@ -1515,7 +1514,7 @@ fn map_background_console_command() {
         console.loading_dialog.as_ref().unwrap().map,
         "d1_trainstation_01"
     );
-    assert_eq!(console.background_map(), Some("background05"));
+    assert_eq!(console.config.gameplay.background_map, None);
 }
 
 #[test]

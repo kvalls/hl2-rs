@@ -890,11 +890,16 @@ impl Scene {
         self.diagnostics.budget_exhaustions += 1;
     }
 }
+/// Source SDK `game/server/baseentity.cpp` NamesMatch: ASCII case-insensitive, and only a `*`
+/// ends the comparison (whatever follows it is ignored), so `a*` matches every name starting
+/// with `a` and `*` every name.
 pub(crate) fn glob(pattern: &str, value: &str) -> bool {
-    if let Some((first, last)) = pattern.split_once('*') {
-        value.starts_with(first) && value.ends_with(last)
-    } else {
-        pattern == value
+    match pattern.split_once('*') {
+        Some((prefix, _)) => value
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix.as_bytes())),
+        None => pattern.eq_ignore_ascii_case(value),
     }
 }
 /// Seconds after its start when CBaseAnimating::StudioFrameAdvanceInternal marks a
@@ -913,5 +918,7 @@ pub fn sequence_finish(clip: &modkit_core::animation::Clip) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod name_match_tests;
 #[cfg(test)]
 mod tests;

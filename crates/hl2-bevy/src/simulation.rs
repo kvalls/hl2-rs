@@ -339,19 +339,10 @@ impl Simulation {
             Effect::Setpos { x, y, z } => {
                 self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.player.feet.z));
                 self.eye = self.player.eye();
-                ui.source.log(format!(
-                    "Player origin: {} {} {}",
-                    self.player.feet.x, self.player.feet.y, self.player.feet.z
-                ));
             }
             Effect::Setang(a) => {
                 self.pitch = -a.x.to_radians().clamp(-1.53, 1.53);
                 self.yaw = a.y.to_radians();
-                ui.source.log(format!(
-                    "View angles: {} {} 0",
-                    -self.pitch.to_degrees(),
-                    self.yaw.to_degrees()
-                ));
             }
             _ => {}
         }
@@ -415,15 +406,19 @@ impl Simulation {
                         self.reject_extension_event("effect", &event);
                     }
                 }
-                Effect::Loadout => grant_loadout(ui, game),
+                // `impulse 101`: quiet like retail (CBasePlayer::CheatImpulseCommands prints nothing).
+                Effect::Loadout => {
+                    game.request_loadout();
+                }
                 Effect::Give(class) => scripts::give(ui, game, &class),
                 effect @ (Effect::AiDisable | Effect::Notarget) => {
                     ai_effect(game, ui, effect);
                 }
-                Effect::Noclip(value) => {
-                    self.fly = value.unwrap_or(!self.fly);
+                Effect::Noclip => {
+                    self.fly = !self.fly;
                     self.player = Player::new(self.eye);
-                    ui.source.log(format!("noclip {}", u8::from(self.fly)));
+                    ui.source
+                        .log(if self.fly { "noclip ON" } else { "noclip OFF" });
                 }
                 Effect::Flashlight => self.flashlight_toggles += 1,
                 Effect::Getpos | Effect::Setpos { .. } | Effect::Setang(_) => {
@@ -454,10 +449,8 @@ impl Simulation {
                     parameter,
                     delay,
                 } => {
-                    if game.scene.send_named(&target, &input, &parameter, delay) {
-                        ui.source
-                            .log(format!("Queued {target}.{input} after {delay} seconds."));
-                    }
+                    // CBaseEntity::FireInput queues quietly (g_EventQueue.AddEvent).
+                    game.scene.send_named(&target, &input, &parameter, delay);
                 }
                 Effect::NpcCommand(line) => self.apply_npc_command(ui, game, &line),
                 Effect::Quit => ui.quit_requested = true,
@@ -872,16 +865,6 @@ fn fixed_step(
         exit.write(AppExit::Success);
     }
 }
-/// `impulse 101`: the implemented weapons, ammunition and the suit.
-fn grant_loadout(ui: &mut crate::ui_host::Console, game: &mut crate::gameplay::Gameplay) {
-    let message = if game.request_loadout() {
-        "Granted the six implemented weapons, ammunition and suit. Remaining HL2 weapons are not implemented."
-    } else {
-        "Loading weapons, ammunition and suit..."
-    };
-    ui.source.log(message);
-}
-
 /// The part of the video settings that the window carries: resolution and display mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowSettings {

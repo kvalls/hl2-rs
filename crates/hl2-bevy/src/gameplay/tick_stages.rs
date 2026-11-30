@@ -94,12 +94,6 @@ impl Gameplay {
                 }
                 return;
             }
-            Action::Impulse => {
-                if let Some((id, _)) = physics.ray(eye, direction, 128.) {
-                    physics.impulse(id, direction, 6.);
-                }
-                return;
-            }
             Action::ActorPose { .. } | Action::PropPose { .. } | Action::Send { .. } => {
                 self.apply_fixture_action(action, physics);
                 return;

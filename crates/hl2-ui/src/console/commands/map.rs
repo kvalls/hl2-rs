@@ -19,14 +19,6 @@ pub(super) fn map(_console: &mut Console, spec: &Spec, args: &[String]) -> Outco
     Ok(Some(Effect::Map(map.to_owned())))
 }
 
-pub(super) fn mainmenu(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
-    if !args.is_empty() {
-        return Err(spec.usage());
-    }
-    console.set_mode(Mode::MainMenu);
-    Ok(None)
-}
-
 pub(super) fn map_background(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     if args.len() != 1 {
         return Err(spec.usage());
@@ -40,12 +32,9 @@ pub(super) fn map_background(console: &mut Console, spec: &Spec, args: &[String]
     }
     let current = console.loaded_map.as_ref().map(|m| m.game.as_str());
     let background = console.game_map(map, current);
-    console.set_background(Some(background.clone()));
-    let _ = console.config.save();
+    // For this run only: the engine stores no background choice (the stored one is the chapter
+    // background the menus pick, as retail derives it from the unlocked chapters).
     if console.is_loading() && !console.background_level {
-        console.log(
-            "Gameplay map load in progress; background map persisted without interrupting load.",
-        );
         return Ok(None);
     }
     console.start_background_loading(&background.game, &background.map);

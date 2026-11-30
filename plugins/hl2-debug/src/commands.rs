@@ -124,6 +124,8 @@ pub trait Host: Context {
     fn focus_background(&mut self);
     fn agent_status(&mut self, status: AgentStatus) -> Option<String>;
     fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String>;
+    /// Show the main menu over whatever runs.
+    fn show_main_menu(&mut self);
 }
 const fn command<C: Host>(
     name: &'static str,
@@ -182,7 +184,7 @@ const fn map_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 17] {
+pub const fn specs<C: Host>() -> [Spec<C>; 18] {
     [
         command(
             "viewmodel_debug_mode",
@@ -241,6 +243,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 17] {
         ),
         on_map_loaded_spec::<C>(),
         caption_spec::<C>(),
+        command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
         command(
             "chat_mode",
             "chat_mode <0|1>: route local console submissions to chat",
@@ -424,6 +427,14 @@ fn npc_dump<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outco
     Ok(Some(C::effect(Request::NpcDump(query))))
 }
 
+fn mainmenu<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    console.show_main_menu();
+    Ok(None)
+}
+
 fn chat_mode<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     let enabled = match args {
         [] => None,
@@ -546,6 +557,9 @@ impl Host for hl2_ui::console::Console {
     }
     fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String> {
         crate::chat_mode::configure(self, enabled)
+    }
+    fn show_main_menu(&mut self) {
+        self.set_mode(hl2_ui::console::Mode::MainMenu);
     }
 
     fn agent_status(&mut self, status: AgentStatus) -> Option<String> {

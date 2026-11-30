@@ -4,11 +4,20 @@ use super::{Outcome, Spec};
 use crate::console::{Console, Effect};
 use source_ui::console::command::boolean;
 
-pub(super) fn help(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
-    if args.len() > 1 {
-        return Err(spec.usage());
+/// `help <cvarname>`: the command's description, with the engine's usage and miss lines.
+pub(super) fn help(console: &mut Console, _spec: &Spec, args: &[String]) -> Outcome {
+    let [name] = args else {
+        return Err("Usage:  help <cvarname>".into());
+    };
+    match console
+        .commands()
+        .iter()
+        .find(|spec| spec.name.eq_ignore_ascii_case(name))
+    {
+        Some(spec) => console.log(spec.help),
+        None => console.log(format!("help:  no cvar or command named {name}")),
     }
-    list(console, args, |spec, query| spec.name == query)
+    Ok(None)
 }
 
 pub(super) fn find(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
@@ -20,7 +29,7 @@ pub(super) fn find(console: &mut Console, spec: &Spec, args: &[String]) -> Outco
     })
 }
 
-/// Prints the help of every command `matches` the query (all without one).
+/// Prints the help of every command that `matches` the query.
 fn list(console: &mut Console, args: &[String], matches: fn(&Spec, &str) -> bool) -> Outcome {
     let query = args.first().map(|s| s.to_ascii_lowercase());
     let found: Vec<_> = console

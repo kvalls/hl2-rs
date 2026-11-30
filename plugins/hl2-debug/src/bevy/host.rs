@@ -143,6 +143,7 @@ impl RuntimeExtension for State {
         self.adopt_finished_usable();
         self.adopt_finished_props();
         self.objectives.input(context);
+        input::debug_keys(context, input);
         let sim = &mut *context.simulation;
         if input.focused && input.keys.just_pressed(crate::bevy::input::OVERLAY_KEY) {
             self.dev_overlay = !self.dev_overlay;

@@ -7,7 +7,10 @@ current behavior; implementation history is in [GameUI notes](gameui.md).
 They are optional source-built plugins, both on by default, and a build can leave
 either out ([plugins](plugins.md)). `hl2-advanced-options` owns motion blur tiers,
 aspect choices, the keep-or-revert dialog, the FOV sliders and portrait and ultrawide
-weapon framing. `hl2-debug` owns the debug modes below and the F1, F2, F3 and F4 keys.
+weapon framing. `hl2-debug` owns the debug modes below, the F1, F2, F3, F4 and F10 keys and G. It also adds
+`mainmenu` (show the main menu), lets `exec` read `cfg/` beside the launch folder before the
+game's own files, and lets `spawn_at` and the F4 panel spawn named variants such as
+`npc_citizen_rebel`, which retail `npc_create` does not accept.
 Saved values for an omitted plugin are kept and apply again when it returns.
 
 ## Advanced and Ultra motion blur

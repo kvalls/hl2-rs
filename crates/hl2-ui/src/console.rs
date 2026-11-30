@@ -353,7 +353,8 @@ impl Default for Console {
             chapter_index: Default::default(),
         };
         console.set_resources(gameui);
-        console.log("HL2-RS developer console. Type help for implemented commands.");
+        console
+            .log("HL2-RS developer console. Type find <text> to search the implemented commands.");
         console.log("Other Source commands are not implemented in this runtime.");
         console
     }

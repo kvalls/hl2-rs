@@ -307,7 +307,6 @@ fn route_action_keys(
         ("+use", Action::Use),
         ("+reload", Action::Reload),
         ("lastinv", Action::Previous),
-        ("impulse", Action::Impulse),
         ("invprev", Action::Wheel { delta: -1 }),
         ("invnext", Action::Wheel { delta: 1 }),
     ] {

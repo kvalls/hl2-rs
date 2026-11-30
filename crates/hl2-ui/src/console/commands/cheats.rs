@@ -51,14 +51,11 @@ pub(super) fn give(_console: &mut Console, spec: &Spec, args: &[String]) -> Outc
     }
 }
 
-pub(super) fn noclip(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
-    let value = match args {
-        [] => None,
-        [value] => Some(boolean(value).ok_or_else(|| spec.usage())?),
-        _ => return Err(spec.usage()),
-    };
+/// `noclip` (Source SDK `game/server/client.cpp` CC_Player_NoClip): a toggle that ignores its
+/// arguments.
+pub(super) fn noclip(console: &mut Console, spec: &Spec, _args: &[String]) -> Outcome {
     cheat(console, spec)?;
-    Ok(Some(Effect::Noclip(value)))
+    Ok(Some(Effect::Noclip))
 }
 
 /// `npc_create`, `npc_create_aimed`, `prop_physics_create` and `ent_create`: cheats the host's

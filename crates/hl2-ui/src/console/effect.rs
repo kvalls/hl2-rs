@@ -14,7 +14,8 @@ pub enum Effect {
     /// npc_create / npc_create_aimed / npc_create_equipment / prop_physics_create /
     /// ent_create, the whole line.
     NpcCommand(String),
-    Noclip(Option<bool>),
+    /// noclip (CC_Player_NoClip): toggle collision-free flight; arguments are ignored.
+    Noclip,
     Getpos,
     Setpos {
         x: f32,

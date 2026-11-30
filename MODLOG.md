@@ -1,5 +1,63 @@
 # MODLOG
 
+## 2026-11-29 — Non-retail commands and command output out of core
+
+- Agent/model — Claude Code desktop (claude-opus-5-5). Its audit and review subagents ran on the
+  same model. Codex (GPT family; exact model id not recorded) traced the replay race.
+- Changed —
+  - Moved to `hl2-debug`:
+    - `mainmenu` (no retail command of that name);
+    - the G prop push (now the `push` binding);
+    - the F10 instant quit (now `debug_quit`);
+    - `exec` reading `cfg/` in the launch folder first. That now goes through the generic
+      `Extensions::script_folders`, which the plugin fills with the working directory; a
+      core-only build reads only the game's files.
+  - Made retail:
+    - `npc_create`/`npc_create_aimed` pass the class through like CC_NPC_Create; the spawn
+      panel's `npc_citizen_rebel`-style names stay a plugin feature;
+    - `noclip` is a toggle that ignores arguments and prints `noclip ON`/`noclip OFF`
+      (CC_Player_NoClip);
+    - `help` needs a name and prints the engine's `Usage:  help <cvarname>` and
+      `help:  no cvar or command named` lines;
+    - `setpos`, `setang`, `ent_fire` and `impulse 101` print nothing on success;
+    - `map_background` loads for this run only and stores nothing; the chapter background
+      the menus store is unchanged;
+    - the `quit` help.
+  - Entity name matching follows Source SDK NamesMatch: ASCII case-insensitive, prefix up to
+    the first `*`, so `a*b` no longer means "ends with b".
+  - The non-retail `DisableManhackToss` input is dropped.
+  - The internal scripted_sequence search think uses a NUL-prefixed name, so `ent_fire` and
+    map outputs cannot fire it.
+  - A stored bare `impulse` = G binding from earlier builds is removed on load.
+- Why — owner: every non-retail command moves out of core; the retail ones behave like retail.
+  The name audit compared every core command and cvar against the installed engine, server,
+  client and GameUI binaries. All are retail except `mainmenu` (only a gamepadui layout key).
+  `sk_autoaim_mode` and `sk_autoaim_scale1` are in `hl2_complete/bin/server.dylib` and stay.
+- Tested how — workspace tests, including new tests for name matching, `help`, the old binding
+  cleanup, `npc_create` rejecting panel variants, the plugin `mainmenu` and its bindings, an
+  `exec` test with no contributed folders and the updated `map_background`, completion and handler
+  tests; the full local validation; the full packaged replay suite, run twice.
+- Replay fixes —
+  - `test_manhacks` moved the reborn manhack a second time at tick 4220, after the rebels'
+    `SetHealth 1` (about tick 4175), so a legitimate rebel shot could kill it first and the move
+    found no target. It failed about 4 runs in 10 under the full suite. A trace of the boss's
+    health inputs and the failed lookup showed this; the move now runs at tick 4170, before the
+    weakening. The final kill and the other assertions are unchanged.
+  - `console` asserts that `ent_fire` prints nothing.
+  - `debug_objectives` matches the status lines' prefixes, since `objectives status` now appends
+    progress details. It was already failing before this change.
+- Result — workspace tests and the full local validation pass; two full replay suites pass, 113
+  of 113 checks each.
+- Still broken or not tested —
+  - the plugin `push`/`debug_quit` keys in live play;
+  - Windows runtime;
+  - `fov` stores 50..120 where retail allows 75..110, and the Options and console window
+    positions are stored across runs. Both are non-retail stored settings that need a
+    contract to move to `hl2-advanced-options` (owner decision pending).
+  - The spawn panel's class table, the console history saved across runs and the
+    reverse-search prompt still sit in core as plugin-serving hooks.
+- Next — the stored-settings move once the owner picks its design.
+
 ## 2026-11-29 — Rebels finish the manhack and return to civilian activity
 
 - Agent/model — Codex desktop (GPT-6 family, exact model ID not recorded).

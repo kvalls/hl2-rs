@@ -108,12 +108,6 @@ pub fn update_ui(
     mut ui: Option<ResMut<crate::ui_host::Console>>,
     mut global_volume: Option<ResMut<bevy::audio::GlobalVolume>>,
 ) {
-    if keys.just_pressed(KeyCode::F10) {
-        if let Some(ui) = ui.as_deref_mut() {
-            ui.quit_requested = true;
-        }
-        exit.write(AppExit::Success);
-    }
     let Ok((window_id, mut window, mut cursor)) = windows.single_mut() else {
         return;
     };
