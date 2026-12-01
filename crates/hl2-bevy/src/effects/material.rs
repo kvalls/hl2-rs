@@ -69,10 +69,13 @@ fn effect_blend(kind: usize) -> Option<BlendState> {
             },
             alpha: BlendComponent::OVER,
         }),
+        // DecalModulate: BlendFunc(DST_COLOR, SRC_COLOR) (SDK DecalModulate_dx9.cpp), 2 x src x
+        // dst. The 8-bit scene target clamps the fragment output to 1 before blending, so the
+        // shader returns half the multiplier and both terms keep brightening up to 2 (linear).
         4 => Some(BlendState {
             color: BlendComponent {
                 src_factor: BlendFactor::Dst,
-                dst_factor: BlendFactor::Zero,
+                dst_factor: BlendFactor::Src,
                 operation: BlendOperation::Add,
             },
             alpha: BlendComponent {
@@ -82,5 +85,19 @@ fn effect_blend(kind: usize) -> Option<BlendState> {
             },
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decal_modulate_blends_both_terms_and_keeps_the_frame_alpha() {
+        let blend = effect_blend(4).unwrap();
+        assert_eq!(blend.color.src_factor, BlendFactor::Dst);
+        assert_eq!(blend.color.dst_factor, BlendFactor::Src);
+        assert_eq!(blend.alpha.src_factor, BlendFactor::Zero);
+        assert_eq!(blend.alpha.dst_factor, BlendFactor::One);
     }
 }
