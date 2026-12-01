@@ -1,5 +1,45 @@
 # Performance measurements - 2026-10-05
 
+## O20 tight viewmodel bounds, sub-rect snapshot, and blur shader reduction (2026-12-01)
+
+Target viewmodel motion reconstruction cost at maxed Retina (`3456x2168`, 4x MSAA, full HDR, Advanced motion blur, Apple M1 Pro / Metal) in `plugins/hl2-advanced-options`:
+
+- **Near-plane AABB edge clipping & sub-rect snapshot (`weapon_blur/region.rs`, `weapon_blur.rs`):** `project` clips straddling AABB edges against `w = 1e-4` instead of failing open to `[0, 0, 1, 1]` whenever a viewmodel back corner sits behind the camera, and `snapshot` copies only `MotionRegion::pixel_rect` (the dilated tile bounds + 1 px margin) rather than the entire `3456x2168` target.
+- **Single-sample reduction & zero-motion depth skip (`weapon_blur.wesl`):** `reduce_raw` reads sample 0 (`textureLoad(raw, p, 0).xy`) matching `weapon_tap` and skips `raw_depth` when motion is zero; `reduce_tiles` skips `previous_field` reads when `data.flags.z == 0.0`.
+- **Reach-gated dilation & composite loop (`weapon_blur.wesl`):** `dilate` skips tiles whose motion extent cannot reach the center tile, and `composite` scales trail samples (`5..15` odd taps), skips `sqrt`/projection math when `sample.z == 0.0`, hoists loop invariants, and guards `frame`/`base` accumulation on non-zero weights.
+
+### Headless `animated-fire.json` Metal System Trace A-B-B-A (`d2aa281a` vs HEAD)
+
+All four runs on `d1_trainstation_02` at `3456x2168`, 4x MSAA, full HDR, Advanced motion blur (`6 s` trace window each):
+
+| Run | GPU busy mean / p50 / p95 / p99 / max (ms) | `>8.33 ms` | `viewmodel_animation_blur` Frag (ms/f / call mean / p99) | `weapon_reduce_4` Frag (ms/f / call mean / p99) | `weapon_reduce_32` Frag (ms/f) | `weapon_motion_dilate` Frag (ms/f) |
+|---|---|---:|---|---|---|---|
+| `1-A` (`d2aa281a`) | `6.88 / 6.17 / 10.86 / 12.14 / 18.27` | `45/208` | `0.844` / `1.625` / `4.156` (`0.5/f`) | `0.291` / `0.571` / `0.866` | `0.098` | `0.040` |
+| `2-B` (HEAD) | `7.46 / 6.78 / 11.02 / 12.19 / 12.65` | `110/315` | `0.989` / `1.565` / `4.200` (`0.6/f`) | `0.172` / `0.275` / `0.812` | `0.158` | `0.134` |
+| `3-B` (HEAD) | `7.02 / 6.86 / 9.79 / 10.90 / 12.08` | `63/355` | `0.949` / `1.470` / `4.067` (`0.6/f`) | `0.157` / `0.243` / `0.606` | `0.147` | `0.135` |
+| `4-A` (`d2aa281a`) | `7.53 / 6.52 / 11.77 / 14.58 / 21.23` | `123/345` | `1.340` / `2.255` / `6.151` (`0.6/f`) | `0.419` / `0.712` / `1.697` | `0.139` | `0.049` |
+
+Per-call `weapon_reduce_4` dropped `-57%` (`0.571 / 0.712 -> 0.275 / 0.243 ms`) and `viewmodel_animation_blur` fell `2.255 -> 1.470–1.565 ms` across active `0.6/f` windows, while extra ALU inside `dilate` added `+0.09 ms/f` (`0.040–0.049 -> 0.134–0.135 ms/f`). Comparing matching `0.6/f` active runs (`4-A` vs `3-B`), combined viewmodel blur passes dropped `1.947 -> 1.388 ms/f` and `>8.33 ms` frames dropped `123/345 -> 63/355`.
+
+### `check_blur_performance.py` (`3456x2168`, 4x MSAA, 3 alternating retail Enabled vs Advanced pairs)
+
+| Scene | Retail Enabled median / p95 / p99 | Advanced median / p95 / p99 | Ratio | Guards (`mean`, `p95`) | Env comparable pairs |
+|---|---|---|---:|---|---|
+| `still` | `5.015 / 6.0 / 7.0 ms` | `5.379 / 7.0 / 10.0 ms` | `1.073x` | pass / pass | `2/3` (`1` GPU baseline drift) |
+| `turn` | `5.302 / 7.0 / 12.0 ms` | `5.958 / 7.0 / 8.0 ms` | `1.124x` | pass / pass | `0/3` (`2` GPU, `1` CPU baseline drift) |
+| `swing` | `5.074 / 6.0 / 7.0 ms` | `5.376 / 7.0 / 8.0 ms` | `1.059x` | pass / pass | **`3/3`** |
+
+A follow-up re-run of `still` and `turn` (`BLUR_LABEL=o20-after-stillturn`) also passed all `mean` and `p95` guards (`still` `1.089x`: `5.181 -> 5.640 ms`, `p95 6.0 -> 7.0`, `2/3` comparable; `turn` `1.212x`: `5.317 -> 6.446 ms`, `p95 7.0 -> 8.0`, `0/3` comparable from post-run GPU baseline drift).
+
+### Functional, regression, and visual checks
+
+- `hl2-advanced-options --all-features` unit tests: **`59/59` passed** (including `near_plane_clipping_keeps_off_axis_viewmodel_box_tight` and `pixel_rect_covers_dilated_tiles_with_margin_and_stays_in_bounds`).
+- Targeted replays (`motion_blur_options`, `viewmodel_motion_blur`): **`2/2` passed**.
+- `check_weapon_blur.py`: all `8/8` surface cases (`pistol`, `switch`, `reload`, `smg` x `none`/`x4`) passed (`0` borrowed/lost coverage), `crowbar_120`, `smg_120` (`26,351` reversed in counts), and `idle` passed; `weapon_turnover_smg_45` varied with `--timescale 1 --max-fps 45` wall-clock tick alignment (`33` and `95` in two suite runs vs `26,295` when run standalone vs `13,033` on `d2aa281a`).
+- Side-by-side look captures (`crowbar-air`, `crowbar-ground`, `revolver-fire`, `revolver-reload`, `smg-fire`, `grenade-throw`, `bugbait-throw`) verified matching weapon trails without banding or clipping.
+- Live foreground Canals `pacing` re-capture and Windows runtime remain **not tested**.
+
+
 ## Live Canals slowdown capture (2026-12-01, O1/O3/O9/O20/O22)
 
 Packaged release at `423f463c` (`1c7cb703430ded99`, advanced-options and debug-tools), Apple M1 Pro / Metal, `d1_canals_01`, foreground `3456×2234` surface at 120 Hz. Ran live `pacing` with `--profile`, objective markers, resource sampling and a 15-second Metal trace when HUD FPS stayed below 115 for two seconds. Started objectives manually after the automatic start remained gated. Used the console log when the trigger was absent from the game log. The seven-minute wall budget yielded 90 seconds of active objectives. F3/F4 never unlocked.

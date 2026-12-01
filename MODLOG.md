@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Close O20 viewmodel blur optimization (tight clipping, sub-rect snapshot, shader reduction)
+
+- Agent/model — Antigravity (Gemini).
+- Changed — Clipped near-plane AABB edges in `weapon_blur/region.rs::project`, added `MotionRegion::pixel_rect` so `weapon_blur.rs::snapshot` copies only the dilated motion region, switched `reduce_raw` to single-sample reads skipping depth on zero motion, gated `reduce_tiles` history reads on `data.flags.z > 0.0`, added reach-gated tile culling in `dilate`, and tuned `composite` to `5..15` taps with zero-sample early exits and conditional texture accumulation (`plugins/hl2-advanced-options/assets/shaders/weapon_blur.wesl`).
+- Why — `viewmodel_animation_blur` (`1.37–1.44 ms` avg, `4.21–4.43 ms` p99) and `weapon_reduce_4` (`1.26 ms/f`) were the largest remaining GPU limiter in live Canals play, while viewmodels crossing the near plane fell back to full-screen snapshots/scissors and `check_blur_performance.py` failed its mean guard (`+3 ms` over retail).
+- Tested how — `cargo test -p hl2-advanced-options --all-features` (`59/59`), `replays.py` (`motion_blur_options`, `viewmodel_motion_blur`), `check_weapon_blur.py`, side-by-side look montage (`crowbar`, `revolver`, `smg`, `grenade`, `bugbait`), headless `animated-fire.json` Metal System Trace A-B-B-A at `3456x2168` 4x MSAA, `check_blur_performance.py` across `still`/`turn`/`swing`, `validate.sh`, and `check_windows.sh`.
+- Result — `check_blur_performance.py` passes both `mean` and `p95` guards on all three scenes (`swing` `3/3` comparable at `1.059x` retail: `5.074 -> 5.376 ms`, `p95 6.0 -> 7.0 ms`, `p99 8.0 ms`); Metal `weapon_reduce_4` per-call mean fell `0.571 / 0.712 -> 0.275 / 0.243 ms` and active `viewmodel_animation_blur` `1.625 / 2.255 -> 1.565 / 1.470 ms/call` (`weapon_motion_dilate` `+0.09 ms/f`). Visual trails match baseline without banding or clipping.
+- Still broken or not tested — `check_blur_performance.py` `still` (`1/3`) and `turn` (`3/3`) pairs tripped pre-run GPU/CPU baseline drift checks; `check_weapon_blur.py` `weapon_turnover_smg_45` is timing-sensitive at `--max-fps 45` (`33`/`95` in suite runs vs `26,295` standalone); live foreground Canals `pacing` re-capture and Windows runtime are **not tested**.
+- Next — Target heavy-combat `fixed_simulation` CPU scaling (`O18`/`O31`/`O47`) or run the full shared replay suite.
+
 ## 2026-12-01 — Named agent status messages
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded. Antigravity completed final validation and commit.

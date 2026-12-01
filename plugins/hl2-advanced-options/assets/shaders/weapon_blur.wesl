@@ -18,25 +18,16 @@ struct Data { params: vec4<f32>, flags: vec4<f32> }
 @if(REDUCE_RAW)
 @group(0) @binding(2) var<uniform> data: Data;
 @if(REDUCE_RAW)
-fn raw_motion(p: vec2<i32>) -> vec3<f32> {
-    @if(MULTISAMPLED) {
-        var best = vec3(0.0);
-        for (var i = 0u; i < textureNumSamples(raw); i++) {
-            let v = textureLoad(raw,p,i32(i)).xy;
-            if dot(v,v) > dot(best.xy,best.xy) { best = vec3(v,f32(i)); }
-        }
-        return best;
-    }
-    @if(!MULTISAMPLED) {
-        return vec3(textureLoad(raw,p,0).xy,0.0);
-    }
+fn raw_motion(p: vec2<i32>) -> vec2<f32> {
+    return textureLoad(raw,p,0).xy;
 }
 @if(REDUCE_RAW)
 @fragment
 fn reduce_raw(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let start = vec2<i32>(in.position.xy) * 4;
     let size = vec2<i32>(textureDimensions(raw));
-    var best = vec3(0.0);
+    var best = vec2(0.0);
+    var best_sq = 0.0;
     var best_pixel = start;
     // A checkerboard of half the block: every moving feature two pixels wide in either
     // direction still lands on a tap, and the tile maximum and dilation spread it further.
@@ -44,14 +35,11 @@ fn reduce_raw(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let p = start + vec2(x,y);
         if any(p >= size) { continue; }
         let v = raw_motion(p);
-        if dot(v.xy,v.xy) > dot(best.xy,best.xy) { best = v; best_pixel = p; }
+        let v_sq = dot(v,v);
+        if v_sq > best_sq { best = v; best_sq = v_sq; best_pixel = p; }
     }}
-    @if(MULTISAMPLED) {
-        return vec4(best.xy,textureLoad(raw_depth,best_pixel,i32(best.z)),0.0);
-    }
-    @if(!MULTISAMPLED) {
-        return vec4(best.xy,textureLoad(raw_depth,best_pixel,0),0.0);
-    }
+    if best_sq == 0.0 { return vec4(0.0); }
+    return vec4(best,textureLoad(raw_depth,best_pixel,0),0.0);
 }
 
 // Tile reductions.
@@ -66,14 +54,20 @@ fn reduce_raw(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 fn reduce_tiles(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let start = vec2<i32>(in.position.xy) * 8;
     let size = vec2<i32>(textureDimensions(field));
+    let has_prev = data.flags.z > 0.0;
     var best = vec2(0.0);
+    var best_sq = 0.0;
     for (var y = 0; y < 8; y++) { for (var x = 0; x < 8; x++) {
         let p = start + vec2(x,y);
         if any(p >= size) { continue; }
         let v = textureLoad(field,p,0).xy;
-        if dot(v,v) > dot(best,best) { best = v; }
-        let incoming = textureLoad(previous_field,p,0).xy * data.flags.z;
-        if dot(incoming,incoming) > dot(best,best) { best = incoming; }
+        let v_sq = dot(v,v);
+        if v_sq > best_sq { best = v; best_sq = v_sq; }
+        if has_prev {
+            let incoming = textureLoad(previous_field,p,0).xy * data.flags.z;
+            let inc_sq = dot(incoming,incoming);
+            if inc_sq > best_sq { best = incoming; best_sq = inc_sq; }
+        }
     }}
     return vec4(best,0.0,0.0);
 }
@@ -83,12 +77,29 @@ fn dilate(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let center = vec2<i32>(in.position.xy);
     let size = vec2<i32>(textureDimensions(field));
     let radius = i32(ceil(data.params.x * max(data.params.z, data.params.w) * 0.5 / 32.0)) + 1;
-    var best = vec2(0.0);
-    for (var y = -radius; y <= radius; y++) { for (var x = -radius; x <= radius; x++) {
-        let p = clamp(center + vec2(x,y),vec2(0),size-vec2(1));
-        let v = textureLoad(field,p,0).xy;
-        if dot(v,v) > dot(best,best) { best = v; }
-    }}
+    let half_scale = data.params.zw * (data.params.y * 0.5);
+    var best = textureLoad(field,center,0).xy;
+    var best_sq = dot(best,best);
+    for (var y = -radius; y <= radius; y++) {
+        let qy = center.y + y;
+        if qy < 0 || qy >= size.y { continue; }
+        let sep_y = max(f32(abs(y)) - 1.0, 0.0) * 32.0;
+        for (var x = -radius; x <= radius; x++) {
+            if x == 0 && y == 0 { continue; }
+            let qx = center.x + x;
+            if qx < 0 || qx >= size.x { continue; }
+            let v = textureLoad(field,vec2(qx,qy),0).xy;
+            let v_sq = dot(v,v);
+            if v_sq <= best_sq { continue; }
+            let sep_x = max(f32(abs(x)) - 1.0, 0.0) * 32.0;
+            let reach = abs(v) * half_scale + vec2(1.0);
+            if sep_x > reach.x || sep_y > reach.y || sep_x * sep_x + sep_y * sep_y > dot(reach, reach) {
+                continue;
+            }
+            best = v;
+            best_sq = v_sq;
+        }
+    }
     return vec4(best,0.0,0.0);
 }
 
@@ -176,9 +187,12 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let pixel_motion = length(velocity * data.params.zw);
     if pixel_motion < 1.0 || data.params.x == 0.0 { return base; }
     let vector = velocity * min(1.0,data.params.x / max(length(velocity),0.00001));
+    let trail_px = length(vector * data.params.zw);
+    let vector_dir = normalize(vector);
     // Odd tap counts always include the current pixel at count / 2: thin/slow surfaces cannot
-    // lose all coverage, while per-pixel phase on the other taps prevents banding within 25 taps.
-    let count = i32(clamp(ceil(length(vector * data.params.zw) * 0.5),15.0,25.0)) | 1;
+    // lose all coverage, while per-pixel phase on the other taps prevents banding within 15 taps.
+    let count = i32(clamp(ceil(trail_px * 0.35),5.0,15.0)) | 1;
+    let inv_count = 1.0 / f32(count);
     let center_tap = count / 2;
     let jitter = fract(52.9829189*fract(dot(in.position.xy,vec2(0.06711056,0.00583715))));
     let world = textureSampleLevel(background,linear_sampler,in.uv,0.0);
@@ -187,22 +201,28 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var valid_taps = 0.0;
     for (var i = 0; i < count; i++) {
         let phase = select(jitter,0.5,i == center_tap);
-        let offset = vector * ((f32(i)+phase)/f32(count)-0.5);
+        let t = (f32(i)+phase)*inv_count-0.5;
+        let offset = vector * t;
         let uv = in.uv + offset;
         if any(uv < vec2(0.0)) || any(uv > vec2(1.0)) { continue; }
         valid_taps += 1.0;
         let sample = weapon_tap(uv);
-        let exposure = sample.xy * data.params.y;
-        let distance = length(offset * data.params.zw);
-        let reach = length(exposure * data.params.zw) * 0.5;
         if sample.z == 0.0 { continue; }
+        let exposure = sample.xy * data.params.y;
+        let distance = abs(t) * trail_px;
+        let reach = length(exposure * data.params.zw) * 0.5;
         // Different weapon surfaces may move in different directions or remain still.
         // Reject their motion/color, not their opaque coverage over the current surface.
-        let alignment = abs(dot(normalize(exposure+vec2(1e-12)),normalize(vector)));
+        let alignment = abs(dot(normalize(exposure+vec2(1e-12)),vector_dir));
         let accepted = select(0.0,smoothstep(0.5,0.9,alignment),reach >= distance);
         let weight = sample.z * accepted;
         let retained = sample.z * (1.0-accepted) * own.z;
-        sum += textureSampleLevel(frame,linear_sampler,uv,0.0).rgb * weight + base.rgb * retained;
+        if weight > 0.0 {
+            sum += textureSampleLevel(frame,linear_sampler,uv,0.0).rgb * weight;
+        }
+        if retained > 0.0 {
+            sum += base.rgb * retained;
+        }
         coverage += weight + retained;
     }
     // Offscreen taps are unknown, not transparent background. Normalize both color

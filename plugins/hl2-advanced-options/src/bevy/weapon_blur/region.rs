@@ -83,6 +83,18 @@ impl MotionRegion {
             _ => self.tile_scissor(size, Self::dilation_radius(size, max_blur)),
         }
     }
+
+    pub(super) fn pixel_rect(&self, size: UVec2, max_blur: f32) -> [u32; 4] {
+        let [tx, ty, tw, th] = self.pass_scissor(2, size, max_blur);
+        if tw == 0 || th == 0 || size.x == 0 || size.y == 0 {
+            return [0; 4];
+        }
+        let x0 = (tx * 32).saturating_sub(1);
+        let y0 = (ty * 32).saturating_sub(1);
+        let x1 = ((tx + tw) * 32).saturating_add(1).min(size.x);
+        let y1 = ((ty + th) * 32).saturating_add(1).min(size.y);
+        [x0, y0, x1 - x0, y1 - y0]
+    }
 }
 
 fn project(clip_from_local: Mat4, aabb: &Aabb) -> Vec4 {
@@ -92,35 +104,69 @@ fn project(clip_from_local: Mat4, aabb: &Aabb) -> Vec4 {
     {
         return FULL;
     }
-    let mut low = Vec2::splat(f32::INFINITY);
-    let mut high = Vec2::splat(f32::NEG_INFINITY);
-    let mut front = 0;
-    for x in [-1., 1.] {
-        for y in [-1., 1.] {
-            for z in [-1., 1.] {
-                let local = aabb.center + aabb.half_extents * Vec3A::new(x, y, z);
-                let clip = clip_from_local * bevy::math::Vec3::from(local).extend(1.);
-                if !clip.is_finite() {
-                    return FULL;
-                }
-                if clip.w <= 1e-6 {
-                    continue;
-                }
-                front += 1;
-                let uv = Vec2::new(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
-                if !uv.is_finite() {
-                    return FULL;
-                }
-                low = low.min(uv);
-                high = high.max(uv);
-            }
+    const NEAR_W: f32 = 1e-4;
+    const EDGES: [(usize, usize); 12] = [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (6, 7),
+        (0, 2),
+        (1, 3),
+        (4, 6),
+        (5, 7),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ];
+    let mut corners = [Vec4::ZERO; 8];
+    let mut front = 0usize;
+    for (i, slot) in corners.iter_mut().enumerate() {
+        let sign = Vec3A::new(
+            if i & 1 == 0 { -1. } else { 1. },
+            if i & 2 == 0 { -1. } else { 1. },
+            if i & 4 == 0 { -1. } else { 1. },
+        );
+        let local = aabb.center + aabb.half_extents * sign;
+        let clip = clip_from_local * bevy::math::Vec3::from(local).extend(1.);
+        if !clip.is_finite() {
+            return FULL;
         }
+        if clip.w > NEAR_W {
+            front += 1;
+        }
+        *slot = clip;
     }
     if front == 0 {
         return Vec4::ZERO;
     }
-    if front != 8 {
-        return FULL;
+    let mut low = Vec2::splat(f32::INFINITY);
+    let mut high = Vec2::splat(f32::NEG_INFINITY);
+    let mut push = |c: Vec4| -> bool {
+        let uv = Vec2::new(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+        if !uv.is_finite() {
+            return false;
+        }
+        low = low.min(uv);
+        high = high.max(uv);
+        true
+    };
+    for c in corners {
+        if c.w > NEAR_W && !push(c) {
+            return FULL;
+        }
+    }
+    if front < 8 {
+        for (a, b) in EDGES {
+            let (ca, cb) = (corners[a], corners[b]);
+            if (ca.w > NEAR_W) != (cb.w > NEAR_W) {
+                let t = (NEAR_W - ca.w) / (cb.w - ca.w);
+                let p = ca + (cb - ca) * t;
+                if !push(Vec4::new(p.x, p.y, p.z, NEAR_W)) {
+                    return FULL;
+                }
+            }
+        }
     }
     let low = low.clamp(Vec2::ZERO, Vec2::ONE);
     let high = high.clamp(Vec2::ZERO, Vec2::ONE);
@@ -575,5 +621,47 @@ mod tests {
         app.update();
         let region = app.world().get::<MotionRegion>(cam).unwrap().0;
         assert!(region.is_finite());
+    }
+
+    #[test]
+    fn near_plane_clipping_keeps_off_axis_viewmodel_box_tight() {
+        let projection = bevy::math::proj::perspective_infinite_reverse(1., 1.5, 0.1);
+        let off_axis = Aabb {
+            center: Vec3A::new(1.1, -1.05, -1.0),
+            half_extents: Vec3A::new(0.9, 0.95, 3.0),
+        };
+        let clipped = project(projection, &off_axis);
+        assert_ne!(clipped, FULL);
+        assert!(
+            clipped.x > 0.5 && clipped.y > 0.5 && clipped.z == 1.0 && clipped.w == 1.0,
+            "expected bottom-right clipped rect, got {clipped:?}"
+        );
+
+        let straddling_origin = Aabb {
+            center: Vec3A::ZERO,
+            half_extents: Vec3A::ONE,
+        };
+        assert_eq!(project(projection, &straddling_origin), FULL);
+    }
+
+    #[test]
+    fn pixel_rect_covers_dilated_tiles_with_margin_and_stays_in_bounds() {
+        assert_eq!(
+            MotionRegion(EMPTY).pixel_rect(UVec2::new(3456, 2168), 0.12),
+            [0; 4]
+        );
+        let region = MotionRegion(Vec4::new(0.25, 0.25, 0.5, 0.5));
+        assert_eq!(region.pixel_rect(UVec2::ZERO, 0.12), [0; 4]);
+        for size in [UVec2::new(1031, 773), UVec2::new(3456, 2168)] {
+            let tiles = region.pass_scissor(2, size, 0.12);
+            let pixels = region.pixel_rect(size, 0.12);
+            assert!(pixels[2] > 0 && pixels[3] > 0);
+            assert!(pixels[0] + pixels[2] <= size.x);
+            assert!(pixels[1] + pixels[3] <= size.y);
+            assert!(pixels[0] <= tiles[0] * 32);
+            assert!(pixels[1] <= tiles[1] * 32);
+            assert!(pixels[0] + pixels[2] >= ((tiles[0] + tiles[2]) * 32).min(size.x));
+            assert!(pixels[1] + pixels[3] >= ((tiles[1] + tiles[3]) * 32).min(size.y));
+        }
     }
 }

@@ -252,10 +252,25 @@ fn snapshot(
     if blur.max == 0. || region.is_some_and(|r| r.is_empty()) {
         return;
     }
+    let [x, y, width, height] = region.map_or([0, 0, textures.size.x, textures.size.y], |r| {
+        r.pixel_rect(textures.size, blur.max)
+    });
+    if width == 0 || height == 0 {
+        return;
+    }
+    let origin = bevy::render::render_resource::Origin3d { x, y, z: 0 };
+    let mut src = target.main_texture().as_image_copy();
+    src.origin = origin;
+    let mut dst = textures.background.texture.as_image_copy();
+    dst.origin = origin;
     ctx.command_encoder().copy_texture_to_texture(
-        target.main_texture().as_image_copy(),
-        textures.background.texture.as_image_copy(),
-        textures.background.texture.size(),
+        src,
+        dst,
+        bevy::render::render_resource::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
 }
 
