@@ -1,4 +1,4 @@
-//! Shared Advanced motion reconstruction for world and weapon cameras.
+//! Advanced viewmodel motion reconstruction for the weapon camera.
 use bevy::{
     core_pipeline::{
         FullscreenShader,
@@ -35,15 +35,11 @@ pub(super) mod memory;
 mod prepare;
 mod region;
 mod strength;
-mod world;
 
 #[derive(Component, Clone, Copy, PartialEq, ExtractComponent)]
 #[extract_app(bevy::render::RenderApp)]
 pub(super) struct WeaponBlur {
     pub max: f32,
-    pub scale: f32,
-    pub world: bool,
-    pub camera_moving: bool,
 }
 
 pub(super) struct WeaponBlurPlugin;
@@ -89,7 +85,6 @@ struct Pipelines {
     raw_layouts: [BindGroupLayoutDescriptor; 2],
     reduce_layout: BindGroupLayoutDescriptor,
     composite_layouts: [BindGroupLayoutDescriptor; 2],
-    image_layout: BindGroupLayoutDescriptor,
     fullscreen: FullscreenShader,
     shader: Handle<Shader>,
     sampler: Sampler,
@@ -98,7 +93,6 @@ struct Pipelines {
 #[derive(Clone, Copy, Default, ShaderType)]
 struct Data {
     params: bevy::math::Vec4,
-    reprojection: bevy::math::Mat4,
     flags: bevy::math::Vec4,
 }
 
@@ -159,25 +153,11 @@ fn init(
                     motion_binding(msaa, TextureSampleType::Depth),
                     texture_2d(float),
                     texture_2d(filtered),
-                    texture_2d(filtered),
-                    texture_2d(filtered),
                 ),
             ),
         )
     });
-    let image_layout = BindGroupLayoutDescriptor::new(
-        "world_blur_image",
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::FRAGMENT,
-            (
-                texture_2d(filtered),
-                sampler(SamplerBindingType::Filtering),
-                texture_2d(filtered),
-            ),
-        ),
-    );
     commands.insert_resource(Pipelines {
-        image_layout,
         raw_layouts,
         reduce_layout,
         composite_layouts,
@@ -197,12 +177,9 @@ fn pipeline(
     entry: &'static str,
     format: TextureFormat,
     samples: u32,
-    world: bool,
 ) -> CachedRenderPipelineId {
     let msaa = usize::from(samples > 1);
     let layout = match entry {
-        "world_downsample" | "world_environment" => &p.image_layout,
-        "world_objects" | "world_object_gather" => &p.composite_layouts[msaa],
         "reduce_raw" => &p.raw_layouts[msaa],
         "composite" => &p.composite_layouts[msaa],
         _ => &p.reduce_layout,
@@ -216,35 +193,17 @@ fn pipeline(
             shader: p.shader.clone(),
             shader_defs: {
                 let mut defs = Vec::new();
-                if matches!(entry, "world_downsample" | "world_environment") {
-                    defs.push("WORLD_IMAGE".into());
-                } else if world {
-                    defs.push("WORLD_RECONSTRUCTION".into());
-                }
-                if matches!(entry, "world_objects" | "world_object_gather") {
-                    defs.push("WORLD_OBJECTS".into());
-                }
-                if entry == "world_object_gather" {
-                    defs.push("OBJECT_GATHER".into());
-                }
                 if msaa == 1 {
                     defs.push("MULTISAMPLED".into());
                 }
                 if entry == "reduce_raw" {
                     defs.push("REDUCE_RAW".into());
-                } else if !matches!(entry, "composite" | "world_objects" | "world_object_gather") {
+                } else if entry != "composite" {
                     defs.push("REDUCE_FIELD".into());
                 }
                 defs
             },
-            entry_point: Some(
-                if matches!(entry, "world_objects" | "world_object_gather") {
-                    "composite"
-                } else {
-                    entry
-                }
-                .into(),
-            ),
+            entry_point: Some(entry.into()),
             targets: vec![Some(ColorTargetState {
                 format,
                 blend: None,
@@ -262,12 +221,8 @@ struct Textures {
     size: bevy::math::UVec2,
     format: TextureFormat,
     reduced: [CachedTexture; 3],
-    world: bool,
-    previous_motion: Option<CachedTexture>,
+    previous_motion: CachedTexture,
     last_motion_frame: Option<(u32, u32)>,
-    output: Option<CachedTexture>,
-    environment: Option<CachedTexture>,
-    object_gathered: Option<CachedTexture>,
 }
 
 #[derive(Component)]
@@ -282,7 +237,6 @@ struct Prepared {
 struct FrameGroups {
     source: TextureViewId,
     composite: BindGroup,
-    world: Option<world::Prepared>,
 }
 
 fn snapshot(
@@ -295,7 +249,7 @@ fn snapshot(
     mut ctx: RenderContext,
 ) {
     let (target, textures, blur, region) = view.into_inner();
-    if blur.max == 0. || blur.world || region.is_some_and(|r| r.is_empty()) {
+    if blur.max == 0. || region.is_some_and(|r| r.is_empty()) {
         return;
     }
     ctx.command_encoder().copy_texture_to_texture(
@@ -380,22 +334,12 @@ fn reconstruct(
         return;
     };
     if blur.max == 0.
-        || frame.world.as_ref().is_some_and(|w| {
-            w.pipelines
-                .iter()
-                .any(|id| cache.get_render_pipeline(*id).is_none())
-        })
         || prepared
             .pipelines
             .iter()
             .any(|id| cache.get_render_pipeline(*id).is_none())
     {
         return;
-    }
-    if let Some(world) = &frame.world
-        && blur.camera_moving
-    {
-        world::prepare_images(&mut ctx, &cache, &textures, world);
     }
     let object_motion = region.is_none_or(|r| !r.is_empty());
     if let Some(performance) = performance.as_deref() {
@@ -404,28 +348,15 @@ fn reconstruct(
             r.scissor(textures.size)
         });
         performance.record_reduction(
-            blur.world,
+            false,
             u64::from(raw[2]) * u64::from(raw[3]),
             u64::from(size.width) * u64::from(size.height),
         );
     }
-    if object_motion {
-        draw_reductions(&mut ctx, &cache, &textures, prepared, region, blur.max);
-    } else if !blur.world || !blur.camera_moving {
+    if !object_motion {
         return;
     }
-    if let Some(world) = &frame.world {
-        world::reconstruct(
-            &mut ctx,
-            &cache,
-            target,
-            &textures,
-            prepared,
-            (world, &frame.composite),
-            region.map(|r| r.gather_scissor(textures.size, blur.max)),
-        );
-        return;
-    }
+    draw_reductions(&mut ctx, &cache, &textures, prepared, region, blur.max);
     let write = target.post_process_write();
     draw(
         &mut ctx,
@@ -435,19 +366,15 @@ fn reconstruct(
         write.destination,
         "viewmodel_animation_blur",
     );
-    if let Some(previous) = &textures.previous_motion {
-        let raw = &textures.reduced[0].texture;
-        ctx.command_encoder().copy_texture_to_texture(
-            raw.as_image_copy(),
-            previous.texture.as_image_copy(),
-            raw.size(),
-        );
-        textures.last_motion_frame = Some((frame_count.0, prepared.samples));
-    }
+    let raw = &textures.reduced[0].texture;
+    ctx.command_encoder().copy_texture_to_texture(
+        raw.as_image_copy(),
+        textures.previous_motion.texture.as_image_copy(),
+        raw.size(),
+    );
+    textures.last_motion_frame = Some((frame_count.0, prepared.samples));
 }
 
-// The world camera filter ignores the reduction textures. A camera-only frame
-// still clears its object-gather target before the final composite.
 fn draw_reductions(
     ctx: &mut RenderContext,
     cache: &PipelineCache,

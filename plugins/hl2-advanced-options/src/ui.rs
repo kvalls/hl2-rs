@@ -74,9 +74,6 @@ impl VideoExtension for AdvancedPolicy {
     fn viewmodel_fov(&self, video: &VideoSettings) -> f32 {
         crate::settings::viewmodel_fov(video)
     }
-    fn retail_camera_blur(&self, video: &AdvancedVideoSettings) -> bool {
-        crate::motion_blur::selected(video).retail_camera()
-    }
     fn selected_blur(&self, video: &AdvancedVideoSettings) -> usize {
         crate::motion_blur::selected(video) as usize
     }
@@ -101,7 +98,7 @@ impl VideoExtension for AdvancedPolicy {
     fn select_blur(&self, video: &mut AdvancedVideoSettings, index: usize) {
         if index < crate::BLUR_TOKENS.len() {
             video.motion_blur = index != 0;
-            crate::settings::set_blur_tier(video, index >= 2, index == 3);
+            crate::settings::set_blur_tier(video, index >= 2);
         }
     }
     fn aspects(&self) -> &'static [AspectRatio] {

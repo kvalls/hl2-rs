@@ -76,24 +76,6 @@ impl MotionRegion {
         [low.x, low.y, high.x - low.x, high.y - low.y]
     }
 
-    pub(super) fn gather_scissor(&self, size: UVec2, max_blur: f32) -> [u32; 4] {
-        let ts = self.tile_scissor(size, Self::dilation_radius(size, max_blur));
-        if ts[2] == 0 || ts[3] == 0 {
-            return [0; 4];
-        }
-        let tiles = div_ceil(size, 32).max(UVec2::ONE).as_vec2();
-        let qsize = div_ceil(size, 4);
-        let low_tile = UVec2::new(ts[0], ts[1]).as_vec2();
-        let high_tile = UVec2::new(ts[0] + ts[2], ts[1] + ts[3]).as_vec2();
-        let low = ((low_tile / tiles) * qsize.as_vec2())
-            .floor()
-            .as_uvec2()
-            .saturating_sub(UVec2::ONE);
-        let high =
-            (((high_tile / tiles) * qsize.as_vec2()).ceil().as_uvec2() + UVec2::ONE).min(qsize);
-        [low.x, low.y, high.x - low.x, high.y - low.y]
-    }
-
     pub(super) fn pass_scissor(&self, pass: usize, size: UVec2, max_blur: f32) -> [u32; 4] {
         match pass {
             0 => self.scissor(size),
@@ -304,7 +286,7 @@ fn camera_region(
         let half_radius = aabb.map_or(32., |a| Vec3::from(a.half_extents).length());
         let world_center = mesh_transform.affine().transform_point3(center);
         let dist = ((world_center - transform.translation()).length() - half_radius).max(8.);
-        let pixel_motion = (world_motion * focal_px / dist) * blur.scale;
+        let pixel_motion = world_motion * focal_px / dist;
         if pixel_motion >= MIN_PIXEL_MOTION {
             state.last_moved_mesh.insert(mesh_entity, frame);
         }
@@ -448,26 +430,19 @@ mod tests {
     }
 
     #[test]
-    fn tile_and_gather_scissors_bound_reduced_and_dilated_extents() {
+    fn tile_scissors_bound_reduced_and_dilated_extents() {
         let empty = MotionRegion(EMPTY);
         assert!(empty.is_empty());
         assert_eq!(empty.tile_scissor(UVec2::new(3456, 2168), 3), [0; 4]);
-        assert_eq!(empty.gather_scissor(UVec2::new(3456, 2168), 0.08), [0; 4]);
 
         let region = MotionRegion(Vec4::new(0.25, 0.25, 0.5, 0.5));
         assert!(!region.is_empty());
         for size in [UVec2::new(1031, 773), UVec2::new(3456, 2168)] {
-            let s4 = region.scissor(size);
             let t0 = region.tile_scissor(size, 0);
             let td = region.tile_scissor(size, MotionRegion::dilation_radius(size, 0.08));
-            let g4 = region.gather_scissor(size, 0.08);
             assert!(t0[2] > 0 && t0[3] > 0);
             assert!(td[0] <= t0[0] && td[1] <= t0[1]);
             assert!(td[0] + td[2] >= t0[0] + t0[2] && td[1] + td[3] >= t0[1] + t0[3]);
-            assert!(g4[0] <= s4[0] && g4[1] <= s4[1]);
-            assert!(g4[0] + g4[2] >= s4[0] + s4[2] && g4[1] + g4[3] >= s4[1] + s4[3]);
-            assert!(g4[0] + g4[2] <= size.x.div_ceil(4));
-            assert!(g4[1] + g4[3] <= size.y.div_ceil(4));
         }
     }
 
@@ -529,12 +504,7 @@ mod tests {
                 camera,
                 Transform::IDENTITY,
                 visible,
-                WeaponBlur {
-                    max: blur_max,
-                    scale: 1.0,
-                    world: false,
-                    camera_moving: false,
-                },
+                WeaponBlur { max: blur_max },
             ))
             .id();
         let rect_left = project(proj * pos_left.to_matrix(), &bounds);

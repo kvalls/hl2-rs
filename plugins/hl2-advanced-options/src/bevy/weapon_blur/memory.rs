@@ -76,20 +76,9 @@ fn capture(
     let mut inventory = Inventory::default();
     for (textures, prepass) in &views {
         inventory.add(&textures.background.texture, false);
-        if let Some(previous) = &textures.previous_motion {
-            inventory.add(&previous.texture, false);
-        }
+        inventory.add(&textures.previous_motion.texture, false);
         for reduced in &textures.reduced {
             inventory.add(&reduced.texture, false);
-        }
-        if let Some(output) = &textures.output {
-            inventory.add(&output.texture, false);
-        }
-        if let Some(gathered) = &textures.object_gathered {
-            inventory.add(&gathered.texture, false);
-        }
-        if let Some(environment) = &textures.environment {
-            inventory.add(&environment.texture, false);
         }
         if let Some(motion) = prepass.and_then(|p| p.motion_vectors.as_ref()) {
             inventory.add(&motion.texture.texture, true);

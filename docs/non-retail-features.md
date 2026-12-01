@@ -13,20 +13,17 @@ game's own files, and lets `spawn_at` and the F4 panel spawn named variants such
 `npc_citizen_rebel`, which retail `npc_create` does not accept.
 Saved values for an omitted plugin are kept and apply again when it returns.
 
-## Advanced and Ultra motion blur
+## Advanced motion blur
 
-Open **Options > Video > Advanced > Motion Blur**. The four choices are:
+Open **Options > Video > Advanced > Motion Blur**. The three choices are:
 
 | Choice | Behavior |
 | --- | --- |
 | Disabled | Motion blur off. |
 | Enabled | Retail-style camera motion blur. |
 | Advanced | Retail-style camera blur plus reconstructed weapon/viewmodel animation blur. |
-| Ultra | Weapon animation blur plus denser reconstructed camera/world motion and opaque or masked moving-model motion, including projectiles. |
 
-Advanced and Ultra are HL2-RS extensions. Ultra does not reconstruct transparent
-particle motion, and its GPU performance tuning remains experimental. Cost depends
-on resolution, antialiasing and hardware; no sustained FPS guarantee is established.
+Advanced is an HL2-RS extension (legacy saved configs that had the removed Ultra world-blur flag fall back to Advanced). Cost depends on resolution, antialiasing and hardware; no sustained FPS guarantee is established.
 See [performance evidence](performance.md) and [validation](validation.md).
 The selected tier is saved with the video settings.
 
@@ -136,7 +133,7 @@ From the main menu, enter `background_debug_mode 1` in the developer console.
 It focuses the menu so its debug keys work immediately. The overlay reports the
 background state, map, pre-blurred texture, overlay opacity and camera FOV. This is
 a tool for comparing the live background with the installed pre-blurred artwork,
-not an Advanced/Ultra motion-blur setting.
+not an Advanced motion-blur setting.
 
 | Control | Effect |
 | --- | --- |

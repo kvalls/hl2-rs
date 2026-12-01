@@ -6,11 +6,7 @@ viewmodel fixture as replays.py. Generated variations/captures stay under artifa
 """
 import json
 import replays as replay
-from images import pixel_changes, pixel_mask, png_rgb
-
-
-# The softened weapon blur differed by far more; animation timing moves a few hundred pixels.
-MAX_ULTRA_WEAPON_DIFFERENCE = 600
+from images import pixel_mask, png_rgb
 
 
 def artifact_count(path):
@@ -143,31 +139,6 @@ def check_turnover(shader, original):
             replay.holds("incoming motion survives direction reversal", reversed_motion > 100, reversed_motion)
 
 
-def check_ultra_matches_advanced():
-    """Ultra softens the world's camera blur only; a still view swings the same weapon blur."""
-    # Let the independently eased bloom settle before comparing the two rendered swings.
-    frames = json.loads((replay.REPO / "test-inputs/bevy-viewmodel-motion-blur.json").read_text())
-    for frame in frames:
-        if frame["tick"] >= 100:
-            frame["tick"] += 400
-    script = replay.OUT / "weapon_swing_warm.input.json"
-    script.write_text(json.dumps(frames), encoding="utf-8")
-    captures = {}
-    for world in (False, True):
-        replay.settings(video={"hdr": "none", "hdr_migrated": True, "advanced": {
-            "motion_blur": True, "motion_blur_viewmodel": True, "motion_blur_world": world,
-            "antialiasing": "x4", "vsync": False}})
-        name = "weapon_swing_" + ("ultra" if world else "advanced")
-        run = replay.game(name, "--timescale", "1", "--map", "d1_trainstation_02", "--width",
-                          "1024", "--height", "768", "--movement-script", str(script))
-        replay.holds("no render errors", "Caught rendering error" not in run.log)
-        animation = run.sample("swing")["gameplay"]["viewmodel"]["animation"]
-        replay.holds("crowbar is swinging", animation.startswith("miss"), animation)
-        captures[world] = run.capture
-    changes = pixel_changes(captures[False], captures[True], threshold=16, region=(180, 430, 1000, 768))
-    replay.holds("Ultra keeps Advanced's weapon blur", changes["changed"] <= MAX_ULTRA_WEAPON_DIFFERENCE, changes)
-
-
 def main():
     replay.OUT.mkdir(parents=True, exist_ok=True)
     replay.build()
@@ -184,9 +155,6 @@ def main():
         check_turnover(shader, original)
     finally:
         shader.write_text(original, encoding="utf-8")
-    if replay.CONFIG.exists():
-        replay.CONFIG.unlink()
-    check_ultra_matches_advanced()
     print("weapon surface-motion checks passed")
 
 

@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-01 — Remove Ultra world motion blur tier, keeping Disabled/Enabled/Advanced (O1, O20)
+
+- Agent/model — Antigravity (Gemini; model id not recorded).
+- Changed — remove the `Ultra` tier and world-camera motion-vector prepass/reconstruction from `plugins/hl2-advanced-options`:
+  - Remove `MotionBlurMode::Ultra`, `"#HL2RS_MotionBlurUltra"`, `world_blur.rs`, `weapon_blur/world.rs`, and the world reconstruction shader paths in `assets/shaders/weapon_blur.wesl`.
+  - Keep `Disabled`, `Enabled` (retail camera blur), and `Advanced` (retail camera blur + full `1.0x` viewmodel animation blur); map legacy saved `motion_blur_world: true` configs to `Advanced` (`legacy_blur_world`) and clear `motion_blur_world` when any blur choice is selected in Options.
+  - Remove `scripts/checks/check_world_blur.py`, update `replays.py`, `check_weapon_blur.py`, `check_blur_performance.py`, `check_cutout_alpha.py`, `README.md`, `docs/non-retail-features.md`, `docs/plugins.md`, `docs/performance.md`, and `docs/optimization-backlog.md`; keep `crates/` completely untouched.
+- Why — live `d1_canals_01` Metal tracing showed Ultra world blur costing `~1.11 ms/f` in 5 world blur passes plus a full-scene `3456x2168` 4x MSAA world `early prepass` (`0.936 + 0.333 ms/f` total across cameras) for negligible visual difference over retail camera blur.
+- Tested how — `validate.sh` (architecture guardrails, 146 Python tests, all 4 plugin builds, workspace unit tests including 56/56 in `hl2-advanced-options`, strict `clippy`, `fmt`, isolation check), `check_windows.sh`, packaged release build (`scripts/build-bevy.sh`), targeted replays (`motion_blur_options`, `viewmodel_motion_blur`), and a 10 s headless `d1_canals_01` Metal System Trace at `3456x2168` (`artifacts/perf-traces/20261201-no-ultra-canals`).
+- Result — `validate.sh`, `check_windows.sh`, and `2/2` targeted replays passed. Headless `d1_canals_01` Metal trace (`1,623` frames) recorded `0` world blur passes (`raw_world` `0`), `early prepass` `0.411` Frag + `0.060` Vert (`0.9/f`, vs `2.0/f` before), single 4x motion texture (`119.9 MB`), GPU busy **mean `2.91 ms`, p95 `4.17`, p99 `4.96`** (`3/1,623` > `8.33 ms`), and `--profile` `frame_total` `4.340 ms` mean (`p99 5.537 ms`).
+- Still broken or not tested — live foreground `d1_canals_01` `pacing` re-capture, `check_cutout_alpha.py`, `check_weapon_blur.py`, `check_blur_performance.py`, and Windows runtime are **not tested**.
+- Next — re-verify outdoor live `pacing` or inspect remaining active `viewmodel_animation_blur` p99 spikes (`O20`) / crowd CPU on Rapier `0.36.1` (`O18`/`O47`).
+
+
 ## 2026-12-01 — Live Canals 01 pacing, outdoor Metal GPU trace, and F3/F4 check (O1, O3, O9, O20, O22, O50)
 
 - Agent/model — Antigravity (Gemini; model id not recorded); the owner played in front.

@@ -900,7 +900,7 @@ def check_motion_blur_options():
     a = saved()["video"]["advanced"]
     expect("camera blur saved", a["motion_blur"], True)
     expect("Advanced weapon blur saved", a["motion_blur_viewmodel"], True)
-    expect("Advanced leaves Ultra world blur disabled", a["motion_blur_world"], False)
+    expect("legacy world blur stays disabled", a.get("motion_blur_world", False), False)
 
 
 def check_viewmodel_motion_blur():

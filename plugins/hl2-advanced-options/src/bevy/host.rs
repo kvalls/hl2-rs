@@ -35,14 +35,11 @@ fn frame_flags(
     warmup: Option<&hl2_bevy::rendering::variant_warmup::VariantWarmup>,
     carrying: bool,
     active_shown: bool,
-) -> (bool, bool) {
+) -> bool {
     let enabled = sim.is_some_and(|s| !s.paused() && !s.background_level);
     let warming = warmup.is_some_and(|w| w.active())
         && sim.is_some_and(|s| !s.background_level && s.loading());
-    let world = (enabled || warming) && mode.is_some_and(|m| m.world());
-    let viewmodel =
-        mode.is_some_and(|m| m.viewmodel()) && (warming || (enabled && !carrying && active_shown));
-    (world, viewmodel)
+    mode.is_some_and(|m| m.viewmodel()) && (warming || (enabled && !carrying && active_shown))
 }
 
 fn snapshot(
@@ -59,7 +56,6 @@ fn snapshot(
     let mode = ui.map(|u| crate::motion_blur::selected(&u.source.config.video.advanced));
     let Some(game) = game else {
         frame.viewmodel = false;
-        frame.world = false;
         return;
     };
     frame.map = std::sync::Arc::as_ptr(&game.world) as usize;
@@ -70,7 +66,7 @@ fn snapshot(
     let active_shown = draws
         .iter()
         .any(|(w, v)| w.0 == game.inventory.active && *v != Visibility::Hidden);
-    (frame.world, frame.viewmodel) = frame_flags(
+    frame.viewmodel = frame_flags(
         mode,
         sim.as_deref(),
         warmup.as_deref(),
@@ -81,7 +77,6 @@ fn snapshot(
 
 fn tag_views(
     mut commands: Commands,
-    world: Query<Entity, (With<hl2_bevy::FlyCamera>, Without<crate::bevy::WorldCamera>)>,
     weapon: Query<
         Entity,
         (
@@ -90,9 +85,6 @@ fn tag_views(
         ),
     >,
 ) {
-    for entity in &world {
-        commands.entity(entity).insert(crate::bevy::WorldCamera);
-    }
     for entity in &weapon {
         commands.entity(entity).insert(crate::bevy::WeaponCamera);
     }
@@ -146,47 +138,35 @@ mod tests {
         sim.loading = true;
         let warmup = hl2_bevy::rendering::variant_warmup::VariantWarmup::new();
 
-        assert_eq!(
-            frame_flags(
-                Some(MotionBlurMode::Advanced),
-                Some(&sim),
-                Some(&warmup),
-                false,
-                false,
-            ),
-            (false, true)
-        );
-        assert_eq!(
-            frame_flags(
-                Some(MotionBlurMode::Advanced),
-                Some(&sim),
-                None,
-                false,
-                true,
-            ),
-            (false, false)
-        );
-        assert_eq!(
-            frame_flags(
-                Some(MotionBlurMode::Disabled),
-                Some(&sim),
-                Some(&warmup),
-                false,
-                false,
-            ),
-            (false, false)
-        );
+        assert!(frame_flags(
+            Some(MotionBlurMode::Advanced),
+            Some(&sim),
+            Some(&warmup),
+            false,
+            false,
+        ));
+        assert!(!frame_flags(
+            Some(MotionBlurMode::Advanced),
+            Some(&sim),
+            None,
+            false,
+            true,
+        ));
+        assert!(!frame_flags(
+            Some(MotionBlurMode::Disabled),
+            Some(&sim),
+            Some(&warmup),
+            false,
+            false,
+        ));
 
         sim.background_level = true;
-        assert_eq!(
-            frame_flags(
-                Some(MotionBlurMode::Advanced),
-                Some(&sim),
-                Some(&warmup),
-                false,
-                false,
-            ),
-            (false, false)
-        );
+        assert!(!frame_flags(
+            Some(MotionBlurMode::Advanced),
+            Some(&sim),
+            Some(&warmup),
+            false,
+            false,
+        ));
     }
 }

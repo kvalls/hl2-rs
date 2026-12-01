@@ -64,10 +64,6 @@ pub(super) fn update(
         }
         let blur = WeaponBlur {
             max: if ready { 0.12 } else { 0. },
-            // Ultra softens the world's camera blur; the weapon keeps its full animation blur.
-            scale: 1.,
-            world: false,
-            camera_moving: false,
         };
         if current != Some(&blur) {
             commands.entity(entity).insert((blur, MotionVectorPrepass));
@@ -94,12 +90,7 @@ mod tests {
                 ViewmodelCamera,
                 Transform::IDENTITY,
                 Projection::default(),
-                WeaponBlur {
-                    max: 0.12,
-                    scale: 1.,
-                    world: false,
-                    camera_moving: false,
-                },
+                WeaponBlur { max: 0.12 },
                 MotionVectorPrepass,
                 DepthPrepass,
             ))
@@ -132,7 +123,6 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(BlurFrame {
             viewmodel: true,
-            world: false,
             weapon: "weapon_crowbar".into(),
             time: 1.,
             map: 100,

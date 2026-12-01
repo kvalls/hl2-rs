@@ -1,5 +1,16 @@
 # Performance measurements - 2026-10-05
 
+## Remove Ultra world motion blur: headless `d1_canals_01` Metal check (2026-12-01, O1/O20)
+
+Headless `d1_canals_01` (`artifacts/perf-traces/20261201-no-ultra-canals`, `1,500` frames at `3456x2168`, 4x MSAA, full HDR, Advanced motion blur, legacy `motion_blur_world: true` config resolved cleanly to `Advanced`) with a 10 s headless Metal System Trace (`gpu.trace` `255.7 MiB` pruned after export):
+
+- GPU busy per frame (`44,087` intervals over `1,623` frames attributed by `hud_pass_2d`): **mean `2.91 ms`, p50 `2.77`, p95 `4.17`, p99 `4.96`, max `29.91`; `3/1,623` frames > `8.33 ms`**.
+- World blur passes eliminated (`0` calls): `world_motion_blur`, `world_blur_composite`, `world_blur_downsample`, `world_blur_environment`, and `world_object_gather` are all absent; `raw_world` reported `0` passes / `0` texels, and `blur_memory` dropped to `1` unique 4x motion texture (`119.9 MB`, `6` unique textures total / `157.4 MB`).
+- Pass breakdown (`ms/frame`): `main_pass_3d` `1.404` Frag + `0.170` Vert (`1.8–1.9/f`), `early prepass` `0.411` Frag + `0.060` Vert (`0.9/f`, vs `2.0/f` with world prepass), `source_bloom` `0.330 + 0.058`, `viewmodel_animation_blur` `0.172` Frag (`0.402` mean / `1.139` p99 at `0.4/f`), `weapon_reduce_4` `0.106` (`0.249` mean), `upscaling` `0.139 + 0.033`, `hud_pass_2d` `0.092 + 0.023`.
+- `--profile` (`1,349` samples): `frame_total` **mean `4.340 ms`, p95 `4.984`, p99 `5.537`**, `render_graph` **mean `1.909 ms`, p95 `2.282`, p99 `2.564`**, `PostUpdate` `1.893 ms`, `fixed_simulation` `1.075 ms`, `0` mid-play `pipeline_compiles`.
+- Headless static spawn excludes live outdoor scene traversal and combat (`main_pass_3d` `1.57 ms/f` vs `3.16 ms/f` outdoors in Capture 5); live windowed `pacing` re-capture after removing Ultra and Windows runtime are **not tested**.
+
+
 ## Live Canals 01 pacing, outdoor Metal GPU slice, and F3/F4 check (2026-12-01, O1/O3/O9/O20/O22/O50)
 
 Foreground window on Apple M1 Pro / Metal (`aa2a7eec`, everyday release package `advanced-options,debug-tools`, `executable_sha256` `3f97994631ed5b02`, `trace_build=False`), maxed Retina `3456x2168` (`(3456,2234)` surface, 120 Hz, 4x MSAA, full HDR, Ultra motion blur), idle GPU `25.0%`, free memory `64.5 MB`, swap `1,220.0 MB`, `d1_canals_01` (`artifacts/perf-traces/20261201-live-canals-pacing`), `--profile` + `resource_sampler.py` (`1,478` samples, `1,483.5 s`) + 15 s Metal System Trace attached during outdoor play (`gpu.trace` `375.1 MiB` pruned after XML export).
