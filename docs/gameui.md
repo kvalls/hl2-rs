@@ -1340,6 +1340,10 @@ complete}`, HL2's glue (texts, look, actions to effects) in `hl2-ui::console::pa
   dismisses the popup. It uses the installed `#TextEntry_*` labels and shares
   the completion popup's row painter and the keyboard shortcuts' clipboard.
 
+- Long console lines keep their horizontal viewport while the caret is within
+  it. Left/Right reveal adjacent character context on crossing an edge.
+  When the line fits, the viewport returns to the start and draws all text.
+
 - Code layout: `console.rs` keeps the types, loading, `tick` and `draw`; `impl Console` is split by
   concern into `console/focus.rs` (window stack, focus, Escape, input routing), `menu_flow.rs`
   (menus, titles, backgrounds, quit box), `loading.rs`, `options_dialog.rs` (the Options

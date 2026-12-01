@@ -1,5 +1,11 @@
 # STATUS
 
+## Console caret after a long paste (2026-12-01)
+
+The entry viewport stays anchored as the caret moves within it. Crossing
+an edge with an arrow reveals adjacent text. Once a line fits, the console
+shows it from the first character.
+
 ## Console input clipboard menu (2026-12-01)
 
 Right-click the developer console input to open Cut, Copy and Paste. Escape

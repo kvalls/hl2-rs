@@ -471,6 +471,10 @@ impl ConsolePanel {
                 .iter()
                 .any(|k| !matches!(k, Key::PageUp | Key::PageDown | Key::Enter));
         if touched_entry {
+            self.sync_entry_scroll(
+                canvas,
+                input.pressed(Key::Left) || input.pressed(Key::Right),
+            );
             if let Some(time) = input.time {
                 self.entry_interaction = Some(time);
             }

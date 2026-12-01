@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-01 — Keep pasted console text visible during caret navigation
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — persist the entry viewport across edits and arrows, show context
+  when an arrow crosses either edge, and clear the offset once the line fits.
+- Why — an old scroll offset hid text left of the caret, even on a short line.
+- Tested how — scroll and selection unit tests, a packaged before/after fixture,
+  and the console replays.
+- Result — the original capture showed a blank field with the short text still
+  in the editor. The updated build drew the whole short line and showed text
+  on both sides of the caret after the left-edge crossing.
+- Still broken or not tested — native keyboard and Windows runtime are **not tested**.
+
 ## 2026-12-01 — Fit the full console popup labels
 
 - Agent/model — Codex desktop (exact model not recorded).

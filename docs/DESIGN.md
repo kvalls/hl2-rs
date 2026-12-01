@@ -3440,3 +3440,13 @@ selection behavior and cursor-relative placement. Resolve its labels from
 installed VGUI localization. Share the console completion popup's row painter
 and the existing editor and host clipboard paths. Test selection, release,
 disabled actions, dismissal and clipping in the packaged console.
+
+## Console horizontal caret scrolling
+
+Persist the visible start after editing or navigation. While the caret is
+inside the visible interval, keep that interval in place. When a keyboard
+arrow crosses an edge, show a little more text from that direction. Use the
+same measurements for drawing and mouse hit tests. Measure the fitting suffix
+in one pass so a long paste does not repeatedly remeasure its full text.
+Check long pasted lines with left, right and selection arrows. Options uses a
+separate short numeric editor with no arrow traversal.

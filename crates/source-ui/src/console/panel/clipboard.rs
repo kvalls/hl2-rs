@@ -143,6 +143,7 @@ impl ConsolePanel {
                 }
             }
             self.editor.refresh(completer);
+            self.sync_entry_scroll(canvas, false);
             self.entry_interaction = input.time.or(self.entry_interaction);
             self.dismiss_clipboard_menu();
         }
