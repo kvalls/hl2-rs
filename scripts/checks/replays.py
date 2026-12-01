@@ -1388,8 +1388,8 @@ def check_debug_objectives():
 
 
 def check_objectives_rerun():
-    """`exec test_manhacks` again after its plan finished: reloading the map clears the old
-    session (and its card), and the scenario's setup loads and starts a fresh plan."""
+    """Loading cfg/manhack_trilogy.json again after its plan finished: reloading the map clears
+    the old session (and its card), and the standalone plan loads and starts a fresh session."""
     script = REPO / "test-inputs/bevy-objectives-rerun.json"
     run = game("objectives_rerun", "--map", "d1_trainstation_02", "--movement-script", str(script))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
@@ -1405,20 +1405,23 @@ def check_objectives_rerun():
 
 
 def check_test_manhacks():
-    """exec test_manhacks reloads d1_trainstation_02; once it has loaded, on_map_loaded runs
-    mh_setup: it places the player, gives the loadout through retail `give` (6+6 .357, full
-    armor), spawns 10 manhacks and loads the three-stage plan file. The .357 task times out at 40 s, its
-    on_timed_out line spawns three more manhacks and play goes on with the crowbar task."""
+    """objectives load cfg/manhack_trilogy.json reloads d1_trainstation_02, arms once loaded,
+    sets up the player (mortal, suit, crowbar, .357 6+6, full armor) and 10 manhacks in on_start,
+    awards reserve SMG ammo alongside the SMG, and strips weapons/ammo/suit + restores invulnerability on completion."""
     script = REPO / "test-inputs/bevy-test-manhacks.json"
     run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     output = run.console()["output"]
-    holds("exec found and ran test_manhacks and its setup (the plan is armed, no exec or give error)",
+    holds("manhack_trilogy loaded and armed without console errors",
           any(line.startswith("objectives: The Manhack Trilogy · ") for line in output)
-          and not any(line.startswith(("exec ", "give: ")) or "not present; not executing" in line
+          and not any(line.startswith(("give: ", "global_set: "))
+                      or "could not load" in line
+                      or "did not load" in line
                       for line in output),
           output)
     ready = run.sample("ready")["gameplay"]
+    expect("player is mortal while the trilogy is active",
+           ready["globals"]["table"].get("gordon_invulnerable", [None])[0], "Off")
     manhacks = [e for e in ready["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
     expect("ten manhacks spawned", len(manhacks), 10)
     holds("all ten manhacks got entities", all(e.get("entity") is not None for e in manhacks), manhacks)
@@ -1503,8 +1506,18 @@ def check_test_manhacks():
     holds("the timeout's punishment spawned three more manhacks",
           len(spawned) == 13 and any(line == "caption: <clr:255,160,40>Too slow: three more behind you." for line in output),
           len(spawned))
-    holds("clearing the courtyard gave the SMG", "weapon_smg1" in cleared["inventory"]["owned"],
-          sorted(cleared["inventory"]["owned"]))
+    holds("clearing the courtyard gave the SMG and reserve ammo",
+          cleared["inventory"]["owned"].get("weapon_smg1") == 45
+          and cleared["inventory"]["reserve_ammo"].get("SMG1", 0) >= 90
+          and cleared["inventory"]["reserve_ammo"].get("SMG1_Grenade", 0) >= 1,
+          cleared["inventory"])
+    finale_inv = finale["inventory"]
+    expect("finale strips weapons, active selection, ammo, suit, and armor",
+           (finale_inv["owned"], finale_inv["active"], finale_inv["reserve_ammo"],
+            finale_inv["pistol_ammo"], finale_inv["suit"], finale_inv["armor"]),
+           ({}, "", {}, 0, False, 0.0))
+    expect("finale restores player invulnerability",
+           finale["globals"]["table"].get("gordon_invulnerable", [None])[0], "On")
     drop_wave = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_wave3"]
     holds("the dropped crowbar task called a second wave of five",
           len(drop_wave) == 5 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),

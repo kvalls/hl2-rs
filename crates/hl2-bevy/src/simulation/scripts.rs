@@ -34,6 +34,24 @@ pub(super) fn give(ui: &mut Console, game: &mut Gameplay, class: &str) {
     }
 }
 
+/// `global_set <globalname> <state>` (`logicentities.cpp`): updates or adds a global state
+/// (0=off, 1=on, 2=dead).
+pub(super) fn global_set(ui: &mut Console, game: &mut Gameplay, name: &str, state: i32) {
+    use hl2_simulation::globals::GlobalState;
+    let state = match state {
+        0 => GlobalState::Off,
+        1 => GlobalState::On,
+        2 => GlobalState::Dead,
+        _ => {
+            ui.source.log(format!(
+                "global_set: invalid state {state} (expected 0, 1, or 2)"
+            ));
+            return;
+        }
+    };
+    game.scene.globals.set_state(name, state);
+}
+
 /// Starts reading an `exec`'d file off the frame thread (`ui_system` delivers it).
 pub(super) fn exec(ui: &mut Console, path: String) {
     ui.pending_exec = Some(crate::exec_script::start(

@@ -3264,8 +3264,15 @@ last surviving manhack and its gibs are gone.
   (`Console::defer`): calling `Simulation::console_effects` from inside a hook would reject the
   plugin's own extension effects. Plans give items with retail `give <classname>` (an owned
   weapon is not given again; items follow their touch rules) or `impulse 101`, and place
-  entities with `spawn_at` or `ent_create`. hl2-debug's `on_map_loaded` runs a line once the next
-  map has loaded (from its `loading` hook after the reveal), so a script can start with `map`.
+  `give` or `impulse 101`, toggle global states with retail `global_set`, strip items via
+  `ent_create player_weaponstrip` + `ent_fire player_weaponstrip Strip|StripWeaponsAndSuit`, and
+  place entities with `spawn_at` or `ent_create`. Any root or sequential node (`Group` or `Task`,
+  disallowed inside `parallel` groups) can declare `"map": "<name>"`: on root, `objectives load`
+  loads that map before arming; on a sequential child, reaching the locked node pauses objective
+  time, runs `map <name>` while preserving the active session and `CounterFold`, and unlocks that
+  node once the new map finishes loading. hl2-debug's
+  `on_map_loaded` runs a line once the next map has loaded (from its `loading` hook after the
+  reveal), so a script can start with `map`.
 
 ### Commands, input paths and report
 
@@ -3411,9 +3418,11 @@ an hl2-simulation test that a `.357` and a crowbar kill land in `kill_log` with 
 an hl2-debug test that only the matching weapon counts and that `entities_alive` fails when 0
 targets remain alive without meeting the kill count (while still completing when the final kill
 hits the target); `scripts/checks/validate.sh`, Windows Clippy, and a packaged replay that runs
-`exec test_manhacks` (the repository's `cfg/test_manhacks.cfg`: ten `npc_manhack` behind the
-d1_trainstation_02 start, suit, crowbar, `.357` with 6 loaded and 6 in reserve, and a 40-second
-revolver-only objective) and asserts the spawns, the loadout, the objective's status lines and its
+`objectives load cfg/manhack_trilogy.json` (standalone `cfg/manhack_trilogy.json`: ten
+`npc_manhack` behind the d1_trainstation_02 start, mortal player via `global_set
+gordon_invulnerable 0`, suit, crowbar, `.357` with 6 loaded and 6 in reserve, a 40-second
+revolver-only objective, SMG + reserve ammo reward, and `player_weaponstrip` + invulnerability
+restore on completion) and asserts the spawns, the loadout, the objective's status lines and its
 timeout.
 
 Manhack finale follow-up: give the finale squad one-way hostility toward the named boss after

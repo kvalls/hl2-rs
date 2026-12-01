@@ -51,6 +51,28 @@ pub(super) fn give(_console: &mut Console, spec: &Spec, args: &[String]) -> Outc
     }
 }
 
+/// `global_set <globalname> <state>` (Source SDK `game/server/logicentities.cpp`): set a global
+/// entity state (0=off, 1=on, 2=dead).
+pub(super) fn global_set(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    let [name, state] = args else {
+        return Err(spec.usage());
+    };
+    if name.is_empty() {
+        return Err(spec.usage());
+    }
+    let Ok(state) = state.parse::<i32>() else {
+        return Err(spec.usage());
+    };
+    if !(0..=2).contains(&state) {
+        return Err(spec.usage());
+    }
+    cheat(console, spec)?;
+    Ok(Some(Effect::GlobalSet {
+        name: name.clone(),
+        state,
+    }))
+}
+
 /// `noclip` (Source SDK `game/server/client.cpp` CC_Player_NoClip): a toggle that ignores its
 /// arguments.
 pub(super) fn noclip(console: &mut Console, spec: &Spec, _args: &[String]) -> Outcome {
@@ -174,5 +196,26 @@ mod tests {
             let line = format!("sv_cheats 1; {name}; {name} 1");
             assert_eq!(console.submit(&line), vec![effect]);
         }
+    }
+
+    #[test]
+    fn global_set_requires_cheats_and_a_valid_state() {
+        let mut console = Console::default();
+        assert_eq!(console.submit("global_set gordon_invulnerable 0"), vec![]);
+        assert_eq!(
+            console.submit(
+                "sv_cheats 1; global_set gordon_invulnerable 0; global_set foo 2; global_set bar 3"
+            ),
+            vec![
+                Effect::GlobalSet {
+                    name: "gordon_invulnerable".into(),
+                    state: 0,
+                },
+                Effect::GlobalSet {
+                    name: "foo".into(),
+                    state: 2,
+                },
+            ]
+        );
     }
 }

@@ -184,6 +184,12 @@ pub const COMMANDS: &[Spec] = &[
         cheats::give,
     ),
     command(
+        "global_set",
+        "global_set <globalname> <state>: set a global entity state (0=off, 1=on, 2=dead) (cheat)",
+        &[Arg::Free, Arg::Values(&["0", "1", "2"])],
+        cheats::global_set,
+    ),
+    command(
         "noclip",
         "noclip: toggle collision-free flight (cheat)",
         &[],

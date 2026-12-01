@@ -206,7 +206,7 @@ temporary settings, and current limits.
 | Viewmodel FOV slider | Options > Video > Advanced: the weapon camera's base FOV. |
 | Viewmodel debug mode | Console: `viewmodel_debug_mode 1`; tune weapon FOV and position offsets for the current aspect profile. |
 | Menu background debug mode | Console from the main menu: `background_debug_mode 1`; compare background FOV, blur opacity and chapter artwork. |
-| Objectives and scenarios | Console: `exec test_manhacks` runs a scenario; `objectives load <plan.json>` runs your own timed tasks (see [Objectives and scenarios](#objectives-and-scenarios)). |
+| Objectives and scenarios | Console: `objectives load cfg/manhack_trilogy.json` runs a standalone scenario; `objectives load <plan.json>` runs your own timed tasks (see [Objectives and scenarios](#objectives-and-scenarios)). |
 | Live AI debug session | Invoke `/hl2-session` in Claude Code, Codex, or Gemini (see [Live AI debug session](#live-ai-debug-session-hl2-session)). |
 | Performance tracing | Invoke `/hl2-performance-trace` in Claude Code, Codex, or Gemini (see [Performance tracing](#performance-tracing-hl2-performance-trace)). |
 
@@ -226,10 +226,12 @@ game up (map, loadout, spawns) and loads a plan. Every command below works in th
 as a `+` launch argument and over RCON. Run the game from the repository root: plan and
 `exec` paths are relative to the working directory, and `exec` reads its `cfg/` first.
 
-**Run a scenario.** `exec test_manhacks` works from the main menu, on any map or after a
-run: it loads `d1_trainstation_02` fresh, places and equips you, spawns the manhacks and
-loads `cfg/test_manhacks_objectives.json`, three stages whose outcomes give rewards or
-punishments. Enter it again to start over.
+**Run a scenario.** `objectives load cfg/manhack_trilogy.json` works from the main menu, on any
+map or after a run: the plan's `map` field loads `d1_trainstation_02` fresh, its `on_start`
+commands make the player mortal (`global_set gordon_invulnerable 0`), place and equip you,
+spawn the manhacks, and run three stages whose outcomes give rewards (including reserve SMG
+ammo) or punishments, stripping items and restoring invulnerability on completion. Load it again
+to start over.
 
 **Write a plan.** Try this JSON plan on `d1_trainstation_02` with the HEV suit
 equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
@@ -276,11 +278,13 @@ equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
 | `objectives clear` | Drops the plan and its card. |
 | `objectives status` | Lists every step and task with its state and progress. |
 
-**Make a scenario.** Put a `cfg/<name>.cfg` script next to its plan: `sv_cheats 1`, then
-`on_map_loaded <alias>` before `map <name>` so setup runs once the map has loaded, the
-setup alias (`setpos`/`setang`, `give`, `spawn_at`) and `objectives load cfg/<name>.json`;
-outcome lines call the script's reward and punishment aliases. `exec <name>` runs it.
-Fields, conditions and the report format: [non-retail features](docs/non-retail-features.md)
+**Make a scenario.** Put a standalone `cfg/<name>.json` plan with `"map"` (on the root or any
+sequential subgroup or task, disallowed inside `parallel` groups) and `"on_start"` setup
+commands (`sv_cheats 1`, `setpos`/`setang`, `give`, `spawn_at`, `global_set`):
+`objectives load cfg/<name>.json` loads each declared map and waits to unlock that node (and run
+its `on_start`) until the map finishes loading, without cancelling the active session. Outcome
+lines can also call script aliases or `player_weaponstrip` (`ent_create` + `ent_fire`). Fields,
+conditions and the report format: [non-retail features](docs/non-retail-features.md)
 "Debug objectives" and docs/DESIGN.md "Debug objectives".
 
 ### Live AI debug session (`/hl2-session`)

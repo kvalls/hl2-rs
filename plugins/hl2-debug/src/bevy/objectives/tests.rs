@@ -190,3 +190,112 @@ fn the_profiler_status_maps_to_the_runners_facts() {
     assert_eq!(facts.stage_sample, Some(360));
     assert_eq!(facts.stage_elapsed, Duration::from_secs(3));
 }
+
+#[test]
+fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
+    let (mut objectives, mut sim, mut ui) = (Objectives::default(), simulation(), console());
+    let with_map = |map: &str| format!("{{'map': '{map}', {}", &PLAN[1..]).replace('\'', "\"");
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Push(with_map("d1_trainstation_02")),
+    );
+    assert_eq!(objectives.runner.phase(), Phase::Idle);
+    assert_eq!(
+        ui.source.tick(0.),
+        vec![hl2_ui::console::Effect::Map("d1_trainstation_02".into())]
+    );
+
+    // An old active plan stays until the replacement map unloads it, then the new plan arms.
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Push(PLAN.replace('\'', "\"")),
+    );
+    assert_eq!(objectives.runner.phase(), Phase::Armed);
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Push(with_map("d1_trainstation_02")),
+    );
+    let _ = ui.source.tick(0.);
+    objectives.map_unloaded(&mut ui, Some("d1_trainstation_02"));
+    assert_eq!(objectives.runner.phase(), Phase::Idle);
+    objectives.map_loaded(&mut ui, &mut sim, "d1_trainstation_02", true);
+    assert_eq!(objectives.runner.phase(), Phase::Armed);
+
+    // A failed map load drops the awaiting plan rather than arming it.
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Clear,
+    );
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Push(with_map("missing_map")),
+    );
+    let _ = ui.source.tick(0.);
+    objectives.map_loaded(&mut ui, &mut sim, "missing_map", false);
+    assert_eq!(objectives.runner.phase(), Phase::Idle);
+    assert!(output(&ui).contains("did not load"), "{}", output(&ui));
+
+    // A mid-plan node with `"map"` preserves the active session across that map reload, then unlocks.
+    let multi = r#"{"id":"multi","title":"Multi","sequence":[
+        {"id":"first","title":"First","condition":{"shots_fired":{"count":1}}},
+        {"id":"second","title":"Second","map":"d1_trainstation_03","on_start":["echo arrived"],"condition":{"shots_fired":{"count":1}}}
+    ]}"#;
+    objectives.command(
+        &mut sim,
+        None,
+        &mut ui,
+        crate::objectives::command::Command::Push(multi.to_owned()),
+    );
+    let step = |objectives: &mut Objectives, ui: &mut Console, sim: &mut Simulation, shots: u64| {
+        objectives.frame += 1;
+        let now_stamp = super::stamp(objectives.frame);
+        let world = crate::objectives::world::WorldSnapshot {
+            live: true,
+            eye: glam::Vec3::ZERO,
+            yaw: 0.,
+            pitch: 0.,
+            flashlight: false,
+            active_weapon: "",
+            owned_weapons: 0,
+            counters: crate::objectives::world::Counters {
+                shots,
+                ..Default::default()
+            },
+            spawned: &[],
+            kills: &[],
+            entities: &crate::objectives::world::NoEntities,
+        };
+        let profiling = crate::objectives::world::Profiling::default();
+        objectives
+            .runner
+            .update(now_stamp, Some(&world), &profiling);
+        objectives.drain(ui, sim, None, now_stamp.now);
+    };
+    step(&mut objectives, &mut ui, &mut sim, 0);
+    step(&mut objectives, &mut ui, &mut sim, 1);
+    assert_eq!(
+        ui.source.tick(0.),
+        vec![hl2_ui::console::Effect::Map("d1_trainstation_03".into())]
+    );
+    assert_eq!(objectives.runner.phase(), Phase::Paused);
+    objectives.map_unloaded(&mut ui, Some("d1_trainstation_03"));
+    assert_eq!(objectives.runner.phase(), Phase::Paused);
+    objectives.map_loaded(&mut ui, &mut sim, "d1_trainstation_03", true);
+    objectives.map_installed();
+    step(&mut objectives, &mut ui, &mut sim, 1);
+    let report = objectives.report().unwrap();
+    assert_eq!(report["tasks"][1]["state"], "active");
+    // Unloading to an unrelated map or menu clears the session as usual.
+    objectives.map_unloaded(&mut ui, None);
+    assert_eq!(objectives.runner.phase(), Phase::Idle);
+}

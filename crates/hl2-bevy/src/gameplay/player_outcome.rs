@@ -87,4 +87,32 @@ impl Gameplay {
         }
         died
     }
+
+    /// Releases any held object, strips the player's weapons and ammo, and optionally removes
+    /// the HEV suit and resets armor to 0 (`player_weaponstrip`).
+    pub(super) fn strip_player(
+        &mut self,
+        physics: &mut hl2_simulation::physics::Physics,
+        remove_suit: bool,
+    ) {
+        let world = self.world.clone();
+        self.inventory
+            .remove_all_items(physics, &mut self.scene, &world, remove_suit);
+        self.selection.pending = None;
+    }
+
+    /// Creates a non-NPC, non-model point entity at runtime (`ent_create player_weaponstrip`).
+    pub fn spawn_point_entity(
+        &mut self,
+        classname: &str,
+        physics: &mut hl2_simulation::physics::Physics,
+    ) -> String {
+        let entity = modkit_core::Entity {
+            properties: vec![("classname".into(), classname.to_owned())],
+        };
+        match self.insert_entity(entity, None, physics) {
+            Ok(id) => format!("Created {classname} (entity {id})"),
+            Err(error) => error,
+        }
+    }
 }

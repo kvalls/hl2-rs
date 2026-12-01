@@ -75,6 +75,51 @@ class Placements(unittest.TestCase):
                 found = replay_coords.placements("f", steps, "m")
         self.assertEqual([p["eye"] for p in found], [[1., 2., 3.]])
 
+    def test_standalone_plan_with_map_sets_level_for_hooks(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cfg").mkdir()
+            (root / "cfg" / "solo.json").write_text(
+                '{"id":"solo","title":"Solo","map":"d1_trainstation_02",'
+                '"on_start":["setpos 10 20 30","spawn_at npc_manhack pos 4 5 6"],'
+                '"condition":{"shots_fired":{"count":1}}}',
+                encoding="utf-8",
+            )
+            steps = [{"tick": 1, "ui": [{"action": "command", "command": "objectives load cfg/solo.json"}]}]
+            with patch.object(replay_coords, "REPO", root):
+                found = replay_coords.placements("f", steps, "start")
+        self.assertEqual([(p["map"], p["mode"], p["eye"]) for p in found], [
+            ("d1_trainstation_02", "walk", [10.0, 20.0, 94.0]),
+            ("d1_trainstation_02", "fly", [4.0, 5.0, 6.0]),
+        ])
+
+    def test_multi_map_plan_switches_map_for_sequential_children(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cfg").mkdir()
+            (root / "cfg" / "tour.json").write_text(
+                '{"id":"tour","title":"Tour","map":"map_a","sequence":['
+                '{"id":"one","title":"One","on_start":["setpos 1 2 3"],"condition":{"shots_fired":{"count":1}}},'
+                '{"id":"two","title":"Two","map":"map_b","on_start":["setpos 4 5 6"],"condition":{"shots_fired":{"count":1}}}'
+                ']}',
+                encoding="utf-8",
+            )
+            steps = [{"tick": 1, "ui": [{"action": "command", "command": "objectives load cfg/tour.json"}]}]
+            with patch.object(replay_coords, "REPO", root):
+                found = replay_coords.placements("f", steps, "start")
+        self.assertEqual([(p["map"], p["mode"], p["eye"]) for p in found], [
+            ("map_a", "walk", [1.0, 2.0, 67.0]),
+            ("map_b", "walk", [4.0, 5.0, 70.0]),
+        ])
+
     def test_every_placing_fixture_has_a_map_and_the_record_is_current(self):
         found, unmapped = replay_coords.collect()
         self.assertEqual(unmapped, [])

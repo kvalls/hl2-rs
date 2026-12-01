@@ -756,6 +756,9 @@ impl Gameplay {
         timed(performance, "sim_scene", || {
             self.scene.tick(&self.world, player.feet, TICK);
         });
+        if let Some(remove_suit) = self.scene.strip_player.take() {
+            self.strip_player(physics, remove_suit);
+        }
         self.tick_npc_makers(physics, player, eye, direction);
         self.weapons_stage(physics, player, eye, direction);
         for (id, state) in self.scene.states.iter().enumerate() {

@@ -30,12 +30,12 @@ impl PlayerFlashlight {
         for enabled in self.enabled_requests.drain(..) {
             state.set_enabled(enabled, context);
         }
-        if alive {
+        if alive && context.suit {
             for _ in 0..toggles {
                 state.toggle(context);
             }
         } else if state.on {
-            // CBasePlayer::Event_Killed; dead player input cannot reactivate the light.
+            // Death or losing the HEV suit extinguishes an active flashlight and blocks toggling.
             state.turn_off(context);
         }
         if let Some(dt) = dt {

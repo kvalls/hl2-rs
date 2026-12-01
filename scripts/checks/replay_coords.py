@@ -96,16 +96,25 @@ def _resolve_cfg(name: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def _plan_hooks(value):
+def _scan_plan(value, level: str, label: str, tick: int,
+               found: list[dict], seen_scripts: set[Path]) -> str:
     if isinstance(value, list):
         for entry in value:
-            yield from _plan_hooks(entry)
-    elif isinstance(value, dict):
-        for key, entry in value.items():
-            if key.startswith("on_") and isinstance(entry, list):
-                yield from (line for line in entry if isinstance(line, str))
-            else:
-                yield from _plan_hooks(entry)
+            level = _scan_plan(entry, level, label, tick, found, seen_scripts)
+        return level
+    if not isinstance(value, dict):
+        return level
+    map_name = value.get("map")
+    if isinstance(map_name, str) and map_name.strip():
+        level = map_name.strip()
+    for key, entry in value.items():
+        if key.startswith("on_") and isinstance(entry, list):
+            for hook in entry:
+                if isinstance(hook, str):
+                    level = _scan_command(hook, level, label, tick, found, seen_scripts)
+        else:
+            level = _scan_plan(entry, level, label, tick, found, seen_scripts)
+    return level
 
 
 def _scan_command(command: str, level: str, label: str, tick: int,
@@ -133,8 +142,8 @@ def _scan_command(command: str, level: str, label: str, tick: int,
             continue
         if plan.is_file():
             seen_scripts.add(plan)
-            for hook in _plan_hooks(json.loads(plan.read_text(encoding="utf-8"))):
-                _scan_command(hook, level, f"{label}:{plan.name}", tick, found, seen_scripts)
+            data = json.loads(plan.read_text(encoding="utf-8"))
+            level = _scan_plan(data, level, f"{label}:{plan.name}", tick, found, seen_scripts)
     changed = MAP_COMMAND.findall(command)
     return changed[-1] if changed else level
 

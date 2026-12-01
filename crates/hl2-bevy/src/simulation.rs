@@ -376,6 +376,10 @@ impl Simulation {
                     ui.source.log(error);
                 }
             }
+            Ok(Some(hl2_simulation::ai::spawn::Command::SpawnPoint { classname })) => {
+                ui.source
+                    .log(game.spawn_point_entity(&classname, &mut self.physics));
+            }
             Ok(None) => {}
             Err(e) => ui.source.log(e),
         }
@@ -411,6 +415,7 @@ impl Simulation {
                     game.request_loadout();
                 }
                 Effect::Give(class) => scripts::give(ui, game, &class),
+                Effect::GlobalSet { name, state } => scripts::global_set(ui, game, &name, state),
                 effect @ (Effect::AiDisable | Effect::Notarget) => {
                     ai_effect(game, ui, effect);
                 }
@@ -1637,5 +1642,88 @@ mod tests {
         assert_eq!(ui.map_request.as_deref(), Some("ep2_background01"));
         assert_eq!(ui.map_request_game.as_deref(), Some("ep2"));
         assert!(ui.background_request);
+    }
+
+    #[test]
+    fn global_set_toggles_invulnerability_and_player_weaponstrip_strips_suit_and_flashlight() {
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut game = crate::gameplay::Gameplay::synthetic(World::default());
+        let mut ui = crate::ui_host::Console::new(Default::default());
+        game.scene.globals.set_state(
+            "gordon_invulnerable",
+            hl2_simulation::globals::GlobalState::On,
+        );
+        game.inventory.suit = true;
+        game.inventory.armor = 100.;
+        game.inventory.active = "weapon_smg1".into();
+        game.inventory.owned.insert("weapon_smg1".into(), 45);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 90);
+        game.inventory.pistol_ammo = 18;
+        let light = game.scene.flashlight.step(
+            true,
+            1,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: true,
+                ..Default::default()
+            },
+        );
+        assert!(light.on);
+
+        let info = || hl2_simulation::player_damage::DamageInfo {
+            amount: 10.,
+            kind: 0,
+            inflictor: glam::Vec3::ZERO,
+        };
+        let mut player = Player::new(glam::Vec3::ZERO);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 100.);
+
+        let effects = ui
+            .source
+            .submit("sv_cheats 1; global_set gordon_invulnerable 0");
+        sim.console_effects(&mut ui, &mut game, effects);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert!(game.inventory.health < 100.);
+
+        let health_after_hit = game.inventory.health;
+        let effects = ui.source.submit("global_set gordon_invulnerable 1");
+        sim.console_effects(&mut ui, &mut game, effects);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, health_after_hit);
+
+        let effects = ui.source.submit(
+            "ent_create player_weaponstrip; ent_fire player_weaponstrip StripWeaponsAndSuit",
+        );
+        sim.console_effects(&mut ui, &mut game, effects);
+        let mut physics = hl2_simulation::physics::Physics::default();
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert!(game.inventory.owned.is_empty());
+        assert!(game.inventory.active.is_empty());
+        assert!(game.inventory.reserve_ammo.is_empty());
+        assert_eq!(game.inventory.pistol_ammo, 0);
+        assert!(!game.inventory.suit);
+        assert_eq!(game.inventory.armor, 0.);
+        let light = game.scene.flashlight.step(
+            true,
+            0,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: game.inventory.suit,
+                ..Default::default()
+            },
+        );
+        assert!(!light.on);
     }
 }

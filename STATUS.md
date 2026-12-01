@@ -40,9 +40,32 @@ After successful gib delivery, the cleanup appears within Step 2 if any manhacks
 survive. With none alive, the cleanup never starts or appears. Step 3 spawns the
 reborn manhack once Step 2 is clear.
 
+## Standalone Manhack Trilogy, player mortality, stripping, and SMG ammo (2026-12-01)
+
+The Manhack Trilogy lives in a single standalone plan file, `cfg/manhack_trilogy.json` (root
+`id` `manhack_trilogy`), with `cfg/test_manhacks.cfg` removed. Its `"map": "d1_trainstation_02"` field triggers an async map load and waits to arm until the
+map finishes loading (`"map"` is also supported on any sequential subgroup or task for fresh
+mid-plan map transitions without cancelling the session, and disallowed inside `parallel`
+groups); root `on_start` runs all cheats, placement, loadout, initial manhack waves,
+and `global_set gordon_invulnerable 0` so the player is mortal during the challenge.
+
+Retail `global_set <globalname> <state>` (`0=off, 1=on, 2=dead`) updates `Scene::globals`, and
+`player_weaponstrip` (`ent_create player_weaponstrip` + `Strip` / `StripWeaponsAndSuit`) strips
+owned weapons, ammo, active weapon/held-object state, and optionally the HEV suit and armor
+(extinguishing any active flashlight). Clearing the courtyard awards SMG reserve ammo
+(`item_ammo_smg1` x2, `item_ammo_smg1_grenade`) alongside `weapon_smg1`, and completing the
+trilogy runs `player_weaponstrip` (`StripWeaponsAndSuit`) and `global_set gordon_invulnerable 1`.
+Unit tests cover `global_set`, `player_weaponstrip`, suit loss on the flashlight, per-node
+`Plan::map` loading (and mid-plan sequential map transitions), and the standalone plan
+hooks. On the packaged macOS release build, the targeted run passed all 4 checks
+(`flashlight_availability`, `debug_objectives`, `objectives_rerun`, `test_manhacks`); the
+parallel full suite passed 113 of 114 checks (`test_manhacks` flaked under 3-way CPU contention
+before rebel 1 finished seating at tick 5100), and `test_manhacks` passed standalone (`JOBS=1`,
+180 s). Mid-plan child-map transitions and Windows runtime are **not tested** in packaged replays.
+
 ## Trash Talk fallback gibs (2026-11-30)
 
-Step 2 of `exec test_manhacks` spawns two fallback manhacks in the trash-can room
+Step 2 of `cfg/manhack_trilogy.json` spawns two fallback manhacks in the trash-can room
 about 160 units from the bin. It has no timer. A delivery stays credited after its
 gib fades. Once all manhacks are gone, the task fails and restarts the
 scenario if the matching live, undelivered gibs cannot cover the outstanding count.
@@ -66,9 +89,9 @@ Packaged visual checks, frame-time measurement and Windows runtime are **not tes
 
 `exec`, `alias` and `wait` run through a tick-based console command buffer (docs/gameui.md
 section 11, "Console scripts"); retail `give <classname>` gives weapons and items. With
-`hl2-debug`, `exec test_manhacks` from anywhere loads `d1_trainstation_02` fresh and, through
-`on_map_loaded`, places and equips the player (suit, crowbar, .357 6 + 6, 100 armor), spawns ten
-manhacks and loads the three-stage plan file `cfg/test_manhacks_objectives.json` (the courtyard, two gibs
+`hl2-debug`, `objectives load cfg/manhack_trilogy.json` from anywhere loads `d1_trainstation_02`
+fresh and, once loaded, makes the player mortal, places and equips the player (suit, crowbar,
+.357 6 + 6, 100 armor), spawns ten manhacks, and runs the three-stage plan (the courtyard, two gibs
 carried to the trash can, the reborn manhack lured to the plaza doors for a rebel squad), whose
 outcome hooks reward or punish (docs/non-retail-features.md). The packaged `test_manhacks` replay
 checks the reload, setup, stage 1 closed by commanded kills, the .357 timeout and its punishment

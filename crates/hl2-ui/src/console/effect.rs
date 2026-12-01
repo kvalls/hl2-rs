@@ -7,6 +7,11 @@ pub enum Effect {
     Loadout,
     /// `give <classname>` (CC_Player_Give): the item or weapon straight into the inventory.
     Give(String),
+    /// `global_set <globalname> <state>` (logicentities.cpp): set a global state (0=off, 1=on, 2=dead).
+    GlobalSet {
+        name: String,
+        state: i32,
+    },
     /// ai_disable (CC_AI_Disable): toggle the AI, Source's messages.
     AiDisable,
     /// notarget (CC_Notarget_f): toggle whether NPCs sense the player, Source's messages.

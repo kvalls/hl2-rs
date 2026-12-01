@@ -10,6 +10,17 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
     true
 }
 
+/// CStripWeapons (triggers.cpp): `Strip` removes weapons and ammo; `StripWeaponsAndSuit`
+/// also removes the suit and armor.
+pub(super) fn weaponstrip(scene: &mut Scene, delivery: &Delivery) -> bool {
+    match delivery.input {
+        "strip" => scene.strip_player = Some(scene.strip_player.unwrap_or(false)),
+        "stripweaponsandsuit" => scene.strip_player = Some(true),
+        _ => return false,
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +72,26 @@ mod tests {
         scene.tick(&world, Vec3::ZERO, 0.015);
         assert!(scene.flashlight.step(true, 1, true, None, context).on);
         assert_eq!(scene.diagnostics.inputs_delivered, 2);
+    }
+
+    #[test]
+    fn player_weaponstrip_requests_weapon_and_optional_suit_removal() {
+        let world = World {
+            entities: vec![Entity {
+                properties: vec![
+                    ("classname".into(), "player_weaponstrip".into()),
+                    ("targetname".into(), "strip".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        assert!(scene.send_named("strip", "Strip", "", 0.));
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert_eq!(scene.strip_player.take(), Some(false));
+
+        assert!(scene.send_named("strip", "StripWeaponsAndSuit", "", 0.));
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert_eq!(scene.strip_player, Some(true));
     }
 }

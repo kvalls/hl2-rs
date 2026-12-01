@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-01 — Standalone manhack_trilogy, global_set, player_weaponstrip, SMG ammo
+
+- Changed — add retail `global_set <globalname> <state>` (`hl2-simulation`, `hl2-ui`, `hl2-bevy`)
+  and `player_weaponstrip` (`Strip` / `StripWeaponsAndSuit`, `Inventory::remove_all_items`,
+  `ent_create player_weaponstrip`, and flashlight off when the suit is removed). Add optional
+  `"map"` support to root and sequential objective nodes (disallowed inside `parallel` groups) so
+  `objectives load` and mid-plan sequential transitions load each declared map fresh without
+  cancelling the session, pausing objective time until the map finishes loading. Move all setup (`sv_cheats 1`,
+  `global_set gordon_invulnerable 0`, placement, suit/weapons/ammo, both initial manhack waves)
+  from `cfg/test_manhacks.cfg` into standalone `cfg/manhack_trilogy.json` (root id
+  `manhack_trilogy`), remove `cfg/test_manhacks.cfg`, add reserve SMG ammo (`item_ammo_smg1` x2
+  + `item_ammo_smg1_grenade`) to `"all"`, and strip weapons/ammo/suit + restore
+  `gordon_invulnerable 1` on finale completion. Update replay fixtures, checks, and docs.
+- Why — let the Manhack Trilogy run from one self-contained plan file with real combat stakes
+  during play, full SMG reserve ammo on courtyard clear, and clean post-finale restoration.
+- Tested how — workspace validation (`architecture`, `replay_coords`, Python helpers including
+  multi-map `test_replay_coords`, plugin builds, workspace unit tests, `clippy`, `fmt`), Windows
+  check (`cargo check --target x86_64-pc-windows-gnu`), packaged release targeted replays
+  (4/4: `flashlight_availability`, `debug_objectives`, `objectives_rerun`, `test_manhacks`),
+  full replay suite (113/114 under 3-way parallelism; `test_manhacks` flaked at rebel 1 seating),
+  and standalone `test_manhacks` (`JOBS=1`, 180 s: passed).
+- Still broken or not tested — packaged multi-map child-node transitions and Windows runtime are
+  **not tested**.
+
 ## 2026-12-01 — Use one objective node format
 
 - Agent/model — Codex desktop (exact model not recorded).

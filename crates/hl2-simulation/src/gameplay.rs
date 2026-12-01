@@ -19,6 +19,7 @@ mod health;
 mod hits;
 mod precache;
 mod rebase;
+mod strip;
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
@@ -547,16 +548,6 @@ impl Inventory {
         } else if !ammo_type.eq_ignore_ascii_case("None") && !ammo_type.is_empty() {
             self.reserve_ammo.insert(ammo_type.into(), value.max(0));
         }
-    }
-    /// Returns rounds actually accepted, so full pickups remain in the map.
-    pub fn refill_ammo(&mut self, weapons: &BTreeMap<String, Weapon>) {
-        for w in weapons.values().filter(|w| w.ammo_max > 0) {
-            self.set_ammo(&w.ammo_type, w.ammo_max);
-        }
-        // Both developer loadouts use this path. Retail impulse101 grants these
-        // fixed quantities through GiveAmmo, which clamps them to skill.cfg carry limits.
-        self.give_ammo("SMG1_Grenade", 3, weapons);
-        self.give_ammo("AR2AltFire", 5, weapons);
     }
     pub fn is_reloading(&self) -> bool {
         self.reload.is_some()

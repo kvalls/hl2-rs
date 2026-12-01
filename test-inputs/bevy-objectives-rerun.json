@@ -1,8 +1,8 @@
 [
-  {"tick":1,"ui":[{"action":"toggle_console"},{"action":"command","command":"exec test_manhacks"},{"action":"toggle_console"}]},
+  {"tick":1,"ui":[{"action":"toggle_console"},{"action":"command","command":"sv_cheats 1; on_map_loaded notarget; objectives load cfg/manhack_trilogy.json"},{"action":"toggle_console"}]},
   {"tick":700,"ui":[{"action":"command","command":"objectives status"}],"label":"first"},
   {"tick":720,"ui":[{"action":"command","command":"objectives stop"}]},
   {"tick":760,"ui":[{"action":"command","command":"objectives status"}],"label":"stopped"},
-  {"tick":780,"ui":[{"action":"command","command":"exec test_manhacks"}]},
+  {"tick":780,"ui":[{"action":"command","command":"sv_cheats 1; on_map_loaded notarget; objectives load cfg/manhack_trilogy.json"}]},
   {"tick":1700,"ui":[{"action":"command","command":"objectives status"}],"label":"rerun"}
 ]

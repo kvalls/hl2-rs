@@ -279,11 +279,14 @@ impl RuntimeExtension for State {
                     // the gameplay map it replaces; a failed load keeps both the world and plan.
                     if success {
                         if self.gameplay_map {
-                            self.objectives.map_unloaded(ui);
+                            self.objectives
+                                .map_unloaded(ui, (!event.background).then_some(event.map));
                         }
                         self.gameplay_map = !event.background;
                     }
                     if !event.background {
+                        self.objectives
+                            .map_loaded(ui, context.simulation, event.map, success);
                         commands::run_on_map_loaded(
                             &mut self.on_map_loaded,
                             ui,

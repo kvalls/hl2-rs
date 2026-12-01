@@ -543,6 +543,9 @@ pub enum Command {
     /// relative to models/.
     SpawnProp(String),
     SpawnPickup(String, Vec<(String, String)>),
+    SpawnPoint {
+        classname: String,
+    },
 }
 /// The ent_create classes that are CPhysicsProp (they need a `model` keyvalue).
 const PHYSICS_PROP_CLASSES: &[&str] = &[
@@ -639,6 +642,9 @@ fn entity_create(args: &[&str]) -> Result<Option<Command>, String> {
             .map(|(key, value)| (key, value.to_owned()))
             .collect();
         return Ok(Some(Command::SpawnPickup(class, properties)));
+    }
+    if class == "player_weaponstrip" {
+        return Ok(Some(Command::SpawnPoint { classname: class }));
     }
     if class.starts_with("npc_") && spawn_class(&class).0 == class {
         // ent_create does not read npc_create_equipment; the weapon comes from
@@ -1061,5 +1067,16 @@ mod tests {
         ] {
             assert_eq!(templates(&extra_world, &gib_label(gib)).len(), 1, "{gib}");
         }
+    }
+
+    #[test]
+    fn ent_create_accepts_player_weaponstrip() {
+        let mut console = Console::default();
+        assert_eq!(
+            console.parse("ent_create player_weaponstrip"),
+            Ok(Some(Command::SpawnPoint {
+                classname: "player_weaponstrip".into(),
+            }))
+        );
     }
 }

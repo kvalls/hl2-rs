@@ -29,6 +29,10 @@ pub struct Objectives {
     runner: Runner,
     /// A plan file being read off the frame thread.
     pending: Option<(String, PendingPlan)>,
+    /// A standalone plan waiting for its declared `map` to finish loading before arming.
+    awaiting_map: Option<(String, Plan)>,
+    /// A mid-plan map transition in flight for a sequential node's `"map"` field.
+    transition_map: Option<String>,
     tracking: snapshot::Tracking,
     /// Entity ids of the plan's targetnames on the current map.
     names: BTreeMap<String, Option<usize>>,
@@ -145,8 +149,22 @@ impl Objectives {
         ui.source.log(line);
         self.pending = None;
     }
+    /// Requests `plan.map()` first when declared; otherwise arms `plan` at once.
+    fn adopt(&mut self, plan: Plan, ui: &mut Console) -> String {
+        self.transition_map = None;
+        if let Some(map) = plan.map().map(str::to_owned) {
+            let line = format!("objectives: loading map {map} for \"{}\"", plan.title());
+            self.awaiting_map = Some((map.clone(), plan));
+            for effect in ui.source.execute(&format!("map {map}")) {
+                ui.source.defer(effect);
+            }
+            return line;
+        }
+        self.awaiting_map = None;
+        self.arm(plan, ui)
+    }
     /// Arms `plan`, resetting tracking and the per-map name lookup.
-    fn adopt(&mut self, plan: Plan, ui: &Console) -> String {
+    fn arm(&mut self, plan: Plan, ui: &Console) -> String {
         self.words = Some(Words::resolve(|token| {
             ui.source.resources().localization.text(token)
         }));
@@ -156,12 +174,57 @@ impl Objectives {
         self.finished_at = None;
         self.runner.load(plan)
     }
-    /// A replaced gameplay map takes its plan along: the session, its card and its feedback.
-    /// A plan file still being read is kept, so a `load` issued for the next map survives.
-    pub fn map_unloaded(&mut self, ui: &mut Console) {
+    /// Arms a standalone plan (or resumes a mid-plan map transition) once its map loads.
+    pub fn map_loaded(&mut self, ui: &mut Console, sim: &mut Simulation, map: &str, success: bool) {
+        if self
+            .transition_map
+            .as_ref()
+            .is_some_and(|expected| expected.eq_ignore_ascii_case(map))
+        {
+            self.transition_map = None;
+            if success {
+                self.names_world_len = None;
+                self.runner.map_loaded(map);
+            } else {
+                let now = stamp(self.frame);
+                if self.runner.map_load_failed(map, now) {
+                    self.drain(ui, sim, None, now.now);
+                }
+            }
+            return;
+        }
+        let Some((expected, _)) = &self.awaiting_map else {
+            return;
+        };
+        if !expected.eq_ignore_ascii_case(map) {
+            return;
+        }
+        let (_, plan) = self.awaiting_map.take().expect("checked");
+        let line = if success {
+            self.arm(plan, ui)
+        } else {
+            format!(
+                "objectives: {map} did not load; dropped \"{}\"",
+                plan.title()
+            )
+        };
+        ui.source.log(line);
+    }
+    /// A replaced gameplay map takes its plan along unless it is the incoming map requested
+    /// by the active plan itself. A plan file still being read is kept so `load` survives.
+    pub fn map_unloaded(&mut self, ui: &mut Console, incoming_gameplay_map: Option<&str>) {
         if self.runner.is_idle() {
             return;
         }
+        if incoming_gameplay_map.is_some_and(|map| {
+            self.transition_map
+                .as_deref()
+                .is_some_and(|expected| expected.eq_ignore_ascii_case(map))
+        }) {
+            self.recent.clear();
+            return;
+        }
+        self.transition_map = None;
         self.runner.clear();
         self.recent.clear();
         self.finished_at = None;
@@ -185,6 +248,12 @@ impl Objectives {
         }
         for line in outputs.commands.drain(..) {
             for effect in ui.source.execute(&line) {
+                ui.source.defer(effect);
+            }
+        }
+        if let Some(map) = outputs.load_map.take() {
+            self.transition_map = Some(map.clone());
+            for effect in ui.source.execute(&format!("map {map}")) {
                 ui.source.defer(effect);
             }
         }
@@ -240,10 +309,15 @@ impl Objectives {
                 .runner
                 .skip(target.as_deref(), stamp)
                 .map(|n| Some(format!("objectives: skipped {n} task(s)"))),
-            Command::Stop => self.runner.stop(stamp).map(|()| None),
+            Command::Stop => {
+                self.transition_map = None;
+                self.runner.stop(stamp).map(|()| None)
+            }
             Command::Clear => {
                 self.runner.clear();
                 self.pending = None;
+                self.awaiting_map = None;
+                self.transition_map = None;
                 Ok(Some("objectives: cleared".to_owned()))
             }
             Command::Status => {
@@ -261,11 +335,17 @@ impl Objectives {
     }
     /// `objectives status`: the session's lines, or what is loading.
     fn status(&self, now: Instant) -> Vec<String> {
-        match (self.runner.session(), &self.pending) {
-            (Some(session), _) => session
+        match (self.runner.session(), &self.pending, &self.awaiting_map) {
+            (Some(session), _, _) => session
                 .localized_status_lines(now, self.words.as_ref().expect("loaded plan's words")),
-            (None, Some((path, _))) => vec![format!("objectives: loading {path}")],
-            (None, None) => vec!["objectives: no plan (objectives load <path>)".to_owned()],
+            (None, Some((path, _)), _) => vec![format!("objectives: loading {path}")],
+            (None, None, Some((map, plan))) => {
+                vec![format!(
+                    "objectives: loading map {map} for \"{}\"",
+                    plan.title()
+                )]
+            }
+            (None, None, None) => vec!["objectives: no plan (objectives load <path>)".to_owned()],
         }
     }
     pub fn map_installed(&mut self) {

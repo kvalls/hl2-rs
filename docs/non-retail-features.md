@@ -267,18 +267,19 @@ the pending line, `""` clears it, and a new line replaces the pending one. Retai
 have no such wait (maps use `logic_auto` OnMapSpawn).
 
 **Station manhack challenge.** With `hl2-debug` and the repository as the working directory,
-enter `exec test_manhacks` anywhere: from the main menu, on any map or again after a run.
-`cfg/test_manhacks.cfg` loads `d1_trainstation_02` as a fresh game (no suit, weapons or ammo, 100
-health) and, through `on_map_loaded`, its `mh_setup` alias then places the player before the
-opening to the courtyard behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
-rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
-spawns two waves of five manhacks in the walled courtyard and loads `cfg/test_manhacks_objectives.json`, one
-plan with a step per stage. The launcher handles fresh-map setup. The JSON contains the
-story, rewards, penalties and finale commands.
+enter `objectives load cfg/manhack_trilogy.json` anywhere: from the main menu, on any map or
+again after a run. Its top-level `"map": "d1_trainstation_02"` reloads `d1_trainstation_02` as
+a fresh game, waits to arm until the map finishes loading, and its root `on_start` enables
+`sv_cheats 1`, makes the player mortal (`global_set gordon_invulnerable 0`), places the player
+before the opening to the courtyard facing it, gives the suit, crowbar, .357 and one box of
+.357 rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
+and spawns two waves of five manhacks in the walled courtyard. One standalone JSON file holds the
+setup, story, rewards, penalties and finale commands (`manhack_trilogy`).
 
 - stage 1, together: kill five manhacks with the revolver in 40 seconds of live play (success
   gives a large .357 box, a shotgun and a box of buckshot; a timeout spawns three manhacks behind the player; no
-  manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG).
+  manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG, two
+  SMG1 ammo clips and an SMG1 grenade).
   Killing one with the crowbar is optional (two batteries); if the required tasks close first it
   is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
 - stage 2: carry two manhack gibs (+USE; the gravity gun comes later in the campaign) to the
@@ -302,10 +303,14 @@ story, rewards, penalties and finale commands.
   (an extra caption), let the rebels finish it (a killing blow by either squad member), or
   destroy it any other way. Whichever way kills it is credited, the first listed when
   several hold at once, and the card keeps only that way beneath the done task.
-  Timing out on either finale task ends the plan. Run `exec test_manhacks` to start a new attempt.
+  Timing out on either finale task ends the plan. Run `objectives load cfg/manhack_trilogy.json`
+  to start a new attempt; completing the finale strips weapons, ammo, and the HEV suit via
+  `player_weaponstrip` (`StripWeaponsAndSuit`) and restores `gordon_invulnerable` to `1`.
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias
-limit; outcome lines can still chain a different plan with `objectives push` or `objectives load`.
+limit; any root or sequential subgroup/task (disallowed inside `parallel` groups) can also declare
+`"map": "<name>"` to load a map fresh before unlocking without ending the session, and outcome
+lines can still chain a different plan with `objectives push` or `objectives load`.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
 Task deadlines and `hold` count only live play, so menus, the console, loading and

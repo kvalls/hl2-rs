@@ -207,6 +207,9 @@ pub struct Task {
     /// Optional text following a progress value in the console status.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress_label: Option<String>,
+    /// Map to load before unlocking this node (sequential/root nodes only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
@@ -250,6 +253,9 @@ pub struct Group {
     /// Never blocks the parent unless its `min_completed` needs it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// Map to load before unlocking this node (sequential/root nodes only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
     /// Unlock one child at a time in list order. An unsuccessful child ends the sequence.
     #[serde(skip)]
     pub sequential: bool,
@@ -302,6 +308,12 @@ impl Node {
             Node::Task(task) => task.optional,
         }
     }
+    pub fn map(&self) -> Option<&str> {
+        match self {
+            Node::Group(group) => group.map.as_deref(),
+            Node::Task(task) => task.map.as_deref(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -330,12 +342,15 @@ impl Plan {
     pub fn title(&self) -> &str {
         self.root.title()
     }
+    pub fn map(&self) -> Option<&str> {
+        self.root.map()
+    }
     pub fn validate(&self) -> Result<(), String> {
         if matches!(&self.root, Node::Group(group) if group.tasks.len() > MAX_NODES) {
             return Err(format!("a plan needs 1..={MAX_NODES} steps"));
         }
         let mut ids = PlanIds::default();
-        ids.visit(&self.root, 0)?;
+        ids.visit(&self.root, 0, false)?;
         unique(&ids.names)?;
         positive(self.session_deadline_s, "session_deadline_s")?;
         positive(self.trace_budget_mb, "trace_budget_mb")
@@ -362,9 +377,24 @@ struct PlanIds {
 }
 
 impl PlanIds {
-    fn visit(&mut self, node: &Node, depth: usize) -> Result<(), String> {
+    fn visit(&mut self, node: &Node, depth: usize, in_parallel: bool) -> Result<(), String> {
         if node.title().trim().is_empty() {
             return Err(format!("{:?} needs a nonempty title", node.id()));
+        }
+        if let Some(map) = node.map() {
+            if in_parallel {
+                return Err(format!(
+                    "{:?}: map is not allowed inside a parallel group",
+                    node.id()
+                ));
+            }
+            if map.is_empty()
+                || map
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ';' | '"' | '\''))
+            {
+                return Err("map must be a single nonempty map name".into());
+            }
         }
         self.names.push(node.id().to_owned());
         match node {
@@ -384,7 +414,7 @@ impl PlanIds {
                 }
                 validate_group(group)?;
                 for child in &group.tasks {
-                    self.visit(child, depth + 1)?;
+                    self.visit(child, depth + 1, in_parallel || !group.sequential)?;
                 }
                 Ok(())
             }

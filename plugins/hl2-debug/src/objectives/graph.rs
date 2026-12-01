@@ -1,7 +1,7 @@
 //! The objective tree: unlocking ready children, evaluating active tasks and closing groups.
 use super::condition::{Baseline, Eval, Progress, Tracker};
 use super::plan::{Condition, Policy};
-use super::runner::{Member, Outcome, Session, Slot};
+use super::runner::{Member, Outcome, PendingMap, Session, Slot};
 use super::timeline::{Event, Subject};
 use super::world::{Stamp, WorldSnapshot};
 use std::time::Duration;
@@ -33,6 +33,48 @@ impl Session {
             Member::Group(group) => self.groups[group].spec.optional,
         }
     }
+    fn member_map(&self, member: Member) -> Option<&str> {
+        match member {
+            Member::Task(task) => self.tasks[task].spec.map.as_deref(),
+            Member::Group(group) => self.groups[group].spec.map.as_deref(),
+        }
+    }
+    fn member_title(&self, member: Member) -> &str {
+        match member {
+            Member::Task(task) => &self.tasks[task].spec.label,
+            Member::Group(group) => &self.groups[group].spec.label,
+        }
+    }
+    fn wait_for_member_map(&mut self, member: Member, stamp: Stamp) -> bool {
+        if member == self.root {
+            return false;
+        }
+        let Some(map) = self.member_map(member).map(str::to_owned) else {
+            return false;
+        };
+        if self
+            .pending_map
+            .as_ref()
+            .is_some_and(|pending| pending.member == member && pending.loaded)
+        {
+            self.pending_map = None;
+            return false;
+        }
+        if self.pending_map.is_none() {
+            self.outputs.load_map = Some(map.clone());
+            self.outputs.log.push(format!(
+                "objectives: loading map {map} for \"{}\"",
+                self.member_title(member)
+            ));
+            self.pending_map = Some(PendingMap {
+                member,
+                map,
+                loaded: false,
+            });
+            self.set_running(false, stamp);
+        }
+        true
+    }
     /// Unlocks the root and its ready descendants, capturing each new task's baseline.
     pub(super) fn unlock_ready(&mut self, stamp: Stamp, world: &WorldSnapshot<'_>) {
         self.unlock_member(self.root, None, stamp, world);
@@ -46,6 +88,9 @@ impl Session {
     ) {
         let slot = self.member_slot(member);
         if slot.closed() {
+            return;
+        }
+        if matches!(slot, Slot::Locked) && self.wait_for_member_map(member, stamp) {
             return;
         }
         let Member::Group(index) = member else {

@@ -1506,7 +1506,7 @@ fn manhack_trilogy() -> String {
         .ancestors()
         .nth(2)
         .unwrap();
-    std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap()
+    std::fs::read_to_string(root.join("cfg/manhack_trilogy.json")).unwrap()
 }
 
 fn report_case(rig: &Rig, id: &str) -> serde_json::Value {
@@ -1554,8 +1554,30 @@ fn the_boss_is_lured_first_then_defeated_by_the_first_matching_way() {
         let commands = &rig.runner.outputs().unwrap().commands;
         let personal = commands.iter().any(|c| c.contains("Personally finished"));
         assert_eq!(personal, case == "crowbar", "{commands:?}");
+        assert!(
+            commands.contains(&"ent_create player_weaponstrip".to_owned())
+                && commands.contains(&"ent_fire player_weaponstrip StripWeaponsAndSuit".to_owned())
+                && commands.contains(&"global_set gordon_invulnerable 1".to_owned()),
+            "{commands:?}"
+        );
         assert_eq!(rig.runner.phase(), Phase::Finished);
     }
+    let parsed = Plan::parse(&plan).unwrap();
+    assert_eq!(parsed.root.id(), "manhack_trilogy");
+    assert_eq!(parsed.map(), Some("d1_trainstation_02"));
+    let mut setup = Rig::new(&plan);
+    setup.frame(0.1);
+    let start_commands = &setup.runner.outputs().unwrap().commands;
+    assert_eq!(
+        start_commands.first().map(String::as_str),
+        Some("sv_cheats 1")
+    );
+    assert!(
+        start_commands.contains(&"global_set gordon_invulnerable 0".to_owned())
+            && start_commands.iter().any(|c| c.contains("mh_wave1"))
+            && start_commands.iter().any(|c| c.contains("mh_wave2")),
+        "{start_commands:?}"
+    );
 }
 
 const CASES: &str = r#"{"title": "Cases", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "win", "title": "Win",
@@ -1723,4 +1745,109 @@ fn a_one_of_card_lists_its_cases_as_bullets_then_only_the_matched_one() {
     rig.frame(0.1);
     assert_eq!(report_case(&rig, "win"), "shot");
     assert_eq!(rows(&rig), ["[✓] Win:", "• Shoot once"]);
+}
+
+#[test]
+fn standalone_map_field_requires_a_single_nonempty_token() {
+    let ok = Plan::parse(
+        r#"{"map": "d1_trainstation_02", "id": "solo", "title": "Solo",
+            "sequence": [
+                {"id": "sub", "title": "Sub", "map": "d1_trainstation_03", "parallel": [
+                    {"id": "par_task", "title": "P", "condition": {"shots_fired": {"count": 1}}}
+                ]},
+                {"id": "seq_task", "title": "S", "map": "d1_trainstation_04", "condition": {"shots_fired": {"count": 1}}}
+            ]}"#,
+    )
+    .unwrap();
+    assert_eq!(ok.map(), Some("d1_trainstation_02"));
+
+    for bad in ["", " ", "d1_trainstation_02; quit", "d1\ntrain"] {
+        let json = format!(
+            r#"{{"map": {bad:?}, "id": "solo", "title": "Solo",
+                "condition": {{"shots_fired": {{"count": 1}}}}}}"#
+        );
+        assert!(Plan::parse(&json).is_err(), "{bad:?}");
+    }
+
+    let parallel_direct = Plan::parse(
+        r#"{"id": "par", "title": "Par", "parallel": [
+            {"id": "bad", "title": "Bad", "map": "d1_trainstation_03", "condition": {"shots_fired": {"count": 1}}}
+        ]}"#,
+    );
+    assert!(parallel_direct.is_err());
+
+    let parallel_nested = Plan::parse(
+        r#"{"id": "par", "title": "Par", "parallel": [
+            {"id": "branch", "title": "Branch", "sequence": [
+                {"id": "bad", "title": "Bad", "map": "d1_trainstation_03", "condition": {"shots_fired": {"count": 1}}}
+            ]}
+        ]}"#,
+    );
+    assert!(parallel_nested.is_err());
+}
+
+#[test]
+fn sequential_child_map_loads_before_unlocking_and_failed_load_stops() {
+    let plan = r#"{"id": "tour", "title": "Tour", "sequence": [
+        {"id": "one", "title": "One", "condition": {"shots_fired": {"count": 1}}},
+        {"id": "two", "title": "Two", "map": "d1_trainstation_03", "on_start": ["echo arrived"],
+         "deadline_s": 5, "condition": {"shots_fired": {"count": 1}}}
+    ]}"#;
+    let mut rig = Rig::new(plan);
+    rig.frame(0.1);
+    assert_eq!(rig.state("one"), "active");
+
+    rig.counters.shots = 1;
+    rig.frame(0.1);
+    assert_eq!(rig.state("one"), "completed");
+    assert_eq!(rig.state("two"), "locked");
+    {
+        let out = rig.runner.outputs().unwrap();
+        assert_eq!(out.load_map.take().as_deref(), Some("d1_trainstation_03"));
+        assert!(out.commands.is_empty(), "{:?}", out.commands);
+    }
+
+    // While loading, objective time is paused and step two stays locked.
+    rig.loading = true;
+    rig.frames(4, 1.0);
+    assert_eq!(rig.phase(), Phase::Paused);
+    assert_eq!(rig.state("two"), "locked");
+    let paused_active = rig.runner.session().unwrap().active_elapsed(rig.now());
+    rig.loading = false;
+    rig.frames(2, 1.0);
+    assert_eq!(
+        rig.runner.session().unwrap().active_elapsed(rig.now()),
+        paused_active
+    );
+    assert!(rig.runner.outputs().unwrap().commands.is_empty());
+
+    assert!(rig.runner.map_loaded("D1_TRAINSTATION_03"));
+    rig.frame(0.1);
+    assert_eq!(rig.state("two"), "active");
+    assert_eq!(
+        std::mem::take(&mut rig.runner.outputs().unwrap().commands),
+        vec!["echo arrived"]
+    );
+    rig.counters.shots = 2;
+    rig.frame(0.1);
+    assert_eq!(rig.state("two"), "completed");
+    assert_eq!(
+        rig.runner.session().unwrap().finish_reason(),
+        Some(FinishReason::Completed)
+    );
+
+    // A failed mid-plan map transition stops the session cleanly.
+    let mut failed = Rig::new(plan);
+    failed.frame(0.1);
+    failed.counters.shots = 1;
+    failed.frame(0.1);
+    assert!(
+        failed
+            .runner
+            .map_load_failed("d1_trainstation_03", failed.stamp())
+    );
+    assert_eq!(
+        failed.runner.session().unwrap().finish_reason(),
+        Some(FinishReason::Stopped)
+    );
 }

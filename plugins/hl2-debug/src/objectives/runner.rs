@@ -81,10 +81,16 @@ pub(super) struct TaskState {
     pub case: Option<usize>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Member {
     Task(usize),
     Group(usize),
+}
+
+pub(super) struct PendingMap {
+    pub member: Member,
+    pub map: String,
+    pub loaded: bool,
 }
 
 pub(super) struct GroupState {
@@ -166,6 +172,8 @@ impl Members {
 pub struct Outputs {
     /// Console lines from `on_start` and `on_complete`.
     pub commands: Vec<String>,
+    /// Next map to load before unlocking a sequential child node (`"map"` on a node).
+    pub load_map: Option<String>,
     /// Tasks completed since the last drain (the HUD flashes them).
     pub completed: Vec<usize>,
     /// Tasks that failed or timed out since the last drain.
@@ -184,6 +192,7 @@ pub struct Session {
     pub(super) active: ActiveClock,
     pub(super) user_paused: bool,
     pub(super) start_requested: bool,
+    pub(super) pending_map: Option<PendingMap>,
     pub(super) finished: Option<FinishReason>,
     pub(super) stopped_by: Option<(Subject, Outcome)>,
     pub(super) trace_seen_recording: bool,
@@ -212,6 +221,7 @@ impl Session {
             active: ActiveClock::default(),
             user_paused: false,
             start_requested: false,
+            pending_map: None,
             finished: None,
             stopped_by: None,
             trace_seen_recording: false,
@@ -288,7 +298,7 @@ impl Session {
             .push(format!("objectives: started \"{}\"", self.plan.title()));
     }
     /// Folds or starts objective time; pause and resume are stamped.
-    fn set_running(&mut self, running: bool, stamp: Stamp) {
+    pub(super) fn set_running(&mut self, running: bool, stamp: Stamp) {
         if running == self.active.running() {
             return;
         }
@@ -356,6 +366,10 @@ impl Session {
                 return;
             }
             self.begin(stamp, world);
+        }
+        if self.pending_map.as_ref().is_some_and(|p| !p.loaded) {
+            self.set_running(false, stamp);
+            return;
         }
         self.set_running(world.live && !self.user_paused, stamp);
         if let Some(reason) = self.budget_exceeded(stamp) {
@@ -438,8 +452,43 @@ impl Runner {
         if session.finished.is_some() {
             return Err("objectives: the session has already finished".into());
         }
+        session.pending_map = None;
         session.finish(FinishReason::Manual, stamp);
         Ok(())
+    }
+    /// Marks a mid-plan map transition as loaded when it matches the pending node's map.
+    pub fn map_loaded(&mut self, map: &str) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let Some(pending) = session.pending_map.as_mut() else {
+            return false;
+        };
+        if !pending.map.eq_ignore_ascii_case(map) {
+            return false;
+        }
+        pending.loaded = true;
+        true
+    }
+    /// Stops the active session when a mid-plan map transition fails to load.
+    pub fn map_load_failed(&mut self, map: &str, stamp: Stamp) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        if !session
+            .pending_map
+            .as_ref()
+            .is_some_and(|p| p.map.eq_ignore_ascii_case(map))
+        {
+            return false;
+        }
+        session.pending_map = None;
+        session.outputs.log.push(format!(
+            "objectives: {map} did not load; stopping \"{}\"",
+            session.plan.title()
+        ));
+        session.finish(FinishReason::Stopped, stamp);
+        true
     }
     /// One frame. `world` is `None` while no gameplay map is installed or one is loading.
     pub fn update(

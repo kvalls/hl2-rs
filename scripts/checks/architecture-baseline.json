@@ -130,7 +130,7 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2345,
   "crates/hl2-simulation/src/entities/choreography.rs": 1221,
-  "crates/hl2-simulation/src/gameplay.rs": 2706,
+  "crates/hl2-simulation/src/gameplay.rs": 2697,
   "crates/hl2-simulation/src/npc.rs": 1093,
   "crates/hl2-simulation/src/physics.rs": 3062,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
@@ -337,10 +337,10 @@
  },
  "min_tests": {
   "hl2-advanced-options": 56,
-  "hl2-bevy": 332,
-  "hl2-debug": 124,
-  "hl2-simulation": 925,
-  "hl2-ui": 367,
+  "hl2-bevy": 333,
+  "hl2-debug": 131,
+  "hl2-simulation": 930,
+  "hl2-ui": 368,
   "modkit-core": 79,
   "source-assets": 146,
   "source-ui": 163

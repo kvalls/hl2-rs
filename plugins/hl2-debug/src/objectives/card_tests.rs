@@ -100,7 +100,7 @@ fn trilogy() -> Runner {
         .ancestors()
         .nth(2)
         .unwrap();
-    let json = std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap();
+    let json = std::fs::read_to_string(root.join("cfg/manhack_trilogy.json")).unwrap();
     let mut runner = Runner::default();
     runner.load(Plan::parse(&json).unwrap());
     runner

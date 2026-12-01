@@ -37,6 +37,7 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 /// Class name -> the handler of the inputs only that class takes.
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
+    ("player_weaponstrip", player::weaponstrip),
     ("func_door", doors::door),
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),

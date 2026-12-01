@@ -394,6 +394,8 @@ pub struct Scene {
     pub phys_impacts: Vec<usize>,
     /// Set by the host: a dead player no longer takes damage (m_takedamage).
     pub player_dead: bool,
+    /// `player_weaponstrip` stripped the player this tick (`Some(true)` removes suit and armor).
+    pub strip_player: Option<bool>,
     pub flashlight: crate::flashlight::PlayerFlashlight,
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
@@ -720,6 +722,7 @@ impl Scene {
             keyvalue_overrides: BTreeMap::new(),
             lighting_origin_changes: 0,
             player_dead: false,
+            strip_player: None,
             flashlight: Default::default(),
             screen_fades: Vec::new(),
             hurt: BTreeMap::new(),

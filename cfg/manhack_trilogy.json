@@ -1,7 +1,27 @@
 {
-  "id": "trilogy",
+  "id": "manhack_trilogy",
   "title": "The Manhack Trilogy",
+  "map": "d1_trainstation_02",
   "continue_on_failure": true,
+  "on_start": [
+    "sv_cheats 1",
+    "global_set gordon_invulnerable 0",
+    "setpos -4256 -224 -63",
+    "setang 0 90 0",
+    "give item_suit",
+    "give weapon_crowbar",
+    "give weapon_357",
+    "give item_ammo_357",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "spawn_at npc_manhack targetname mh_wave1 pos -4360 40 0 pos -4300 40 0 pos -4240 40 0 pos -4360 120 0 pos -4300 120 0",
+    "wait 2; spawn_at npc_manhack targetname mh_wave2 pos -4240 120 0 pos -4360 200 0 pos -4300 200 0 pos -4240 200 0 pos -4300 240 20"
+  ],
   "sequence": [
     {
       "id": "courtyard",
@@ -67,7 +87,10 @@
           "title": "Kill all 10 manhacks",
           "on_complete": [
             "caption <clr:255,160,40>Courtyard cleared: the SMG.",
-            "give weapon_smg1"
+            "give weapon_smg1",
+            "give item_ammo_smg1",
+            "give item_ammo_smg1",
+            "give item_ammo_smg1_grenade"
           ],
           "condition": {
             "entities_alive": {
@@ -148,7 +171,10 @@
         "ent_fire mh_squad1_weapon Kill",
         "ent_fire mh_squad2_weapon Kill",
         "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad1 hint_sit_chair_3 nearest 20\"",
-        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad2 nearest 20\""
+        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad2 nearest 20\"",
+        "ent_create player_weaponstrip",
+        "ent_fire player_weaponstrip StripWeaponsAndSuit",
+        "global_set gordon_invulnerable 1"
       ],
       "sequence": [
         {

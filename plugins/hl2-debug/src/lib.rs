@@ -40,7 +40,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         Some(console_editing::CONSOLE_REVERSE_SEARCH),
     )?;
     extensions.bindings.extend_from_slice(DEFAULT_BINDINGS);
-    // `exec` finds playtest scripts such as `cfg/test_manhacks.cfg` beside the launch folder.
+    // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.
     extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.
     extensions.quiet_remote.push("agent_status");
