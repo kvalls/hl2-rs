@@ -40,6 +40,15 @@ After successful gib delivery, the cleanup appears within Step 2 if any manhacks
 survive. With none alive, the cleanup never starts or appears. Step 3 spawns the
 reborn manhack once Step 2 is clear.
 
+## Preserve active weapon on `impulse 101` / `F3` (2026-12-01)
+
+`Gameplay::request_loadout` (shared by `impulse 101` and the `F3` `loadout` action) now only
+equips `weapon_crowbar` when the player is unarmed (`inventory.active.is_empty()`); otherwise
+it refills all reserve ammo and grants missing weapons without switching away from the current
+weapon or overwriting `previous`. Covered by `hl2-bevy` unit tests (`334 passed, 0 failed`);
+targeted packaged `loadout` replays (`console`, `debug_objectives`, `entities-weapons`, `hud`,
+`supply_physics`, `frag-empty-switch`, `viewmodel_motion_blur`) passed 7/7 on macOS.
+
 ## Standalone Manhack Trilogy, player mortality, stripping, and SMG ammo (2026-12-01)
 
 The Manhack Trilogy lives in a single standalone plan file, `cfg/manhack_trilogy.json` (root

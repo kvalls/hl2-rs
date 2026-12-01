@@ -1726,4 +1726,109 @@ mod tests {
         );
         assert!(!light.on);
     }
+
+    #[test]
+    fn impulse_101_and_loadout_action_keep_active_weapon_and_refill_ammo() {
+        use hl2_simulation::gameplay::Weapon;
+
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut game = crate::gameplay::Gameplay::synthetic(World::default());
+        let mut ui = crate::ui_host::Console::new(Default::default());
+        game.weapons.insert(
+            "weapon_crowbar".into(),
+            Weapon {
+                class: "weapon_crowbar".into(),
+                magazine: -1,
+                ammo_type: "None".into(),
+                ..Default::default()
+            },
+        );
+        game.weapons.insert(
+            "weapon_smg1".into(),
+            Weapon {
+                class: "weapon_smg1".into(),
+                magazine: 45,
+                default_clip: 45,
+                ammo_type: "SMG1".into(),
+                ammo_max: 225,
+                secondary_ammo_type: "SMG1_Grenade".into(),
+                secondary_ammo_max: 3,
+                ..Default::default()
+            },
+        );
+        game.precached_weapons.insert("weapon_crowbar".into());
+        game.precached_weapons.insert("weapon_smg1".into());
+
+        // Unarmed: `impulse 101` equips the crowbar, fills weapons and reserve ammo.
+        let effects = ui.source.submit("sv_cheats 1; impulse 101");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert_eq!(game.inventory.active, "weapon_crowbar");
+        assert!(game.inventory.owned.contains_key("weapon_smg1"));
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+
+        // Armed with SMG1: spend clip and reserve ammo, then `impulse 101` refills without
+        // resetting the active weapon back to the crowbar or overwriting `previous`.
+        game.inventory
+            .give("weapon_smg1", &game.weapons, game.scene.time);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        game.inventory.owned.insert("weapon_smg1".into(), 12);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 10);
+        game.inventory.reserve_ammo.insert("SMG1_Grenade".into(), 0);
+
+        let effects = ui.source.submit("impulse 101");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        assert_eq!(game.inventory.owned.get("weapon_smg1"), Some(&12));
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+        assert_eq!(
+            game.inventory.secondary_for("weapon_smg1", &game.weapons),
+            3
+        );
+
+        // `Action::Loadout` (F3) uses the same path and likewise keeps `weapon_smg1` active.
+        game.inventory.reserve_ammo.insert("SMG1".into(), 5);
+        game.inventory.reserve_ammo.insert("SMG1_Grenade".into(), 1);
+        game.actions.push(crate::gameplay::Action::Loadout);
+        let mut physics = hl2_simulation::physics::Physics::default();
+        let player = Player::new(glam::Vec3::ZERO);
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+        assert_eq!(
+            game.inventory.secondary_for("weapon_smg1", &game.weapons),
+            3
+        );
+
+        // Uncached crowbar while already holding SMG1: queued without switching away on arrival.
+        game.precached_weapons.remove("weapon_crowbar");
+        game.inventory.owned.remove("weapon_crowbar");
+        game.weapon_requests.clear();
+        assert!(!game.request_loadout());
+        let crowbar_req = game
+            .weapon_requests
+            .iter()
+            .find(|r| r.weapon_id == "weapon_crowbar")
+            .expect("crowbar queued");
+        assert!(!crowbar_req.equip);
+        assert!(!crowbar_req.priority);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+    }
 }

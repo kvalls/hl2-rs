@@ -399,10 +399,13 @@ impl Gameplay {
         ))
     }
 
-    /// Grants the implemented loadout (`F3` / `impulse 101`). Already-precached weapons equip at
-    /// once; any uncached weapons are queued for asynchronous late precaching with
-    /// `weapon_crowbar` prioritized first. Returns `true` when everything was already precached.
+    /// Grants the implemented loadout (`F3` / `impulse 101`). Refills ammo and awards all
+    /// implemented weapons without switching away from an already-active weapon (`weapon_crowbar`
+    /// is equipped only when unarmed). Already-precached weapons enter inventory at once; any
+    /// uncached weapons are queued for asynchronous late precaching. Returns `true` when
+    /// everything was already precached.
     pub fn request_loadout(&mut self) -> bool {
+        let equip_crowbar = self.inventory.active.is_empty();
         self.inventory.suit = true;
         self.inventory.refill_ammo(&self.weapons);
         let all_precached = self
@@ -411,24 +414,31 @@ impl Gameplay {
             .all(|name| self.precached_weapons.contains(name));
         if all_precached {
             for name in self.weapons.keys() {
-                self.inventory.give(name, &self.weapons, self.scene.time);
+                self.inventory.grant_without_switch(name, &self.weapons);
             }
             self.inventory.refill_ammo(&self.weapons);
-            self.inventory
-                .give("weapon_crowbar", &self.weapons, self.scene.time);
+            if equip_crowbar {
+                self.inventory
+                    .give("weapon_crowbar", &self.weapons, self.scene.time);
+            }
             return true;
         }
         if self.precached_weapons.contains("weapon_crowbar") {
-            self.inventory
-                .give("weapon_crowbar", &self.weapons, self.scene.time);
+            if equip_crowbar {
+                self.inventory
+                    .give("weapon_crowbar", &self.weapons, self.scene.time);
+            } else {
+                self.inventory
+                    .grant_without_switch("weapon_crowbar", &self.weapons);
+            }
         } else if self.weapons.contains_key("weapon_crowbar") {
             self.weapon_requests
                 .push(crate::runtime_weapons::PendingWeaponGrant {
                     weapon_id: "weapon_crowbar".into(),
                     give: true,
-                    equip: true,
+                    equip: equip_crowbar,
                     refill_ammo: true,
-                    priority: true,
+                    priority: equip_crowbar,
                     attachments: Vec::new(),
                 });
         }

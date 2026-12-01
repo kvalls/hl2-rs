@@ -56,13 +56,6 @@
     "actions": [
       {
         "action": "loadout"
-      },
-      {
-        "action": "slot",
-        "slot": 2
-      },
-      {
-        "action": "confirm"
       }
     ]
   },

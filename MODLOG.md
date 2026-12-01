@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-01 — Keep active weapon when running `impulse 101` / `F3`
+
+- Changed — update `Gameplay::request_loadout` (`crates/hl2-bevy/src/gameplay.rs`) so both
+  `impulse 101` and `F3` (`Action::Loadout`) equip `weapon_crowbar` only when unarmed and
+  otherwise grant missing weapons (`grant_without_switch`) and refill ammo without switching
+  away from the active weapon. Removed the redundant `slot 2` re-selection after `loadout` at
+  tick 260 in `test-inputs/performance-research/animated-fire.json`.
+- Why — match retail `impulse 101`, which refills ammo and grants missing gear in place instead
+  of switching an armed player back to the crowbar.
+- Tested how — `hl2-bevy` unit tests (both `impulse 101` and `Action::Loadout` while holding
+  `weapon_smg1`, plus uncached-crowbar queueing), workspace validation, Windows check, and
+  targeted packaged replays.
+
 ## 2026-12-01 — Standalone manhack_trilogy, global_set, player_weaponstrip, SMG ammo
 
 - Changed — add retail `global_set <globalname> <state>` (`hl2-simulation`, `hl2-ui`, `hl2-bevy`)
