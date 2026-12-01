@@ -38,6 +38,7 @@ fn state(slot: Slot) -> &'static str {
             Outcome::Failed => "failed",
             Outcome::Skipped => "skipped",
             Outcome::Dropped => "dropped",
+            Outcome::NotApplicable => "not applicable",
             Outcome::Incomplete => "incomplete",
         },
     }

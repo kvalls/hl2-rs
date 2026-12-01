@@ -82,6 +82,9 @@ pub enum EntityRef<'a> {
 /// Live entity poses; the adapter resolves names once per map.
 pub trait EntityPoses {
     fn pose(&self, entity: EntityRef<'_>) -> Option<Pose>;
+    fn killed_by(&self, _victim: &str, _attacker: &str) -> bool {
+        false
+    }
     /// Living entities, optionally only of `classname` and only named `targetname`.
     fn alive_count(&self, _classname: Option<&str>, _targetname: Option<&str>) -> usize {
         0

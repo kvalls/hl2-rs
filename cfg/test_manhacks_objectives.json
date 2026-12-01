@@ -145,6 +145,7 @@
           "id": "crowbar_boss",
           "label": "Finish the reborn manhack with the crowbar",
           "optional": true,
+          "alternative_for": "defeat",
           "on_complete": [
             "caption <clr:255,160,40>Personally finished: no rebel needed."
           ],
@@ -158,11 +159,31 @@
                 }
               },
               {
-                "entities_alive": {
-                  "classname": "npc_manhack",
+                "entity_killed_by": {
                   "targetname": "mh_boss",
-                  "max": 0,
-                  "require_seen": true
+                  "attacker_targetname": "!player"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "finish",
+          "label": "Let the rebels finish it",
+          "optional": true,
+          "alternative_for": "defeat",
+          "condition": {
+            "any": [
+              {
+                "entity_killed_by": {
+                  "targetname": "mh_boss",
+                  "attacker_targetname": "mh_squad1"
+                }
+              },
+              {
+                "entity_killed_by": {
+                  "targetname": "mh_boss",
+                  "attacker_targetname": "mh_squad2"
                 }
               }
             ]
@@ -190,8 +211,8 @@
           }
         },
         {
-          "id": "finish",
-          "label": "Let the rebels finish it",
+          "id": "defeat",
+          "label": "Defeat the reborn manhack",
           "deadline_s": 180,
           "on_timed_out": [
             "mh_restart"

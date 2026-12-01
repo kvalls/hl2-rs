@@ -122,6 +122,19 @@ pub(super) struct Poses<'a> {
     pub names: &'a BTreeMap<String, Option<usize>>,
 }
 impl EntityPoses for Poses<'_> {
+    fn killed_by(&self, victim: &str, attacker: &str) -> bool {
+        let Some(Some(victim)) = self.names.get(victim) else {
+            return false;
+        };
+        let attacker = if attacker == "!player" {
+            Attacker::Player
+        } else if let Some(Some(entity)) = self.names.get(attacker) {
+            Attacker::Entity(*entity)
+        } else {
+            return false;
+        };
+        self.game.scene.npc_killers.get(victim) == Some(&attacker)
+    }
     fn pose(&self, entity: EntityRef<'_>) -> Option<Pose> {
         let id = match entity {
             EntityRef::Name(name) => (*self.names.get(name)?)?,

@@ -32,7 +32,7 @@ pub struct Objectives {
     tracking: snapshot::Tracking,
     /// Entity ids of the plan's targetnames on the current map.
     names: BTreeMap<String, Option<usize>>,
-    names_stale: bool,
+    names_world_len: Option<usize>,
     profiling: Profiling,
     frame: u64,
     /// Recently completed, failed and timed-out tasks.
@@ -120,10 +120,11 @@ impl Objectives {
         }
     }
     fn sample(&mut self, game: &Gameplay) {
-        if self.names_stale {
+        let world_len = game.world.entities.len();
+        if self.names_world_len != Some(world_len) {
             let session = self.runner.session().expect("session");
             self.names = snapshot::resolve_names(game, &session.targetnames());
-            self.names_stale = false;
+            self.names_world_len = Some(world_len);
         }
         self.tracking.sample(game);
     }
@@ -147,7 +148,7 @@ impl Objectives {
             ui.source.resources().localization.text(token)
         }));
         self.tracking = snapshot::Tracking::default();
-        self.names_stale = true;
+        self.names_world_len = None;
         self.recent.clear();
         self.runner.load(plan)
     }
@@ -256,7 +257,7 @@ impl Objectives {
             return;
         }
         self.tracking.map_installed();
-        self.names_stale = true;
+        self.names_world_len = None;
     }
     /// Caches this frame's profiler status and draws the card over gameplay and the pause
     /// menu (not on menu background levels or under the open console).

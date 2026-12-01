@@ -1431,7 +1431,8 @@ def check_test_manhacks():
     # The replay stages the boss in the plaza before and after it weakens.
     expect("the rebels close the finale", states,
            {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
-            "trash_cleanup": "dropped", "crowbar_boss": "dropped", "lure": "completed", "finish": "completed"})
+            "trash_cleanup": "dropped", "crowbar_boss": "not_applicable", "finish": "completed",
+            "lure": "completed", "defeat": "completed"})
     holds("cleanup was never started after a skipped delivery",
           not any(e["id"] == "trash_cleanup" and e["event"] == "unlock"
                   for e in objectives["timeline"]["entries"]))

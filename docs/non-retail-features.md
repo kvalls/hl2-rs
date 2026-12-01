@@ -275,9 +275,13 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   Its one-way `SetRelationship` overrides make the player its only hostile target.
   Lead it to the plaza doors (`station_entrance`); as you reach them two rebels appear
   in the plaza. The squad is hostile to the boss. Three
-  seconds on, the boss drops to 1 health, so the next rebel hit finishes it. At completion
+  seconds on, the boss drops to 25 health, the health of a normal manhack. At completion
   the rebels become unarmed and use the map's act-busy goal to find civilian activity spots.
-  Killing it with the crowbar yourself first is optional. Missing stage 2 or 3 starts over
+  Defeating the boss is required. The optional crowbar and rebel finishes are alternative
+  ways to do it; only the matching finish is credited. When the boss dies, any other
+  finishing method is marked not applicable. The rebel objective credits a killing blow
+  by either squad member.
+  Missing stage 2 or 3 starts over
   (`map` and `on_map_loaded` again).
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias

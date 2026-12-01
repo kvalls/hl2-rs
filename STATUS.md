@@ -1,5 +1,14 @@
 # STATUS
 
+## Objectives card spacing and boss finish alternatives (2026-12-01)
+
+The step title and current tasks share normal row spacing. Retained completions
+from past steps sit below a separate gap at half opacity. Current-step completions
+use their full HUD opacity. Defeating the boss is required. The crowbar and rebel
+finishes stay active until the fight is resolved, and unearned alternatives are
+recorded as not applicable.
+The boss weakens to 25 HP three seconds after the rebels appear.
+
 ## Trash Talk cleanup (2026-11-30)
 
 After successful gib delivery, the cleanup appears within Step 2 if any manhacks

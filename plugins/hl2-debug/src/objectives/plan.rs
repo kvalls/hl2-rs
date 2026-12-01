@@ -136,6 +136,11 @@ pub enum Condition {
         #[serde(default)]
         weapon: Option<String>,
     },
+    /// An NPC killed by another named entity's damage. `!player` matches the player.
+    EntityKilledBy {
+        targetname: String,
+        attacker_targetname: String,
+    },
     /// Living entities (optionally of one `classname`) currently in the world.
     EntitiesAlive {
         #[serde(default)]
@@ -186,6 +191,9 @@ pub struct Task {
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
+    /// ID of the required task in this step whose optional outcome this describes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternative_for: Option<String>,
     /// Predecessors by node id (top-level tasks only); omitted: the node before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<String>>,
@@ -205,7 +213,7 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub complete_if_met_on_unlock: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fail_if: Option<Condition>,
+    pub fail_if: Option<Box<Condition>>,
     /// Objective seconds from unlocking.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline_s: Option<f64>,
@@ -374,10 +382,25 @@ fn validate_node(node: &Node, steps: &[Node]) -> Result<(), String> {
         }
     }
     let Node::Group(group) = node else {
+        if matches!(node, Node::Task(task) if task.alternative_for.is_some()) {
+            return Err("alternative_for requires a task inside a group".into());
+        }
         return Ok(());
     };
     if group.tasks.is_empty() {
         return Err(format!("group {:?} has no tasks", group.group));
+    }
+    for task in &group.tasks {
+        if let Some(parent) = &task.alternative_for
+            && (group.sequential
+                || !task.optional
+                || !group.tasks.iter().any(|t| t.id == *parent && !t.optional))
+        {
+            return Err(format!(
+                "task {:?}: alternative_for needs an optional task and a required task in the same parallel group",
+                task.id
+            ));
+        }
     }
     if let Some(task) = group.tasks.iter().find(|t| t.after.is_some()) {
         return Err(format!(
@@ -503,6 +526,12 @@ fn validate_condition(
         }
         Condition::DeliveryShortfall if !delivery_failure => {
             Err("delivery_shortfall requires fail_if on a task with a deliver condition".into())
+        }
+        Condition::EntityKilledBy {
+            targetname,
+            attacker_targetname,
+        } if targetname.trim().is_empty() || attacker_targetname.trim().is_empty() => {
+            Err("entity_killed_by needs a victim and attacker targetname".into())
         }
         _ => Ok(()),
     }

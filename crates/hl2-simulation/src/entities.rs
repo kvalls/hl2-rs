@@ -461,6 +461,8 @@ pub struct Scene {
     /// NPCs killed by damage this tick (CBaseCombatCharacter::Event_Killed, not removal
     /// by Kill inputs): the host drops their active weapons (DESIGN 14r part B).
     pub npc_deaths: Vec<usize>,
+    /// Attacker credited with each NPC's lethal damage. Entity IDs are map-local.
+    pub npc_killers: BTreeMap<usize, crate::projectiles::Attacker>,
     /// The killing damage's force (kg in/s) per NPC killed this tick (CTakeDamageInfo
     /// damage force; the ragdoll's nudge) and the point whose nearest solid takes it
     /// (m_nForceBone; None: the root solid, the server's default force bone 0).
@@ -569,6 +571,14 @@ pub fn scorch(
     }
 }
 impl Scene {
+    pub(crate) fn record_npc_death(
+        &mut self,
+        entity: usize,
+        attacker: crate::projectiles::Attacker,
+    ) {
+        self.npc_deaths.push(entity);
+        self.npc_killers.insert(entity, attacker);
+    }
     /// CBaseAnimating::Ignite on a live NPC for `lifetime` seconds: once (already burning
     /// does nothing), only AllowedToIgnite classes unless a level designer asked
     /// (`designer`: the Ignite inputs); CNPC_BaseZombie::Ignite caps its health to about
@@ -677,7 +687,12 @@ impl Scene {
         Self::with_campaign(world, true)
     }
     pub fn with_campaign(world: &World, new_game: bool) -> Self {
-        let mut scene = Self {
+        let mut scene = Self::empty_map(world);
+        scene.spawn_entities(world, new_game);
+        scene
+    }
+    fn empty_map(world: &World) -> Self {
+        Self {
             states: Vec::new(),
             time: 0.,
             sequence: 0,
@@ -723,6 +738,7 @@ impl Scene {
             last_npc_hit: None,
             npc_damage: Vec::new(),
             npc_deaths: Vec::new(),
+            npc_killers: BTreeMap::new(),
             npc_death_forces: BTreeMap::new(),
             npc_max_health: BTreeMap::new(),
             zombie_splits: Vec::new(),
@@ -772,9 +788,7 @@ impl Scene {
             tick_dt: 0.,
             pose_memo: Default::default(),
             ai_auto_motion_time: BTreeMap::new(),
-        };
-        scene.spawn_entities(world, new_game);
-        scene
+        }
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {

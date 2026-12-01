@@ -1572,7 +1572,7 @@ impl Inventory {
                         self.kills += 1;
                         scene.fire(id, if npc { "OnDeath" } else { "OnBreak" }, usize::MAX);
                         if npc {
-                            scene.npc_deaths.push(id);
+                            scene.record_npc_death(id, damage.attacker);
                             hits::npc_death_force(scene, id, &damage);
                         }
                         // CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break
@@ -2147,7 +2147,7 @@ pub fn apply_hit(
     hits::report_hit(scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
         scene.fire(id, "OnDeath", usize::MAX);
-        scene.npc_deaths.push(id);
+        scene.record_npc_death(id, attacker.attacker());
         scene
             .npc_death_forces
             .insert(id, (push, Some(hit.position)));

@@ -248,6 +248,10 @@ impl Tracker {
                 let matched = self.kills(index, world, classname.as_deref(), weapon.as_deref());
                 count(matched, *of)
             }
+            Condition::EntityKilledBy {
+                targetname,
+                attacker_targetname,
+            } => world.entities.killed_by(targetname, attacker_targetname),
             Condition::EntitiesAlive {
                 classname,
                 targetname,
@@ -510,6 +514,15 @@ pub fn targetnames<'a>(condition: &'a Condition, out: &mut Vec<&'a str>) {
             targetname: Some(name),
             ..
         } => out.push(name),
+        Condition::EntityKilledBy {
+            targetname,
+            attacker_targetname,
+        } => {
+            out.push(targetname.as_str());
+            if attacker_targetname != "!player" {
+                out.push(attacker_targetname.as_str());
+            }
+        }
         _ => {}
     }
 }

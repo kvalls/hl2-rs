@@ -137,6 +137,7 @@ impl Words {
             Outcome::TimedOut => &self.timed_out,
             Outcome::Skipped => &self.skipped,
             Outcome::Dropped => &self.dropped,
+            Outcome::NotApplicable => "",
             Outcome::Incomplete => &self.incomplete,
         }
     }

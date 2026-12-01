@@ -16,6 +16,7 @@ pub enum Event {
     Fail,
     Skip,
     Drop,
+    NotApplicable,
     /// A group closed without meeting its completion rule.
     Incomplete,
     Finish,

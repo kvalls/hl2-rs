@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-01 — Objective card spacing and alternate manhack finishes
+
+- Agent/model — Codex desktop (exact model not recorded); replay staging finished by Claude
+  Code desktop (claude-opus-5-5).
+- Changed — tightened the space beneath step titles and dimmed retained rows
+  from past steps. Boss defeat is required and has two optional finishing methods.
+  The matching one earns credit and the other is marked not applicable.
+  Set the weakened boss to 25 HP so a single rebel SMG hit cannot finish it.
+  The `test_manhacks` replay alone (owner request) sets the boss to 1 HP at tick 4330,
+  after the scenario's 25 HP drop (`SetHealth 25` 3 s after the rebels spawn, before
+  about tick 4300), and poses it at (-2400 -1990 68) in the same tick. The finale sample
+  moved from tick 4660 to 5100.
+- Why — distinguish the active step and keep the optional finishes open during the fight.
+  In the replay the player holds `notarget`, so the boss has no target and drifts. Its
+  last rebel hits came from 1,376 and 1,597 units, at or past the SMG's 1400-unit NPC
+  range (Source SDK `weapon_smg1.cpp`), and at 25 HP it needs about eight hits, so the
+  finale outlived the replay. The pose point lies 175 units ahead of the rebels' midpoint
+  (-2575 -1990) on their shared eastward facing: 197 units from each, 18.2 and 18.6
+  degrees off their yaws (-9.0, +8.6), inside the companion view cone (dot 0.02, about
+  88.9 degrees each side), the 2048-unit look distance and the SMG range. At 1 HP the
+  first hit there kills it before it can drift away.
+- Tested how — checked the authored scenario with a simulated crowbar kill, a different
+  player weapon and a rebel kill, plus packaged replays and HUD captures. With the
+  staged code: Codex's 25 HP replay ended at 7 HP with the boss out of range; a longer
+  window alone and timed re-poses were rejected (the boss stayed at 7 HP; re-poses
+  raced its death, 1 of 2 runs failed). The final staging passed `test_manhacks` 3 of 3
+  runs, with `debug_objectives` passing too.
+- Still broken or not tested — manual play and Windows runtime are **not tested**.
+
 ## 2026-11-30 — Finish clearing manhacks in Step 2
 
 - Agent/model — Codex desktop (exact model not recorded).

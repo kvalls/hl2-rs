@@ -183,7 +183,9 @@ impl Session {
         };
         for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
             let state = &self.tasks[task];
-            if !spec.complete_if_met_on_unlock || state.condition.is_some() {
+            if state.slot.outcome() != Some(Outcome::NotApplicable)
+                && (!spec.complete_if_met_on_unlock || state.condition.is_some())
+            {
                 row.total += 1;
                 row.completed += usize::from(state.slot.outcome() == Some(Outcome::Completed));
             }
@@ -203,7 +205,9 @@ impl Session {
             .map_or(0..0, |node| node.tasks.clone());
         members
             .filter(move |&index| {
-                self.tasks[index].condition.is_some() && self.task(index).optional == optional
+                self.tasks[index].condition.is_some()
+                    && self.tasks[index].slot.outcome() != Some(Outcome::NotApplicable)
+                    && self.task(index).optional == optional
             })
             .map(move |index| self.task_row(index, active))
     }

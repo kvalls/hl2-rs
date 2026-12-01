@@ -17,12 +17,16 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Poses {
+    boss_killer: Option<&'static str>,
     poses: BTreeMap<String, Pose>,
     alive: BTreeMap<String, usize>,
     /// `(id, parent class, centre, held)` for each live remain.
     remains: Vec<(usize, &'static str, Vec3, bool)>,
 }
 impl EntityPoses for Poses {
+    fn killed_by(&self, victim: &str, attacker: &str) -> bool {
+        victim == "mh_boss" && self.boss_killer == Some(attacker)
+    }
     fn for_each_remain(&self, parent_classname: &str, visit: &mut dyn FnMut(usize, Vec3, bool)) {
         for (id, parent, centre, held) in &self.remains {
             if parent.eq_ignore_ascii_case(parent_classname) {
@@ -1310,4 +1314,42 @@ fn delivery_shortfall_waits_for_any_living_manhack() {
     rig.poses.remains.pop();
     rig.frame(0.1);
     assert_eq!(rig.state("trash"), "failed");
+}
+
+#[test]
+fn the_required_defeat_stays_open_and_only_the_matching_finish_gets_credit() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let plan = std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap();
+    for (killer, weapon, crowbar, rebels) in [
+        ("!player", "weapon_crowbar", "completed", "not_applicable"),
+        ("!player", "weapon_357", "not_applicable", "not_applicable"),
+        ("mh_squad2", "", "not_applicable", "completed"),
+    ] {
+        let mut rig = Rig::new(&plan);
+        rig.frame(0.1);
+        rig.runner.skip(Some("courtyard"), rig.stamp()).unwrap();
+        rig.frame(0.1);
+        rig.runner.skip(Some("trash"), rig.stamp()).unwrap();
+        rig.frame(0.1);
+        rig.eye = Vec3::new(-3280., -2048., 128.);
+        rig.poses.alive.insert("mh_boss".into(), 1);
+        rig.frame(0.1);
+        assert_eq!(rig.state("lure"), "completed");
+        for id in ["defeat", "crowbar_boss", "finish"] {
+            assert_eq!(rig.state(id), "active");
+        }
+        rig.poses.alive.insert("mh_boss".into(), 0);
+        rig.poses.boss_killer = Some(killer);
+        if !weapon.is_empty() {
+            rig.kills.push((weapon.into(), "npc_manhack".into()));
+        }
+        rig.frame(0.1);
+        assert_eq!(rig.state("defeat"), "completed");
+        assert_eq!(rig.state("crowbar_boss"), crowbar);
+        assert_eq!(rig.state("finish"), rebels);
+        assert_eq!(rig.runner.phase(), Phase::Finished);
+    }
 }

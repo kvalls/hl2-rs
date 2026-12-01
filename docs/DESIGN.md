@@ -3150,6 +3150,17 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
+In the trilogy finale, keep the lure and boss defeat required. The optional
+rebel outcome matches the defeating NPC by its targetname. Keep combat attribution
+on the map so same-frame damage to a different NPC cannot overwrite the result.
+Optional tasks with `alternative_for` are linked to a required task in the same
+parallel group. An earned alternative retires its siblings as `not_applicable`. When the
+required task closes successfully, any remaining alternatives retire without running
+their drop hooks. Evaluate all active conditions before settling the required result,
+so a finishing blow can satisfy the required task and its matching alternative together.
+For the HUD, group the step title with its tasks and dim retained completion rows
+only after a later step opens. Verify both boss outcomes, the spacing, and the transition.
+
 Trash Talk needs delivery and conditional cleanup under the same numbered step.
 Its sequential group starts cleanup after successful delivery when manhacks
 remain. If the room is clear, credit cleanup without opening it or drawing a row.

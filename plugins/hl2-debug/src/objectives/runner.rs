@@ -16,6 +16,8 @@ pub enum Outcome {
     Skipped,
     /// Still open when its group closed.
     Dropped,
+    /// Another way finished the objective, leaving this alternative inapplicable.
+    NotApplicable,
     /// A group that closed without meeting its completion rule.
     Incomplete,
 }

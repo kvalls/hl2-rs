@@ -48,6 +48,7 @@ enum Tone {
     Critical,
     Flash,
     Muted,
+    Faded,
 }
 impl From<Urgency> for Tone {
     fn from(urgency: Urgency) -> Self {
@@ -95,7 +96,6 @@ enum Section {
     #[default]
     Header,
     Summary,
-    StepHeading(usize),
     Step(usize),
 }
 
@@ -216,7 +216,6 @@ impl Card {
     }
     fn live_rows(&mut self, frame: &Frame<'_>, session: &Session, step: usize, resized: bool) {
         let mut shown = 0;
-        self.previous_completions(frame, session, step, true, resized, &mut shown);
         if let Some(group) = session.step_row(step) {
             let label = resolve_label(frame.loc, group.label);
             hud_text::step_row(&mut self.text, frame.words, label, &group);
@@ -224,18 +223,20 @@ impl Card {
                 frame,
                 Tone::Normal,
                 resized,
-                Section::StepHeading(step),
+                Section::Step(step),
                 RowStyle::Bold,
             );
         }
         for optional in [true, false] {
             for task in session.step_tasks(step, frame.now, optional) {
                 if self.task_visible(task) {
-                    self.live_task_row(frame, task, resized, &mut shown);
+                    self.live_task_row(frame, task, step, resized, &mut shown);
                 }
             }
         }
-        self.previous_completions(frame, session, step, false, resized, &mut shown);
+        for optional in [true, false] {
+            self.previous_completions(frame, session, step, optional, resized, &mut shown);
+        }
         let extra = shown.saturating_sub(MAX_TASK_ROWS);
         if extra > 0 {
             self.text.clear();
@@ -257,8 +258,8 @@ impl Card {
         for &(index, outcome, _) in frame.recent.iter().rev() {
             if outcome == Outcome::Completed && self.completions[index].is_some() {
                 let task = session.task_row(index, active);
-                if task.step != step && task.optional == optional {
-                    self.live_task_row(frame, task, resized, shown);
+                if task.step < step && task.optional == optional {
+                    self.live_task_row(frame, task, step, resized, shown);
                 }
             }
         }
@@ -267,31 +268,34 @@ impl Card {
         &mut self,
         frame: &Frame<'_>,
         task: TaskRow<'_>,
+        step: usize,
         resized: bool,
         shown: &mut usize,
     ) {
         *shown += 1;
         if *shown <= MAX_TASK_ROWS {
             let text = self.task_text(frame, task);
-            let tone = self.task_tone(task, frame.now, text.urgency);
+            let tone = self.task_tone(task, frame.now, text.urgency, step);
             self.task_row(frame, task.step, tone, resized, text);
         }
     }
     fn task_visible(&self, task: TaskRow<'_>) -> bool {
         task.outcome != Some(Outcome::Completed) || self.completions[task.index].is_some()
     }
-    fn task_tone(&self, task: TaskRow<'_>, now: Instant, urgency: Urgency) -> Tone {
+    fn task_tone(&self, task: TaskRow<'_>, now: Instant, urgency: Urgency, step: usize) -> Tone {
         if urgency != Urgency::Normal {
             return urgency.into();
         }
         match task.outcome {
             Some(Outcome::Failed | Outcome::TimedOut) => Tone::Critical,
+            Some(Outcome::Completed) if task.step < step => Tone::Faded,
             Some(Outcome::Completed)
                 if self.completions[task.index]
                     .is_some_and(|at| now.saturating_duration_since(at) < FLASH) =>
             {
                 Tone::Flash
             }
+            Some(Outcome::Completed) => Tone::Normal,
             _ if task.optional => Tone::Muted,
             _ => Tone::Normal,
         }
@@ -340,7 +344,7 @@ impl Card {
                 if outcome != Outcome::Completed {
                     let _ = write!(self.text, "   {}", frame.words.outcome(outcome));
                 }
-                let tone = self.task_tone(task, frame.now, Urgency::Normal);
+                let tone = self.task_tone(task, frame.now, Urgency::Normal, header.step);
                 self.task_row(frame, task.step, tone, resized, text);
                 remaining -= 1;
                 if remaining == 0 {
@@ -448,6 +452,10 @@ impl Card {
                 Tone::Flash => FLASH_COLOR,
                 Tone::Muted => Color {
                     a: foreground.a * 0.75,
+                    ..foreground
+                },
+                Tone::Faded => Color {
+                    a: foreground.a * 0.5,
                     ..foreground
                 },
             };
