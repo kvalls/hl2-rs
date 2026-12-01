@@ -219,10 +219,11 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     @if(MAY_DISCARD) {
         base.a = 1.0;
     }
-    // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it
-    // (2 x texture under a Dst x Src blend) with TONEMAP_SCALE_NONE: the lit frame is the
-    // multiplicand, so neither light nor exposure applies (like effects.wgsl's studio decals).
-    if material.parameters.z > 1.5 { return vec4(srgb_to_linear(base.rgb * 2.0), 1.0); }
+    // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
+    // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
+    // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
+    // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
+    if material.parameters.z > 1.5 { return vec4(0.5 * srgb_to_linear(base.rgb * 2.0), 1.0); }
 
     let baked = select(textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb, vec3(1.0), material.parameters.w > 0.5);
     // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.

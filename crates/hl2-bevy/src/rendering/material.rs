@@ -2,7 +2,9 @@
 //! `SourceMaterial` a material definition makes.
 use super::{MaterialData, ModelLighting, SourceMaterial};
 use bevy::pbr::MeshPipelineKey;
-use bevy::render::render_resource::Face;
+use bevy::render::render_resource::{
+    BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
+};
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -294,11 +296,13 @@ pub(crate) fn fallback_images(
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct MaterialKey {
     two_sided: bool,
+    modulate: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
         Self {
             two_sided: material.two_sided,
+            modulate: matches!(material.alpha, AlphaMode::Multiply),
         }
     }
 }
@@ -327,7 +331,33 @@ impl bevy::pbr::Material for SourceMaterial {
             key.bind_group_data.two_sided,
             key.mesh_key,
         );
+        if key.bind_group_data.modulate {
+            let target = descriptor
+                .fragment
+                .as_mut()
+                .and_then(|fragment| fragment.targets.first_mut())
+                .and_then(Option::as_mut);
+            if let Some(target) = target {
+                target.blend = Some(mod2x_blend(target.blend));
+            }
+        }
         Ok(())
+    }
+}
+
+/// DecalModulate (SDK DecalModulate_dx9.cpp): BlendFunc(DST_COLOR, SRC_COLOR), so the frame
+/// becomes src x dst + dst x src = 2 x src x dst. The scene renders into an 8-bit target, which
+/// clamps the fragment output to 0..1 before blending: Bevy's Multiply (Dst x Src) could only
+/// darken, and the train's glass cracks (grey with brighter lines) changed no pixel. With both
+/// terms the shader returns half the multiplier and keeps brightening up to 2 (linear).
+fn mod2x_blend(current: Option<BlendState>) -> BlendState {
+    BlendState {
+        color: BlendComponent {
+            src_factor: BlendFactor::Dst,
+            dst_factor: BlendFactor::Src,
+            operation: BlendOperation::Add,
+        },
+        alpha: current.map_or(BlendComponent::OVER, |blend| blend.alpha),
     }
 }
 
@@ -363,5 +393,15 @@ mod tests {
             Some(Face::Back)
         );
         assert_eq!(faces_culled(Some(Face::Back), true, colour), None);
+    }
+
+    #[test]
+    fn decal_modulate_blends_both_terms_and_keeps_the_alpha_blend() {
+        let blend = mod2x_blend(Some(BlendState::ALPHA_BLENDING));
+        assert_eq!(blend.color.src_factor, BlendFactor::Dst);
+        assert_eq!(blend.color.dst_factor, BlendFactor::Src);
+        assert_eq!(blend.color.operation, BlendOperation::Add);
+        assert_eq!(blend.alpha, BlendState::ALPHA_BLENDING.alpha);
+        assert_eq!(mod2x_blend(None).alpha, BlendComponent::OVER);
     }
 }
