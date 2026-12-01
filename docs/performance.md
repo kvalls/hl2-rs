@@ -1,5 +1,37 @@
 # Performance measurements - 2026-10-05
 
+## Live Canals 01 pacing, outdoor Metal GPU slice, and F3/F4 check (2026-12-01, O1/O3/O9/O20/O22/O50)
+
+Foreground window on Apple M1 Pro / Metal (`aa2a7eec`, everyday release package `advanced-options,debug-tools`, `executable_sha256` `3f97994631ed5b02`, `trace_build=False`), maxed Retina `3456x2168` (`(3456,2234)` surface, 120 Hz, 4x MSAA, full HDR, Ultra motion blur), idle GPU `25.0%`, free memory `64.5 MB`, swap `1,220.0 MB`, `d1_canals_01` (`artifacts/perf-traces/20261201-live-canals-pacing`), `--profile` + `resource_sampler.py` (`1,478` samples, `1,483.5 s`) + 15 s Metal System Trace attached during outdoor play (`gpu.trace` `375.1 MiB` pruned after XML export).
+
+Guided objectives (`live_perf_20261201_cont`, after initial opening 10 s + flashlight + attacks + kill): `outdoor_pacing` `30.01 s` (`stage_sample 134,256..144,806`, `unix 1796139669.8..1796139763.7`), `dev_late_precache` `25.78 s` (`144,806..147,640`, `unix 1796139763.7..1796139789.5`: `dev_loadout` `F3` at `145,756`, `dev_grenade` at `146,364`, `dev_spawn` `F4` at `147,640`).
+
+### Outdoor 15 s Metal System Trace (`displayed_surfaces.xml` & `gpu_intervals.xml`)
+
+- Display pacing (`1,753` displayed frames at 120 Hz): `1,664` (`94.9%`) 1-refresh, `84` (`4.8%`) 2-refresh, `2` (`0.1%`) 3-refresh, `3` (`0.2%`) 4-refresh; **97 repeated refreshes**, **effective FPS 113.7** (versus `118.3 FPS` on the fast stretch in `artifacts/perf-traces/live-20261128`).
+- GPU busy per frame (`76,948` intervals over `1,755` frames attributed by `hud_pass_2d`): **mean `6.86 ms`, p50 `6.36`, p95 `10.34`, p99 `11.43`, max `12.46`; `322/1,755` frames (`18.3%`) > `8.33 ms`**.
+
+| Pass | Calls / frame | Fragment (ms/f) | Vertex (ms/f) | Call mean / p99 / max (ms) |
+|---|---|---|---|---|
+| `main_pass_3d` | 2.0 | 2.685 | 0.479 | Frag 1.342 / 1.835 / 2.62 |
+| `early prepass` | 2.0 | 0.936 | 0.333 | Frag 0.468 / 0.759 / 1.00 |
+| `viewmodel_animation_blur` | 0.2 | 0.502 | 0.008 | Frag 2.293 / 4.098 / 4.48 |
+| `weapon_reduce_4` / `32` / `dilate` | 0.3 | 0.226 | 0.024 | `reduce_4` Frag 0.452 / 1.026 / 1.38 |
+| `world_motion_blur` + `composite` + `downsample` + `env` + `gather` | 0.9 | 0.949 | 0.160 | `motion_blur` Frag 0.548 / 0.880 / 1.00 |
+| `source_bloom` | 4.1 | 0.512 | 0.107 | Frag 0.124 / 0.545 / 1.47 |
+| `simple_pass_3d` | 1.0 | 0.508 | 0.071 | Frag 0.508 / 0.639 / 1.25 |
+| `upscaling` + `present_pass_2d` | 1.0 | 0.336 | 0.064 | Frag 0.177 + 0.159 |
+| `hud_pass_2d` | 1.0 | 0.051 | 0.025 | Frag 0.051 / 0.064 / 0.42 |
+
+### Full-run `--profile`, `pipeline_compiles`, and `resources.jsonl`
+
+- `--profile` (`163,325` samples over `176,393` frames): `frame_total` mean `8.533 ms`, p95 `<=9.250`, p99 `<=17.500`, max `54.97` (`render_views` mean `4.349`, p99 `<=10.750`, max `46.26`; `render_graph` mean `1.764`, p99 `<=4.125`, max `38.19`; `PostUpdate` mean `1.864`, p99 `<=3.125`, max `13.86`; `render_assets` mean `0.293`, max `10.70`; `hud` mean `0.615`, max `10.70`; `fixed_simulation` mean `0.163`, max `3.82`). The two `frame_total` maxima (`54.97 ms` / `48.99 ms` at `samples 156,478` / `157,836`) fell late during background `xctrace` bundle flush.
+- `frame_windows` retained only the trailing `129` 1 s windows (`1796139808..1796139938`, `1,367` earlier windows dropped by the ring cap): `75/129` windows ran under 115 FPS (`48/129` under 100 FPS; `85.2–93.3 FPS` dips recorded at `1796139809..1796139814` prior to `xctrace`). Earlier `frame_windows` outside those 129 s were **not captured**.
+- `pipeline_compiles` (`16` total, `0` dropped): **0** flashlight depth-shadow compiles (down from `4` in `live-20261128`). Ordinary play (`10` compiles across 5 frames: `2,902`, `35,577`, `66,646`, `135,132`, `137,270`) compiled `3` `effects.wesl` alpha-blend pipelines and `7` `source.wesl` variants (`render_graph` peaks `34.99 ms` at `2,752` and `34.37 ms` at `137,120`). `dev_late_precache` and post-spawn (`6` compiles across 3 frames: `146,422` x1, `148,910` x4 after `F4`, `154,121` x1, all `source.wesl`; `PostUpdate` `F3`/`F4` phase peaks `12.76 ms` at `145,189` and `13.86 ms` at `145,909`), versus a single 9-compile `~64 ms` `impulse 101` frame in `live-20261128`.
+- `resources.jsonl` (`1,478` samples): overall CPU mean `152.9%` (max `256.0%`), RSS p50 `1,115.5 MB` (max `1,218.0 MB`), GPU busy mean `79.9%` (max `99.0%`), swap `1,220.0 -> 1,200.5 MB` (`-19.5 MB`). Phase slices: `outdoor_pacing` GPU mean `95.0%` (max `99.0%`), `dev_late_precache` GPU mean `92.1%` (max `99.0%`, CPU `203.1%`), `metal_rec` GPU mean `89.0%` (max `92.0%`, CPU `234.9%`).
+- Windows runtime is **not tested**.
+
+
 ## O9 first entry into an area: what compiled, and the fix (2026-11-28)
 
 A temporary render-world probe (removed; never committed) logged each pipeline waiting in Bevy's `PipelineCache` per frame on `pvs-walk.json`. The stalled frame (first entry into the outside area) queued 15 pipelines, all Bevy PBR `prepass_pipeline` / `*_mesh_pipeline` variants. Against the closest pipeline already compiled with the same label, they differ in two ways:

@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-01 — Live Canals 01 pacing, outdoor Metal GPU trace, and F3/F4 check (O1, O3, O9, O20, O22, O50)
+
+- Agent/model — Antigravity (Gemini; model id not recorded); the owner played in front.
+- Changed — documentation only: recorded Capture 5 (`artifacts/perf-traces/20261201-live-canals-pacing`) in `docs/performance.md`, `docs/optimization-backlog.md` (`O1`, `O3`, `O9`, `O20`, `O22`, `O50`), and `MODLOG.md`; removed the temporary objectives file after analysis.
+- Why — capture Metal GPU pass timings inside a slower outdoor Canals stretch (after `live-20261128`'s Metal window landed on a fast stretch), verify `O9` flashlight/effect warm-ups in live play, and measure `O50` late `F3`/`F4` spawns.
+- Tested how — everyday release package at `aa2a7eec` (`advanced-options,debug-tools`, `executable_sha256` `3f97994631ed5b02`), foreground window on Apple M1 Pro / Metal at maxed Retina `3456x2168` (`(3456,2234)` surface, 120 Hz, 4x MSAA, full HDR, Ultra motion blur) on `d1_canals_01` with `--profile`, `resource_sampler.py`, guided objectives (`outdoor_pacing` 30.01 s, `dev_late_precache` 25.78 s covering `F3` loadout, SMG grenade/frag, and `F4` spawn), and a 15 s Metal System Trace attached outdoors (`gpu.trace` `375.1 MiB` pruned after XML export).
+- Result — Metal pacing (`1,753` displayed frames): `94.9%` 1-refresh, `4.8%` (`84`) 2-refresh, `0.1%` 3-refresh, `0.2%` 4-refresh, `97` repeated refreshes, **effective `113.7 FPS`**. Metal GPU busy (`1,755` frames): **mean `6.86 ms`, p50 `6.36`, p95 `10.34`, p99 `11.43`, max `12.46`, `322/1,755` frames (`18.3%`) > `8.33 ms`**; top GPU costs are `main_pass_3d` (`2.685` Frag + `0.479` Vert `ms/f`), `early prepass` (`0.936 + 0.333`), Ultra world motion blur (`~1.112 ms/f` across passes at `0.9/f`), active `viewmodel_animation_blur` spikes (`2.293 ms` mean, `4.098 ms` p99, `4.48 ms` max at `0.2/f`, plus `weapon_reduce_4` `0.452` mean / `1.38` max), `source_bloom` (`0.512 + 0.107`), and `simple_pass_3d` (`0.508 + 0.071`). `--profile` (`163,325` samples): `frame_total` mean `8.533 ms` (`p95 <=9.250`, `p99 <=17.500`), `render_views` mean `4.349`, `render_graph` mean `1.764`, `PostUpdate` mean `1.864` (`F3`/`F4` peaks `12.76` / `13.86 ms`). `pipeline_compiles` (`16` total): `0` flashlight depth-shadow compiles; `10` in ordinary play (`3` `effects.wesl`, `7` `source.wesl`), `6` in `dev_late_precache` / post-spawn (`source.wesl` only, `1` + `4` after `F4` + `1`). `resources.jsonl`: RSS p50 `1,115.5 MB` (max `1,218.0`), swap `-19.5 MB`, `outdoor_pacing` GPU busy mean `95.0%` (max `99.0%`).
+- Still broken or not tested — `frame_windows` kept only the trailing `129` 1 s windows (`1,367` earlier windows dropped by the ring cap); Windows runtime is **not tested**. Player also noted during play that broken wooden door planks on `d1_canals_01` disappeared and floor bottles produced no gibs (unverified against retail).
+- Next — cut GPU headroom in `O1`/`O20` (`viewmodel_animation_blur` `4.098 ms` p99 spikes and/or Ultra world blur `~1.11 ms/f`) or re-run headless crowd checks (`O18`/`O47`) on Rapier 0.36.1; optionally add an `fps_below` objective condition and inspect `d1_canals_01` planks/bottle gibs.
+
+
 ## 2026-12-01 — Keep pasted console text visible during caret navigation
 
 - Agent/model — Codex desktop (exact model not recorded).
