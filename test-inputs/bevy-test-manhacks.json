@@ -15,5 +15,7 @@
   {"tick":4250,"ui":[{"action":"command","command":"ent_fire mh_boss sethealth 1"}]},
   {"tick":4330,"ui":[{"action":"command","command":"ent_fire mh_boss sethealth 1"}]},
   {"tick":4410,"ui":[{"action":"command","command":"ent_fire mh_boss sethealth 1"}]},
-  {"tick":5100,"ui":[{"action":"command","command":"objectives status"}],"label":"finale"}
+  {"tick":5100,"ui":[{"action":"command","command":"objectives status"}],"label":"finale"},
+  {"tick":6250,"label":"after_sitting_early"},
+  {"tick":6500,"label":"after_sitting"}
 ]

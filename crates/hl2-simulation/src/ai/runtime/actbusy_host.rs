@@ -12,6 +12,13 @@ use super::super::humanoid::{Humanoid, Kind};
 use super::{AiClass, NpcState};
 use crate::entities::Scene;
 
+impl super::AiRuntime {
+    /// Map-authored clips needed by NPCs that can use the current ActBusy hints.
+    pub fn actbusy_sequences(&self, world: &World) -> std::collections::BTreeSet<String> {
+        super::super::actbusy::hint_sequences(world, &self.busy_anims)
+    }
+}
+
 impl AiClass {
     /// The hosted CAI_ActBusyBehavior: metrocops and player companions so far.
     pub fn actbusy_mut(&mut self) -> Option<&mut ActBusy> {

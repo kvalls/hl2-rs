@@ -287,7 +287,9 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   Lead it to the plaza doors (`station_entrance`); as you reach them two rebels appear
   in the plaza. The squad is hostile to the boss. Three
   seconds on, the boss drops to 25 health, the health of a normal manhack. At completion
-  the rebels become unarmed and use the map's act-busy goal to find civilian activity spots.
+  the rebels put away their weapons and look for authored bench seats. One has a preferred
+  plaza seat. The first sitting activity lasts up to 20 seconds, and both can
+  use nearby free activity spots afterward.
   The lure comes first; once it is done the second task, "Defeat the reborn manhack"
   (180 seconds of live play), opens and lists its three ways: finish it with the crowbar
   (an extra caption), let the rebels finish it (a killing blow by either squad member), or

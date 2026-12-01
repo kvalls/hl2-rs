@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-01 — Seat the rebels after the manhack finale
+
+- Agent/model — Claude Code (claude-opus-5-5, interrupted ActBusy
+  implementation), Codex desktop (exact model not recorded).
+- Changed — the disarmed rebels use the authored plaza bench hints. One prefers
+  a named seat, and the other takes the nearest free hint. The initial sitting
+  activity lasts at most 20 seconds. Spawn workers now load the map's ActBusy
+  clips so the model can play its seat entry, idle and exit animations.
+  Leaving ActBusy releases the previous hint and schedules a new search, so a
+  failed approach does not keep a seat reserved.
+- Why — let the rebels resume civilian activities after the fight.
+- Tested how — `cargo test --locked -p hl2-simulation actbusy`, workspace
+  validation, and the packaged manhack finale and luggage-shove replays.
+- Result — the original capture showed standing rebels despite the AI requesting
+  sitting clips. In the updated packaged finale, both played loaded sitting
+  animations at distinct hints, then stood up and released those hints.
+  Workspace validation and the luggage-shove replay also passed on macOS.
+- Still broken or not tested — manual play and Windows runtime are **not tested**.
+
 ## 2026-12-01 — One-of completion cases, card lifetime, plan reset on map unload
 
 - Agent/model — Claude Code desktop (claude-opus-5-5) with workflow subagents (same model):

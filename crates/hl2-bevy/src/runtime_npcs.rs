@@ -59,6 +59,7 @@ pub struct RuntimeNpcs {
     audio_reuse: Arc<crate::audio::reuse::AudioReuse>,
     jobs: BTreeMap<String, Job>,
     known: Option<Arc<Known>>,
+    actbusy_clips: Option<Arc<BTreeSet<String>>>,
 }
 
 struct Job {
@@ -77,6 +78,7 @@ impl RuntimeNpcs {
             audio_reuse,
             jobs: BTreeMap::new(),
             known: None,
+            actbusy_clips: None,
         }
     }
 
@@ -128,6 +130,7 @@ pub(crate) struct PrepareInput<'a> {
     pub known_textures: &'a BTreeSet<String>,
     pub existing_templates: &'a BTreeSet<String>,
     pub existing_models: &'a BTreeSet<String>,
+    pub actbusy_clips: &'a BTreeSet<String>,
     pub loaded_waves: &'a BTreeSet<String>,
     pub audio_reuse: &'a crate::audio::reuse::AudioReuse,
     pub config: &'a hl2_ui::config::Config,
@@ -268,11 +271,13 @@ fn build_template_entities(
 fn prepare_actors(
     mini_world: &mut modkit_core::World,
     vfs: &source_assets::vpk::Vfs,
+    actbusy_clips: &BTreeSet<String>,
 ) -> Vec<Option<hl2_simulation::actors::PreparedActor>> {
     let mut actors = Vec::with_capacity(mini_world.entities.len());
     for idx in 0..mini_world.entities.len() {
         let actor = if mini_world.entities[idx].class() != "raggib" {
-            match hl2_simulation::actors::prepare_single_actor(mini_world, vfs, idx) {
+            match hl2_simulation::actors::prepare_single_actor(mini_world, vfs, idx, actbusy_clips)
+            {
                 Ok(actor) => actor,
                 Err(e) => {
                     mini_world
@@ -362,7 +367,7 @@ pub(crate) fn prepare_npc_template(input: PrepareInput<'_>) -> anyhow::Result<Pr
         anyhow::bail!("{}: {}", input.label, report.errors.join("; "));
     }
     let _ = source_assets::models::append_break_physics(&mut mini_world, input.vfs);
-    let actors = prepare_actors(&mut mini_world, input.vfs);
+    let actors = prepare_actors(&mut mini_world, input.vfs, input.actbusy_clips);
     let mut gibs = BTreeMap::new();
     load_late_npc_weapons(&mut mini_world, &input, root_lod, &mut gibs);
     let materials = load_gibs_and_materials(
@@ -470,6 +475,10 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
         let map_name = host.game.world.name.clone();
         let known = npcs.known(&render.cache, &host.game.world);
         let existing_templates = existing_pool_labels(&host.game.world);
+        let actbusy_clips = npcs
+            .actbusy_clips
+            .get_or_insert_with(|| Arc::new(host.game.ai.actbusy_sequences(&host.game.world)))
+            .clone();
         let equipment = pending.request.equipment.clone();
         let loaded_waves = host
             .audio
@@ -492,6 +501,7 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
                 known_textures: &known.textures,
                 existing_templates: &existing_templates,
                 existing_models: &known.models,
+                actbusy_clips: &actbusy_clips,
                 loaded_waves: &loaded_waves,
                 audio_reuse: &audio_reuse,
                 config: &config,
@@ -1228,6 +1238,7 @@ mod tests {
                 known_textures: &known_textures,
                 existing_templates: &existing_templates,
                 existing_models: &existing_models,
+                actbusy_clips: &BTreeSet::new(),
                 loaded_waves: &loaded_waves,
                 audio_reuse: &audio_reuse,
                 config: &config,

@@ -330,6 +330,7 @@ pub fn prepare_single_actor(
     world: &mut World,
     vfs: &Vfs,
     actor: usize,
+    actbusy_clips: &std::collections::BTreeSet<String>,
 ) -> Result<Option<PreparedActor>> {
     let Some(instance) = world
         .model_instances
@@ -339,9 +340,10 @@ pub fn prepare_single_actor(
     else {
         return Ok(None);
     };
-    let Some((prepared, wanted)) = prepare_actor_data(world, vfs, &instance, actor)? else {
+    let Some((prepared, mut wanted)) = prepare_actor_data(world, vfs, &instance, actor)? else {
         return Ok(None);
     };
+    wanted.extend(actbusy_clips.iter().cloned());
     let mut clips = std::collections::BTreeMap::new();
     clips.insert(instance.asset_key(), wanted);
     prepare_actor_animations(world, vfs, clips);
@@ -723,7 +725,11 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(prepare_single_actor(&mut world, &vfs, 0).unwrap().is_none());
+        assert!(
+            prepare_single_actor(&mut world, &vfs, 0, &Default::default())
+                .unwrap()
+                .is_none()
+        );
     }
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
@@ -734,7 +740,7 @@ mod tests {
             ..Default::default()
         };
         source_assets::models::append_models_lod(&mut world, &vfs, 0);
-        let prepared = prepare_single_actor(&mut world, &vfs, 0)
+        let prepared = prepare_single_actor(&mut world, &vfs, 0, &Default::default())
             .unwrap()
             .expect("vortigaunt is an AI_GROUND_HUMANS actor");
         let mut controller = crate::npc::Controller::new(None, Default::default());

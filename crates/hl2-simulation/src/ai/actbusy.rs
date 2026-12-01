@@ -295,6 +295,25 @@ impl ActBusy {
         self.moving_to_busy = false;
         self.leaving = false;
     }
+    /// EndScheduleSelection's NotifyBusyEnding, when the behavior stops being the one that
+    /// selects: the hint is unlocked and dropped (a failed path or a missed hint must not keep
+    /// it), a busy NPC stops being busy, and the next search waits 10-20 s. `was_running` and
+    /// `running` are the host's flag before and after this selection.
+    pub fn end_selection(&mut self, was_running: bool, running: bool, ctx: &Context) {
+        if !was_running || running {
+            return;
+        }
+        let was_moving = std::mem::take(&mut self.moving_to_busy);
+        if let Some(hint) = self.hint.as_ref().filter(|_| self.busy || was_moving) {
+            self.hint_outputs.push((hint.entity, "OnNPCStoppedUsing"));
+        }
+        self.release_hint();
+        if std::mem::take(&mut self.busy) {
+            self.outputs.push("OnNPCFinishedBusy");
+        }
+        self.end_busy_at = 0.;
+        self.next_search = ctx.now + SEARCH_TIME * (1. + f64::from(ctx.random));
+    }
     fn release_hint(&mut self) {
         if let Some(hint) = self.hint.take() {
             self.released.push(hint.entity);
@@ -859,6 +878,109 @@ mod tests {
         assert!(a.wants_hint(16.7));
         // A base schedule other than idle (e.g. combat) leaves actbusy alone.
         assert_eq!(a.select(&mut npc, &ctx(17.), "SCHED_CHASE_ENEMY"), None);
+    }
+
+    fn search_ctx(now: f64) -> Context {
+        Context {
+            now,
+            random: 0.5,
+            ..Default::default()
+        }
+    }
+    /// The behavior took `hints()[index]` for this search.
+    fn offer(a: &mut ActBusy, index: usize) {
+        a.candidate = named_hint(&hints(), &stand(), 824 + index);
+    }
+
+    #[test]
+    fn a_failed_path_drops_the_hint_when_actbusy_stops_selecting() {
+        // The post-finale rebel: its hint is out of reach, TASK_ACTBUSY_GET_PATH_TO_ACTBUSY
+        // fails and SCHED_FAIL runs. The next selection does not choose actbusy (SCHED_FAIL
+        // is not overridable), so EndScheduleSelection -> NotifyBusyEnding unlocks the hint;
+        // the search after 10-20 s may take another one instead of retrying it forever.
+        let mut npc = AiNpc::new(0);
+        let mut a = ActBusy::default();
+        a.enable(Some(9), 9999., 0.);
+        offer(&mut a, 2);
+        assert!(a.can_select(&npc, 11.));
+        assert_eq!(
+            a.select(&mut npc, &search_ctx(11.), "SCHED_IDLE_STAND"),
+            Some("SCHED_ACTBUSY_START_BUSYING")
+        );
+        let mut m = FakeMotor {
+            no_route: true,
+            ..Default::default()
+        };
+        let path = a.start_task(
+            &mut npc,
+            "TASK_ACTBUSY_GET_PATH_TO_ACTBUSY",
+            &TaskArg::Number(0.),
+            &search_ctx(11.),
+            &mut m,
+        );
+        assert_eq!(path, Some(TaskStatus::Failed));
+        npc.schedule = Some("SCHED_FAIL".into());
+        assert!(!a.can_select(&npc, 13.));
+        // Still the running behavior: nothing changes.
+        a.end_selection(true, true, &search_ctx(13.));
+        assert_eq!(a.hint.as_ref().map(|h| h.entity), Some(826));
+        a.end_selection(true, false, &search_ctx(13.));
+        assert!(a.hint.is_none() && !a.busy && !a.moving_to_busy);
+        assert_eq!(a.released, vec![826]);
+        assert_eq!(a.hint_outputs, vec![(826, "OnNPCStoppedUsing")]);
+        assert!(a.outputs.is_empty(), "{:?}", a.outputs);
+        // ai_actbusy_search_time 10: RandomFloat(10, 20), 15 with the draw 0.5.
+        assert!((a.next_search - 28.).abs() < 1e-9);
+        assert!(!a.wants_hint(27.) && a.wants_hint(28.5));
+        npc.schedule = Some("SCHED_IDLE_STAND".into());
+        offer(&mut a, 0);
+        assert_eq!(
+            a.select(&mut npc, &search_ctx(28.5), "SCHED_IDLE_STAND"),
+            Some("SCHED_ACTBUSY_START_BUSYING")
+        );
+        assert_eq!(a.hint.as_ref().map(|h| h.entity), Some(824));
+    }
+
+    #[test]
+    fn leaving_selection_while_busy_finishes_busy_once() {
+        let mut npc = AiNpc::new(0);
+        let mut a = ActBusy::default();
+        a.enable(Some(9), 9999., 0.);
+        offer(&mut a, 1);
+        a.select(&mut npc, &search_ctx(11.), "SCHED_IDLE_STAND");
+        a.moving_to_busy = false;
+        a.busy = true;
+        a.end_selection(true, false, &search_ctx(12.));
+        assert!(!a.busy && a.hint.is_none());
+        assert_eq!(a.outputs, vec!["OnNPCFinishedBusy"]);
+        assert_eq!(a.hint_outputs, vec![(825, "OnNPCStoppedUsing")]);
+        // After its exit animation released everything, ending adds no outputs.
+        a.outputs.clear();
+        a.hint_outputs.clear();
+        a.end_selection(true, false, &search_ctx(30.));
+        assert!(a.outputs.is_empty() && a.hint_outputs.is_empty() && a.released == vec![825]);
+    }
+
+    #[test]
+    fn alert_npcs_wait_for_idle_before_acting_busy() {
+        // CAI_ActBusyBehavior::SelectSchedule acts only when the base selection is
+        // SCHED_IDLE_STAND (unless forced); an alert NPC's SCHED_ALERT_STAND runs its 20 s
+        // wait and suggests idle first. A busy NPC whose base turns alert stops busying.
+        let mut npc = AiNpc::new(0);
+        let mut a = ActBusy::default();
+        a.enable(Some(9), 9999., 0.);
+        offer(&mut a, 0);
+        assert_eq!(
+            a.select(&mut npc, &search_ctx(11.), "SCHED_ALERT_STAND"),
+            None
+        );
+        npc.schedule = Some("SCHED_ALERT_STAND".into());
+        assert!(!a.can_select(&npc, 11.));
+        a.busy = true;
+        assert_eq!(
+            a.select(&mut npc, &search_ctx(12.), "SCHED_ALERT_STAND"),
+            Some("SCHED_ACTBUSY_STOP_BUSYING")
+        );
     }
 
     #[derive(Default)]

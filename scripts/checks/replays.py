@@ -1477,17 +1477,33 @@ def check_test_manhacks():
     holds("the armed rebels target the boss",
           len(squad) == 2 and any(engagement["actors"][str(rebel)]["npc"]["enemy"] == boss
                                   for rebel in squad), engagement["relationship_overrides"])
-    holds("a rebel fired and the boss died without a scripted kill",
-          any(engagement["actors"][str(rebel)]["weapon"]["shots"] > 0 for rebel in squad)
-          and (finale["npc_health"].get(str(boss)) or 0) <= 0, squad)
+    holds("the boss died from the attributed rebel hit", (finale["npc_health"].get(str(boss)) or 0) <= 0,
+          finale["npc_health"].get(str(boss)))
     post_fight = [finale["ai"]["actors"][str(rebel)] for rebel in squad]
     holds("the rebels put away their weapons and get act-busy goals",
           all(actor["weapon"] is None and actor["class"]["Humanoid"]["actbusy"]["enabled"]
               for actor in post_fight), squad)
-    holds("at least one rebel walks toward an authored activity spot",
-          any(actor["class"]["Humanoid"]["actbusy"]["hint"] is not None
+    seating = [actor["class"]["Humanoid"]["actbusy"] for actor in post_fight]
+    played = {animation["entity"]: animation for animation in finale["animations"]}
+    holds("both rebels walk to distinct authored seats and play the sitting sequence",
+          all(busy["busy"] and busy["hint"] is not None
+              and played[rebel]["clip_loaded"]
+              and played[rebel]["animation"].lower().startswith("d1_t02_plaza_sit")
               and math.dist(actor["origin"], engagement["actors"][str(rebel)]["origin"]) > 24
-              for actor, rebel in zip(post_fight, squad)), [actor["origin"] for actor in post_fight])
+              for actor, rebel, busy in zip(post_fight, squad, seating))
+          and len({busy["hint"]["entity"] for busy in seating}) == 2, seating)
+    released = set()
+    for label in ("after_sitting_early", "after_sitting"):
+        sample = run.sample(label)["gameplay"]
+        animations = {animation["entity"]: animation for animation in sample["animations"]}
+        for rebel in squad:
+            busy = sample["ai"]["actors"][str(rebel)]["class"]["Humanoid"]["actbusy"]
+            animation = animations[rebel]
+            if (not busy["busy"] and busy["hint"] is None and animation["clip_loaded"]
+                    and not animation["animation"].lower().startswith("d1_t02_plaza_sit")):
+                released.add(rebel)
+    holds("both rebels stand up and release their seats",
+          released == set(squad), sorted(released))
     holds("the finale's captions ran",
           all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
               for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",

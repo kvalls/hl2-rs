@@ -1,5 +1,16 @@
 # STATUS
 
+## Post-finale rebel seating (2026-12-01)
+
+After the manhack finale the disarmed rebels use the authored plaza activities.
+One prefers a named seat, and the other takes the nearest free hint.
+The initial seat use lasts at most 20 seconds, then the rebels stand and can
+choose another map activity. Late-spawned rebels now load the authored sitting
+clips. The prior packaged capture showed them standing even though their AI
+reported the sit activity.
+An interrupted ActBusy schedule releases its hint so a failed approach
+does not reserve the seat indefinitely.
+
 ## Objectives card spacing and boss finish alternatives (2026-12-01)
 
 The step title and current tasks share normal row spacing. Retained completions

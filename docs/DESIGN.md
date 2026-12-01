@@ -3150,6 +3150,16 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
+After the manhack finale, the disarmed rebels use the map's ActBusy goal. One
+prefers the uniquely named plaza seat, and the other takes the nearest free hint.
+They walk to the hints and use the map's entry and sitting sequences. Cap the
+initial seat use at 20 seconds through the goal input. A change away from ActBusy
+releases the interrupted hint so another actor can use it and the first can
+search again. Share the map's ActBusy clip list with late NPC workers. Verify
+interruption, loaded sitting animations at both seats and seat release in the
+packaged finale. Check a capture as well because the requested AI activity
+alone does not establish that a model is sitting.
+
 The trilogy finale is a sequential group: lure the boss first, then defeat it. The rebel
 way matches the defeating NPC by its targetname. Keep combat attribution on the map so
 same-frame damage to a different NPC cannot overwrite the result.

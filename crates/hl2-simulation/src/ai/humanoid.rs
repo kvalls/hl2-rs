@@ -466,7 +466,7 @@ impl Humanoid {
         }
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
-        self.running_actbusy = false;
+        let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {
             if let Some(assault) = &mut self.assault {
@@ -482,6 +482,8 @@ impl Humanoid {
                 assault.end_selection();
             }
         }
+        self.actbusy
+            .end_selection(was_actbusy, self.running_actbusy, ctx);
         schedule
     }
     /// CNPC_PlayerCompanion::SelectSchedule after CNPC_Citizen's train ride (no heals,

@@ -167,7 +167,7 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   133
+   132
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
    1156
@@ -338,8 +338,8 @@
  "min_tests": {
   "hl2-advanced-options": 56,
   "hl2-bevy": 332,
-  "hl2-debug": 114,
-  "hl2-simulation": 922,
+  "hl2-debug": 124,
+  "hl2-simulation": 925,
   "hl2-ui": 367,
   "modkit-core": 79,
   "source-assets": 146,
