@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-01 — Use one objective node format
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — use `id` and `title` with a leaf condition or nonempty sequence or
+  parallel children, from the plan root down. Ignore empty child arrays and
+  reject conflicts with a node path and ID. Migrate both draft plans.
+- Why — make execution order visible in the JSON without flags or numbered keys.
+- Changed — critical gib shortfalls and finale timeouts end the trilogy in
+  place. The courtyard still advances after its noncritical penalties. The
+  revolver challenge's shotgun reward now includes a box of buckshot.
+- Tested how — runner tests, workspace checks, and packaged objective replays.
+- Still broken or not tested — manual play and Windows runtime are **not tested**.
+
 ## 2026-12-01 — Consolidate the trilogy and support nested objectives
 
 - Agent/model — Codex desktop (exact model not recorded).

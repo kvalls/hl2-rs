@@ -75,7 +75,7 @@ fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
     let facts = session.header(now);
     header(&mut text, words, &facts);
     let mut rows = vec![
-        super::title(words, &session.plan().title).to_owned(),
+        super::title(words, session.plan().title()).to_owned(),
         text.clone(),
     ];
     if let Some(step) = session.step_row(facts.step) {
@@ -294,8 +294,8 @@ fn single_task_card_hides_a_count_of_one_and_omits_the_step_number() {
     let mut runner = Runner::default();
     runner.load(
         Plan::parse(
-            r#"{"title":"Single","steps":[{
-        "id":"drill","label":"Finish the drill","deadline_s":40,
+            r#"{"title":"Single","id":"draft_test","continue_on_failure":true,"sequence":[{
+        "id":"drill","title":"Finish the drill","deadline_s":40,
         "condition":{"kills":{"count":1}}
     }]}"#,
         )
@@ -315,11 +315,11 @@ fn finished_card_names_the_stopping_task_and_reached_step() {
     let mut runner = Runner::default();
     runner.load(
         Plan::parse(
-            r#"{"title":"Practice","steps":[{
-        "id":"drill","label":"Finish the drill","deadline_s":40,"on_timeout":"stop",
+            r#"{"title":"Practice","id":"draft_test","continue_on_failure":true,"sequence":[{
+        "id":"drill","title":"Finish the drill","deadline_s":40,"on_timeout":"stop",
         "condition":{"kills":{"count":5}}
     },{
-        "id":"next","label":"Another drill","condition":{"kills":{"count":1}}
+        "id":"next","title":"Another drill","condition":{"kills":{"count":1}}
     }]}"#,
         )
         .unwrap(),

@@ -3150,9 +3150,18 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
-Group `tasks` can contain tasks or further groups. Only top-level steps take
-`after` and receive step numbers. Each group applies sequence, parallel,
-completion and deadline rules to its direct children. Skip, drop and timeout
+Objective plans use a single recursive node shape. A node declares an ID, a
+title and exactly one of a condition or nonempty `sequence` or `parallel`
+children. Empty child arrays are ignored. Report conflicts before arming, with
+the node path and ID. The root uses the same runtime as its children and its
+immediate children provide the numbered HUD steps. Use
+`continue_on_failure: true` on the trilogy root to preserve progression
+after an unsuccessful stage. Critical failures stop the trilogy without
+reloading the map. Replace the previous draft format and migrate the packaged
+fixtures. Verify validation, root hooks, mixed nesting and the trilogy.
+
+Each group applies sequence, parallel, completion and deadline rules to its
+direct children. Skip, drop and timeout
 close the whole affected subtree. Ready groups start parent-first and completed
 groups close child-first. Keep the HUD's numbered steps and leaf-task rows,
 indent nested groups in console status, and report immediate parents.

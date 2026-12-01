@@ -41,7 +41,7 @@ fn output(ui: &Console) -> String {
     ui.report()["output"].to_string()
 }
 
-const PLAN: &str = "{'title': 'Smoke', 'on_finish': 'auto_exit', 'steps': [{'id': 'light', 'label': 'Press %impulse 100%', 'condition': {'flashlight': {'on': true}}}]}";
+const PLAN: &str = "{'id': 'smoke', 'title': 'Smoke', 'on_finish': 'auto_exit', 'sequence': [{'id': 'light', 'title': 'Press %impulse 100%', 'condition': {'flashlight': {'on': true}}}]}";
 
 #[test]
 fn objectives_pushes_reports_and_stops_a_plan_through_the_console() {
@@ -89,9 +89,13 @@ fn objectives_rejects_bad_usage_and_invalid_plans() {
         &mut state,
         &mut sim,
         &mut ui,
-        "objectives push \"{'title': 'x', 'steps': []}\"",
+        "objectives push \"{'id': 'x', 'title': 'X', 'sequence': [{}], 'parallel': [{}]}\"",
     );
-    assert!(output(&ui).contains("1..=256 steps"), "{}", output(&ui));
+    assert!(
+        output(&ui).contains("found sequence and parallel"),
+        "{}",
+        output(&ui)
+    );
     assert!(state.report().unwrap()["debug_objectives"].is_null());
 }
 

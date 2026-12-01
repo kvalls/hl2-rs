@@ -96,13 +96,13 @@ pub(super) struct GroupState {
 }
 
 pub(super) struct NodeState {
-    pub predecessors: Vec<usize>,
     pub tasks: std::ops::Range<usize>,
     pub member: Member,
 }
 
 #[derive(Default)]
 struct Members {
+    steps: Vec<NodeState>,
     groups: Vec<GroupState>,
     tasks: Vec<TaskState>,
 }
@@ -121,10 +121,23 @@ impl Members {
                     optional,
                     slot: Slot::Locked,
                 });
-                self.groups[index].members = children
-                    .into_iter()
-                    .map(|child| self.add(child, node, Some(index)))
-                    .collect();
+                let mut members = Vec::with_capacity(children.len());
+                for (step, child) in children.into_iter().enumerate() {
+                    let first = self.tasks.len();
+                    let member = self.add(
+                        child,
+                        if parent.is_none() { step } else { node },
+                        Some(index),
+                    );
+                    if parent.is_none() {
+                        self.steps.push(NodeState {
+                            member,
+                            tasks: first..self.tasks.len(),
+                        });
+                    }
+                    members.push(member);
+                }
+                self.groups[index].members = members;
                 Member::Group(index)
             }
             Node::Task(spec) => {
@@ -163,6 +176,7 @@ pub struct Outputs {
 
 pub struct Session {
     pub(super) plan: Plan,
+    pub(super) root: Member,
     pub(super) nodes: Vec<NodeState>,
     pub(super) groups: Vec<GroupState>,
     pub(super) tasks: Vec<TaskState>,
@@ -181,24 +195,17 @@ pub struct Session {
 impl Session {
     fn new(plan: Plan) -> Self {
         let mut members = Members::default();
-        let nodes = plan
-            .predecessors()
-            .into_iter()
-            .zip(plan.steps.iter().cloned())
-            .enumerate()
-            .map(|(node, (predecessors, step))| {
-                let first = members.tasks.len();
-                let member = members.add(step, node, None);
-                NodeState {
-                    predecessors,
-                    tasks: first..members.tasks.len(),
-                    member,
-                }
-            })
-            .collect();
+        let root = members.add(plan.root.clone(), 0, None);
+        if matches!(root, Member::Task(_)) {
+            members.steps.push(NodeState {
+                member: root,
+                tasks: 0..1,
+            });
+        }
         Self {
             plan,
-            nodes,
+            root,
+            nodes: members.steps,
             tasks: members.tasks,
             groups: members.groups,
             clock: None,
@@ -278,7 +285,7 @@ impl Session {
         self.stamp(Event::Start, Subject::Session, stamp);
         self.outputs
             .log
-            .push(format!("objectives: started \"{}\"", self.plan.title));
+            .push(format!("objectives: started \"{}\"", self.plan.title()));
     }
     /// Folds or starts objective time; pause and resume are stamped.
     fn set_running(&mut self, running: bool, stamp: Stamp) {
@@ -326,7 +333,7 @@ impl Session {
             .count();
         self.outputs.log.push(format!(
             "objectives: finished \"{}\" ({}): {completed}/{} tasks completed, {:.1} s session, {:.1} s active",
-            self.plan.title,
+            self.plan.title(),
             serde_json::to_value(reason).unwrap_or_default().as_str().unwrap_or("?"),
             self.tasks.len(),
             self.session_elapsed(stamp.now).as_secs_f64(),
@@ -360,11 +367,7 @@ impl Session {
             return self.finish(FinishReason::Stopped, stamp);
         }
         self.unlock_ready(stamp, world);
-        if self
-            .nodes
-            .iter()
-            .all(|n| self.member_slot(n.member).closed())
-        {
+        if self.member_slot(self.root).closed() {
             self.finish(FinishReason::Completed, stamp);
         }
     }
@@ -395,8 +398,8 @@ impl Runner {
         let plan = &session.plan;
         let line = format!(
             "objectives: loaded \"{}\" ({} steps, {} tasks, start {})",
-            plan.title,
-            plan.steps.len(),
+            plan.title(),
+            session.nodes.len(),
             session.tasks.len(),
             serde_json::to_value(plan.start_mode)
                 .unwrap_or_default()

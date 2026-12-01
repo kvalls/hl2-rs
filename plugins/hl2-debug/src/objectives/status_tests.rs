@@ -6,12 +6,12 @@ use super::test_words;
 use glam::Vec3;
 use std::time::{Duration, Instant};
 
-const TIMED_GROUP: &str = r#"{"title":"Drill","steps":[{
-    "group":"drill","deadline_s":40,"on_timeout":"stop","tasks":[{
-        "id":"shoot","label":"Finish the drill","progress_label":"practice rounds",
+const TIMED_GROUP: &str = r#"{"title":"Drill","id":"draft_test","continue_on_failure":true,"sequence":[{
+    "id":"drill", "title":"drill","deadline_s":40,"on_timeout":"stop","parallel":[{
+        "id":"shoot","title":"Finish the drill","progress_label":"practice rounds",
         "condition":{"shots_fired":{"count":5}},"deadline_s":60
     },{
-        "id":"bonus","label":"Bonus","condition":{"shots_fired":{"count":8}},"optional":true
+        "id":"bonus","title":"Bonus","condition":{"shots_fired":{"count":8}},"optional":true
     }]
 }]}"#;
 
@@ -110,8 +110,8 @@ fn group_timeout_keeps_the_task_result_for_the_finished_card() {
 #[test]
 fn a_required_failure_that_advances_still_leaves_the_plan_incomplete() {
     let mut runner = Runner::default();
-    let plan = r#"{"title":"Drill","steps":[{
-        "id":"shoot","label":"Finish the drill","condition":{"shots_fired":{"count":5}},
+    let plan = r#"{"title":"Drill","id":"draft_test","continue_on_failure":true,"sequence":[{
+        "id":"shoot","title":"Finish the drill","condition":{"shots_fired":{"count":5}},
         "fail_if":{"shots_fired":{"count":3}}
     }]}"#;
     runner.load(Plan::parse(plan).unwrap());
@@ -137,9 +137,9 @@ fn a_required_failure_that_advances_still_leaves_the_plan_incomplete() {
 #[test]
 fn an_unmet_group_threshold_leaves_the_plan_incomplete() {
     let mut runner = Runner::default();
-    let plan = r#"{"title":"Drill","steps":[{
-        "group":"drill","deadline_s":1,"min_completed":1,"tasks":[{
-            "id":"shoot","label":"Finish the drill","optional":true,
+    let plan = r#"{"title":"Drill","id":"draft_test","continue_on_failure":true,"sequence":[{
+        "id":"drill", "title":"drill","deadline_s":1,"min_completed":1,"parallel":[{
+            "id":"shoot","title":"Finish the drill","optional":true,
             "condition":{"shots_fired":{"count":5}}
         }]
     }]}"#;

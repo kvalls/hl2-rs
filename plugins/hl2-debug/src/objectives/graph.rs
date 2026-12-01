@@ -1,5 +1,4 @@
-//! The objective graph: unlocking nodes whose predecessors closed, evaluating active tasks and
-//! closing groups by their completion rule.
+//! The objective tree: unlocking ready children, evaluating active tasks and closing groups.
 use super::condition::{Baseline, Eval, Progress, Tracker};
 use super::plan::{Condition, Policy};
 use super::runner::{Member, Outcome, Session, Slot};
@@ -34,23 +33,9 @@ impl Session {
             Member::Group(group) => self.groups[group].spec.optional,
         }
     }
-    /// Unlocks every locked node whose predecessors are all closed, capturing each new task's
-    /// baseline from this frame's snapshot. Sequential groups also unlock their next task once
-    /// the previous one closes.
+    /// Unlocks the root and its ready descendants, capturing each new task's baseline.
     pub(super) fn unlock_ready(&mut self, stamp: Stamp, world: &WorldSnapshot<'_>) {
-        for index in 0..self.nodes.len() {
-            let node = &self.nodes[index];
-            let slot = self.member_slot(node.member);
-            if matches!(slot, Slot::Active { .. })
-                || slot == Slot::Locked
-                    && node
-                        .predecessors
-                        .iter()
-                        .all(|&p| self.member_slot(self.nodes[p].member).closed())
-            {
-                self.unlock_member(node.member, None, stamp, world);
-            }
-        }
+        self.unlock_member(self.root, None, stamp, world);
     }
     fn unlock_member(
         &mut self,
@@ -287,9 +272,9 @@ impl Session {
         group.slot = Slot::Closed { outcome, open_for };
         self.stamp(event(outcome), Subject::Group(index), stamp);
     }
-    /// Checks children before their enclosing group. Root steps keep their plan order.
+    /// Checks children before their enclosing group.
     pub(super) fn close_groups(&mut self, stamp: Stamp) -> bool {
-        (0..self.nodes.len()).any(|n| self.close_ready_group(self.nodes[n].member, stamp))
+        self.close_ready_group(self.root, stamp)
     }
     fn close_ready_group(&mut self, member: Member, stamp: Stamp) -> bool {
         let Member::Group(index) = member else {
@@ -311,8 +296,9 @@ impl Session {
             let outcome = self.member_slot(child).outcome();
             completed += usize::from(outcome == Some(Outcome::Completed));
             all_closed &= outcome.is_some();
-            interrupted |=
-                group.spec.sequential && outcome.is_some_and(|o| o != Outcome::Completed);
+            interrupted |= group.spec.sequential
+                && !group.spec.continue_on_failure
+                && outcome.is_some_and(|o| o != Outcome::Completed);
             if !self.member_optional(child) {
                 required_closed &= outcome.is_some();
                 required_completed &= outcome == Some(Outcome::Completed);

@@ -54,7 +54,7 @@ impl Session {
         let header = self.header(now);
         let mut line = format!(
             "objectives: {} · {} · {}/{} done · ",
-            self.plan.title,
+            self.plan.title(),
             phase(header.phase),
             header.completed,
             header.total
@@ -134,7 +134,7 @@ impl Session {
             Member::Task(index) => task_line(lines, index, self.task(index), prefix),
             Member::Group(index) => {
                 let group = &self.groups[index];
-                let label = group.spec.label.as_deref().unwrap_or("");
+                let label = &group.spec.label;
                 let optional = if group.optional { " (optional)" } else { "" };
                 lines.push(format!(
                     "{prefix}{} (group){optional} — {label}: {}",

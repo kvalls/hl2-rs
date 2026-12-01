@@ -1,5 +1,11 @@
 # STATUS
 
+## Uniform objective nodes and critical failures (2026-12-01)
+
+The trilogy uses `id` and `title` at every level, with `condition`, `sequence`
+or `parallel` for the node's behavior. Empty child arrays are ignored.
+Running out of usable gibs or timing out in the finale ends the plan in place.
+
 ## Nested objectives and the two-file Manhack Trilogy (2026-12-01)
 
 Each objective group's children can themselves be groups. The card preserves

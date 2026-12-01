@@ -180,6 +180,7 @@ pub enum Condition {
 pub struct Case {
     pub id: String,
     /// Raw text or an installed `#token`, with `%command%` keys.
+    #[serde(rename = "title")]
     pub label: String,
     pub condition: Condition,
     /// Console lines run after the task's own `on_complete` when this case completes it.
@@ -201,6 +202,7 @@ fn yes() -> bool {
 pub struct Task {
     pub id: String,
     /// Raw text, an installed `#token`, with `%command%` keys.
+    #[serde(rename = "title")]
     pub label: String,
     /// Optional text following a progress value in the console status.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,9 +210,6 @@ pub struct Task {
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
-    /// Predecessors by node id (top-level tasks only); omitted: the node before it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_start: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -242,18 +241,21 @@ pub struct Task {
 #[serde(deny_unknown_fields)]
 pub struct Group {
     /// The group's node id.
+    #[serde(rename = "id")]
     pub group: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<Vec<String>>,
+    #[serde(rename = "title")]
+    pub label: String,
+    #[serde(skip)]
     pub tasks: Vec<Node>,
     /// Never blocks the parent unless its `min_completed` needs it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
     /// Unlock one child at a time in list order. An unsuccessful child ends the sequence.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip)]
     pub sequential: bool,
+    /// Move to the next child after an unsuccessful outcome.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continue_on_failure: bool,
     /// Close once this many tasks (optional ones count) are completed; otherwise once every
     /// required task is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -275,26 +277,12 @@ pub struct Group {
 }
 
 /// One node of the objective graph: a single task or a parallel group.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Group(Group),
     Task(Task),
 }
-impl<'de> Deserialize<'de> for Node {
-    /// A node with a `group` key is a group; anything else is a task. Deciding first keeps the
-    /// error message of the matching shape (untagged enums only say that no variant matched).
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
-        let value = serde_json::Value::deserialize(deserializer)?;
-        if value.get("group").is_some() {
-            serde_json::from_value(value).map(Node::Group)
-        } else {
-            serde_json::from_value(value).map(Node::Task)
-        }
-        .map_err(D::Error::custom)
-    }
-}
+mod wire;
 impl Node {
     pub fn id(&self) -> &str {
         match self {
@@ -302,10 +290,10 @@ impl Node {
             Node::Task(task) => &task.id,
         }
     }
-    pub fn after(&self) -> Option<&[String]> {
+    pub fn title(&self) -> &str {
         match self {
-            Node::Group(group) => group.after.as_deref(),
-            Node::Task(task) => task.after.as_deref(),
+            Node::Group(group) => &group.label,
+            Node::Task(task) => &task.label,
         }
     }
     pub fn optional(&self) -> bool {
@@ -317,9 +305,7 @@ impl Node {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Plan {
-    pub title: String,
     /// Wall-clock seconds from the start; it never pauses (traces keep writing in menus).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_deadline_s: Option<f64>,
@@ -330,7 +316,8 @@ pub struct Plan {
     pub start_mode: StartMode,
     #[serde(default)]
     pub on_finish: OnFinish,
-    pub steps: Vec<Node>,
+    #[serde(flatten)]
+    pub root: Node,
 }
 
 impl Plan {
@@ -340,35 +327,18 @@ impl Plan {
         plan.validate()?;
         Ok(plan)
     }
-    /// Each node's predecessors as node indices.
-    pub fn predecessors(&self) -> Vec<Vec<usize>> {
-        let index = |id: &str| self.steps.iter().position(|n| n.id() == id);
-        self.steps
-            .iter()
-            .enumerate()
-            .map(|(i, node)| match node.after() {
-                Some(ids) => ids.iter().filter_map(|id| index(id)).collect(),
-                None => i.checked_sub(1).into_iter().collect(),
-            })
-            .collect()
+    pub fn title(&self) -> &str {
+        self.root.title()
     }
     pub fn validate(&self) -> Result<(), String> {
-        if self.steps.is_empty() || self.steps.len() > MAX_NODES {
+        if matches!(&self.root, Node::Group(group) if group.tasks.len() > MAX_NODES) {
             return Err(format!("a plan needs 1..={MAX_NODES} steps"));
         }
         let mut ids = PlanIds::default();
-        for node in &self.steps {
-            for id in node.after().unwrap_or_default() {
-                if !self.steps.iter().any(|step| step.id() == id) {
-                    return Err(format!("{:?} waits for unknown step {id:?}", node.id()));
-                }
-            }
-            ids.visit(node, 0)?;
-        }
+        ids.visit(&self.root, 0)?;
         unique(&ids.names)?;
         positive(self.session_deadline_s, "session_deadline_s")?;
-        positive(self.trace_budget_mb, "trace_budget_mb")?;
-        acyclic(&self.predecessors())
+        positive(self.trace_budget_mb, "trace_budget_mb")
     }
 }
 
@@ -393,8 +363,8 @@ struct PlanIds {
 
 impl PlanIds {
     fn visit(&mut self, node: &Node, depth: usize) -> Result<(), String> {
-        if depth > 0 && node.after().is_some() {
-            return Err(format!("{:?}: only steps take `after`", node.id()));
+        if node.title().trim().is_empty() {
+            return Err(format!("{:?} needs a nonempty title", node.id()));
         }
         self.names.push(node.id().to_owned());
         match node {
@@ -407,7 +377,7 @@ impl PlanIds {
             }
             Node::Group(group) => {
                 self.groups += 1;
-                if self.groups > MAX_NODES || depth >= MAX_GROUP_DEPTH {
+                if self.groups > MAX_NODES + 1 || depth > MAX_GROUP_DEPTH {
                     return Err(format!(
                         "a plan has at most {MAX_NODES} groups and {MAX_GROUP_DEPTH} group levels"
                     ));
@@ -425,6 +395,12 @@ impl PlanIds {
 fn validate_group(group: &Group) -> Result<(), String> {
     if group.tasks.is_empty() {
         return Err(format!("group {:?} has no tasks", group.group));
+    }
+    if group.continue_on_failure && !group.sequential {
+        return Err(format!(
+            "{:?}: continue_on_failure requires sequence",
+            group.group
+        ));
     }
     if group.min_completed.is_none() && group.tasks.iter().all(Node::optional) {
         return Err(format!(
@@ -476,7 +452,7 @@ fn validate_cases(cases: &[Case]) -> Result<(), String> {
     }
     for (i, case) in cases.iter().enumerate() {
         if case.id.trim().is_empty() || case.label.trim().is_empty() {
-            return Err("every one_of case needs an id and a label".into());
+            return Err("every one_of case needs an id and a title".into());
         }
         if cases[..i]
             .iter()
@@ -585,32 +561,5 @@ fn positive(value: Option<f64>, name: &str) -> Result<(), String> {
     match value {
         Some(v) if !(v.is_finite() && v > 0.) => Err(format!("{name} must be positive")),
         _ => Ok(()),
-    }
-}
-
-/// Fails when the `after` graph has a cycle (depth-first search with three colors).
-fn acyclic(predecessors: &[Vec<usize>]) -> Result<(), String> {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Mark {
-        New,
-        Open,
-        Done,
-    }
-    fn visit(node: usize, edges: &[Vec<usize>], marks: &mut [Mark]) -> bool {
-        match marks[node] {
-            Mark::Done => return true,
-            Mark::Open => return false,
-            Mark::New => {}
-        }
-        marks[node] = Mark::Open;
-        let ok = edges[node].iter().all(|&p| visit(p, edges, marks));
-        marks[node] = Mark::Done;
-        ok
-    }
-    let mut marks = vec![Mark::New; predecessors.len()];
-    if (0..predecessors.len()).all(|n| visit(n, predecessors, &mut marks)) {
-        Ok(())
-    } else {
-        Err("the steps' `after` lists form a cycle".into())
     }
 }

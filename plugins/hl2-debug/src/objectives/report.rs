@@ -85,11 +85,7 @@ fn open_seconds(slot: Slot, active: Duration) -> Option<f64> {
 }
 
 fn group_label(group: &Group) -> &str {
-    group
-        .label
-        .as_deref()
-        .filter(|label| !label.trim().is_empty())
-        .unwrap_or(&group.group)
+    &group.label
 }
 
 impl Session {
@@ -303,7 +299,7 @@ impl Session {
             .map(|(index, task)| {
                 let mut row = json!({
                     "id": self.task_id(index),
-                    "group": task.parent.map(|p| &self.groups[p].spec.group),
+                    "group": task.parent.filter(|&p| p != 0).map(|p| &self.groups[p].spec.group),
                     "optional": task.optional,
                     "state": state(task.slot),
                     "open_s": open_seconds(task.slot, active),
@@ -317,17 +313,19 @@ impl Session {
         let groups: Vec<Value> = self
             .groups
             .iter()
+            .skip(1)
             .map(|group| {
                 let mut row = json!({"id": group.spec.group, "state": state(group.slot),
                     "open_s": open_seconds(group.slot, active)});
-                if let Some(parent) = group.parent {
+                if let Some(parent) = group.parent.filter(|&p| p != 0) {
                     row["group"] = self.groups[parent].spec.group.as_str().into();
                 }
                 row
             })
             .collect();
         json!({
-            "title": self.plan.title,
+            "id": self.plan.root.id(),
+            "title": self.plan.title(),
             "phase": self.phase(),
             "finish_reason": self.finish_reason(),
             "start_mode": self.plan.start_mode,

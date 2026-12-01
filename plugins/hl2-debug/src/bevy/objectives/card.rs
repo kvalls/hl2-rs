@@ -177,7 +177,7 @@ impl Card {
                 self.completions[index] = Some(at);
             }
         }
-        let title = resolve_label(frame.loc, &session.plan().title);
+        let title = resolve_label(frame.loc, session.plan().title());
         self.text.clear();
         self.text.push_str(hud_text::title(words, title));
         self.styled_row(

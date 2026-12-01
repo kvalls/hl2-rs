@@ -194,16 +194,16 @@ impl<'de> serde::Deserialize<'de> for Event {
     }
 }
 
-const SEQUENCE: &str = r#"{"title": "Seq", "steps": [
-    {"id": "light", "label": "Press %impulse 100%", "condition": {"flashlight": {"on": true}}},
-    {"id": "shoot", "label": "Fire %+attack%", "condition": {"shots_fired": {"count": 3}}}
+const SEQUENCE: &str = r#"{"title": "Seq", "id":"draft_test","continue_on_failure":true,"sequence": [
+    {"id": "light", "title": "Press %impulse 100%", "condition": {"flashlight": {"on": true}}},
+    {"id": "shoot", "title": "Fire %+attack%", "condition": {"shots_fired": {"count": 3}}}
 ]}"#;
 
 #[test]
 fn every_predicate_round_trips_through_json() {
     let text = r#"{"title": "All", "session_deadline_s": 60, "trace_budget_mb": 512,
-      "start_mode": "after_profile_warmup", "on_finish": "auto_exit", "steps": [
-      {"id": "a", "label": "A", "on_start": ["impulse 101"], "on_complete": ["echo a"],
+      "start_mode": "after_profile_warmup", "on_finish": "auto_exit", "id":"draft_test","continue_on_failure":true,"sequence": [
+      {"id": "a", "title": "A", "on_start": ["impulse 101"], "on_complete": ["echo a"],
        "deadline_s": 5, "on_timeout": "stop", "on_fail": "stop",
        "fail_if": {"not": {"weapon_equipped": {"class": "weapon_smg1"}}},
        "condition": {"all": [
@@ -216,8 +216,8 @@ fn every_predicate_round_trips_through_json() {
          {"entity_spawned": {"count": 1, "classname": "npc_zombie"}},
          {"entity_moved": {"targetname": "door", "min_angle": 30}},
          {"entity_moved": {"entity": 42, "min_dist": 8}}]}},
-      {"group": "g", "label": "Group", "after": [], "min_completed": 1, "deadline_s": 9,
-       "tasks": [{"id": "b", "label": "B", "optional": true,
+      {"id": "g", "title": "Group",  "min_completed": 1, "deadline_s": 9,
+       "parallel": [{"id": "b", "title": "B", "optional": true,
                   "condition": {"hold": {"seconds": 1}}}]}]}"#;
     let plan = Plan::parse(text).unwrap();
     assert_eq!(plan.start_mode, StartMode::AfterProfileWarmup);
@@ -230,33 +230,33 @@ fn every_predicate_round_trips_through_json() {
 fn invalid_plans_are_rejected_with_a_reason() {
     let task = |id: &str, extra: &str| {
         format!(
-            r#"{{"id": "{id}", "label": "x", {extra} "condition": {{"hold": {{"seconds": 1}}}}}}"#
+            r#"{{"id": "{id}", "title": "x", {extra} "condition": {{"hold": {{"seconds": 1}}}}}}"#
         )
     };
-    let plan = |steps: String| format!(r#"{{"title": "t", "steps": [{steps}]}}"#);
+    let plan = |steps: String| {
+        format!(
+            r#"{{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{steps}]}}"#
+        )
+    };
     let cases = [
-        (plan(String::new()), "steps"),
+        (plan(String::new()), "found none"),
+        (r#"{"title":"Old draft","steps":[]}"#.into(), "found none"),
         (plan(format!("{},{}", task("a", ""), task("A", ""))), "duplicate"),
-        (plan(task("a", r#""after": ["nope"],"#)), "unknown step"),
+        (plan(r#"{"id":"g", "title":"g", "parallel": []}"#.into()), "found none"),
         (
-            plan(format!("{},{}", task("a", r#""after": ["b"],"#), task("b", r#""after": ["a"],"#))),
-            "cycle",
-        ),
-        (plan(r#"{"group": "g", "tasks": []}"#.into()), "no tasks"),
-        (
-            plan(format!(r#"{{"group": "g", "tasks": [{}]}}"#, task("a", r#""optional": true,"#))),
+            plan(format!(r#"{{"id":"g", "title":"g", "parallel": [{}]}}"#, task("a", r#""optional": true,"#))),
             "only optional",
         ),
         (
-            plan(format!(r#"{{"group": "g", "tasks": [{}]}}"#, task("a", r#""after": [],"#))),
-            "only steps take",
+            plan(format!(r#"{{"id":"g", "title":"g", "parallel": [{}]}}"#, task("a", r#""after": [],"#))),
+            "unknown field",
         ),
         (
-            plan(r#"{"id": "a", "label": "x", "condition": {"entity_moved": {"min_dist": 1}}}"#.into()),
+            plan(r#"{"id": "a", "title": "x", "condition": {"entity_moved": {"min_dist": 1}}}"#.into()),
             "exactly one",
         ),
         (
-            plan(r#"{"id": "a", "label": "x", "condition": {"reach": {"pos": [0,0,0], "radius": 0}}}"#.into()),
+            plan(r#"{"id": "a", "title": "x", "condition": {"reach": {"pos": [0,0,0], "radius": 0}}}"#.into()),
             "positive radius",
         ),
         (plan(task("a", r#""deadline_s": -1,"#)), "positive"),
@@ -269,19 +269,64 @@ fn invalid_plans_are_rejected_with_a_reason() {
 }
 
 #[test]
-fn steps_default_to_a_sequence_and_after_builds_a_graph() {
-    let plan = Plan::parse(
-        r#"{"title": "t", "steps": [
-        {"id": "a", "label": "a", "condition": {"hold": {"seconds": 1}}},
-        {"id": "b", "label": "b", "condition": {"hold": {"seconds": 1}}},
-        {"id": "c", "label": "c", "after": [], "condition": {"hold": {"seconds": 1}}},
-        {"id": "d", "label": "d", "after": ["a", "c"], "condition": {"hold": {"seconds": 1}}}]}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        plan.predecessors(),
-        vec![vec![], vec![0], vec![], vec![0, 2]]
+fn empty_arrays_are_ignored_and_conflicting_shapes_name_the_node() {
+    let leaf = serde_json::json!({"id":"leaf","title":"Leaf","sequence":[],"parallel":[],
+        "condition":{"flashlight":{"on":true}}});
+    let mut rig = Rig::new(&leaf.to_string());
+    rig.frame(0.);
+    assert_eq!(rig.active_ids(), ["leaf"]);
+    assert_eq!(rig.runner.session().unwrap().header(rig.now()).steps, 1);
+    let valid = serde_json::json!({"id":"root","title":"Root","parallel":[],"sequence":[
+        {"id":"batch","title":"Batch","sequence":[],"parallel":[leaf]}]});
+    let plan = Plan::parse(&valid.to_string()).unwrap();
+    let canonical = serde_json::to_value(&plan).unwrap();
+    assert!(canonical.get("parallel").is_none());
+    assert!(canonical["sequence"][0].get("sequence").is_none());
+    let mut conflicting = valid.clone();
+    conflicting["sequence"][0]["sequence"] = serde_json::json!([leaf]);
+    let error = Plan::parse(&conflicting.to_string()).unwrap_err();
+    assert!(error.contains(r#"$.sequence[0] (id "batch")"#));
+    assert!(error.contains("found sequence and parallel"));
+    let mut conflicting = valid;
+    conflicting["sequence"][0]["condition"] = leaf["condition"].clone();
+    assert!(
+        Plan::parse(&conflicting.to_string())
+            .unwrap_err()
+            .contains("found condition and parallel")
     );
+}
+
+#[test]
+fn root_group_hooks_use_the_same_sequence_rules_as_nested_groups() {
+    let text = r#"{"id":"plot","title":"Plot","continue_on_failure":true,
+        "on_start":["begin plot"],"on_failed":["plot incomplete"],"sequence":[
+      {"id":"first","title":"First","deadline_s":1,"condition":{"hold":{"seconds":5}}},
+      {"id":"second","title":"Second","condition":{"flashlight":{"on":true}}}
+    ]}"#;
+    let mut rig = Rig::new(text);
+    rig.frame(0.);
+    assert_eq!(rig.runner.outputs().unwrap().commands, ["begin plot"]);
+    rig.frame(1.);
+    assert_eq!(rig.state("first"), "timed_out");
+    assert_eq!(rig.active_ids(), ["second"]);
+    rig.flashlight = true;
+    rig.frame(0.1);
+    assert_eq!(rig.phase(), Phase::Finished);
+    assert_eq!(
+        rig.runner.outputs().unwrap().commands,
+        ["begin plot", "plot incomplete"]
+    );
+
+    let critical = text.replace(r#""deadline_s":1"#, r#""deadline_s":1,"on_timeout":"stop""#);
+    let mut rig = Rig::new(&critical);
+    rig.frame(0.);
+    rig.frame(1.);
+    assert_eq!(
+        rig.runner.session().unwrap().finish_reason(),
+        Some(FinishReason::Stopped)
+    );
+    assert_eq!(rig.state("second"), "locked");
+    assert_eq!(rig.runner.outputs().unwrap().commands, ["begin plot"]);
 }
 
 #[test]
@@ -336,7 +381,13 @@ fn objective_time_stops_while_paused_or_loading_but_the_session_clock_runs() {
     let events: Vec<Event> = rig.events().into_iter().map(|e| e.0).collect();
     assert_eq!(
         events,
-        [Event::Start, Event::Unlock, Event::Pause, Event::Resume]
+        [
+            Event::Start,
+            Event::Unlock,
+            Event::Unlock,
+            Event::Pause,
+            Event::Resume
+        ]
     );
 }
 
@@ -418,7 +469,7 @@ fn counters_compare_against_the_baseline_taken_when_the_task_unlocks() {
 fn require_change_needs_a_toggle_but_a_level_check_accepts_the_current_state() {
     let plan = |change: bool| {
         format!(
-            r#"{{"title": "t", "steps": [{{"id": "f", "label": "f",
+            r#"{{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{{"id": "f", "title": "f",
             "condition": {{"flashlight": {{"on": true, "require_change": {change}}}}}}}]}}"#
         )
     };
@@ -442,7 +493,7 @@ fn require_change_needs_a_toggle_but_a_level_check_accepts_the_current_state() {
 #[test]
 fn a_hold_counts_objective_time_while_its_condition_holds_and_resets_when_it_breaks() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [{"id": "h", "label": "hold",
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "h", "title": "hold",
         "condition": {"hold": {"seconds": 5, "while":
           {"reach": {"pos": [0, 0, 0], "radius": 32, "yaw": 90, "angle_tol": 10}}}}}]}"#,
     );
@@ -478,10 +529,10 @@ fn a_hold_counts_objective_time_while_its_condition_holds_and_resets_when_it_bre
 fn a_missed_deadline_advances_by_default_and_stops_the_session_under_stop() {
     let plan = |policy: &str| {
         format!(
-            r#"{{"title": "t", "steps": [
-            {{"id": "a", "label": "a", "deadline_s": 2, "on_timeout": "{policy}",
+            r#"{{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [
+            {{"id": "a", "title": "a", "deadline_s": 2, "on_timeout": "{policy}",
               "condition": {{"shots_fired": {{"count": 1}}}}}},
-            {{"id": "b", "label": "b", "condition": {{"shots_fired": {{"count": 1}}}}}}]}}"#
+            {{"id": "b", "title": "b", "condition": {{"shots_fired": {{"count": 1}}}}}}]}}"#
         )
     };
     let mut rig = Rig::new(&plan("advance"));
@@ -505,7 +556,7 @@ fn a_missed_deadline_advances_by_default_and_stops_the_session_under_stop() {
 #[test]
 fn fail_if_fails_a_task() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [{"id": "a", "label": "a",
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "a", "title": "a",
         "fail_if": {"weapon_equipped": {"class": "weapon_crowbar"}},
         "condition": {"shots_fired": {"count": 1}}}]}"#,
     );
@@ -567,12 +618,12 @@ fn the_trace_budget_or_the_hosts_size_limit_ends_the_session() {
     assert_eq!(reason, Some(FinishReason::DiskLimit));
 }
 
-const GROUPS: &str = r#"{"title": "Groups", "steps": [
-    {"group": "warmup", "label": "Warm up", "tasks": [
-        {"id": "light", "label": "light", "condition": {"flashlight": {"on": true}}},
-        {"id": "smg", "label": "smg", "condition": {"weapon_equipped": {"class": "weapon_smg1"}}},
-        {"id": "bonus", "label": "bonus", "optional": true, "condition": {"gibs_created": {"count": 1}}}]},
-    {"id": "frag", "label": "frag", "condition": {"projectile_spawned": {"count": 1, "kind": "grenade"}}}
+const GROUPS: &str = r#"{"title": "Groups", "id":"draft_test","continue_on_failure":true,"sequence": [
+    {"id": "warmup", "title": "Warm up", "parallel": [
+        {"id": "light", "title": "light", "condition": {"flashlight": {"on": true}}},
+        {"id": "smg", "title": "smg", "condition": {"weapon_equipped": {"class": "weapon_smg1"}}},
+        {"id": "bonus", "title": "bonus", "optional": true, "condition": {"gibs_created": {"count": 1}}}]},
+    {"id": "frag", "title": "frag", "condition": {"projectile_spawned": {"count": 1, "kind": "grenade"}}}
 ]}"#;
 
 #[test]
@@ -615,8 +666,8 @@ fn a_parallel_group_unlocks_the_next_step_once_its_required_tasks_close() {
 #[test]
 fn min_completed_closes_a_group_early_and_an_unmet_rule_is_incomplete() {
     let text = GROUPS.replace(
-        r#""label": "Warm up","#,
-        r#""label": "Warm up", "min_completed": 2,"#,
+        r#""title": "Warm up","#,
+        r#""title": "Warm up", "min_completed": 2,"#,
     );
     let mut rig = Rig::new(&text);
     rig.frame(0.016);
@@ -638,10 +689,10 @@ fn min_completed_closes_a_group_early_and_an_unmet_rule_is_incomplete() {
 
 #[test]
 fn closing_a_sequential_group_also_closes_pending_tasks_without_running_their_hooks() {
-    let plan = r#"{"title":"Sequence","steps":[
-        {"group":"group","sequential":true,"deadline_s":1,"tasks":[
-            {"id":"first","label":"First","condition":{"hold":{"seconds":5}}},
-            {"id":"second","label":"Second","condition":{"hold":{"seconds":5}},
+    let plan = r#"{"title":"Sequence","id":"draft_test","continue_on_failure":true,"sequence":[
+        {"id":"group", "title":"group","deadline_s":1,"sequence":[
+            {"id":"first","title":"First","condition":{"hold":{"seconds":5}}},
+            {"id":"second","title":"Second","condition":{"hold":{"seconds":5}},
              "on_start":["started"],"on_timed_out":["timed out"]}
         ]}
     ]}"#;
@@ -666,8 +717,8 @@ fn closing_a_sequential_group_also_closes_pending_tasks_without_running_their_ho
 #[test]
 fn a_group_deadline_times_out_its_open_tasks() {
     let text = GROUPS.replace(
-        r#""label": "Warm up","#,
-        r#""label": "Warm up", "deadline_s": 3,"#,
+        r#""title": "Warm up","#,
+        r#""title": "Warm up", "deadline_s": 3,"#,
     );
     let mut rig = Rig::new(&text);
     rig.frame(0.016);
@@ -681,17 +732,17 @@ fn a_group_deadline_times_out_its_open_tasks() {
 
 #[test]
 fn nested_groups_keep_steps_and_run_order() {
-    let text = r#"{"title":"Nested","steps":[
-      {"group":"stage","sequential":true,"on_start":["stage start"],"tasks":[
-        {"group":"parallel","on_start":["parallel start"],"on_complete":["parallel done"],"tasks":[
-          {"id":"light","label":"Light","condition":{"flashlight":{"on":true}}},
-          {"group":"inner","tasks":[
-            {"id":"shot","label":"Shot","condition":{"shots_fired":{"count":1}}}
+    let text = r#"{"title":"Nested","id":"draft_test","continue_on_failure":true,"sequence":[
+      {"id":"stage", "title":"stage","on_start":["stage start"],"sequence":[
+        {"id":"parallel", "title":"parallel","on_start":["parallel start"],"on_complete":["parallel done"],"parallel":[
+          {"id":"light","title":"Light","condition":{"flashlight":{"on":true}}},
+          {"id":"inner", "title":"inner","parallel":[
+            {"id":"shot","title":"Shot","condition":{"shots_fired":{"count":1}}}
           ]}
         ]},
-        {"id":"last","label":"Last","on_start":["last start"],"condition":{"shots_fired":{"count":1}}}
+        {"id":"last","title":"Last","on_start":["last start"],"condition":{"shots_fired":{"count":1}}}
       ]},
-      {"id":"next","label":"Next","condition":{"hold":{"seconds":1}}}
+      {"id":"next","title":"Next","condition":{"hold":{"seconds":1}}}
     ]}"#;
     let plan = Plan::parse(text).unwrap();
     assert_eq!(
@@ -740,31 +791,31 @@ fn nested_groups_keep_steps_and_run_order() {
 #[test]
 fn nested_plan_validation_checks_depth_ids_and_dependencies() {
     let mut root = serde_json::json!({
-        "id": "leaf", "label": "Leaf", "condition": {"hold": {"seconds": 1}}
+        "id": "leaf", "title": "Leaf", "condition": {"hold": {"seconds": 1}}
     });
     for level in 0..16 {
-        root = serde_json::json!({"group": format!("group_{level}"), "tasks": [root]});
+        root = serde_json::json!({"id": format!("group_{level}"), "title":"Group", "parallel": [root]});
     }
     let parse = |root: &serde_json::Value| {
-        Plan::parse(&serde_json::json!({"title":"Nested", "steps":[root]}).to_string())
+        Plan::parse(&serde_json::json!({"title":"Nested", "id":"draft_test","continue_on_failure":true,"sequence":[root]}).to_string())
     };
     assert!(parse(&root).is_ok());
-    let deeper = serde_json::json!({"group":"too_deep", "tasks":[root]});
+    let deeper = serde_json::json!({"id":"too_deep", "title":"too_deep", "parallel":[root]});
     assert!(parse(&deeper).unwrap_err().contains("group levels"));
-    root["tasks"][0]["group"] = "GROUP_15".into();
+    root["parallel"][0]["id"] = "GROUP_15".into();
     assert!(parse(&root).unwrap_err().contains("duplicate id"));
-    root["tasks"][0]["after"] = serde_json::json!([]);
-    assert!(parse(&root).unwrap_err().contains("only steps take"));
+    root["parallel"][0]["after"] = serde_json::json!([]);
+    assert!(parse(&root).unwrap_err().contains("unknown field"));
 }
 
 #[test]
 fn nested_group_skip_and_ancestor_timeout_close_the_subtree() {
-    let text = r#"{"title":"Nested","steps":[
-      {"group":"stage","deadline_s":5,"tasks":[
-        {"group":"inner","sequential":true,"on_timed_out":["inner timeout"],"tasks":[
-          {"id":"first","label":"First","deadline_s":30,"condition":{"hold":{"seconds":20}}},
-          {"group":"pending","on_start":["pending start"],"on_timed_out":["pending timeout"],
-           "tasks":[{"id":"second","label":"Second","condition":{"hold":{"seconds":1}}}]}
+    let text = r#"{"title":"Nested","id":"draft_test","continue_on_failure":true,"sequence":[
+      {"id":"stage", "title":"stage","deadline_s":5,"parallel":[
+        {"id":"inner", "title":"inner","on_timed_out":["inner timeout"],"sequence":[
+          {"id":"first","title":"First","deadline_s":30,"condition":{"hold":{"seconds":20}}},
+          {"id":"pending", "title":"pending","on_start":["pending start"],"on_timed_out":["pending timeout"],
+           "parallel":[{"id":"second","title":"Second","condition":{"hold":{"seconds":1}}}]}
         ]}
       ]}
     ]}"#;
@@ -797,12 +848,12 @@ fn nested_group_skip_and_ancestor_timeout_close_the_subtree() {
 
 #[test]
 fn a_nested_optional_group_drops_as_one_child() {
-    let text = r#"{"title":"Nested","steps":[
-      {"group":"stage","min_completed":1,"tasks":[
-        {"group":"bonus","optional":true,"tasks":[
-          {"id":"slow","label":"Slow","condition":{"hold":{"seconds":20}}}
+    let text = r#"{"title":"Nested","id":"draft_test","continue_on_failure":true,"sequence":[
+      {"id":"stage", "title":"stage","min_completed":1,"parallel":[
+        {"id":"bonus", "title":"bonus","optional":true,"parallel":[
+          {"id":"slow","title":"Slow","condition":{"hold":{"seconds":20}}}
         ]},
-        {"id":"light","label":"Light","condition":{"flashlight":{"on":true}}}
+        {"id":"light","title":"Light","condition":{"flashlight":{"on":true}}}
       ]}
     ]}"#;
     let mut rig = Rig::new(text);
@@ -823,10 +874,12 @@ fn a_nested_optional_group_drops_as_one_child() {
 #[test]
 fn a_graph_runs_independent_branches_in_parallel() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [
-        {"id": "a", "label": "a", "condition": {"shots_fired": {"count": 1}}},
-        {"id": "b", "label": "b", "after": [], "condition": {"gibs_created": {"count": 1}}},
-        {"id": "c", "label": "c", "after": ["a", "b"], "condition": {"launch_impact": {"count": 1}}}]}"#,
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [
+        {"id":"batch","title":"Batch","parallel":[
+            {"id": "a", "title": "a", "condition": {"shots_fired": {"count": 1}}},
+            {"id": "b", "title": "b", "condition": {"gibs_created": {"count": 1}}}
+        ]},
+        {"id": "c", "title": "c", "condition": {"launch_impact": {"count": 1}}}]}"#,
     );
     rig.frame(0.016);
     assert_eq!(rig.active_ids(), ["a", "b"]);
@@ -841,7 +894,7 @@ fn a_graph_runs_independent_branches_in_parallel() {
 #[test]
 fn combinators_compose_predicates() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [{"id": "a", "label": "a", "condition": {"all": [
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "a", "title": "a", "condition": {"all": [
         {"any": [{"shots_fired": {"count": 1}}, {"gibs_created": {"count": 1}}]},
         {"not": {"flashlight": {"on": true}}}]}}]}"#,
     );
@@ -859,10 +912,10 @@ fn combinators_compose_predicates() {
 #[test]
 fn spawned_entities_and_moved_entities_compare_with_the_unlock_state() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [
-        {"id": "z", "label": "z", "condition": {"entity_spawned": {"count": 2, "classname": "npc_zombie"}}},
-        {"id": "door", "label": "door", "condition": {"entity_moved": {"targetname": "door", "min_angle": 30}}},
-        {"id": "lift", "label": "lift", "condition": {"entity_moved": {"entity": 7, "min_dist": 16}}}]}"#,
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [
+        {"id": "z", "title": "z", "condition": {"entity_spawned": {"count": 2, "classname": "npc_zombie"}}},
+        {"id": "door", "title": "door", "condition": {"entity_moved": {"targetname": "door", "min_angle": 30}}},
+        {"id": "lift", "title": "lift", "condition": {"entity_moved": {"entity": 7, "min_dist": 16}}}]}"#,
     );
     rig.spawned.push("npc_zombie".into());
     let pose = Pose {
@@ -946,6 +999,7 @@ fn every_transition_is_stamped_with_the_report_join_keys() {
         rig.events(),
         [
             (Event::Start, None),
+            (Event::Unlock, Some("draft_test".into())),
             (Event::Unlock, Some("light".into())),
             (Event::Complete, Some("light".into())),
             (Event::Unlock, Some("shoot".into())),
@@ -959,7 +1013,7 @@ fn every_transition_is_stamped_with_the_report_join_keys() {
 #[test]
 fn on_start_and_on_complete_commands_are_handed_to_the_host() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [{"id": "a", "label": "a", "on_start": ["impulse 101"],
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "a", "title": "a", "on_start": ["impulse 101"],
         "on_complete": ["echo done", "noclip"], "condition": {"shots_fired": {"count": 1}}}]}"#,
     );
     rig.frame(0.016);
@@ -1133,9 +1187,9 @@ fn card_rows_stack_and_center_their_labels() {
 fn kills_condition_filters_by_weapon_and_classname_since_unlock() {
     let plan = r#"{
         "title": "Revolver",
-        "steps": [
-            {"id": "gate", "label": "Start", "condition": {"flashlight": {"on": true}}},
-            {"id": "revolver", "label": "Kill 2 manhacks with .357", "condition": {"kills": {"count": 2, "classname": "npc_manhack", "weapon": "weapon_357"}}}
+        "id":"draft_test","continue_on_failure":true,"sequence": [
+            {"id": "gate", "title": "Start", "condition": {"flashlight": {"on": true}}},
+            {"id": "revolver", "title": "Kill 2 manhacks with .357", "condition": {"kills": {"count": 2, "classname": "npc_manhack", "weapon": "weapon_357"}}}
         ]
     }"#;
     let mut rig = Rig::new(plan);
@@ -1167,9 +1221,9 @@ fn kills_condition_filters_by_weapon_and_classname_since_unlock() {
 fn entities_alive_fail_if_waits_for_seen_and_fails_when_zero_remain() {
     let plan = r#"{
         "title": "Manhacks",
-        "steps": [{
+        "id":"draft_test","continue_on_failure":true,"sequence": [{
             "id": "revolver",
-            "label": "Kill 5 manhacks with .357",
+            "title": "Kill 5 manhacks with .357",
             "condition": {"kills": {"count": 5, "classname": "npc_manhack", "weapon": "weapon_357"}},
             "fail_if": {"entities_alive": {"classname": "npc_manhack", "max": 0, "require_seen": true}},
             "on_fail": "stop"
@@ -1211,9 +1265,9 @@ fn entities_alive_fail_if_waits_for_seen_and_fails_when_zero_remain() {
 fn kills_met_wins_when_final_required_kill_clears_last_target() {
     let plan = r#"{
         "title": "Manhacks",
-        "steps": [{
+        "id":"draft_test","continue_on_failure":true,"sequence": [{
             "id": "revolver",
-            "label": "Kill 5 manhacks with .357",
+            "title": "Kill 5 manhacks with .357",
             "condition": {"kills": {"count": 5, "classname": "npc_manhack", "weapon": "weapon_357"}},
             "fail_if": {"entities_alive": {"classname": "npc_manhack", "max": 0, "require_seen": true}},
             "on_fail": "stop"
@@ -1238,9 +1292,9 @@ fn kills_met_wins_when_final_required_kill_clears_last_target() {
 fn deliver_needs_a_carried_remain_let_go_inside_the_box() {
     let plan = r#"{
         "title": "Trash",
-        "steps": [{
+        "id":"draft_test","continue_on_failure":true,"sequence": [{
             "id": "trash",
-            "label": "Throw a manhack gib in the trash",
+            "title": "Throw a manhack gib in the trash",
             "condition": {"deliver": {"parent_classname": "npc_manhack",
                                       "mins": [0, 0, 0], "maxs": [10, 10, 10]}}
         }]
@@ -1276,7 +1330,7 @@ fn deliver_rejects_an_inverted_or_unnamed_box() {
         r#"{"deliver": {"parent_classname": " ", "mins": [0, 0, 0], "maxs": [1, 1, 1]}}"#,
     ] {
         let plan = format!(
-            r#"{{"title": "T", "steps": [{{"id": "a", "label": "a", "condition": {condition}}}]}}"#
+            r#"{{"title": "T", "id":"draft_test","continue_on_failure":true,"sequence": [{{"id": "a", "title": "a", "condition": {condition}}}]}}"#
         );
         assert!(Plan::parse(&plan).is_err(), "{condition}");
     }
@@ -1285,15 +1339,15 @@ fn deliver_rejects_an_inverted_or_unnamed_box() {
 #[test]
 fn each_outcome_runs_its_own_lines() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [
-            {"group": "g", "label": "g", "on_failed": ["echo group failed"],
-             "on_complete": ["echo group done"], "tasks": [
-                {"id": "fast", "label": "fast", "deadline_s": 1, "on_timed_out": ["echo slow"],
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [
+            {"id": "g", "title": "g", "on_failed": ["echo group failed"],
+             "on_complete": ["echo group done"], "parallel": [
+                {"id": "fast", "title": "fast", "deadline_s": 1, "on_timed_out": ["echo slow"],
                  "on_complete": ["echo quick"], "condition": {"shots_fired": {"count": 5}}},
-                {"id": "kill", "label": "kill", "on_complete": ["echo killed"],
+                {"id": "kill", "title": "kill", "on_complete": ["echo killed"],
                  "on_failed": ["echo lost"], "condition": {"kills": {"count": 1}},
                  "fail_if": {"entities_alive": {"max": 0, "require_seen": true}}},
-                {"id": "bonus", "label": "bonus", "optional": true, "on_dropped": ["mh_wave3"],
+                {"id": "bonus", "title": "bonus", "optional": true, "on_dropped": ["mh_wave3"],
                  "condition": {"shots_fired": {"count": 99}}}]}]}"#,
     );
     rig.poses.alive.insert("npc_manhack".into(), 3);
@@ -1314,7 +1368,7 @@ fn each_outcome_runs_its_own_lines() {
 #[test]
 fn entities_alive_can_follow_one_named_entity() {
     let mut rig = Rig::new(
-        r#"{"title": "Boss", "steps": [{"id": "boss", "label": "Let the rebels finish it",
+        r#"{"title": "Boss", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "boss", "title": "Let the rebels finish it",
             "condition": {"entities_alive": {"classname": "npc_manhack", "targetname": "mh_boss",
                                              "max": 0, "require_seen": true}}}]}"#,
     );
@@ -1331,7 +1385,7 @@ fn entities_alive_can_follow_one_named_entity() {
 #[test]
 fn deliver_counts_distinct_remains_and_each_only_once() {
     let mut rig = Rig::new(
-        r#"{"title": "Trash", "steps": [{"id": "trash", "label": "Three gibs",
+        r#"{"title": "Trash", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "trash", "title": "Three gibs",
             "condition": {"deliver": {"parent_classname": "npc_manhack", "count": 3,
                                       "mins": [0, 0, 0], "maxs": [10, 10, 10]}}}]}"#,
     );
@@ -1358,7 +1412,7 @@ fn deliver_counts_distinct_remains_and_each_only_once() {
 fn delivery_shortfall_counts_held_and_credited_gibs_once() {
     for finish_delivery in [false, true] {
         let mut rig = Rig::new(
-            r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+            r#"{"title":"Trash","id":"draft_test","continue_on_failure":true,"sequence":[{"id":"trash","title":"Two gibs",
                 "fail_if":"delivery_shortfall",
                 "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
                                         "mins":[0,0,0],"maxs":[10,10,10]}}}]}"#,
@@ -1399,7 +1453,7 @@ fn delivery_shortfall_counts_held_and_credited_gibs_once() {
 #[test]
 fn delivery_fails_if_a_live_credited_gib_is_the_only_one_left() {
     let mut rig = Rig::new(
-        r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+        r#"{"title":"Trash","id":"draft_test","continue_on_failure":true,"sequence":[{"id":"trash","title":"Two gibs",
             "fail_if":"delivery_shortfall","on_failed":["restart"],
             "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
                                     "mins":[0,0,0],"maxs":[10,10,10]}}}]}"#,
@@ -1421,7 +1475,7 @@ fn delivery_fails_if_a_live_credited_gib_is_the_only_one_left() {
 #[test]
 fn delivery_shortfall_waits_for_any_living_manhack() {
     let mut rig = Rig::new(
-        r#"{"title":"Trash","steps":[{"id":"trash","label":"Two gibs",
+        r#"{"title":"Trash","id":"draft_test","continue_on_failure":true,"sequence":[{"id":"trash","title":"Two gibs",
             "condition":{"deliver":{"parent_classname":"npc_manhack","count":2,
                                     "mins":[0,0,0],"maxs":[10,10,10]}},
             "fail_if":{"all":["delivery_shortfall",
@@ -1504,20 +1558,20 @@ fn the_boss_is_lured_first_then_defeated_by_the_first_matching_way() {
     }
 }
 
-const CASES: &str = r#"{"title": "Cases", "steps": [{"id": "win", "label": "Win",
+const CASES: &str = r#"{"title": "Cases", "id":"draft_test","continue_on_failure":true,"sequence": [{"id": "win", "title": "Win",
     "on_complete": ["task_done"], "condition": {"one_of": [
-    {"id": "flash", "label": "Use the light", "on_complete": ["case_flash"],
+    {"id": "flash", "title": "Use the light", "on_complete": ["case_flash"],
      "condition": {"flashlight": {"on": true}}},
-    {"id": "gibs", "label": "Break things", "on_complete": ["case_gibs"],
+    {"id": "gibs", "title": "Break things", "on_complete": ["case_gibs"],
      "condition": {"gibs_created": {"count": 2}}},
-    {"id": "shot", "label": "Shoot once", "on_complete": ["case_shot"],
+    {"id": "shot", "title": "Shoot once", "on_complete": ["case_shot"],
      "condition": {"shots_fired": {"count": 1}}}
 ]}}]}"#;
 
 #[test]
 fn one_of_rejects_nesting_fail_if_a_single_case_and_duplicate_case_ids() {
     let case = |id: &str| {
-        format!(r#"{{"id": "{id}", "label": "x", "condition": {{"shots_fired": {{"count": 1}}}}}}"#)
+        format!(r#"{{"id": "{id}", "title": "x", "condition": {{"shots_fired": {{"count": 1}}}}}}"#)
     };
     let one_of = |cases: &[&str]| {
         let cases: Vec<String> = cases.iter().map(|id| case(id)).collect();
@@ -1525,7 +1579,7 @@ fn one_of_rejects_nesting_fail_if_a_single_case_and_duplicate_case_ids() {
     };
     let plan = |condition: String, extra: &str| {
         format!(
-            r#"{{"title": "t", "steps": [{{"id": "a", "label": "x", {extra} "condition": {condition}}}]}}"#
+            r#"{{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [{{"id": "a", "title": "x", {extra} "condition": {condition}}}]}}"#
         )
     };
     let two = one_of(&["a", "b"]);
@@ -1544,7 +1598,7 @@ fn one_of_rejects_nesting_fail_if_a_single_case_and_duplicate_case_ids() {
         ),
         (plan(one_of(&["a"]), ""), "at least two"),
         (plan(one_of(&["a", "A"]), ""), "duplicate one_of case id"),
-        (plan(one_of(&["a", " "]), ""), "id and a label"),
+        (plan(one_of(&["a", " "]), ""), "id and a title"),
     ];
     for (text, reason) in rejected {
         let error = Plan::parse(&text).expect_err(&text);
@@ -1603,13 +1657,13 @@ fn one_of_credits_the_first_case_met_and_runs_its_lines_after_the_tasks() {
 #[test]
 fn a_one_of_met_on_unlock_credits_its_case_without_running_hooks() {
     let mut rig = Rig::new(
-        r#"{"title": "t", "steps": [
-        {"id": "a", "label": "A", "condition": {"shots_fired": {"count": 1}}},
-        {"id": "b", "label": "B", "complete_if_met_on_unlock": true,
+        r#"{"title": "t", "id":"draft_test","continue_on_failure":true,"sequence": [
+        {"id": "a", "title": "A", "condition": {"shots_fired": {"count": 1}}},
+        {"id": "b", "title": "B", "complete_if_met_on_unlock": true,
          "on_start": ["b_start"], "on_complete": ["b_done"], "condition": {"one_of": [
-            {"id": "x", "label": "X", "on_complete": ["case_x"],
+            {"id": "x", "title": "X", "on_complete": ["case_x"],
              "condition": {"flashlight": {"on": true}}},
-            {"id": "y", "label": "Y", "on_complete": ["case_y"],
+            {"id": "y", "title": "Y", "on_complete": ["case_y"],
              "condition": {"gibs_created": {"count": 1}}}
         ]}}]}"#,
     );

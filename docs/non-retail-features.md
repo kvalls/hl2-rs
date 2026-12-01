@@ -186,11 +186,12 @@ Claude Code.
 `hl2-debug` runs timed playtest plans for guided profiling captures. A plan is a JSON file
 of tasks: walk to a point, toggle the flashlight, equip or fire a weapon, throw a grenade,
 break props, spawn entities, open a door (`entity_moved` with `min_angle` for rotating
-doors), or hold a view for N seconds. Steps run in order by default and can use `after`
-to name predecessor steps. Each group's `tasks` array can contain leaf tasks or other
-groups, up to 16 group levels. Its direct children run together by default, or one at
-a time with `sequential: true`, stopping the sequence if a child closes unsuccessfully.
-A child task or group can be `optional`, and
+doors), or hold a view for N seconds. The root and each child use `id` and `title`
+with exactly one of `condition`, a nonempty `sequence`, or a nonempty `parallel`.
+Empty child arrays are ignored. A leaf needs a condition. Children can be leaves or
+more groups, up to 16 group levels below the root. A sequence runs its children in
+array order. It stops on an unsuccessful child unless `continue_on_failure` is true.
+Parallel children start together. A child task or group can be `optional`, and
 `min_completed` counts completed direct children. Deadlines apply to all descendants.
 `objectives skip <group-id>` skips that group's remaining descendants. Only top-level
 steps are numbered. The console status and report retain the hierarchy.
@@ -200,7 +201,7 @@ shows the capture time and, while a profiler records, the trace size. A count su
 `3/5` shows only when a task needs more than one.
 
 A task with several mutually exclusive ways to complete it gives its `condition` as
-`{"one_of": [{"id": "crowbar", "label": "...", "condition": {...}, "on_complete": [...]},
+`{"one_of": [{"id": "crowbar", "title": "...", "condition": {...}, "on_complete": [...]},
 ...]}`: at least two cases with unique ids, and only as the task's whole condition (not
 inside `all`, `any`, `not`, `hold` or `fail_if`). The task completes when any case holds;
 the first case in list order that holds on that frame is credited, and its `on_complete`
@@ -220,7 +221,7 @@ and its `complete` timeline entry carry `case`.
 - At startup, use `+objectives load <path>`. Every command also works over the remote
   console.
 - A plan whose text contains `//` must be pushed in double quotes with single quotes inside,
-  for example `objectives push "{'title':'A//B','steps':[...]}"`, because `//` outside quotes
+  for example `objectives push "{'id':'drill','title':'A//B','sequence':[...]}"`, because `//` outside quotes
   starts a console comment.
 
 Kill and survivor conditions: `{"kills": {"count": 5, "weapon": "weapon_357", "classname":
@@ -273,10 +274,10 @@ opening to the courtyard behind the start, facing it, gives the suit, crowbar, .
 rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
 spawns two waves of five manhacks in the walled courtyard and loads `cfg/test_manhacks_objectives.json`, one
 plan with a step per stage. The launcher handles fresh-map setup. The JSON contains the
-story, rewards, penalties, restart hooks and finale commands.
+story, rewards, penalties and finale commands.
 
 - stage 1, together: kill five manhacks with the revolver in 40 seconds of live play (success
-  gives a large .357 box and a shotgun; a timeout spawns three manhacks behind the player; no
+  gives a large .357 box, a shotgun and a box of buckshot; a timeout spawns three manhacks behind the player; no
   manhack left first brings a stunstick metrocop) and kill all ten with anything (the SMG).
   Killing one with the crowbar is optional (two batteries); if the required tasks close first it
   is dropped and a second wave of five arrives. However stage 1 ends, stage 2 follows;
@@ -284,7 +285,7 @@ story, rewards, penalties, restart hooks and finale commands.
   trash can next to the can cop and let them go inside. Two manhacks spawn away from the
   bin when the step opens, supplying fresh gibs if the courtyard pieces faded. There is no
   countdown. Once all manhacks are gone, too few undelivered gibs fails the step
-  and restarts the scenario. Gibs can begin fading 25 seconds after they fall when out of view.
+  and ends the plan. Gibs can begin fading 25 seconds after they fall when out of view.
   After both deliveries, kill any remaining manhacks as the last task within stage 2.
   If none are alive, the cleanup stays hidden and the finale starts automatically;
 - stage 3, "Return of the Manhack": the two gibs combine and come back to life above the can
@@ -301,8 +302,7 @@ story, rewards, penalties, restart hooks and finale commands.
   (an extra caption), let the rebels finish it (a killing blow by either squad member), or
   destroy it any other way. Whichever way kills it is credited, the first listed when
   several hold at once, and the card keeps only that way beneath the done task.
-  Missing stage 2 or 3 starts over
-  (`map` and `on_map_loaded` again).
+  Timing out on either finale task ends the plan. Run `exec test_manhacks` to start a new attempt.
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias
 limit; outcome lines can still chain a different plan with `objectives push` or `objectives load`.
