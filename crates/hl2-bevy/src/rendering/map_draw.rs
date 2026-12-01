@@ -87,7 +87,10 @@ pub(crate) fn insert_map_draw_components(
             .entity()
             .is_some_and(|id| cx.world.background_entities.contains(&id))
     {
-        draw.insert(bevy::camera::visibility::RenderLayers::layer(4));
+        draw.insert((
+            bevy::camera::visibility::RenderLayers::layer(4),
+            crate::sky::SkyDraw,
+        ));
     }
     if matches!(
         cx.owner,

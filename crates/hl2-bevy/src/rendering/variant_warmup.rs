@@ -10,7 +10,10 @@
 use super::{SourceEntity, WeaponMesh};
 use bevy::{
     camera::visibility::NoFrustumCulling,
-    ecs::{hierarchy::Children, query::Has},
+    ecs::{
+        hierarchy::Children,
+        query::{Has, Or},
+    },
     prelude::{
         Commands, Component, Entity, Mesh3d, Query, Res, ResMut, Resource, Transform, Visibility,
         With, Without,
@@ -103,16 +106,18 @@ type Roots<'w, 's> = Query<
 #[derive(Component)]
 pub(crate) struct WarmingCull;
 
-/// For the warm-up frames every map draw (world faces, props, decals) is drawn whatever the view
-/// can see: `visibility::present` skips PVS culling while the warm-up is active, and this switches
-/// frustum culling off where it was on, so each static variant (an additive face first seen
-/// mid-play, say) compiles behind the loading cover. A culled draw produces no pixels, so the
-/// picture is what the view shows anyway. Runs before `warm_hidden_variants`, so it also sees
-/// the cleanup frame (no frames left) before the resource goes.
+type SkyOrPvsDraws = Or<(With<crate::visibility::PvsDraw>, With<crate::sky::SkyDraw>)>;
+
+/// For the warm-up frames every map draw (world faces, props, decals, 2D/3D sky) is drawn whatever
+/// the view can see: `visibility::present` skips PVS culling while the warm-up is active, and this
+/// switches frustum culling off where it was on, so each static variant (an additive face or sky
+/// mesh first seen mid-play, say) compiles behind the loading cover. A culled draw produces no
+/// pixels, so the picture is what the view shows anyway. Runs before `warm_hidden_variants`, so it
+/// also sees the cleanup frame (no frames left) before the resource goes.
 pub(crate) fn warm_world_variants(
     mut commands: Commands,
     warmup: Res<VariantWarmup>,
-    culled: Query<Entity, (With<crate::visibility::PvsDraw>, Without<NoFrustumCulling>)>,
+    culled: Query<Entity, (SkyOrPvsDraws, Without<NoFrustumCulling>)>,
     warming: Query<Entity, With<WarmingCull>>,
 ) {
     if warmup.active() {
@@ -185,12 +190,14 @@ mod tests {
         use super::{WarmingCull, warm_world_variants};
         let mut world = World::new();
         let culled = world.spawn(crate::visibility::PvsDraw::default()).id();
+        let sky = world.spawn(crate::sky::SkyDraw).id();
         let own = world
             .spawn((crate::visibility::PvsDraw::default(), NoFrustumCulling))
             .id();
         world.insert_resource(VariantWarmup::new());
         world.run_system_once(warm_world_variants).unwrap();
         assert!(world.get::<NoFrustumCulling>(culled).is_some());
+        assert!(world.get::<NoFrustumCulling>(sky).is_some());
         assert!(world.get::<WarmingCull>(own).is_none(), "already unculled");
         // The cleanup frame: no warm-up frames left, the resource still present.
         world.insert_resource(VariantWarmup::default());
@@ -198,6 +205,8 @@ mod tests {
         world.run_system_once(warm_world_variants).unwrap();
         assert!(world.get::<NoFrustumCulling>(culled).is_none());
         assert!(world.get::<WarmingCull>(culled).is_none());
+        assert!(world.get::<NoFrustumCulling>(sky).is_none());
+        assert!(world.get::<WarmingCull>(sky).is_none());
         assert!(
             world.get::<NoFrustumCulling>(own).is_some(),
             "its own flag stays"

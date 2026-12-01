@@ -17,6 +17,9 @@ pub struct SkyCamera;
 /// A 2D sky face; it follows the sky camera at FACE_DISTANCE.
 #[derive(Component)]
 pub struct SkyFace;
+/// Any 2D or 3D skybox draw warmed behind the loading cover (O9).
+#[derive(Component)]
+pub(crate) struct SkyDraw;
 /// How far out the 2D sky faces are from the sky camera (Source units).
 const FACE_DISTANCE: f32 = 16000.;
 #[derive(Resource)]
@@ -170,6 +173,7 @@ fn spawn_skybox_faces(
             Transform::IDENTITY,
             RenderLayers::layer(3),
             SkyFace,
+            SkyDraw,
         ));
     }
 }
@@ -190,6 +194,7 @@ type SkyFaces<'w, 's> =
 pub fn present(
     mut sky: ResMut<Sky>,
     frame: Option<Res<crate::video::GameFrame>>,
+    warmup: Option<Res<crate::rendering::variant_warmup::VariantWarmup>>,
     mut world: Query<(&Transform, &mut Camera, &Projection), With<FlyCamera>>,
     mut backgrounds: SkyCameras,
     mut faces: SkyFaces,
@@ -210,6 +215,9 @@ pub fn present(
     let flat = frame.as_ref().and_then(|f| f.budget.flat_sky);
     let visible_2d = flat.is_none() && sky.visible.background_visible() && !sky.faces.is_null();
     let visible_3d = flat.is_none() && sky.visible.sky_3d && sky.background.is_some();
+    let warming = warmup.is_some_and(|w| w.active());
+    let draw_2d = visible_2d || (warming && flat.is_none() && !sky.faces.is_null());
+    let draw_3d = visible_3d || (warming && flat.is_none() && sky.background.is_some());
     world_camera.clear_color = if let Some([r, g, b]) = flat {
         ClearColorConfig::Custom(Color::linear_rgb(r, g, b))
     } else if visible_2d || visible_3d {
@@ -231,15 +239,15 @@ pub fn present(
             camera.is_active = false;
             continue;
         }
-        // Each sky draws only while the BSP says it is eligible: 2D faces on layer 3, the
-        // miniature sky on layer 4, behind them nothing (the pass clears).
-        camera.is_active = visible_2d || visible_3d;
-        let wanted = sky_layers(visible_2d, visible_3d);
+        // Each sky draws only while the BSP allows it or during post-install warm-up (O9): 2D
+        // faces on layer 3, the miniature sky on layer 4, behind them nothing (the pass clears).
+        camera.is_active = draw_2d || draw_3d;
+        let wanted = sky_layers(draw_2d, draw_3d);
         if *layers != wanted {
             *layers = wanted;
         }
         transform.rotation = world_transform.rotation;
-        let at = match (&sky.background, visible_3d) {
+        let at = match (&sky.background, draw_3d) {
             (Some(b), true) => {
                 source_to_bevy(Vec3::from_array((b.origin + eye / b.scale).to_array()))
             }
@@ -304,7 +312,13 @@ fn face_material(
 
 #[cfg(test)]
 mod tests {
-    use super::{RenderLayers, sky_layers};
+    use super::{RenderLayers, Sky, SkyCamera, present, sky_layers};
+    use crate::{FlyCamera, rendering::variant_warmup::VariantWarmup};
+    use bevy::{
+        ecs::system::RunSystemOnce,
+        prelude::{Camera, ClearColorConfig, Projection, Transform, World},
+    };
+    use source_assets::bsp::Bsp;
 
     #[test]
     fn the_sky_pass_draws_only_the_skies_the_bsp_allows() {
@@ -312,5 +326,63 @@ mod tests {
         assert_eq!(sky_layers(true, false), RenderLayers::layer(3));
         assert_eq!(sky_layers(false, true), RenderLayers::layer(4));
         assert_eq!(sky_layers(false, false), RenderLayers::none());
+    }
+
+    #[test]
+    fn indoor_spawn_warms_sky_camera_without_changing_world_clear_or_counts() {
+        let mut world = World::new();
+        let mut sky = Sky::new(
+            Bsp::empty(),
+            Some(modkit_core::BackgroundCamera {
+                origin: glam::Vec3::new(0., 0., 160.),
+                scale: 16.,
+            }),
+            None,
+        );
+        sky.faces = serde_json::json!({"name": "test_sky"});
+        world.insert_resource(sky);
+        world.insert_resource(VariantWarmup::new());
+        let world_cam = world
+            .spawn((
+                FlyCamera,
+                Camera::default(),
+                Projection::default(),
+                Transform::IDENTITY,
+            ))
+            .id();
+        let sky_cam = world
+            .spawn((
+                SkyCamera,
+                Camera {
+                    is_active: false,
+                    ..Default::default()
+                },
+                Projection::default(),
+                Transform::IDENTITY,
+                RenderLayers::none(),
+            ))
+            .id();
+
+        world.run_system_once(present).unwrap();
+        assert!(world.get::<Camera>(sky_cam).unwrap().is_active);
+        assert_eq!(
+            world.get::<RenderLayers>(sky_cam).unwrap(),
+            &RenderLayers::from_layers(&[3, 4])
+        );
+        assert!(matches!(
+            world.get::<Camera>(world_cam).unwrap().clear_color,
+            ClearColorConfig::Default
+        ));
+        let sky_res = world.resource::<Sky>();
+        assert_eq!(sky_res.frames_2d, 0);
+        assert_eq!(sky_res.frames_3d, 0);
+
+        world.remove_resource::<VariantWarmup>();
+        world.run_system_once(present).unwrap();
+        assert!(!world.get::<Camera>(sky_cam).unwrap().is_active);
+        assert_eq!(
+            world.get::<RenderLayers>(sky_cam).unwrap(),
+            &RenderLayers::none()
+        );
     }
 }

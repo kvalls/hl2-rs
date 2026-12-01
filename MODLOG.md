@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Warm 2D/3D skybox variants behind loading cover on indoor spawns (O9)
+
+- Agent/model — Antigravity (Gemini).
+- Changed — Added `SkyDraw` to 2D `SkyFace` spawns (`crates/hl2-bevy/src/sky.rs`) and layer-4 3D skybox spawns (`rendering/map_draw.rs`), kept `SkyCamera` active on layers 3 and 4 during `VariantWarmup` inside `sky::present` (ordered before `warm_hidden_variants` in `launch.rs`) without altering `FlyCamera` clear color or `frames_2d`/`frames_3d`, and extended `warm_world_variants` (`rendering/variant_warmup.rs`) to drop frustum culling on `SkyDraw` during warm-up.
+- Why — Maps spawning indoors (`spawn_sky_visibility` `sky_2d: false, sky_3d: false`, such as `d1_canals_01`) left `SkyCamera` off during `VariantWarmup`, causing the first outdoor `cull=none` opaque `source.wesl` (`SkyFace`, `msaa=4`) pipeline to compile synchronously mid-play.
+- Tested how — `cargo test -p hl2-bevy --lib sky` (`4/4`) and `variant_warmup` (`4/4`), packaged everyday release `bin/hl2-bevy` headless `d1_canals_01` indoor-to-outdoor sky transition (`--timescale 4`) and `pvs-walk.json` (`d1_trainstation_02`, `--timescale 4`), and `validate.sh`.
+- Result — Both headless indoor-to-outdoor transitions (`d1_canals_01` `spawn_sky_visibility` `false/false -> frames_2d=6, frames_3d=6` and `pvs-walk.json` `frames_2d=1235, frames_3d=1235`) recorded `pipeline_compiles.total = 0` (`dropped_events = 0`).
+- Still broken or not tested — Live foreground `d1_canals_01` `pacing` re-capture and Windows runtime are **not tested**.
+- Next — Re-capture live foreground `d1_canals_01` `pacing` (`O1`, `O9`, `O20`, `O22`).
+
 ## 2026-12-01 — Close O20 viewmodel blur optimization (tight clipping, sub-rect snapshot, shader reduction)
 
 - Agent/model — Antigravity (Gemini).
