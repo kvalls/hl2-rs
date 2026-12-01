@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Live Canals slowdown capture (O1/O3/O9/O20/O22)
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Recorded and documented the foreground Canals retest of `423f463c`.
+- Why — Check ordinary-play pacing and shader warm-up on the updated everyday build.
+- Tested how — Packaged live `pacing` profile, timed objectives, resource sampler and a 15-second Metal trace triggered by a sustained FPS dip.
+- Result — 103.9 effective FPS in the slowdown slice at 120 Hz. GPU time exceeded 8.33 ms in 348/1,634 frames. One ordinary-play pipeline compiled and zero frame windows were dropped.
+- Still broken or not tested — The wall budget expired during the outdoor repeat. Separate standing compositor pacing, F3/F4 and Windows runtime are **not tested**.
+- Next — Repeat a fixed outdoor segment to compare pacing across revisions and attribute the remaining ordinary-play shader variant.
+
 ## 2026-12-01 — Lazy `attention::think`, PVS-culled shadows/animation, and dynamic silhouette caching (O18/O47)
 
 - Agent/model — Antigravity (Gemini; model id not recorded).

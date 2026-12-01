@@ -1,5 +1,9 @@
 # Optimization backlog
 
+## 2026-12-01 live Canals slowdown follow-up
+
+[Detailed evidence](performance.md#live-canals-slowdown-capture-2026-12-01-o1o3o9o20o22) for `423f463c`. O1/O20 moving GPU slice: 7.32 ms mean, 10.21 ms p95, 11.62 ms p99 GPU busy. O3 full profile: `render_views` 4.79 ms mean, p99 bounded by 11.50 ms. O9: one ordinary-play pipeline compile. O22: 103.9 effective FPS and 250 repeated refreshes in the slow Metal slice, 120.0 FPS median in seven standing frame windows, and zero dropped windows overall. Standing compositor pacing, F3/F4, remaining baseline scenes and Windows runtime are **not tested**.
+
 Goal (owner, 2026-11-21): maxed settings at native Retina (3456x2168, 4x MSAA, full HDR, motion
 blur, anisotropic 8x, VSync) on an Apple M1 Pro at a steady 120 FPS: the slowest 1% of frames under
 8.33 ms. Method: capture, add findings here, fix the largest or most frequent cost, re-capture the

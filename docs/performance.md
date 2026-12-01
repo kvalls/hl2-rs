@@ -1,5 +1,26 @@
 # Performance measurements - 2026-10-05
 
+## Live Canals slowdown capture (2026-12-01, O1/O3/O9/O20/O22)
+
+Packaged release at `423f463c` (`1c7cb703430ded99`, advanced-options and debug-tools), Apple M1 Pro / Metal, `d1_canals_01`, foreground `3456×2234` surface at 120 Hz. Ran live `pacing` with `--profile`, objective markers, resource sampling and a 15-second Metal trace when HUD FPS stayed below 115 for two seconds. Started objectives manually after the automatic start remained gated. Used the console log when the trigger was absent from the game log. The seven-minute wall budget yielded 90 seconds of active objectives. F3/F4 never unlocked.
+
+| Metric | Capture 5 (`aa2a7eec`) | Slowdown capture (`423f463c`) |
+|---|---:|---:|
+| Effective FPS in Metal slice | 113.7 | 103.9 |
+| Frames displayed for one refresh | 94.9% | 89.3% |
+| Repeated refreshes | 97 | 250, including one 64-refresh interval |
+| GPU busy mean / p95 / p99 | 6.86 / 10.34 / 11.43 ms | 7.32 / 10.21 / 11.62 ms |
+| GPU busy over 8.33 ms | 322/1,755 (18.3%) | 348/1,634 (21.3%) |
+| Active viewmodel blur fragment mean / p99 | 2.29 / 4.10 ms | 1.39 / 4.21 ms |
+| Ordinary-play pipeline compiles | 10 | 1 |
+
+The new trace deliberately targeted a slow stretch. The route, blur workload and selected windows differ from Capture 5, so the measurements describe the two runs and cannot isolate the effect of the intervening changes. Viewmodel blur ran almost every frame in the new slice, averaging 1.35 ms of fragment work across all frames. The main 3D pass accounted for 3.15 ms/frame across vertex and fragment work.
+
+- Excluding paused intervals, seven complete standing windows had a median of 120.0 FPS. Of 77 complete ordinary-play windows, 48 were below 115 FPS and 23 below 100 FPS. Median was 110.2 FPS and the slowest frame was 52.82 ms. The report retained 562 frame windows with zero drops.
+- One ordinary-play `source.wesl` opaque variant compiled with `msaa=4` and `cull=none`. It occurred during the first-use objective. Zero compile events were dropped. The specific triggering action is **not tested**.
+- Across the full profile, `render_views` averaged 4.79 ms, with p99 bounded by 11.50 ms. Its worst samples fell outside active objective play.
+- Separate standing compositor pacing, the full O1/O9 scene matrices, the O20 comparative crowbar test, F3/F4, and Windows runtime are **not tested** in this capture.
+
 ## O18/O47 lazy attention, PVS-culled shadows, and culled animation (2026-12-01)
 
 Target heavy-crowd and multi-sector CPU scaling (`crates/hl2-simulation/src/attention.rs`, `crates/hl2-bevy/src/{shadows.rs,shadows/caster.rs,visibility.rs,rendering/animated.rs}`), A/B measured on packaged release `bin/hl2-bevy` (`9ad7854f` baseline vs HEAD on Apple M1 Pro / Metal):
