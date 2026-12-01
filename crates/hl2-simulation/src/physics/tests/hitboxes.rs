@@ -75,7 +75,7 @@ fn traces_hit_posed_hitboxes_that_never_touch_or_wake_a_body() {
     // A box resting inside the hitbox's reach (no gravity) falls asleep untouched.
     let body = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
-            .translation(vector![44. * SCALE, 0., 60. * SCALE])
+            .translation(Vec3::new(44. * SCALE, 0., 60. * SCALE))
             .gravity_scale(0.),
     );
     physics.colliders.insert_with_parent(
@@ -97,8 +97,8 @@ fn traces_hit_posed_hitboxes_that_never_touch_or_wake_a_body() {
         assert!(near(shot_down(&physics), 64. + lift));
     }
     assert!(physics.bodies[body].is_sleeping());
-    let moved = physics.bodies[body].translation() - vector![44. * SCALE, 0., 60. * SCALE];
-    assert!(moved.norm() < 1e-6, "{moved}");
+    let moved = physics.bodies[body].translation() - Vec3::new(44. * SCALE, 0., 60. * SCALE);
+    assert!(moved.length() < 1e-6, "{moved}");
     assert!(physics.narrow.contact_pairs().all(|pair| {
         !physics.is_trace_only(pair.collider1) && !physics.is_trace_only(pair.collider2)
     }));

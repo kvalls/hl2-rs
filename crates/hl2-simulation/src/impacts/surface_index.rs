@@ -7,10 +7,9 @@ use glam::Vec3 as GVec3;
 use modkit_core::{decals, Surface, World};
 use rapier3d::parry::{
     bounding_volume::Aabb,
-    partitioning::{Qbvh, QbvhDataGenerator},
-    query::visitors::BoundingVolumeIntersectionsVisitor,
+    math::Vector,
+    partitioning::{Bvh, BvhBuildStrategy},
 };
-use rapier3d::prelude::Point;
 
 /// A lightmap sample may fall outside its triangle: barycentric weights down to -0.01 reach up
 /// to 2% of the triangle's extent past its box (plus rounding).
@@ -21,7 +20,7 @@ const SAMPLE_DEPTH: f32 = 1.;
 
 /// The triangles of a surface list by box: one leaf per triangle of a drawn surface.
 pub(crate) struct SurfaceIndex {
-    tree: Qbvh<u32>,
+    tree: Bvh,
     build_time: std::time::Duration,
     /// (surface, triangle) of each leaf, in surface then triangle order.
     triangles: Vec<(u32, u32)>,
@@ -39,30 +38,9 @@ fn drawn_triangles(surface: &Surface) -> usize {
 
 fn aabb((min, max): (GVec3, GVec3)) -> Aabb {
     Aabb::new(
-        Point::new(min.x, min.y, min.z),
-        Point::new(max.x, max.y, max.z),
+        Vector::new(min.x, min.y, min.z),
+        Vector::new(max.x, max.y, max.z),
     )
-}
-
-/// Each leaf's triangle box, widened by the lightmap sample slack.
-struct Boxes<'a>(&'a [Surface], &'a [(u32, u32)]);
-impl QbvhDataGenerator<u32> for Boxes<'_> {
-    fn size_hint(&self) -> usize {
-        self.1.len()
-    }
-    fn for_each(&mut self, mut f: impl FnMut(u32, Aabb)) {
-        for (leaf, &(s, t)) in self.1.iter().enumerate() {
-            let surface = &self.0[s as usize];
-            let corners = [0, 1, 2].map(|k| {
-                let index = surface.indices[3 * t as usize + k];
-                surface.vertices[index as usize].position
-            });
-            let min = corners[0].min(corners[1]).min(corners[2]);
-            let max = corners[0].max(corners[1]).max(corners[2]);
-            let slack = (max - min) * SAMPLE_SLACK + GVec3::splat(SAMPLE_MARGIN);
-            f(leaf as u32, aabb((min - slack, max + slack)));
-        }
-    }
 }
 
 impl SurfaceIndex {
@@ -72,8 +50,20 @@ impl SurfaceIndex {
             .filter(|&(s, _)| !surfaces[s].background)
             .map(|(s, t)| (s as u32, t as u32))
             .collect();
-        let mut tree = Qbvh::new();
-        tree.clear_and_rebuild(Boxes(surfaces, &triangles), 0.);
+        let tree = Bvh::from_iter(
+            BvhBuildStrategy::default(),
+            triangles.iter().enumerate().map(|(leaf, &(s, t))| {
+                let surface = &surfaces[s as usize];
+                let corners = [0, 1, 2].map(|k| {
+                    let index = surface.indices[3 * t as usize + k];
+                    surface.vertices[index as usize].position
+                });
+                let min = corners[0].min(corners[1]).min(corners[2]);
+                let max = corners[0].max(corners[1]).max(corners[2]);
+                let slack = (max - min) * SAMPLE_SLACK + GVec3::splat(SAMPLE_MARGIN);
+                (leaf, aabb((min - slack, max + slack)))
+            }),
+        );
         Self {
             tree,
             triangles,
@@ -92,14 +82,8 @@ impl SurfaceIndex {
     }
     /// The drawn triangles whose boxes meet `bounds`, as (surface, triangle) in order.
     pub fn near(&self, bounds: (GVec3, GVec3)) -> Vec<(usize, usize)> {
-        let mut leaves = Vec::new();
-        let mut visit = |leaf: &u32| {
-            leaves.push(*leaf);
-            true
-        };
         let bounds = aabb(bounds);
-        let mut visitor = BoundingVolumeIntersectionsVisitor::new(&bounds, &mut visit);
-        self.tree.traverse_depth_first(&mut visitor);
+        let mut leaves: Vec<u32> = self.tree.intersect_aabb(&bounds).collect();
         leaves.sort_unstable();
         (leaves.into_iter())
             .map(|leaf| self.triangles[leaf as usize])
@@ -116,13 +100,12 @@ struct IndexReport {
 }
 
 impl super::Impacts {
-    /// Map-load diagnostic. Payload counts used triangle records, tree nodes and proxies.
+    /// Map-load diagnostic. Payload counts used triangle records and BVH heap storage.
     pub fn decal_index_report(&self) -> Option<impl serde::Serialize> {
         let index = self.world_index.as_ref()?;
         let bytes = std::mem::size_of_val(index.triangles.as_slice())
             + std::mem::size_of_val(index.surface_triangles.as_slice())
-            + std::mem::size_of_val(index.tree.raw_nodes())
-            + std::mem::size_of_val(index.tree.raw_proxies());
+            + index.tree.heap_memory_size();
         Some(IndexReport {
             triangles: index.triangles.len(),
             payload_bytes: bytes,

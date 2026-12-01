@@ -272,23 +272,28 @@ impl Impacts {
         self.surfaceprops
             .values()
             .map(String::as_str)
-            .chain([FLESH])
-            .chain(npc::SURFACES)
             .flat_map(|p| {
                 ["bulletimpact", "stepleft", "stepright"].map(|key| self.property(p, key))
             })
-            // PrecachePhysicsSounds covers every surface's step sounds: the player stands on
-            // props too.
-            .chain(self.vphysics_props.iter().flat_map(|p| {
-                [
-                    "impacthard",
-                    "impactsoft",
-                    "bulletimpact",
-                    "stepleft",
-                    "stepright",
-                ]
-                .map(|key| self.property(p, key))
-            }))
+            // PrecachePhysicsSounds covers every surface's step sounds (the player stands on
+            // props too) plus flesh/NPC hard and soft physics impacts.
+            .chain(
+                self.vphysics_props
+                    .iter()
+                    .map(String::as_str)
+                    .chain([FLESH])
+                    .chain(npc::SURFACES)
+                    .flat_map(|p| {
+                        [
+                            "impacthard",
+                            "impactsoft",
+                            "bulletimpact",
+                            "stepleft",
+                            "stepright",
+                        ]
+                        .map(|key| self.property(p, key))
+                    }),
+            )
             .flatten()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()

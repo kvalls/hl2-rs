@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-01 — Merge `upstream/main` (Rapier 0.36.1 & `DecalModulate`)
+
+- Changed — merge `upstream/main` (`ebda8e9f`) into `orbitalman/performance_research`:
+  - Upgrade to `rapier3d` `0.36.1` (`glam` math, `DefaultBroadPhase`/`BroadPhaseBvh` + `as_query_pipeline`, `physics/hooks.rs` `ModifiableManifold` & `filter_sleeping_contacts`, `and_groups`, `SoftBodySet`), removing the Rapier 0.26 `physics/broad_phase.rs` and `physics/queries.rs` workarounds while preserving `hitboxes.rs`, `model_colliders.rs`, `shadow_push.rs`, `BrushSet`, pickup physics, and gated `player_shadow` CCD.
+  - Add `TRACE_ONLY_NPC_GROUPS` (`InteractionTestMode::Or` with `Group::NONE` filter) paired with `InteractionTestMode::Or` on `QUERY_GROUPS` and `PICK_GROUPS` so studio hitboxes and hull-NPC model colliders never create `BroadPhaseBvh` pairs or wake sleeping dynamic bodies while remaining hit by traces, restoring strict zero-pair assertions in `physics/tests.rs` and `physics/tests/hitboxes.rs`.
+  - Port `crates/hl2-simulation/src/impacts/surface_index.rs` (`SurfaceIndex`) from `Qbvh` to `parry3d::partitioning::Bvh`.
+  - Merge upstream's `DecalModulate` two-term `mod2x_blend` (`crates/hl2-bevy/assets/shaders/source.wesl`, `crates/hl2-bevy/src/rendering/material.rs`) with branch shader/material specialization (`SOURCE_MAY_DISCARD`, `SOURCE_MODEL_LIT`, `SOURCE_ENVMAP`, `casts_depth`, dynamic material/light slots) and take upstream's owned test fixes and 8 updated Rapier 0.36 replay expectations.
+  - Extend `Impacts::required_sound_requests` (`crates/hl2-simulation/src/impacts.rs`) to also preload `"impacthard"` and `"impactsoft"` for `FLESH` and `npc::SURFACES` (covering `Flesh.ImpactHard` variants such as `physics/body/body_medium_impact_hard5.wav` triggered in `luggage-shove`), and update the reviewed Rapier 0.36 expectations for `pallet-on-npc-hull` (`t445..t460` `.io` `42/30`) and `crate-on-box-stack` (`t40..t310` `ray` `715` resting on stack).
+  - Lock `scripts/checks/architecture-baseline.json` via `ACCEPT_GROWTH=1` after merging `upstream/main`: `physics.rs` (`3062 -> 2984`), `hl2-simulation` glob imports (`13 -> 11`), duplicate blocks (`-2`), and function line counts all tightened, while `min_tests.hl2-simulation` adjusted `930 -> 921` after removing the obsolete Rapier 0.26 `broad_phase`/`queries` workaround unit tests (and `min_tests.hl2-bevy` `333 -> 335`, `hl2-debug` `131 -> 132`).
+- Why — bring in `upstream/main`'s Rapier 0.36.1 upgrade, `DecalModulate` train-crack fix, and test/replay updates cleanly without losing branch features or optimizations.
+- Tested how — workspace validation (`architecture`, `replay_coords`, 146 Python tests, all 4 plugin selections, workspace unit tests including `hl2-simulation` 921 passed & `hl2-bevy` 335 passed, strict `clippy`, `fmt`), Windows check (`cargo check --target x86_64-pc-windows-gnu`), targeted owned tests (`owned_explosion_materials_decode_with_correct_blend_modes`, `owned_weapon_columns_follow_campaign_loadouts_then_weapon_can_use`, `owned_train_window_cracks_attach_to_the_cars_glass`: 3/3 passed), release `benchmark_station02_physics_step` on `d1_trainstation_02` (resting median `0.014 ms`, max `0.046 ms`; active median `0.063 ms`, max `0.550 ms`), and full packaged replay suite (`114/114` passed, 0 failed).
+- Still broken or not tested — Windows runtime is **not tested**.
+
 ## 2026-12-01 — Keep active weapon when running `impulse 101` / `F3`
 
 - Changed — update `Gameplay::request_loadout` (`crates/hl2-bevy/src/gameplay.rs`) so both
@@ -1745,6 +1758,16 @@
 - Result: The automatic run rejected an invalid token, kept the same PID and map with the console closed, reused the authenticated endpoint on repeat attach and removed credentials on normal exit. Manual activation and startup RCON remained functional.
 - Still broken or not tested: The first capture checked UI before the startup transition settled, so the replacement fixture waits for the expected gameplay state. Windows and Linux runtime attachment, windowed focus and separate idle CPU timing are **not tested**. Builds with the manual command but without the new endpoint still need manual activation.
 - Next: Use the updated skill with an ordinary running game.
+
+## 2026-11-27 session 74: dependency replays explained, main past the dependencies, rapier 0.36 compiles (Claude Code desktop, claude-opus-5-5)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-5`. No subagents.
+- Changed: main fast-forwarded eae5fea -> f1b7bf8 (glam 0.33, symphonia 0.6.1, zip 9.8.2, rfd 0.18.0, OnQueueMoved). wip/session73-rapier rebased onto main and completed to compile (51ba76f, c538b4c: query iterators, by-value vectors, ShapeIntersection, dynamic-only awake count, full inverse inertia, RigidBodyBuilder::pose, and_groups, one shared ray cast; architecture baseline locked lower). wip/session74-20261127: the two stale owned-install test expectations (SDK Weapon_CanUse; installed VMTs) and an owned test dumping the train car's materials and crack pieces.
+- Why: owner decision 2026-11-26 (update every dependency); owner priority d1_trainstation_01 (the car's window cracks).
+- Tested how: bisect build (989753f + glam 0.33, own worktree and target) and the two replays on it; the same two replays alone on the v2 binary (JOBS=1); rapier branch: strict workspace Clippy, fmt, architecture, hl2-simulation release tests (860 passed); packaged ride view of d1_trainstation_01 at 70 s (ours) against the map's I/O and native's I/O log timing.
+- Result: see STATUS "Current session 74". The two "real" replay changes were a JOBS=3 timing flake; rapier 0.36 compiles and passes the unit tests.
+- Still broken or not tested: rapier's packaged build, replays and regression (background chain at the handoff); the crack test's output; the hl2-simulation owned tests with the updated expectations (not compiled); the cracks themselves (not drawn on the car's glass); native capture of the ride not taken this session; the shader-family smoke runs.
+- Next: artifacts/s74/next-session-prompt.txt.
 
 ## 2026-11-26 session 73: Bevy 0.20.1 runs; dependency updates (Claude Code desktop, claude-opus-5-5)
 

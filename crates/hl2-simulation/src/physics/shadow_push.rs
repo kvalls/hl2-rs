@@ -1,14 +1,12 @@
 //! What lets the player's physics shadow push a body (CBasePlayer's shadow controller).
 
 use super::{
-    pose, vector, Physics, NPC_GROUP, PLAYER_PUSH_MASS_LIMIT, PLAYER_PUSH_SPEED_LIMIT,
+    and_groups, pose, vector, Physics, NPC_GROUP, PLAYER_PUSH_MASS_LIMIT, PLAYER_PUSH_SPEED_LIMIT,
     PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SHADOW_GROUP,
 };
 use glam::{Quat, Vec3};
 use rapier3d::parry::query::ShapeCastOptions;
-use rapier3d::prelude::{
-    Collider, ColliderHandle, Cuboid, Group, InteractionGroups, QueryFilter, RigidBodyHandle,
-};
+use rapier3d::prelude::{Collider, ColliderHandle, Cuboid, Group, QueryFilter, RigidBodyHandle};
 
 /// Inputs for the player shadow's ahead-of-contact shape sweep.
 pub(super) struct ShadowSweep {
@@ -44,7 +42,7 @@ impl Physics {
         }
         b.colliders().iter().any(|collider| {
             self.narrow.contact_pairs_with(*collider).any(|pair| {
-                if !pair.has_any_active_contact
+                if !pair.has_any_active_contact()
                     || self.world_sides.shadow.contains(&pair.collider1)
                     || self.world_sides.shadow.contains(&pair.collider2)
                 {
@@ -62,7 +60,7 @@ impl Physics {
                     .and_then(|h| self.bodies.get(h))
                     .is_none_or(|o| !o.is_dynamic() || o.mass() > PLAYER_PUSH_MASS_LIMIT);
                 immovable
-                    && pair.manifolds.iter().any(|m| {
+                    && pair.manifolds().iter().any(|m| {
                         let n = m.data.normal * sign;
                         !m.data.solver_contacts.is_empty()
                             && Vec3::new(n.x, n.y, n.z).dot(direction) > 0.7
@@ -88,7 +86,7 @@ impl Physics {
                 })
         };
         let filter = QueryFilter::default()
-            .groups(InteractionGroups::new(
+            .groups(and_groups(
                 SHADOW_GROUP,
                 Group::ALL
                     .difference(PROJECTILE_GROUP)
@@ -100,13 +98,11 @@ impl Physics {
             .predicate(&skip);
         let delta = sweep.velocity * sweep.dt;
         let mut velocity = sweep.velocity;
-        if let Some((collider, hit)) = self.query.cast_shape(
-            (&self.bodies, &self.colliders),
+        if let Some((collider, hit)) = self.queries(filter).cast_shape(
             &pose(sweep.position + sweep.skin_offset, Quat::IDENTITY),
-            &vector(delta),
+            vector(delta),
             &shape,
             ShapeCastOptions::with_max_time_of_impact(1.),
-            filter,
         ) {
             let n = Vec3::new(hit.normal1.x, hit.normal1.y, hit.normal1.z);
             let other = self.colliders.get(collider).and_then(|c| c.parent());
@@ -138,9 +134,9 @@ impl Physics {
         let next_pos = vector(position);
         let next_vel = vector(velocity);
         let unchanged = self.bodies.get(handle).is_some_and(|body| {
-            (body.translation() - next_pos).norm_squared() <= 1e-10
-                && (body.linvel() - next_vel).norm_squared() <= 1e-10
-                && next_vel.norm_squared() <= 1e-10
+            (body.translation() - next_pos).length_squared() <= 1e-10
+                && (body.linvel() - next_vel).length_squared() <= 1e-10
+                && next_vel.length_squared() <= 1e-10
         });
         if !unchanged {
             if let Some(body) = self.bodies.get_mut(handle) {

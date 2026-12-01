@@ -2,7 +2,9 @@
 //! `SourceMaterial` a material definition makes.
 use super::{MaterialData, ModelLighting, SourceMaterial};
 use bevy::pbr::MeshPipelineKey;
-use bevy::render::render_resource::Face;
+use bevy::render::render_resource::{
+    BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
+};
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -349,6 +351,7 @@ pub struct MaterialKey {
     model_lit: bool,
     envmap: bool,
     translucent: bool,
+    modulate: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -363,6 +366,7 @@ impl From<&SourceMaterial> for MaterialKey {
                 material.alpha,
                 AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply
             ),
+            modulate: matches!(material.alpha, AlphaMode::Multiply),
         }
     }
 }
@@ -414,6 +418,11 @@ impl bevy::pbr::Material for SourceMaterial {
             if key.bind_group_data.envmap {
                 fragment.shader_defs.push("SOURCE_ENVMAP".into());
             }
+            if key.bind_group_data.modulate
+                && let Some(Some(target)) = fragment.targets.first_mut()
+            {
+                target.blend = Some(mod2x_blend(target.blend));
+            }
         }
         Ok(())
     }
@@ -427,6 +436,22 @@ fn casts_depth(translucent: bool, mesh_key: MeshPipelineKey) -> bool {
     !translucent
         || mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS)
             != MeshPipelineKey::BLEND_OPAQUE
+}
+
+/// DecalModulate (SDK DecalModulate_dx9.cpp): BlendFunc(DST_COLOR, SRC_COLOR), so the frame
+/// becomes src x dst + dst x src = 2 x src x dst. The scene renders into an 8-bit target, which
+/// clamps the fragment output to 0..1 before blending: Bevy's Multiply (Dst x Src) could only
+/// darken, and the train's glass cracks (grey with brighter lines) changed no pixel. With both
+/// terms the shader returns half the multiplier and keeps brightening up to 2 (linear).
+fn mod2x_blend(current: Option<BlendState>) -> BlendState {
+    BlendState {
+        color: BlendComponent {
+            src_factor: BlendFactor::Dst,
+            dst_factor: BlendFactor::Src,
+            operation: BlendOperation::Add,
+        },
+        alpha: current.map_or(BlendComponent::OVER, |blend| blend.alpha),
+    }
 }
 
 /// Bevy's prepass culls nothing unless the material says so. A motion prepass must match the
@@ -973,5 +998,15 @@ mod tests {
         let sky_key = MaterialKey::from(&sky);
         assert!(!sky_key.model_lit);
         assert!(!sky_key.envmap);
+    }
+
+    #[test]
+    fn decal_modulate_blends_both_terms_and_keeps_the_alpha_blend() {
+        let blend = mod2x_blend(Some(BlendState::ALPHA_BLENDING));
+        assert_eq!(blend.color.src_factor, BlendFactor::Dst);
+        assert_eq!(blend.color.dst_factor, BlendFactor::Src);
+        assert_eq!(blend.color.operation, BlendOperation::Add);
+        assert_eq!(blend.alpha, BlendState::ALPHA_BLENDING.alpha);
+        assert_eq!(mod2x_blend(None).alpha, BlendComponent::OVER);
     }
 }

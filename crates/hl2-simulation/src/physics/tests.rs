@@ -378,8 +378,8 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     // (impact damage input) and the box stops at the hull face.
     let body = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
-            .translation(vector![160. * SCALE, 0., 40. * SCALE])
-            .linvel(vector![-600. * SCALE, 0., 0.])
+            .translation(Vec3::new(160. * SCALE, 0., 40. * SCALE))
+            .linvel(Vec3::new(-600. * SCALE, 0., 0.))
             .gravity_scale(0.)
             .additional_mass(5.),
     );
@@ -401,7 +401,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     // placed across the model column's face touches only the hull.
     let inside = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
-            .translation(vector![4. * SCALE, 0., 30. * SCALE])
+            .translation(Vec3::new(4. * SCALE, 0., 30. * SCALE))
             .gravity_scale(0.),
     );
     physics.colliders.insert_with_parent(
@@ -602,9 +602,9 @@ fn dropped_weapons_let_players_and_npcs_through_but_not_traces() {
     for blocked in [PLAYER_GROUPS, DEBRIS_GROUPS] {
         assert!(!groups.test(blocked));
     }
-    assert!(!groups.test(InteractionGroups::new(HULL_GROUP, Group::ALL)));
-    assert!(!groups.test(InteractionGroups::new(SHADOW_GROUP, Group::ALL)));
-    assert!(groups.test(InteractionGroups::new(Group::GROUP_1, Group::ALL)));
+    assert!(!groups.test(and_groups(HULL_GROUP, Group::ALL)));
+    assert!(!groups.test(and_groups(SHADOW_GROUP, Group::ALL)));
+    assert!(groups.test(and_groups(Group::GROUP_1, Group::ALL)));
     // Bullets and the gravity gun still find it.
     let shot = physics.ray(Vec3::new(0., 200., 40.), Vec3::X, 200.);
     assert!(shot.is_some());
@@ -672,7 +672,7 @@ fn picked_up_debris_hits_npcs_until_it_sleeps() {
         ],
     });
     let mut physics = Physics::new(&world);
-    let hull = InteractionGroups::new(
+    let hull = and_groups(
         HULL_GROUP,
         Group::ALL
             .difference(PROJECTILE_GROUP)
@@ -706,6 +706,36 @@ fn picked_up_debris_hits_npcs_until_it_sleeps() {
     assert_eq!(groups(&physics), DEBRIS_GROUPS);
 }
 #[test]
+fn a_prop_created_asleep_stays_asleep_on_fixed_geometry() {
+    // The synthetic prop rests on a static copy of itself. With SF_PHYSPROP_START_ASLEEP
+    // the fixed body under it never wakes it (IVP tests only moving objects; Rapier
+    // 0.36 wakes a body on every new contact unless the contact filter drops it).
+    for (flags, asleep) in [("1", true), ("0", false)] {
+        let mut world = native_prop_world();
+        let mut floor = world.model_instances[0].clone();
+        floor.origin.z -= 40.;
+        world.model_instances[0].kind = "prop_physics".into();
+        world.model_instances[0].entity = Some(0);
+        world.model_instances.push(floor);
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "prop_physics".into()),
+                ("spawnflags".into(), flags.into()),
+            ],
+        });
+        let mut physics = Physics::new(&world);
+        let body = physics.dynamic[&0];
+        let start = physics.bodies[body].translation();
+        for _ in 0..20 {
+            physics.tick(TICK);
+        }
+        assert_eq!(physics.bodies[body].is_sleeping(), asleep, "flags {flags}");
+        if asleep {
+            assert_eq!(physics.bodies[body].translation(), start);
+        }
+    }
+}
+#[test]
 fn hinged_prop_keeps_its_pivot_while_ropes_stay_off() {
     let (mut physics, body) = constrained_prop(&[
         ("classname", "phys_hinge"),
@@ -721,9 +751,9 @@ fn hinged_prop_keeps_its_pivot_while_ropes_stay_off() {
     );
     let pivot = physics.bodies[body]
         .position()
-        .inverse_transform_point(&Point::from(vector(Vec3::new(100., 200., 60.))));
+        .inverse_transform_point(vector(Vec3::new(100., 200., 60.)));
     // A push off the hinge axis: it swings about it instead of falling.
-    physics.bodies[body].set_linvel(vector![2., 0., 0.], true);
+    physics.bodies[body].set_linvel(Vec3::new(2., 0., 0.), true);
     for _ in 0..200 {
         physics.tick(TICK);
     }
@@ -814,7 +844,7 @@ fn authored_vphysics_props_use_phy_mass_pieces_damping_and_surface_material() {
     assert!((body.mass() - 70.).abs() < 1e-3);
     let scaled_inertia = body.mass_properties().local_mprops.principal_inertia();
     // 2x mass and a 0.5 / 2 inertia multiplier: half the tensor.
-    assert!((scaled_inertia - inertia * 0.5).norm() < inertia.norm() * 1e-3);
+    assert!((scaled_inertia - inertia * 0.5).length() < inertia.length() * 1e-3);
 }
 #[test]
 fn loose_pickups_use_the_weapon_collision_group_and_disable_when_collected() {
@@ -1108,13 +1138,13 @@ fn moving_overlap_reports_start_solid_and_allows_an_exit() {
     let maxs = Vec3::new(1., 1., 2.);
     let mut rapier = Physics::default();
     rapier.colliders.insert(
-        ColliderBuilder::cuboid(5. * SCALE, 8. * SCALE, 50. * SCALE).translation(vector![
+        ColliderBuilder::cuboid(5. * SCALE, 8. * SCALE, 50. * SCALE).translation(Vec3::new(
             15. * SCALE,
             0.,
-            50. * SCALE
-        ]),
+            50. * SCALE,
+        )),
     );
-    rapier.query.update(&rapier.colliders);
+    rapier.refresh_queries();
     for physics in [Physics::new(&clip_box(1)), rapier] {
         let start = Vec3::new(15., 0., 40.);
         let exit = physics.trace_hull(start, Vec3::new(-5., 0., 40.), mins, maxs);
@@ -1134,7 +1164,7 @@ fn convex_box(min: Vec3, max: Vec3, polyhedron: bool) -> ColliderBuilder {
         for x in [-half.x, half.x] {
             for y in [-half.y, half.y] {
                 for z in [-half.z, half.z] {
-                    vertices.push(Point::from(vector(Vec3::new(x, y, z))));
+                    vertices.push(vector(Vec3::new(x, y, z)));
                 }
             }
         }
@@ -1153,7 +1183,7 @@ fn convex_prop_wall_preserves_jump_and_tangent_motion() {
             Vec3::new(1000., 1000., 0.),
             polyhedron,
         ));
-        open.query.update(&open.colliders);
+        open.refresh_queries();
         let mut walled = Physics::default();
         walled.colliders.insert(convex_box(
             Vec3::new(-1000., -1000., -100.),
@@ -1165,7 +1195,7 @@ fn convex_prop_wall_preserves_jump_and_tangent_motion() {
             Vec3::new(100., 1000., 300.),
             polyhedron,
         ));
-        walled.query.update(&walled.colliders);
+        walled.refresh_queries();
         let start = Vec3::new(15.96875, 0., 100.);
         let tangent = walled.trace_hull(
             start,
@@ -1207,19 +1237,22 @@ fn rotated_convex_edge_bevel_allows_clearance_and_blocks_fast_crossing() {
             convex_box(Vec3::new(-2., -4., -6.), Vec3::new(2., 4., 6.), polyhedron)
                 .position(pose(Vec3::ZERO, rotation)),
         );
-        physics.query.update(&physics.colliders);
+        physics.refresh_queries();
         let start = Vec3::new(5.968779, 5.9419513, 6.3287473);
         let half = Vec3::new(1., 2., 3.);
         // This box is separated by an edge-cross-edge axis by .4119 units,
         // while all convex-face and player XYZ projections overlap.
         let collider = &physics.colliders[handle];
-        assert!(!rapier3d::parry::query::intersection_test(
-            collider.position(),
-            collider.shape(),
-            &pose(start, Quat::IDENTITY),
-            &Cuboid::new(vector(half)),
-        )
-        .unwrap());
+        assert!(
+            !rapier3d::parry::query::intersection_test(
+                collider.position(),
+                collider.shape(),
+                &pose(start, Quat::IDENTITY),
+                &Cuboid::new(vector(half)),
+            )
+            .unwrap()
+            .intersecting
+        );
         assert!(!physics.trace_hull(start, start, -half, half).start_solid);
         let enter = physics.trace_hull(start, Vec3::ZERO, -half, half);
         assert!((enter.fraction - 0.05053343).abs() < 0.00001);
@@ -1238,34 +1271,34 @@ fn convex_cache_tracks_translation_rotation_shape_and_disabled_state() {
     let start = Vec3::X * 20.;
     let mins = -Vec3::ONE;
     let maxs = Vec3::ONE;
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     let initial = physics.trace_hull(start, Vec3::ZERO, mins, maxs);
     for i in 0..1000 {
         let t = Vec3::new((i as f32 * 0.17).sin() * 4., (i as f32 * 0.09).cos(), 0.);
         physics.colliders[handle].set_position(pose(t, Quat::IDENTITY));
-        physics.query.update(&physics.colliders);
+        physics.refresh_queries();
         physics.trace_hull(start + t, t, mins, maxs);
     }
     physics.colliders[handle].set_position(pose(Vec3::ZERO, Quat::IDENTITY));
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     assert_eq!(
         physics.trace_hull(start, Vec3::ZERO, mins, maxs).fraction,
         initial.fraction
     );
     physics.colliders[handle].set_shape(SharedShape::cuboid(4. * SCALE, 2. * SCALE, 2. * SCALE));
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     assert!(physics.trace_hull(start, Vec3::ZERO, mins, maxs).fraction < initial.fraction);
     physics.colliders[handle].set_position(pose(
         Vec3::ZERO,
         Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
     ));
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     assert!(
         (physics.trace_hull(start, Vec3::ZERO, mins, maxs).fraction - initial.fraction).abs()
             < 0.00001
     );
     physics.colliders[handle].set_enabled(false);
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     assert_eq!(
         physics.trace_hull(start, Vec3::ZERO, mins, maxs).fraction,
         1.
@@ -1358,11 +1391,11 @@ fn physics_objects_pass_clip_only_brushes_but_rest_on_solid_ones() {
         let mut physics = Physics::new(&clip_box(contents));
         let body = physics
             .bodies
-            .insert(RigidBodyBuilder::dynamic().translation(vector![
+            .insert(RigidBodyBuilder::dynamic().translation(Vec3::new(
                 15. * SCALE,
                 0.,
-                110. * SCALE
-            ]));
+                110. * SCALE,
+            )));
         physics.colliders.insert_with_parent(
             ColliderBuilder::ball(4. * SCALE).density(100.),
             body,
@@ -1396,10 +1429,10 @@ fn melee_box_sweep_reaches_a_nearby_offset_target_but_not_outside_its_width() {
     let mut physics = Physics::default();
     physics.colliders.insert(
         ColliderBuilder::cuboid(5. * SCALE, 5. * SCALE, 5. * SCALE)
-            .translation(vector![40. * SCALE, 20. * SCALE, 0.])
+            .translation(Vec3::new(40. * SCALE, 20. * SCALE, 0.))
             .user_data(1),
     );
-    physics.query.update(&physics.colliders);
+    physics.refresh_queries();
     assert!(physics.impact_ray(Vec3::ZERO, Vec3::X, 75.).is_none());
     assert_eq!(
         physics
@@ -1421,8 +1454,8 @@ fn melee_box_sweep_reaches_a_nearby_offset_target_but_not_outside_its_width() {
 fn touching_floor_allows_standing_but_penetration_does_not() {
     let mut p = Physics::default();
     p.colliders
-        .insert(ColliderBuilder::cuboid(10., 10., 1.).translation(vector![0., 0., -1.]));
-    p.query.update(&p.colliders);
+        .insert(ColliderBuilder::cuboid(10., 10., 1.).translation(Vec3::new(0., 0., -1.)));
+    p.refresh_queries();
     let mins = Vec3::new(-16., -16., 0.);
     let maxs = Vec3::new(16., 16., 72.);
     assert!(!p.trace_hull(Vec3::ZERO, Vec3::ZERO, mins, maxs).start_solid);
@@ -1798,12 +1831,12 @@ pub(super) fn shadow_scene(mass: f32, gravity: bool, z: f32) -> (Physics, RigidB
     let mut physics = Physics::new(&World::default());
     physics.colliders.insert(
         ColliderBuilder::cuboid(2000. / 39.37, 2000. / 39.37, 8. / 39.37)
-            .translation(vector![0., 0., -8. / 39.37])
+            .translation(Vec3::new(0., 0., -8. / 39.37))
             .friction(0.8),
     );
     let body = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
-            .translation(vector![40. / 39.37, 0., z / 39.37])
+            .translation(Vec3::new(40. / 39.37, 0., z / 39.37))
             .gravity_scale(if gravity { 1. } else { 0. })
             .additional_mass(mass),
     );
@@ -1822,16 +1855,16 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     // Two 16-unit boxes with the prop skin dropped onto a floor plate (synthetic).
     let mut physics = Physics::new(&World::default());
     physics.colliders.insert(
-        ColliderBuilder::cuboid(2000. * SCALE, 2000. * SCALE, 8. * SCALE).translation(vector![
+        ColliderBuilder::cuboid(2000. * SCALE, 2000. * SCALE, 8. * SCALE).translation(Vec3::new(
             0.,
             0.,
-            -8. * SCALE
-        ]),
+            -8. * SCALE,
+        )),
     );
     let boxes = [9., 26.].map(|z| {
         let body = physics
             .bodies
-            .insert(RigidBodyBuilder::dynamic().translation(vector![0., 0., z * SCALE]));
+            .insert(RigidBodyBuilder::dynamic().translation(Vec3::new(0., 0., z * SCALE)));
         physics.colliders.insert_with_parent(
             ColliderBuilder::cuboid(8. * SCALE, 8. * SCALE, 8. * SCALE)
                 .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)
@@ -1877,7 +1910,7 @@ fn player_shadow_shoves_light_props_but_not_heavy_ones() {
         assert_eq!(x > 41., moves, "{mass} kg box at x {x}");
         // The shadow follows the player and never wanders into the world.
         let (shadow, _) = physics.player_shadow.unwrap();
-        let s = *physics.bodies[shadow].translation() * 39.37;
+        let s = physics.bodies[shadow].translation() * 39.37;
         assert!((s.z - 36.).abs() < 1. && s.x < 20., "{s:?}");
     }
 }
@@ -1956,7 +1989,7 @@ fn player_shadow_ccd_stays_off_at_walk_speed_and_enables_when_fast() {
         !physics.bodies[handle].is_ccd_enabled(),
         "normal walk speed should not enable CCD and force per-tick QBVH rebuilds"
     );
-    physics.bodies[handle].set_linvel(vector![4000. * SCALE, 0., 0.], true);
+    physics.bodies[handle].set_linvel(Vec3::new(4000. * SCALE, 0., 0.), true);
     physics.tick(0.015);
     assert!(
         physics.bodies[handle].is_ccd_enabled(),

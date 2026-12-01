@@ -2,11 +2,15 @@
 //! tick (DESIGN 14b), or a hull-box NPC's model-shaped colliders when its model has none. Only
 //! traces see them (CBaseAnimating::TestHitboxes; the NPC's hull box moves and touches): the
 //! broad phase never holds them, so they form no contact pairs and cost nothing when they move.
-use super::{angles, mat4_pose, npc_hull, npc_trace, vector, Physics, NPC_GROUP, SCALE};
+use super::{
+    angles, mat4_pose, npc_hull, npc_trace, vector, Physics, SCALE, TRACE_ONLY_NPC_GROUPS,
+};
 use crate::npc_probe::CONTENTS_MONSTER;
 use glam::{Mat4, Vec3};
 use modkit_core::{animation::Rig, ModelInstance, World};
-use rapier3d::prelude::{ColliderBuilder, ColliderHandle, ColliderSet, Group, InteractionGroups};
+use rapier3d::prelude::{
+    ActiveCollisionTypes, ActiveHooks, ColliderBuilder, ColliderHandle, ColliderSet,
+};
 
 /// An NPC's studio hitboxes (hitbox set 0) as trace colliders.
 #[derive(Clone, Debug)]
@@ -17,13 +21,18 @@ pub(super) struct StudioHitboxSet {
 }
 
 impl Physics {
-    /// Makes a collider inserted since the last step a trace collider: it never reaches the
-    /// broad phase (see `RecordingBroadPhase::trace_only`).
+    /// Makes a collider inserted since the last step a trace collider: traces still hit it,
+    /// while `TRACE_ONLY_NPC_GROUPS` keeps `BroadPhaseBvh` from forming contact pairs with it.
     pub(super) fn trace_only(&mut self, collider: ColliderHandle) {
-        self.broad.trace_only.insert(collider);
+        if let Some(c) = self.colliders.get_mut(collider) {
+            c.set_collision_groups(TRACE_ONLY_NPC_GROUPS);
+            c.set_active_collision_types(ActiveCollisionTypes::empty());
+            c.set_active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS);
+        }
+        self.world_sides.hitboxes.insert(collider);
     }
     pub(super) fn is_trace_only(&self, collider: ColliderHandle) -> bool {
-        self.broad.trace_only.contains(&collider)
+        self.world_sides.hitboxes.contains(&collider)
     }
     /// An NPC whose model has studio hitboxes traces against them alone: its hull and hitboxes
     /// are added directly, without the render-mesh trimesh that `use_studio_hitboxes` would
@@ -105,9 +114,14 @@ impl Physics {
         publish_queries: bool,
     ) {
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {
-            self.colliders
-                .remove(c, &mut self.islands, &mut self.bodies, false);
-            self.broad.trace_only.remove(&c);
+            self.colliders.remove(
+                c,
+                &mut self.islands,
+                &mut self.bodies,
+                &mut self.soft,
+                false,
+            );
+            self.world_sides.hitboxes.remove(&c);
             self.npc_collider_contents.remove(&c);
             self.collider_materials.remove(&c);
         }
@@ -123,7 +137,7 @@ impl Physics {
             let collider = ColliderBuilder::cuboid(half.x * SCALE, half.y * SCALE, half.z * SCALE)
                 .position(mat4_pose(base * bind * Mat4::from_translation(center)))
                 .user_data(id as u128 + 1)
-                .collision_groups(InteractionGroups::new(NPC_GROUP, Group::ALL));
+                .collision_groups(TRACE_ONLY_NPC_GROUPS);
             let c = self.colliders.insert(collider);
             self.trace_only(c);
             self.npc_collider_contents.insert(c, CONTENTS_MONSTER);

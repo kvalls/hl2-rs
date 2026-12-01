@@ -275,13 +275,15 @@ fn has_spot_lights() -> bool {
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var base = textureSample(base_texture, base_sampler, mesh.uv);
-    // DecalModulate (SDK decalmodulate_dx9.cpp): alpha test, then the frame times twice the
-    // texture (DST_COLOR, SRC_COLOR): grey leaves it unchanged. Unlit and without the tonemap scale.
+    // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
+    // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
+    // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
+    // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
     if material.parameters.z > 1.5 {
         @if(SOURCE_MAY_DISCARD) {
             if base.a < material.parameters.x { discard; }
         }
-        return vec4(srgb_to_linear(base.rgb * 2.0), 1.0);
+        return vec4(0.5 * srgb_to_linear(base.rgb * 2.0), 1.0);
     }
     if material.parameters.w > 1.5 {
         // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h): the second base, at the

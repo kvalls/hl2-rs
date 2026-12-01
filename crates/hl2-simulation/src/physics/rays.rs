@@ -1,10 +1,10 @@
 //! Ray queries against the physics world: shots, impacts, the ground and picking.
 use super::{
-    groups_filter, vector, Collider, ColliderHandle, Physics, Point, RayHit, MASK_SHOT,
-    PICK_GROUPS, QUERY_GROUPS, SCALE,
+    groups_filter, vector, Collider, ColliderHandle, Physics, RayHit, MASK_SHOT, PICK_GROUPS,
+    QUERY_GROUPS, SCALE,
 };
 use glam::Vec3;
-use rapier3d::prelude::{nalgebra, InteractionGroups, QueryFilter, Ray};
+use rapier3d::prelude::{InteractionGroups, QueryFilter, Ray};
 
 impl Physics {
     pub(super) fn hitgroup(&self, handle: ColliderHandle) -> i32 {
@@ -46,18 +46,24 @@ impl Physics {
         distance: f32,
         predicate: &dyn Fn(ColliderHandle, &Collider) -> bool,
     ) -> Option<RayHit> {
+        self.cast_in(QUERY_GROUPS, origin, direction, distance, predicate)
+    }
+    /// One ray cast in `groups` under `predicate`, as a RayHit with its hitgroup and bone.
+    fn cast_in(
+        &self,
+        groups: InteractionGroups,
+        origin: Vec3,
+        direction: Vec3,
+        distance: f32,
+        predicate: &dyn Fn(ColliderHandle, &Collider) -> bool,
+    ) -> Option<RayHit> {
         let ray = Ray::new(
-            Point::from(vector(origin)),
-            vector![direction.x, direction.y, direction.z],
+            vector(origin),
+            Vec3::new(direction.x, direction.y, direction.z),
         );
-        let (h, hit) = self.query.cast_ray_and_get_normal(
-            &self.bodies,
-            &self.colliders,
-            &ray,
-            distance * SCALE,
-            true,
-            groups_filter(QUERY_GROUPS).predicate(&predicate),
-        )?;
+        let (h, hit) = self
+            .queries(groups_filter(groups).predicate(&predicate))
+            .cast_ray_and_get_normal(&ray, distance * SCALE, true)?;
         let id = self.colliders[h].user_data as usize;
         Some(RayHit {
             entity: id.wrapping_sub(1),
@@ -126,26 +132,7 @@ impl Physics {
                             .get(&handle)
                             .is_some_and(|contents| contents & MASK_PLAYERSOLID != 0))
         };
-        let ray = Ray::new(
-            Point::from(vector(origin)),
-            vector![direction.x, direction.y, direction.z],
-        );
-        let (h, hit) = self.query.cast_ray_and_get_normal(
-            &self.bodies,
-            &self.colliders,
-            &ray,
-            distance * SCALE,
-            true,
-            groups_filter(groups).predicate(&predicate),
-        )?;
-        let id = self.colliders[h].user_data as usize;
-        Some(RayHit {
-            entity: id.wrapping_sub(1),
-            position: origin + direction * (hit.time_of_impact / SCALE),
-            normal: Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z),
-            hitgroup: self.hitgroup(h),
-            bone: self.hitbox_bone(h),
-        })
+        self.cast_in(groups, origin, direction, distance, &predicate)
     }
 }
 
@@ -181,20 +168,21 @@ impl Physics {
                     .get(&handle)
                     .is_none_or(|contents| contents & mask != 0)
         };
-        let (handle, hit) = self.query.cast_ray_and_get_normal(
-            &self.bodies,
-            &self.colliders,
-            &Ray::new(
-                Point::from(vector(start)),
-                vector![direction.x, direction.y, direction.z],
-            ),
-            length * SCALE,
-            true,
-            QueryFilter::default()
-                .groups(QUERY_GROUPS)
-                .exclude_sensors()
-                .predicate(&predicate),
-        )?;
+        let (handle, hit) = self
+            .queries(
+                QueryFilter::default()
+                    .groups(QUERY_GROUPS)
+                    .exclude_sensors()
+                    .predicate(&predicate),
+            )
+            .cast_ray_and_get_normal(
+                &Ray::new(
+                    vector(start),
+                    Vec3::new(direction.x, direction.y, direction.z),
+                ),
+                length * SCALE,
+                true,
+            )?;
         Some(RayHit {
             entity: (self.colliders[handle].user_data as usize).wrapping_sub(1),
             position: start + direction * (hit.time_of_impact / SCALE),
@@ -218,20 +206,14 @@ impl Physics {
                 .get(&handle)
                 .is_some_and(|contents| contents & MASK_SOLID_BRUSHONLY != 0)
         };
-        let (_, toi) = self.query.cast_ray(
-            &self.bodies,
-            &self.colliders,
-            &Ray::new(
-                Point::from(vector(start)),
-                nalgebra::vector![direction.x, direction.y, direction.z],
-            ),
-            length * SCALE,
-            true,
-            QueryFilter::default()
-                .groups(QUERY_GROUPS)
-                .exclude_sensors()
-                .predicate(&predicate),
-        )?;
+        let (_, toi) = self
+            .queries(
+                QueryFilter::default()
+                    .groups(QUERY_GROUPS)
+                    .exclude_sensors()
+                    .predicate(&predicate),
+            )
+            .cast_ray(&Ray::new(vector(start), direction), length * SCALE, true)?;
         Some(start + direction * (toi / SCALE))
     }
     /// The `.phy` surfaceprop of the static prop a trace hit (`World::model_surfaceprops`):
@@ -241,20 +223,18 @@ impl Physics {
         if hit.entity != usize::MAX {
             return None;
         }
-        let point = Point::from(vector(hit.position - hit.normal * 0.25));
+        let point = vector(hit.position - hit.normal * 0.25);
         let predicate = |handle: ColliderHandle, collider: &Collider| {
             collider.user_data == 0 && self.collider_materials.contains_key(&handle)
         };
-        let (handle, projection) = self.query.project_point(
-            &self.bodies,
-            &self.colliders,
-            &point,
-            true,
-            QueryFilter::default()
-                .exclude_sensors()
-                .predicate(&predicate),
-        )?;
-        let gap = (projection.point - point).norm() / SCALE;
+        let (handle, projection) = self
+            .queries(
+                QueryFilter::default()
+                    .exclude_sensors()
+                    .predicate(&predicate),
+            )
+            .project_point(point, f32::MAX, true)?;
+        let gap = (projection.point - point).length() / SCALE;
         (projection.is_inside || gap < 0.5).then(|| self.collider_materials[&handle].as_str())
     }
 }

@@ -26,11 +26,25 @@ fn stationary_player_shadow_sleeps_and_stops_reporting_changes() {
         physics.bodies[shadow].is_sleeping(),
         "stationary player shadow should fall asleep"
     );
-    assert_eq!(
-        physics.query.reported,
-        (0, 0),
-        "sleeping player shadow should not report collider changes"
+    assert_eq!(physics.awake_bodies(), 0);
+    let settled = physics.bodies[shadow].translation();
+    physics.update_player_shadow(
+        Vec3::ZERO,
+        Vec3::ZERO,
+        false,
+        true,
+        0.,
+        Vec3::ZERO,
+        None,
+        TICK,
     );
+    physics.tick(TICK);
+    assert!(
+        physics.bodies[shadow].is_sleeping(),
+        "stationary player shadow should stay asleep across stationary updates"
+    );
+    assert_eq!(physics.awake_bodies(), 0);
+    assert_eq!(physics.bodies[shadow].translation(), settled);
 }
 
 #[test]
@@ -64,7 +78,7 @@ fn sleeping_player_shadow_wakes_on_move_and_on_prop_impact() {
         TICK,
     );
     assert!(physics.bodies[shadow].is_sleeping());
-    let pos = *physics.bodies[shadow].translation() / SCALE;
+    let pos = physics.bodies[shadow].translation() / SCALE;
     assert!(
         (Vec3::new(pos.x, pos.y, pos.z) - Vec3::new(0., 0., 36.)).length() < 1e-3,
         "unexpected shadow drift: {pos:?}"
