@@ -322,8 +322,11 @@ fn progress_suffix(out: &mut String, words: &Words, progress: Progress) -> Optio
                 target % 60,
             );
         }
-        Progress::Distance { units } if units > 0. => {
-            let _ = write!(out, " · {:.0} u {}", units.ceil(), words.left);
+        Progress::Distance { units, radius } if units > radius => {
+            let _ = write!(out, " · {:.0} u {}", (units - radius).ceil(), words.left);
+        }
+        Progress::Away { units, radius } => {
+            let _ = write!(out, " · {:.0}/{radius:.0} u", units.min(radius).floor());
         }
         other => {
             let (done, of) = counted(other)?;
@@ -350,9 +353,21 @@ fn task_progress_text_distinguishes_hold_and_reach() {
     assert_eq!(&out[count.unwrap()], "00:02/00:08");
 
     out.clear();
-    progress_suffix(&mut out, &words, Progress::Distance { units: 123.2 });
+    let distance = |units| Progress::Distance { units, radius: 48. };
+    progress_suffix(&mut out, &words, distance(171.2));
     assert_eq!(out, " · 124 u left");
-    assert!(progress_suffix(&mut out, &words, Progress::Distance { units: 0. }).is_none());
+    assert!(progress_suffix(&mut out, &words, distance(47.)).is_none());
+
+    out.clear();
+    progress_suffix(
+        &mut out,
+        &words,
+        Progress::Away {
+            units: 120.,
+            radius: 180.,
+        },
+    );
+    assert_eq!(out, " · 120/180 u");
 }
 
 /// A completed task remains on the HUD for fifteen wall-clock seconds.
@@ -438,9 +453,13 @@ pub fn progress(out: &mut String, progress: Progress, remaining: Option<Duration
     out.clear();
     match progress {
         Progress::None => {}
-        Progress::Distance { units } => {
-            let step = if units < 100. { 1. } else { 10. };
-            let _ = write!(out, "{:.0} u", (units / step).round() * step);
+        Progress::Distance { units, radius } => {
+            let left = (units - radius).max(0.);
+            let step = if left < 100. { 1. } else { 10. };
+            let _ = write!(out, "{:.0} u", (left / step).round() * step);
+        }
+        Progress::Away { units, radius } => {
+            let _ = write!(out, "{:.0}/{radius:.0} u", units.min(radius).floor());
         }
         Progress::Held { seconds, of } => {
             let _ = write!(out, "{:.1} / {of:.1} s", seconds.min(of));

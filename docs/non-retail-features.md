@@ -170,6 +170,9 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
 - `agent_status <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
 - `agent_resume`: prints launch arguments that restart at the current map, eye position, view angles, and open menus (`--map`, `--position`, `--yaw`, `--pitch`, `+gamemenucommand`, `+gameui_activate`, `+showconsole`).
+  For a living player on a gameplay map, the arguments include a map-bound equipment snapshot.
+  The debug plugin restores suit, health, armor, weapons, loaded clips, reserve ammo, and the
+  active weapon. A missing active weapon model uses the normal asynchronous weapon loader.
 
 The `/hl2-session` skill and its cross-platform Python 3 helper scripts (`session.py`,
 `rcon.py`, `watch.py`, `restart.py`) live in
@@ -204,7 +207,11 @@ shows the capture time and, while a profiler records, the trace size. A count su
 from live rolling 1 s FPS via `{"fps_below": {"max_fps": 115.0}}` (or `hold` `while`
 `fps_below`), and objective transitions log to `game.log` for external profiler triggers. The card displays
 hold time as elapsed/target and the distance to a reach objective's completion radius in
-Source units. The task's deadline remains a separate countdown.
+Source units. A negated reach with no facing requirement displays distance from the
+start and the radius to leave, such as `120/180 u`. The task's deadline remains a
+separate countdown. Captions emitted directly by objective hooks last 1.5 times as
+long as a regular runtime caption. Named agent chat and gameplay status captions
+last twice as long.
 
 A task with several mutually exclusive ways to complete it gives its `condition` as
 `{"one_of": [{"id": "crowbar", "title": "...", "condition": {...}, "on_complete": [...]},

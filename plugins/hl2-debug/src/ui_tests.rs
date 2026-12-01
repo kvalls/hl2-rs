@@ -355,6 +355,18 @@ fn spawn_at_preserves_coordinates_and_only_accepts_known_options() {
 }
 
 #[test]
+fn named_chat_broadcast_is_supplied_by_the_debug_plugin() {
+    assert!(hl2_ui::console::commands::find("say_as").is_none());
+    let mut c = console();
+    c.submit("say_as Codex locally refused");
+    c.remote.from_rcon = true;
+    c.submit("say_as Codex first");
+    c.submit("say_as Agy second");
+    c.submit("say_as Player reserved");
+    assert_eq!(c.remote.broadcast, ["Codex: first", "Agy: second"]);
+}
+
+#[test]
 fn mainmenu_and_debug_bindings_come_from_the_plugin() {
     let mut console = console();
     console.set_mode(Mode::Gameplay);

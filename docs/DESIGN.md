@@ -3122,6 +3122,9 @@ existing progress. Keep deadlines and condition evaluation independent. Carry a 
 speaker name with each named remote chat message. Preserve plain RCON chat and keep the caption
 and console rendering on the existing shared chat path. Verify profiling warm-up and sustained
 FPS triggers in a fresh packaged session, and bound trigger lookup to that session's logs.
+For agent restarts, carry a map-bound snapshot of suit, health, armor, weapons and both ammo stores.
+Apply it through the debug plugin after map installation and request the selected weapon through
+the existing asynchronous asset queue when needed.
 
 ### Layers
 

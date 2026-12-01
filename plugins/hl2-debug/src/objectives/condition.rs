@@ -12,9 +12,15 @@ use std::time::Duration;
 pub enum Progress {
     #[default]
     None,
-    /// Units left to the completion radius.
+    /// Distance from the centre of a reach condition and its completion radius.
     Distance {
         units: f32,
+        radius: f32,
+    },
+    /// Distance from the centre and the radius to leave.
+    Away {
+        units: f32,
+        radius: f32,
     },
     Held {
         seconds: f64,
@@ -176,8 +182,20 @@ impl Tracker {
             }
             Condition::OneOf(cases) => self.one_of(cases, eval, cursor),
             Condition::Not(inner) => {
-                // A negated predicate does not share the original predicate's progress.
-                !self.node(inner, eval, cursor, &mut Progress::None)
+                let mut measured = Progress::None;
+                let met = self.node(inner, eval, cursor, &mut measured);
+                if matches!(
+                    inner.as_ref(),
+                    Condition::Reach {
+                        yaw: None,
+                        pitch: None,
+                        ..
+                    }
+                ) && let Progress::Distance { units, radius } = measured
+                {
+                    note(progress, Progress::Away { units, radius });
+                }
+                !met
             }
             Condition::Hold { seconds, during } => {
                 let mut inner = Progress::None;
@@ -345,7 +363,8 @@ fn reach(condition: &Condition, world: &WorldSnapshot<'_>, progress: &mut Progre
     note(
         progress,
         Progress::Distance {
-            units: (units - radius).max(0.),
+            units,
+            radius: *radius,
         },
     );
     let near = |want: Option<f32>, have: f32| {

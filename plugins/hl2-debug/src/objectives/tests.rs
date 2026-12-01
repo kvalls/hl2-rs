@@ -1145,7 +1145,14 @@ fn the_card_text_shows_the_header_capture_budget_and_progress() {
     hud_text::recording(&mut out, &words, &Profiling::default(), None, None);
     assert!(out.is_empty());
 
-    hud_text::progress(&mut out, Progress::Distance { units: 343.4 }, None);
+    hud_text::progress(
+        &mut out,
+        Progress::Distance {
+            units: 343.4,
+            radius: 0.,
+        },
+        None,
+    );
     assert_eq!(out, "340 u");
     hud_text::progress(
         &mut out,
@@ -1895,4 +1902,24 @@ fn fps_below_validates_positive_threshold_and_composes_with_hold() {
     assert_eq!(rig.state("dip"), "active");
     rig.frames(5, 0.1);
     assert_eq!(rig.state("dip"), "completed");
+}
+
+#[test]
+fn leaving_a_radius_reports_distance_from_the_start() {
+    let mut rig = Rig::new(
+        r#"{"id":"away","title":"Away","condition":{"not":{"reach":{"pos":[0,0,0],"radius":180}}}}"#,
+    );
+    rig.eye = Vec3::new(120., 0., 0.);
+    rig.frames(2, 0.1);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(
+        session.task_row(0, Duration::ZERO).progress,
+        Progress::Away {
+            units: 120.,
+            radius: 180.
+        }
+    );
+    rig.eye.x = 181.;
+    rig.frame(0.1);
+    assert_eq!(rig.state("away"), "completed");
 }

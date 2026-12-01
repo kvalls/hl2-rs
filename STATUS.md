@@ -1,5 +1,13 @@
 # STATUS
 
+## Leave-area progress and runtime caption timing (2026-12-01)
+
+A leave-area task shows distance from its starting point against the target radius.
+Direct objective captions use 1.5× the regular visible lifetime. Named agent chat
+and gameplay status captions use 2×. The debug plugin also preserves player equipment
+in agent-managed restarts. The packaged Canals resume matched the saved snapshot
+for every equipment field, and the restarted game produced the same snapshot.
+
 ## Live-session objective progress and named chat (2026-12-01)
 
 Objective cards show elapsed/target hold time and the distance to the reach radius. RCON agents

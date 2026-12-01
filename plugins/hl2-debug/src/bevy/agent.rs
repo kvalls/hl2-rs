@@ -2,7 +2,7 @@
 //! and the simulation.
 use std::collections::BTreeMap;
 
-use crate::agent::{World, npc_dump_line, ui_dump_line};
+use crate::agent::{World, equipment::Equipment, npc_dump_line, ui_dump_line};
 use crate::commands::NpcDumpQuery;
 
 const MAX_NEARBY_NPCS: usize = 12;
@@ -23,7 +23,11 @@ pub fn ui_dump(sim: &hl2_bevy::simulation::Simulation, ui: &mut hl2_bevy::ui_hos
 }
 
 /// Prints the `agent_resume` line: the arguments that restart where the player is.
-pub fn agent_resume(sim: &hl2_bevy::simulation::Simulation, ui: &mut hl2_bevy::ui_host::Console) {
+pub fn agent_resume(
+    sim: &hl2_bevy::simulation::Simulation,
+    game: Option<&hl2_bevy::gameplay::Gameplay>,
+    ui: &mut hl2_bevy::ui_host::Console,
+) {
     let eye = sim.eye();
     let resume = crate::agent::Resume {
         map: ui.source.loaded_map.as_ref().map(|map| map.map.as_str()),
@@ -34,12 +38,62 @@ pub fn agent_resume(sim: &hl2_bevy::simulation::Simulation, ui: &mut hl2_bevy::u
         mode: ui.source.mode(),
         windows: ui.source.open_windows(),
     };
-    let line = format!(
-        "{}{}",
-        crate::agent::RESUME_PREFIX,
-        crate::agent::resume_args(&resume).join(" ")
-    );
+    let mut args = crate::agent::resume_args(&resume);
+    if !sim.background_level
+        && !sim.loading
+        && let (Some(map), Some(game)) = (resume.map, game)
+        && let Some(token) = Equipment::capture(map, &game.inventory).encode()
+    {
+        args.extend(["+agent_restore_equipment".into(), token]);
+    }
+    let line = format!("{}{}", crate::agent::RESUME_PREFIX, args.join(" "));
     ui.source.log(line);
+}
+
+pub fn restore_equipment(
+    game: Option<&mut hl2_bevy::gameplay::Gameplay>,
+    ui: &mut hl2_bevy::ui_host::Console,
+    equipment: Equipment,
+) {
+    let Some(game) = game.filter(|game| {
+        ui.source
+            .loaded_map
+            .as_ref()
+            .is_some_and(|map| map.map == equipment.map)
+            && equipment
+                .owned
+                .keys()
+                .all(|class| game.weapons.contains_key(class))
+    }) else {
+        ui.source
+            .log("agent_restore_equipment: snapshot does not match the loaded map or weapons");
+        return;
+    };
+    let mut inventory = hl2_simulation::gameplay::Inventory::default();
+    inventory.pickup_blocked = std::mem::take(&mut game.inventory.pickup_blocked);
+    inventory.health = equipment.health;
+    inventory.armor = equipment.armor;
+    inventory.suit = equipment.suit;
+    inventory.owned = equipment.owned;
+    inventory.pistol_ammo = equipment.pistol_ammo;
+    inventory.reserve_ammo = equipment.reserve_ammo;
+    game.inventory = inventory;
+    let active = equipment.active;
+    if game.precached_weapons.contains(&active) {
+        game.inventory.give(&active, &game.weapons, game.scene.time);
+    } else if !active.is_empty() {
+        game.weapon_requests
+            .push(hl2_bevy::runtime_weapons::PendingWeaponGrant {
+                weapon_id: active,
+                give: true,
+                equip: true,
+                refill_ammo: false,
+                priority: true,
+                attachments: Vec::new(),
+            });
+    }
+    ui.source
+        .log("agent_restore_equipment: restored suit, health, armor and ammunition");
 }
 
 /// Prints the `npc_dump` line: live AI, actbusy, and goal state for nearby or selected NPCs.

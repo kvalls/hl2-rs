@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Leave-area progress, captions and agent restart equipment
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Show outward distance as current/target for a leave-area objective. Set visible lifetime to 1.5× for direct objective captions and 2× for named agent chat and gameplay status. Move named chat into the debug plugin and preserve player equipment in agent-managed restarts.
+- Why — The Canals round trip needed feedback while walking out, and its guiding captions needed more reading time.
+- Tested how — Objective condition and formatting tests, caption source classification and lifetime tests, and the release packaging script with a live Canals equipment comparison.
+- Result — Caption lifetime scales the full visible interval, including linger. The outward and return tasks show their respective distance measurements. Canals restored and re-captured the same health, armor, suit, active weapon, inventory and ammo.
+- Still broken or not tested — Windows runtime is **not tested**.
+- Next — Continue trying the Canals round trip in the live session.
+
 ## 2026-12-01 — Objective progress, named RCON chat and capture triggers
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded. Antigravity helped verify the live connection.

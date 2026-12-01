@@ -131,7 +131,7 @@ impl RuntimeExtension for State {
         self.agent_session = None;
     }
     fn remote_console_chat(&mut self, line: &str) {
-        self.subtitles.push(line);
+        self.subtitles.push_chat(line);
     }
     fn gameplay_captions(&mut self, captions: &hl2_ui::closecaption::CaptionHud) {
         self.subtitles.submit(captions);
@@ -207,7 +207,10 @@ impl RuntimeExtension for State {
                 super::agent::npc_dump(context.simulation, context.gameplay.as_deref(), ui, query)
             }
             crate::commands::Request::AgentResume => {
-                super::agent::agent_resume(context.simulation, ui)
+                super::agent::agent_resume(context.simulation, context.gameplay.as_deref(), ui)
+            }
+            crate::commands::Request::AgentRestoreEquipment(equipment) => {
+                super::agent::restore_equipment(context.gameplay.as_deref_mut(), ui, equipment)
             }
             crate::commands::Request::AgentRcon => self.agent_rcon(ui),
             crate::commands::Request::Objectives(command) => self.objectives.command(
@@ -216,11 +219,10 @@ impl RuntimeExtension for State {
                 ui,
                 command,
             ),
-            crate::commands::Request::AgentCaption(line) => self.subtitles.push(&line),
-            crate::commands::Request::Caption(line) => {
-                // Logged too, so a replay or the console history shows what was captioned.
+            crate::commands::Request::AgentCaption(line) => self.subtitles.push_status(&line),
+            crate::commands::Request::Caption { line, objective } => {
                 ui.source.log(format!("caption: {line}"));
-                self.subtitles.push_caption(&line);
+                self.subtitles.push_caption(&line, objective);
             }
             crate::commands::Request::OnMapLoaded(line) => {
                 commands::on_map_loaded(&mut self.on_map_loaded, ui, line)

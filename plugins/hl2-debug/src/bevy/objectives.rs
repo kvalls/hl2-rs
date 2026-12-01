@@ -251,7 +251,15 @@ impl Objectives {
             ui.source.log(line);
         }
         for line in outputs.commands.drain(..) {
-            for effect in ui.source.execute(&line) {
+            for mut effect in ui.source.execute(&line) {
+                if let hl2_ui::console::Effect::Extension(request) = &mut effect
+                    && request.get("type").and_then(serde_json::Value::as_str) == Some("caption")
+                    && let Some(objective) = request
+                        .get_mut("value")
+                        .and_then(|v| v.get_mut("objective"))
+                {
+                    *objective = true.into();
+                }
                 ui.source.defer(effect);
             }
         }

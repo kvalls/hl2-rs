@@ -46,6 +46,22 @@ pub fn ui_dump_line(mut report: serde_json::Value, world: &World<'_>) -> String 
     format!("{UI_DUMP_PREFIX}{report}")
 }
 
+/// RCON chat names may use a single ASCII word, separate from reserved console labels.
+pub(crate) fn valid_speaker(speaker: &str) -> bool {
+    speaker.len() <= 32
+        && speaker
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+        && speaker
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && !speaker.eq_ignore_ascii_case(hl2_ui::console::remote::PLAYER_SPEAKER)
+        && !speaker.eq_ignore_ascii_case(hl2_ui::console::remote::RCON_SPEAKER)
+}
+
+pub mod equipment;
+
 /// The prefix of the `agent_resume` line.
 pub const RESUME_PREFIX: &str = "agent_resume ";
 

@@ -43,7 +43,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
     // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.
     extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.
-    extensions.quiet_remote.push("agent_status");
+    extensions.quiet_remote.extend(["agent_status", "say_as"]);
     Ok(())
 }
 pub fn painter(console: &hl2_ui::console::Console) -> overlay::OverlayPainter<'_> {

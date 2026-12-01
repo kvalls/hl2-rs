@@ -3,7 +3,6 @@
 
 use super::{Outcome, Spec};
 use crate::console::{remote, Console, Effect};
-use source_ui::console::panel::Level;
 
 pub(super) fn con_logfile(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     match args {
@@ -116,29 +115,12 @@ pub(super) fn say(console: &mut Console, spec: &Spec, args: &[String]) -> Outcom
     }
     let text = args.join(" ");
     if console.remote.from_rcon {
-        print_remote_chat(console, remote::RCON_SPEAKER, &text);
+        let speaker = remote::RCON_SPEAKER;
+        console.publish_remote_chat(format!("{speaker}: {text}"));
     } else {
         console.say_local(&text);
     }
     Ok(None)
-}
-
-pub(super) fn say_as(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
-    let [speaker, message @ ..] = args else {
-        return Err(spec.usage());
-    };
-    if !console.remote.from_rcon || !remote::valid_speaker(speaker) || message.is_empty() {
-        return Err(spec.usage());
-    }
-    print_remote_chat(console, speaker, &message.join(" "));
-    Ok(None)
-}
-
-fn print_remote_chat(console: &mut Console, speaker: &str, text: &str) {
-    let line = format!("{speaker}: {text}");
-    console.clear_snapshot();
-    console.remote.broadcast.push(line.clone());
-    console.print(Level::ChatRemote, line);
 }
 
 #[cfg(test)]
@@ -167,21 +149,6 @@ mod tests {
     }
 
     #[test]
-    fn named_remote_chat_labels_each_message_independently() {
-        let mut console = Console::default();
-        console.remote.from_rcon = true;
-        console.execute("say_as Codex first");
-        console.execute("say_as Agy second");
-        assert_eq!(last(&console), Some("Agy: second"));
-        assert_eq!(console.remote.broadcast, ["Codex: first", "Agy: second"]);
-
-        console.execute("say_as Player reserved");
-        console.remote.from_rcon = false;
-        console.execute("say_as Claude local");
-        assert_eq!(console.remote.broadcast.len(), 2);
-    }
-
-    #[test]
     fn say_names_the_player_or_the_remote_console() {
         let mut console = Console::default();
         let before = console.shell.panel.output.len();
@@ -190,7 +157,7 @@ mod tests {
         assert_eq!(last(&console), Some("Player: hello there"));
         assert_eq!(
             console.shell.panel.output.back().map(|line| line.level),
-            Some(super::Level::ChatLocal)
+            Some(source_ui::console::panel::Level::ChatLocal)
         );
         assert!(console.remote.broadcast.is_empty());
         console.remote.from_rcon = true;
@@ -198,7 +165,7 @@ mod tests {
         assert_eq!(last(&console), Some("Console: hi"));
         assert_eq!(
             console.shell.panel.output.back().map(|line| line.level),
-            Some(super::Level::ChatRemote)
+            Some(source_ui::console::panel::Level::ChatRemote)
         );
         assert_eq!(console.remote.broadcast, ["Console: hi"]);
     }

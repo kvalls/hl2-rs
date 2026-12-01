@@ -304,12 +304,6 @@ pub const COMMANDS: &[Spec] = &[
         remote::say,
     ),
     command(
-        "say_as",
-        "say_as <speaker> <text>: show named chat from an authenticated remote console",
-        &[Arg::Free],
-        remote::say_as,
-    ),
-    command(
         "toggleconsole",
         "toggleconsole: close or open the console",
         &[],

@@ -21,25 +21,19 @@ pub fn chat_only(commands: &Result<Vec<Vec<String>>, String>) -> bool {
         .is_ok_and(|commands| !commands.is_empty() && commands.iter().all(|t| is_chat(t)))
 }
 
+/// A valid chat command: `say` with something to say.
 fn is_chat(tokens: &[String]) -> bool {
     matches!(tokens, [name, _, ..] if name.eq_ignore_ascii_case("say"))
-        || matches!(tokens, [name, speaker, _, ..]
-            if name.eq_ignore_ascii_case("say_as") && valid_speaker(speaker))
-}
-
-/// Keep speaker labels single-line and separate from the body and reserved log prefixes.
-pub(super) fn valid_speaker(speaker: &str) -> bool {
-    !speaker.is_empty()
-        && speaker.len() <= 32
-        && speaker.as_bytes()[0].is_ascii_alphabetic()
-        && speaker
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        && !speaker.eq_ignore_ascii_case(PLAYER_SPEAKER)
-        && !speaker.eq_ignore_ascii_case(RCON_SPEAKER)
 }
 
 impl super::Console {
+    /// Publish a remote chat line to the console and its host listeners.
+    pub fn publish_remote_chat(&mut self, line: String) {
+        self.clear_snapshot();
+        self.remote.broadcast.push(line.clone());
+        self.print(Level::ChatRemote, line);
+    }
+
     /// Whether `sv_rcon_log` leaves a remote command line out: chat prints its own line, and
     /// commands a contributor marked quiet (`Extensions::quiet_remote`) are not worth one.
     pub fn remote_log_skips(&self, commands: &Result<Vec<Vec<String>>, String>) -> bool {

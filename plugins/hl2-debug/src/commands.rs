@@ -28,12 +28,13 @@ pub enum Request {
     NpcDump(NpcDumpQuery),
     MapDump(MapDumpQuery),
     AgentResume,
+    AgentRestoreEquipment(crate::agent::equipment::Equipment),
     AgentCaption(String),
     AgentRcon,
     AiEnable(Option<bool>),
     SpawnAt(SpawnAt),
     OnMapLoaded(Option<String>),
-    Caption(String),
+    Caption { line: String, objective: bool },
     Objectives(crate::objectives::command::Command),
 }
 /// Most positions one `spawn_at` takes.
@@ -124,6 +125,7 @@ pub trait Host: Context {
     fn focus_background(&mut self);
     fn agent_status(&mut self, status: AgentStatus) -> Option<String>;
     fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String>;
+    fn named_remote_chat(&mut self, speaker: &str, text: &str) -> bool;
     /// Show the main menu over whatever runs.
     fn show_main_menu(&mut self);
 }
@@ -142,6 +144,24 @@ const fn command<C: Host>(
         setting: None,
     }
 }
+const fn named_chat_spec<C: Host>() -> Spec<C> {
+    command(
+        "say_as",
+        "say_as <speaker> <text>: send named chat over RCON",
+        &[Arg::Free],
+        say_as,
+    )
+}
+
+const fn restore_equipment_spec<C: Host>() -> Spec<C> {
+    command(
+        "agent_restore_equipment",
+        "agent_restore_equipment <snapshot>: restore a player snapshot from agent_resume",
+        &[Arg::Free],
+        agent_restore_equipment,
+    )
+}
+
 const fn caption_spec<C: Host>() -> Spec<C> {
     command(
         "caption",
@@ -157,7 +177,10 @@ fn caption<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcom
     if text.trim().is_empty() {
         return Err(spec.usage());
     }
-    Ok(Some(C::effect(Request::Caption(text))))
+    Ok(Some(C::effect(Request::Caption {
+        line: text,
+        objective: false,
+    })))
 }
 
 const fn on_map_loaded_spec<C: Host>() -> Spec<C> {
@@ -184,7 +207,7 @@ const fn map_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 18] {
+pub const fn specs<C: Host>() -> [Spec<C>; 20] {
     [
         command(
             "viewmodel_debug_mode",
@@ -250,6 +273,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 18] {
             &[Arg::Values(&["0", "1"])],
             chat_mode,
         ),
+        named_chat_spec::<C>(),
         command(
             "agent_status",
             "agent_status <thinking|waiting|clear|text>: set the temporary remote chat status",
@@ -262,6 +286,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 18] {
             &[],
             agent_resume,
         ),
+        restore_equipment_spec::<C>(),
         command(
             "agent_rcon",
             "agent_rcon: allow a local agent to connect to this running game",
@@ -446,6 +471,16 @@ fn chat_mode<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outco
     Ok(None)
 }
 
+fn say_as<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    let [speaker, message @ ..] = args else {
+        return Err(spec.usage());
+    };
+    if message.is_empty() || !console.named_remote_chat(speaker, &message.join(" ")) {
+        return Err(spec.usage());
+    }
+    Ok(None)
+}
+
 fn agent_status<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     if args.is_empty() {
         return Err(spec.usage());
@@ -473,6 +508,19 @@ fn agent_resume<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> O
     } else {
         Err(spec.usage())
     }
+}
+
+fn agent_restore_equipment<C: Host>(
+    _console: &mut C,
+    spec: &Spec<C>,
+    args: &[String],
+) -> Outcome<C::Effect> {
+    let [token] = args else {
+        return Err(spec.usage());
+    };
+    let equipment =
+        crate::agent::equipment::Equipment::decode(token).ok_or_else(|| spec.usage())?;
+    Ok(Some(C::effect(Request::AgentRestoreEquipment(equipment))))
 }
 
 fn agent_rcon<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
@@ -557,6 +605,13 @@ impl Host for hl2_ui::console::Console {
     }
     fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String> {
         crate::chat_mode::configure(self, enabled)
+    }
+    fn named_remote_chat(&mut self, speaker: &str, text: &str) -> bool {
+        if !self.remote.from_rcon || !crate::agent::valid_speaker(speaker) {
+            return false;
+        }
+        self.publish_remote_chat(format!("{speaker}: {text}"));
+        true
     }
     fn show_main_menu(&mut self) {
         self.set_mode(hl2_ui::console::Mode::MainMenu);
