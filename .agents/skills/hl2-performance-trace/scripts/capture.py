@@ -559,16 +559,23 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
-def wait_for_gameplay_start(
+def wait_for_log_marker(
     game_log: Path,
-    pid: Optional[int],
+    marker: str,
+    pid: Optional[int] = None,
     poll_interval: float = 0.1,
     is_alive: Callable[[int], bool] = _pid_alive,
+    start_at_end: bool = False,
 ) -> bool:
-    """Poll `game_log` from byte 0 until gameplay starts or `pid` exits."""
+    """Poll `game_log` until `marker` is observed (optionally from EOF) or `pid` exits."""
     offset = 0
+    if start_at_end and game_log.is_file():
+        try:
+            offset = game_log.stat().st_size
+        except OSError:
+            offset = 0
     buf = b""
-    marker = GAMEPLAY_STARTED_MARKER.encode("utf-8")
+    needle = marker.encode("utf-8")
     while True:
         if game_log.is_file():
             try:
@@ -582,7 +589,7 @@ def wait_for_gameplay_start(
                         chunk = handle.read()
                     offset += len(chunk)
                     buf += chunk
-                    if marker in buf:
+                    if needle in buf:
                         return True
                     if b"\n" in buf:
                         buf = buf.rsplit(b"\n", 1)[-1]
@@ -593,15 +600,45 @@ def wait_for_gameplay_start(
         time.sleep(poll_interval)
 
 
-def _maybe_wait_for_gameplay(args: argparse.Namespace, pid: int) -> bool:
-    if not getattr(args, "wait_gameplay", False):
-        return True
-    session_dir = args.session if args.session else rcon.default_session_dir()
-    print("Waiting for gameplay to start before attaching...", flush=True)
-    if not wait_for_gameplay_start(session_dir / "game.log", pid):
-        print("capture: hl2-bevy exited before gameplay started.", file=sys.stderr)
+def wait_for_gameplay_start(
+    game_log: Path,
+    pid: Optional[int],
+    poll_interval: float = 0.1,
+    is_alive: Callable[[int], bool] = _pid_alive,
+) -> bool:
+    """Poll `game_log` from byte 0 until gameplay starts or `pid` exits."""
+    return wait_for_log_marker(
+        game_log,
+        GAMEPLAY_STARTED_MARKER,
+        pid=pid,
+        poll_interval=poll_interval,
+        is_alive=is_alive,
+        start_at_end=False,
+    )
+
+
+def _maybe_wait_for_trigger(args: argparse.Namespace, pid: int) -> bool:
+    wait_gameplay = getattr(args, "wait_gameplay", False)
+    wait_log = getattr(args, "wait_log", None)
+    wait_objective = getattr(args, "wait_objective", None)
+    if wait_log and wait_objective:
+        print("capture: pass at most one of --wait-log and --wait-objective.", file=sys.stderr)
         return False
-    print("Gameplay started; attaching...", flush=True)
+    session_dir = args.session if getattr(args, "session", None) else rcon.default_session_dir()
+    game_log = session_dir / "game.log"
+    if wait_gameplay:
+        print("Waiting for gameplay to start before attaching...", flush=True)
+        if not wait_for_gameplay_start(game_log, pid):
+            print("capture: hl2-bevy exited before gameplay started.", file=sys.stderr)
+            return False
+        print("Gameplay started; attaching...", flush=True)
+    marker = wait_log or (f"objectives: {wait_objective} completed" if wait_objective else None)
+    if marker:
+        print(f"Waiting for log trigger {marker!r} before attaching...", flush=True)
+        if not wait_for_log_marker(game_log, marker, pid=pid, start_at_end=True):
+            print(f"capture: hl2-bevy exited before log trigger {marker!r}.", file=sys.stderr)
+            return False
+        print("Log trigger observed; attaching...", flush=True)
     return True
 
 
@@ -840,7 +877,7 @@ def cmd_metal_record(args: argparse.Namespace) -> int:
     pid = _resolve_target_pid(args.pid)
     if pid is None:
         return 1
-    if not _maybe_wait_for_gameplay(args, pid):
+    if not _maybe_wait_for_trigger(args, pid):
         return 1
 
     out_dir = args.out.resolve()
@@ -879,7 +916,7 @@ def cmd_sample_record(args: argparse.Namespace) -> int:
     pid = _resolve_target_pid(args.pid)
     if pid is None:
         return 1
-    if not _maybe_wait_for_gameplay(args, pid):
+    if not _maybe_wait_for_trigger(args, pid):
         return 1
 
     out_dir = args.out.resolve()
@@ -985,7 +1022,9 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 
     for p_rec in (p_metal, p_sample):
         p_rec.add_argument("--wait-gameplay", action="store_true", help="Wait for gameplay start log marker before attaching.")
-        p_rec.add_argument("--session", type=Path, default=None, help="Session directory containing game.log (with --wait-gameplay).")
+        p_rec.add_argument("--wait-log", default=None, help="Wait for a newly logged line containing MARKER in game.log before attaching.")
+        p_rec.add_argument("--wait-objective", default=None, help="Wait for `objectives: <TASK_ID> completed` in game.log before attaching.")
+        p_rec.add_argument("--session", type=Path, default=None, help="Session directory containing game.log (with --wait-gameplay/--wait-log/--wait-objective).")
 
     p_analyze = sub.add_parser("analyze", help="Analyze all captured files in a directory.")
     p_analyze.add_argument("--dir", type=Path, required=True, help="Capture directory to analyze.")

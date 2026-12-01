@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-01 — Lift `frame_windows` history cap and add `fps_below` / `--wait-objective` capture triggers
+
+- Agent/model — Antigravity (Gemini; model id not recorded).
+- Changed — extend capture windows and event-triggered profiling in `hl2-bevy`, `hl2-debug`, and `/hl2-performance-trace`:
+  - `crates/hl2-bevy/src/canvas_renderer/frame_windows.rs`: raise `CAPACITY` from `128` to `3,600` (1 hour of 1 s windows) backed by a lazily reserved `Vec<Window>` so ordinary play allocates 0 bytes.
+  - `plugins/hl2-debug`: add `Condition::FpsBelow { max_fps }` (`plan.rs`, `world.rs`, `condition.rs`, `bevy/objectives.rs`, plus unit tests in `objectives/tests.rs`) and emit objective log lines to `bevy::log::info!` (`game.log`) in `Objectives::drain`; `crates/` stays untouched for `hl2-debug`.
+  - `.agents/skills/hl2-performance-trace/scripts/capture.py`: generalize `wait_for_gameplay_start` into `wait_for_log_marker(..., start_at_end=False)` and add `--wait-log <MARKER>` / `--wait-objective <TASK_ID>` on `metal-record` and `sample-record`.
+  - Add unit tests in `scripts/checks/test_hl2_performance_trace.py` and update `.agents/skills/hl2-performance-trace/SKILL.md`, `docs/DESIGN.md`, and `docs/non-retail-features.md`.
+- Why — Capture 5 (`d1_canals_01`) dropped `1,367` earlier 1 s `frame_windows` behind the `128`-entry cap and needed an automated way to attach `xctrace` when live FPS dips below target.
+- Tested how — `validate.sh` (architecture guardrails, `147` Python unit tests including `test_hl2_performance_trace.py`, all 4 plugin builds, workspace unit tests including `frame_windows` + `fps_below`, strict `clippy`, `fmt`, isolation check) and `check_windows.sh`.
+- Result — validation and Windows cross-check passed; `git diff -- crates/` touches only `canvas_renderer/frame_windows.rs`.
+- Still broken or not tested — live interactive `--wait-objective` `metal-record` run and Windows runtime are **not tested**.
+- Next — profile `O18`/`O46`/`O47` crowd and prop CPU scaling on HEAD before selecting optimizations.
+
+
 ## 2026-12-01 — Warm ragdoll-fade variants, retain paused viewmodel prepass, and log pipeline state tags (O9)
 
 - Agent/model — Antigravity (Gemini; model id not recorded).

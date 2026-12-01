@@ -71,6 +71,7 @@ struct Rig {
     counters: Counters,
     spawned: Vec<String>,
     kills: Vec<(String, String)>,
+    fps: Option<f64>,
     poses: Poses,
     profiling: Profiling,
 }
@@ -92,6 +93,7 @@ impl Rig {
             counters: Counters::default(),
             spawned: vec![],
             kills: vec![],
+            fps: None,
             poses: Poses::default(),
             profiling: Profiling::default(),
         }
@@ -119,6 +121,7 @@ impl Rig {
             counters: self.counters,
             spawned: &self.spawned,
             kills: &self.kills,
+            fps: self.fps,
             entities: &self.poses,
         };
         let world = (!self.loading).then_some(&world);
@@ -1850,4 +1853,46 @@ fn sequential_child_map_loads_before_unlocking_and_failed_load_stops() {
         failed.runner.session().unwrap().finish_reason(),
         Some(FinishReason::Stopped)
     );
+}
+
+#[test]
+fn fps_below_validates_positive_threshold_and_composes_with_hold() {
+    for bad in [0.0, -30.0] {
+        let plan = format!(
+            r#"{{"id": "bad", "title": "Bad", "sequence": [{{"id": "dip", "title": "Dip", "condition": {{"fps_below": {{"max_fps": {bad}}}}}}}]}}"#
+        );
+        assert!(Plan::parse(&plan).is_err());
+    }
+    assert!(
+        Plan::parse(
+            r#"{"id": "bad", "title": "Bad", "sequence": [{"id": "dip", "title": "Dip", "condition": {"fps_below": {"max_fps": "nan"}}}]}"#
+        )
+        .is_err()
+    );
+
+    let immediate = r#"{"id": "fps", "title": "FPS", "sequence": [{"id": "dip", "title": "Dip", "condition": {"fps_below": {"max_fps": 110.0}}}]}"#;
+    let mut rig = Rig::new(immediate);
+    for sample in [None, Some(0.0), Some(120.0), Some(110.0)] {
+        rig.fps = sample;
+        rig.frame(0.1);
+        assert_eq!(rig.state("dip"), "active", "fps={sample:?}");
+    }
+    rig.fps = Some(95.0);
+    rig.frame(0.1);
+    assert_eq!(rig.state("dip"), "completed");
+
+    let held = r#"{"id": "hold_fps", "title": "Hold FPS", "sequence": [{"id": "dip", "title": "Dip", "condition": {"hold": {"seconds": 1.0, "while": {"fps_below": {"max_fps": 110.0}}}}}]}"#;
+    let mut rig = Rig::new(held);
+    rig.fps = Some(95.0);
+    rig.frames(6, 0.1);
+    assert_eq!(rig.state("dip"), "active");
+    // Recovering resets the sustained-dip hold timer.
+    rig.fps = Some(118.0);
+    rig.frame(0.1);
+    assert_eq!(rig.state("dip"), "active");
+    rig.fps = Some(90.0);
+    rig.frames(6, 0.1);
+    assert_eq!(rig.state("dip"), "active");
+    rig.frames(5, 0.1);
+    assert_eq!(rig.state("dip"), "completed");
 }

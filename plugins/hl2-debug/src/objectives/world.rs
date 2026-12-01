@@ -118,6 +118,8 @@ pub struct WorldSnapshot<'a> {
     pub spawned: &'a [String],
     /// `(weapon class, victim class)` for each player bullet/melee kill since tracking began.
     pub kills: &'a [(String, String)],
+    /// Rolling 1 s FPS from the HUD timer when positive and finite.
+    pub fps: Option<f64>,
     pub entities: &'a dyn EntityPoses,
 }
 

@@ -38,6 +38,7 @@ pub struct Objectives {
     names: BTreeMap<String, Option<usize>>,
     names_world_len: Option<usize>,
     profiling: Profiling,
+    fps: Option<f64>,
     frame: u64,
     /// Recently completed, failed and timed-out tasks.
     recent: Vec<(usize, Outcome, Instant)>,
@@ -115,6 +116,7 @@ impl Objectives {
                     counters: self.tracking.fold.totals,
                     spawned: &self.tracking.spawned,
                     kills: &self.tracking.kills,
+                    fps: self.fps,
                     entities: &poses,
                 };
                 self.runner.update(stamp, Some(&world), &self.profiling);
@@ -172,6 +174,7 @@ impl Objectives {
         self.names_world_len = None;
         self.recent.clear();
         self.finished_at = None;
+        self.fps = None;
         self.runner.load(plan)
     }
     /// Arms a standalone plan (or resumes a mid-plan map transition) once its map loads.
@@ -244,6 +247,7 @@ impl Objectives {
             return;
         };
         for line in outputs.log.drain(..) {
+            bevy::log::info!("{line}");
             ui.source.log(line);
         }
         for line in outputs.commands.drain(..) {
@@ -367,6 +371,8 @@ impl Objectives {
             return;
         }
         self.profiling = profiling(hud.profiling());
+        let fps = hud.frame_statistics().0;
+        self.fps = (fps.is_finite() && fps > 0.).then_some(fps);
         let now = Instant::now();
         if self.runner.phase() == Phase::Finished {
             let at = *self.finished_at.get_or_insert(now);

@@ -195,7 +195,9 @@ steps are numbered. The console status and report retain the hierarchy.
 A card in the retail key-hint look at the top
 right lists the tasks you can do now, with live progress and `%command%` keys. It also
 shows the capture time and, while a profiler records, the trace size. A count such as
-`3/5` shows only when a task needs more than one.
+`3/5` shows only when a task needs more than one. Performance plans can also trigger
+from live rolling 1 s FPS via `{"fps_below": {"max_fps": 115.0}}` (or `hold` `while`
+`fps_below`), and objective transitions log to `game.log` for external profiler triggers.
 
 A task with several mutually exclusive ways to complete it gives its `condition` as
 `{"one_of": [{"id": "crowbar", "title": "...", "condition": {...}, "on_complete": [...]},

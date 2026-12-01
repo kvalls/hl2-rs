@@ -3261,6 +3261,10 @@ last surviving manhack and its gibs are gone.
   origin (a travel offset for brush entities without an origin key), rotating doors only
   rotate. Names resolve once per map. `func_button` has no observable per-entity state: no
   button predicate in v1.
+- `fps_below { max_fps }` compares the HUD's cached positive 1 s FPS against `max_fps`
+  (`max_fps > 0`) and composes with `hold` (`while`) to arm triggers on sustained dips. Objective
+  lifecycle lines also emit to `game.log` alongside console output so external profilers can
+  arm on `objectives: <id> completed`.
 - `on_start`/`on_complete` lines run through `Console::execute` and each effect is deferred
   (`Console::defer`): calling `Simulation::console_effects` from inside a hook would reject the
   plugin's own extension effects. Plans give items with retail `give <classname>` (an owned

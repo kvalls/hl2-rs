@@ -554,6 +554,76 @@ class TestCaptureOrchestrator(unittest.TestCase):
                 )
             )
 
+    def test_wait_for_log_marker_and_trigger_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session_dir = Path(tmp)
+            game_log = session_dir / "game.log"
+            game_log.write_text(
+                "Using Half-Life 2\nobjectives: fps_dip completed after 1.1 s\n",
+                encoding="utf-8",
+            )
+
+            # `start_at_end=False` finds pre-existing markers.
+            self.assertTrue(
+                capture.wait_for_log_marker(
+                    game_log,
+                    "objectives: fps_dip completed",
+                    pid=42,
+                    poll_interval=0.0,
+                    is_alive=lambda _pid: False,
+                    start_at_end=False,
+                )
+            )
+
+            # `start_at_end=True` ignores the pre-existing match and waits for a new line.
+            polls = 0
+
+            def append_on_third(_pid: int) -> bool:
+                nonlocal polls
+                polls += 1
+                if polls == 3:
+                    with game_log.open("a", encoding="utf-8") as handle:
+                        handle.write("objectives: fps_dip completed after 2.0 s\n")
+                return True
+
+            self.assertTrue(
+                capture.wait_for_log_marker(
+                    game_log,
+                    "objectives: fps_dip completed",
+                    pid=42,
+                    poll_interval=0.0,
+                    is_alive=append_on_third,
+                    start_at_end=True,
+                )
+            )
+            self.assertGreaterEqual(polls, 3)
+
+            metal_args = capture.parse_args(
+                ["metal-record", "--out", str(session_dir), "--wait-objective", "fps_dip", "--session", str(session_dir)]
+            )
+            self.assertEqual(metal_args.wait_objective, "fps_dip")
+            sample_args = capture.parse_args(
+                ["sample-record", "--out", str(session_dir), "--wait-log", "CUSTOM_TRIGGER", "--session", str(session_dir)]
+            )
+            self.assertEqual(sample_args.wait_log, "CUSTOM_TRIGGER")
+
+            with (
+                mock.patch.object(capture, "wait_for_log_marker", return_value=True) as mocked_wait,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertTrue(capture._maybe_wait_for_trigger(metal_args, 77))
+            mocked_wait.assert_called_once_with(
+                game_log,
+                "objectives: fps_dip completed",
+                pid=77,
+                start_at_end=True,
+            )
+
+            conflict = argparse.Namespace(wait_gameplay=False, wait_log="A", wait_objective="B", session=session_dir)
+            with contextlib.redirect_stderr(io.StringIO()) as err_buf:
+                self.assertFalse(capture._maybe_wait_for_trigger(conflict, 77))
+            self.assertIn("at most one", err_buf.getvalue())
+
     def test_lookup_backlog_item_and_status_hash(self):
         item = capture.lookup_backlog_item(REPO, "o2")
         self.assertIsNotNone(item)

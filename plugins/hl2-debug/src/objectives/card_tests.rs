@@ -63,6 +63,7 @@ fn frame_with(
             counters: Counters::default(),
             spawned: &[],
             kills,
+            fps: None,
             entities,
         }),
         &Profiling::default(),

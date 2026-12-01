@@ -169,6 +169,11 @@ pub enum Condition {
     },
     /// In a delivery task's fail_if, the live undelivered supply cannot cover the remainder.
     DeliveryShortfall,
+    /// Triggers when the HUD's rolling 1 s FPS is positive and strictly below `max_fps`; composes
+    /// with `Hold` (`while`) to catch sustained frame-rate dips.
+    FpsBelow {
+        max_fps: f64,
+    },
     /// Mutually exclusive ways to complete the task; only as a task's whole condition. The
     /// first case in list order met on the completing frame is credited.
     OneOf(Vec<Case>),
@@ -576,6 +581,9 @@ fn validate_condition(
         }
         Condition::DeliveryShortfall if !delivery_failure => {
             Err("delivery_shortfall requires fail_if on a task with a deliver condition".into())
+        }
+        Condition::FpsBelow { max_fps } if !(max_fps.is_finite() && *max_fps > 0.) => {
+            Err("fps_below needs max_fps > 0".into())
         }
         Condition::EntityKilledBy {
             targetname,

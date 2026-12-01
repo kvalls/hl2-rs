@@ -31,6 +31,7 @@ fn frame(runner: &mut Runner, start: Instant, seconds: u64, shots: u64) -> Insta
         },
         spawned: &[],
         kills: &[],
+        fps: None,
         entities: &NoEntities,
     };
     runner.update(

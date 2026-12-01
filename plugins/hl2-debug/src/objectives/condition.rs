@@ -312,6 +312,9 @@ impl Tracker {
                 count,
             } => self.deliver(index, world, parent_classname, (*mins, *maxs), *count),
             Condition::DeliveryShortfall => eval.delivery_shortfall,
+            Condition::FpsBelow { max_fps } => {
+                world.fps.is_some_and(|fps| fps > 0. && fps < *max_fps)
+            }
             Condition::All(_)
             | Condition::Any(_)
             | Condition::Not(_)

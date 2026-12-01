@@ -273,6 +273,7 @@ fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
             },
             spawned: &[],
             kills: &[],
+            fps: None,
             entities: &crate::objectives::world::NoEntities,
         };
         let profiling = crate::objectives::world::Profiling::default();
