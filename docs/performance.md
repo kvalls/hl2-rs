@@ -8,28 +8,28 @@ Target viewmodel motion reconstruction cost at maxed Retina (`3456x2168`, 4x MSA
 - **Single-sample reduction & zero-motion depth skip (`weapon_blur.wesl`):** `reduce_raw` reads sample 0 (`textureLoad(raw, p, 0).xy`) matching `weapon_tap` and skips `raw_depth` when motion is zero; `reduce_tiles` skips `previous_field` reads when `data.flags.z == 0.0`.
 - **Reach-gated dilation & composite loop (`weapon_blur.wesl`):** `dilate` skips tiles whose motion extent cannot reach the center tile, and `composite` scales trail samples (`5..15` odd taps), skips `sqrt`/projection math when `sample.z == 0.0`, hoists loop invariants, and guards `frame`/`base` accumulation on non-zero weights.
 
-### Headless `animated-fire.json` Metal System Trace A-B-B-A (`d2aa281a` vs HEAD)
+### Headless `animated-fire.json` Metal System Trace A-B-B-A (`d2aa281a` vs final `dilate` build)
 
 All four runs on `d1_trainstation_02` at `3456x2168`, 4x MSAA, full HDR, Advanced motion blur (`6 s` trace window each):
 
 | Run | GPU busy mean / p50 / p95 / p99 / max (ms) | `>8.33 ms` | `viewmodel_animation_blur` Frag (ms/f / call mean / p99) | `weapon_reduce_4` Frag (ms/f / call mean / p99) | `weapon_reduce_32` Frag (ms/f) | `weapon_motion_dilate` Frag (ms/f) |
 |---|---|---:|---|---|---|---|
-| `1-A` (`d2aa281a`) | `6.88 / 6.17 / 10.86 / 12.14 / 18.27` | `45/208` | `0.844` / `1.625` / `4.156` (`0.5/f`) | `0.291` / `0.571` / `0.866` | `0.098` | `0.040` |
-| `2-B` (HEAD) | `7.46 / 6.78 / 11.02 / 12.19 / 12.65` | `110/315` | `0.989` / `1.565` / `4.200` (`0.6/f`) | `0.172` / `0.275` / `0.812` | `0.158` | `0.134` |
-| `3-B` (HEAD) | `7.02 / 6.86 / 9.79 / 10.90 / 12.08` | `63/355` | `0.949` / `1.470` / `4.067` (`0.6/f`) | `0.157` / `0.243` / `0.606` | `0.147` | `0.135` |
-| `4-A` (`d2aa281a`) | `7.53 / 6.52 / 11.77 / 14.58 / 21.23` | `123/345` | `1.340` / `2.255` / `6.151` (`0.6/f`) | `0.419` / `0.712` / `1.697` | `0.139` | `0.049` |
+| `1-A` (`d2aa281a`) | `6.78 / 6.13 / 11.08 / 11.87 / 17.01` | `44/216` | `0.843` / `1.626` / `3.851` (`0.5/f`) | `0.292` / `0.574` / `1.160` | `0.098` | `0.040` |
+| `2-B` (HEAD) | `6.94 / 6.55 / 9.78 / 11.34 / 11.82` | `76/392` | `0.884` / `1.480` / `4.067` (`0.6/f`) | `0.149` / `0.250` / `0.620` | `0.137` | `0.112` |
+| `3-B` (HEAD) | `7.00 / 6.63 / 9.96 / 11.17 / 12.42` | `74/373` | `0.936` / `1.479` / `3.859` (`0.6/f`) | `0.156` / `0.248` / `0.606` | `0.142` | `0.118` |
+| `4-A` (`d2aa281a`) | `7.34 / 6.46 / 11.72 / 14.86 / 21.93` | `96/299` | `1.144` / `1.944` / `4.668` (`0.6/f`) | `0.373` / `0.660` / `1.684` | `0.122` | `0.047` |
 
-Per-call `weapon_reduce_4` dropped `-57%` (`0.571 / 0.712 -> 0.275 / 0.243 ms`) and `viewmodel_animation_blur` fell `2.255 -> 1.470–1.565 ms` across active `0.6/f` windows, while extra ALU inside `dilate` added `+0.09 ms/f` (`0.040–0.049 -> 0.134–0.135 ms/f`). Comparing matching `0.6/f` active runs (`4-A` vs `3-B`), combined viewmodel blur passes dropped `1.947 -> 1.388 ms/f` and `>8.33 ms` frames dropped `123/345 -> 63/355`.
+Per-call `weapon_reduce_4` dropped `-60%` (`0.574 / 0.660 -> 0.250 / 0.248 ms`, `p99 1.160 / 1.684 -> 0.620 / 0.606 ms`), active `viewmodel_animation_blur` fell `1.626 / 1.944 -> 1.480 / 1.479 ms/call`, and `Blit Command 0` fell `0.256 / 0.308 -> 0.221 / 0.215 ms/f`, while reach-gating `dilate` added `+0.07 ms/f` (`0.040–0.047 -> 0.112–0.118 ms/f`). Across active `0.6/f` runs (`4-A` vs `2-B`/`3-B`), `>8.33 ms` frames fell `32.1%` (`96/299`) to `19.4–19.8%` (`76/392`, `74/373`), `p95` fell `11.72 -> 9.78–9.96 ms`, `p99` fell `14.86 -> 11.17–11.34 ms`, and `max` fell `21.93 -> 11.82–12.42 ms`.
 
 ### `check_blur_performance.py` (`3456x2168`, 4x MSAA, 3 alternating retail Enabled vs Advanced pairs)
 
 | Scene | Retail Enabled median / p95 / p99 | Advanced median / p95 / p99 | Ratio | Guards (`mean`, `p95`) | Env comparable pairs |
 |---|---|---|---:|---|---|
-| `still` | `5.015 / 6.0 / 7.0 ms` | `5.379 / 7.0 / 10.0 ms` | `1.073x` | pass / pass | `2/3` (`1` GPU baseline drift) |
-| `turn` | `5.302 / 7.0 / 12.0 ms` | `5.958 / 7.0 / 8.0 ms` | `1.124x` | pass / pass | `0/3` (`2` GPU, `1` CPU baseline drift) |
-| `swing` | `5.074 / 6.0 / 7.0 ms` | `5.376 / 7.0 / 8.0 ms` | `1.059x` | pass / pass | **`3/3`** |
+| `still` (pre-tweak `dilate`) | `5.015 / 6.0 / 7.0 ms` | `5.379 / 7.0 / 10.0 ms` | `1.073x` | pass / pass | `2/3` (`1` GPU baseline drift) |
+| `turn` (pre-tweak `dilate`) | `5.302 / 7.0 / 12.0 ms` | `5.958 / 7.0 / 8.0 ms` | `1.124x` | pass / pass | `0/3` (`2` GPU, `1` CPU baseline drift) |
+| `swing` (`o20-final` HEAD) | `5.067 / 6.0 / 7.0 ms` | `5.726 / 8.0 / 8.0 ms` | `1.130x` | pass / pass | `2/3` (`1` CPU+GPU baseline drift; pre-tweak `3/3` at `1.059x`) |
 
-A follow-up re-run of `still` and `turn` (`BLUR_LABEL=o20-after-stillturn`) also passed all `mean` and `p95` guards (`still` `1.089x`: `5.181 -> 5.640 ms`, `p95 6.0 -> 7.0`, `2/3` comparable; `turn` `1.212x`: `5.317 -> 6.446 ms`, `p95 7.0 -> 8.0`, `0/3` comparable from post-run GPU baseline drift).
+Re-running `still` and `turn` (`BLUR_LABEL=o20-after-stillturn`, pre-tweak `dilate`) also passed all `mean` and `p95` guards (`still` `1.089x`: `5.181 -> 5.640 ms`, `p95 6.0 -> 7.0`, `2/3` comparable; `turn` `1.212x`: `5.317 -> 6.446 ms`, `p95 7.0 -> 8.0`, `0/3` comparable from idle GPU baseline drift). `still` and `turn` on the final `sqrt`-free `dilate` build were **not re-run**.
 
 ### Functional, regression, and visual checks
 
