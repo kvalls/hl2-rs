@@ -17,6 +17,7 @@ pub struct BlurFrame {
     pub time: f64,
     pub weapon: String,
     pub viewmodel: bool,
+    pub paused: bool,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]

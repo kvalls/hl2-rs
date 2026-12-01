@@ -20,7 +20,9 @@ use bevy::{
     },
     light::NotShadowCaster,
     mesh::{
-        Mesh, Mesh3d, MeshTag, PrimitiveTopology, VertexAttributeValues, skinning::SkinnedMesh,
+        Mesh, Mesh3d, MeshTag, PrimitiveTopology, VertexAttributeValues,
+        morph::{MeshMorphWeights, MorphAttributes},
+        skinning::SkinnedMesh,
     },
     pbr::MeshMaterial3d,
     prelude::AlphaMode,
@@ -37,6 +39,16 @@ type EffectAssets<'w> = (
     ResMut<'w, Assets<Mesh>>,
 );
 type SkinnedSources<'w, 's> = Query<'w, 's, &'static SkinnedMesh, With<SourceEntity>>;
+type SkinnedFadeDraws<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SkinnedMesh,
+        Option<&'static MeshMorphWeights>,
+        &'static MeshMaterial3d<SourceMaterial>,
+        &'static crate::rendering::ModelLit,
+    ),
+>;
 
 /// The distinct pipeline keys among `materials`, with one material and `ignore_z` flag of each.
 fn distinct_keys<'a>(
@@ -71,6 +83,68 @@ fn skinned_triangle_mesh() -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1f32, 0., 0., 0.]; 3]);
     let _ = mesh.generate_skinned_mesh_bounds();
     mesh
+}
+
+fn skinned_morphed_triangle_mesh() -> Mesh {
+    let mut mesh = skinned_triangle_mesh();
+    mesh.set_morph_targets(vec![MorphAttributes::default(); 3]);
+    mesh
+}
+
+/// Distinct `AlphaMode::Blend` ragdoll-fade `SourceMaterial` pipelines for skinned (and morphed)
+/// `ModelLit` draws, warmed behind the loading cover before `present_ragdoll_fades` triggers them.
+fn spawn_ragdoll_fade_warmups(
+    commands: &mut Commands,
+    draws: &SkinnedFadeDraws,
+    materials: &mut Assets<SourceMaterial>,
+    meshes: &mut Assets<Mesh>,
+) {
+    let mut seen: Vec<(MaterialKey, bool)> = Vec::new();
+    let mut plain_mesh: Option<Handle<Mesh>> = None;
+    let mut morph_mesh: Option<Handle<Mesh>> = None;
+    for (skin, morph, MeshMaterial3d(mat_handle), lit) in draws {
+        let Some(base) = materials.get(mat_handle) else {
+            continue;
+        };
+        if matches!(base.alpha, AlphaMode::Blend) {
+            continue;
+        }
+        let mut fade = SourceMaterial {
+            alpha: AlphaMode::Blend,
+            ..base.clone()
+        };
+        if lit.reflects() {
+            fade.envmap_tint.w = 1.0;
+        }
+        let key = (MaterialKey::from(&fade), morph.is_some());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let mesh = if key.1 {
+            morph_mesh
+                .get_or_insert_with(|| meshes.add(skinned_morphed_triangle_mesh()))
+                .clone()
+        } else {
+            plain_mesh
+                .get_or_insert_with(|| meshes.add(skinned_triangle_mesh()))
+                .clone()
+        };
+        let mut entity = commands.spawn((
+            crate::campaign::MapOwned,
+            WarmingEffect,
+            Mesh3d(mesh),
+            MeshMaterial3d(materials.add(fade)),
+            skin.clone(),
+            Transform::IDENTITY,
+            NoFrustumCulling,
+            NotShadowCaster,
+            RenderLayers::layer(0),
+        ));
+        if key.1 {
+            entity.insert(MeshMorphWeights::Value { weights: vec![0.0] });
+        }
+    }
 }
 
 /// The distinct `SourceMaterial` pipeline keys among precached gib/projectile models, plus their
@@ -112,29 +186,59 @@ fn distinct_gib_materials(
     handles
 }
 
-/// Runs while `VariantWarmup` exists, before `warm_hidden_variants`, so it sees the last frame.
-pub(crate) fn warm_effect_variants(
-    mut commands: Commands,
-    (warmup, effects): (Res<VariantWarmup>, Option<Res<Effects>>),
-    (materials, mut source_materials, mut meshes): EffectAssets,
-    (warming, skinned): (Query<Entity, With<WarmingEffect>>, SkinnedSources),
+fn spawn_quad_warmups(
+    commands: &mut Commands,
+    quad: &Handle<Mesh>,
+    decal: Option<&Handle<Mesh>>,
+    skin: Option<&SkinnedMesh>,
+    handles: &[(&Handle<EffectMaterial>, bool)],
 ) {
-    if !warmup.active() {
-        for entity in &warming {
-            commands.entity(entity).despawn();
+    for (handle, ignore_z) in handles {
+        for layer in [0, 1] {
+            commands.spawn((
+                crate::campaign::MapOwned,
+                WarmingEffect,
+                Mesh3d(quad.clone()),
+                MeshTag::new(0),
+                MeshMaterial3d((*handle).clone()),
+                Transform::IDENTITY,
+                NoFrustumCulling,
+                NotShadowCaster,
+                RenderLayers::layer(layer),
+            ));
         }
-        return;
+        if !*ignore_z && let (Some(skin), Some(decal)) = (skin, decal) {
+            commands.spawn((
+                crate::campaign::MapOwned,
+                WarmingEffect,
+                Mesh3d(decal.clone()),
+                MeshTag::new(0),
+                MeshMaterial3d((*handle).clone()),
+                skin.clone(),
+                Transform::IDENTITY,
+                NoFrustumCulling,
+                NotShadowCaster,
+                RenderLayers::layer(0),
+            ));
+        }
     }
-    let Some(effects) = effects.filter(|_| warming.is_empty()) else {
-        return;
-    };
+}
+
+fn spawn_effect_quad_and_gib_warmups(
+    commands: &mut Commands,
+    effects: &Effects,
+    materials: &Assets<EffectMaterial>,
+    source_materials: &mut Assets<SourceMaterial>,
+    meshes: &mut Assets<Mesh>,
+    skinned: &SkinnedSources,
+) {
     let handles = distinct_keys(
         effects
             .materials
             .values()
             .filter_map(|handle| Some((handle, materials.get(handle)?))),
     );
-    let gib_handles = distinct_gib_materials(&effects, &mut source_materials);
+    let gib_handles = distinct_gib_materials(effects, source_materials);
     if handles.is_empty() && gib_handles.is_empty() {
         return;
     }
@@ -150,35 +254,7 @@ pub(crate) fn warm_effect_variants(
         .then(|| skinned.iter().next().cloned())
         .flatten();
     let decal = skin.as_ref().map(|_| meshes.add(skinned_triangle_mesh()));
-    for (handle, ignore_z) in handles {
-        for layer in [0, 1] {
-            commands.spawn((
-                crate::campaign::MapOwned,
-                WarmingEffect,
-                Mesh3d(quad.clone()),
-                MeshTag::new(0),
-                MeshMaterial3d(handle.clone()),
-                Transform::IDENTITY,
-                NoFrustumCulling,
-                NotShadowCaster,
-                RenderLayers::layer(layer),
-            ));
-        }
-        if !ignore_z && let (Some(skin), Some(decal)) = (skin.as_ref(), decal.as_ref()) {
-            commands.spawn((
-                crate::campaign::MapOwned,
-                WarmingEffect,
-                Mesh3d(decal.clone()),
-                MeshTag::new(0),
-                MeshMaterial3d(handle.clone()),
-                skin.clone(),
-                Transform::IDENTITY,
-                NoFrustumCulling,
-                NotShadowCaster,
-                RenderLayers::layer(0),
-            ));
-        }
-    }
+    spawn_quad_warmups(commands, &quad, decal.as_ref(), skin.as_ref(), &handles);
     for handle in gib_handles {
         commands.spawn((
             crate::campaign::MapOwned,
@@ -189,6 +265,44 @@ pub(crate) fn warm_effect_variants(
             NoFrustumCulling,
             RenderLayers::layer(0),
         ));
+    }
+}
+
+/// Runs while `VariantWarmup` exists, before `warm_hidden_variants`, so it sees the last frame.
+pub(crate) fn warm_effect_variants(
+    mut commands: Commands,
+    (warmup, effects): (Res<VariantWarmup>, Option<Res<Effects>>),
+    (materials, mut source_materials, mut meshes): EffectAssets,
+    (warming, skinned, fade_draws): (
+        Query<Entity, With<WarmingEffect>>,
+        SkinnedSources,
+        SkinnedFadeDraws,
+    ),
+) {
+    if !warmup.active() {
+        for entity in &warming {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    if !warming.is_empty() {
+        return;
+    }
+    spawn_ragdoll_fade_warmups(
+        &mut commands,
+        &fade_draws,
+        &mut source_materials,
+        &mut meshes,
+    );
+    if let Some(effects) = effects {
+        spawn_effect_quad_and_gib_warmups(
+            &mut commands,
+            &effects,
+            &materials,
+            &mut source_materials,
+            &mut meshes,
+            &skinned,
+        );
     }
 }
 
@@ -386,6 +500,91 @@ mod tests {
                 .iter()
                 .any(|(_, a, x)| *a == AlphaMode::Blend && *x == 1.0)
         );
+
+        for _ in 0..4 {
+            app.update();
+        }
+        let mut remaining = app.world_mut().query_filtered::<(), With<WarmingEffect>>();
+        assert_eq!(remaining.iter(app.world()).count(), 0);
+    }
+
+    #[test]
+    fn warm_effect_variants_warms_skinned_and_morphed_ragdoll_fades() {
+        let mut app = App::new();
+        app.init_resource::<Assets<EffectMaterial>>();
+        app.init_resource::<Assets<SourceMaterial>>();
+        app.init_resource::<Assets<Mesh>>();
+        app.insert_resource(VariantWarmup::new());
+        let base = crate::rendering::make_material(
+            &crate::assets::MaterialData::default(),
+            Handle::default(),
+            Handle::default(),
+            None,
+            (&Handle::default(), &Handle::default(), &Handle::default()),
+        );
+        let mut already_blend = base.clone();
+        already_blend.alpha = AlphaMode::Blend;
+
+        let mats = &mut app.world_mut().resource_mut::<Assets<SourceMaterial>>();
+        let h_morph_refl = mats.add(base.clone());
+        let h_morph_refl_dup = mats.add(base.clone());
+        let h_plain = mats.add(base);
+        let h_blend = mats.add(already_blend);
+
+        let joint = app.world_mut().spawn_empty().id();
+        let skin = SkinnedMesh {
+            inverse_bindposes: Handle::default(),
+            joints: vec![joint],
+        };
+        let morph = super::MeshMorphWeights::Value { weights: vec![0.] };
+        let lit = || crate::rendering::ModelLit::new(Some(1), String::new(), 1., false);
+        app.world_mut().spawn((
+            skin.clone(),
+            morph.clone(),
+            MeshMaterial3d(h_morph_refl),
+            lit().reflecting(true),
+        ));
+        app.world_mut().spawn((
+            skin.clone(),
+            morph,
+            MeshMaterial3d(h_morph_refl_dup),
+            lit().reflecting(true),
+        ));
+        app.world_mut()
+            .spawn((skin.clone(), MeshMaterial3d(h_plain), lit()));
+        app.world_mut()
+            .spawn((skin, MeshMaterial3d(h_blend), lit()));
+
+        app.add_systems(
+            Update,
+            (
+                warm_effect_variants
+                    .run_if(bevy::prelude::resource_exists::<VariantWarmup>)
+                    .before(warm_hidden_variants),
+                warm_hidden_variants,
+            ),
+        );
+
+        app.update();
+        let mut q = app.world_mut().query_filtered::<(
+            &MeshMaterial3d<SourceMaterial>,
+            &Mesh3d,
+            Option<&super::MeshMorphWeights>,
+        ), With<WarmingEffect>>();
+        let mats = app.world().resource::<Assets<SourceMaterial>>();
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        let warmed: Vec<_> = q
+            .iter(app.world())
+            .map(|(h, mesh, w)| {
+                let m = mats.get(&h.0).unwrap();
+                let has_morph_attrs = meshes.get(&mesh.0).unwrap().has_morph_targets();
+                (m.alpha, m.envmap_tint.w, w.is_some(), has_morph_attrs)
+            })
+            .collect();
+        // Reflective morphed (promoted to envmap_tint.w == 1.0, deduped) + unmorphed opaque; already_blend skipped.
+        assert_eq!(warmed.len(), 2);
+        assert!(warmed.contains(&(AlphaMode::Blend, 1.0, true, true)));
+        assert!(warmed.contains(&(AlphaMode::Blend, 0.0, false, false)));
 
         for _ in 0..4 {
             app.update();

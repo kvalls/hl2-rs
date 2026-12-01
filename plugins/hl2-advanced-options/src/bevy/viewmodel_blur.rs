@@ -42,6 +42,7 @@ pub(super) fn update(
     let active = frame.map_or("", |f| f.weapon.as_str());
     let scene_time = frame.map_or(0., |f| f.time);
     let enabled = frame.is_some_and(|f| f.viewmodel);
+    let paused = frame.is_some_and(|f| f.paused);
     for (entity, projection, current) in &cameras {
         let lens = match projection {
             Projection::Perspective(p) => Vec4::new(p.fov, p.aspect_ratio, p.near, p.far),
@@ -53,7 +54,7 @@ pub(super) fn update(
             history.warm = 0;
             history.view = Some(view);
         }
-        let ready = history.advance(active, scene_time, enabled);
+        let ready = history.advance(active, scene_time, enabled && !paused);
         if !enabled {
             if current.is_some() {
                 commands
@@ -126,6 +127,7 @@ mod tests {
             weapon: "weapon_crowbar".into(),
             time: 1.,
             map: 100,
+            ..Default::default()
         });
         app.add_systems(Update, update);
         let camera = app
@@ -184,5 +186,59 @@ mod tests {
             app.world().get::<WeaponBlur>(camera).map(|b| b.max),
             Some(0.)
         );
+    }
+
+    #[test]
+    fn pause_keeps_prepass_attached_with_zero_blur_and_rewarms_on_resume() {
+        use super::{BlurFrame, ViewmodelCamera, WeaponBlur, update};
+        use bevy::{core_pipeline::prepass::MotionVectorPrepass, prelude::*};
+
+        let mut app = App::new();
+        app.insert_resource(BlurFrame {
+            viewmodel: true,
+            paused: false,
+            weapon: "weapon_crowbar".into(),
+            time: 1.,
+            map: 100,
+        });
+        app.add_systems(Update, update);
+        let camera = app
+            .world_mut()
+            .spawn((ViewmodelCamera, Transform::IDENTITY, Projection::default()))
+            .id();
+
+        for step in 0..3 {
+            app.world_mut().resource_mut::<BlurFrame>().time = 1. + 0.015 * f64::from(step);
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<WeaponBlur>(camera).map(|b| b.max),
+            Some(0.12)
+        );
+
+        // Pausing keeps MotionVectorPrepass and zeros blur strength.
+        {
+            let mut frame = app.world_mut().resource_mut::<BlurFrame>();
+            frame.paused = true;
+            frame.time = 1.045;
+        }
+        app.update();
+        assert_eq!(
+            app.world().get::<WeaponBlur>(camera).map(|b| b.max),
+            Some(0.)
+        );
+        assert!(app.world().get::<MotionVectorPrepass>(camera).is_some());
+
+        // Resuming requires 3 frames to re-warm before restoring full strength.
+        app.world_mut().resource_mut::<BlurFrame>().paused = false;
+        for (step, expected) in [0., 0., 0.12].into_iter().enumerate() {
+            app.world_mut().resource_mut::<BlurFrame>().time =
+                1.06 + 0.015 * f64::from(step as u32);
+            app.update();
+            assert_eq!(
+                app.world().get::<WeaponBlur>(camera).map(|b| b.max),
+                Some(expected)
+            );
+        }
     }
 }

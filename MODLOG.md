@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-01 — Warm ragdoll-fade variants, retain paused viewmodel prepass, and log pipeline state tags (O9)
+
+- Agent/model — Antigravity (Gemini; model id not recorded).
+- Changed — eliminate ordinary-play shader compile gaps identified in Capture 5 (`d1_canals_01`):
+  - `crates/hl2-bevy/src/effects/warmup.rs`, `crates/hl2-bevy/src/rendering/lighting.rs`: add `spawn_ragdoll_fade_warmups` and `skinned_morphed_triangle_mesh` to warm distinct `AlphaMode::Blend` variants for skinned (and morphed) `ModelLit` draws during `VariantWarmup`, promoting `envmap_tint.w = 1.0` when `lit.reflects()` is true.
+  - `plugins/hl2-advanced-options/src/bevy.rs`, `bevy/host.rs`, `bevy/viewmodel_blur.rs`: add `BlurFrame::paused` so `ViewmodelCamera` keeps `MotionVectorPrepass` and GPU motion textures while paused (with `WeaponBlur.max = 0.0` and 3-frame re-warm on resume) instead of recompiling non-prepass weapon variants on menu/console pause transitions.
+  - `crates/hl2-bevy/src/performance/pipeline_compiles.rs`: append non-default `cull=`, `depth=`, and `blend=` tags in `describe` for `--profile` diagnostics.
+  - Update `docs/optimization-backlog.md` (`O9`) and `docs/performance.md`.
+- Why — Capture 5 (`d1_canals_01`) and `mixed-crowd.json` hit mid-play `source.wesl` `SKINNED` + `MORPH_TARGETS` (`SOURCE_ENVMAP`) ragdoll-fade compiles and pause/unpause weapon compiles.
+- Tested how — workspace validation (`architecture`, `replay_coords`, 146 Python tests, all 4 plugin selections, workspace unit tests including new warm-up, pause-prepass, and `pipeline_compiles` tests, strict `clippy`, `fmt`), Windows cross-check, packaged release build (`scripts/build-bevy.sh`), headless `mixed-crowd.json` (`--profile`), and targeted motion-blur replays (`motion_blur_options`, `viewmodel_motion_blur`).
+- Result — validation and Windows check passed; headless `mixed-crowd.json` mid-play `pipeline_compiles` dropped **`2 -> 0`** (`render_graph` mean `2.827 ms`, `frame_total` mean `7.835 ms`); `2/2` targeted motion-blur replays passed (`40 s`).
+- Still broken or not tested — live foreground `d1_canals_01` re-capture and Windows runtime are **not tested**.
+- Next — lift `frame_windows` history cap, add `fps_below` objective + log triggers for `metal-record`, and profile `O18`/`O46`/`O47` crowd/prop CPU scaling.
+
+
 ## 2026-12-01 — Remove Ultra world motion blur tier, keeping Disabled/Enabled/Advanced (O1, O20)
 
 - Agent/model — Antigravity (Gemini; model id not recorded).

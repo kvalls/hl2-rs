@@ -1,5 +1,15 @@
 # Performance measurements - 2026-10-05
 
+## O9 ragdoll-fade warm-up & pause prepass retention (2026-12-01)
+
+Eliminated remaining mid-play `source.wesl` ragdoll-fade and pause-toggle shader recompiles surfaced by Capture 5 (`d1_canals_01`):
+
+- **Skinned & morphed ragdoll-fade warm-up (`effects/warmup.rs`, `rendering/lighting.rs`):** `spawn_ragdoll_fade_warmups` warms distinct `(MaterialKey, morphed)` `AlphaMode::Blend` variants for skinned `ModelLit` draws behind the loading cover (`skinned_triangle_mesh` / `skinned_morphed_triangle_mesh`), promoting `envmap_tint.w = 1.0` when `lit.reflects()` is true (reflecting models initialize with `envmap_tint.w = 0.0` before `present_lighting` assigns a cubemap). On headless `mixed-crowd.json` (`d1_trainstation_02`, packaged release `--profile`), mid-play `pipeline_compiles` dropped **`2 -> 0`** (`events: []`, `frame_total` mean `7.835 ms`, `render_graph` mean `2.827 ms`).
+- **Pause prepass retention (`hl2-advanced-options` `bevy.rs`, `bevy/host.rs`, `bevy/viewmodel_blur.rs`):** `BlurFrame::paused` separates pause gating from camera prepass attachment so `ViewmodelCamera` retains `MotionVectorPrepass` and motion textures while paused (`WeaponBlur.max = 0.0` skips `snapshot`/`reconstruct` work while paused and re-warms over 3 frames on resume), avoiding non-`MOTION_VECTOR_PREPASS` weapon compiles on pause/unpause. `motion_blur_options` and `viewmodel_motion_blur` replays passed (`2/2`).
+- **Compile diagnostics (`performance/pipeline_compiles.rs`):** `describe` now appends non-default `cull=` (`none`/`front`), `depth=` (`always`/`never`), and `blend=` (`add`/`alpha_add`/`mul`/`mod2x`/`custom`) tags.
+- Live foreground `d1_canals_01` re-capture and Windows runtime remain **not tested**.
+
+
 ## Remove Ultra world motion blur: headless `d1_canals_01` Metal check (2026-12-01, O1/O20)
 
 Headless `d1_canals_01` (`artifacts/perf-traces/20261201-no-ultra-canals`, `1,500` frames at `3456x2168`, 4x MSAA, full HDR, Advanced motion blur, legacy `motion_blur_world: true` config resolved cleanly to `Advanced`) with a 10 s headless Metal System Trace (`gpu.trace` `255.7 MiB` pruned after export):

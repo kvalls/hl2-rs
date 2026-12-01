@@ -5,7 +5,10 @@
 //! hitch can be named without a trace build. Nothing runs without `--profile`.
 use bevy::{
     prelude::{Local, Res},
-    render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor},
+    render::render_resource::{
+        BlendFactor, BlendOperation, BlendState, CachedPipelineState, CompareFunction, Face,
+        PipelineCache, PipelineDescriptor, RenderPipelineDescriptor,
+    },
     shader::{CachedPipelineId, ShaderCacheError, ShaderDefVal},
 };
 
@@ -127,6 +130,70 @@ pub(super) fn record(
         .record(compiled, stage_sample);
 }
 
+fn blend_tag(blend: &BlendState) -> &'static str {
+    let (c, a) = (&blend.color, &blend.alpha);
+    if *blend == BlendState::ALPHA_BLENDING {
+        return "";
+    }
+    if c.operation == BlendOperation::Add
+        && c.src_factor == BlendFactor::SrcAlpha
+        && c.dst_factor == BlendFactor::One
+        && *a == BlendState::ALPHA_BLENDING.alpha
+    {
+        return "add";
+    }
+    if c.operation == BlendOperation::Add
+        && c.src_factor == BlendFactor::One
+        && c.dst_factor == BlendFactor::OneMinusSrcAlpha
+        && *a == BlendState::ALPHA_BLENDING.alpha
+    {
+        return "alpha_add";
+    }
+    if c.operation == BlendOperation::Add
+        && c.src_factor == BlendFactor::Dst
+        && c.dst_factor == BlendFactor::Zero
+        && a.operation == BlendOperation::Add
+        && a.src_factor == BlendFactor::Zero
+        && a.dst_factor == BlendFactor::One
+    {
+        return "mul";
+    }
+    if c.operation == BlendOperation::Add
+        && c.src_factor == BlendFactor::Dst
+        && c.dst_factor == BlendFactor::Src
+    {
+        return "mod2x";
+    }
+    "custom"
+}
+
+fn state_tags(d: &RenderPipelineDescriptor) -> String {
+    let mut tags = String::new();
+    match d.primitive.cull_mode {
+        None => tags += " cull=none",
+        Some(Face::Front) => tags += " cull=front",
+        Some(Face::Back) => {}
+    }
+    match d.depth_stencil.as_ref().and_then(|ds| ds.depth_compare) {
+        Some(CompareFunction::Always) => tags += " depth=always",
+        Some(CompareFunction::Never) => tags += " depth=never",
+        _ => {}
+    }
+    if let Some(tag) = d
+        .fragment
+        .as_ref()
+        .and_then(|f| f.targets.first())
+        .and_then(|t| t.as_ref())
+        .and_then(|t| t.blend.as_ref())
+        .map(blend_tag)
+        .filter(|t| !t.is_empty())
+    {
+        tags += " blend=";
+        tags += tag;
+    }
+    tags
+}
+
 fn describe(descriptor: &PipelineDescriptor) -> String {
     let path = |shader: &bevy::asset::Handle<bevy::shader::Shader>| {
         shader
@@ -144,6 +211,7 @@ fn describe(descriptor: &PipelineDescriptor) -> String {
             if let Some(fragment) = &d.fragment {
                 text += &format!(" fs={}", path(&fragment.shader));
             }
+            text += &state_tags(d);
             let fragment = d.fragment.iter().flat_map(|f| &f.shader_defs);
             text + &defs(d.vertex.shader_defs.iter().chain(fragment))
         }
@@ -220,5 +288,113 @@ mod tests {
         ];
         assert_eq!(defs(all.iter()), " [SKINNED,MAX_LIGHTS=8]");
         assert_eq!(defs([].iter()), "");
+    }
+
+    #[test]
+    fn describe_includes_non_default_cull_depth_and_blend_tags() {
+        use super::{PipelineDescriptor, describe};
+        use bevy::{
+            asset::Handle,
+            mesh::VertexBufferLayout,
+            render::render_resource::{
+                BlendComponent, BlendFactor, BlendOperation, BlendState, ColorTargetState,
+                ColorWrites, CompareFunction, DepthStencilState, Face, FragmentState,
+                MultisampleState, PrimitiveState, RenderPipelineDescriptor, TextureFormat,
+                VertexState,
+            },
+        };
+        let make = |cull_mode, depth_compare, blend| {
+            let mut desc = RenderPipelineDescriptor {
+                label: Some("test_pipeline".into()),
+                layout: vec![],
+                immediate_size: 0,
+                vertex: VertexState {
+                    shader: Handle::default(),
+                    shader_defs: vec![],
+                    entry_point: None,
+                    buffers: Vec::<VertexBufferLayout>::new(),
+                    constants: Default::default(),
+                },
+                primitive: PrimitiveState {
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(DepthStencilState {
+                    format: TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(depth_compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: MultisampleState::default(),
+                fragment: Some(FragmentState {
+                    shader: Handle::default(),
+                    shader_defs: vec![],
+                    entry_point: None,
+                    targets: vec![Some(ColorTargetState {
+                        format: TextureFormat::Rgba8Unorm,
+                        blend: Some(blend),
+                        write_mask: ColorWrites::ALL,
+                    })],
+                    constants: Default::default(),
+                }),
+                zero_initialize_workgroup_memory: false,
+            };
+            let _ = &mut desc;
+            PipelineDescriptor::RenderPipelineDescriptor(Box::new(desc))
+        };
+
+        let plain = make(
+            Some(Face::Back),
+            CompareFunction::GreaterEqual,
+            BlendState::ALPHA_BLENDING,
+        );
+        assert_eq!(
+            describe(&plain),
+            "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed>"
+        );
+
+        let add = BlendState {
+            color: BlendComponent {
+                src_factor: BlendFactor::SrcAlpha,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
+            alpha: BlendComponent::OVER,
+        };
+        assert_eq!(
+            describe(&make(None, CompareFunction::Always, add)),
+            "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> cull=none depth=always blend=add"
+        );
+
+        let mod2x = BlendState {
+            color: BlendComponent {
+                src_factor: BlendFactor::Dst,
+                dst_factor: BlendFactor::Src,
+                operation: BlendOperation::Add,
+            },
+            alpha: BlendComponent::OVER,
+        };
+        assert_eq!(
+            describe(&make(Some(Face::Front), CompareFunction::Never, mod2x)),
+            "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> cull=front depth=never blend=mod2x"
+        );
+
+        let mul = BlendState {
+            color: BlendComponent {
+                src_factor: BlendFactor::Dst,
+                dst_factor: BlendFactor::Zero,
+                operation: BlendOperation::Add,
+            },
+            alpha: BlendComponent {
+                src_factor: BlendFactor::Zero,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
+        };
+        assert_eq!(
+            describe(&make(Some(Face::Back), CompareFunction::GreaterEqual, mul)),
+            "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> blend=mul"
+        );
     }
 }

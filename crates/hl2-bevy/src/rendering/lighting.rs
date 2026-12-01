@@ -129,7 +129,7 @@ impl ModelLit {
         self
     }
     /// Whether this draw chooses a dynamic per-location cubemap reflection sample.
-    pub(super) fn reflects(&self) -> bool {
+    pub(crate) fn reflects(&self) -> bool {
         self.cubemap.is_some()
     }
     /// Returns the new cubemap index and texture if moving into `origin`'s light cache cell changes
