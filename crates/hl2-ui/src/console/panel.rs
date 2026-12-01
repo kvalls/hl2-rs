@@ -203,6 +203,13 @@ impl Console {
     /// their resource file, neither button plays a sound (only GameMenu items do).
     pub(super) fn console_input(&mut self, input: &Input) -> Vec<Effect> {
         self.shell.pointer = input.pointer;
+        if input.right_click {
+            let loc = &self.gameui.localization;
+            self.shell.panel.set_clipboard_menu_labels(
+                ["#TextEntry_Cut", "#TextEntry_Copy", "#TextEntry_Paste"]
+                    .map(|token| loc.text(token)),
+            );
+        }
         let hook = self.extensions.console_input();
         match self
             .shell
@@ -222,6 +229,11 @@ impl Console {
     /// Text the copy shortcut copied from the history, for the host to put on the clipboard.
     pub fn take_copied(&mut self) -> Option<String> {
         self.shell.panel.take_copied()
+    }
+
+    /// The host supplies clipboard text when the Paste row is released.
+    pub fn clipboard_paste_at(&self, pointer: Option<glam::Vec2>) -> bool {
+        self.shell.panel.clipboard_paste_at(&self.canvas, pointer)
     }
 
     /// The console dialog with HL2's texts, the console window's look and focus, under

@@ -1,5 +1,5 @@
 //! One frame of UI input as the host delivers it: keys pressed and held, typed text, the
-//! pointer and its left button, the wheel, modifiers and clipboard, and the frame time.
+//! pointer and its buttons, the wheel, modifiers and clipboard, and the frame time.
 use crate::widgets::HoldRepeat;
 use glam::Vec2;
 
@@ -83,6 +83,8 @@ pub struct Input {
     pub held: bool,
     /// Left button was released this frame.
     pub released: bool,
+    /// Right button went down this frame.
+    pub right_click: bool,
     /// Mouse wheel steps this frame; positive scrolls up.
     pub wheel: f32,
     /// Keys and buttons pressed this frame as persisted binding names (`KeyW`, `SuperLeft`,
@@ -132,12 +134,14 @@ impl Input {
             share.click = self.click;
             share.held = self.held;
             share.released = self.released;
+            share.right_click = self.right_click;
             share.wheel = self.wheel;
         } else {
             share.pointer = None;
             share.click = false;
             share.held = false;
             share.released = false;
+            share.right_click = false;
             share.wheel = 0.;
         }
         share

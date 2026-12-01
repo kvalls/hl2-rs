@@ -196,11 +196,10 @@ pub fn update_ui(
                 );
             }
             let modifiers = crate::ui_host::modifiers(&keys);
-            // A clipboard that answers later (not the desktop backends) is not waited for.
-            let paste = modifiers
-                .paste
-                .then(|| clipboard.as_deref_mut()?.fetch_text().poll_result()?.ok())
-                .flatten();
+            let wants_paste = modifiers.paste
+                || buttons.just_released(MouseButton::Left)
+                    && ui.source.clipboard_paste_at(pointer);
+            let paste = read_clipboard(clipboard.as_deref_mut(), wants_paste);
             let bg_debug = ui.source.presentation.capture_menu_navigation
                 && ui.source.mode() != hl2_ui::console::Mode::Console;
             let input = prepare_ui_input(UiInputContext {
@@ -343,6 +342,17 @@ fn sync_master_volume(
     }
 }
 
+fn read_clipboard(
+    clipboard: Option<&mut bevy::clipboard::Clipboard>,
+    requested: bool,
+) -> Option<String> {
+    if !requested {
+        return None;
+    }
+    // Desktop clipboards answer immediately. Do not wait on an asynchronous backend.
+    clipboard?.fetch_text().poll_result()?.ok()
+}
+
 fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
     let mut ui_keys = crate::ui_host::keys(ctx.keys);
     let mut ui_held_keys = crate::ui_host::held_keys(ctx.keys);
@@ -384,6 +394,7 @@ fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
         click: ctx.buttons.just_pressed(MouseButton::Left),
         held: ctx.buttons.pressed(MouseButton::Left),
         released: ctx.buttons.just_released(MouseButton::Left),
+        right_click: ctx.buttons.just_pressed(MouseButton::Right),
         wheel: ctx.wheel,
         binding_keys: crate::ui_host::binding_keys(ctx.keys, ctx.buttons, ctx.wheel),
         time: ctx.time,

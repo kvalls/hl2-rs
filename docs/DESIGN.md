@@ -3432,3 +3432,11 @@ uses the centered hull and eye offset for small flying targets (Source SDK
 `CAI_BaseNPC::BodyTarget` in `game/server/ai_basenpc.cpp`). After the boss dies, remove the
 squad's weapons and start the map's existing act-busy behavior for each named rebel. The
 packaged check seeds the boss at the approach and requires NPC gunfire to finish the stage.
+
+## Console input edit menu
+
+Use the SDK TextEntry menu's right-button press, Cut/Copy/Paste order,
+selection behavior and cursor-relative placement. Resolve its labels from
+installed VGUI localization. Share the console completion popup's row painter
+and the existing editor and host clipboard paths. Test selection, release,
+disabled actions, dismissal and clipping in the packaged console.

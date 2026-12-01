@@ -1334,6 +1334,12 @@ complete}`, HL2's glue (texts, look, actions to effects) in `hl2-ui::console::pa
   echo stays in the history); it scrolls to keep the cursor in view.
 - Selection: dragging, double-clicking or triple-clicking inside the history (`RichText`) selects exact characters, words or whole lines (a drag after a double or triple click extends by that unit) (`RichText.SelectedBgColor` Orange, `RichText.SelectedTextColor` Black), scrolling a row per frame past the top or bottom; clicking without dragging leaves no selection. Clicking, Shift+clicking, dragging, double-clicking (word), and triple-clicking (select all) inside the entry (`TextEntry`) position the caret and select characters with horizontal auto-scroll on edge drag. `Cmd/Ctrl+C` (or `Ctrl/Cmd+X` / `Shift+Delete` when only history is selected) copies selected text as printed (keeping `con_filter_enable` and `con_timestamp` prefixes in history), through Bevy `Clipboard`; `Cmd/Ctrl+X` / `Shift+Delete` cuts entry selection, `Cmd/Ctrl+A` selects all in the entry, and `Cmd/Ctrl+Z` undoes edits. History line numbers count since start so selections stay on their lines while output arrives or leaves the 1024-line buffer; `clear` drops the selection (`Ctrl+L` is supplied by `hl2-debug`).
 
+- Right-clicking the input opens the TextEntry Cut, Copy and Paste menu at the
+  cursor and preserves the entry selection. Cut and Copy are disabled without
+  a selection. Rows activate on release, and Escape or an outside click
+  dismisses the popup. It uses the installed `#TextEntry_*` labels and shares
+  the completion popup's row painter and the keyboard shortcuts' clipboard.
+
 - Code layout: `console.rs` keeps the types, loading, `tick` and `draw`; `impl Console` is split by
   concern into `console/focus.rs` (window stack, focus, Escape, input routing), `menu_flow.rs`
   (menus, titles, backgrounds, quit box), `loading.rs`, `options_dialog.rs` (the Options

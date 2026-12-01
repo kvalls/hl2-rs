@@ -168,7 +168,7 @@
    156
   ],
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
-   200
+   199
   ],
   "crates/hl2-simulation/src/ai/ally_speech.rs::speak": [
    119
@@ -353,7 +353,7 @@
   "hl2-ui": 368,
   "modkit-core": 79,
   "source-assets": 146,
-  "source-ui": 163
+  "source-ui": 165
  },
  "test_files": {
   "crates/hl2-ui/src/console/tests.rs": 4458,

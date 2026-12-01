@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-01 — Console input clipboard menu
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — right-click the input to open Cut, Copy and Paste. Keep the entry
+  selection, disable selection-dependent rows when empty, and use the
+  installed VGUI labels and existing console popup painter and clipboard.
+- Why — match the SDK TextEntry interaction and keep keyboard clipboard paths.
+- Tested how — console editor and menu tests and packaged console replays.
+- Result — the packaged input kept its text until Cut was released, pasted
+  Unicode text, and stayed open after Escape or an outside click closed the
+  popup. The capture shows all three localized rows.
+- Still broken or not tested — native clipboard and Windows runtime are **not tested**.
+
 ## 2026-12-01 — Merge `upstream/main` (Rapier 0.36.1 & `DecalModulate`)
 
 - Changed — merge `upstream/main` (`ebda8e9f`) into `orbitalman/performance_research`:

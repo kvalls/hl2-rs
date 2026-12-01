@@ -1,5 +1,11 @@
 # STATUS
 
+## Console input clipboard menu (2026-12-01)
+
+Right-click the developer console input to open Cut, Copy and Paste. Escape
+or an outside click dismisses the menu. The clipboard and editor are shared
+with the keyboard shortcuts.
+
 ## Uniform objective nodes and critical failures (2026-12-01)
 
 The trilogy uses `id` and `title` at every level, with `condition`, `sequence`

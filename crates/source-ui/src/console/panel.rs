@@ -4,6 +4,7 @@
 //! drawing. The app runs the commands: it hands the panel its canvas, scaling, texts, look and
 //! command table, and turns the panel's [`Action`]s into what they do.
 
+mod clipboard;
 mod entry;
 mod mouse;
 mod printed;
@@ -288,6 +289,8 @@ pub struct ConsolePanel {
     pub placement: Placement,
     /// Text the copy shortcut put on the clipboard, until the app takes it.
     copied: Option<String>,
+    clipboard_menu: Option<clipboard::ClipboardMenu>,
+    clipboard_labels: [String; 3],
     /// The dialog's close (×) and Submit buttons.
     buttons: ButtonTracker<ConsoleButton>,
     hover: Option<ConsoleButton>,
@@ -338,6 +341,8 @@ impl ConsolePanel {
             drag_word: mouse::WordAnchor::None,
             placement: Placement::default(),
             copied: None,
+            clipboard_menu: None,
+            clipboard_labels: Default::default(),
             buttons: ButtonTracker::capturing(),
             hover: None,
             history_bar: ScrollBarState::default(),
@@ -375,6 +380,9 @@ impl ConsolePanel {
     ) -> Action {
         if let Some(time) = input.time {
             self.clock = time;
+        }
+        if self.clipboard_input(canvas, input, completer) {
+            return Action::None;
         }
         let frame = self.frame(canvas);
         let placing =
@@ -727,20 +735,26 @@ impl ConsolePanel {
             look.submit,
             self.button_state(ConsoleButton::Submit, look.closing, look.focused),
         );
-        self.draw_completion(
-            canvas,
-            look,
-            scale,
-            (entry.x, entry.y, entry.w, entry.h),
-            &text,
-        );
+        let theme = look.popup_theme;
+        if let Some(popup) = self.clipboard_popup(canvas, theme).or_else(|| {
+            self.completion(
+                canvas,
+                theme,
+                look.commands,
+                look.context,
+                scale,
+                (entry.x, entry.y, entry.w, entry.h),
+            )
+        }) {
+            self.draw_popup(canvas, theme, scale, popup, &text);
+        }
 
         for _ in 0..occluders.len() {
             canvas.pop_occluder();
         }
     }
 
-    /// The completion popup's rectangle in canvas pixels, if it shows.
+    /// The visible console popup's rectangle in canvas pixels.
     pub fn completion_bounds<C: Context>(
         &self,
         canvas: &Canvas,
@@ -748,6 +762,9 @@ impl ConsolePanel {
         commands: &[Spec<C>],
         context: &C,
     ) -> Option<Rect> {
+        if let Some(bounds) = self.clipboard_menu_bounds(canvas) {
+            return Some(bounds);
+        }
         let layout = self.dialog_layout(canvas);
         let entry = layout.canvas(layout.entry);
         self.completion(
@@ -857,25 +874,21 @@ impl ConsolePanel {
         })
     }
 
-    /// The completion popup over everything; it can reach past the console's frame.
-    fn draw_completion<C: Context>(
+    /// Shared popup painting, including command help, completion and the TextEntry menu.
+    fn draw_popup(
         &self,
         canvas: &Canvas,
-        look: &Look<'_, C>,
+        theme: &Theme,
         scale: f32,
-        entry: (f32, f32, f32, f32),
+        popup: Completion,
         text: &dyn Fn(&str, f32, f32, Color),
     ) {
-        let theme = look.popup_theme;
-        let Some(Completion {
+        let Completion {
             rows,
             highlighted,
             help_rows,
             rect,
-        }) = self.completion(canvas, theme, look.commands, look.context, scale, entry)
-        else {
-            return;
-        };
+        } = popup;
         let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
         let row = CONSOLE_ROW * scale;
         canvas.rectangle(
