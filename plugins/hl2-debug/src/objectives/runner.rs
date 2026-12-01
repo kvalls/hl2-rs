@@ -16,8 +16,6 @@ pub enum Outcome {
     Skipped,
     /// Still open when its group closed.
     Dropped,
-    /// Another way finished the objective, leaving this alternative inapplicable.
-    NotApplicable,
     /// A group that closed without meeting its completion rule.
     Incomplete,
 }
@@ -77,6 +75,8 @@ pub(super) struct TaskState {
     pub condition: Option<Tracker>,
     pub fail: Option<Tracker>,
     pub progress: Progress,
+    /// The `one_of` case that completed the task.
+    pub case: Option<usize>,
 }
 
 pub(super) struct NodeState {
@@ -133,6 +133,7 @@ impl Session {
                     condition: None,
                     fail: None,
                     progress: Progress::None,
+                    case: None,
                 }));
                 NodeState {
                     predecessors,
@@ -182,9 +183,20 @@ impl Session {
         &self.timeline
     }
     pub(super) fn stamp(&mut self, event: Event, subject: Subject, stamp: Stamp) {
+        self.stamp_case(event, subject, stamp, None);
+    }
+    /// A transition with the `one_of` case that completed the task.
+    pub(super) fn stamp_case(
+        &mut self,
+        event: Event,
+        subject: Subject,
+        stamp: Stamp,
+        case: Option<usize>,
+    ) {
         self.timeline.push(Entry {
             event,
             subject,
+            case,
             unix_seconds: stamp.unix_seconds,
             frame: stamp.frame,
             stage_sample: self.profiling.stage_sample,

@@ -1316,17 +1316,33 @@ fn delivery_shortfall_waits_for_any_living_manhack() {
     assert_eq!(rig.state("trash"), "failed");
 }
 
-#[test]
-fn the_required_defeat_stays_open_and_only_the_matching_finish_gets_credit() {
+fn manhack_trilogy() -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
         .unwrap();
-    let plan = std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap();
-    for (killer, weapon, crowbar, rebels) in [
-        ("!player", "weapon_crowbar", "completed", "not_applicable"),
-        ("!player", "weapon_357", "not_applicable", "not_applicable"),
-        ("mh_squad2", "", "not_applicable", "completed"),
+    std::fs::read_to_string(root.join("cfg/test_manhacks_objectives.json")).unwrap()
+}
+
+fn report_case(rig: &Rig, id: &str) -> serde_json::Value {
+    let report = rig.runner.session().unwrap().report(rig.now());
+    let task = report["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id);
+    task.unwrap()["case"].clone()
+}
+
+#[test]
+fn the_boss_is_lured_first_then_defeated_by_the_first_matching_way() {
+    let plan = manhack_trilogy();
+    for (killer, weapon, case) in [
+        // The crowbar kill also satisfies "any other way"; the crowbar case is listed first.
+        ("!player", "weapon_crowbar", "crowbar"),
+        ("!player", "weapon_357", "other"),
+        // A rebel's kill also satisfies "any other way"; the rebels case is listed first.
+        ("mh_squad2", "", "rebels"),
     ] {
         let mut rig = Rig::new(&plan);
         rig.frame(0.1);
@@ -1334,13 +1350,14 @@ fn the_required_defeat_stays_open_and_only_the_matching_finish_gets_credit() {
         rig.frame(0.1);
         rig.runner.skip(Some("trash"), rig.stamp()).unwrap();
         rig.frame(0.1);
-        rig.eye = Vec3::new(-3280., -2048., 128.);
         rig.poses.alive.insert("mh_boss".into(), 1);
         rig.frame(0.1);
+        assert_eq!(rig.state("lure"), "active");
+        assert_eq!(rig.state("defeat"), "locked", "the lure comes first");
+        rig.eye = Vec3::new(-3280., -2048., 128.);
+        rig.frame(0.1);
         assert_eq!(rig.state("lure"), "completed");
-        for id in ["defeat", "crowbar_boss", "finish"] {
-            assert_eq!(rig.state(id), "active");
-        }
+        assert_eq!(rig.state("defeat"), "active");
         rig.poses.alive.insert("mh_boss".into(), 0);
         rig.poses.boss_killer = Some(killer);
         if !weapon.is_empty() {
@@ -1348,8 +1365,177 @@ fn the_required_defeat_stays_open_and_only_the_matching_finish_gets_credit() {
         }
         rig.frame(0.1);
         assert_eq!(rig.state("defeat"), "completed");
-        assert_eq!(rig.state("crowbar_boss"), crowbar);
-        assert_eq!(rig.state("finish"), rebels);
+        assert_eq!(report_case(&rig, "defeat"), case);
+        let commands = &rig.runner.outputs().unwrap().commands;
+        let personal = commands.iter().any(|c| c.contains("Personally finished"));
+        assert_eq!(personal, case == "crowbar", "{commands:?}");
         assert_eq!(rig.runner.phase(), Phase::Finished);
     }
+}
+
+const CASES: &str = r#"{"title": "Cases", "steps": [{"id": "win", "label": "Win",
+    "on_complete": ["task_done"], "condition": {"one_of": [
+    {"id": "flash", "label": "Use the light", "on_complete": ["case_flash"],
+     "condition": {"flashlight": {"on": true}}},
+    {"id": "gibs", "label": "Break things", "on_complete": ["case_gibs"],
+     "condition": {"gibs_created": {"count": 2}}},
+    {"id": "shot", "label": "Shoot once", "on_complete": ["case_shot"],
+     "condition": {"shots_fired": {"count": 1}}}
+]}}]}"#;
+
+#[test]
+fn one_of_rejects_nesting_fail_if_a_single_case_and_duplicate_case_ids() {
+    let case = |id: &str| {
+        format!(r#"{{"id": "{id}", "label": "x", "condition": {{"shots_fired": {{"count": 1}}}}}}"#)
+    };
+    let one_of = |cases: &[&str]| {
+        let cases: Vec<String> = cases.iter().map(|id| case(id)).collect();
+        format!(r#"{{"one_of": [{}]}}"#, cases.join(","))
+    };
+    let plan = |condition: String, extra: &str| {
+        format!(
+            r#"{{"title": "t", "steps": [{{"id": "a", "label": "x", {extra} "condition": {condition}}}]}}"#
+        )
+    };
+    let two = one_of(&["a", "b"]);
+    let rejected = [
+        (
+            plan(format!(r#"{{"all": [{two}]}}"#), ""),
+            "whole condition",
+        ),
+        (plan(format!(r#"{{"not": {two}}}"#), ""), "whole condition"),
+        (
+            plan(
+                r#"{"shots_fired": {"count": 1}}"#.into(),
+                &format!(r#""fail_if": {two},"#),
+            ),
+            "whole condition",
+        ),
+        (plan(one_of(&["a"]), ""), "at least two"),
+        (plan(one_of(&["a", "A"]), ""), "duplicate one_of case id"),
+        (plan(one_of(&["a", " "]), ""), "id and a label"),
+    ];
+    for (text, reason) in rejected {
+        let error = Plan::parse(&text).expect_err(&text);
+        assert!(error.contains(reason), "{text}: {error}");
+    }
+    assert!(Plan::parse(&plan(two, "")).is_ok());
+}
+
+#[test]
+fn one_of_credits_the_first_case_met_and_runs_its_lines_after_the_tasks() {
+    let mut rig = Rig::new(CASES);
+    rig.frame(0.1);
+    rig.frame(0.1);
+    let status = rig.runner.session().unwrap().status_lines(rig.now());
+    assert!(
+        status.iter().any(|l| l == "     * gibs — Break things"),
+        "{status:#?}"
+    );
+    // Two gibs and a shot on one frame: both later cases are met, the earlier one wins.
+    rig.counters.gibs = 2;
+    rig.counters.shots = 1;
+    rig.frame(0.1);
+    assert_eq!(rig.state("win"), "completed");
+    assert_eq!(report_case(&rig, "win"), "gibs");
+    assert_eq!(
+        rig.runner.outputs().unwrap().commands,
+        ["task_done", "case_gibs"]
+    );
+    let session = rig.runner.session().unwrap();
+    let status = session.status_lines(rig.now());
+    assert!(
+        status[1].starts_with("1. win — Win: done (gibs)"),
+        "{status:#?}"
+    );
+    assert!(!status.iter().any(|l| l.contains("* ")), "{status:#?}");
+    let report = session.report(rig.now());
+    let complete = report["timeline"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["event"] == "complete")
+        .unwrap();
+    assert_eq!(
+        (&complete["id"], &complete["case"]),
+        (&"win".into(), &"gibs".into())
+    );
+    let unlock = report["timeline"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["event"] == "unlock")
+        .unwrap();
+    assert!(unlock.get("case").is_none(), "{unlock}");
+}
+
+#[test]
+fn a_one_of_met_on_unlock_credits_its_case_without_running_hooks() {
+    let mut rig = Rig::new(
+        r#"{"title": "t", "steps": [
+        {"id": "a", "label": "A", "condition": {"shots_fired": {"count": 1}}},
+        {"id": "b", "label": "B", "complete_if_met_on_unlock": true,
+         "on_start": ["b_start"], "on_complete": ["b_done"], "condition": {"one_of": [
+            {"id": "x", "label": "X", "on_complete": ["case_x"],
+             "condition": {"flashlight": {"on": true}}},
+            {"id": "y", "label": "Y", "on_complete": ["case_y"],
+             "condition": {"gibs_created": {"count": 1}}}
+        ]}}]}"#,
+    );
+    let mut commands = Vec::new();
+    rig.frame(0.1);
+    commands.extend(rig.runner.outputs().unwrap().commands.clone());
+    rig.flashlight = true;
+    rig.counters.shots = 1;
+    for _ in 0..2 {
+        rig.frame(0.1);
+        commands.extend(rig.runner.outputs().unwrap().commands.clone());
+    }
+    assert_eq!(rig.state("b"), "completed");
+    assert_eq!(report_case(&rig, "b"), "x");
+    assert!(commands.is_empty(), "{commands:?}");
+}
+
+#[test]
+fn a_one_of_card_lists_its_cases_as_bullets_then_only_the_matched_one() {
+    let words = hud_text::Words::resolve(|token| {
+        hud_text::PLACEHOLDERS
+            .iter()
+            .find(|(name, _)| *name == &token[1..])
+            .unwrap()
+            .1
+            .to_owned()
+    });
+    let rows = |rig: &Rig| {
+        let session = rig.runner.session().unwrap();
+        let mut text = String::new();
+        let mut rows = Vec::new();
+        for task in session.step_tasks(1, rig.now(), false) {
+            hud_text::task_row(&mut text, &words, task.label, task);
+            rows.push(text.clone());
+            for case in session.case_rows(task.index) {
+                hud_text::case_row(&mut text, case.label, case);
+                rows.push(text.clone());
+            }
+        }
+        rows
+    };
+    let mut rig = Rig::new(CASES);
+    rig.frame(0.1);
+    rig.counters.gibs = 1;
+    rig.frame(0.1);
+    // No optional mark; a count of one is not shown, a count of two is.
+    assert_eq!(
+        rows(&rig),
+        [
+            "[ ] Win:",
+            "• Use the light",
+            "• Break things · 1/2",
+            "• Shoot once"
+        ]
+    );
+    rig.counters.shots = 1;
+    rig.frame(0.1);
+    assert_eq!(report_case(&rig, "win"), "shot");
+    assert_eq!(rows(&rig), ["[✓] Win:", "• Shoot once"]);
 }

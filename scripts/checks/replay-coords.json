@@ -73,6 +73,7 @@
 "bevy-monitors-breen-screen d1_trainstation_02 fly -3753 -2290 469",
 "bevy-monitors-breen-slate d1_trainstation_02 fly -3753 -2290 469",
 "bevy-monitors-kleiner-scene d1_trainstation_01 fly -3360 -291 52",
+"bevy-objectives-rerun d1_trainstation_02 fly -4300 100 -60",
 "bevy-pallet-gibs-fade d1_trainstation_02 walk -3300 -2560 128",
 "bevy-pallet-kills-cop-physdamagescale1 d1_trainstation_02 walk -3050 -4360 64",
 "bevy-pallet-launched-into-wall d1_trainstation_02 walk -3300 -2560 128",

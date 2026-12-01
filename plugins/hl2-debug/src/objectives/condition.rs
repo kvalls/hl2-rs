@@ -1,7 +1,7 @@
 //! Evaluates a task's condition tree against the snapshot, with per-node state captured when
 //! the task unlocks. Transient one-tick events are never tested directly: everything compares
 //! monotonic session counters with the task's [`Baseline`].
-use super::plan::{Condition, ProjectileKind};
+use super::plan::{Case, Condition, ProjectileKind};
 use super::world::{Counters, EntityRef, Pose, WorldSnapshot};
 use glam::Vec3;
 use std::time::Duration;
@@ -94,18 +94,36 @@ pub struct Eval<'a, 'w> {
 pub struct Tracker {
     states: Vec<NodeState>,
     cleared: Progress,
+    /// A `one_of` condition's first met case, in list order.
+    matched: Option<usize>,
+    /// Each `one_of` case's own progress.
+    cases: Vec<Progress>,
 }
 impl Tracker {
     pub fn new(condition: &Condition, world: &WorldSnapshot<'_>) -> Self {
         let mut states = Vec::new();
         initial_states(condition, world, &mut states);
+        let cases = match condition {
+            Condition::OneOf(cases) => vec![Progress::None; cases.len()],
+            _ => Vec::new(),
+        };
         Self {
             states,
             cleared: Progress::None,
+            matched: None,
+            cases,
         }
     }
     pub fn cleared(&self) -> Progress {
         self.cleared
+    }
+    /// The `one_of` case that completed the condition, once one has been met.
+    pub fn matched(&self) -> Option<usize> {
+        self.matched
+    }
+    /// Each `one_of` case's progress (empty for other conditions).
+    pub fn case_progress(&self) -> &[Progress] {
+        &self.cases
     }
     pub fn delivery_shortfall(&self, condition: &Condition) -> bool {
         let (
@@ -156,6 +174,7 @@ impl Tracker {
                 }
                 met
             }
+            Condition::OneOf(cases) => self.one_of(cases, eval, cursor),
             Condition::Not(inner) => !self.node(inner, eval, cursor, progress),
             Condition::Hold { seconds, during } => {
                 let mut inner = Progress::None;
@@ -184,6 +203,26 @@ impl Tracker {
             }
             leaf => self.leaf(leaf, index, eval, progress),
         }
+    }
+    /// Evaluates every case like `any` (so stateful cases stay current), keeping each case's
+    /// progress apart from the task's and remembering the first case met in list order.
+    fn one_of(&mut self, cases: &[Case], eval: &Eval<'_, '_>, cursor: &mut usize) -> bool {
+        let mut met_any = false;
+        for (i, case) in cases.iter().enumerate() {
+            self.cleared = Progress::None;
+            let mut own = Progress::None;
+            let met = self.node(&case.condition, eval, cursor, &mut own);
+            if own == Progress::None {
+                own = self.cleared;
+            }
+            self.cases[i] = own;
+            if met && self.matched.is_none() {
+                self.matched = Some(i);
+            }
+            met_any |= met;
+        }
+        self.cleared = Progress::None;
+        met_any
     }
     fn leaf(
         &mut self,
@@ -273,7 +312,11 @@ impl Tracker {
                 count,
             } => self.deliver(index, world, parent_classname, (*mins, *maxs), *count),
             Condition::DeliveryShortfall => eval.delivery_shortfall,
-            Condition::All(_) | Condition::Any(_) | Condition::Not(_) | Condition::Hold { .. } => {
+            Condition::All(_)
+            | Condition::Any(_)
+            | Condition::Not(_)
+            | Condition::Hold { .. }
+            | Condition::OneOf(_) => {
                 unreachable!("combinators are evaluated by `node`")
             }
         }
@@ -476,6 +519,11 @@ fn initial_states(condition: &Condition, world: &WorldSnapshot<'_>, out: &mut Ve
                 initial_states(child, world, out);
             }
         }
+        Condition::OneOf(cases) => {
+            for case in cases {
+                initial_states(&case.condition, world, out);
+            }
+        }
         Condition::Not(inner)
         | Condition::Hold {
             during: Some(inner),
@@ -504,6 +552,9 @@ pub fn targetnames<'a>(condition: &'a Condition, out: &mut Vec<&'a str>) {
     match condition {
         Condition::All(list) | Condition::Any(list) => {
             list.iter().for_each(|c| targetnames(c, out));
+        }
+        Condition::OneOf(cases) => {
+            cases.iter().for_each(|c| targetnames(&c.condition, out));
         }
         Condition::Not(inner)
         | Condition::Hold {

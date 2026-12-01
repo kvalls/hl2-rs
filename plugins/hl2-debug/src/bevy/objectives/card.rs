@@ -88,6 +88,8 @@ enum RowStyle {
     Task {
         marker: &'static str,
         count: Option<Range<usize>>,
+        /// A `one_of` case beneath its task: one marker column further in.
+        indent: bool,
     },
 }
 
@@ -230,7 +232,7 @@ impl Card {
         for optional in [true, false] {
             for task in session.step_tasks(step, frame.now, optional) {
                 if self.task_visible(task) {
-                    self.live_task_row(frame, task, step, resized, &mut shown);
+                    self.live_task_row(frame, session, task, step, resized, &mut shown);
                 }
             }
         }
@@ -259,7 +261,7 @@ impl Card {
             if outcome == Outcome::Completed && self.completions[index].is_some() {
                 let task = session.task_row(index, active);
                 if task.step < step && task.optional == optional {
-                    self.live_task_row(frame, task, step, resized, shown);
+                    self.live_task_row(frame, session, task, step, resized, shown);
                 }
             }
         }
@@ -267,6 +269,7 @@ impl Card {
     fn live_task_row(
         &mut self,
         frame: &Frame<'_>,
+        session: &Session,
         task: TaskRow<'_>,
         step: usize,
         resized: bool,
@@ -277,6 +280,9 @@ impl Card {
             let text = self.task_text(frame, task);
             let tone = self.task_tone(task, frame.now, text.urgency, step);
             self.task_row(frame, task.step, tone, resized, text);
+            self.case_rows(frame, session, task, tone, resized, shown);
+        } else {
+            *shown += session.case_rows(task.index).count();
         }
     }
     fn task_visible(&self, task: TaskRow<'_>) -> bool {
@@ -336,7 +342,7 @@ impl Card {
                 (outcome == Outcome::Completed && session.task(index).optional)
                     .then_some((index, outcome))
             });
-        let mut remaining = MAX_TASK_ROWS;
+        let mut shown = 0;
         for (index, outcome) in optional_completions.chain(session.final_tasks()) {
             let task = session.task_row(index, active);
             if self.task_visible(task) {
@@ -346,8 +352,9 @@ impl Card {
                 }
                 let tone = self.task_tone(task, frame.now, Urgency::Normal, header.step);
                 self.task_row(frame, task.step, tone, resized, text);
-                remaining -= 1;
-                if remaining == 0 {
+                shown += 1;
+                self.case_rows(frame, session, task, tone, resized, &mut shown);
+                if shown >= MAX_TASK_ROWS {
                     break;
                 }
             }
@@ -377,8 +384,39 @@ impl Card {
             RowStyle::Task {
                 marker: text.marker,
                 count: text.count,
+                indent: false,
             },
         );
+    }
+    /// A `one_of` task's case rows beneath it, in its tone; each counts toward the row cap.
+    fn case_rows(
+        &mut self,
+        frame: &Frame<'_>,
+        session: &Session,
+        task: TaskRow<'_>,
+        tone: Tone,
+        resized: bool,
+        shown: &mut usize,
+    ) {
+        for case in session.case_rows(task.index) {
+            *shown += 1;
+            if *shown > MAX_TASK_ROWS {
+                continue;
+            }
+            let label = resolve_label(frame.loc, case.label);
+            let text = hud_text::case_row(&mut self.text, label, case);
+            self.styled_row(
+                frame,
+                tone,
+                resized,
+                Section::Step(task.step),
+                RowStyle::Task {
+                    marker: text.marker,
+                    count: text.count,
+                    indent: true,
+                },
+            );
+        }
     }
     /// Takes `text` as the next row; its labels are rebuilt only when the text changed.
     fn row(&mut self, frame: &Frame<'_>, tone: Tone, resized: bool, section: Section) {
@@ -407,7 +445,17 @@ impl Card {
         match &style {
             RowStyle::Plain => append_labels(&mut row.labels, &row.text, frame, false),
             RowStyle::Bold => append_labels(&mut row.labels, &row.text, frame, true),
-            RowStyle::Task { marker, count } => {
+            RowStyle::Task {
+                marker,
+                count,
+                indent,
+            } => {
+                if *indent {
+                    row.labels.push(HintLabel {
+                        text: " ".to_owned(),
+                        key: false,
+                    });
+                }
                 row.labels.push(HintLabel {
                     text: (*marker).to_owned(),
                     key: false,
@@ -425,8 +473,12 @@ impl Card {
         row.sizes.clear();
         row.sizes
             .extend(row.labels.iter().map(|l| frame.hud.hint_label_size(l)));
-        if matches!(style, RowStyle::Task { .. }) {
-            row.sizes[0].x = self.marker_width;
+        if let RowStyle::Task { indent, .. } = style {
+            // The marker (and an indented case's spacer before it) fill the marker column.
+            let columns = if indent { 2 } else { 1 };
+            for size in &mut row.sizes[..columns] {
+                size.x = self.marker_width;
+            }
         }
         row.style = style;
     }

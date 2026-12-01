@@ -140,55 +140,8 @@
         "ent_fire cupcop_actbusy ForceNPCToActBusy \"mh_squad1 nearest\"",
         "ent_fire cupcop_actbusy ForceNPCToActBusy \"mh_squad2 nearest\""
       ],
+      "sequential": true,
       "tasks": [
-        {
-          "id": "crowbar_boss",
-          "label": "Finish the reborn manhack with the crowbar",
-          "optional": true,
-          "alternative_for": "defeat",
-          "on_complete": [
-            "caption <clr:255,160,40>Personally finished: no rebel needed."
-          ],
-          "condition": {
-            "all": [
-              {
-                "kills": {
-                  "count": 1,
-                  "classname": "npc_manhack",
-                  "weapon": "weapon_crowbar"
-                }
-              },
-              {
-                "entity_killed_by": {
-                  "targetname": "mh_boss",
-                  "attacker_targetname": "!player"
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "finish",
-          "label": "Let the rebels finish it",
-          "optional": true,
-          "alternative_for": "defeat",
-          "condition": {
-            "any": [
-              {
-                "entity_killed_by": {
-                  "targetname": "mh_boss",
-                  "attacker_targetname": "mh_squad1"
-                }
-              },
-              {
-                "entity_killed_by": {
-                  "targetname": "mh_boss",
-                  "attacker_targetname": "mh_squad2"
-                }
-              }
-            ]
-          }
-        },
         {
           "id": "lure",
           "label": "Lead the reborn manhack to the plaza doors",
@@ -218,12 +171,64 @@
             "mh_restart"
           ],
           "condition": {
-            "entities_alive": {
-              "classname": "npc_manhack",
-              "targetname": "mh_boss",
-              "max": 0,
-              "require_seen": true
-            }
+            "one_of": [
+              {
+                "id": "crowbar",
+                "label": "Finish it with your crowbar",
+                "on_complete": [
+                  "caption <clr:255,160,40>Personally finished: no rebel needed."
+                ],
+                "condition": {
+                  "all": [
+                    {
+                      "kills": {
+                        "count": 1,
+                        "classname": "npc_manhack",
+                        "weapon": "weapon_crowbar"
+                      }
+                    },
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "!player"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "rebels",
+                "label": "Let the rebels finish it",
+                "condition": {
+                  "any": [
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "mh_squad1"
+                      }
+                    },
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "mh_squad2"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "other",
+                "label": "Destroy it any other way",
+                "condition": {
+                  "entities_alive": {
+                    "classname": "npc_manhack",
+                    "targetname": "mh_boss",
+                    "max": 0,
+                    "require_seen": true
+                  }
+                }
+              }
+            ]
           }
         }
       ]

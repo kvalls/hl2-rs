@@ -1203,7 +1203,7 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                "bevy-options-motion-blur", "bevy-viewmodel-motion-blur", "bevy-flashlight-viewmodel-pistol", "bevy-flashlight-viewmodel-smg", "bevy-canals-lamp", "bevy-flashlight-availability",
                "bevy-options-status-mouse", "bevy-options-status-audio", "bevy-options-status-advanced",
                "bevy-lostcoast-commentary", "bevy-supply-physics", "bevy-spawn-at", "bevy-video",
-               "bevy-debug-objectives", "bevy-test-manhacks")
+               "bevy-debug-objectives", "bevy-test-manhacks", "bevy-objectives-rerun")
 SKIPPED: dict[str, str] = {}  # fixture: why it is not run
 # Sounds the installed maps reference but the installation does not have.
 MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suck1.wav",
@@ -1387,6 +1387,23 @@ def check_debug_objectives():
           and any(line.startswith("     - bonus — Break 99 crates (optional): dropped") for line in output))
 
 
+def check_objectives_rerun():
+    """`exec test_manhacks` again after its plan finished: reloading the map clears the old
+    session (and its card), and the scenario's setup loads and starts a fresh plan."""
+    script = REPO / "test-inputs/bevy-objectives-rerun.json"
+    run = game("objectives_rerun", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    output = run.console()["output"]
+    holds("the first plan was stopped", any("stopped by command" in line for line in output))
+    holds("unloading the map cleared the finished plan",
+          any(line == "objectives: cleared (the map was unloaded)" for line in output))
+    holds("no plan load failed", not any("could not load" in line for line in output))
+    objectives = run.report["render"]["simulation"]["debug_objectives"]
+    expect("the rerun's plan is running", (objectives["phase"], objectives["finish_reason"]),
+           ("running", None))
+    expect("the rerun's tasks start over", sum(t["state"] == "completed" for t in objectives["tasks"]), 0)
+
+
 def check_test_manhacks():
     """exec test_manhacks reloads d1_trainstation_02; once it has loaded, on_map_loaded runs
     mh_setup: it places the player, gives the loadout through retail `give` (6+6 .357, full
@@ -1428,11 +1445,13 @@ def check_test_manhacks():
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
     # Commanded NPC damage clears the courtyard and spawns the gibs: "all" completes and the
     # optional crowbar task is dropped. Skipping the gib delivery leaves cleanup unstarted.
-    # The replay stages the boss in the plaza before and after it weakens.
+    # The replay stages the boss in the plaza before and after it weakens; the lure comes
+    # first, then the defeat, credited to the first of its ways that holds.
     expect("the rebels close the finale", states,
            {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
-            "trash_cleanup": "dropped", "crowbar_boss": "not_applicable", "finish": "completed",
-            "lure": "completed", "defeat": "completed"})
+            "trash_cleanup": "dropped", "lure": "completed", "defeat": "completed"})
+    expect("the rebels' way completed the defeat",
+           next(t.get("case") for t in objectives["tasks"] if t["id"] == "defeat"), "rebels")
     holds("cleanup was never started after a skipped delivery",
           not any(e["id"] == "trash_cleanup" and e["event"] == "unlock"
                   for e in objectives["timeline"]["entries"]))
@@ -2013,6 +2032,7 @@ CHECKS = [
     Check("supply_physics", check_supply_physics, "shared", "gameplay", real_time=True),
     Check("spawn_at", check_spawn_at, "shared", "gameplay", real_time=True),
     Check("debug_objectives", check_debug_objectives, "shared", "gameplay", real_time=True),
+    Check("objectives_rerun", check_objectives_rerun, "shared", "gameplay", real_time=True),
     Check("test_manhacks", check_test_manhacks, "shared", "gameplay", real_time=True),
     Check("dev_overlay", check_dev_overlay, "shared"),
     Check("hud", check_hud, "shared"),

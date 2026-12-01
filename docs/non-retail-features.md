@@ -190,7 +190,18 @@ doors), or hold a view for N seconds. Tasks form a graph. Steps run in order by 
 `after` lists unlock in any order, and a `group` makes tasks parallel, with `optional`
 members and an optional `min_completed`. A card in the retail key-hint look at the top
 right lists the tasks you can do now, with live progress and `%command%` keys. It also
-shows the capture time and, while a profiler records, the trace size.
+shows the capture time and, while a profiler records, the trace size. A count such as
+`3/5` shows only when a task needs more than one.
+
+A task with several mutually exclusive ways to complete it gives its `condition` as
+`{"one_of": [{"id": "crowbar", "label": "...", "condition": {...}, "on_complete": [...]},
+...]}`: at least two cases with unique ids, and only as the task's whole condition (not
+inside `all`, `any`, `not`, `hold` or `fail_if`). The task completes when any case holds;
+the first case in list order that holds on that frame is credited, and its `on_complete`
+lines run after the task's own. The card shows the task as `[ ] Label:` with one indented
+`• case label` row per way (no optional mark: one of them is needed); once done, only the
+credited way stays. `objectives status` prints `done (<case id>)`, and the report's task
+and its `complete` timeline entry carry `case`.
 
 - `objectives load <path>` arms a plan file, read off the frame thread. Paths are
   relative to the working directory.
@@ -277,10 +288,11 @@ Each task's outcome lines call the reward and punishment aliases in `test_manhac
   in the plaza. The squad is hostile to the boss. Three
   seconds on, the boss drops to 25 health, the health of a normal manhack. At completion
   the rebels become unarmed and use the map's act-busy goal to find civilian activity spots.
-  Defeating the boss is required. The optional crowbar and rebel finishes are alternative
-  ways to do it; only the matching finish is credited. When the boss dies, any other
-  finishing method is marked not applicable. The rebel objective credits a killing blow
-  by either squad member.
+  The lure comes first; once it is done the second task, "Defeat the reborn manhack"
+  (180 seconds of live play), opens and lists its three ways: finish it with the crowbar
+  (an extra caption), let the rebels finish it (a killing blow by either squad member), or
+  destroy it any other way. Whichever way kills it is credited, the first listed when
+  several hold at once, and the card keeps only that way beneath the done task.
   Missing stage 2 or 3 starts over
   (`map` and `on_map_loaded` again).
 

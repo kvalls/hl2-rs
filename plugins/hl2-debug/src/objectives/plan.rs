@@ -168,6 +168,22 @@ pub enum Condition {
     },
     /// In a delivery task's fail_if, the live undelivered supply cannot cover the remainder.
     DeliveryShortfall,
+    /// Mutually exclusive ways to complete the task; only as a task's whole condition. The
+    /// first case in list order met on the completing frame is credited.
+    OneOf(Vec<Case>),
+}
+
+/// One way to complete a `one_of` task.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    pub id: String,
+    /// Raw text or an installed `#token`, with `%command%` keys.
+    pub label: String,
+    pub condition: Condition,
+    /// Console lines run after the task's own `on_complete` when this case completes it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_complete: Vec<String>,
 }
 fn one_remain() -> u64 {
     1
@@ -191,9 +207,6 @@ pub struct Task {
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
-    /// ID of the required task in this step whose optional outcome this describes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alternative_for: Option<String>,
     /// Predecessors by node id (top-level tasks only); omitted: the node before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<String>>,
@@ -382,25 +395,10 @@ fn validate_node(node: &Node, steps: &[Node]) -> Result<(), String> {
         }
     }
     let Node::Group(group) = node else {
-        if matches!(node, Node::Task(task) if task.alternative_for.is_some()) {
-            return Err("alternative_for requires a task inside a group".into());
-        }
         return Ok(());
     };
     if group.tasks.is_empty() {
         return Err(format!("group {:?} has no tasks", group.group));
-    }
-    for task in &group.tasks {
-        if let Some(parent) = &task.alternative_for
-            && (group.sequential
-                || !task.optional
-                || !group.tasks.iter().any(|t| t.id == *parent && !t.optional))
-        {
-            return Err(format!(
-                "task {:?}: alternative_for needs an optional task and a required task in the same parallel group",
-                task.id
-            ));
-        }
     }
     if let Some(task) = group.tasks.iter().find(|t| t.after.is_some()) {
         return Err(format!(
@@ -439,10 +437,35 @@ fn validate_task(task: &Task) -> Result<(), String> {
         ));
     }
     positive(task.deadline_s, "deadline_s").map_err(context)?;
-    validate_condition(&task.condition, 0, false).map_err(context)?;
+    match &task.condition {
+        Condition::OneOf(cases) => validate_cases(cases),
+        condition => validate_condition(condition, 0, false),
+    }
+    .map_err(context)?;
     if let Some(fail) = &task.fail_if {
         validate_condition(fail, 0, matches!(task.condition, Condition::Deliver { .. }))
             .map_err(context)?;
+    }
+    Ok(())
+}
+
+/// A task's `one_of` cases: at least two, each with a unique id, a label and a valid condition.
+fn validate_cases(cases: &[Case]) -> Result<(), String> {
+    if cases.len() < 2 {
+        return Err("one_of needs at least two cases".into());
+    }
+    for (i, case) in cases.iter().enumerate() {
+        if case.id.trim().is_empty() || case.label.trim().is_empty() {
+            return Err("every one_of case needs an id and a label".into());
+        }
+        if cases[..i]
+            .iter()
+            .any(|c| c.id.eq_ignore_ascii_case(&case.id))
+        {
+            return Err(format!("duplicate one_of case id {:?}", case.id));
+        }
+        validate_condition(&case.condition, 1, false)
+            .map_err(|e| format!("case {:?}: {e}", case.id))?;
     }
     Ok(())
 }
@@ -459,6 +482,7 @@ fn validate_condition(
     }
     let finite = |values: &[f32]| values.iter().all(|v| v.is_finite());
     match condition {
+        Condition::OneOf(_) => Err("one_of is allowed only as a task's whole condition".into()),
         Condition::All(list) | Condition::Any(list) if list.is_empty() => {
             Err("`all` and `any` need at least one condition".into())
         }

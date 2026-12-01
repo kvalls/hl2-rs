@@ -48,6 +48,8 @@ pub struct State {
     overlay_bottom: f32,
     /// `on_map_loaded`: the console line run once the next gameplay map has loaded.
     on_map_loaded: Option<String>,
+    /// A gameplay (not menu background) map is loaded: the next successful load replaces it.
+    gameplay_map: bool,
 }
 type PropListing =
     std::sync::Arc<std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>>>;
@@ -273,6 +275,14 @@ impl RuntimeExtension for State {
                 None => loading::log_debug_load_start(event, self, ui),
                 Some(success) => {
                     loading::log_debug_load_finish(event, success, self, ui);
+                    // Quitting to the menu, `map`, a reload or a level change ends the plan of
+                    // the gameplay map it replaces; a failed load keeps both the world and plan.
+                    if success {
+                        if self.gameplay_map {
+                            self.objectives.map_unloaded(ui);
+                        }
+                        self.gameplay_map = !event.background;
+                    }
                     if !event.background {
                         commands::run_on_map_loaded(
                             &mut self.on_map_loaded,

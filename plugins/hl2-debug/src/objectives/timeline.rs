@@ -16,7 +16,6 @@ pub enum Event {
     Fail,
     Skip,
     Drop,
-    NotApplicable,
     /// A group closed without meeting its completion rule.
     Incomplete,
     Finish,
@@ -37,6 +36,8 @@ pub enum Subject {
 pub struct Entry {
     pub event: Event,
     pub subject: Subject,
+    /// The `one_of` case of a completed task.
+    pub case: Option<usize>,
     pub unix_seconds: f64,
     pub frame: u64,
     pub stage_sample: Option<usize>,
@@ -60,13 +61,17 @@ impl Timeline {
     pub fn count(&self, event: Event) -> usize {
         self.entries.iter().filter(|e| e.event == event).count()
     }
-    /// The entries as JSON, naming subjects with `name`.
-    pub fn report(&self, name: impl Fn(Subject) -> Option<String>) -> serde_json::Value {
+    /// The entries as JSON, naming subjects with `name` and `one_of` cases with `case`.
+    pub fn report(
+        &self,
+        name: impl Fn(Subject) -> Option<String>,
+        case: impl Fn(Subject, usize) -> Option<String>,
+    ) -> serde_json::Value {
         let entries: Vec<serde_json::Value> = self
             .entries
             .iter()
             .map(|e| {
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "event": e.event,
                     "id": name(e.subject),
                     "unix_seconds": e.unix_seconds,
@@ -74,7 +79,11 @@ impl Timeline {
                     "stage_sample": e.stage_sample,
                     "session_s": e.session_s,
                     "active_s": e.active_s,
-                })
+                });
+                if let Some(id) = e.case.and_then(|index| case(e.subject, index)) {
+                    entry["case"] = id.into();
+                }
+                entry
             })
             .collect();
         serde_json::json!({"entries": entries, "dropped": self.dropped})

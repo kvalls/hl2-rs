@@ -1,5 +1,44 @@
 # MODLOG
 
+## 2026-12-01 — One-of completion cases, card lifetime, plan reset on map unload
+
+- Agent/model — Claude Code desktop (claude-opus-5-5) with workflow subagents (same model):
+  one implementer, two reviewers, one fixer.
+- Changed —
+  - A task's condition can be `{"one_of": [cases]}`: each case has an `id`, a `label`, a
+    condition and its own `on_complete`. The task completes when any case does. The first
+    case met (in list order) is credited, its lines run after the task's own, and status,
+    report and timeline record the case id. Validation allows `one_of` only as a task's whole
+    condition, with at least two uniquely named cases. This replaces `alternative_for` and the
+    `not_applicable` outcome, which are removed.
+  - The card shows a one-of task as `[ ] Label:` with a bullet per case and no optional
+    mark; once done, only the credited case stays. A count tracker shows only when its
+    target is above 1.
+  - The card hides 15 s after the plan finishes (`completion_visible`, the same rule as a
+    completed task row).
+  - A successful map load that replaces a gameplay map (quitting to the menu, `map`, a
+    reload, a level change) clears the plan and its card; a failed load keeps both, and a
+    plan loaded at launch survives the first load.
+  - Stage 3 of the manhack plan runs in order: lure the boss to the plaza doors, then
+    defeat it in one of three ways (crowbar, the rebels, any other way).
+  - New packaged check `objectives_rerun`: `exec test_manhacks` again after the plan
+    finished clears it and runs a fresh plan. The `test_manhacks` replay poses the boss once
+    (tick 4170, when it is certainly alive) and sets 1 HP through console `ent_fire` every 80
+    ticks until tick 4410, so the scenario's later `SetHealth 25` cannot undo it and no
+    replay action targets a dead boss.
+- Why — owner playtest: no `0/1` tracker on a single-target task, lure before the kill,
+  mutually exclusive finishes shown as one task, the card should leave after the scenario,
+  and a rerun kept the previous run's finished card. A build older than the plan file also
+  failed to load it (`unknown variant one_of`); a current build loads it.
+- Tested how — hl2-debug unit tests (124 with all features: one-of validation, first-match
+  crediting and line order, status/report/timeline case ids, card bullets and hidden
+  1-count tracker), strict Clippy, the full local validation; packaged `debug_objectives`,
+  `objectives_rerun`, and `test_manhacks` 3 of 3 runs (defeat credited to `rebels`).
+- Still broken or not tested — a one-of task completed at unlock records its case but runs
+  no lines (the documented rule for unlock completion); manual play and Windows runtime are
+  **not tested**.
+- Next — rebels walk and sit at the plaza benches after the finale.
+
 ## 2026-12-01 — Objective card spacing and alternate manhack finishes
 
 - Agent/model — Codex desktop (exact model not recorded); replay staging finished by Claude

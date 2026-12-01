@@ -7,10 +7,10 @@ mod snapshot;
 mod tests;
 
 use crate::objectives::command::Command;
-use crate::objectives::hud_text::Words;
+use crate::objectives::hud_text::{Words, completion_visible};
 use crate::objectives::plan::{MAX_PLAN_BYTES, OnFinish, Plan};
 use crate::objectives::world::{Profiling, Stamp, TraceFacts, WorldSnapshot};
-use crate::objectives::{Outcome, Runner};
+use crate::objectives::{Outcome, Phase, Runner};
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
@@ -39,6 +39,9 @@ pub struct Objectives {
     recent: Vec<(usize, Outcome, Instant)>,
     words: Option<Words>,
     card: card::Card,
+    /// When the session finished: the card hides as a completed task row does
+    /// (`completion_visible`).
+    finished_at: Option<Instant>,
 }
 
 fn stamp(frame: u64) -> Stamp {
@@ -150,7 +153,20 @@ impl Objectives {
         self.tracking = snapshot::Tracking::default();
         self.names_world_len = None;
         self.recent.clear();
+        self.finished_at = None;
         self.runner.load(plan)
+    }
+    /// A replaced gameplay map takes its plan along: the session, its card and its feedback.
+    /// A plan file still being read is kept, so a `load` issued for the next map survives.
+    pub fn map_unloaded(&mut self, ui: &mut Console) {
+        if self.runner.is_idle() {
+            return;
+        }
+        self.runner.clear();
+        self.recent.clear();
+        self.finished_at = None;
+        ui.source
+            .log("objectives: cleared (the map was unloaded)".to_owned());
     }
     /// Applies what the runner asked for: console lines (deferred, so every contributor's
     /// effects dispatch outside this hook), log lines, completion feedback and the finish action.
@@ -271,6 +287,15 @@ impl Objectives {
             return;
         }
         self.profiling = profiling(hud.profiling());
+        let now = Instant::now();
+        if self.runner.phase() == Phase::Finished {
+            let at = *self.finished_at.get_or_insert(now);
+            if !completion_visible(now.saturating_duration_since(at)) {
+                return;
+            }
+        } else {
+            self.finished_at = None;
+        }
         let (Some(ui), Some(weapon), Some(words)) = (
             context.console.as_deref(),
             hud.source.weapon.as_ref(),
@@ -282,7 +307,6 @@ impl Objectives {
         if sim.background_level || sim.loading || ui.source.console_open() {
             return;
         }
-        let now = Instant::now();
         self.recent.retain(|&(_, outcome, at)| {
             card::recent_visible(outcome, now.saturating_duration_since(at))
         });

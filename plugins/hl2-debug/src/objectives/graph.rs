@@ -1,7 +1,7 @@
 //! The objective graph: unlocking nodes whose predecessors closed, evaluating active tasks and
 //! closing groups by their completion rule.
 use super::condition::{Baseline, Eval, Progress, Tracker};
-use super::plan::{Node, Policy};
+use super::plan::{Condition, Node, Policy};
 use super::runner::{Outcome, Session, Slot};
 use super::timeline::{Event, Subject};
 use super::world::{Stamp, WorldSnapshot};
@@ -13,7 +13,6 @@ fn event(outcome: Outcome) -> Event {
         Outcome::Failed => Event::Fail,
         Outcome::Skipped => Event::Skip,
         Outcome::Dropped => Event::Drop,
-        Outcome::NotApplicable => Event::NotApplicable,
         Outcome::Incomplete => Event::Incomplete,
     }
 }
@@ -79,8 +78,8 @@ impl Session {
                 )
                 .0
         {
+            state.case = tracker.matched();
             self.close_task(task, Outcome::Completed, stamp);
-            self.close_alternatives(task, stamp, false);
             return;
         }
         let Slot::Active { unlocked } = self.nodes[state.node].slot else {
@@ -97,7 +96,6 @@ impl Session {
     /// Evaluates every active task on a live frame; true when one closed under `stop`.
     pub(super) fn evaluate(&mut self, stamp: Stamp, world: &WorldSnapshot<'_>) -> bool {
         let active = self.active.elapsed(stamp.now);
-        let completed_before = self.outputs.completed.len();
         for task in 0..self.tasks.len() {
             let Slot::Active { unlocked } = self.tasks[task].slot else {
                 continue;
@@ -130,6 +128,7 @@ impl Session {
                 .deadline_s
                 .is_some_and(|d| active.saturating_sub(unlocked).as_secs_f64() >= d);
             let (outcome, policy) = if met {
+                state.case = tracker.matched();
                 (Outcome::Completed, Policy::Advance)
             } else if failed {
                 (Outcome::Failed, spec.on_fail)
@@ -139,37 +138,18 @@ impl Session {
                 continue;
             };
             self.close_task(task, outcome, stamp);
-            if outcome == Outcome::Completed {
-                self.close_alternatives(task, stamp, true);
-            }
             if policy == Policy::Stop {
                 self.stopped_by = Some((Subject::Task(task), outcome));
                 return true;
             }
         }
-        for i in completed_before..self.outputs.completed.len() {
-            self.close_alternatives(self.outputs.completed[i], stamp, false);
-        }
         false
-    }
-    fn close_alternatives(&mut self, completed: usize, stamp: Stamp, sibling: bool) {
-        let node = self.tasks[completed].node;
-        let spec = self.task(completed);
-        if sibling != spec.alternative_for.is_some() {
-            return;
-        }
-        for alternative in self.nodes[node].tasks.clone() {
-            let spec = self.task(completed);
-            let parent = spec.alternative_for.as_deref().unwrap_or(&spec.id);
-            if alternative != completed
-                && self.task(alternative).alternative_for.as_deref() == Some(parent)
-            {
-                self.close_task(alternative, Outcome::NotApplicable, stamp);
-            }
-        }
     }
     /// Closes a task; a single-task node closes with it.
     pub(super) fn close_task(&mut self, task: usize, outcome: Outcome, stamp: Stamp) {
+        let case = self.tasks[task]
+            .case
+            .filter(|_| outcome == Outcome::Completed);
         let open_for = match self.tasks[task].slot {
             Slot::Active { unlocked } => self.active.elapsed(stamp.now).saturating_sub(unlocked),
             Slot::Locked => {
@@ -180,7 +160,7 @@ impl Session {
                 if matches!(self.plan.steps[self.tasks[task].node], Node::Task(_)) {
                     self.nodes[self.tasks[task].node].slot = self.tasks[task].slot;
                 }
-                self.stamp(event(outcome), Subject::Task(task), stamp);
+                self.stamp_case(event(outcome), Subject::Task(task), stamp, case);
                 return;
             }
             Slot::Closed { .. } => return,
@@ -197,6 +177,10 @@ impl Session {
             _ => &Vec::new(),
         };
         self.outputs.commands.extend(lines.iter().cloned());
+        if let (Some(case), Condition::OneOf(cases)) = (case, &spec.condition) {
+            let lines = &cases[case].on_complete;
+            self.outputs.commands.extend(lines.iter().cloned());
+        }
         if outcome == Outcome::Completed {
             self.outputs.completed.push(task);
         } else if matches!(outcome, Outcome::Failed | Outcome::TimedOut) {
@@ -211,7 +195,7 @@ impl Session {
                 .unwrap_or("?"),
             open_for.as_secs_f64()
         ));
-        self.stamp(event(outcome), Subject::Task(task), stamp);
+        self.stamp_case(event(outcome), Subject::Task(task), stamp, case);
         if matches!(self.plan.steps[node], Node::Task(_)) {
             self.nodes[node].slot = Slot::Closed { outcome, open_for };
         }
@@ -251,9 +235,7 @@ impl Session {
                 let outcome = self.tasks[task].slot.outcome();
                 completed += usize::from(outcome == Some(Outcome::Completed));
                 all_closed &= outcome.is_some();
-                interrupted |= group.sequential
-                    && outcome
-                        .is_some_and(|o| !matches!(o, Outcome::Completed | Outcome::NotApplicable));
+                interrupted |= group.sequential && outcome.is_some_and(|o| o != Outcome::Completed);
                 if !spec.optional {
                     required_closed &= outcome.is_some();
                     required_completed &= outcome == Some(Outcome::Completed);

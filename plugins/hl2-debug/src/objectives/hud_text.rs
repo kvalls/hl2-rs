@@ -2,7 +2,7 @@
 //! the console's localization once per plan; rows are written into reused buffers and laid out
 //! with the retail hint fonts' label sizes, which the host supplies.
 use super::condition::Progress;
-use super::report::{Header, StepRow, TaskRow};
+use super::report::{CaseRow, Header, StepRow, TaskRow};
 use super::runner::{FinishReason, Outcome, Phase};
 use super::world::Profiling;
 use glam::{Vec2, vec2};
@@ -137,7 +137,6 @@ impl Words {
             Outcome::TimedOut => &self.timed_out,
             Outcome::Skipped => &self.skipped,
             Outcome::Dropped => &self.dropped,
-            Outcome::NotApplicable => "",
             Outcome::Incomplete => &self.incomplete,
         }
     }
@@ -263,14 +262,10 @@ pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>)
     if task.optional {
         let _ = write!(out, " ({})", words.optional);
     }
-    let count = if let Progress::Count { done, of } = task.progress {
-        out.push_str(" · ");
-        let start = out.len();
-        let _ = write!(out, "{}/{of}", done.min(of));
-        Some(start..out.len())
-    } else {
-        None
-    };
+    if task.one_of {
+        out.push(':');
+    }
+    let count = count_suffix(out, task.progress);
     let urgency = Urgency::of(task.remaining);
     if let Some(remaining) = task.remaining {
         out.push_str("   ");
@@ -285,6 +280,37 @@ pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>)
         marker,
         count,
     }
+}
+
+/// The marker of a `one_of` case's row beneath its task.
+pub const CASE_MARKER: &str = "•";
+
+/// One way to complete a `one_of` task: `• label`, with its count when it needs more than one.
+pub fn case_row(out: &mut String, label: &str, case: CaseRow<'_>) -> TaskText {
+    out.clear();
+    let _ = write!(out, "{CASE_MARKER} {label}");
+    TaskText {
+        urgency: Urgency::Normal,
+        marker: CASE_MARKER,
+        count: count_suffix(out, case.progress),
+    }
+}
+
+/// A count worth showing: a target above one. A single kill or pickup reads as done or not.
+fn counted(progress: Progress) -> Option<(u64, u64)> {
+    match progress {
+        Progress::Count { done, of } if of > 1 => Some((done.min(of), of)),
+        _ => None,
+    }
+}
+
+/// Appends ` · done/of` when the count is worth showing; returns the count's byte range.
+fn count_suffix(out: &mut String, progress: Progress) -> Option<Range<usize>> {
+    let (done, of) = counted(progress)?;
+    out.push_str(" · ");
+    let start = out.len();
+    let _ = write!(out, "{done}/{of}");
+    Some(start..out.len())
 }
 
 /// A completed task remains on the HUD for fifteen wall-clock seconds.
@@ -302,10 +328,8 @@ pub fn cause(
     out.clear();
     if let Some((label, progress)) = task_or_group {
         let _ = write!(out, "{}: {label}", words.result(outcome));
-        if let Progress::Count { done, of } = progress
-            && of > 1
-        {
-            let _ = write!(out, " ({}/{of})", done.min(of));
+        if let Some((done, of)) = counted(progress) {
+            let _ = write!(out, " ({done}/{of})");
         }
         return;
     }

@@ -48,6 +48,7 @@ UI_MAPS = {
     "bevy-spawn-at": "d1_trainstation_02",
     "bevy-supply-physics": "d1_trainstation_02",
     "bevy-test-manhacks": "d1_trainstation_02",
+    "bevy-objectives-rerun": "d1_trainstation_02",
     "bevy-viewmodel-motion-blur": "d1_trainstation_02",
 }
 # Level changes a fixture causes without a console `map` command: fixture -> {tick: map}; a

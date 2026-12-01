@@ -3150,16 +3150,25 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
-In the trilogy finale, keep the lure and boss defeat required. The optional
-rebel outcome matches the defeating NPC by its targetname. Keep combat attribution
-on the map so same-frame damage to a different NPC cannot overwrite the result.
-Optional tasks with `alternative_for` are linked to a required task in the same
-parallel group. An earned alternative retires its siblings as `not_applicable`. When the
-required task closes successfully, any remaining alternatives retire without running
-their drop hooks. Evaluate all active conditions before settling the required result,
-so a finishing blow can satisfy the required task and its matching alternative together.
+The trilogy finale is a sequential group: lure the boss first, then defeat it. The rebel
+way matches the defeating NPC by its targetname. Keep combat attribution on the map so
+same-frame damage to a different NPC cannot overwrite the result.
+Mutually exclusive ways to complete one task are `one_of` cases (owner playtest,
+2026-12-01, replacing the earlier optional `alternative_for` siblings and their
+`not_applicable` outcome): `"condition": {"one_of": [{"id", "label", "condition",
+"on_complete"}, ...]}`. `one_of` is only allowed as a task's whole condition (never nested
+in `all`/`any`/`not`/`hold` or in `fail_if`) and needs at least two cases with unique ids
+and labels. Every case is evaluated each frame like `any`, so stateful cases stay current;
+the task completes when one holds and credits the first case in list order that holds on
+that frame, so a finishing blow that satisfies a specific way and a catch-all credits the
+specific one listed first. The case's `on_complete` lines run after the task's own; the
+report's task row and the timeline's `complete` entry carry `case`, and `objectives status`
+prints `done (<case>)` and lists an open task's cases. The card shows the task label with a
+trailing `:` and no optional mark, then one indented `• <case label>` row per case (each
+counts toward the card's row cap); a completed task keeps only its credited case. A count
+tracker (`done/of`) shows only when the target is above one, on tasks and cases alike.
 For the HUD, group the step title with its tasks and dim retained completion rows
-only after a later step opens. Verify both boss outcomes, the spacing, and the transition.
+only after a later step opens. Verify each boss outcome, the spacing, and the transition.
 
 Trash Talk needs delivery and conditional cleanup under the same numbered step.
 Its sequential group starts cleanup after successful delivery when manhacks
@@ -3173,7 +3182,9 @@ packaged finale after a console skip.
 tasks are all active at once unless `sequential: true` starts them one by one in list order,
 each after the previous task succeeds. A group that closes early closes its waiting tasks
 without running their hooks. A task with `complete_if_met_on_unlock: true` that already meets
-its condition counts as complete without starting, running hooks or appearing on the card. By default
+its condition counts as complete without starting, running hooks or appearing on the card; a
+`one_of` task completed that way still records its credited case in the report and timeline, but
+runs neither its own nor the case's `on_complete` lines. By default
 a node waits for the node before it, so a plain list
 stays a sequence; `after: [ids]` replaces that with explicit predecessors (`[]` is available at
 the start), which allows any directed acyclic graph of tasks and groups. A node unlocks when

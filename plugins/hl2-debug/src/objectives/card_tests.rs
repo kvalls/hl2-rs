@@ -1,6 +1,6 @@
 use super::{
-    PLACEHOLDERS, Urgency, Words, cause, completion_visible, finished_summary, header, step_row,
-    task_row,
+    PLACEHOLDERS, Urgency, Words, case_row, cause, completion_visible, finished_summary, header,
+    step_row, task_row,
 };
 use crate::objectives::Plan;
 use crate::objectives::runner::{Outcome, Runner, Session};
@@ -86,6 +86,10 @@ fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
         for task in session.step_tasks(facts.step, now, optional) {
             task_row(&mut text, words, task.label, task);
             rows.push(text.clone());
+            for case in session.case_rows(task.index) {
+                case_row(&mut text, case.label, case);
+                rows.push(format!("    {text}"));
+            }
         }
     }
     rows
@@ -118,7 +122,7 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
             "The Manhack Trilogy",
             "Step 1 of 3 · 0:12",
             "Attack of the Manhacks · 0 of 3 done",
-            "[ ] Kill a manhack with the crowbar (optional) · 0/1",
+            "[ ] Kill a manhack with the crowbar (optional)",
             "[ ] Kill 5 manhacks with the .357 · 0/5   0:28 left",
             "[ ] Kill all 10 manhacks · 0/10",
         ]
@@ -133,7 +137,7 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
             "The Manhack Trilogy",
             "Step 1 of 3 · 0:32",
             "Attack of the Manhacks · 1 of 3 done",
-            "[✓] Kill a manhack with the crowbar (optional) · 1/1",
+            "[✓] Kill a manhack with the crowbar (optional)",
             "[ ] Kill 5 manhacks with the .357 · 3/5   0:08 left!",
             "[ ] Kill all 10 manhacks · 4/10",
         ]
@@ -286,7 +290,7 @@ fn completions_are_visible_until_fifteen_seconds() {
 }
 
 #[test]
-fn single_task_card_shows_its_unit_count_and_omits_the_step_number() {
+fn single_task_card_hides_a_count_of_one_and_omits_the_step_number() {
     let mut runner = Runner::default();
     runner.load(
         Plan::parse(
@@ -302,7 +306,7 @@ fn single_task_card_shows_its_unit_count_and_omits_the_step_number() {
     let now = frame(&mut runner, start, 1, &[]);
     assert_eq!(
         live_text(runner.session().unwrap(), now, &words()),
-        ["Single", "0:01", "[ ] Finish the drill · 0/1   0:39 left"]
+        ["Single", "0:01", "[ ] Finish the drill   0:39 left"]
     );
 }
 

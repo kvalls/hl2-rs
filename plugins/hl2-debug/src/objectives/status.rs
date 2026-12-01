@@ -2,7 +2,7 @@
 //! group and group member with its latest state, progress and objective time.
 use super::condition::Progress;
 use super::hud_text::{self, Words};
-use super::plan::{Node, Task};
+use super::plan::{Condition, Node, Task};
 use super::report::TaskTime;
 use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
 use std::fmt::Write;
@@ -38,7 +38,6 @@ fn state(slot: Slot) -> &'static str {
             Outcome::Failed => "failed",
             Outcome::Skipped => "skipped",
             Outcome::Dropped => "dropped",
-            Outcome::NotApplicable => "not applicable",
             Outcome::Incomplete => "incomplete",
         },
     }
@@ -71,7 +70,7 @@ impl Session {
         let mut lines = vec![line];
         let active = self.active_elapsed(now);
         let mut progress = String::new();
-        let mut task_line = |index: usize, spec: &Task, indent: &str| {
+        let mut task_line = |lines: &mut Vec<String>, index: usize, spec: &Task, indent: &str| {
             let mut line = format!("{indent}{} — {}", spec.id, spec.label);
             if spec.optional {
                 line.push_str(" (optional)");
@@ -86,6 +85,9 @@ impl Session {
                 _ => state(slot),
             };
             let _ = write!(line, ": {description}");
+            if let Some(case) = self.case_id(index) {
+                let _ = write!(line, " ({case})");
+            }
             if let Some(time) = self.task_time(index, active) {
                 progress.clear();
                 if let Progress::Count { done, of } = task.progress {
@@ -105,13 +107,14 @@ impl Session {
                 task_clock(&mut line, time, slot, words);
                 line.push(')');
             }
-            line
+            lines.push(line);
+            self.case_lines(index, spec, indent.chars().count(), lines);
         };
         for (n, node) in self.plan.steps.iter().enumerate() {
             let members = self.nodes[n].tasks.clone();
             match node {
                 Node::Task(spec) => {
-                    lines.push(task_line(members.start, spec, &format!("{}. ", n + 1)));
+                    task_line(&mut lines, members.start, spec, &format!("{}. ", n + 1));
                 }
                 Node::Group(group) => {
                     let label = group.label.as_deref().unwrap_or("");
@@ -122,12 +125,25 @@ impl Session {
                         state(self.nodes[n].slot)
                     ));
                     for (index, spec) in members.zip(&group.tasks) {
-                        lines.push(task_line(index, spec, "     - "));
+                        task_line(&mut lines, index, spec, "     - ");
                     }
                 }
             }
         }
         lines
+    }
+
+    /// An open `one_of` task's cases, one line each beneath it.
+    fn case_lines(&self, index: usize, spec: &Task, indent: usize, lines: &mut Vec<String>) {
+        let Condition::OneOf(cases) = &spec.condition else {
+            return;
+        };
+        if !matches!(self.tasks[index].slot, Slot::Active { .. }) {
+            return;
+        }
+        for case in cases {
+            lines.push(format!("{:indent$}  * {} — {}", "", case.id, case.label));
+        }
     }
 }
 

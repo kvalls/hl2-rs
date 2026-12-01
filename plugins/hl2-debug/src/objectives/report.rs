@@ -1,6 +1,6 @@
 //! Read-only views of a session: the HUD rows, `objectives status` and the run report.
-use super::condition::{Progress, targetnames};
-use super::plan::{Group, Node};
+use super::condition::{Progress, Tracker, targetnames};
+use super::plan::{Condition, Group, Node};
 use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
@@ -30,10 +30,19 @@ pub struct TaskRow<'a> {
     pub step: usize,
     pub label: &'a str,
     pub optional: bool,
+    /// Completed through one of several `one_of` cases, listed beneath it.
+    pub one_of: bool,
     pub progress: Progress,
     /// Objective time left before the task's (or its group's) deadline.
     pub remaining: Option<Duration>,
     pub outcome: Option<Outcome>,
+}
+
+/// One way to complete a `one_of` task, shown beneath it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaseRow<'a> {
+    pub label: &'a str,
+    pub progress: Progress,
 }
 
 /// Heading for a group of tasks on the current step.
@@ -183,9 +192,7 @@ impl Session {
         };
         for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
             let state = &self.tasks[task];
-            if state.slot.outcome() != Some(Outcome::NotApplicable)
-                && (!spec.complete_if_met_on_unlock || state.condition.is_some())
-            {
+            if !spec.complete_if_met_on_unlock || state.condition.is_some() {
                 row.total += 1;
                 row.completed += usize::from(state.slot.outcome() == Some(Outcome::Completed));
             }
@@ -205,9 +212,7 @@ impl Session {
             .map_or(0..0, |node| node.tasks.clone());
         members
             .filter(move |&index| {
-                self.tasks[index].condition.is_some()
-                    && self.tasks[index].slot.outcome() != Some(Outcome::NotApplicable)
-                    && self.task(index).optional == optional
+                self.tasks[index].condition.is_some() && self.task(index).optional == optional
             })
             .map(move |index| self.task_row(index, active))
     }
@@ -219,6 +224,7 @@ impl Session {
             step: task.node + 1,
             label: &spec.label,
             optional: spec.optional,
+            one_of: matches!(spec.condition, Condition::OneOf(_)),
             progress: if task.progress == Progress::None {
                 task.condition
                     .as_ref()
@@ -230,6 +236,42 @@ impl Session {
                 .then(|| self.task_time(index, active).and_then(TaskTime::left))
                 .flatten(),
             outcome: task.slot.outcome(),
+        }
+    }
+    /// A `one_of` task's cases to show: every case while it is open, only the case that
+    /// completed it afterwards (none for other outcomes or other conditions).
+    pub fn case_rows(&self, index: usize) -> impl Iterator<Item = CaseRow<'_>> + '_ {
+        let state = &self.tasks[index];
+        let cases = match &self.task(index).condition {
+            Condition::OneOf(cases) => cases.as_slice(),
+            _ => &[],
+        };
+        let progress = state
+            .condition
+            .as_ref()
+            .map_or(&[][..], Tracker::case_progress);
+        let shown = move |case: usize| match state.slot.outcome() {
+            None => true,
+            Some(Outcome::Completed) => state.case == Some(case),
+            Some(_) => false,
+        };
+        cases
+            .iter()
+            .enumerate()
+            .filter(move |&(case, _)| shown(case))
+            .map(move |(case, spec)| CaseRow {
+                label: &spec.label,
+                progress: progress.get(case).copied().unwrap_or_default(),
+            })
+    }
+    /// The id of the `one_of` case that completed task `index`.
+    pub fn case_id(&self, index: usize) -> Option<&str> {
+        self.case_spec_id(index, self.tasks[index].case?)
+    }
+    fn case_spec_id(&self, index: usize, case: usize) -> Option<&str> {
+        match &self.task(index).condition {
+            Condition::OneOf(cases) => cases.get(case).map(|c| c.id.as_str()),
+            _ => None,
         }
     }
     pub fn stop_cause(&self) -> Option<(&str, Progress)> {
@@ -282,13 +324,17 @@ impl Session {
             .enumerate()
             .map(|(index, task)| {
                 let node = &self.plan.steps[task.node];
-                json!({
+                let mut row = json!({
                     "id": self.task_id(index),
                     "group": matches!(node, Node::Group(_)).then(|| node.id()),
                     "optional": node.tasks()[task.member].optional,
                     "state": state(task.slot),
                     "open_s": open_seconds(task.slot, active),
-                })
+                });
+                if let Some(case) = self.case_id(index) {
+                    row["case"] = case.into();
+                }
+                row
             })
             .collect();
         let groups: Vec<Value> = self
@@ -311,7 +357,10 @@ impl Session {
             "active_s": active.as_secs_f64(),
             "tasks": tasks,
             "groups": groups,
-            "timeline": self.timeline.report(|s| self.subject(s)),
+            "timeline": self.timeline.report(|s| self.subject(s), |s, case| match s {
+                Subject::Task(t) => self.case_spec_id(t, case).map(str::to_owned),
+                _ => None,
+            }),
         })
     }
 }
