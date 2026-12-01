@@ -1,5 +1,12 @@
 # STATUS
 
+## Nested objectives and the two-file Manhack Trilogy (2026-12-01)
+
+Each objective group's children can themselves be groups. The card preserves
+top-level stage numbering, while console status and reports retain the child
+hierarchy. The Manhack Trilogy uses a small fresh-map launcher and one JSON
+plan for story cues, rewards, punishments, restarts and the finale.
+
 ## Post-finale rebel seating (2026-12-01)
 
 After the manhack finale the disarmed rebels use the authored plaza activities.

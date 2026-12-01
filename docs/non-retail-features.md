@@ -186,9 +186,15 @@ Claude Code.
 `hl2-debug` runs timed playtest plans for guided profiling captures. A plan is a JSON file
 of tasks: walk to a point, toggle the flashlight, equip or fire a weapon, throw a grenade,
 break props, spawn entities, open a door (`entity_moved` with `min_angle` for rotating
-doors), or hold a view for N seconds. Tasks form a graph. Steps run in order by default,
-`after` lists unlock in any order, and a `group` makes tasks parallel, with `optional`
-members and an optional `min_completed`. A card in the retail key-hint look at the top
+doors), or hold a view for N seconds. Steps run in order by default and can use `after`
+to name predecessor steps. Each group's `tasks` array can contain leaf tasks or other
+groups, up to 16 group levels. Its direct children run together by default, or one at
+a time with `sequential: true`, stopping the sequence if a child closes unsuccessfully.
+A child task or group can be `optional`, and
+`min_completed` counts completed direct children. Deadlines apply to all descendants.
+`objectives skip <group-id>` skips that group's remaining descendants. Only top-level
+steps are numbered. The console status and report retain the hierarchy.
+A card in the retail key-hint look at the top
 right lists the tasks you can do now, with live progress and `%command%` keys. It also
 shows the capture time and, while a profiler records, the trace size. A count such as
 `3/5` shows only when a task needs more than one.
@@ -266,8 +272,8 @@ health) and, through `on_map_loaded`, its `mh_setup` alias then places the playe
 opening to the courtyard behind the start, facing it, gives the suit, crowbar, .357 and one box of .357
 rounds with retail `give` (six rounds loaded, six in reserve), seven batteries (100 armor),
 spawns two waves of five manhacks in the walled courtyard and loads `cfg/test_manhacks_objectives.json`, one
-plan with a step per stage, so `objectives status` lists the done, current and coming tasks.
-Each task's outcome lines call the reward and punishment aliases in `test_manhacks.cfg`:
+plan with a step per stage. The launcher handles fresh-map setup. The JSON contains the
+story, rewards, penalties, restart hooks and finale commands.
 
 - stage 1, together: kill five manhacks with the revolver in 40 seconds of live play (success
   gives a large .357 box and a shotgun; a timeout spawns three manhacks behind the player; no

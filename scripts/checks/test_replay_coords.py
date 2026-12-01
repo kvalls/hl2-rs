@@ -56,6 +56,25 @@ class Placements(unittest.TestCase):
         self.assertEqual(replay_coords.strip_comment('echo "a//b"; x // c'), 'echo "a//b"; x ')
         self.assertEqual(replay_coords.strip_comment("no comment"), "no comment")
 
+    def test_nested_objective_hooks_reached_through_a_launcher_are_scanned(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cfg").mkdir()
+            (root / "cfg" / "scene.cfg").write_text(
+                'alias setup "objectives load cfg/scene.json"; setup', encoding="utf-8")
+            (root / "cfg" / "scene.json").write_text(
+                '{"steps":[{"group":"outer","tasks":[{"group":"inner","tasks":['
+                '{"id":"a","on_start":["spawn_at item_battery pos 1 2 3"],'
+                '"on_failed":["exec scene"]}]}]}]}', encoding="utf-8")
+            steps = [{"tick": 1, "ui": [{"action": "command", "command": "exec scene"}]}]
+            with patch.object(replay_coords, "REPO", root):
+                found = replay_coords.placements("f", steps, "m")
+        self.assertEqual([p["eye"] for p in found], [[1., 2., 3.]])
+
     def test_every_placing_fixture_has_a_map_and_the_record_is_current(self):
         found, unmapped = replay_coords.collect()
         self.assertEqual(unmapped, [])

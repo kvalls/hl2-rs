@@ -1,7 +1,7 @@
 //! Read-only views of a session: the HUD rows, `objectives status` and the run report.
 use super::condition::{Progress, Tracker, targetnames};
-use super::plan::{Condition, Group, Node};
-use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
+use super::plan::{Condition, Group};
+use super::runner::{FinishReason, Member, Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -95,19 +95,18 @@ fn group_label(group: &Group) -> &str {
 impl Session {
     /// A task by its index in plan order (as [`TaskRow::index`] and `Outputs::completed`).
     pub fn task(&self, index: usize) -> &super::plan::Task {
-        let state = &self.tasks[index];
-        &self.plan.steps[state.node].tasks()[state.member]
+        &self.tasks[index].spec
     }
     pub fn header(&self, now: Instant) -> Header {
         let phase = self.phase();
         let step = if phase == Phase::Finished {
             self.nodes
                 .iter()
-                .rposition(|node| node.slot != Slot::Locked)
+                .rposition(|node| self.member_slot(node.member) != Slot::Locked)
         } else {
             self.nodes
                 .iter()
-                .position(|node| matches!(node.slot, Slot::Active { .. }))
+                .position(|node| matches!(self.member_slot(node.member), Slot::Active { .. }))
         };
         let (closed, completed) = self.tasks.iter().fold((0, 0), |(closed, completed), task| {
             (
@@ -132,17 +131,11 @@ impl Session {
             FinishReason::Stopped => self.stopped_by.map(|(_, outcome)| outcome),
             FinishReason::SessionTimeout => Some(Outcome::TimedOut),
             FinishReason::Completed
-                if self.tasks.iter().enumerate().all(|(index, state)| {
-                    self.task(index).optional || state.slot.outcome() == Some(Outcome::Completed)
-                }) && self
-                    .plan
-                    .steps
-                    .iter()
-                    .zip(&self.nodes)
-                    .all(|(node, state)| {
-                        !matches!(node, Node::Group(_))
-                            || state.slot.outcome() == Some(Outcome::Completed)
-                    }) =>
+                if self.tasks.iter().all(|task| {
+                    task.optional || task.slot.outcome() == Some(Outcome::Completed)
+                }) && self.groups.iter().all(|group| {
+                    group.optional || group.slot.outcome() == Some(Outcome::Completed)
+                }) =>
             {
                 Some(Outcome::Completed)
             }
@@ -152,20 +145,10 @@ impl Session {
     pub(super) fn task_time(&self, index: usize, active: Duration) -> Option<TaskTime> {
         let task = &self.tasks[index];
         let open = open_time(task.slot, active)?;
-        let node = &self.plan.steps[task.node];
-        let group = match node {
-            Node::Group(group) => group.deadline_s,
-            Node::Task(_) => None,
-        }
-        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
-        .map(|deadline| deadline.saturating_sub(task.group_delay));
-        let own = node.tasks()[task.member].deadline_s;
-        let limit = own
-            .into_iter()
-            .filter_map(|seconds| Duration::try_from_secs_f64(seconds).ok())
-            .chain(group)
-            .min();
-        Some(TaskTime { open, limit })
+        Some(TaskTime {
+            open,
+            limit: task.limit,
+        })
     }
     /// The tasks active now, in plan order.
     pub fn active_tasks(&self, now: Instant) -> impl Iterator<Item = TaskRow<'_>> + '_ {
@@ -182,17 +165,17 @@ impl Session {
     }
     pub fn step_row(&self, step: usize) -> Option<StepRow<'_>> {
         let index = step.checked_sub(1)?;
-        let Node::Group(group) = self.plan.steps.get(index)? else {
+        let Member::Group(group) = self.nodes.get(index)?.member else {
             return None;
         };
         let mut row = StepRow {
-            label: group_label(group),
+            label: group_label(&self.groups[group].spec),
             completed: 0,
             total: 0,
         };
-        for (task, spec) in self.nodes[index].tasks.clone().zip(&group.tasks) {
+        for task in self.nodes[index].tasks.clone() {
             let state = &self.tasks[task];
-            if !spec.complete_if_met_on_unlock || state.condition.is_some() {
+            if !state.spec.complete_if_met_on_unlock || state.condition.is_some() {
                 row.total += 1;
                 row.completed += usize::from(state.slot.outcome() == Some(Outcome::Completed));
             }
@@ -212,7 +195,7 @@ impl Session {
             .map_or(0..0, |node| node.tasks.clone());
         members
             .filter(move |&index| {
-                self.tasks[index].condition.is_some() && self.task(index).optional == optional
+                self.tasks[index].condition.is_some() && self.tasks[index].optional == optional
             })
             .map(move |index| self.task_row(index, active))
     }
@@ -223,7 +206,7 @@ impl Session {
             index,
             step: task.node + 1,
             label: &spec.label,
-            optional: spec.optional,
+            optional: task.optional,
             one_of: matches!(spec.condition, Condition::OneOf(_)),
             progress: if task.progress == Progress::None {
                 task.condition
@@ -277,19 +260,14 @@ impl Session {
     pub fn stop_cause(&self) -> Option<(&str, Progress)> {
         match self.stopped_by?.0 {
             Subject::Task(index) => Some((&self.task(index).label, self.tasks[index].progress)),
-            Subject::Group(index) => {
-                let Node::Group(group) = &self.plan.steps[index] else {
-                    return None;
-                };
-                Some((group_label(group), Progress::None))
-            }
+            Subject::Group(index) => Some((group_label(&self.groups[index].spec), Progress::None)),
             Subject::Session => None,
         }
     }
     /// Final rows use required tasks that were started and closed, in plan order.
     pub fn final_tasks(&self) -> impl Iterator<Item = (usize, Outcome)> + '_ {
         self.tasks.iter().enumerate().filter_map(|(index, state)| {
-            if self.task(index).optional || state.condition.is_none() {
+            if state.optional || state.condition.is_none() {
                 return None;
             }
             state.slot.outcome().map(|outcome| (index, outcome))
@@ -298,7 +276,7 @@ impl Session {
     /// Every `entity_moved` targetname in the plan, for the adapter's per-map lookup.
     pub fn targetnames(&self) -> Vec<&str> {
         let mut names = Vec::new();
-        for task in self.plan.steps.iter().flat_map(Node::tasks) {
+        for task in self.tasks.iter().map(|state| &state.spec) {
             targetnames(&task.condition, &mut names);
             if let Some(fail) = &task.fail_if {
                 targetnames(fail, &mut names);
@@ -312,7 +290,7 @@ impl Session {
         match subject {
             Subject::Session => None,
             Subject::Task(t) => Some(self.task_id(t).to_owned()),
-            Subject::Group(n) => Some(self.plan.steps[n].id().to_owned()),
+            Subject::Group(n) => Some(self.groups[n].spec.group.clone()),
         }
     }
     /// `render.simulation.debug_objectives` in the run report.
@@ -323,11 +301,10 @@ impl Session {
             .iter()
             .enumerate()
             .map(|(index, task)| {
-                let node = &self.plan.steps[task.node];
                 let mut row = json!({
                     "id": self.task_id(index),
-                    "group": matches!(node, Node::Group(_)).then(|| node.id()),
-                    "optional": node.tasks()[task.member].optional,
+                    "group": task.parent.map(|p| &self.groups[p].spec.group),
+                    "optional": task.optional,
                     "state": state(task.slot),
                     "open_s": open_seconds(task.slot, active),
                 });
@@ -338,13 +315,15 @@ impl Session {
             })
             .collect();
         let groups: Vec<Value> = self
-            .plan
-            .steps
+            .groups
             .iter()
-            .zip(&self.nodes)
-            .filter(|(node, _)| matches!(node, Node::Group(_)))
-            .map(|(node, state_)| {
-                json!({"id": node.id(), "state": state(state_.slot), "open_s": open_seconds(state_.slot, active)})
+            .map(|group| {
+                let mut row = json!({"id": group.spec.group, "state": state(group.slot),
+                    "open_s": open_seconds(group.slot, active)});
+                if let Some(parent) = group.parent {
+                    row["group"] = self.groups[parent].spec.group.as_str().into();
+                }
+                row
             })
             .collect();
         json!({

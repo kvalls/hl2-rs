@@ -10,10 +10,13 @@
           "label": "Kill a manhack with the crowbar",
           "optional": true,
           "on_complete": [
-            "mh_reward_crowbar"
+            "caption <clr:255,160,40>Up close: two batteries.",
+            "give item_battery",
+            "give item_battery"
           ],
           "on_dropped": [
-            "mh_wave3"
+            "caption <clr:255,160,40>No crowbar kill: the courtyard calls for backup.",
+            "spawn_at npc_manhack targetname mh_wave3 pos -4330 80 0 pos -4270 80 0 pos -4330 160 0 pos -4270 160 0 pos -4300 220 20"
           ],
           "condition": {
             "kills": {
@@ -24,47 +27,58 @@
           }
         },
         {
-          "id": "revolver",
-          "label": "Kill 5 manhacks with the .357",
-          "progress_label": "manhacks with the .357",
-          "deadline_s": 40,
-          "on_complete": [
-            "mh_reward_357"
-          ],
-          "on_timed_out": [
-            "mh_punish_slow"
-          ],
-          "on_failed": [
-            "mh_punish_fail"
-          ],
-          "condition": {
-            "kills": {
-              "count": 5,
-              "classname": "npc_manhack",
-              "weapon": "weapon_357"
+          "group": "courtyard_targets",
+          "label": "Clear the courtyard",
+          "tasks": [
+            {
+              "id": "revolver",
+              "label": "Kill 5 manhacks with the .357",
+              "progress_label": "manhacks with the .357",
+              "deadline_s": 40,
+              "on_complete": [
+                "caption <clr:255,160,40>Sharpshooter: a box of .357 and a shotgun.",
+                "give item_ammo_357_large",
+                "give weapon_shotgun"
+              ],
+              "on_timed_out": [
+                "caption <clr:255,160,40>Too slow: three more behind you.",
+                "spawn_at npc_manhack targetname mh_slow pos -4300 -200 0 pos -4256 -200 0 pos -4212 -200 0"
+              ],
+              "on_failed": [
+                "caption <clr:255,160,40>Out of manhacks: a metrocop comes for you.",
+                "spawn_at npc_metropolice pos -4300 100 -60 additionalequipment weapon_stunstick"
+              ],
+              "condition": {
+                "kills": {
+                  "count": 5,
+                  "classname": "npc_manhack",
+                  "weapon": "weapon_357"
+                }
+              },
+              "fail_if": {
+                "entities_alive": {
+                  "classname": "npc_manhack",
+                  "max": 0,
+                  "require_seen": true
+                }
+              }
+            },
+            {
+              "id": "all",
+              "label": "Kill all 10 manhacks",
+              "on_complete": [
+                "caption <clr:255,160,40>Courtyard cleared: the SMG.",
+                "give weapon_smg1"
+              ],
+              "condition": {
+                "entities_alive": {
+                  "classname": "npc_manhack",
+                  "max": 0,
+                  "require_seen": true
+                }
+              }
             }
-          },
-          "fail_if": {
-            "entities_alive": {
-              "classname": "npc_manhack",
-              "max": 0,
-              "require_seen": true
-            }
-          }
-        },
-        {
-          "id": "all",
-          "label": "Kill all 10 manhacks",
-          "on_complete": [
-            "mh_reward_all"
-          ],
-          "condition": {
-            "entities_alive": {
-              "classname": "npc_manhack",
-              "max": 0,
-              "require_seen": true
-            }
-          }
+          ]
         }
       ]
     },
@@ -83,7 +97,8 @@
           "on_fail": "stop",
           "on_failed": [
             "caption <clr:255,160,40>Not enough manhack gibs left.",
-            "mh_restart"
+            "caption <clr:255,160,40>Starting over.",
+            "exec test_manhacks"
           ],
           "fail_if": {
             "all": [
@@ -131,7 +146,8 @@
       "group": "return",
       "label": "Manhacks 3: Return of the Manhack",
       "on_start": [
-        "mh_boss_spawn"
+        "caption <clr:255,160,40>Two gibs, one manhack. Somehow, the manhack returned.",
+        "spawn_at npc_manhack targetname mh_boss pos -3706 -916 140; wait 2; ent_fire mh_boss SetRelationship \"player D_HT 0 npc_citizen D_NU 0 npc_alyx D_NU 0 npc_vortigaunt D_NU 0 npc_antlion D_NU 0 npc_headcrab D_NU 0 npc_zombie D_NU 0\"; ent_fire mh_boss SetHealth 5000 1"
       ],
       "on_complete": [
         "caption <clr:255,160,40>The Manhack Trilogy is complete.",
@@ -147,10 +163,15 @@
           "label": "Lead the reborn manhack to the plaza doors",
           "deadline_s": 90,
           "on_complete": [
-            "mh_rebels"
+            "caption <clr:255,160,40>The rebels know its weakness.",
+            "spawn_at npc_citizen_rebel targetname mh_squad1 additionalequipment weapon_smg1 pos -2575 -1900 72",
+            "spawn_at npc_citizen_rebel targetname mh_squad2 additionalequipment weapon_smg1 pos -2575 -2080 72",
+            "ent_fire mh_squad* SetRelationship \"mh_boss D_HT 0\" 1",
+            "ent_fire mh_boss SetHealth 25 3"
           ],
           "on_timed_out": [
-            "mh_restart"
+            "caption <clr:255,160,40>Starting over.",
+            "exec test_manhacks"
           ],
           "condition": {
             "reach": {
@@ -168,7 +189,8 @@
           "label": "Defeat the reborn manhack",
           "deadline_s": 180,
           "on_timed_out": [
-            "mh_restart"
+            "caption <clr:255,160,40>Starting over.",
+            "exec test_manhacks"
           ],
           "condition": {
             "one_of": [

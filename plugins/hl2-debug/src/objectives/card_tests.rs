@@ -220,7 +220,7 @@ fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_a
                 .unwrap()
                 .commands
                 .iter()
-                .any(|line| line == "mh_boss_spawn")
+                .any(|line| line.starts_with("spawn_at npc_manhack targetname mh_boss "))
         );
         let delivery_tick = start + Duration::from_secs(4);
         let rows = live_text(runner.session().unwrap(), delivery_tick, &words());
@@ -241,7 +241,7 @@ fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_a
                     .unwrap()
                     .commands
                     .iter()
-                    .any(|line| line == "mh_boss_spawn")
+                    .any(|line| line.starts_with("spawn_at npc_manhack targetname mh_boss "))
             );
             frame_with(&mut runner, start, 6, &kills, &Alive(0));
         }
@@ -259,7 +259,7 @@ fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_a
                 .unwrap()
                 .commands
                 .iter()
-                .filter(|line| *line == "mh_boss_spawn")
+                .filter(|line| line.starts_with("spawn_at npc_manhack targetname mh_boss "))
                 .count(),
             1
         );

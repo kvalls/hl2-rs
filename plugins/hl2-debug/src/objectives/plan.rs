@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_PLAN_BYTES: u64 = 256 * 1024;
 const MAX_NODES: usize = 256;
 const MAX_TASKS: usize = 1024;
+const MAX_GROUP_DEPTH: usize = 16;
 const MAX_CONDITION_DEPTH: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,8 +247,11 @@ pub struct Group {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<String>>,
-    pub tasks: Vec<Task>,
-    /// Unlock one task at a time in list order. An unsuccessful task ends the sequence.
+    pub tasks: Vec<Node>,
+    /// Never blocks the parent unless its `min_completed` needs it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
+    /// Unlock one child at a time in list order. An unsuccessful child ends the sequence.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sequential: bool,
     /// Close once this many tasks (optional ones count) are completed; otherwise once every
@@ -304,11 +308,10 @@ impl Node {
             Node::Task(task) => task.after.as_deref(),
         }
     }
-    /// The node's tasks: a group's members, or the task itself.
-    pub fn tasks(&self) -> &[Task] {
+    pub fn optional(&self) -> bool {
         match self {
-            Node::Group(group) => &group.tasks,
-            Node::Task(task) => std::slice::from_ref(task),
+            Node::Group(group) => group.optional,
+            Node::Task(task) => task.optional,
         }
     }
 }
@@ -353,23 +356,16 @@ impl Plan {
         if self.steps.is_empty() || self.steps.len() > MAX_NODES {
             return Err(format!("a plan needs 1..={MAX_NODES} steps"));
         }
-        let tasks: Vec<&Task> = self.steps.iter().flat_map(Node::tasks).collect();
-        if tasks.len() > MAX_TASKS {
-            return Err(format!("a plan has at most {MAX_TASKS} tasks"));
-        }
-        let mut ids: Vec<String> = self.steps.iter().map(|n| n.id().to_owned()).collect();
+        let mut ids = PlanIds::default();
         for node in &self.steps {
-            if let Node::Group(group) = node {
-                ids.extend(group.tasks.iter().map(|t| t.id.clone()));
+            for id in node.after().unwrap_or_default() {
+                if !self.steps.iter().any(|step| step.id() == id) {
+                    return Err(format!("{:?} waits for unknown step {id:?}", node.id()));
+                }
             }
+            ids.visit(node, 0)?;
         }
-        unique(&ids)?;
-        for node in &self.steps {
-            validate_node(node, &self.steps)?;
-        }
-        for task in tasks {
-            validate_task(task)?;
-        }
+        unique(&ids.names)?;
         positive(self.session_deadline_s, "session_deadline_s")?;
         positive(self.trace_budget_mb, "trace_budget_mb")?;
         acyclic(&self.predecessors())
@@ -388,25 +384,49 @@ fn unique(ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_node(node: &Node, steps: &[Node]) -> Result<(), String> {
-    for id in node.after().unwrap_or_default() {
-        if !steps.iter().any(|n| n.id() == id) {
-            return Err(format!("{:?} waits for unknown step {id:?}", node.id()));
+#[derive(Default)]
+struct PlanIds {
+    names: Vec<String>,
+    tasks: usize,
+    groups: usize,
+}
+
+impl PlanIds {
+    fn visit(&mut self, node: &Node, depth: usize) -> Result<(), String> {
+        if depth > 0 && node.after().is_some() {
+            return Err(format!("{:?}: only steps take `after`", node.id()));
+        }
+        self.names.push(node.id().to_owned());
+        match node {
+            Node::Task(task) => {
+                self.tasks += 1;
+                if self.tasks > MAX_TASKS {
+                    return Err(format!("a plan has at most {MAX_TASKS} tasks"));
+                }
+                validate_task(task)
+            }
+            Node::Group(group) => {
+                self.groups += 1;
+                if self.groups > MAX_NODES || depth >= MAX_GROUP_DEPTH {
+                    return Err(format!(
+                        "a plan has at most {MAX_NODES} groups and {MAX_GROUP_DEPTH} group levels"
+                    ));
+                }
+                validate_group(group)?;
+                for child in &group.tasks {
+                    self.visit(child, depth + 1)?;
+                }
+                Ok(())
+            }
         }
     }
-    let Node::Group(group) = node else {
-        return Ok(());
-    };
+}
+
+fn validate_group(group: &Group) -> Result<(), String> {
     if group.tasks.is_empty() {
         return Err(format!("group {:?} has no tasks", group.group));
     }
-    if let Some(task) = group.tasks.iter().find(|t| t.after.is_some()) {
-        return Err(format!(
-            "task {:?} is in group {:?}: only steps take `after`",
-            task.id, group.group
-        ));
-    }
-    if group.min_completed.is_none() && group.tasks.iter().all(|t| t.optional) {
+    if group.min_completed.is_none() && group.tasks.iter().all(Node::optional) {
         return Err(format!(
             "group {:?} has only optional tasks: give it min_completed",
             group.group

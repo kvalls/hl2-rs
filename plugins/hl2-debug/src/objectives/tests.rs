@@ -149,17 +149,7 @@ impl Rig {
         let now = self.now();
         session
             .active_tasks(now)
-            .map(|t| {
-                session
-                    .plan()
-                    .steps
-                    .iter()
-                    .flat_map(|n| n.tasks())
-                    .nth(t.index)
-                    .unwrap()
-                    .id
-                    .clone()
-            })
+            .map(|t| session.task(t.index).id.clone())
             .collect()
     }
     fn events(&self) -> Vec<(Event, Option<String>)> {
@@ -687,6 +677,147 @@ fn a_group_deadline_times_out_its_open_tasks() {
     let report = rig.runner.session().unwrap().report(rig.now());
     assert_eq!(report["groups"][0]["state"], "timed_out");
     assert_eq!(rig.active_ids(), ["frag"]);
+}
+
+#[test]
+fn nested_groups_keep_steps_and_run_order() {
+    let text = r#"{"title":"Nested","steps":[
+      {"group":"stage","sequential":true,"on_start":["stage start"],"tasks":[
+        {"group":"parallel","on_start":["parallel start"],"on_complete":["parallel done"],"tasks":[
+          {"id":"light","label":"Light","condition":{"flashlight":{"on":true}}},
+          {"group":"inner","tasks":[
+            {"id":"shot","label":"Shot","condition":{"shots_fired":{"count":1}}}
+          ]}
+        ]},
+        {"id":"last","label":"Last","on_start":["last start"],"condition":{"shots_fired":{"count":1}}}
+      ]},
+      {"id":"next","label":"Next","condition":{"hold":{"seconds":1}}}
+    ]}"#;
+    let plan = Plan::parse(text).unwrap();
+    assert_eq!(
+        plan,
+        Plan::parse(&serde_json::to_string(&plan).unwrap()).unwrap()
+    );
+    let mut rig = Rig::new(text);
+    rig.frame(0.);
+    assert_eq!(rig.active_ids(), ["light", "shot"]);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.header(rig.now()).steps, 2);
+    assert_eq!(session.step_row(1).unwrap().total, 3);
+    assert!(
+        session
+            .status_lines(rig.now())
+            .iter()
+            .any(|line| line.starts_with("       - inner (group)"))
+    );
+    rig.flashlight = true;
+    rig.counters.shots = 1;
+    rig.frame(0.1);
+    assert_eq!(rig.active_ids(), ["last"]);
+    assert_eq!(
+        rig.runner.outputs().unwrap().commands,
+        [
+            "stage start",
+            "parallel start",
+            "parallel done",
+            "last start"
+        ]
+    );
+    let report = rig.runner.session().unwrap().report(rig.now());
+    assert_eq!(report["groups"][2]["group"], "parallel");
+    assert_eq!(report["tasks"][1]["group"], "inner");
+    rig.frame(0.1);
+    assert_eq!(
+        rig.active_ids(),
+        ["last"],
+        "its shot baseline is independent"
+    );
+    rig.counters.shots = 2;
+    rig.frame(0.1);
+    assert_eq!(rig.active_ids(), ["next"]);
+}
+
+#[test]
+fn nested_plan_validation_checks_depth_ids_and_dependencies() {
+    let mut root = serde_json::json!({
+        "id": "leaf", "label": "Leaf", "condition": {"hold": {"seconds": 1}}
+    });
+    for level in 0..16 {
+        root = serde_json::json!({"group": format!("group_{level}"), "tasks": [root]});
+    }
+    let parse = |root: &serde_json::Value| {
+        Plan::parse(&serde_json::json!({"title":"Nested", "steps":[root]}).to_string())
+    };
+    assert!(parse(&root).is_ok());
+    let deeper = serde_json::json!({"group":"too_deep", "tasks":[root]});
+    assert!(parse(&deeper).unwrap_err().contains("group levels"));
+    root["tasks"][0]["group"] = "GROUP_15".into();
+    assert!(parse(&root).unwrap_err().contains("duplicate id"));
+    root["tasks"][0]["after"] = serde_json::json!([]);
+    assert!(parse(&root).unwrap_err().contains("only steps take"));
+}
+
+#[test]
+fn nested_group_skip_and_ancestor_timeout_close_the_subtree() {
+    let text = r#"{"title":"Nested","steps":[
+      {"group":"stage","deadline_s":5,"tasks":[
+        {"group":"inner","sequential":true,"on_timed_out":["inner timeout"],"tasks":[
+          {"id":"first","label":"First","deadline_s":30,"condition":{"hold":{"seconds":20}}},
+          {"group":"pending","on_start":["pending start"],"on_timed_out":["pending timeout"],
+           "tasks":[{"id":"second","label":"Second","condition":{"hold":{"seconds":1}}}]}
+        ]}
+      ]}
+    ]}"#;
+    for skip in [true, false] {
+        let mut rig = Rig::new(text);
+        rig.frame(0.);
+        let row = rig
+            .runner
+            .session()
+            .unwrap()
+            .active_tasks(rig.now())
+            .next()
+            .unwrap();
+        assert_eq!(row.remaining, Some(Duration::from_secs(5)));
+        if skip {
+            assert_eq!(rig.runner.skip(Some("inner"), rig.stamp()).unwrap(), 1);
+        }
+        rig.frame(5.);
+        let report = rig.runner.session().unwrap().report(rig.now());
+        let expected = if skip { "skipped" } else { "timed_out" };
+        assert_eq!(rig.state("first"), expected);
+        assert_eq!(rig.state("second"), expected);
+        assert_eq!(report["groups"][2]["state"], expected);
+        assert_eq!(
+            rig.runner.outputs().unwrap().commands,
+            if skip { vec![] } else { vec!["inner timeout"] }
+        );
+    }
+}
+
+#[test]
+fn a_nested_optional_group_drops_as_one_child() {
+    let text = r#"{"title":"Nested","steps":[
+      {"group":"stage","min_completed":1,"tasks":[
+        {"group":"bonus","optional":true,"tasks":[
+          {"id":"slow","label":"Slow","condition":{"hold":{"seconds":20}}}
+        ]},
+        {"id":"light","label":"Light","condition":{"flashlight":{"on":true}}}
+      ]}
+    ]}"#;
+    let mut rig = Rig::new(text);
+    rig.frame(0.);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(session.step_tasks(1, rig.now(), true).count(), 1);
+    rig.flashlight = true;
+    rig.frame(0.1);
+    let session = rig.runner.session().unwrap();
+    assert_eq!(
+        session.header(rig.now()).outcome,
+        Some(super::runner::Outcome::Completed)
+    );
+    assert_eq!(session.report(rig.now())["groups"][1]["state"], "dropped");
+    assert_eq!(rig.state("slow"), "dropped");
 }
 
 #[test]

@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-01 — Consolidate the trilogy and support nested objectives
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — move the rewards, penalties and finale scripts into the trilogy
+  JSON. Keep one fresh-map launcher. Objective groups accept either tasks or
+  more groups, with independent sequence, completion and deadline rules.
+- Why — keep the scenario readable in one place and let authors group related
+  objectives without adding numbered steps.
+- Tested how — portable runner tests for nested order, counters, optional
+  subtrees, skipping, ancestor deadlines, and hierarchy validation. Packaged
+  trilogy, objective smoke, and scenario rerun.
+- Result — workspace checks and all three packaged replays passed on macOS.
+  The initial trilogy run needed more time to observe a rebel walking the
+  longer exit route. The longer fixture records both departures. A separate
+  timeout probe used the plan's restart hook and started a fresh trilogy.
+- Still broken or not tested — manual play and Windows runtime are **not tested**.
+
 ## 2026-12-01 — Continue the plaza citizen cycle after the rebels sit
 
 - Agent/model — Codex desktop (exact model not recorded).

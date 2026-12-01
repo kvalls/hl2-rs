@@ -68,6 +68,7 @@ MAP_COMMAND = re.compile(r"(?:^|;)\s*(?:map|changelevel)\s+(\S+)")
 SETPOS = re.compile(r"(?:^|;)\s*setpos\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)")
 SPAWN_AT = re.compile(r"\bspawn_at\s+\S+\s+pos\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)")
 EXEC_CMD = re.compile(r"(?:^|;)\s*exec\s+(\S+)")
+PLAN_CMD = re.compile(r"""\bobjectives\s+load\s+([^\s;"']+\.json)""")
 EYE_HEIGHT = 64
 
 
@@ -95,8 +96,20 @@ def _resolve_cfg(name: str) -> Path | None:
     return path if path.is_file() else None
 
 
+def _plan_hooks(value):
+    if isinstance(value, list):
+        for entry in value:
+            yield from _plan_hooks(entry)
+    elif isinstance(value, dict):
+        for key, entry in value.items():
+            if key.startswith("on_") and isinstance(entry, list):
+                yield from (line for line in entry if isinstance(line, str))
+            else:
+                yield from _plan_hooks(entry)
+
+
 def _scan_command(command: str, level: str, label: str, tick: int,
-                  found: list[dict], seen_cfgs: set[Path]) -> str:
+                  found: list[dict], seen_scripts: set[Path]) -> str:
     for x, y, z in SETPOS.findall(command):
         found.append({"map": level, "mode": "walk", "label": label, "tick": tick,
                       "eye": [float(x), float(y), float(z) + EYE_HEIGHT]})
@@ -105,15 +118,23 @@ def _scan_command(command: str, level: str, label: str, tick: int,
                       "eye": [float(x), float(y), float(z)]})
     for target in EXEC_CMD.findall(command):
         cfg = _resolve_cfg(target)
-        if cfg is not None and cfg not in seen_cfgs:
-            seen_cfgs.add(cfg)
+        if cfg is not None and cfg not in seen_scripts:
+            seen_scripts.add(cfg)
             for raw_line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
                 if raw_line.lstrip().startswith("#"):
                     continue
                 clean = strip_comment(raw_line)
                 if clean.strip():
                     level = _scan_command(clean, level, f"{label}:{cfg.name}", tick,
-                                          found, seen_cfgs)
+                                          found, seen_scripts)
+    for target in PLAN_CMD.findall(command):
+        plan = REPO / target
+        if not plan.is_relative_to(REPO) or ".." in Path(target).parts or plan in seen_scripts:
+            continue
+        if plan.is_file():
+            seen_scripts.add(plan)
+            for hook in _plan_hooks(json.loads(plan.read_text(encoding="utf-8"))):
+                _scan_command(hook, level, f"{label}:{plan.name}", tick, found, seen_scripts)
     changed = MAP_COMMAND.findall(command)
     return changed[-1] if changed else level
 

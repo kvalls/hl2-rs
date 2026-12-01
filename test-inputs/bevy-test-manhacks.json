@@ -19,5 +19,5 @@
   {"tick":6700,"label":"walking_early"},
   {"tick":7400,"label":"walking"},
   {"tick":8100,"label":"walking_late"},
-  {"tick":10000,"label":"departed"}
+  {"tick":11800,"label":"departed"}
 ]

@@ -1,10 +1,11 @@
 //! The objective graph: unlocking nodes whose predecessors closed, evaluating active tasks and
 //! closing groups by their completion rule.
 use super::condition::{Baseline, Eval, Progress, Tracker};
-use super::plan::{Condition, Node, Policy};
-use super::runner::{Outcome, Session, Slot};
+use super::plan::{Condition, Policy};
+use super::runner::{Member, Outcome, Session, Slot};
 use super::timeline::{Event, Subject};
 use super::world::{Stamp, WorldSnapshot};
+use std::time::Duration;
 
 fn event(outcome: Outcome) -> Event {
     match outcome {
@@ -19,49 +20,101 @@ fn event(outcome: Outcome) -> Event {
 
 impl Session {
     pub(super) fn task_id(&self, task: usize) -> &str {
-        let state = &self.tasks[task];
-        &self.plan.steps[state.node].tasks()[state.member].id
+        &self.tasks[task].spec.id
+    }
+    pub(super) fn member_slot(&self, member: Member) -> Slot {
+        match member {
+            Member::Task(task) => self.tasks[task].slot,
+            Member::Group(group) => self.groups[group].slot,
+        }
+    }
+    fn member_optional(&self, member: Member) -> bool {
+        match member {
+            Member::Task(task) => self.tasks[task].spec.optional,
+            Member::Group(group) => self.groups[group].spec.optional,
+        }
     }
     /// Unlocks every locked node whose predecessors are all closed, capturing each new task's
     /// baseline from this frame's snapshot. Sequential groups also unlock their next task once
     /// the previous one closes.
     pub(super) fn unlock_ready(&mut self, stamp: Stamp, world: &WorldSnapshot<'_>) {
-        let active = self.active.elapsed(stamp.now);
-        for node in 0..self.nodes.len() {
-            let ready = self.nodes[node].slot == Slot::Locked
-                && self.nodes[node]
-                    .predecessors
-                    .iter()
-                    .all(|&p| self.nodes[p].slot.closed());
-            if ready {
-                self.nodes[node].slot = Slot::Active { unlocked: active };
-                if let Node::Group(group) = &self.plan.steps[node] {
-                    self.outputs.commands.extend(group.on_start.iter().cloned());
-                    self.stamp(Event::Unlock, Subject::Group(node), stamp);
-                }
-            }
-            let members = self.nodes[node].tasks.clone();
-            if matches!(&self.plan.steps[node], Node::Group(group) if group.sequential)
-                && matches!(self.nodes[node].slot, Slot::Active { .. })
+        for index in 0..self.nodes.len() {
+            let node = &self.nodes[index];
+            let slot = self.member_slot(node.member);
+            if matches!(slot, Slot::Active { .. })
+                || slot == Slot::Locked
+                    && node
+                        .predecessors
+                        .iter()
+                        .all(|&p| self.member_slot(self.nodes[p].member).closed())
             {
-                if let Some(next) = members.into_iter().find(|&i| !self.tasks[i].slot.closed())
-                    && self.tasks[next].slot == Slot::Locked
-                {
-                    self.unlock_task(next, stamp, world);
-                }
-            } else if ready {
-                for task in members {
-                    self.unlock_task(task, stamp, world);
+                self.unlock_member(node.member, None, stamp, world);
+            }
+        }
+    }
+    fn unlock_member(
+        &mut self,
+        member: Member,
+        deadline: Option<Duration>,
+        stamp: Stamp,
+        world: &WorldSnapshot<'_>,
+    ) {
+        let slot = self.member_slot(member);
+        if slot.closed() {
+            return;
+        }
+        let Member::Group(index) = member else {
+            if let Member::Task(task) = member {
+                self.unlock_task(task, deadline, stamp, world);
+            }
+            return;
+        };
+        let unlocked = match slot {
+            Slot::Active { unlocked } => unlocked,
+            Slot::Locked => {
+                let unlocked = self.active.elapsed(stamp.now);
+                let group = &mut self.groups[index];
+                group.slot = Slot::Active { unlocked };
+                self.outputs
+                    .commands
+                    .extend(group.spec.on_start.iter().cloned());
+                self.stamp(Event::Unlock, Subject::Group(index), stamp);
+                unlocked
+            }
+            Slot::Closed { .. } => return,
+        };
+        let group = &self.groups[index];
+        let deadline = group
+            .spec
+            .deadline_s
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .map(|limit| unlocked.saturating_add(limit))
+            .into_iter()
+            .chain(deadline)
+            .min();
+        let sequential = group.spec.sequential;
+        for child in 0..group.members.len() {
+            let child = self.groups[index].members[child];
+            if !self.member_slot(child).closed() {
+                self.unlock_member(child, deadline, stamp, world);
+                if sequential {
+                    break;
                 }
             }
         }
     }
-    fn unlock_task(&mut self, task: usize, stamp: Stamp, world: &WorldSnapshot<'_>) {
+    fn unlock_task(
+        &mut self,
+        task: usize,
+        deadline: Option<Duration>,
+        stamp: Stamp,
+        world: &WorldSnapshot<'_>,
+    ) {
         let state = &mut self.tasks[task];
         if state.slot != Slot::Locked {
             return;
         }
-        let spec = &self.plan.steps[state.node].tasks()[state.member];
+        let spec = &state.spec;
         let active = self.active.elapsed(stamp.now);
         state.baseline = Baseline::capture(world);
         let mut tracker = Tracker::new(&spec.condition, world);
@@ -82,10 +135,12 @@ impl Session {
             self.close_task(task, Outcome::Completed, stamp);
             return;
         }
-        let Slot::Active { unlocked } = self.nodes[state.node].slot else {
-            unreachable!("a task only starts within an active step")
-        };
-        state.group_delay = active.saturating_sub(unlocked);
+        state.limit = spec
+            .deadline_s
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .into_iter()
+            .chain(deadline.map(|d| d.saturating_sub(active)))
+            .min();
         state.slot = Slot::Active { unlocked: active };
         state.condition = Some(tracker);
         state.fail = spec.fail_if.as_ref().map(|c| Tracker::new(c, world));
@@ -101,7 +156,7 @@ impl Session {
                 continue;
             };
             let state = &mut self.tasks[task];
-            let spec = &self.plan.steps[state.node].tasks()[state.member];
+            let spec = &state.spec;
             let eval = Eval {
                 world,
                 baseline: &state.baseline,
@@ -157,9 +212,6 @@ impl Session {
                     outcome,
                     open_for: std::time::Duration::ZERO,
                 };
-                if matches!(self.plan.steps[self.tasks[task].node], Node::Task(_)) {
-                    self.nodes[self.tasks[task].node].slot = self.tasks[task].slot;
-                }
                 self.stamp_case(event(outcome), Subject::Task(task), stamp, case);
                 return;
             }
@@ -167,8 +219,7 @@ impl Session {
         };
         let state = &mut self.tasks[task];
         state.slot = Slot::Closed { outcome, open_for };
-        let node = state.node;
-        let spec = &self.plan.steps[node].tasks()[state.member];
+        let spec = &state.spec;
         let lines = match outcome {
             Outcome::Completed => &spec.on_complete,
             Outcome::Failed => &spec.on_failed,
@@ -196,114 +247,133 @@ impl Session {
             open_for.as_secs_f64()
         ));
         self.stamp_case(event(outcome), Subject::Task(task), stamp, case);
-        if matches!(self.plan.steps[node], Node::Task(_)) {
-            self.nodes[node].slot = Slot::Closed { outcome, open_for };
-        }
     }
-    fn close_group(&mut self, node: usize, outcome: Outcome, stamp: Stamp) {
-        let Slot::Active { unlocked } = self.nodes[node].slot else {
-            return;
-        };
-        let open_for = self.active.elapsed(stamp.now).saturating_sub(unlocked);
-        self.nodes[node].slot = Slot::Closed { outcome, open_for };
-        if let Node::Group(group) = &self.plan.steps[node] {
-            let lines = match outcome {
-                Outcome::Completed => &group.on_complete,
-                Outcome::TimedOut => &group.on_timed_out,
-                Outcome::Incomplete | Outcome::Failed => &group.on_failed,
-                _ => &Vec::new(),
-            };
-            self.outputs.commands.extend(lines.iter().cloned());
+    fn close_subtree(&mut self, member: Member, outcome: Outcome, stamp: Stamp) -> usize {
+        if self.member_slot(member).closed() {
+            return 0;
         }
-        self.stamp(event(outcome), Subject::Group(node), stamp);
-    }
-    /// Closes each active group whose rule is met or whose deadline passed; open members close
-    /// as dropped (or timed out with the group). True when a group timed out under `stop`.
-    pub(super) fn close_groups(&mut self, stamp: Stamp) -> bool {
-        let active = self.active.elapsed(stamp.now);
-        for node in 0..self.nodes.len() {
-            let (Slot::Active { unlocked }, Node::Group(group)) =
-                (self.nodes[node].slot, &self.plan.steps[node])
-            else {
-                continue;
-            };
-            let members = self.nodes[node].tasks.clone();
-            let (mut completed, mut all_closed) = (0, true);
-            let (mut required_closed, mut required_completed) = (true, true);
-            let mut interrupted = false;
-            for (task, spec) in members.clone().zip(&group.tasks) {
-                let outcome = self.tasks[task].slot.outcome();
-                completed += usize::from(outcome == Some(Outcome::Completed));
-                all_closed &= outcome.is_some();
-                interrupted |= group.sequential && outcome.is_some_and(|o| o != Outcome::Completed);
-                if !spec.optional {
-                    required_closed &= outcome.is_some();
-                    required_completed &= outcome == Some(Outcome::Completed);
+        match member {
+            Member::Task(task) => {
+                let was_open = matches!(self.tasks[task].slot, Slot::Active { .. });
+                self.close_task(task, outcome, stamp);
+                usize::from(was_open)
+            }
+            Member::Group(group) => {
+                let mut count = 0;
+                for child in 0..self.groups[group].members.len() {
+                    count += self.close_subtree(self.groups[group].members[child], outcome, stamp);
                 }
+                self.close_group(group, outcome, stamp);
+                count
             }
-            let (done, met) = match group.min_completed {
-                _ if interrupted => (true, false),
-                Some(n) => (completed >= n || all_closed, completed >= n),
-                None => (required_closed, required_completed),
-            };
-            let expired = group
-                .deadline_s
-                .is_some_and(|d| active.saturating_sub(unlocked).as_secs_f64() >= d);
-            if !done && !expired {
-                continue;
+        }
+    }
+    fn close_group(&mut self, index: usize, outcome: Outcome, stamp: Stamp) {
+        let group = &mut self.groups[index];
+        let open_for = match group.slot {
+            Slot::Locked => Duration::ZERO,
+            Slot::Active { unlocked } => {
+                let lines = match outcome {
+                    Outcome::Completed => &group.spec.on_complete,
+                    Outcome::TimedOut => &group.spec.on_timed_out,
+                    Outcome::Incomplete | Outcome::Failed => &group.spec.on_failed,
+                    _ => &Vec::new(),
+                };
+                self.outputs.commands.extend(lines.iter().cloned());
+                self.active.elapsed(stamp.now).saturating_sub(unlocked)
             }
-            let (outcome, leftover) = match (met, done) {
-                (true, _) => (Outcome::Completed, Outcome::Dropped),
-                (false, true) => (Outcome::Incomplete, Outcome::Dropped),
-                (false, false) => (Outcome::TimedOut, Outcome::TimedOut),
-            };
-            let stop = outcome == Outcome::TimedOut && group.on_timeout == Policy::Stop;
-            for task in members {
-                self.close_task(task, leftover, stamp);
-            }
-            self.close_group(node, outcome, stamp);
-            if stop {
-                self.stopped_by = Some((Subject::Group(node), outcome));
+            Slot::Closed { .. } => return,
+        };
+        group.slot = Slot::Closed { outcome, open_for };
+        self.stamp(event(outcome), Subject::Group(index), stamp);
+    }
+    /// Checks children before their enclosing group. Root steps keep their plan order.
+    pub(super) fn close_groups(&mut self, stamp: Stamp) -> bool {
+        (0..self.nodes.len()).any(|n| self.close_ready_group(self.nodes[n].member, stamp))
+    }
+    fn close_ready_group(&mut self, member: Member, stamp: Stamp) -> bool {
+        let Member::Group(index) = member else {
+            return false;
+        };
+        let Slot::Active { unlocked } = self.groups[index].slot else {
+            return false;
+        };
+        for child in 0..self.groups[index].members.len() {
+            if self.close_ready_group(self.groups[index].members[child], stamp) {
                 return true;
             }
         }
-        false
+        let group = &self.groups[index];
+        let (mut completed, mut all_closed) = (0, true);
+        let (mut required_closed, mut required_completed) = (true, true);
+        let mut interrupted = false;
+        for &child in &group.members {
+            let outcome = self.member_slot(child).outcome();
+            completed += usize::from(outcome == Some(Outcome::Completed));
+            all_closed &= outcome.is_some();
+            interrupted |=
+                group.spec.sequential && outcome.is_some_and(|o| o != Outcome::Completed);
+            if !self.member_optional(child) {
+                required_closed &= outcome.is_some();
+                required_completed &= outcome == Some(Outcome::Completed);
+            }
+        }
+        let (done, met) = match group.spec.min_completed {
+            _ if interrupted => (true, false),
+            Some(n) => (completed >= n || all_closed, completed >= n),
+            None => (required_closed, required_completed),
+        };
+        let expired = group.spec.deadline_s.is_some_and(|d| {
+            self.active
+                .elapsed(stamp.now)
+                .saturating_sub(unlocked)
+                .as_secs_f64()
+                >= d
+        });
+        if !done && !expired {
+            return false;
+        }
+        let (outcome, leftover) = match (met, done) {
+            (true, _) => (Outcome::Completed, Outcome::Dropped),
+            (false, true) => (Outcome::Incomplete, Outcome::Dropped),
+            (false, false) => (Outcome::TimedOut, Outcome::TimedOut),
+        };
+        let stop = outcome == Outcome::TimedOut && group.spec.on_timeout == Policy::Stop;
+        for child in 0..group.members.len() {
+            self.close_subtree(self.groups[index].members[child], leftover, stamp);
+        }
+        self.close_group(index, outcome, stamp);
+        if stop {
+            self.stopped_by = Some((Subject::Group(index), outcome));
+        }
+        stop
     }
     /// `objectives skip`: every active task, or one task or group by id.
     pub(super) fn skip(&mut self, target: Option<&str>, stamp: Stamp) -> Result<usize, String> {
         let active = |slot: Slot| matches!(slot, Slot::Active { .. });
-        let group = target.and_then(|id| {
-            (0..self.nodes.len()).find(|&n| {
-                matches!(&self.plan.steps[n], Node::Group(g) if g.group.eq_ignore_ascii_case(id))
-                    && active(self.nodes[n].slot)
-            })
-        });
-        let tasks: Vec<usize> = match (target, group) {
-            (_, Some(node)) => self.nodes[node].tasks.clone().collect(),
-            (Some(id), None) => (0..self.tasks.len())
-                .filter(|&t| self.task_id(t).eq_ignore_ascii_case(id))
-                .collect(),
-            (None, None) => (0..self.tasks.len()).collect(),
-        };
-        let tasks: Vec<usize> = tasks
-            .into_iter()
-            .filter(|&t| active(self.tasks[t].slot))
-            .collect();
-        if tasks.is_empty() && group.is_none() {
+        if let Some(id) = target
+            && let Some(index) = self
+                .groups
+                .iter()
+                .position(|g| g.spec.group.eq_ignore_ascii_case(id) && active(g.slot))
+        {
+            return Ok(self.close_subtree(Member::Group(index), Outcome::Skipped, stamp));
+        }
+        let mut count = 0;
+        for task in 0..self.tasks.len() {
+            if active(self.tasks[task].slot)
+                && target.is_none_or(|id| self.task_id(task).eq_ignore_ascii_case(id))
+            {
+                self.close_task(task, Outcome::Skipped, stamp);
+                count += 1;
+            }
+        }
+        if count == 0 {
             return Err(match target {
                 Some(id) => format!("objectives: no active task or group {id:?}"),
                 None => "objectives: no active task".into(),
             });
         }
-        for &task in &tasks {
-            self.close_task(task, Outcome::Skipped, stamp);
-        }
-        if let Some(node) = group {
-            for task in self.nodes[node].tasks.clone() {
-                self.close_task(task, Outcome::Skipped, stamp);
-            }
-            self.close_group(node, Outcome::Skipped, stamp);
-        }
-        Ok(tasks.len())
+        Ok(count)
     }
 }

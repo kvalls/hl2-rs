@@ -37,8 +37,6 @@
 !/test-inputs/objectives/*.json
 !/cfg/
 !/cfg/test_manhacks.cfg
-!/cfg/test_manhacks_boss.cfg
-!/cfg/test_manhacks_rebels.cfg
 !/cfg/test_manhacks_objectives.json
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png

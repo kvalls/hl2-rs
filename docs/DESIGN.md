@@ -3150,6 +3150,16 @@ commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build 
 
 ### Objective graph
 
+Group `tasks` can contain tasks or further groups. Only top-level steps take
+`after` and receive step numbers. Each group applies sequence, parallel,
+completion and deadline rules to its direct children. Skip, drop and timeout
+close the whole affected subtree. Ready groups start parent-first and completed
+groups close child-first. Keep the HUD's numbered steps and leaf-task rows,
+indent nested groups in console status, and report immediate parents.
+Keep the map and initial loadout in the Manhack Trilogy launcher and put every
+subsequent beat in its JSON plan. Preserve the stage order and console waits.
+Verify mixed nesting, ancestor deadlines and skip, then run the packaged trilogy.
+
 After the manhack finale, the disarmed rebels use the map's ActBusy goal. One
 prefers the uniquely named plaza seat, and the other takes the nearest free hint.
 They walk to the hints and use the map's entry and sitting sequences. Cap the

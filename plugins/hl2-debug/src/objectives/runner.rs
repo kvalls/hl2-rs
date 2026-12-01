@@ -2,7 +2,7 @@
 //! capture budgets and the commands that steer a session.
 use super::clock::{ActiveClock, SessionClock};
 use super::condition::{Baseline, Progress, Tracker};
-use super::plan::{OnFinish, Plan, StartMode};
+use super::plan::{Group, Node, OnFinish, Plan, StartMode, Task};
 use super::timeline::{Entry, Event, Subject, Timeline};
 use super::world::{Profiling, Stamp, WorldSnapshot};
 use std::time::Duration;
@@ -67,10 +67,12 @@ impl Slot {
 }
 
 pub(super) struct TaskState {
+    pub spec: Task,
     pub node: usize,
-    pub member: usize,
+    pub parent: Option<usize>,
+    pub optional: bool,
     pub slot: Slot,
-    pub group_delay: Duration,
+    pub limit: Option<Duration>,
     pub baseline: Baseline,
     pub condition: Option<Tracker>,
     pub fail: Option<Tracker>,
@@ -79,10 +81,71 @@ pub(super) struct TaskState {
     pub case: Option<usize>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Member {
+    Task(usize),
+    Group(usize),
+}
+
+pub(super) struct GroupState {
+    pub spec: Group,
+    pub members: Vec<Member>,
+    pub parent: Option<usize>,
+    pub optional: bool,
+    pub slot: Slot,
+}
+
 pub(super) struct NodeState {
     pub predecessors: Vec<usize>,
     pub tasks: std::ops::Range<usize>,
-    pub slot: Slot,
+    pub member: Member,
+}
+
+#[derive(Default)]
+struct Members {
+    groups: Vec<GroupState>,
+    tasks: Vec<TaskState>,
+}
+
+impl Members {
+    fn add(&mut self, member: Node, node: usize, parent: Option<usize>) -> Member {
+        let optional = member.optional() || parent.is_some_and(|p| self.groups[p].optional);
+        match member {
+            Node::Group(mut spec) => {
+                let index = self.groups.len();
+                let children = std::mem::take(&mut spec.tasks);
+                self.groups.push(GroupState {
+                    spec,
+                    members: Vec::new(),
+                    parent,
+                    optional,
+                    slot: Slot::Locked,
+                });
+                self.groups[index].members = children
+                    .into_iter()
+                    .map(|child| self.add(child, node, Some(index)))
+                    .collect();
+                Member::Group(index)
+            }
+            Node::Task(spec) => {
+                let index = self.tasks.len();
+                self.tasks.push(TaskState {
+                    spec,
+                    node,
+                    parent,
+                    optional,
+                    slot: Slot::Locked,
+                    limit: None,
+                    baseline: Baseline::default(),
+                    condition: None,
+                    fail: None,
+                    progress: Progress::None,
+                    case: None,
+                });
+                Member::Task(index)
+            }
+        }
+    }
 }
 
 /// What the host should do after a runner call; drained by the adapter.
@@ -101,6 +164,7 @@ pub struct Outputs {
 pub struct Session {
     pub(super) plan: Plan,
     pub(super) nodes: Vec<NodeState>,
+    pub(super) groups: Vec<GroupState>,
     pub(super) tasks: Vec<TaskState>,
     pub(super) clock: Option<SessionClock>,
     pub(super) active: ActiveClock,
@@ -116,36 +180,27 @@ pub struct Session {
 
 impl Session {
     fn new(plan: Plan) -> Self {
-        let mut tasks = Vec::new();
+        let mut members = Members::default();
         let nodes = plan
             .predecessors()
             .into_iter()
-            .zip(&plan.steps)
+            .zip(plan.steps.iter().cloned())
             .enumerate()
             .map(|(node, (predecessors, step))| {
-                let first = tasks.len();
-                tasks.extend((0..step.tasks().len()).map(|member| TaskState {
-                    node,
-                    member,
-                    slot: Slot::Locked,
-                    group_delay: Duration::ZERO,
-                    baseline: Baseline::default(),
-                    condition: None,
-                    fail: None,
-                    progress: Progress::None,
-                    case: None,
-                }));
+                let first = members.tasks.len();
+                let member = members.add(step, node, None);
                 NodeState {
                     predecessors,
-                    tasks: first..tasks.len(),
-                    slot: Slot::Locked,
+                    tasks: first..members.tasks.len(),
+                    member,
                 }
             })
             .collect();
         Self {
             plan,
             nodes,
-            tasks,
+            tasks: members.tasks,
+            groups: members.groups,
             clock: None,
             active: ActiveClock::default(),
             user_paused: false,
@@ -305,7 +360,11 @@ impl Session {
             return self.finish(FinishReason::Stopped, stamp);
         }
         self.unlock_ready(stamp, world);
-        if self.nodes.iter().all(|n| n.slot.closed()) {
+        if self
+            .nodes
+            .iter()
+            .all(|n| self.member_slot(n.member).closed())
+        {
             self.finish(FinishReason::Completed, stamp);
         }
     }
@@ -332,17 +391,19 @@ impl Runner {
     }
     /// Replaces any session with an armed one for `plan`.
     pub fn load(&mut self, plan: Plan) -> String {
+        let session = Session::new(plan);
+        let plan = &session.plan;
         let line = format!(
             "objectives: loaded \"{}\" ({} steps, {} tasks, start {})",
             plan.title,
             plan.steps.len(),
-            plan.steps.iter().map(|n| n.tasks().len()).sum::<usize>(),
+            session.tasks.len(),
             serde_json::to_value(plan.start_mode)
                 .unwrap_or_default()
                 .as_str()
                 .unwrap_or("?"),
         );
-        self.session = Some(Session::new(plan));
+        self.session = Some(session);
         line
     }
     pub fn clear(&mut self) {

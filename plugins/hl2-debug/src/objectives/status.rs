@@ -2,9 +2,9 @@
 //! group and group member with its latest state, progress and objective time.
 use super::condition::Progress;
 use super::hud_text::{self, Words};
-use super::plan::{Condition, Node, Task};
+use super::plan::{Condition, Task};
 use super::report::TaskTime;
-use super::runner::{FinishReason, Outcome, Phase, Session, Slot};
+use super::runner::{FinishReason, Member, Outcome, Phase, Session, Slot};
 use std::fmt::Write;
 use std::time::Instant;
 
@@ -72,7 +72,7 @@ impl Session {
         let mut progress = String::new();
         let mut task_line = |lines: &mut Vec<String>, index: usize, spec: &Task, indent: &str| {
             let mut line = format!("{indent}{} — {}", spec.id, spec.label);
-            if spec.optional {
+            if self.tasks[index].optional {
                 line.push_str(" (optional)");
             }
             let task = &self.tasks[index];
@@ -110,27 +110,43 @@ impl Session {
             lines.push(line);
             self.case_lines(index, spec, indent.chars().count(), lines);
         };
-        for (n, node) in self.plan.steps.iter().enumerate() {
-            let members = self.nodes[n].tasks.clone();
-            match node {
-                Node::Task(spec) => {
-                    task_line(&mut lines, members.start, spec, &format!("{}. ", n + 1));
-                }
-                Node::Group(group) => {
-                    let label = group.label.as_deref().unwrap_or("");
-                    lines.push(format!(
-                        "{}. {} (group) — {label}: {}",
-                        n + 1,
-                        group.group,
-                        state(self.nodes[n].slot)
-                    ));
-                    for (index, spec) in members.zip(&group.tasks) {
-                        task_line(&mut lines, index, spec, "     - ");
-                    }
+        for (n, node) in self.nodes.iter().enumerate() {
+            self.member_lines(
+                node.member,
+                &format!("{}. ", n + 1),
+                0,
+                &mut lines,
+                &mut task_line,
+            );
+        }
+        lines
+    }
+
+    fn member_lines(
+        &self,
+        member: Member,
+        prefix: &str,
+        depth: usize,
+        lines: &mut Vec<String>,
+        task_line: &mut impl FnMut(&mut Vec<String>, usize, &Task, &str),
+    ) {
+        match member {
+            Member::Task(index) => task_line(lines, index, self.task(index), prefix),
+            Member::Group(index) => {
+                let group = &self.groups[index];
+                let label = group.spec.label.as_deref().unwrap_or("");
+                let optional = if group.optional { " (optional)" } else { "" };
+                lines.push(format!(
+                    "{prefix}{} (group){optional} — {label}: {}",
+                    group.spec.group,
+                    state(group.slot)
+                ));
+                let prefix = format!("{:width$}- ", "", width = 5 + depth * 2);
+                for &child in &group.members {
+                    self.member_lines(child, &prefix, depth + 1, lines, task_line);
                 }
             }
         }
-        lines
     }
 
     /// An open `one_of` task's cases, one line each beneath it.
