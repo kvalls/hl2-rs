@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-11-30 session 75: rapier 0.36 replays explained, the train's glass cracks drawn (Claude Code desktop, claude-opus-5-5)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-5`. No subagents.
+- Changed: wip/session73-rapier: 2132b02 a sleeping dynamic body makes no contact with fixed geometry (physics/hooks.rs sleeping_on_fixed, filter_sleeping_contacts for bodies created asleep; PhysicsHooks moved out of physics.rs, 3266 -> 3170 lines, baseline locked; unit test); 9cee28a eight replay outcomes recorded after review. wip/session75-20261130 (off wip/session74-20261127): the rapier branch merged; ebda8e9 DecalModulate blends DST x SRC + SRC x DST (material.rs mod2x_blend, unit test) and source.wesl returns half the linear multiplier; d66ecc5 the same for the effects (studio/impact) DecalModulate (unit test); STATUS.
+- Why: owner decision 2026-11-26 (update every dependency: rapier3d 0.36.1 was the last); owner priority d1_trainstation_01 (the car's window cracks).
+- Tested how: rapier sources 0.26.1 against 0.36.1 (narrow-phase wake rule); replay reports' entity samples (cupcop_can, pallets, junk props, the player at the station door) against the 0.26 reports; hl2-simulation release tests (861 passed) and a run of the new test without the fix (fails); all gameplay replays on the rapier build (JOBS=1) and the eight changed ones again alone; owned map faces near the crack infodecals (artifacts/s75/decal_faces.py), the crack texture decoded (artifacts/s75/vtfdxt1.py); SDK world.cpp CDecal::StaticDecal and DecalModulate_dx9.cpp; packaged views of the car (intro covered at 9 s, ride at 68.5 s, stopped car at 110 s, --no-pvs, a red-output shader probe in a build copy) and native's ride view at ~68 s (oracle, raw); the fixed build's view at 110 s; validation: validation 1 on ebda8e9 (strict workspace Clippy 0, tests 1776 passed + the 2 known --release failures, fmt 0, architecture 0, build, regression passed, replays 72/73 with only the Kleiner flake) and validation 2 on d66ecc5 (Clippy 0, hl2-bevy tests, fmt, architecture, build, regression passed); native views of the unplaced infodecal spots.
+- Result: see STATUS "Current session 75". rapier 0.36: 9 of 73 replays change (was 58), each explained; the cracks draw at native's places.
+- Still broken or not tested: the effects (studio/impact) DecalModulate blend has a unit test but no packaged capture shows a studio mod2x decal; the cracks' brightest lines reach 2x linear (about 1.37x in gamma) where native reaches 2x in gamma; the changed replays were not compared with native; one GPU device loss on a first launch of the fixed build (the repeat ran cleanly); the three unplaced infodecals match native at three views (a faint stain could hide); shader-family smoke runs (need a private config copy); queue, session 68's list, I/O diffs of stations 02-06.
+- Next: artifacts/s75/next-session-prompt.txt.
+
 ## 2026-11-27 session 74: dependency replays explained, main past the dependencies, rapier 0.36 compiles (Claude Code desktop, claude-opus-5-5)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-5`. No subagents.
