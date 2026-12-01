@@ -857,7 +857,10 @@ impl ConsolePanel {
                     .sum::<f32>()
             })
             .fold(0., f32::max);
-        let w = w.max(widest + 12. * scale).min(canvas.width() - x).max(0.);
+        let w = w
+            .max((widest + 12. * scale).ceil())
+            .min(canvas.width() - x)
+            .max(0.);
         let row = CONSOLE_ROW * scale;
         let h = rows.len() as f32 * row + 4. * scale;
         let below = entry_y + entry_h;
@@ -899,7 +902,8 @@ impl ConsolePanel {
             Color::new(theme.menu_bg.r, theme.menu_bg.g, theme.menu_bg.b, 1.),
         );
         rectangle_lines(canvas, x, y, w, h, 1., theme.border_dark);
-        let max_width = w - 12. * scale;
+        let text_width = (w - 12. * scale).max(0.);
+        let text_start = x + 6. * scale;
         for (r, runs) in rows.iter().enumerate() {
             let ry = y + 2. * scale + r as f32 * row;
             if highlighted == Some(r) {
@@ -908,7 +912,7 @@ impl ConsolePanel {
             if r == help_rows && help_rows > 0 {
                 canvas.rectangle(x + 1., ry, w - 2., 1., theme.border_dark);
             }
-            let mut cx = x + 6. * scale;
+            let mut used = 0.;
             for (content, color) in runs {
                 let color = if highlighted == Some(r) {
                     theme.selection_text
@@ -918,18 +922,18 @@ impl ConsolePanel {
                 let mut clipped = String::new();
                 for c in content.chars() {
                     clipped.push(c);
-                    if cx - x + self.text_width(&clipped, scale) > max_width {
+                    if used + self.text_width(&clipped, scale) > text_width {
                         clipped.pop();
                         break;
                     }
                 }
                 text(
                     &clipped,
-                    cx,
+                    text_start + used,
                     ry + (CONSOLE_ROW - CONSOLE_DESCENT) * scale,
                     color,
                 );
-                cx += self.text_width(&clipped, scale);
+                used += self.text_width(&clipped, scale);
             }
         }
     }

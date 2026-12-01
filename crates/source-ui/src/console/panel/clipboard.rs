@@ -76,7 +76,7 @@ impl ConsolePanel {
             .iter()
             .map(|label| self.text_width(label, scale))
             .fold(0., f32::max);
-        let width = (widest + 12. * scale).min(canvas.width());
+        let width = (widest + 12. * scale).ceil().min(canvas.width());
         let height = (EDIT_ROWS.len() as f32 * CONSOLE_ROW + 4.) * scale;
         Some(Rect::new(
             anchored(menu.anchor.x, width, canvas.width()),
@@ -259,6 +259,41 @@ mod tests {
         choose(&mut panel, &canvas, 2, Some("café"));
         assert_eq!(panel.editor.text(), "echo café");
         assert!(!panel.clipboard_menu_open());
+    }
+
+    #[test]
+    fn complete_popup_labels_fit_at_multiple_canvas_sizes() {
+        let canvas = Canvas::default();
+        let scaling = Scaling {
+            dialog_scale: |size| (size.y / 720.).max(1.),
+            ..SCALING
+        };
+        let mut panel = ConsolePanel::new(scaling);
+        let theme = Theme::default();
+        let labels = ["Cut", "Copy", "Paste"];
+        panel.set_clipboard_menu_labels(labels.map(str::to_owned));
+        for (width, height) in [
+            (640., 480.),
+            (1280., 720.),
+            (1920., 1080.),
+            (3440., 1440.),
+            (480., 800.),
+        ] {
+            canvas.resize(width, height);
+            panel.clipboard_menu = Some(ClipboardMenu {
+                anchor: vec2(width - 1., height - 1.),
+                highlighted: None,
+                buttons: ButtonTracker::new(),
+            });
+            let popup = panel.clipboard_popup(&canvas, &theme).unwrap();
+            assert!(popup.rect.x + popup.rect.w <= width);
+            let actual = std::cell::RefCell::new(Vec::new());
+            let scale = panel.dialog_layout(&canvas).scale;
+            panel.draw_popup(&canvas, &theme, scale, popup, &|text, _, _, _| {
+                actual.borrow_mut().push(text.to_owned());
+            });
+            assert_eq!(actual.into_inner(), labels, "{width}x{height}");
+        }
     }
 
     #[test]

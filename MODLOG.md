@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-01 — Fit the full console popup labels
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — round measured popup widths up and count the left and right
+  text insets once. Use the remaining width to clip rows.
+- Why — the initial captured TextEntry menu displayed “Past” because the
+  shared popup painter counted its left text inset twice.
+- Tested how — full-label drawing test on five canvas sizes, including a
+  portrait canvas, and packaged console captures.
+- Result — the full Cut, Copy and Paste labels were visible at 640×480,
+  1280×720, 1920×1080, 3440×1440 and 480×800. Both console replays passed.
+
 ## 2026-12-01 — Console input clipboard menu
 
 - Agent/model — Codex desktop (exact model not recorded).
