@@ -3160,6 +3160,12 @@ interruption, loaded sitting animations at both seats and seat release in the
 packaged finale. Check a capture as well because the requested AI activity
 alone does not establish that a model is sitting.
 
+Route the rebels through the plaza's authored individual-citizen ActBusy goal.
+Keep their initial bench assignments and use the goal's existing
+`OnNPCFinishedBusy` to send each rebel to an authored exit. The same goal
+relays a replacement spawn after `OnNPCLeft`. Verify both rebels use the
+seats, walk away under the shared exit schedule, and are removed at their exits.
+
 The trilogy finale is a sequential group: lure the boss first, then defeat it. The rebel
 way matches the defeating NPC by its targetname. Keep combat attribution on the map so
 same-frame damage to a different NPC cannot overwrite the result.

@@ -1492,18 +1492,7 @@ def check_test_manhacks():
               and math.dist(actor["origin"], engagement["actors"][str(rebel)]["origin"]) > 24
               for actor, rebel, busy in zip(post_fight, squad, seating))
           and len({busy["hint"]["entity"] for busy in seating}) == 2, seating)
-    released = set()
-    for label in ("after_sitting_early", "after_sitting"):
-        sample = run.sample(label)["gameplay"]
-        animations = {animation["entity"]: animation for animation in sample["animations"]}
-        for rebel in squad:
-            busy = sample["ai"]["actors"][str(rebel)]["class"]["Humanoid"]["actbusy"]
-            animation = animations[rebel]
-            if (not busy["busy"] and busy["hint"] is None and animation["clip_loaded"]
-                    and not animation["animation"].lower().startswith("d1_t02_plaza_sit")):
-                released.add(rebel)
-    holds("both rebels stand up and release their seats",
-          released == set(squad), sorted(released))
+    check_manhack_rebel_departure(run, {rebel: played[rebel]["origin"] for rebel in squad})
     holds("the finale's captions ran",
           all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
               for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",
@@ -1520,6 +1509,35 @@ def check_test_manhacks():
     holds("the dropped crowbar task called a second wave of five",
           len(drop_wave) == 5 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),
           len(drop_wave))
+
+
+def check_manhack_rebel_departure(run: Run, seats: dict) -> None:
+    walking = set()
+    for label in ("walking_early", "walking", "walking_late"):
+        sample = run.sample(label)["gameplay"]
+        for animation in sample["animations"]:
+            rebel = animation["entity"]
+            if rebel not in seats or not animation["clip_loaded"] or "walk" not in animation["animation"]:
+                continue
+            actor = sample["ai"]["actors"][str(rebel)]
+            busy = actor["class"]["Humanoid"]["actbusy"]
+            if (actor["npc"]["schedule"] == "SCHED_ACTBUSY_LEAVE"
+                    and busy["hint"] is not None and busy["hint"]["exit"]
+                    and math.dist(animation["origin"], seats[rebel]) > 100):
+                walking.add(rebel)
+    holds("both rebels walk away from the benches toward authored exits",
+          walking == set(seats), sorted(walking))
+    exit_sample = run.sample("departed")["gameplay"]
+    visible = {animation["entity"] for animation in exit_sample["animations"]}
+    departed = set()
+    for rebel in seats:
+        actor = exit_sample["ai"]["actors"][str(rebel)]
+        hint = actor["class"]["Humanoid"]["actbusy"]["hint"]
+        if (hint is not None and hint["exit"] and math.dist(actor["origin"], hint["origin"]) < 64
+                and rebel not in visible):
+            departed.add(rebel)
+    holds("both rebels leave the map through the citizen goal",
+          departed == set(seats), sorted(departed))
 
 
 def check_supply_physics():

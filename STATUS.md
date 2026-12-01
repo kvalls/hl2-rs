@@ -4,8 +4,9 @@
 
 After the manhack finale the disarmed rebels use the authored plaza activities.
 One prefers a named seat, and the other takes the nearest free hint.
-The initial seat use lasts at most 20 seconds, then the rebels stand and can
-choose another map activity. Late-spawned rebels now load the authored sitting
+The seat use lasts at most 20 seconds. The plaza's individual-citizen goal then
+sends them to authored exits and runs the existing replacement relay.
+Late-spawned rebels now load the authored sitting
 clips. The prior packaged capture showed them standing even though their AI
 reported the sit activity.
 An interrupted ActBusy schedule releases its hint so a failed approach

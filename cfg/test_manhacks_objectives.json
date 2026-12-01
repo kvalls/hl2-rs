@@ -137,8 +137,8 @@
         "caption <clr:255,160,40>The Manhack Trilogy is complete.",
         "ent_fire mh_squad1_weapon Kill",
         "ent_fire mh_squad2_weapon Kill",
-        "ent_fire cupcop_actbusy ForceNPCToActBusy \"mh_squad1 hint_sit_chair_3 nearest 20\"",
-        "ent_fire cupcop_actbusy ForceNPCToActBusy \"mh_squad2 nearest 20\""
+        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad1 hint_sit_chair_3 nearest 20\"",
+        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad2 nearest 20\""
       ],
       "sequential": true,
       "tasks": [

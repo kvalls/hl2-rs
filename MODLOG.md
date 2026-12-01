@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-01 — Continue the plaza citizen cycle after the rebels sit
+
+- Agent/model — Codex desktop (exact model not recorded).
+- Changed — assign both rebels to the plaza's individual-citizen ActBusy goal.
+  The map's finish output sends them to an authored exit and its departure
+  output requests a replacement citizen.
+- Why — the cupcop goal ended at the bench. After standing, the rebels
+  returned to a stationary Alert schedule.
+- Tested how — inspect the installed map's goal outputs and run the packaged
+  manhack finale with seated, walking and departed samples.
+- Result — both rebels played the walking clip and moved away from the benches.
+  They reached an authored exit and were removed. The departure I/O queued the
+  map's replacement relay for both. Workspace validation and both the manhack
+  finale and luggage-shove replays passed on macOS.
+- Still broken or not tested — manual play and Windows runtime are **not tested**.
+
 ## 2026-12-01 — Seat the rebels after the manhack finale
 
 - Agent/model — Claude Code (claude-opus-5-5, interrupted ActBusy
