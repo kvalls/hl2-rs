@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Named agent status messages
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded. Antigravity completed final validation and commit.
+- Changed — Add an optional speaker to the debug plugin's status command and the RCON helper's status invocation.
+- Why — The player can identify the agent who picked up a request while automatic watcher notices remain generic.
+- Tested how — Status rendering and caption routing tests, Python helper tests, full validation, release packaging, and live Canals restart/status verification.
+- Result — An agent can show its own name on the status row. Automatic watcher notices retain the Console label.
+- Still broken or not tested — Windows runtime is **not tested**.
+- Next — Use named status messages when an agent takes a request.
+
 ## 2026-12-01 — Leave-area progress, captions and agent restart equipment
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

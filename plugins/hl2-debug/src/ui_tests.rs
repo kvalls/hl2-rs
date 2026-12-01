@@ -248,7 +248,7 @@ fn remote_reply_clears_status_without_printing_it() {
 }
 
 #[test]
-fn open_console_status_is_pinned_without_a_caption_effect() {
+fn named_status_is_pinned_and_shared_with_the_gameplay_caption() {
     use source_ui::console::panel::Level;
 
     let mut c = console();
@@ -257,19 +257,30 @@ fn open_console_status_is_pinned_without_a_caption_effect() {
     c.focus_base();
     assert!(c.console_open());
     c.remote.from_rcon = true;
-    assert!(c.execute("agent_status thinking").is_empty());
+    assert!(c.execute("agent_status --speaker Agy thinking").is_empty());
     assert_eq!(
         c.remote.snapshot,
-        Some(Some((Level::ChatRemote, "Console: Thinking...".into())))
+        Some(Some((Level::ChatRemote, "Agy: Thinking...".into())))
     );
 
+    c.execute("agent_status --speaker Player reserved");
+    assert_eq!(
+        c.remote.snapshot,
+        Some(Some((Level::ChatRemote, "Agy: Thinking...".into())))
+    );
     c.set_mode(Mode::Gameplay);
     assert_eq!(
-        c.execute("agent_status waiting"),
+        c.execute("agent_status --speaker Codex waiting"),
         vec![effect(Request::AgentCaption(
-            "Console: Still waiting for a reply...".into()
+            "Codex: Still waiting for a reply...".into()
         ))]
     );
+    assert_eq!(
+        c.execute("agent_status --speaker Agy Working..."),
+        vec![effect(Request::AgentCaption("Agy: Working...".into()))]
+    );
+    c.execute("agent_status --speaker Agy clear");
+    assert_eq!(c.remote.snapshot, Some(None));
 }
 
 #[test]

@@ -1,5 +1,10 @@
 # STATUS
 
+## Named agent status messages (2026-12-01)
+
+An agent can name its own status line and gameplay caption. The watcher uses the
+generic Console label for its automatic notices, including Thinking.
+
 ## Leave-area progress and runtime caption timing (2026-12-01)
 
 A leave-area task shows distance from its starting point against the target radius.

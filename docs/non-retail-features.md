@@ -168,7 +168,9 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 
 - `ui_dump`: prints UI state (mode, open windows, menus, pending map, loaded map, eye position, angles, paused/loading state) as one `ui_dump {json}` line.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
-- `agent_status <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
+- `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
+  The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the
+  RCON helper for an agent-sent status. The watcher sends its automatic notices as `Console:`.
 - `agent_resume`: prints launch arguments that restart at the current map, eye position, view angles, and open menus (`--map`, `--position`, `--yaw`, `--pitch`, `+gamemenucommand`, `+gameui_activate`, `+showconsole`).
   For a living player on a gameplay map, the arguments include a map-bound equipment snapshot.
   The debug plugin restores suit, health, armor, weapons, loaded clips, reserve ammo, and the

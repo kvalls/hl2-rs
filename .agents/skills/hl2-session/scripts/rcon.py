@@ -264,7 +264,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--greet", metavar="SPEAKER", help="Enable chat mode and greet with this speaker name.")
     parser.add_argument("--speaker", default=os.environ.get("HL2RS_CHAT_SPEAKER"),
-                        help="Use this name for a say command.")
+                        help="Use this name for say and agent_status commands.")
     parser.add_argument("command", nargs="*", help="Command to execute (or set RCON_COMMAND).")
     return parser.parse_args(argv)
 
@@ -284,8 +284,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                     or speaker.lower() in {"player", "console"}):
         print("rcon: invalid chat speaker", file=sys.stderr)
         return 1
-    if args.speaker and command.startswith("say "):
-        command = f"say_as {args.speaker} {command[4:]}"
+    if args.speaker:
+        verb, _, tail = command.partition(" ")
+        if verb.lower() == "say" and tail:
+            command = f"say_as {args.speaker} {tail}"
+        elif verb.lower() == "agent_status" and tail and tail.split(maxsplit=1)[0] != "--speaker":
+            command = f"agent_status --speaker {args.speaker} {tail}"
 
     session_dir = args.session if args.session is not None else default_session_dir()
     env = {} if args.session is not None or live_session_pid(session_dir) is not None else os.environ

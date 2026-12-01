@@ -471,6 +471,26 @@ class TestSession(unittest.TestCase):
                                      ["chat_mode 1", f"say_as Codex {greeting}"])
                     self.assertEqual(out.getvalue().strip(), f"Codex: {greeting}")
 
+    def test_agent_status_can_be_named_while_watcher_notices_stay_generic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(rcon, "wait_and_exec", return_value="") as send:
+                self.assertEqual(rcon.main(["--session", tmp, "--speaker", "Agy",
+                                           "agent_status Working..."]), 0)
+                self.assertEqual(send.call_args.args[0], "agent_status --speaker Agy Working...")
+
+            def simulate_player(session_dir, paths, **kwargs):
+                watch.send_notice(session_dir, "thinking")
+                watch.send_notice(session_dir, "waiting")
+                return 0
+
+            with (mock.patch.object(watch, "watch_stream", side_effect=simulate_player),
+                  mock.patch.object(rcon, "read_password", return_value="test"),
+                  mock.patch.object(rcon, "exec_command", return_value="") as send):
+                self.assertEqual(watch.main(["--session", str(root)]), 0)
+                self.assertEqual([call.args[0] for call in send.call_args_list],
+                                 ["agent_status thinking", "agent_status waiting"])
+
     def test_attach_authenticates_only_the_selected_local_listener(self):
         server = MockRconServer("test_password", lambda cmd: ["HL2RS_ATTACH\n"] if cmd == "echo HL2RS_ATTACH" else [])
         self.addCleanup(server.close)

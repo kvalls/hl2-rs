@@ -123,7 +123,7 @@ pub trait Host: Context {
     fn background_opacity(&self) -> u8;
     fn set_background_opacity(&mut self, opacity: u8);
     fn focus_background(&mut self);
-    fn agent_status(&mut self, status: AgentStatus) -> Option<String>;
+    fn agent_status(&mut self, speaker: &str, status: AgentStatus) -> Option<String>;
     fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String>;
     fn named_remote_chat(&mut self, speaker: &str, text: &str) -> bool;
     /// Show the main menu over whatever runs.
@@ -276,7 +276,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 20] {
         named_chat_spec::<C>(),
         command(
             "agent_status",
-            "agent_status <thinking|waiting|clear|text>: set the temporary remote chat status",
+            "agent_status [--speaker <name>] <thinking|waiting|clear|text>: set the temporary remote chat status",
             &[Arg::Values(&["thinking", "waiting", "clear"])],
             agent_status,
         ),
@@ -482,6 +482,15 @@ fn say_as<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<
 }
 
 fn agent_status<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    let (speaker, args) = match args {
+        [option, speaker, rest @ ..]
+            if option == "--speaker" && crate::agent::valid_speaker(speaker) =>
+        {
+            (speaker.as_str(), rest)
+        }
+        [option, ..] if option == "--speaker" => return Err(spec.usage()),
+        _ => (hl2_ui::console::remote::RCON_SPEAKER, args),
+    };
     if args.is_empty() {
         return Err(spec.usage());
     }
@@ -498,7 +507,7 @@ fn agent_status<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Ou
         }
     };
     Ok(console
-        .agent_status(status)
+        .agent_status(speaker, status)
         .map(|line| C::effect(Request::AgentCaption(line))))
 }
 
@@ -617,7 +626,7 @@ impl Host for hl2_ui::console::Console {
         self.set_mode(hl2_ui::console::Mode::MainMenu);
     }
 
-    fn agent_status(&mut self, status: AgentStatus) -> Option<String> {
+    fn agent_status(&mut self, speaker: &str, status: AgentStatus) -> Option<String> {
         let text = match status {
             AgentStatus::Clear => {
                 self.clear_snapshot();
@@ -626,7 +635,7 @@ impl Host for hl2_ui::console::Console {
             AgentStatus::Token(token) => self.resources().localization.text(token),
             AgentStatus::Text(text) => text,
         };
-        let line = format!("{}: {text}", hl2_ui::console::remote::RCON_SPEAKER);
+        let line = format!("{speaker}: {text}");
         self.log_snapshot_with_level(source_ui::console::panel::Level::ChatRemote, line.clone());
         (self.remote.from_rcon && !self.console_open()).then_some(line)
     }
