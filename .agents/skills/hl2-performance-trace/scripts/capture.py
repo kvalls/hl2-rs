@@ -403,6 +403,12 @@ def cmd_launch(args: argparse.Namespace) -> int:
         print(f"capture: {err}", file=sys.stderr)
         return 1
 
+    # The trigger reader consumes the current supervisor's game.log. Keep these marker
+    # targets enabled even when the ordinary build or the caller logs warnings only.
+    log_filter = env.get("RUST_LOG", "").strip() or "warn"
+    env["RUST_LOG"] = (
+        f"{log_filter},hl2_bevy::performance::status=info,hl2rs_capture=info"
+    )
     trailing = _split_trailing(args.trailing)
     if backlog_item:
         print(f"Backlog {backlog_item['id']} ({backlog_item['area']}, {backlog_item['status']}) Measure: {backlog_item['measure']}")

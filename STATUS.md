@@ -1,5 +1,12 @@
 # STATUS
 
+## Live-session objective progress and named chat (2026-12-01)
+
+Objective cards show elapsed/target hold time and the distance to the reach radius. RCON agents
+supply a chat speaker per message. Capture launches enable profiler and objective marker logs
+on everyday builds. In a packaged Canals smoke run the card started automatically after
+120 gameplay frames, and the sustained-FPS objective attached a four-second Metal trace.
+
 ## Console caret after a long paste (2026-12-01)
 
 The entry viewport stays anchored as the caret moves within it. Crossing

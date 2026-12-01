@@ -247,7 +247,7 @@ impl Objectives {
             return;
         };
         for line in outputs.log.drain(..) {
-            bevy::log::info!("{line}");
+            bevy::log::info!(target: "hl2rs_capture", "{line}");
             ui.source.log(line);
         }
         for line in outputs.commands.drain(..) {

@@ -116,15 +116,29 @@ pub(super) fn say(console: &mut Console, spec: &Spec, args: &[String]) -> Outcom
     }
     let text = args.join(" ");
     if console.remote.from_rcon {
-        let speaker = remote::RCON_SPEAKER;
-        let line = format!("{speaker}: {text}");
-        console.clear_snapshot();
-        console.remote.broadcast.push(line.clone());
-        console.print(Level::ChatRemote, line);
+        print_remote_chat(console, remote::RCON_SPEAKER, &text);
     } else {
         console.say_local(&text);
     }
     Ok(None)
+}
+
+pub(super) fn say_as(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    let [speaker, message @ ..] = args else {
+        return Err(spec.usage());
+    };
+    if !console.remote.from_rcon || !remote::valid_speaker(speaker) || message.is_empty() {
+        return Err(spec.usage());
+    }
+    print_remote_chat(console, speaker, &message.join(" "));
+    Ok(None)
+}
+
+fn print_remote_chat(console: &mut Console, speaker: &str, text: &str) {
+    let line = format!("{speaker}: {text}");
+    console.clear_snapshot();
+    console.remote.broadcast.push(line.clone());
+    console.print(Level::ChatRemote, line);
 }
 
 #[cfg(test)]
@@ -150,6 +164,21 @@ mod tests {
         for line in ["echo say", "say hello; echo ok", "say", "say \"open", ";"] {
             assert!(!chat_only(&tokenize(line)));
         }
+    }
+
+    #[test]
+    fn named_remote_chat_labels_each_message_independently() {
+        let mut console = Console::default();
+        console.remote.from_rcon = true;
+        console.execute("say_as Codex first");
+        console.execute("say_as Agy second");
+        assert_eq!(last(&console), Some("Agy: second"));
+        assert_eq!(console.remote.broadcast, ["Codex: first", "Agy: second"]);
+
+        console.execute("say_as Player reserved");
+        console.remote.from_rcon = false;
+        console.execute("say_as Claude local");
+        assert_eq!(console.remote.broadcast.len(), 2);
     }
 
     #[test]

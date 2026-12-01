@@ -265,7 +265,7 @@ pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>)
     if task.one_of {
         out.push(':');
     }
-    let count = count_suffix(out, task.progress);
+    let count = progress_suffix(out, words, task.progress);
     let urgency = Urgency::of(task.remaining);
     if let Some(remaining) = task.remaining {
         out.push_str("   ");
@@ -286,13 +286,13 @@ pub fn task_row(out: &mut String, words: &Words, label: &str, task: TaskRow<'_>)
 pub const CASE_MARKER: &str = "•";
 
 /// One way to complete a `one_of` task: `• label`, with its count when it needs more than one.
-pub fn case_row(out: &mut String, label: &str, case: CaseRow<'_>) -> TaskText {
+pub fn case_row(out: &mut String, words: &Words, label: &str, case: CaseRow<'_>) -> TaskText {
     out.clear();
     let _ = write!(out, "{CASE_MARKER} {label}");
     TaskText {
         urgency: Urgency::Normal,
         marker: CASE_MARKER,
-        count: count_suffix(out, case.progress),
+        count: progress_suffix(out, words, case.progress),
     }
 }
 
@@ -304,13 +304,55 @@ fn counted(progress: Progress) -> Option<(u64, u64)> {
     }
 }
 
-/// Appends ` · done/of` when the count is worth showing; returns the count's byte range.
-fn count_suffix(out: &mut String, progress: Progress) -> Option<Range<usize>> {
-    let (done, of) = counted(progress)?;
-    out.push_str(" · ");
-    let start = out.len();
-    let _ = write!(out, "{done}/{of}");
+/// Appends measurable progress and returns the range to emphasize.
+fn progress_suffix(out: &mut String, words: &Words, progress: Progress) -> Option<Range<usize>> {
+    let start = out.len() + " · ".len();
+    match progress {
+        Progress::Held { seconds, of } => {
+            out.push_str(" · ");
+            let elapsed = seconds.min(of).floor() as u64;
+            let target = of.ceil() as u64;
+            let elapsed = if seconds >= of { target } else { elapsed };
+            let _ = write!(
+                out,
+                "{:02}:{:02}/{:02}:{:02}",
+                elapsed / 60,
+                elapsed % 60,
+                target / 60,
+                target % 60,
+            );
+        }
+        Progress::Distance { units } if units > 0. => {
+            let _ = write!(out, " · {:.0} u {}", units.ceil(), words.left);
+        }
+        other => {
+            let (done, of) = counted(other)?;
+            let _ = write!(out, " · {done}/{of}");
+        }
+    }
     Some(start..out.len())
+}
+
+#[cfg(test)]
+#[test]
+fn task_progress_text_distinguishes_hold_and_reach() {
+    let words = Words::resolve(|_| "left".to_owned());
+    let mut out = String::from("Hold");
+    let count = progress_suffix(
+        &mut out,
+        &words,
+        Progress::Held {
+            seconds: 2.9,
+            of: 8.,
+        },
+    );
+    assert_eq!(out, "Hold · 00:02/00:08");
+    assert_eq!(&out[count.unwrap()], "00:02/00:08");
+
+    out.clear();
+    progress_suffix(&mut out, &words, Progress::Distance { units: 123.2 });
+    assert_eq!(out, " · 124 u left");
+    assert!(progress_suffix(&mut out, &words, Progress::Distance { units: 0. }).is_none());
 }
 
 /// A completed task remains on the HUD for fifteen wall-clock seconds.

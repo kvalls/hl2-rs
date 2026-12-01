@@ -3115,6 +3115,14 @@ Retail HL2 has no objectives tracker (`scripts/HudLayout.res` has only HudHintKe
 HudHintDisplay, HudMessage, HudSquadStatus and the EP2 radar/locator), so the runner, its
 commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build has none of it.
 
+### Live-session follow-up
+
+Render elapsed/target hold time and distance remaining on the objective card using the runner's
+existing progress. Keep deadlines and condition evaluation independent. Carry a validated
+speaker name with each named remote chat message. Preserve plain RCON chat and keep the caption
+and console rendering on the existing shared chat path. Verify profiling warm-up and sustained
+FPS triggers in a fresh packaged session, and bound trigger lookup to that session's logs.
+
 ### Layers
 
 1. **Portable runner** (`plugins/hl2-debug/src/objectives/`, no Bevy). A serde `Plan`

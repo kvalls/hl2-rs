@@ -262,8 +262,9 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=0.0,
         help="Seconds to retry connection errors while the game starts up (default: 0).",
     )
-    parser.add_argument("--greet", choices=("Codex", "Claude", "Gemini"),
-                        help="Enable chat mode, then send a connection greeting.")
+    parser.add_argument("--greet", metavar="SPEAKER", help="Enable chat mode and greet with this speaker name.")
+    parser.add_argument("--speaker", default=os.environ.get("HL2RS_CHAT_SPEAKER"),
+                        help="Use this name for a say command.")
     parser.add_argument("command", nargs="*", help="Command to execute (or set RCON_COMMAND).")
     return parser.parse_args(argv)
 
@@ -277,6 +278,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not command and not args.greet:
         print("rcon: pass a command argument or set RCON_COMMAND", file=sys.stderr)
         return 1
+
+    speaker = args.greet or args.speaker
+    if speaker and (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", speaker)
+                    or speaker.lower() in {"player", "console"}):
+        print("rcon: invalid chat speaker", file=sys.stderr)
+        return 1
+    if args.speaker and command.startswith("say "):
+        command = f"say_as {args.speaker} {command[4:]}"
 
     session_dir = args.session if args.session is not None else default_session_dir()
     env = {} if args.session is not None or live_session_pid(session_dir) is not None else os.environ
@@ -305,8 +314,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             hint = ("Type a message in the console to talk to me." if enabled
                     else "Type say <message> in the console to talk to me.")
             greeting = f"{args.greet} connected. {hint}"
-            output = send(f"say {greeting}")
-            if f"Console: {greeting}" not in output.splitlines():
+            output = send(f"say_as {args.greet} {greeting}")
+            if f"{args.greet}: {greeting}" not in output.splitlines():
                 raise RuntimeError("game did not confirm the greeting")
         else:
             output = send(command)

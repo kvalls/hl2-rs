@@ -1724,7 +1724,7 @@ fn a_one_of_card_lists_its_cases_as_bullets_then_only_the_matched_one() {
             hud_text::task_row(&mut text, &words, task.label, task);
             rows.push(text.clone());
             for case in session.case_rows(task.index) {
-                hud_text::case_row(&mut text, case.label, case);
+                hud_text::case_row(&mut text, &words, case.label, case);
                 rows.push(text.clone());
             }
         }

@@ -12,7 +12,7 @@ use std::time::Duration;
 pub enum Progress {
     #[default]
     None,
-    /// Units left to the target point.
+    /// Units left to the completion radius.
     Distance {
         units: f32,
     },
@@ -175,7 +175,10 @@ impl Tracker {
                 met
             }
             Condition::OneOf(cases) => self.one_of(cases, eval, cursor),
-            Condition::Not(inner) => !self.node(inner, eval, cursor, progress),
+            Condition::Not(inner) => {
+                // A negated predicate does not share the original predicate's progress.
+                !self.node(inner, eval, cursor, &mut Progress::None)
+            }
             Condition::Hold { seconds, during } => {
                 let mut inner = Progress::None;
                 let holding = during
@@ -339,7 +342,12 @@ fn reach(condition: &Condition, world: &WorldSnapshot<'_>, progress: &mut Progre
         unreachable!("reach condition")
     };
     let units = world.eye.distance(Vec3::from(*pos));
-    note(progress, Progress::Distance { units });
+    note(
+        progress,
+        Progress::Distance {
+            units: (units - radius).max(0.),
+        },
+    );
     let near = |want: Option<f32>, have: f32| {
         want.is_none_or(|want| angle_difference(want, have) <= *angle_tol)
     };

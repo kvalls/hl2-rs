@@ -88,7 +88,7 @@ fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
             task_row(&mut text, words, task.label, task);
             rows.push(text.clone());
             for case in session.case_rows(task.index) {
-                case_row(&mut text, case.label, case);
+                case_row(&mut text, words, case.label, case);
                 rows.push(format!("    {text}"));
             }
         }

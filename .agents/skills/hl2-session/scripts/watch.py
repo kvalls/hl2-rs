@@ -2,7 +2,7 @@
 """Forward player chat and critical game events from a running HL2-RS RCON session.
 
 Streaming mode (default, for Monitor tools): sends `agent_status thinking` as soon as a
-`Player:` or `Player (chat mode):` line arrives, prints it, clears the timer on `Console:`, sends
+`Player:` or `Player (chat mode):` line arrives, prints it, clears the timer on a remote chat reply, sends
 `agent_status waiting` after `--timeout` seconds (default 60) without a reply, and exits
 on `AGENT_SESSION_EXIT`.
 
@@ -116,14 +116,14 @@ def classify_line(line: str) -> Optional[str]:
     text = STAMP.sub("", line.rstrip("\r\n"))
     if text.startswith(("Player: ", "Player (chat mode): ")):
         return "player"
-    if text.startswith("Console: "):
-        return "console"
     if text.startswith("AGENT_SESSION_EXIT"):
         return "exit"
     if text.startswith("AGENT_SESSION_RESTART"):
         return "restart"
     if text.startswith("AGENT_SESSION_") or "panicked" in text or "ERROR" in text:
         return "alert"
+    if re.match(r"[A-Za-z][A-Za-z0-9_-]{0,31}: ", text):
+        return "console"
     return None
 
 

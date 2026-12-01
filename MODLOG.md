@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Objective progress, named RCON chat and capture triggers
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded. Antigravity helped verify the live connection.
+- Changed — Show hold time and remaining reach distance on the objectives card. Add named remote chat on the existing console and caption path. Enable capture markers for the recorder while keeping objective transitions single in the console.
+- Why — The Canals playtest needed visible task progress, distinct agents and an automatic trace trigger.
+- Tested how — Focused objective and RCON tests, Python session and trace checks, everyday release package, foreground Canals warm-up and Metal attachment smoke test.
+- Result — The package began the plan after profiler warm-up without a manual command. A sustained-FPS objective triggered a four-second Metal recording. Named chat reached the live console.
+- Still broken or not tested — Windows runtime is **not tested**. The short trace exercised attachment and provides no performance comparison.
+- Next — Exercise the progress display with the Canals round trip.
+
 ## 2026-12-01 — Live Canals slowdown capture (O1/O3/O9/O20/O22)
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

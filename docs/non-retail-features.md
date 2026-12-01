@@ -178,6 +178,11 @@ forwarding entry at
 `.claude/skills/hl2-session/SKILL.md` for
 Claude Code.
 
+Authenticated RCON clients can send named chat with `say_as <speaker> <text>`. The
+session helper uses it for greetings and for `--speaker <speaker> "say <message>"`.
+The name labels the message in the console and captions. Plain remote `say` uses
+`Console`. Names are display labels supplied by the authenticated client.
+
 ## Debug objectives (timed playtests)
 
 `hl2-debug` runs timed playtest plans for guided profiling captures. A plan is a JSON file
@@ -197,7 +202,9 @@ right lists the tasks you can do now, with live progress and `%command%` keys. I
 shows the capture time and, while a profiler records, the trace size. A count such as
 `3/5` shows only when a task needs more than one. Performance plans can also trigger
 from live rolling 1 s FPS via `{"fps_below": {"max_fps": 115.0}}` (or `hold` `while`
-`fps_below`), and objective transitions log to `game.log` for external profiler triggers.
+`fps_below`), and objective transitions log to `game.log` for external profiler triggers. The card displays
+hold time as elapsed/target and the distance to a reach objective's completion radius in
+Source units. The task's deadline remains a separate countdown.
 
 A task with several mutually exclusive ways to complete it gives its `condition` as
 `{"one_of": [{"id": "crowbar", "title": "...", "condition": {...}, "on_complete": [...]},

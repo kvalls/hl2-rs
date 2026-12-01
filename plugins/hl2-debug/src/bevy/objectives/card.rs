@@ -404,7 +404,7 @@ impl Card {
                 continue;
             }
             let label = resolve_label(frame.loc, case.label);
-            let text = hud_text::case_row(&mut self.text, label, case);
+            let text = hud_text::case_row(&mut self.text, frame.words, label, case);
             self.styled_row(
                 frame,
                 tone,
