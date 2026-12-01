@@ -1,5 +1,50 @@
 # Performance measurements - 2026-10-05
 
+## O18/O47 lazy attention, PVS-culled shadows, and culled animation (2026-12-01)
+
+Target heavy-crowd and multi-sector CPU scaling (`crates/hl2-simulation/src/attention.rs`, `crates/hl2-bevy/src/{shadows.rs,shadows/caster.rs,visibility.rs,rendering/animated.rs}`), A/B measured on packaged release `bin/hl2-bevy` (`9ad7854f` baseline vs HEAD on Apple M1 Pro / Metal):
+
+- **Lazy `attention::think` (`hl2-simulation/src/attention.rs`):** `LookTargets::fade_random_for_scripted` and `needs_candidates` now short-circuit before building look candidates, querying eye attachments, or casting LOS rays unless the actor's random glance timer is due.
+- **PVS-culled casters and dynamic silhouette caching (`hl2-bevy/src/{shadows.rs,shadows/caster.rs}`):** `potentially_visible` distinguishes un-tested (`0`), all-culled (`1`), and visible (`2`) entities when active PVS draws exist so culled casters skip shadow placement/projection; dynamic casters track `last_silhouette = (clip, key, layers, rotation_bits)` (cleared in `Caster::invalidate`) and skip re-rasterization when neither pose nor rotation changed.
+- **Culled animation and flex skipping (`hl2-bevy/src/{visibility.rs,rendering/animated.rs}`):** `present_entities` skips skinning and facial flexes via `skip_culled_animation` when an actor already has a valid `sampled` pose, is not during `VariantWarmup`, and is either `draw_hidden` or confirmed PVS-culled in a stable camera cluster (`camera_cluster_stable` / `point_visible`).
+
+### `sector_locality.py --rounds 1 --require-local` (`crowds`, `fights`, `supplies`, `control`)
+
+| Run | Metric | Before (`9ad7854f`) | After (Commit 3) | Delta |
+|---|---|---|---|---|
+| `crowds` (80 NPCs) | `shadows.rebuilds` | `27,767` | `8,784` | **-68.4%** |
+| `crowds` | `shadows.silhouettes` | `192,353` | `57,346` | **-70.2%** |
+| `crowds` | `animation` mean | `0.570 ms` | `0.297 ms` | **-47.9%** |
+| `crowds` | `face_flex` mean | `0.140 ms` | `0.049 ms` | **-64.7%** |
+| `crowds` | `shadows` mean | `0.730 ms` | `0.268 ms` | **-63.3%** |
+| `crowds` | 6-stop `frame_total` / `p95` | `4.01–5.10` / `5.39–6.97 ms` | `3.91–4.95` / `5.09–5.94 ms` | `p95` improved at all 6 stops |
+| `fights` (80 NPCs) | `shadows.rebuilds` | `87,722` | `42,667` | **-51.4%** |
+| `fights` | `shadows.silhouettes` | `120,312` | `46,337` | **-61.5%** |
+| `fights` | `animation` mean | `0.622 ms` | `0.296 ms` | **-52.3%** |
+| `fights` | `face_flex` mean | `0.157 ms` | `0.047 ms` | **-70.0%** |
+| `fights` | `shadows` mean | `0.591 ms` | `0.245 ms` | **-58.6%** |
+| `fights` (`before-trashcan`) | `frame_total` / `p95` | `7.42` / `11.91 ms` | `6.77` / `10.53 ms` | **`-0.65 ms` mean / `-1.38 ms` p95** |
+
+### Headless `mixed-crowd.json` (`d1_trainstation_02`, `--profile --report`)
+
+| Metric | Before (`9ad7854f`) | After (Commit 3) | Delta |
+|---|---|---|---|
+| `pipeline_compiles.total` | `0` | `0` | unchanged |
+| `shadows.rebuilds` | `37,063` | `30,313` | **-18.2%** |
+| `shadows.silhouettes` | `61,172` | `32,702` | **-46.5%** |
+| `shadows` mean | `0.708 ms` | `0.450 ms` | **-36.5%** |
+| `animation` mean | `0.998 ms` | `0.901 ms` | **-9.8%** |
+| `face_flex` mean | `0.315 ms` | `0.295 ms` | **-6.5%** |
+| `main_schedule.PostUpdate` mean | `4.119 ms` | `3.935 ms` | **-4.5%** |
+| `render_graph` mean | `2.827 ms` | `2.692 ms` | **-4.8%** |
+| `fixed_simulation` mean | `3.940 ms` | `3.889 ms` | **-1.3%** |
+| `frame_total` mean / `p95` | `7.835` / `11.061 ms` | `7.978` / `10.837 ms` | single non-deterministic crowd run (`eyes` `0.368 -> 0.449 ms`) |
+
+- Targeted replays (`flashlight_shadows`, `monitors-breen-screen`, `attention`, `face-security-1805`): **4/4 passed (`37 s`)**.
+- Also baseline-measured `O46` on `9ad7854f` (`scripts/checks/prop_scaling.py --rounds 1` on `empty-0`, `mixed-100`, `battery-100`): `settled_mean_ms` rose `+0.148 ms/f` (`3.907 -> 4.054 ms`, `frame_total 3.581 -> 3.768 ms`) for `mixed-100` and `+0.232 ms/f` (`3.907 -> 4.138 ms`, `frame_total 3.581 -> 3.795 ms`) for `battery-100` (`render_assets 0.315 -> 0.324 ms/f`, `shadows 0.106 -> 0.157 / 0.161 ms/f`, `p95 = p99 = 5.0 ms`).
+- Not tested in this pass: full shared replay suite, `O32` manhack sweep, multi-round `sector_locality.py`, Low/High shadow split & 30/60 counts for `O46`, live foreground run, and Windows runtime.
+
+
 ## O9 ragdoll-fade warm-up & pause prepass retention (2026-12-01)
 
 Eliminated remaining mid-play `source.wesl` ragdoll-fade and pause-toggle shader recompiles surfaced by Capture 5 (`d1_canals_01`):

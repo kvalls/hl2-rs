@@ -112,6 +112,26 @@ impl SourceVisibility {
             })
         })
     }
+    pub(crate) fn camera_cluster_stable(&self, eye: glam::Vec3) -> bool {
+        !self.unrestricted
+            && !self.disabled
+            && self.index.as_ref().is_some_and(|idx| {
+                idx.cluster(eye)
+                    .ok()
+                    .is_some_and(|c| self.clusters.contains(&c))
+            })
+    }
+
+    pub(crate) fn point_visible(&self, point: glam::Vec3) -> bool {
+        self.unrestricted
+            || self.disabled
+            || self.views.is_empty()
+            || self.index.as_ref().is_none_or(|idx| {
+                idx.cluster(point)
+                    .is_ok_and(|c| self.views.iter().any(|row| row.contains(c)))
+            })
+    }
+
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({"enabled":!self.disabled,"index_available":self.index.is_some(),"view_clusters":self.clusters,"cached_rows":self.rows.len(),"checked_draws":self.checked,"culled_draws":self.culled,"reused_bounds_tests":self.reused,"listed_bounds_tests":self.listed,"error":self.error,"policy":"current animated bounds; union of active world/monitor views, fail open without valid PVS; sky/viewmodels excluded; area portals and occluders remain incomplete"})
     }
@@ -294,27 +314,32 @@ fn source_bounds(transform: &GlobalTransform, aabb: &Aabb) -> (glam::Vec3, glam:
 }
 
 #[cfg(test)]
+pub(crate) fn test_index(front: i16) -> VisibilityIndex {
+    let mut lumps = vec![vec![]; 64];
+    lumps[1] = vec![0; 20];
+    lumps[1][..4].copy_from_slice(&1f32.to_le_bytes());
+    lumps[5] = vec![0; 32];
+    lumps[5][4..8].copy_from_slice(&(-1i32).to_le_bytes());
+    lumps[5][8..12].copy_from_slice(&(-2i32).to_le_bytes());
+    lumps[10] = vec![0; 64];
+    lumps[10][4..6].copy_from_slice(&front.to_le_bytes());
+    lumps[10][36..38].copy_from_slice(&1i16.to_le_bytes());
+    lumps[14] = vec![0; 48];
+    lumps[4] = vec![0; 22];
+    lumps[4][..4].copy_from_slice(&2i32.to_le_bytes());
+    lumps[4][4..8].copy_from_slice(&20i32.to_le_bytes());
+    lumps[4][12..16].copy_from_slice(&21i32.to_le_bytes());
+    lumps[4][20] = 1;
+    lumps[4][21] = 2;
+    VisibilityIndex::new(&lumps, 1).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     fn tree(front: i16) -> VisibilityIndex {
-        let mut lumps = vec![vec![]; 64];
-        lumps[1] = vec![0; 20];
-        lumps[1][..4].copy_from_slice(&1f32.to_le_bytes());
-        lumps[5] = vec![0; 32];
-        lumps[5][4..8].copy_from_slice(&(-1i32).to_le_bytes());
-        lumps[5][8..12].copy_from_slice(&(-2i32).to_le_bytes());
-        lumps[10] = vec![0; 64];
-        lumps[10][4..6].copy_from_slice(&front.to_le_bytes());
-        lumps[10][36..38].copy_from_slice(&1i16.to_le_bytes());
-        lumps[14] = vec![0; 48];
-        lumps[4] = vec![0; 22];
-        lumps[4][..4].copy_from_slice(&2i32.to_le_bytes());
-        lumps[4][4..8].copy_from_slice(&20i32.to_le_bytes());
-        lumps[4][12..16].copy_from_slice(&21i32.to_le_bytes());
-        lumps[4][20] = 1;
-        lumps[4][21] = 2;
-        VisibilityIndex::new(&lumps, 1).unwrap()
+        test_index(front)
     }
     #[test]
     fn active_view_union_uses_current_bounds_preserves_script_visibility_and_fails_open() {
@@ -460,5 +485,11 @@ mod tests {
             *app.world().get::<Visibility>(back).unwrap(),
             Visibility::Hidden
         );
+        // Helper predicates match cluster stability and point visibility.
+        let vis = app.world().resource::<SourceVisibility>();
+        assert!(vis.camera_cluster_stable(glam::Vec3::X * 100.));
+        assert!(!vis.camera_cluster_stable(-glam::Vec3::X * 100.));
+        assert!(vis.point_visible(glam::Vec3::X * 10.));
+        assert!(!vis.point_visible(-glam::Vec3::X * 10.));
     }
 }

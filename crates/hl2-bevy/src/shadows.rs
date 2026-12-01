@@ -132,8 +132,8 @@ pub struct MapShadows {
     scratch: Scratch,
     /// Casters in view, largest first (kept between frames for its buffer).
     order: Vec<usize>,
-    /// Entities with a draw the view's PVS kept last frame, by entity index.
-    potentially_visible: Vec<bool>,
+    /// Entities with a draw the view's PVS kept last frame, by entity index (`0` = none/fail open, `1` = all culled, `2` = visible).
+    potentially_visible: Vec<u8>,
     detail: Option<ShadowDetail>,
     batches: draw::ShadowBatches,
     /// Decals rebuilt and silhouettes drawn since the map was installed.
@@ -308,7 +308,7 @@ pub(crate) fn update(
     };
     let view = View::of(&camera).filter(|_| mode == Mode::Texture);
     let shadows = &mut *shadows;
-    if view.is_some() {
+    if mode != Mode::Off {
         let count = game.world.entities.len();
         potentially_visible(&mut shadows.potentially_visible, &entity_draws, count);
     }
@@ -366,14 +366,19 @@ pub(crate) fn update(
     shadows.textures.refresh(&mut materials);
 }
 
-/// Marks the entities with a draw the PVS kept (`EnumerateShadowsInLeaves` walks the view's leaves).
-/// Ids past the map's `count` entities (projectile bodies) are not casters.
-fn potentially_visible(marks: &mut Vec<bool>, draws: &EntityDraws, count: usize) {
+/// Marks entities by draw PVS visibility (`0` = no `PvsDraw`/fail open, `1` = all culled, `2` = visible).
+fn potentially_visible(marks: &mut Vec<u8>, draws: &EntityDraws, count: usize) {
     marks.clear();
-    marks.resize(count, false);
+    marks.resize(count, 0);
     for (owner, pvs) in draws {
         if let Some(mark) = marks.get_mut(owner.0) {
-            *mark |= !pvs.culled;
+            *mark = if !pvs.culled {
+                2
+            } else if *mark == 0 {
+                1
+            } else {
+                *mark
+            };
         }
     }
 }
@@ -395,12 +400,13 @@ fn place(
         Option<&crate::tick_blend::TickBlend>,
     ),
     (control, mode, view): (&ShadowControl, Mode, Option<&View>),
-    pvs: &[bool],
+    pvs: &[u8],
 ) -> Vec<bool> {
     let mut shown = vec![false; casters.len()];
     for index in 0..casters.len() {
         let id = casters[index].id;
         let hidden = mode == Mode::Off
+            || pvs.get(id).copied().unwrap_or(0) == 1
             || crate::rendering::draw_hidden(game, id, None)
             || caster::under_caster(game, casters, id);
         let caster = &mut casters[index];
@@ -426,13 +432,24 @@ fn place(
             )
         };
         if let (Some(view), Some(sphere)) = (view, caster.sphere())
-            && pvs.get(id).copied().unwrap_or(true)
             && view.sees(reach(sphere))
         {
             caster.area = Some(view.area(sphere));
         }
     }
     shown
+}
+
+fn pin_outgoing_cells(casters: &mut [Caster], order: &[usize], textures: &mut Textures) {
+    for &index in order.iter().skip(MAX_RENDERED) {
+        let caster = &mut casters[index];
+        if caster.transition.weight > 0.
+            && let (Some(id), Some(Look::Cell(at, size))) = (caster.texture, caster.look)
+            && textures.page.rect(id) == Some((at, size))
+        {
+            caster.retained = textures.page.retain(id);
+        }
+    }
 }
 
 /// Ranks the casters in view by screen area: the first [`MAX_RENDERED`] get page fragments, their
@@ -458,16 +475,7 @@ fn rank(
             .unwrap_or(0.)
             .total_cmp(&casters[a].area.unwrap_or(0.))
     });
-    // Pin outgoing cells before a newly promoted caster can take their texels.
-    for &index in order.iter().skip(MAX_RENDERED) {
-        let caster = &mut casters[index];
-        if caster.transition.weight > 0.
-            && let (Some(id), Some(Look::Cell(at, size))) = (caster.texture, caster.look)
-            && textures.page.rect(id) == Some((at, size))
-        {
-            caster.retained = textures.page.retain(id);
-        }
-    }
+    pin_outgoing_cells(casters, order, textures);
     let mut drawn = 0;
     for (place, &index) in order.iter().enumerate() {
         let caster = &mut casters[index];
@@ -479,20 +487,27 @@ fn rank(
         let id = *caster
             .texture
             .get_or_insert_with(|| textures.page.allocate(size));
+        let key = caster.silhouette_key(game);
+        let needs_redraw = if caster.dynamic {
+            key.is_none() || caster.last_silhouette != key
+        } else {
+            caster.dirty
+        };
         let fresh = textures
             .page
-            .use_texture(id, caster.dirty, caster.area.unwrap_or(0.));
+            .use_texture(id, needs_redraw, caster.area.unwrap_or(0.));
         let Some((corner, n)) = textures.page.rect(id) else {
             continue;
         };
-        if fresh || caster.dirty {
+        if fresh || needs_redraw {
             caster.silhouette(
                 game,
                 (textures, images),
                 (n, corner),
                 actor_poses.as_deref_mut(),
             );
-            caster.dirty = caster.dynamic;
+            caster.last_silhouette = key;
+            caster.dirty = false;
             drawn += 1;
         }
         caster.wanted = Look::Cell(corner, n);
@@ -525,5 +540,142 @@ fn lay(caster: &mut Caster, (receivers, scratch): (&Receivers, &mut Scratch), bl
     receivers.decal(frame, cast, scratch, decal);
     if !clip.is_empty() {
         frame.clip = clip;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use modkit_core::{
+        Surface, Vertex,
+        animation::{Bone, Clip, ClipLayer, Pose, PoseParameter, Rig},
+    };
+
+    #[test]
+    fn potentially_visible_marks_culled_casters_and_dynamic_silhouette_caches_unchanged_pose() {
+        let mut world = World::default();
+        let mut rig = Rig::default();
+        rig.bones.push(Bone {
+            name: "root".into(),
+            parent: None,
+            bind: Pose {
+                position: glam::Vec3::ZERO,
+                rotation: glam::Quat::IDENTITY,
+            },
+            inverse_bind: glam::Mat4::IDENTITY,
+        });
+        let pose = Pose {
+            position: glam::Vec3::ZERO,
+            rotation: glam::Quat::IDENTITY,
+        };
+        rig.clips.insert(
+            "idle".into(),
+            Clip {
+                events: Vec::new(),
+                fps: 10.,
+                looping: true,
+                frames: vec![
+                    vec![pose],
+                    vec![Pose {
+                        position: glam::Vec3::X,
+                        rotation: glam::Quat::IDENTITY,
+                    }],
+                ],
+                layer: ClipLayer::default(),
+            },
+        );
+        rig.pose_parameters.push(PoseParameter {
+            name: "move_yaw".into(),
+            start: -180.,
+            end: 180.,
+            looping: 0.,
+        });
+        for _ in 0..3 {
+            world.entities.push(modkit_core::Entity {
+                properties: vec![("classname".into(), "npc_citizen".into())],
+            });
+        }
+        world.rigs.insert("dyn.mdl#0".into(), rig);
+        let vert = |position| Vertex {
+            position,
+            uv: glam::Vec2::ZERO,
+            color: [255; 4],
+            light_uv: glam::Vec2::ZERO,
+            skin: None,
+            normal: glam::Vec3::Z,
+        };
+        world.model_assets.insert(
+            "dyn.mdl#0".into(),
+            vec![Surface {
+                background: false,
+                material: "models/test".into(),
+                vertices: vec![
+                    vert(glam::Vec3::ZERO),
+                    vert(glam::Vec3::X),
+                    vert(glam::Vec3::Y),
+                ],
+                indices: vec![0, 1, 2],
+                lightmap: None,
+                flex_source: None,
+            }],
+        );
+        let mut game = Gameplay::synthetic(world);
+        game.scene.states[0].animation = "idle".into();
+        game.scene.states[0].visible = true;
+        let control = ShadowControl::from_world(&game.world);
+        let sim = Simulation::new(&game.world, glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut caster = Caster::of(&game.world, 0, ("dyn.mdl#0".into(), 1.)).unwrap();
+        assert!(caster.dynamic);
+        caster.place((&game, &sim, None), &control, false);
+        caster.area = Some(256.);
+
+        let mut app = App::new();
+        app.insert_resource(game);
+        let pvs = |culled| {
+            let mut draw = PvsDraw::default();
+            draw.culled = culled;
+            draw
+        };
+        app.world_mut().spawn((SourceEntity(0), pvs(true)));
+        app.world_mut().spawn((SourceEntity(1), pvs(true)));
+        app.world_mut().spawn((SourceEntity(1), pvs(false)));
+        let marks = app
+            .world_mut()
+            .run_system_once(|draws: EntityDraws| {
+                let mut m = Vec::new();
+                potentially_visible(&mut m, &draws, 3);
+                m
+            })
+            .unwrap();
+        assert_eq!(marks, vec![1, 2, 0]);
+
+        let game = app.world().resource::<Gameplay>();
+        let mut shadows = MapShadows {
+            receivers: Arc::new(Receivers::default()),
+            control,
+            textures: Textures::batch_only(),
+            casters: vec![caster],
+            seen: 1,
+            scratch: Scratch::default(),
+            order: Vec::new(),
+            potentially_visible: Vec::new(),
+            detail: Some(ShadowDetail::High),
+            batches: draw::ShadowBatches::default(),
+            rebuilds: 0,
+            silhouettes: 0,
+            lod_transitions: 0,
+        };
+        let mut images = Assets::<Image>::default();
+        assert_eq!(rank(&mut shadows, game, &mut images, None), 1);
+        shadows.textures.page.advance_frame();
+        // Unchanged pose + rotation skips redundant silhouette redraw.
+        assert_eq!(rank(&mut shadows, game, &mut images, None), 0);
+        // Advancing animation time invalidates the pose key and redraws once.
+        shadows.textures.page.advance_frame();
+        let game = app.world_mut().resource_mut::<Gameplay>().into_inner();
+        game.scene.time += 0.2;
+        let game = app.world().resource::<Gameplay>();
+        assert_eq!(rank(&mut shadows, game, &mut images, None), 1);
     }
 }

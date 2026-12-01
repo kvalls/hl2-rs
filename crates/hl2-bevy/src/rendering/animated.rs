@@ -162,39 +162,114 @@ fn apply_skin_pose(
     }
 }
 
+fn skip_culled_animation(
+    animation: &AnimatedMesh,
+    pvs: Option<&crate::visibility::PvsDraw>,
+    game: &crate::gameplay::Gameplay,
+    (warming, pvs_stable, visibility): (bool, bool, Option<&crate::visibility::SourceVisibility>),
+) -> bool {
+    if warming || animation.sampled.is_none() {
+        return false;
+    }
+    let Some(id) = animation.entity else {
+        return false;
+    };
+    if crate::rendering::draw_hidden(game, id, None) {
+        return true;
+    }
+    pvs_stable
+        && pvs.is_some_and(|p| p.culled)
+        && visibility.is_some_and(|vis| {
+            game.scene
+                .states
+                .get(id)
+                .is_some_and(|s| !vis.point_visible(s.origin))
+        })
+}
+
+type AnimationSample = (Option<(usize, actor_poses::PoseStamp)>, (String, u32, u64));
+
+type AnimatedQueries<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut AnimatedMesh,
+        &'static Mesh3d,
+        Option<&'static mut Aabb>,
+        Option<&'static mut MeshMorphWeights>,
+        Option<&'static crate::visibility::PvsDraw>,
+    ),
+>;
+
+type AnimationContext<'w> = (
+    Option<Res<'w, crate::performance::Performance>>,
+    Option<Res<'w, crate::isolation::Isolation>>,
+    crate::tick_blend::Blend<'w>,
+    Option<Res<'w, crate::visibility::SourceVisibility>>,
+    Option<Res<'w, crate::rendering::variant_warmup::VariantWarmup>>,
+);
+
+fn animation_sample_key(
+    animation: &AnimatedMesh,
+    game: &crate::gameplay::Gameplay,
+    rig: &modkit_core::animation::Rig,
+) -> Option<AnimationSample> {
+    let stamp = match animation
+        .entity
+        .map(|id| (id, actor_poses::entity_stamp(game, rig, id)))
+    {
+        Some((id, Some(stamp))) => Some((id, stamp)),
+        Some((_, None)) => return None,
+        None if animation.weapon.as_deref() != Some(game.inventory.active.as_str()) => return None,
+        None => None,
+    };
+    let sample_key = match &stamp {
+        // Gesture layers make the pose actor-specific; the entity id keeps entries apart.
+        Some((id, s)) => (
+            s.clip.clone(),
+            s.key,
+            s.layers ^ (*id as u64).rotate_left(32),
+        ),
+        None => viewmodel_sample(game, rig),
+    };
+    Some((stamp, sample_key))
+}
+
 pub fn present_entities(
     game: Res<crate::gameplay::Gameplay>,
     sim: Res<crate::simulation::Simulation>,
     mut entities: placement::EntityPlacements,
     mut joints: JointTransforms,
-    mut animations: Query<(
-        &mut AnimatedMesh,
-        &Mesh3d,
-        Option<&mut Aabb>,
-        Option<&mut MeshMorphWeights>,
-    )>,
-    (performance, isolation, blend): (
-        Option<Res<crate::performance::Performance>>,
-        Option<Res<crate::isolation::Isolation>>,
-        crate::tick_blend::Blend<'_>,
-    ),
+    mut animations: AnimatedQueries,
+    (performance, isolation, blend, visibility, warmup): AnimationContext,
     (flex_models, eyes, mut actor_poses, mut meshes): AnimationInputs,
 ) {
     let _timing = crate::performance::scope(performance.as_deref(), "animation");
     placement::place_entities(&mut entities, &game, &sim, blend.as_deref());
+    let warming = warmup.as_deref().is_some_and(|w| w.active());
+    let pvs_stable = !warming
+        && visibility
+            .as_deref()
+            .is_some_and(|v| v.camera_cluster_stable(sim.eye()));
     let mut updated_joints = BTreeSet::new();
     let mut poses: BTreeMap<(String, String, u32, u64), Arc<Vec<glam::Mat4>>> = BTreeMap::new();
     let mut flex_weights = face_flex::FlexWeights::new();
     let run_flexes = !isolation.as_deref().is_some_and(|i| i.no_flexes);
     let mut flex_duration = std::time::Duration::ZERO;
-    for (mut animation, handle, aabb, morph_weights) in &mut animations {
-        if animation.entity.is_some() && animation.weapon.is_some() {
+    for (mut animation, handle, aabb, morph_weights, pvs) in &mut animations {
+        if (animation.entity.is_some() && animation.weapon.is_some())
+            || skip_culled_animation(
+                &animation,
+                pvs,
+                &game,
+                (warming, pvs_stable, visibility.as_deref()),
+            )
+        {
             continue;
         }
         let Some(rig) = game.world.rigs.get(&animation.key) else {
             continue;
         };
-        // Facial flexes deform the bind positions before skinning (both GPU and CPU paths).
         if run_flexes {
             let flex_start = performance.as_ref().map(|_| std::time::Instant::now());
             face_flex::apply_facial_flexes(
@@ -213,29 +288,15 @@ pub fn present_entities(
                 flex_duration += started.elapsed();
             }
         }
-        let stamp = match animation
-            .entity
-            .map(|id| (id, actor_poses::entity_stamp(&game, rig, id)))
-        {
-            Some((id, Some(stamp))) => Some((id, stamp)),
-            Some((_, None)) => continue,
-            None if animation.weapon.as_deref() != Some(game.inventory.active.as_str()) => continue,
-            None => None,
-        };
-        let (clip, key, layer_key) = match &stamp {
-            // Gesture layers make the pose actor-specific; the entity id keeps entries apart.
-            Some((id, s)) => (
-                s.clip.clone(),
-                s.key,
-                s.layers ^ (*id as u64).rotate_left(32),
-            ),
-            None => viewmodel_sample(&game, rig),
+        let Some((stamp, (clip, key, layer_key))) = animation_sample_key(&animation, &game, rig)
+        else {
+            continue;
         };
         if animation
             .sampled
             .as_ref()
-            .is_some_and(|(name, previous, layered)| {
-                name == &clip && *previous == key && *layered == layer_key
+            .is_some_and(|(name, prev, layered)| {
+                name == &clip && *prev == key && *layered == layer_key
             })
         {
             continue;

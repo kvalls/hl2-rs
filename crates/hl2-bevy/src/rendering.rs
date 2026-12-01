@@ -938,6 +938,192 @@ mod tests {
             Visibility::Hidden
         );
     }
+
+    #[test]
+    fn present_entities_skips_pvs_culled_sampled_draw_while_posing_unsampled_one() {
+        use bevy::ecs::system::RunSystemOnce;
+        use modkit_core::animation::{Bone, Clip, Pose, Rig, Weights};
+        let key = "culled.mdl#0".to_owned();
+        let mut world = modkit_core::World {
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "prop_dynamic".into())],
+                },
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "prop_dynamic".into())],
+                },
+            ],
+            ..default()
+        };
+        let clip = Clip {
+            layer: Default::default(),
+            fps: 10.,
+            looping: false,
+            events: vec![],
+            frames: vec![
+                vec![Pose {
+                    position: glam::Vec3::ZERO,
+                    rotation: glam::Quat::IDENTITY,
+                }],
+                vec![Pose {
+                    position: glam::Vec3::Z * 4.,
+                    rotation: glam::Quat::IDENTITY,
+                }],
+            ],
+        };
+        world.rigs.insert(
+            key.clone(),
+            Rig {
+                bones: vec![Bone {
+                    name: "root".into(),
+                    parent: None,
+                    bind: Pose {
+                        position: glam::Vec3::ZERO,
+                        rotation: glam::Quat::IDENTITY,
+                    },
+                    inverse_bind: glam::Mat4::IDENTITY,
+                }],
+                clips: std::collections::BTreeMap::from([("move".into(), clip)]),
+                ..default()
+            },
+        );
+        let mut game = crate::gameplay::Gameplay::synthetic(world);
+        for id in [0, 1] {
+            game.scene.states[id].visible = true;
+            game.scene.states[id].animation = "move".into();
+            game.scene.states[id].origin = glam::Vec3::new(-10., 0., 0.);
+        }
+        game.scene.time = 0.0;
+        let sim = crate::simulation::Simulation::new(
+            &game.world,
+            glam::Vec3::X * 100.,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+        let mut meshes = Assets::<Mesh>::default();
+        let make_mesh = |meshes: &mut Assets<Mesh>| {
+            let mut m = Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+            );
+            m.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[1., 0., 0.]]);
+            meshes.add(m)
+        };
+        let mesh_a = make_mesh(&mut meshes);
+        let mesh_b = make_mesh(&mut meshes);
+        let make_anim = |id| AnimatedMesh {
+            sampled: None,
+            gpu: None,
+            entity: Some(id),
+            weapon: None,
+            key: key.clone(),
+            scale: 1.,
+            vertices: Arc::new(lod::Vertices {
+                normals: Vec::new(),
+                flex: Vec::new(),
+                bind: vec![(
+                    glam::Vec3::X,
+                    Some(Weights {
+                        bones: [0; 3],
+                        weights: [1., 0., 0.],
+                    }),
+                )],
+            }),
+            deformed: None,
+            morph: None,
+            flex_state: Default::default(),
+        };
+
+        let mut app = App::new();
+        app.insert_resource(game)
+            .insert_resource(sim)
+            .insert_resource(meshes)
+            .insert_resource(crate::visibility::SourceVisibility::new(
+                Ok(crate::visibility::test_index(0)),
+                false,
+            ))
+            .init_resource::<actor_poses::ActorPoses>();
+        app.world_mut().spawn((
+            bevy::prelude::Camera::default(),
+            bevy::prelude::GlobalTransform::from_translation(Vec3::X * 100.),
+            bevy::camera::visibility::RenderLayers::layer(0),
+        ));
+        let sampled_culled = app
+            .world_mut()
+            .spawn((
+                crate::campaign::MapOwned,
+                SourceEntity(0),
+                Transform::from_translation(-glam::Vec3::X * 10.),
+                bevy::prelude::GlobalTransform::from_translation(-glam::Vec3::X * 10.),
+                Visibility::Inherited,
+                crate::visibility::PvsDraw::default(),
+                make_anim(0),
+                Mesh3d(mesh_a),
+                Aabb {
+                    center: default(),
+                    half_extents: glam::Vec3::ONE.into(),
+                },
+            ))
+            .id();
+        app.world_mut()
+            .run_system_once(crate::visibility::present)
+            .unwrap();
+        app.world_mut().run_system_once(present_entities).unwrap();
+        let first_sample = app
+            .world()
+            .get::<AnimatedMesh>(sampled_culled)
+            .unwrap()
+            .sampled
+            .clone();
+        assert!(first_sample.is_some());
+
+        // Spawn a second culled entity that hasn't been sampled yet, and advance animation time.
+        let mut pvs_culled = crate::visibility::PvsDraw::default();
+        pvs_culled.culled = true;
+        let unsampled_culled = app
+            .world_mut()
+            .spawn((
+                crate::campaign::MapOwned,
+                SourceEntity(1),
+                Transform::from_translation(-glam::Vec3::X * 10.),
+                bevy::prelude::GlobalTransform::from_translation(-glam::Vec3::X * 10.),
+                Visibility::Inherited,
+                pvs_culled,
+                make_anim(1),
+                Mesh3d(mesh_b),
+                Aabb {
+                    center: default(),
+                    half_extents: glam::Vec3::ONE.into(),
+                },
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::gameplay::Gameplay>()
+            .scene
+            .time = 0.2;
+        app.world_mut()
+            .run_system_once(crate::visibility::present)
+            .unwrap();
+        app.world_mut().run_system_once(present_entities).unwrap();
+
+        // Already-sampled culled draw skips re-posing; unsampled draw poses once cleanly.
+        assert_eq!(
+            app.world()
+                .get::<AnimatedMesh>(sampled_culled)
+                .unwrap()
+                .sampled,
+            first_sample
+        );
+        assert!(
+            app.world()
+                .get::<AnimatedMesh>(unsampled_culled)
+                .unwrap()
+                .sampled
+                .is_some()
+        );
+    }
     #[test]
     fn alpha_test_takes_precedence_over_translucency_and_additive_over_both() {
         let mut material = MaterialData {

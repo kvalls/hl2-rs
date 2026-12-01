@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-01 — Lazy `attention::think`, PVS-culled shadows/animation, and dynamic silhouette caching (O18/O47)
+
+- Agent/model — Antigravity (Gemini; model id not recorded).
+- Changed — reduce off-screen and redundant per-frame NPC work across `hl2-simulation` and `hl2-bevy`:
+  - `crates/hl2-simulation/src/attention.rs`: add `fade_random_for_scripted`, `needs_candidates`, and `candidate_targets` so `think` skips candidate gathering, eye-attachment resolution, and LOS rays when the random glance timer is not due (+ unit test).
+  - `crates/hl2-bevy/src/{shadows.rs,shadows/caster.rs}`: track three-state draw PVS marks (`0` untested / fail open, `1` all culled, `2` visible) in `potentially_visible` / `place`, extract `pin_outgoing_cells`, and cache posed dynamic silhouette keys (`last_silhouette` / `silhouette_key`, cleared in `Caster::invalidate`) so static-pose dynamic casters do not re-rasterize unchanged silhouettes (+ unit test).
+  - `crates/hl2-bevy/src/{visibility.rs,rendering/animated.rs,rendering.rs}`: add `camera_cluster_stable` / `point_visible` (`test_index`) and `skip_culled_animation` / `animation_sample_key` so already-sampled `AnimatedMesh` entities skip skinning and facial flexes when hidden or PVS-culled in a known view (+ unit tests).
+  - Update `docs/optimization-backlog.md` (`O18`, `O46` baseline numbers, `O47`) and `docs/performance.md`.
+- Why — Stage timings and `sample` on `d1_trainstation_02` crowds showed high per-frame shadow silhouette rebuilds, off-screen skinning/flex work, and unconditional AI attention candidate scans.
+- Tested how — `cargo test -p hl2-bevy --lib` (`340` passed, `0` failed, `30` ignored), `validate.sh` (`architecture: ok (none grown)`, `147` Python tests OK, `4` plugin builds OK, workspace unit tests OK, `clippy`, `fmt`, isolation), `check_windows.sh`, `build-bevy.sh`, targeted replays (`flashlight_shadows`, `monitors-breen-screen`, `attention`, `face-security-1805`: `4/4` passed in `37 s`), `mixed-crowd.json` `--profile` A/B (`shadows 0.708 -> 0.450 ms` `-36.5%`, `silhouettes 61,172 -> 32,702` `-46.5%`, `animation 0.998 -> 0.901 ms`, `PostUpdate 4.119 -> 3.935 ms`, `0` pipeline compiles), and `sector_locality.py --rounds 1 --require-local` A/B (`crowds`: `rebuilds -68.4%`, `silhouettes -70.2%`, `shadows 0.730 -> 0.268 ms`, `animation 0.570 -> 0.297 ms`, `face_flex 0.140 -> 0.049 ms`, `p95` improved on all 6 stops; `fights`: `rebuilds -51.4%`, `silhouettes -61.5%`, `shadows 0.591 -> 0.245 ms`, `animation 0.622 -> 0.296 ms`, `before-trashcan` `frame_total 7.42 -> 6.77 ms`).
+- Result — validation, Windows check, targeted replays, and heavy-crowd shadow/animation reductions verified cleanly on Apple M1 Pro / Metal.
+- Still broken or not tested — full shared replay suite, `O32` manhack sweep, multi-round `sector_locality.py`, Low/High shadow split & 30/60 counts for `O46`, live foreground run, and Windows runtime are **not tested**.
+- Next — hand back to planner for the next backlog priority.
+
+
 ## 2026-12-01 — Lift `frame_windows` history cap and add `fps_below` / `--wait-objective` capture triggers
 
 - Agent/model — Antigravity (Gemini; model id not recorded).

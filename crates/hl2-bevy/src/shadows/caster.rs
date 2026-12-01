@@ -45,6 +45,8 @@ pub(super) struct Caster {
     pub moved: bool,
     /// The silhouette must be redrawn (moved, or animating).
     pub dirty: bool,
+    /// Last posed silhouette key `(clip, key, layers, rotation_bits)` drawn into `texture`.
+    pub(super) last_silhouette: Option<(String, u32, u64, [u32; 4])>,
     pub texture: Option<TextureId>,
     /// The texture size its bounds ask for.
     pub size: u32,
@@ -83,6 +85,7 @@ impl Caster {
             frame: None,
             moved: true,
             dirty: true,
+            last_silhouette: None,
             texture: None,
             size: 0,
             area: None,
@@ -116,6 +119,7 @@ impl Caster {
             frame: None,
             moved: false,
             dirty: false,
+            last_silhouette: None,
             texture: None,
             size: 0,
             area: None,
@@ -136,6 +140,26 @@ impl Caster {
     /// Forgets where the frame was built, so the next update rebuilds it.
     pub fn invalidate(&mut self) {
         self.placed = None;
+        self.last_silhouette = None;
+    }
+
+    /// Returns the current silhouette cache key for a dynamic caster when pose & rotation match.
+    pub(super) fn silhouette_key(&self, game: &Gameplay) -> Option<(String, u32, u64, [u32; 4])> {
+        if !self.dynamic {
+            return None;
+        }
+        let rot = self
+            .placed
+            .map_or([0; 4], |(_, r, _)| r.to_array().map(f32::to_bits));
+        if let Some(rig) = game
+            .world
+            .rigs
+            .get(&self.key)
+            .filter(|r| !r.clips.is_empty())
+        {
+            return entity_stamp(game, rig, self.id).map(|s| (s.clip, s.key, s.layers, rot));
+        }
+        Some((String::new(), 0, 0, rot))
     }
 
     /// Render bounds for the current sequence (`GetRenderBounds`), cached per sequence.
