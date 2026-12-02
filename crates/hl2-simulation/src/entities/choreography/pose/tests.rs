@@ -44,4 +44,22 @@ fn memoized_partial_poses_equal_fresh_ones_and_follow_input_changes_within_a_tic
     scene.heads.entry(0).or_default().goal = Vec3::new(10., 20., 0.);
     let turned = scene.actor_matrices_of(rig, 0, Some(part));
     assert_eq!(turned, fresh(&mut scene, rig, Some(part)));
+
+    // Superset bone mask covers subset requests without composing again, while extending
+    // past the cached mask misses and keeps the broader superset.
+    if rig.bones.len() >= 2 {
+        scene.pose_memo.clear();
+        let mut two = vec![false; rig.bones.len()];
+        two[0] = true;
+        two[1] = true;
+        let only_second: Vec<bool> = two.iter().enumerate().map(|(i, _)| i == 1).collect();
+        let sup = scene.actor_matrices_of(rig, 0, Some(&two));
+        let sub = scene.actor_matrices_of(rig, 0, Some(&only_second));
+        assert_eq!(sub[1], sup[1]);
+        assert_eq!(entries(&scene), 1);
+        // Sub-request does not shrink the cached mask: requesting bone 0 still hits.
+        let zero = scene.actor_matrices_of(rig, 0, Some(&[true]));
+        assert_eq!(zero[0], sup[0]);
+        assert_eq!(entries(&scene), 1);
+    }
 }

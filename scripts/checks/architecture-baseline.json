@@ -1,16 +1,10 @@
 {
  "counts": {
-  "hl2-advanced-options": {
-   "glob imports": 0
-  },
   "hl2-bevy": {
    "dead_code allowances": 11,
    "glob imports": 27,
    "mutable statics": 4,
    "too_many_arguments allowances": 5
-  },
-  "hl2-debug": {
-   "glob imports": 0
   },
   "hl2-simulation": {
    "glob imports": 11,
@@ -20,12 +14,6 @@
   "hl2-ui": {
    "glob imports": 4,
    "too_many_arguments allowances": 2
-  },
-  "hl2rs": {
-   "glob imports": 0
-  },
-  "modkit-core": {
-   "glob imports": 0
   },
   "source-assets": {
    "glob imports": 1
@@ -139,8 +127,8 @@
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2345,
-  "crates/hl2-simulation/src/entities/choreography.rs": 1221,
-  "crates/hl2-simulation/src/gameplay.rs": 2697,
+  "crates/hl2-simulation/src/entities/choreography.rs": 1171,
+  "crates/hl2-simulation/src/gameplay.rs": 2694,
   "crates/hl2-simulation/src/npc.rs": 1093,
   "crates/hl2-simulation/src/physics.rs": 2984,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
@@ -159,7 +147,7 @@
    172
   ],
   "crates/hl2-bevy/src/eyes.rs::present": [
-   114
+   109
   ],
   "crates/hl2-bevy/src/rendering.rs::build_model_draws": [
    106
@@ -346,14 +334,14 @@
   ]
  },
  "min_tests": {
-  "hl2-advanced-options": 56,
-  "hl2-bevy": 335,
-  "hl2-debug": 132,
-  "hl2-simulation": 921,
+  "hl2-advanced-options": 59,
+  "hl2-bevy": 342,
+  "hl2-debug": 137,
+  "hl2-simulation": 926,
   "hl2-ui": 368,
   "modkit-core": 79,
   "source-assets": 146,
-  "source-ui": 165
+  "source-ui": 168
  },
  "test_files": {
   "crates/hl2-ui/src/console/tests.rs": 4458,

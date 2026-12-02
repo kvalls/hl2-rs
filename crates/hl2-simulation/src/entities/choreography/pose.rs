@@ -61,9 +61,6 @@ impl Scene {
         self.tick_dt = dt;
         self.pose_memo.clear();
     }
-    /// Everything an actor's composed pose depends on besides its rig and requested bones:
-    /// the base sequence and its exact time, the sequence fades, and [`Self::pose_signature`]
-    /// (gesture layers, head goals, pose-parameter flexes, movement yaw, tongue frame).
     fn pose_inputs(&self, id: usize, animation: &str, fades: &[(&str, f32, f32)]) -> u64 {
         let mix = |hash: u64, v: u64| (hash ^ v).wrapping_mul(0x100000001b3).rotate_left(11);
         let text = |hash: u64, s: &str| {
@@ -260,25 +257,92 @@ impl Scene {
         }
         hash
     }
+
+    /// MaintainLookTargets: blend this tick's interests into each NPC's head control.
+    pub(in crate::entities) fn update_heads(&mut self, world: &World, dt: f32) {
+        let mut actors: std::collections::BTreeSet<usize> = self.look_targets.actors().collect();
+        actors.extend(self.heads.keys().copied());
+        let mut eye_cache: std::collections::HashMap<usize, glam::Vec3> =
+            std::collections::HashMap::new();
+        for actor in actors {
+            let state = &self.states[actor];
+            if state.killed || !crate::attention::is_flex_actor(self.ent(world, actor).class()) {
+                self.heads.remove(&actor);
+                eye_cache.remove(&actor);
+                continue;
+            }
+            // Outside the player's PVS the head control keeps its last values.
+            if !self.look_targets.in_pvs(actor) {
+                continue;
+            }
+            // CAI_BaseActor: eye position from the animated "eyes" attachment; self-interest
+            // and the head frame follow the animated "forward" attachment.
+            let frames = self.attachment_frames(world, actor, &["eyes", "forward"]);
+            let state = &self.states[actor];
+            let eye = frames[0].map_or(state.origin + glam::Vec3::Z * 64., |m| m.w_axis.truncate());
+            let frame = frames[1].map_or(glam::Mat3::from_quat(state.rotation), |m| {
+                glam::Mat3::from_mat4(m)
+            });
+            let forward = frame.x_axis;
+            // Active interests (random, then explicit) at their ramped Interest(), scaled by
+            // HeadTargetValidity; targets are eye positions (CAI_InterestTarget_t::
+            // GetPosition -> EyePosition).
+            let now = self.time;
+            let targets = self
+                .look_targets
+                .active(actor)
+                .filter_map(|interest| {
+                    let value = interest.interest(now);
+                    let position = match interest.target {
+                        crate::attention::Target::Entity(t) if t == actor => {
+                            return Some((forward, value));
+                        }
+                        crate::attention::Target::Entity(t) => {
+                            if let Some(&pos) = eye_cache.get(&t) {
+                                pos
+                            } else {
+                                let pos = self.look_position(world, interest.target)?;
+                                eye_cache.insert(t, pos);
+                                pos
+                            }
+                        }
+                        target => self.look_position(world, target)?,
+                    };
+                    let validity = crate::attention::head_target_validity(eye, forward, position);
+                    Some((position - eye, value * validity))
+                })
+                .collect::<Vec<_>>();
+            let head = self.heads.entry(actor).or_default();
+            head.update(&targets, frame, dt);
+            if targets.is_empty() && head.influence == 0. && head.goal.length() < 0.01 {
+                self.heads.remove(&actor);
+            }
+            eye_cache.remove(&actor);
+        }
+    }
 }
 
-/// Partial skeletons composed since the tick began, by (actor, rig, requested bones): a request
-/// whose inputs ([`Scene::pose_inputs`]) match a stored skeleton reuses it. Cleared at the start of each tick; an AI change to a
-/// sequence mid-tick changes the inputs, so it is composed again.
+/// Partial skeletons composed since the tick began, by `(actor, rig)`: a request whose
+/// inputs ([`Scene::pose_inputs`]) and requested bones are covered by a stored pose reuses it.
+/// Cleared at the start of each tick; an AI change to a sequence mid-tick changes the inputs, so
+/// it is composed again.
 #[derive(Default)]
 pub struct PoseMemo(std::sync::Mutex<PoseEntries>);
-type PoseEntries =
-    std::collections::HashMap<(usize, usize, u64), (u64, std::sync::Arc<Vec<glam::Mat4>>)>;
+pub(super) struct CachedPose {
+    inputs: u64,
+    bones: Option<Vec<bool>>,
+    matrices: std::sync::Arc<Vec<glam::Mat4>>,
+}
+type PoseEntries = std::collections::HashMap<(usize, usize), CachedPose>;
 impl PoseMemo {
-    /// The requested bones as part of the key.
-    fn bones_key(bones: modkit_core::animation::Bones) -> u64 {
-        bones.map_or(0, |bones| {
-            bones.iter().fold(0x9e37_79b9u64, |h, &b| {
-                (h ^ u64::from(b))
-                    .wrapping_mul(0x100000001b3)
-                    .rotate_left(5)
-            }) | 1
-        })
+    fn covers(stored: Option<&[bool]>, requested: modkit_core::animation::Bones) -> bool {
+        match (stored, requested) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(have), Some(need)) => {
+                have.len() >= need.len() && need.iter().enumerate().all(|(i, &b)| !b || have[i])
+            }
+        }
     }
     fn get(
         &self,
@@ -289,9 +353,9 @@ impl PoseMemo {
     ) -> Option<Vec<glam::Mat4>> {
         let entries = self.0.lock().ok()?;
         entries
-            .get(&(id, rig, Self::bones_key(bones)))
-            .filter(|(stored, _)| *stored == inputs)
-            .map(|(_, matrices)| matrices.as_ref().clone())
+            .get(&(id, rig))
+            .filter(|entry| entry.inputs == inputs && Self::covers(entry.bones.as_deref(), bones))
+            .map(|entry| entry.matrices.as_ref().clone())
     }
     fn put(
         &self,
@@ -302,8 +366,19 @@ impl PoseMemo {
         matrices: &[glam::Mat4],
     ) {
         if let Ok(mut entries) = self.0.lock() {
-            let value = (inputs, std::sync::Arc::new(matrices.to_vec()));
-            entries.insert((id, rig, Self::bones_key(bones)), value);
+            if let Some(existing) = entries.get(&(id, rig)) {
+                if existing.inputs == inputs && Self::covers(existing.bones.as_deref(), bones) {
+                    return;
+                }
+            }
+            entries.insert(
+                (id, rig),
+                CachedPose {
+                    inputs,
+                    bones: bones.map(|b| b.to_vec()),
+                    matrices: std::sync::Arc::new(matrices.to_vec()),
+                },
+            );
         }
     }
     /// Forgets the previous tick's skeletons.

@@ -415,12 +415,43 @@ fn smooth_gaze(
     desired
 }
 
+fn nearest_visible_candidate(
+    physics: &hl2_simulation::physics::Physics,
+    ctx: &ActorEyeCtx,
+    candidates: &[(Option<usize>, glam::Vec3, glam::Vec3)],
+    in_cone: &mut Vec<(usize, Option<usize>, glam::Vec3, f32)>,
+) -> Option<(Option<usize>, glam::Vec3)> {
+    in_cone.clear();
+    in_cone.extend(
+        candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(ordinal, &(id, p, _))| {
+                if id == Some(ctx.actor) {
+                    return None;
+                }
+                let distance = p.distance(ctx.eye);
+                ((1. ..=1024.).contains(&distance)
+                    && (p - ctx.eye).normalize().dot(ctx.forward) > 0.259)
+                    .then_some((ordinal, id, p, distance))
+            }),
+    );
+    in_cone.sort_unstable_by(|a, b| a.3.total_cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
+    in_cone
+        .iter()
+        .find(|&&(_, id, p, _)| {
+            !physics.ray_blocked(ctx.eye, p, &[ctx.actor, id.unwrap_or(usize::MAX)])
+        })
+        .map(|&(_, id, p, _)| (id, p))
+}
+
 fn select_raw_target(
     eyes: &Eyes,
     game: &crate::gameplay::Gameplay,
     sim: &crate::simulation::Simulation,
     ctx: &ActorEyeCtx,
     candidates: &[(Option<usize>, glam::Vec3, glam::Vec3)],
+    in_cone: &mut Vec<(usize, Option<usize>, glam::Vec3, f32)>,
 ) -> (
     glam::Vec3,
     TargetLabel,
@@ -464,25 +495,7 @@ fn select_raw_target(
         );
     }
     if !has_face
-        && let Some((id, point, _)) = candidates
-            .iter()
-            .filter_map(|&(id, p, _)| {
-                if id == Some(ctx.actor) {
-                    return None;
-                }
-                let distance = p.distance(ctx.eye);
-                if !(1. ..=1024.).contains(&distance)
-                    || (p - ctx.eye).normalize().dot(ctx.forward) <= 0.259
-                {
-                    return None;
-                }
-                let excluded = [ctx.actor, id.unwrap_or(usize::MAX)];
-                sim.physics
-                    .projectile_ray(ctx.eye, p, &excluded)
-                    .is_none()
-                    .then_some((id, p, distance))
-            })
-            .min_by(|a, b| a.2.total_cmp(&b.2))
+        && let Some((id, point)) = nearest_visible_candidate(&sim.physics, ctx, candidates, in_cone)
     {
         let label = id.map_or(TargetLabel::Player, TargetLabel::Entity);
         return (point, label, None);
@@ -502,8 +515,9 @@ fn select_actor_target(
     sim: &crate::simulation::Simulation,
     ctx: &ActorEyeCtx,
     candidates: &[(Option<usize>, glam::Vec3, glam::Vec3)],
+    in_cone: &mut Vec<(usize, Option<usize>, glam::Vec3, f32)>,
 ) -> Selected {
-    let (point, label, interest) = select_raw_target(eyes, game, sim, ctx, candidates);
+    let (point, label, interest) = select_raw_target(eyes, game, sim, ctx, candidates, in_cone);
     eyes.view_targets.insert(ctx.actor, point);
     let max_deflection = eyes
         .actors
@@ -522,6 +536,23 @@ fn select_actor_target(
         rendered,
         label,
         interest,
+    }
+}
+
+fn actor_eye_ctx(
+    candidates: &[(Option<usize>, glam::Vec3, glam::Vec3)],
+    actor: usize,
+    world_origin: glam::Vec3,
+    head_forward: glam::Vec3,
+) -> ActorEyeCtx {
+    let (eye, forward) = candidates
+        .iter()
+        .find(|(id, _, _)| *id == Some(actor))
+        .map_or((world_origin, head_forward), |(_, p, f)| (*p, *f));
+    ActorEyeCtx {
+        actor,
+        eye,
+        forward,
     }
 }
 
@@ -549,6 +580,7 @@ pub fn present(
     eyes.tracking_entity = 0;
     eyes.tracking_scene = 0;
     let mut actor_targets = BTreeMap::<usize, Selected>::new();
+    let mut in_cone = Vec::new();
     for (owner, mesh_eye, handle, visibility) in &draws {
         // Like retail, only an eye being drawn gets its iris projection (it was culled last frame
         // otherwise); gaze targets stay per actor.
@@ -568,19 +600,13 @@ pub fn present(
             let origin = bone.transform_point3(mesh_eye.eye.origin);
             let head_forward = -bone.transform_vector3(mesh_eye.eye.forward).normalize();
             let world_origin = state.origin + state.rotation * (origin * mesh_eye.scale);
-            let (actor_eye, forward) = candidates
-                .iter()
-                .find(|(id, _, _)| *id == Some(owner.0))
-                .map_or(
-                    (world_origin, state.rotation * head_forward),
-                    |(_, p, f)| (*p, *f),
-                );
-            let ctx = ActorEyeCtx {
-                actor: owner.0,
-                eye: actor_eye,
-                forward,
-            };
-            select_actor_target(&mut eyes, &game, &sim, &ctx, &candidates)
+            let ctx = actor_eye_ctx(
+                &candidates,
+                owner.0,
+                world_origin,
+                state.rotation * head_forward,
+            );
+            select_actor_target(&mut eyes, &game, &sim, &ctx, &candidates, &mut in_cone)
         });
         let local_target =
             Some(state.rotation.inverse() * (selected.rendered - state.origin) / mesh_eye.scale);
@@ -893,5 +919,82 @@ mod tests {
         assert!((p_mid - eye).normalize().dot(forward) >= 0.865);
         let p_end = smooth_gaze(&mut rendered, &ctx, extreme, 0.866, 2.0);
         assert!(((p_end - eye).normalize().dot(forward) - 0.866).abs() < 1e-3);
+    }
+
+    #[test]
+    fn nearest_visible_candidate_picks_closest_unoccluded_target() {
+        let mut world = modkit_core::World::default();
+        world.brushes.push(modkit_core::Brush {
+            contents: 1,
+            planes: vec![
+                modkit_core::Plane {
+                    normal: glam::Vec3::X,
+                    distance: 110.,
+                },
+                modkit_core::Plane {
+                    normal: -glam::Vec3::X,
+                    distance: -90.,
+                },
+                modkit_core::Plane {
+                    normal: glam::Vec3::Y,
+                    distance: 40.,
+                },
+                modkit_core::Plane {
+                    normal: -glam::Vec3::Y,
+                    distance: 40.,
+                },
+                modkit_core::Plane {
+                    normal: glam::Vec3::Z,
+                    distance: 100.,
+                },
+                modkit_core::Plane {
+                    normal: -glam::Vec3::Z,
+                    distance: 100.,
+                },
+            ],
+        });
+        let physics = hl2_simulation::physics::Physics::new(&world);
+        let ctx = ActorEyeCtx {
+            actor: 0,
+            eye: glam::Vec3::new(0., 0., 64.),
+            forward: glam::Vec3::X,
+        };
+        let occluded_near = glam::Vec3::new(200., 0., 64.);
+        let visible_far = glam::Vec3::new(300., 160., 64.);
+        let out_of_cone = glam::Vec3::new(-50., 0., 64.);
+        let candidates = [
+            (Some(0), ctx.eye, ctx.forward),
+            (Some(1), occluded_near, -glam::Vec3::X),
+            (Some(2), visible_far, -glam::Vec3::X),
+            (Some(3), out_of_cone, glam::Vec3::X),
+        ];
+        let mut scratch = Vec::new();
+        assert_eq!(
+            nearest_visible_candidate(&physics, &ctx, &candidates, &mut scratch),
+            Some((Some(2), visible_far))
+        );
+        let visible_near = glam::Vec3::new(60., 0., 64.);
+        let with_clear_near = [
+            (Some(1), occluded_near, -glam::Vec3::X),
+            (Some(4), visible_near, -glam::Vec3::X),
+            (Some(2), visible_far, -glam::Vec3::X),
+        ];
+        assert_eq!(
+            nearest_visible_candidate(&physics, &ctx, &with_clear_near, &mut scratch),
+            Some((Some(4), visible_near))
+        );
+        // Equal-distance visible candidates preserve original candidate order across ties.
+        let tied_a = glam::Vec3::new(60., 20., 64.);
+        let tied_b = glam::Vec3::new(60., -20., 64.);
+        let tied_c = glam::Vec3::new(60., 0., 84.);
+        let tied = [
+            (Some(10), tied_a, -glam::Vec3::X),
+            (Some(11), tied_b, -glam::Vec3::X),
+            (Some(12), tied_c, -glam::Vec3::X),
+        ];
+        assert_eq!(
+            nearest_visible_candidate(&physics, &ctx, &tied, &mut scratch),
+            Some((Some(10), tied_a))
+        );
     }
 }

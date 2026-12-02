@@ -1,32 +1,10 @@
 mod bench;
 mod hitboxes;
 mod ragdolls;
+mod rays;
 mod runtime_spawns;
 mod shadow;
 use super::*;
-#[test]
-fn a_spawned_npc_hull_blocks_rays_and_follows_its_state() {
-    let world = World::default();
-    let mut physics = Physics::new(&world);
-    physics.add_entity_hull(
-        7,
-        Vec3::new(-13., -13., 0.),
-        Vec3::new(13., 13., 72.),
-        Vec3::new(100., 0., 0.),
-    );
-    physics.refresh_entity_queries();
-    let hit = physics.projectile_ray(Vec3::new(0., 0., 36.), Vec3::new(200., 0., 36.), &[]);
-    assert_eq!(hit.map(|h| h.entity), Some(7));
-    assert!(
-        (hit.unwrap().position.x - 87.).abs() < 0.5,
-        "front face at 100 - 13"
-    );
-    physics.set_entity(7, Vec3::new(100., 200., 0.), Quat::IDENTITY, true);
-    physics.refresh_entity_queries();
-    assert!(physics
-        .projectile_ray(Vec3::new(0., 0., 36.), Vec3::new(200., 0., 36.), &[])
-        .is_none());
-}
 use modkit_core::movement::{Input, Player, TICK};
 fn box_surface(min: Vec3, max: Vec3) -> Surface {
     let vertices = (0..8)

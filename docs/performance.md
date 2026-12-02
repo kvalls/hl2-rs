@@ -1,5 +1,44 @@
 # Performance measurements - 2026-10-05
 
+## O18/O47 bitmask sight rays, early-exit LOS, superset pose reuse, and eye-target caching (2026-12-02)
+
+Target `fixed_simulation` (`sim_ai`, `sim_scene`, `eyes`, and studio hitbox setup) CPU cost in heavy crowds on packaged release `bin/hl2-bevy` (`118bc26f` baseline vs HEAD on Apple M1 Pro / Metal):
+
+- **Bitmask sight filtering and early-exit LOS (`crates/hl2-simulation/src/physics/rays.rs`, `ai/host.rs`):** `SIGHT_GROUPS` excludes `NPC_GROUP` in the interaction bitmask before query predicates run, and `masked_ray_blocked` (`intersect_ray().next().is_some()`) short-circuits boolean queries without full closest-hit traversal (`sight_blocked` for `SightWorld::visible`, `ray_blocked` for gaze occlusion). `PhysicsSight::first_solid` uses `filtered_sight_ray` (`SIGHT_GROUPS`) with shared `blocks_sight` filtering.
+- **Per-frame scratch reuse & early-exit gaze fallback (`crates/hl2-bevy/src/eyes.rs`):** `nearest_visible_candidate` reuses a per-frame `in_cone` candidate scratch `Vec` across `eyes::present` calls (removing per-actor allocation), sorts by `(distance.total_cmp, original_ordinal)` to preserve tie-break order, and stops on the first `!ray_blocked` candidate.
+- **Superset partial-mask `PoseMemo` reuse and `eye_cache` (`crates/hl2-simulation/src/entities/choreography/pose.rs`, `choreography.rs`):** `PoseMemo` keys partial-mask (`Some(bones)`) requests by `(actor, rig)` and reuses covering masks via `covers` (retaining broader partial masks on overwrite) so attachment, hitbox, and gaze callers share skeletons within the same tick while full-body requests bypass the memo; `update_heads` adds a pass-local `eye_cache` invalidated per actor after updating `self.heads`.
+- **Precomputed hitbox bone masks and one-shot disable skipping (`crates/hl2-simulation/src/physics/hitboxes.rs`, `gameplay.rs`):** `StudioHitboxSet` caches `rig.hitbox_bones()`, and `pose_studio_hitboxes` skips disabled actors once `disabled_applied` is recorded (invalidated in `set_npc_hitboxes` and `enable_hitboxes`).
+
+### Headless `mixed-crowd.json` (`d1_trainstation_02`, `10 ms` sampler + `--profile`)
+
+Measured under the `10 ms` stack sampler (`20 s` window, `75/75` spawns, `Combat: 41, Alert: 6, dead: 0`):
+
+| Metric | Baseline (`118bc26f`) | Final (HEAD) | Delta |
+|---|---:|---:|---:|
+| Snapshots / fight frame (last 8 windows) | `1429` / `6.10 ms` | `1297` / `6.00 ms` | `-0.10 ms` |
+| `fixed_step` busy samples (`ms/f`) | `472` (`33.0%` / `2.01 ms`) | `266` (`20.5%` / `1.23 ms`) | **`-43.6%` (`-38.8%` ms/f)** |
+| `AiRuntime::think` samples | `67` | `34` | **`-49.3%`** |
+| `pose_npc_hitboxes` (`actor_matrices_of`) | `48` (`43`) | `35` (`33`) | **`-27.1%`** |
+| `Scene::attachment_frames_for_instance` | `43` | `14` | **`-67.4%`** |
+| `eyes::present` ray queries | `37` (`projectile_ray`) | `2` (`ray_blocked`) | **`-94.6%`** |
+| Run-mean `eyes` stage (`--profile`) | `0.320 ms` | `0.235 ms` | **`-26.5%`** |
+| Run-mean `sim_ai` stage | `0.633 ms` | `0.582 ms` | **`-8.1%`** |
+| Run-mean `sim_scene` stage | `0.629 ms` | `0.608 ms` | **`-3.3%`** |
+| Run-mean `sim_hitboxes` stage | `0.383 ms` | `0.385 ms` | flat |
+| Run-mean `sim_physics` stage | `0.854 ms` | `0.782 ms` | `-8.4%` |
+| Run-mean `fixed_simulation` stage | `3.490 ms` | `3.318 ms` | **`-4.9%`** |
+| Run-mean `animation` / `frame_total` | `0.825` / `7.485 ms` | `0.853` / `7.633 ms` | `+0.028` / `+0.148 ms` |
+
+### `scripts/checks/sector_locality.py` (`118bc26f` 1 round vs Final `--rounds 2 --require-local`)
+
+- `crowds` (`80` NPCs) `sim_ai` across the 6 stops: Baseline `[0.223, 0.236, 0.225, 0.275, 0.278, 0.326] ms` vs Round 1 `[0.224, 0.229, 0.221, 0.272, 0.257, 0.283] ms` and Round 2 `[0.205, 0.212, 0.209, 0.255, 0.246, 0.282] ms` (2-round mean `[0.214, 0.221, 0.215, 0.263, 0.251, 0.282] ms`, `-4.0%` to `-13.5%`). `sim_hitboxes` stayed flat on living crowds (`[0.406..0.449]` vs R1 `[0.411..0.450]` / R2 `[0.391..0.459] ms`) because actor `animation_time` advances every tick.
+- `fights` (`80` NPCs): `sim_ai` `[0.710, 0.503, 0.522, 0.445, 0.412, 0.322] ms` -> R1 `[0.693, 0.485, 0.525, 0.393, 0.396, 0.340] ms` / R2 `[0.685, 0.505, 0.402, 0.451, 0.368, 0.355] ms`; `sim_physics` remains the dominant simulation consumer in `fights` (`1.413 / 1.430 ms` at `before-trashcan` vs `1.392 ms` baseline). Because `sector_locality.py` runs with `--uncapped`, `visibility::present` updates `set_pvs` on wall-clock render frames, causing `UpdateEfficiency` / decision phase jitter between runs of the same binary (`seeded` `ai_thinks` `2588` in R1 vs `2590` in R2; R1 matched baseline `fights` engaging counts identically through the first four stops `77, 69, 70, 71` and differed `-2`/`-1` late, while R2 varied `79, 67, 67, 67, 55, 55` with `shots 364/65/29/17/3/0`).
+
+### Verification & remaining gaps
+
+- Final-patch tests passed: `hl2-simulation` (`926 passed; 0 failed; 41 ignored`), `hl2-bevy --lib eyes` (`5 passed; 0 failed`), and targeted packaged replays (`9/9`: `attention`, `monitors-breen-screen`, `pistol-level`, `face-security-1805`, `crossbow`, `physcannon-npc-impact`, `studio-decal-cop`, `trace-bleed-cop-wall`, `flashlight_shadows`); the full `114/114` replay pass ran before trimming the transient live pose-hash check and was **not re-run** on the final tree.
+- Also **not tested** on this revision: `plaza-crowd.json`, a paired same-revision `O32` manhack sweep, multi-round unsampled `mixed-crowd.json` A/B, multi-round baseline `sector_locality.py`, and Windows runtime.
+
 ## Live Canals foreground standing & moving pacing re-capture (2026-12-01, `d574afa6`, O1/O9/O20/O22)
 
 Live foreground `d1_canals_01` session (`a5aa471b04129184`, everyday release `advanced-options,debug-tools`, Apple M1 Pro / Metal, maxed Retina `(3456, 2234)` at 120 Hz, 4x MSAA, full HDR, Advanced motion blur — after Ultra world blur removal, `O20` blur cuts, and `O9` sky warm-up):

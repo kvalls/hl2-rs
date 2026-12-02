@@ -159,3 +159,72 @@ fn runtime_npc_publishes_its_hull_and_studio_hitboxes_without_a_model_shape() {
     );
     assert!(hull_hit.fraction < 1., "the movement hull is published too");
 }
+
+#[test]
+fn pose_studio_hitboxes_uses_hitbox_bones_skips_repeat_disables_and_invalidates() {
+    let mut physics = Physics::new(&hitbox_world());
+    let mut origin = Vec3::ZERO;
+    let mut enabled = true;
+    let mut skin_lift = 0.0f32;
+    let skin_calls = std::cell::Cell::new(0usize);
+
+    let run = |physics: &mut Physics, origin: Vec3, enabled: bool, lift: f32| {
+        physics.pose_studio_hitboxes(
+            |_| Some((Mat4::from_translation(origin), enabled)),
+            |_, _, bones| {
+                skin_calls.set(skin_calls.get() + 1);
+                assert_eq!(bones, &[true]);
+                Some(vec![Mat4::from_translation(Vec3::Z * lift)])
+            },
+        );
+    };
+
+    run(&mut physics, origin, enabled, skin_lift);
+    assert_eq!(skin_calls.get(), 1);
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some_and(|(z, _, _)| (z - 64.).abs() < 0.01));
+
+    skin_lift = 5.0;
+    origin = Vec3::Z * 3.0;
+    run(&mut physics, origin, enabled, skin_lift);
+    assert_eq!(skin_calls.get(), 2, "enabled NPC re-poses hitboxes");
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some_and(|(z, _, _)| (z - 72.).abs() < 0.01));
+
+    enabled = false;
+    run(&mut physics, origin, enabled, skin_lift);
+    run(&mut physics, origin + Vec3::X, enabled, 0.0);
+    assert_eq!(
+        skin_calls.get(),
+        2,
+        "disabled NPC disables once and skips subsequent disabled ticks and skin_for"
+    );
+    physics.refresh_entity_queries();
+    assert_eq!(shot_down(&physics), None);
+
+    enabled = true;
+    run(&mut physics, origin, enabled, skin_lift);
+    assert_eq!(skin_calls.get(), 3, "re-enabled NPC re-poses hitboxes");
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some_and(|(z, _, _)| (z - 72.).abs() < 0.01));
+
+    run(&mut physics, origin, false, skin_lift);
+    physics.enable_hitboxes(0, true);
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some());
+    run(&mut physics, origin, false, skin_lift);
+    physics.refresh_entity_queries();
+    assert_eq!(shot_down(&physics), None);
+
+    physics.set_npc_hitboxes(
+        0,
+        Mat4::from_translation(origin),
+        &[Mat4::from_translation(Vec3::Z * skin_lift)],
+        true,
+    );
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some());
+    run(&mut physics, origin, false, skin_lift);
+    physics.refresh_entity_queries();
+    assert_eq!(shot_down(&physics), None);
+}

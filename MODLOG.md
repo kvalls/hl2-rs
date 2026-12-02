@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-02 — Bitmask sight rays, early-exit LOS, superset PoseMemo, and eye caching (O18/O47)
+
+- Agent/model — Antigravity (Gemini).
+- Changed — Added `SIGHT_GROUPS` (excluding `NPC_GROUP`) and early-exit `masked_ray_blocked` (`sight_blocked`, `ray_blocked`) in `crates/hl2-simulation/src/physics/rays.rs` and `ai/host.rs`; replaced `eyes::present`'s per-actor `nearest_visible_candidate` sorting allocation with per-frame `in_cone` scratch reuse, `(distance.total_cmp, original_ordinal)` tie-breaking, and `!ray_blocked` early exit (`crates/hl2-bevy/src/eyes.rs`); upgraded `PoseMemo` to `(actor, rig)` superset partial-mask sharing among attachment, hitbox, and gaze callers and moved `update_heads` (with pass-local `eye_cache`) into `choreography/pose.rs` (`choreography.rs`); precomputed `hitbox_bones` and added one-shot `disabled_applied` skipping in `physics/hitboxes.rs` + `gameplay.rs` (after dropping a non-performing live pose hash); moved ray tests to `physics/tests/rays.rs` and updated `architecture-baseline.json`.
+- Why — Cut `AiRuntime::think`, `eyes::present`, `Scene::tick`, and disabled hitbox overhead during multi-actor crowd combat without altering first-hit distance on `first_solid` or equal-distance gaze tie-breaks.
+- Tested how — `cargo test -p hl2-simulation` (`926/926`, `41` ignored), `cargo test -p hl2-bevy --lib eyes` (`5/5`), targeted packaged replays (`9/9`), `scripts/checks/sector_locality.py --rounds 2 --require-local`, and `10 ms` macOS `sample` + `--profile` on `test-inputs/performance-research/mixed-crowd.json` vs `118bc26f`, plus `scripts/checks/all.sh` / `validate`.
+- Result — On sampled `mixed-crowd.json`, `fixed_step` busy samples dropped `472 -> 266` (`2.01 -> 1.23 ms/f`, **`-43.6%`**), `AiRuntime::think` `67 -> 34`, `pose_npc_hitboxes` `48 -> 35`, `attachment_frames_for_instance` `43 -> 14`, `eyes::present` ray queries `37 -> 2`, `eyes` stage `0.320 -> 0.235 ms` (`-26.5%`), `sim_ai` `0.633 -> 0.582 ms` (`-8.1%`), and `fixed_simulation` `3.490 -> 3.318 ms` (`-4.9%`). On `sector_locality.py`, `crowds` `sim_ai` improved across all 6 stops (`[0.223..0.326]` baseline vs 2-round mean `[0.214..0.282] ms`).
+- Still broken or not tested — `sim_physics` remains the largest `fights` simulation consumer (`1.413 / 1.430 ms` at `before-trashcan`); full `114`-replay re-run after trimming the live pose hash, multi-round baseline `sector_locality.py`, paired `O32` manhack sweep, `plaza-crowd.json`, multi-round unsampled `mixed-crowd.json`, and Windows runtime are **not tested** (`O18` and `O47` stay `partly done`).
+- Next — Diagnose `sim_physics` breakdown during active `fights` vs settled ragdolls before planning the next `O47`/`O16` cut.
+
 ## 2026-12-02 — Add pending QA and inspection backlog doc
 
 - Agent/model — Antigravity (Gemini), documentation shape aligned with Codex.

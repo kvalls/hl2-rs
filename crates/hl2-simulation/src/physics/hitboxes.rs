@@ -18,6 +18,8 @@ pub(super) struct StudioHitboxSet {
     /// (collider, bone, box center in bone space, bind-pose bone model matrix)
     pub(super) boxes: Vec<(ColliderHandle, usize, Vec3, Mat4)>,
     pub(super) asset_key: String,
+    pub(super) hitbox_bones: Vec<bool>,
+    pub(super) disabled_applied: bool,
 }
 
 impl Physics {
@@ -153,33 +155,48 @@ impl Physics {
             StudioHitboxSet {
                 boxes,
                 asset_key: instance.asset_key(),
+                hitbox_bones: rig.hitbox_bones(),
+                disabled_applied: false,
             },
         );
     }
-    /// Pose every NPC with studio hitboxes in place, avoiding key/list allocations.
+    /// Pose every NPC with studio hitboxes in place, skipping `skin_for` and collider writes
+    /// once an NPC's hitboxes have been disabled until it re-enables or a helper overrides them.
     pub fn pose_studio_hitboxes(
         &mut self,
-        mut pose_for: impl FnMut(usize, &str) -> Option<(Mat4, bool, Vec<Mat4>)>,
+        mut state_for: impl FnMut(usize) -> Option<(Mat4, bool)>,
+        mut skin_for: impl FnMut(usize, &str, &[bool]) -> Option<Vec<Mat4>>,
     ) {
-        for (id, set) in &self.studio_hitboxes {
-            if let Some((frame, enabled, skin)) = pose_for(*id, &set.asset_key) {
-                apply_npc_hitboxes(
-                    &set.boxes,
-                    &mut self.colliders,
-                    &mut self.changed_entity_colliders,
-                    frame,
-                    &skin,
-                    enabled,
-                );
+        for (id, set) in &mut self.studio_hitboxes {
+            let Some((frame, enabled)) = state_for(*id) else {
+                continue;
+            };
+            if !enabled && set.disabled_applied {
+                continue;
             }
+            let skin = if enabled {
+                skin_for(*id, &set.asset_key, &set.hitbox_bones).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            apply_npc_hitboxes(
+                &set.boxes,
+                &mut self.colliders,
+                &mut self.changed_entity_colliders,
+                frame,
+                &skin,
+                enabled,
+            );
+            set.disabled_applied = !enabled;
         }
     }
     /// Pose an NPC's hitboxes from its skinning matrices (bone pose x inverse bind, model
     /// space) and entity frame; `enabled` follows the entity.
     pub fn set_npc_hitboxes(&mut self, id: usize, frame: Mat4, skin: &[Mat4], enabled: bool) {
-        let Some(set) = self.studio_hitboxes.get(&id) else {
+        let Some(set) = self.studio_hitboxes.get_mut(&id) else {
             return;
         };
+        set.disabled_applied = false;
         apply_npc_hitboxes(
             &set.boxes,
             &mut self.colliders,
@@ -191,9 +208,10 @@ impl Physics {
     }
     /// Enables or disables an NPC's hitboxes with the entity, leaving their pose.
     pub(super) fn enable_hitboxes(&mut self, id: usize, enabled: bool) {
-        let Some(set) = self.studio_hitboxes.get(&id) else {
+        let Some(set) = self.studio_hitboxes.get_mut(&id) else {
             return;
         };
+        set.disabled_applied = false;
         for (c, ..) in &set.boxes {
             if (self.colliders.get(*c)).is_some_and(|c| c.is_enabled() != enabled) {
                 let collider = self.colliders.get_mut(*c).expect("hitbox collider");

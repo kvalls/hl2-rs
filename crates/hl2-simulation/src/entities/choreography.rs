@@ -388,56 +388,6 @@ impl Scene {
         }
     }
 
-    /// MaintainLookTargets: blend this tick's interests into each NPC's head control.
-    pub(super) fn update_heads(&mut self, world: &World, dt: f32) {
-        let mut actors: BTreeSet<usize> = self.look_targets.actors().collect();
-        actors.extend(self.heads.keys().copied());
-        for actor in actors {
-            let state = &self.states[actor];
-            if state.killed || !crate::attention::is_flex_actor(self.ent(world, actor).class()) {
-                self.heads.remove(&actor);
-                continue;
-            }
-            // Outside the player's PVS the head control keeps its last values.
-            if !self.look_targets.in_pvs(actor) {
-                continue;
-            }
-            // CAI_BaseActor: eye position from the animated "eyes" attachment; self-interest
-            // and the head frame follow the animated "forward" attachment.
-            let frames = self.attachment_frames(world, actor, &["eyes", "forward"]);
-            let state = &self.states[actor];
-            let eye = frames[0].map_or(state.origin + Vec3::Z * 64., |m| m.w_axis.truncate());
-            let frame = frames[1].map_or(glam::Mat3::from_quat(state.rotation), |m| {
-                glam::Mat3::from_mat4(m)
-            });
-            let forward = frame.x_axis;
-            // Active interests (random, then explicit) at their ramped Interest(), scaled by
-            // HeadTargetValidity; targets are eye positions (CAI_InterestTarget_t::
-            // GetPosition -> EyePosition).
-            let now = self.time;
-            let targets = self
-                .look_targets
-                .active(actor)
-                .filter_map(|interest| {
-                    let value = interest.interest(now);
-                    let position = match interest.target {
-                        crate::attention::Target::Entity(t) if t == actor => {
-                            return Some((forward, value));
-                        }
-                        target => self.look_position(world, target)?,
-                    };
-                    let validity = crate::attention::head_target_validity(eye, forward, position);
-                    Some((position - eye, value * validity))
-                })
-                .collect::<Vec<_>>();
-            let head = self.heads.entry(actor).or_default();
-            head.update(&targets, frame, dt);
-            if targets.is_empty() && head.influence == 0. && head.goal.length() < 0.01 {
-                self.heads.remove(&actor);
-            }
-        }
-    }
-
     /// Sequence sampling uses the paused choreography clock, not wall/game time.
     pub fn animation_time(&self, id: usize) -> f32 {
         let Some(state) = self.states.get(id) else {

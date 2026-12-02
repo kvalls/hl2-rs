@@ -8,7 +8,7 @@ use crate::{
     projectiles::{Attacker, ProjectileSpawn},
 };
 use anyhow::{Context, Result};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use modkit_core::World;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
@@ -2186,24 +2186,21 @@ pub struct NpcHitReport {
 /// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
 /// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
 pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
-    physics.pose_studio_hitboxes(|id, key| {
-        let state = scene.states.get(id)?;
-        let enabled = state.collides();
-        let skin = if enabled {
+    physics.pose_studio_hitboxes(
+        |id| {
+            let state = scene.states.get(id)?;
+            Some((
+                Mat4::from_rotation_translation(state.rotation, state.origin),
+                state.collides(),
+            ))
+        },
+        |id, key, bones| {
             world
                 .rigs
                 .get(key)
-                .map(|rig| scene.actor_matrices_of(rig, id, Some(&rig.hitbox_bones())))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        Some((
-            glam::Mat4::from_rotation_translation(state.rotation, state.origin),
-            enabled,
-            skin,
-        ))
-    });
+                .map(|rig| scene.actor_matrices_of(rig, id, Some(bones)))
+        },
+    );
 }
 /// CBaseEntity::TraceBleed for a bullet/club hit on an NPC: 1/2/4 traces (damage
 /// < 10 / < 25 / more) continuing the shot direction with +/-0.1/0.2/0.3 noise per
