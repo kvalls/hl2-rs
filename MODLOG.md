@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-02 — Record Rust and Bevy QA follow-ups
+
+- Agent/model — Codex desktop, exact model ID not recorded. Review input from Antigravity (Gemini).
+- Changed — Added advisory lint diagnostics, poisoned-lock recovery, and caption preparation as Q5–Q7 in the QA backlog. Linked the Rust and Bevy inspection items from local validation.
+- Why — Preserve concrete follow-ups from the BeautifulRust review for investigation against project evidence.
+- Tested how — Architecture check, repository isolation check, and `git diff --check`.
+- Result — Documentation checks passed.
+- Still broken or not tested — The lint audit, lock recovery paths, and caption resize/filter cases are **not tested** by this documentation change.
+- Next — Inspect each open item against the verification criteria in the backlog.
+
 ## 2026-12-02 — Skip inter-debris ragdoll collisions and resting pose rewrites (O47)
 
 - Agent/model — Antigravity (Gemini).

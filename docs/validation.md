@@ -1,6 +1,6 @@
 # Local validation — 2026-10-05
 
-Pending UI, input, timing, and plugin QA items are tracked in [qa-backlog.md](qa-backlog.md).
+Pending UI, input, timing, plugin, tooling, and Rust/Bevy inspection items are tracked in [qa-backlog.md](qa-backlog.md).
 
 ## Replay positions in bounds (2026-11-28)
 
