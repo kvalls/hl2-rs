@@ -85,29 +85,34 @@ struct Node {
     speed: f32,
 }
 
-/// A cancelled moving goal leaves its speed on the actor: the AI cancels and re-requests in
-/// the same tick when it re-paths, and the motor's velocity outlives the path (only MoveStop,
-/// at arrival or a failure, zeroes it).
+#[derive(Clone, Copy, Default)]
+pub(super) struct MotorState {
+    pub speed: f32,
+    /// Heading of the last successful ground step, independent of the actor's aim.
+    pub heading: Vec2,
+}
+
+/// The motor's velocity outlives an immediate replan.
 pub(super) fn carry(actor: Option<&mut Actor>, goal: &Goal, clock: f64) {
     if let Some(actor) = actor.filter(|_| goal.state == super::GoalState::Moving) {
-        actor.carried = Some((goal.speed, clock));
+        actor.carried = Some((goal.motor, clock));
     }
 }
 
-/// A new goal's starting speed: the one it replaces if that is moving, else a speed carried
-/// from a goal cancelled on this clock, else at rest.
-pub(super) fn starting_speed(
+/// Resume an active or immediately cancelled move. New moves start at rest.
+pub(super) fn starting_motion(
     previous: Option<&Goal>,
     actor: Option<&mut Actor>,
     clock: f64,
-) -> f32 {
+) -> MotorState {
     if let Some(goal) = previous.filter(|g| g.state == super::GoalState::Moving) {
-        return goal.speed;
+        return goal.motor;
     }
     actor
         .and_then(|a| a.carried.take())
         .filter(|&(_, at)| at == clock)
-        .map_or(0., |(speed, _)| speed)
+        .map(|(motion, _)| motion)
+        .unwrap_or_default()
 }
 
 /// The share of this tick's full-speed root-motion travel the motor allows; updates the goal's
@@ -140,20 +145,19 @@ pub(super) fn throttle(
             (w - goal.feet).truncate().normalize_or_zero()
         })
     } else {
-        let yaw = goal.yaw.to_radians();
-        Vec2::new(yaw.cos(), yaw.sin())
+        goal.motor.heading
     };
     let plan = Plan {
         feet: goal.feet,
-        heading: heading * if goal.speed > 0. { 1. } else { 0. },
-        speed: goal.speed,
+        heading: heading * if goal.motor.speed > 0. { 1. } else { 0. },
+        speed: goal.motor.speed,
         waypoints: goal.route.feet.get(goal.next..).unwrap_or(&[]),
         ideal,
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
     };
     let (distance, speed) = step(&plan, dt);
-    goal.speed = speed;
+    goal.motor.speed = speed;
     Ok((distance / (ideal * dt)).clamp(0., 1.))
 }
 

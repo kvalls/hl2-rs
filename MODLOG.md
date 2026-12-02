@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-02 — Preserve NPC travel speed while aiming sideways
+
+- Agent/model — Codex desktop, exact model ID not recorded.
+- Changed — The blended ground motor remembers the last successful ground-step heading separately from the actor's facing and carries it with speed through immediate replans.
+- Why — The motor projected speed against body yaw. Combine aiming across their path repeatedly lost forward speed and advanced their run cycle at about 1% of its normal rate. Source SDK `game/server/ai_blended_movement.cpp` uses motor velocity for the projection.
+- Tested how — Added a straight-run regression with sideways facing and a mid-run replan. Ran the NPC tests and repeated packaged Station 02 plaza captures with eight SMG Combine, eight shotgun Combine, and a rebel squad at two frame caps. Ran the scoped packaged replays, workspace checks, and Windows-target strict Clippy.
+- Result — The original regression moved 1.17 units sideways-facing versus 70.78 forward-facing. The fixed motor matches the forward-facing distance. Clear-path side-on run windows moved at a median of about 2 units/s before and 135–204 after. None of the 16 fixed-build intervals fell below 10 units/s. All six scoped packaged replays passed, as did workspace validation and Windows-target strict Clippy.
+- Still broken or not tested — Combat diverges when actors move differently. Foreground F4 play, owned retail movement trajectory comparison, and Windows runtime are **not tested**.
+- Next — Verify the feel in the owner's original plaza setup if another slowdown is observed.
+
+
 ## 2026-12-02 — Capture Canals foreground sky and flashlight pacing
 
 - Agent/model — Codex desktop, exact model ID not recorded. Foreground play by the owner.

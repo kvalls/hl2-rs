@@ -313,8 +313,8 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
-    /// A moving goal's speed and the clock when it was cancelled (`blended::carry`).
-    carried: Option<(f32, f64)>,
+    /// Motor state preserved when a goal is cancelled and immediately replanned.
+    carried: Option<(blended::MotorState, f64)>,
 }
 struct Goal {
     request: MoveRequest,
@@ -336,8 +336,8 @@ struct Goal {
     /// A jump or climb in progress.
     link: links::GoalLink,
     shaky: bool,
-    /// The motor's current speed (`blended`) and active steer commitment `(blocker, side)`.
-    speed: f32,
+    motor: blended::MotorState,
+    /// The active steer commitment `(blocker, side)`.
     steer: Option<(Option<usize>, f32)>,
 }
 impl Goal {
@@ -749,7 +749,7 @@ impl Controller {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: blended::starting_speed(
+            motor: blended::starting_motion(
                 self.goals.get(&key),
                 self.actors.get_mut(&key.actor),
                 self.clock,
@@ -1063,8 +1063,8 @@ fn advance<W: NpcCollisionWorld>(
         goal.contact_normal = movement.normal;
         if actual > 0.0001 {
             goal.yaw = direction.y.atan2(direction.x).to_degrees();
-            // Partial travel can precede a blocked substep. Only consumed travel
-            // advances the animation; the obstruction immediately restores idle.
+            goal.motor.heading = direction.truncate();
+            // Only the travel completed before an obstruction advances the animation.
             goal.animation_time += consumed * (actual / amount).clamp(0., 1.);
         }
         if !movement.completed {
@@ -1264,7 +1264,7 @@ pub(crate) mod tests {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: 0.,
+            motor: blended::MotorState::default(),
             steer: None,
         };
         // Every scan point lies beyond 12 ft: the first (forced) pass skips to the next
@@ -1426,6 +1426,32 @@ pub(crate) mod tests {
         assert_eq!(feet, before.feet);
         assert!(!controller.status(key(1)).unwrap().is_arrived());
     }
+    #[test]
+    fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
+        let physics = Physics::new(&world(vec![]));
+        let travel = |yaw_degrees| {
+            let mut controller = make_controller(None);
+            controller.set_accel(7, Some(blended::Accel::PlusFifty));
+            let mut actor = pose(Vec3::ZERO);
+            actor.yaw_degrees = yaw_degrees;
+            let destination = request(Vec3::X * 400.);
+            controller.request(key(1), destination.clone(), actor, &physics, &[]);
+            for tick in 0..80 {
+                if tick == 40 {
+                    controller.cancel(key(1));
+                    controller.request(key(1), destination.clone(), actor, &physics, &[]);
+                }
+                let updates = controller.tick(&physics, &[actor], &[], 0.015, false);
+                actor.feet = updates.last().unwrap().feet;
+            }
+            actor.feet.x
+        };
+        let forward = travel(0.);
+        let sideways = travel(90.);
+        assert!(forward > 30., "{forward}");
+        assert!((sideways - forward).abs() < 0.01, "{sideways} vs {forward}");
+    }
+
     #[test]
     fn playback_rate_scales_the_move_and_a_pause_holds_the_goal() {
         let physics = Physics::new(&world(vec![]));

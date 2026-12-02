@@ -1,5 +1,20 @@
 # STATUS
 
+## Combine slow motion while aiming sideways (2026-12-02)
+
+The ground motor preserves travel direction separately from body yaw,
+including across an immediate replan. The former speed projection treated
+an aiming turn as a change in path and could drain speed every tick.
+Source SDK `game/server/ai_blended_movement.cpp` projects against motor
+velocity. In packaged Station 02 plaza captures with SMG and shotgun
+Combine, clear-path sideways run intervals went from a median of
+1.99–2.06 units/s to 135–204 units/s at two frame caps. All 111 baseline
+intervals in that filter were under 10 units/s. None of the 16 fixed-build
+intervals were. Moving actors changed the combat outcome, so these are
+diagnostic windows rather than a frame-performance comparison. Foreground
+F4 play and Windows runtime are **not tested**.
+
+
 ## Named agent status messages (2026-12-01)
 
 An agent can name its own status line and gameplay caption. The watcher uses the
