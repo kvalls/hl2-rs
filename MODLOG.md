@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-01 — Live foreground Canals standing & moving pacing verification (O1/O9/O20/O22)
+
+- Agent/model — Antigravity (Gemini).
+- Changed — Recorded live foreground `d1_canals_01` standing and moving `pacing` traces at `d574afa6` (`docs/performance.md`, `docs/optimization-backlog.md`), closing `O22` and updating `O1`, `O9`, and `O20`.
+- Why — Verify live 120 Hz frame pacing and GPU budget on `d1_canals_01` after Ultra world blur removal, `O20` viewmodel blur reductions, and `O9` sky warm-up.
+- Tested how — Foreground `bin/hl2-bevy` (`advanced-options,debug-tools`, maxed Retina `(3456, 2234)` / 120 Hz, 4x MSAA, full HDR, Advanced motion blur) running a 4-task objectives plan (`standing_prep`, `standing`, `prepare_move`, `outdoor_action`) with sequential `10 s` standing and `15 s` moving Metal System Traces plus `resources.jsonl` sampling, followed by `validate.sh`.
+- Result — Standing (`1,253` shown): **`99.6%`** (`1,248`) 1-refresh, `9` repeated refreshes, **`119.1 FPS` effective**, GPU busy **mean `5.56`, p95 `6.66`, p99 `7.24 ms`** (`1/1,256 > 8.33 ms`); Moving (`1,843` shown): **`99.6%`** (`1,836`) 1-refresh, `15` repeated refreshes, **`119.0 FPS` effective**, GPU busy **mean `5.18`, p95 `6.28`, p99 `8.22 ms`** (`17/1,847 > 8.33 ms`), active `viewmodel_animation_blur` `0.453 ms` (`0.811` p99) and `weapon_reduce_4` `0.068 ms/f` (up from `423f463c`'s `89.3%` / `250` repeated / `103.9 FPS` and `11.62 ms` p99).
+- Still broken or not tested — `report.json` (`--profile` CPU stages / live `pipeline_compiles`) was not flushed on exit; the `moving` Metal slice ran in non-sky leaves with the flashlight off (`simple_pass_3d` and `shadow_spot_light_0` `0/f`); Windows runtime is **not tested**.
+- Next — Profile heavy-combat `fixed_simulation` CPU scaling (`O18`/`O47`) on `sector_locality.py` and `mixed-crowd.json`.
+
 ## 2026-12-01 — Warm 2D/3D skybox variants behind loading cover on indoor spawns (O9)
 
 - Agent/model — Antigravity (Gemini).

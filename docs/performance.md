@@ -1,5 +1,31 @@
 # Performance measurements - 2026-10-05
 
+## Live Canals foreground standing & moving pacing re-capture (2026-12-01, `d574afa6`, O1/O9/O20/O22)
+
+Live foreground `d1_canals_01` session (`a5aa471b04129184`, everyday release `advanced-options,debug-tools`, Apple M1 Pro / Metal, maxed Retina `(3456, 2234)` at 120 Hz, 4x MSAA, full HDR, Advanced motion blur — after Ultra world blur removal, `O20` blur cuts, and `O9` sky warm-up):
+
+- Completed 4-task session plan (`standing_prep` 2 s, `standing` 12 s, `prepare_move` 6 s, `outdoor_action` 25 s) plus two sequential Metal System Traces (`10 s` standing, `15 s` moving). `resources.jsonl` (`566` samples over `567.3 s`): CPU `171.2%` mean / `183.6%` p50, RSS `450.7 MB` mean / `1035.4 MB` max, GPU `76.1%` mean / `79.0%` p50, GPU memory `1346.5 MB` mean / `1925.6 MB` max, swap delta `+161.4 MB` (`1193.8 -> 1355.2 MB`).
+
+| Metric | Capture 5 (`aa2a7eec`, outdoor moving) | Slowdown slice (`423f463c`, moving) | Standing (`d574afa6`, 10 s Metal) | Moving (`d574afa6`, 15 s Metal) |
+|---|---:|---:|---:|---:|
+| Displayed frames (`120 Hz`) | `1,753` | `1,613` | `1,253` | `1,843` |
+| 1-refresh frames | `94.9%` (`1,664`) | `89.3%` (`1,441`) | **`99.6%`** (`1,248`) | **`99.6%`** (`1,836`) |
+| Multi-refresh frames | `84` (2x), `2` (3x), `3` (4x) | `166` (2x), `1` (3x), `1` (5x), `3` (6x), `1` (64x) | `3` (2x), `2` (4x) | `4` (2x), `1` (4x), `2` (5x) |
+| Repeated refreshes / effective FPS | `97` / `113.7 FPS` | `250` / `103.9 FPS` | **`9` / `119.1 FPS`** | **`15` / `119.0 FPS`** |
+| GPU busy mean / p50 (`ms`) | `6.86` / `6.36` | `7.32` / `7.17` | `5.56` / `5.52` | **`5.18` / `5.20`** |
+| GPU busy p95 / p99 / max (`ms`) | `10.34` / `11.43` / `12.46` | `10.21` / `11.62` / `15.58` | **`6.66` / `7.24`** / `9.85` | **`6.28` / `8.22`** / `12.79` |
+| GPU frames `> 8.33 ms` | `322/1,755` (`18.3%`) | `348/1,634` (`21.3%`) | **`1/1,256` (`0.08%`)** | **`17/1,847` (`0.92%`)** |
+| `main_pass_3d` Frag + Vert (`ms/f`) | `2.685 + 0.479` (`2.0/f`) | `2.958 + 0.192` (`2.0/f`) | `2.093 + 0.406` (`2.0/f`) | `2.329 + 0.405` (`2.0/f`) |
+| `early prepass` Frag + Vert (`ms/f`) | `0.936 + 0.333` (`1.0/f`) | `0.495 + 0.057` (`1.0/f`) | `0.449 + 0.056` (`1.0/f`) | `0.485 + 0.055` (`1.0/f`) |
+| `viewmodel_animation_blur` Frag (`ms/f`, active mean / p99) | `0.502` (`2.293` / `4.098`, `0.2/f`) | `1.354` (`1.387` / `4.210`, `1.0/f`) | `0.453` (`0.483` / `0.924`, `0.9/f`) | **`0.369` (`0.453` / `0.811`, `0.8/f`)** |
+| `weapon_reduce_4` Frag (`ms/f`, active mean / p99) | `~0.25` | `0.682` (`0.702` / `1.744`, `1.0/f`) | `0.142` (`0.152` / `0.203`, `0.9/f`) | **`0.068` (`0.083` / `0.140`, `0.8/f`)** |
+| `weapon_reduce_32` / `weapon_motion_dilate` Frag (`ms/f`) | `~0.25` combined | `0.199` / `0.071` | `0.130` / `0.191` | `0.079` / `0.116` |
+| `source_motion_blur` Frag (`ms/f`) | `~1.112` (`0.9/f` Ultra world) | `0.403` (`1.300` mean, `0.3/f`) | `0.082` (`1.337` mean, `0.1/f`) | `0.153` (`1.322` mean, `0.1/f` camera only) |
+| `source_bloom` Frag + Vert (`ms/f`) | `0.512 + 0.107` (`4.1/f`) | `0.350 + 0.061` (`4.1/f`) | `0.629 + 0.055` (`4.1/f`) | `0.618 + 0.055` (`4.1/f`) |
+| `simple_pass_3d` (`SkyCamera`) Frag + Vert (`ms/f`) | `0.508 + 0.071` (`1.0/f`) | `—` | `0.600 + 0.068` (`1.0/f`) | `0` (non-sky portion of run) |
+
+- **Notes & gaps:** Neither the standing nor moving slice used the flashlight (`shadow_spot_light_0` `0/f`), and the `15 s` moving slice covered non-sky leaves (`simple_pass_3d` `0/f`). Because `--report` (`report.json`) was not flushed when the live window closed, live `--profile` CPU stage distributions and live `pipeline_compiles` counts from that session are **not tested**; however, headless `d1_canals_01` (`spawn_sky_visibility` `false/false -> frames_2d=6, frames_3d=6`) and `pvs-walk.json` (`d1_trainstation_02`, `frames_2d=1235, frames_3d=1235`) at `d574afa6` both verified `pipeline_compiles.total = 0` (`dropped_events = 0`).
+
 ## O20 tight viewmodel bounds, sub-rect snapshot, and blur shader reduction (2026-12-01)
 
 Target viewmodel motion reconstruction cost at maxed Retina (`3456x2168`, 4x MSAA, full HDR, Advanced motion blur, Apple M1 Pro / Metal) in `plugins/hl2-advanced-options`:
