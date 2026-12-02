@@ -1,5 +1,47 @@
 # Performance measurements - 2026-10-05
 
+## Live Canals sky and flashlight pacing (2026-12-02, O1/O9)
+
+Apple M1 Pro / Metal, ordinary release `74eb8c1a75fe0415` (runtime
+`cae38f28`, checkout `7c1c203f`), `d1_canals_01` at 3456×2168
+render resolution, 3456×2234 surface at 120 Hz, full HDR, 4× MSAA and
+motion blur. Four guided tasks completed in 93.7 seconds of live play.
+Two 10-second foreground Metal System Traces began after the outdoors
+marker and the deliberate flashlight-on marker. The game exited
+cleanly and wrote the release profile.
+
+| Metal window | Displayed frames | 1-refresh frames | Repeated refreshes | Effective FPS | GPU busy mean / p95 / p99 (ms) |
+|---|---:|---:|---:|---:|---:|
+| First outdoor window, mixed flashlight state | 1,193 | 94.7% | 69 | 113.4 | 6.44 / 7.88 / 8.50 |
+| Flashlight on | 864 | 57.8% | 373 | 83.8 | 7.98 / 9.15 / 9.73 |
+
+The player briefly turned on the flashlight during the first outdoor
+hold. The hold took 28.1 seconds to accumulate its final uninterrupted
+21 seconds. The external recorder ran for its original 10 seconds.
+Classifying the game frames by `shadow_spot_light_0` within each
+`hud_pass_2d` boundary gives:
+
+| Window and spotlight pass | GPU frames | Mean / p95 / p99 GPU busy (ms) | Over 8.33 ms |
+|---|---:|---:|---:|
+| First, without pass | 1,020 | 6.27 / 7.50 / 7.90 | 4 / 1,020 |
+| First, with pass | 175 | 7.38 / 8.50 / 9.52 | 17 / 175 |
+| Second, with pass | 867 | 7.98 / 9.15 / 9.73 | 274 / 867 |
+
+The shadow encoder in the second trace averaged 0.152 ms vertex and
+0.047 ms fragment per game frame. The traces include player movement
+and changing views. The grouped results show the flashlight pressure
+on this route and leave a matched fixed-view comparison open.
+
+The release profiler recorded zero pipeline compiles and zero dropped
+compile events across the playthrough. Complete one-second frame windows
+averaged 119.9 FPS approaching the canal, 115.8 in the first outdoor
+objective and 93.8 in the flashlight-on objective. These are frame-loop
+rates. Across all 12,990 profiled frame samples, frame mean was 8.90 ms,
+p95 bounded by 12.50, p99 bounded by 17.00 and max 58.76 ms. The worst
+sample came after the objectives. This release capture has stage maxima.
+Per-system trace attribution and Windows runtime are **not tested**.
+O1 and O9 remain partly done.
+
 ## O18 paired NPC scaling and sight-ray verification (2026-12-02)
 
 Apple M1 Pro / Metal, packaged everyday release, Station 02 at 1920×1080.

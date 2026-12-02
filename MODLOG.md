@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-02 — Capture Canals foreground sky and flashlight pacing
+
+- Agent/model — Codex desktop, exact model ID not recorded. Foreground play by the owner.
+- Changed — Recorded the O1/O9 Canals foreground run, GPU and display timing, and pipeline compile counts.
+- Why — Verify the sky and flashlight path after the pipeline warm-up changes and identify remaining frame cost.
+- Tested how — Everyday release profile, guided four-task playthrough, two 10-second foreground Metal System Traces, resource sampling, and clean quit. Exported both traces and split the first window by spotlight-shadow pass after unintended toggles.
+- Result — Zero recorded pipeline compiles or dropped events. GPU busy p99 7.90 ms for first-window frames without the pass and 9.73 ms in the flashlight-on trace, which showed 83.8 effective FPS.
+- Still broken or not tested — View and gameplay changed between windows. Matched fixed-view flashlight A/B, per-system stall attribution, and Windows runtime are **not tested**.
+- Next — Isolate flashlight cost with matched scenery and measure the remaining frame spikes.
+
+
 ## 2026-12-02 — Verify O18 across NPC populations and count optimized sight stacks
 
 - Agent/model — Codex desktop, exact model ID not recorded.
