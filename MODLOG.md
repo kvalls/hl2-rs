@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-02 — Skip inter-debris ragdoll collisions and resting pose rewrites (O47)
+
+- Agent/model — Antigravity (Gemini).
+- Changed — Tagged ragdoll bodies in `WorldSideMaterials::ragdoll_bodies` (`crates/hl2-simulation/src/physics.rs`) with `(serial, debris)` (`2984 -> 2983` lines; updated `scripts/checks/architecture-baseline.json`); updated `filter_contact_pair` (`crates/hl2-simulation/src/physics/hooks.rs`) to skip inter-ragdoll collisions when both are debris (`sa != sb && da && db`) while keeping intra-ragdoll `CRagdollCollisionRules` pairs and debris-vs-solid `prop_ragdoll` / solid-vs-solid pairs; added `SF_RAGDOLLPROP_DEBRIS` (`4`) and `Ragdoll::pose_settled` (`crates/hl2-simulation/src/ragdolls.rs`) so sleeping ragdolls write their final pose once and skip matrix recomputation and `scene.ragdoll_frame` advances until woken or removed; added unit tests in `crates/hl2-simulation/src/physics/tests/ragdolls.rs` and `crates/hl2-simulation/src/ragdolls.rs`.
+- Why — Overlapping client ragdolls collided full-contact across corpses, keeping corridors simulating and burning solver/narrow-phase time in `sim_physics`, while sleeping corpses unnecessarily refreshed `ragdoll_matrices` and invalidated render pose signatures in `post_physics_impacts` every tick.
+- Tested how — `cargo test -p hl2-simulation` (`928` + strengthened ragdoll tests `12/12`), `13/13` targeted packaged physics/ragdoll replays (`crossbow`, `pallet-*`, `physcannon*`, `crate-*`), `scripts/checks/sector_locality.py --rounds 2 --require-local`, `10 ms` macOS `sample` + `--profile` on `mixed-crowd.json`, `validate.sh`, and `check_windows.sh`.
+- Result — On `sector_locality.py` (`fights` vs `bc47a7a2`), `sim_physics` dropped in `plaza` (`1.288 / 1.118 -> 0.841 / 0.753 ms`), `playground-corridor` (`1.204 / 1.354 -> 0.778 / 0.534 ms`), and `playground` (`0.683 / 1.107 -> 0.601 / 0.332 ms`) as resting simulating ragdolls fell (`6 -> 2 / 1`), while active-dying `before-trashcan` held `1.388 / 1.431 ms`; on sampled `mixed-crowd.json`, `forced_sleeps` dropped `29 -> 22`, `StagedIslandSolver` `9.4% -> 7.0%`, `sim_physics 0.782 -> 0.773 ms`, `frame_total 7.633 -> 7.838 ms`.
+- Still broken or not tested — Active-dying `before-trashcan` `sim_physics` remains `~1.4 ms/tick` (`8–10` concurrently falling jointed ragdolls); matched awake-vs-settled control, full `114`-replay re-run, multi-round unsampled `mixed-crowd.json`, live Canals pacing, and Windows runtime are **not tested** (`O47` stays `partly done`).
+- Next — Investigate reducing active falling ragdoll solver cost or await live Canals foreground capture.
+
 ## 2026-12-02 — Attribute O47 combat physics cost
 
 - Agent/model — Codex desktop, exact model ID not recorded.

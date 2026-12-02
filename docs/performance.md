@@ -1,5 +1,34 @@
 # Performance measurements - 2026-10-05
 
+## O47 debris ragdoll-vs-ragdoll collision parity and sleeping pose skip (2026-12-02)
+
+Follow-up on `O47` combat physics (`bc47a7a2` / `d07b5916` -> HEAD on Apple M1 Pro / Metal, `crates/hl2-simulation/src/{physics.rs,physics/hooks.rs,ragdolls.rs}`):
+
+- **Debris ragdoll-vs-ragdoll filtering (`physics.rs`, `physics/hooks.rs`, `ragdolls.rs`):** `WorldSideMaterials::ragdoll_bodies` stores `(serial, debris)` via `spawn_ragdoll` (`true` for client ragdolls and gibs, `flags & SF_RAGDOLLPROP_DEBRIS != 0` with `SF_RAGDOLLPROP_DEBRIS = 4` for `prop_ragdoll`), and `filter_contact_pair` skips inter-ragdoll contact pairs when `(sa != sb && da && db)` while preserving intra-ragdoll `CRagdollCollisionRules` self-pairs and debris-vs-solid `prop_ragdoll` / solid-vs-solid pairs (`sim_physics` collision/island step savings).
+- **Sleeping-ragdoll `Ragdolls::update` skip (`ragdolls.rs`):** `Ragdoll::pose_settled` tracks whether a resting ragdoll's final pose has been written to `scene.ragdoll_matrices`, skipping matrix recomputation and `scene.ragdoll_frame` advances once all bodies sleep until removed or woken (`post_physics_impacts` / `fixed_simulation` / render pose-signature savings, outside `sim_physics`).
+
+### `scripts/checks/sector_locality.py` (`bc47a7a2` vs candidate `--rounds 2 --require-local`, `fights`)
+
+| Stop (`fights`, 80 NPCs) | Baseline `sim_physics` R1 / R2 (`ms/tick`) | Candidate `sim_physics` R1 / R2 (`ms/tick`) | Baseline -> Candidate simulating ragdolls (R1 / R2 end) |
+|---|---:|---:|---|
+| `before-trashcan` | `1.413 / 1.430` | `1.388 / 1.431` | `9 / 9` (`21–22` spawned falling) -> `10 / 9` |
+| `backyard` | `1.229 / 1.291` | `1.237 / 1.181` | `9` -> `6 / 8` |
+| `plaza-hall` | `0.943 / 1.280` | `0.975 / 1.151` | `5` -> `6 / 5` |
+| `plaza` | `1.288 / 1.118` | **`0.841 / 0.753`** (`-34.7%` / `-32.6%`) | `7` -> `3 / 3` |
+| `playground-corridor` (`0` shots) | `1.204 / 1.354` | **`0.778 / 0.534`** (`-35.4%` / `-60.6%`) | `6` -> `2 / 1` |
+| `playground` (`0` shots) | `0.683 / 1.107` | **`0.601 / 0.332`** (`-12.0%` / `-70.0%`) | `2` -> `1 / 0` |
+
+In `before-trashcan` and `backyard`, `8–10` freshly spawned ~16-body ragdolls are actively falling against floor geometry simultaneously, so active-dying `sim_physics` remains `~1.2–1.4 ms/tick` (`fixed_simulation` `4.464 / 4.537` vs `4.459 / 4.520 ms`). Once corpses rest in a shared corridor/playground (`plaza` onward), eliminating corpse-on-corpse piling drops simulating ragdoll count (`6 -> 2 / 1`) and `sim_physics` (`-33%` to `-70%`), bringing Round 2 `playground-corridor` `fixed_simulation` from `3.851 -> 2.879 ms` (`frame_p95 7.837 -> 6.759 ms`) and `playground` `fixed_simulation` from `3.288 -> 2.409 ms` (`frame_p95 7.505 -> 6.608 ms`).
+
+### Headless `mixed-crowd.json` (`d1_trainstation_02`, `10 ms` sampler + `--profile`)
+
+Measured under the `10 ms` stack sampler (`20 s` window, `76/76` spawns, `Combat: 41, Alert: 6, dead: 0`): `ragdolls.forced_sleeps` fell **`29 -> 22`** (`-24.1%`), `StagedIslandSolver` share of `fixed_step` fell **`9.4% -> 7.0%`**, `NarrowPhase::compute_contacts > process_pair` fell **`7.5% -> 4.9%`**, and `Ragdolls::update` dropped out of the top-25 `fixed_step` entries (`3 -> <2`); sampled stage means shifted `sim_physics 0.782 -> 0.773 ms`, `sim_ai 0.582 -> 0.570 ms`, `fixed_simulation 3.318 -> 3.418 ms`, `fight frame 6.00 -> 6.24 ms`, and `frame_total 7.633 -> 7.838 ms` (higher wall-clock sampling jitter under the 20s sampler).
+
+### Verification & remaining gaps
+
+- `hl2-simulation` unit tests passed (including `debris_ragdolls_ignore_each_other_while_solid_ragdolls_still_collide` covering debris-vs-debris, solid-vs-solid, debris-vs-solid, and same-serial self-collision pairs, and `sleeping_ragdoll_skips_update_and_frame_bump_until_woken` covering spawned-asleep, awake-to-sleep, woken active corpses, and `prop_ragdoll` entries), `validate.sh`, `check_windows.sh`, and `13/13` targeted physics/ragdoll replays (`crossbow`, `pallet-*`, `physcannon*`, `crate-*`) passed.
+- **Not tested:** a controlled same-population awake-vs-settled ragdoll benchmark, multi-round unsampled `mixed-crowd.json` A/B, full `114`-replay re-run, live Canals sky+flashlight pacing, and Windows runtime.
+
 ## O47 physics during active combat and after ragdolls settle (2026-12-02)
 
 Packaged release `bc47a7a2` on macOS Apple M1 Pro / Metal, Station 02, 1920×1080.

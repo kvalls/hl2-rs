@@ -537,9 +537,8 @@ pub struct WorldSideMaterials {
     /// (PhysDisableEntityCollisions on g_PhysWorldObject), which also owns the static
     /// props, so these bodies ignore every static collider without an entity.
     pub world_disabled_bodies: std::collections::HashSet<RigidBodyHandle>,
-    /// Ragdoll bodies (ragdoll serial) and the body pairs of one ragdoll that collide
-    /// (CRagdollCollisionRules), both orders.
-    pub ragdoll_bodies: HashMap<RigidBodyHandle, u64>,
+    /// Ragdoll bodies `(serial, debris)` and colliding same-ragdoll pairs (`CRagdollCollisionRules`).
+    pub ragdoll_bodies: HashMap<RigidBodyHandle, (u64, bool)>,
     pub ragdoll_pairs: std::collections::HashSet<(RigidBodyHandle, RigidBodyHandle)>,
 }
 impl WorldSideMaterials {
@@ -1822,7 +1821,7 @@ impl Physics {
         model: &modkit_core::RagdollModel,
         poses: &[(Vec3, Quat)],
         velocity: Vec3,
-        serial: u64,
+        tag: (u64, bool),
     ) -> Vec<RigidBodyHandle> {
         let mut handles = Vec::with_capacity(model.bodies.len());
         for (body, &(position, rotation)) in model.bodies.iter().zip(poses) {
@@ -1894,7 +1893,7 @@ impl Physics {
             if let Some(b) = self.bodies.get_mut(handle) {
                 b.recompute_mass_properties_from_colliders(&self.colliders);
             }
-            self.world_sides.ragdoll_bodies.insert(handle, serial);
+            self.world_sides.ragdoll_bodies.insert(handle, tag);
             handles.push(handle);
         }
         if handles.len() != model.bodies.len() {

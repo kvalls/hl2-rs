@@ -73,6 +73,8 @@ pub struct Ragdoll {
     friction: AnimatedFriction,
     /// CRagdoll::CheckSettleStationaryRagdoll.
     settle: Settle,
+    /// Matrix pose already synced while sleeping (`ragdoll_matrices` needs no rewrite until woken).
+    pose_settled: bool,
 }
 
 /// CRagdoll's m_vecLastOrigin and m_flLastOriginChangeTime.
@@ -115,6 +117,7 @@ impl Ragdoll {
             fade: None,
             friction: AnimatedFriction::default(),
             settle: Settle::new(born),
+            pose_settled: false,
         }
     }
 }
@@ -273,7 +276,7 @@ impl Ragdolls {
             .filter(|v| v.length() < 1000.)
             .unwrap_or(Vec3::ZERO);
         self.serial += 1;
-        let bodies = physics.spawn_ragdoll(world, model, &poses, velocity, self.serial);
+        let bodies = physics.spawn_ragdoll(world, model, &poses, velocity, (self.serial, true));
         if bodies.len() != model.bodies.len() {
             physics.remove_ragdoll(&bodies);
             self.skipped += 1;
@@ -373,7 +376,7 @@ impl Ragdolls {
             })
             .collect();
         self.serial += 1;
-        let bodies = physics.spawn_ragdoll(world, model, &poses, Vec3::ZERO, self.serial);
+        let bodies = physics.spawn_ragdoll(world, model, &poses, Vec3::ZERO, (self.serial, true));
         if poses.len() != model.bodies.len() || bodies.len() != model.bodies.len() {
             physics.remove_ragdoll(&bodies);
             self.skipped += 1;
@@ -473,7 +476,13 @@ impl Ragdolls {
                 })
                 .collect();
             self.serial += 1;
-            let bodies = physics.spawn_ragdoll(world, model, &poses, Vec3::ZERO, self.serial);
+            let bodies = physics.spawn_ragdoll(
+                world,
+                model,
+                &poses,
+                Vec3::ZERO,
+                (self.serial, flags & SF_RAGDOLLPROP_DEBRIS != 0),
+            );
             if poses.len() != model.bodies.len() || bodies.len() != model.bodies.len() {
                 physics.remove_ragdoll(&bodies);
                 self.props_skipped.push((id, "solids"));
@@ -605,6 +614,7 @@ impl Ragdolls {
                 physics.remove_body(anchor);
             }
             scene.ragdoll_matrices.remove(&id);
+            scene.ragdoll_frame = scene.ragdoll_frame.wrapping_add(1);
             self.removed += 1;
         }
     }
@@ -775,7 +785,15 @@ impl Ragdolls {
                 self.forced_sleeps += 1;
             }
         }
-        for (&id, ragdoll) in self.active.iter().chain(&self.props) {
+        let mut changed = false;
+        for (&id, ragdoll) in self.active.iter_mut().chain(self.props.iter_mut()) {
+            let awake = ragdoll
+                .bodies
+                .iter()
+                .any(|h| physics.ragdoll_body_center(*h).is_some_and(|(_, a)| a));
+            if !awake && ragdoll.pose_settled && scene.ragdoll_matrices.contains_key(&id) {
+                continue;
+            }
             let Some(poses) = physics.ragdoll_poses(&ragdoll.bodies) else {
                 continue;
             };
@@ -810,8 +828,12 @@ impl Ragdolls {
                     .map(|(m, inverse_bind)| to_model * *m * *inverse_bind)
                     .collect(),
             );
+            ragdoll.pose_settled = !awake;
+            changed = true;
         }
-        scene.ragdoll_frame = scene.ragdoll_frame.wrapping_add(1);
+        if changed {
+            scene.ragdoll_frame = scene.ragdoll_frame.wrapping_add(1);
+        }
     }
 }
 /// C_BaseAnimating::BecomeRagdollOnClient's boneDt.
@@ -894,7 +916,8 @@ fn bone_velocity(previous: Mat4, current: Mat4, dt: f32) -> (Vec3, Vec3) {
     };
     ((end - start) / dt, axis * angle / dt)
 }
-/// SF_RAGDOLLPROP_STARTASLEEP (SDK physics_prop_ragdoll.cpp).
+/// SF_RAGDOLLPROP_DEBRIS / SF_RAGDOLLPROP_STARTASLEEP (SDK physics_prop_ragdoll.cpp).
+const SF_RAGDOLLPROP_DEBRIS: u32 = 4;
 const SF_RAGDOLLPROP_STARTASLEEP: u32 = 0x10000;
 
 /// CRagdollProp::InitRagdoll's angleOverride ("index,pitch yaw roll,index,..."): each
@@ -1153,6 +1176,7 @@ mod tests {
                     fade: None,
                     friction: AnimatedFriction::default(),
                     settle: Settle::new(0.),
+                    pose_settled: false,
                 },
             );
         }
@@ -1172,5 +1196,131 @@ mod tests {
         assert_eq!(ragdolls.active.len(), 8);
         assert_eq!(ragdolls.fading(), 0);
         assert_eq!(ragdolls.removed, 2);
+    }
+
+    #[test]
+    fn sleeping_ragdoll_skips_update_and_frame_bump_until_woken() {
+        let world = World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_metropolice".into()),
+                    ("origin".into(), "0 0 20".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        scene.states[0].killed = true;
+        let mut physics = Physics::new(&world);
+        let cube = modkit_core::ConvexPiece {
+            vertices: (0..8)
+                .map(|i| {
+                    Vec3::new(
+                        if i & 1 == 0 { -4. } else { 4. },
+                        if i & 2 == 0 { -4. } else { 4. },
+                        if i & 4 == 0 { -4. } else { 4. },
+                    )
+                })
+                .collect(),
+            indices: Vec::new(),
+        };
+        let mut model_data = RagdollModel {
+            bodies: vec![modkit_core::RagdollBody {
+                bone: 0,
+                pieces: vec![cube],
+                mass: 5.,
+                inertia: 1.,
+                damping: 0.,
+                rotdamping: 0.,
+                surfaceprop: "default".into(),
+                compact_inertia: None,
+            }],
+            joints: Vec::new(),
+            self_collisions: false,
+            collision_pairs: Vec::new(),
+            animated_friction: None,
+        };
+        let make_ragdoll = |bodies, model: &Arc<RagdollModel>, serial| Ragdoll {
+            model: model.clone(),
+            bodies,
+            parents: vec![None],
+            locals: vec![Mat4::IDENTITY],
+            inverse_binds: vec![Mat4::IDENTITY],
+            scale: 1.,
+            serial,
+            born: 0.,
+            pins: Vec::new(),
+            fade: None,
+            friction: AnimatedFriction::default(),
+            settle: Settle::new(0.),
+            pose_settled: false,
+        };
+        let model = Arc::new(model_data.clone());
+        let bodies = physics.spawn_ragdoll(
+            &world,
+            &model,
+            &[(Vec3::new(0., 0., 20.), Quat::IDENTITY)],
+            Vec3::ZERO,
+            (1, true),
+        );
+        physics.ragdoll_sleep(&bodies);
+        let mut ragdolls = Ragdolls::default();
+        ragdolls
+            .active
+            .insert(0, make_ragdoll(bodies.clone(), &model, 1));
+        scene.ragdoll_matrices.insert(0, vec![Mat4::IDENTITY]);
+        let f0 = scene.ragdoll_frame;
+        ragdolls.update(&mut scene, &mut physics);
+        let f1 = scene.ragdoll_frame;
+        assert_eq!(f1, f0 + 1, "spawned-asleep first update syncs initial pose");
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(
+            scene.ragdoll_frame, f1,
+            "already-settled sleeping ragdoll skips update and frame bump"
+        );
+        // Wake -> sleep transition: writes final sleeping pose once, then skips again.
+        physics.ragdoll_impulse_at(bodies[0], Vec3::X * 4000., Vec3::new(0., 0., 20.));
+        physics.tick(0.015);
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(
+            scene.ragdoll_frame,
+            f1 + 1,
+            "woken ragdoll resumes updating pose and bumping ragdoll_frame"
+        );
+        physics.ragdoll_sleep(&bodies);
+        ragdolls.update(&mut scene, &mut physics);
+        let f_final = scene.ragdoll_frame;
+        assert_eq!(
+            f_final,
+            f1 + 2,
+            "transition to sleep writes final sleeping pose once"
+        );
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(
+            scene.ragdoll_frame, f_final,
+            "after settling again, sleeping ragdoll skips update"
+        );
+        // `prop_ragdoll` (`self.props`) spawned asleep also syncs once, skips while asleep, and wakes.
+        model_data.bodies[0].mass = 5.;
+        let prop_bodies = physics.spawn_ragdoll(
+            &world,
+            &model,
+            &[(Vec3::new(40., 0., 20.), Quat::IDENTITY)],
+            Vec3::ZERO,
+            (2, false),
+        );
+        physics.ragdoll_sleep(&prop_bodies);
+        ragdolls.active.clear();
+        ragdolls
+            .props
+            .insert(0, make_ragdoll(prop_bodies.clone(), &model, 2));
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(scene.ragdoll_frame, f_final + 1);
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(scene.ragdoll_frame, f_final + 1);
+        physics.ragdoll_impulse_at(prop_bodies[0], Vec3::X * 4000., Vec3::new(40., 0., 20.));
+        physics.tick(0.015);
+        ragdolls.update(&mut scene, &mut physics);
+        assert_eq!(scene.ragdoll_frame, f_final + 2);
     }
 }
