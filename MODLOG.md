@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-02 — Attribute O47 combat physics cost
+
+- Agent/model — Codex desktop, exact model ID not recorded.
+- Changed — Recorded a packaged physics-stage capture and two stack samples in the performance notes and O47 backlog.
+- Why — Locate the cost remaining in the heavy-fight window and establish whether the quiet window had settled bodies.
+- Tested how — Station 02 `sector_locality.py` fight fixture, packaged `bc47a7a2`, two marked 220-tick profile windows with 2 s macOS `sample` at 10 ms. The first launch could not see a Metal adapter. The Metal-enabled rerun completed with both samples.
+- Result — Physics averaged 1.986 ms/tick during the fight and 0.380 ms/tick at the playground. Contact calculation and island solving accounted for most sampled fight pipeline stacks. Eight retained ragdolls were asleep at the playground endpoint.
+- Still broken or not tested — Same-population awake versus settled control, Windows runtime, and live Canals pacing are **not tested**. O47 remains partly done.
+- Next — Compare matched awake and settled ragdolls while holding map position and population constant before choosing a physics change.
+
 ## 2026-12-02 — Bitmask sight rays, early-exit LOS, superset PoseMemo, and eye caching (O18/O47)
 
 - Agent/model — Antigravity (Gemini).
