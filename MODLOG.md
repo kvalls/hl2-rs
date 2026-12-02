@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-02 — Add pending QA and inspection backlog doc
+
+- Agent/model — Antigravity (Gemini), documentation shape aligned with Codex.
+- Changed — Added [docs/qa-backlog.md](docs/qa-backlog.md) tracking open inspection/testing items `Q1`–`Q4` (multi-locale × viewport packaged UI matrix, interrupted-input and persistence replays, FPS-cap timing and clock ownership, and optional-plugin UX/debug inspection) plus standing review/skill conventions, and added a discoverability link at the top of [docs/validation.md](docs/validation.md).
+- Why — Preserve the vetted UI, input, timing, plugin, and skill-authoring findings from the `kociden/sakurai-skill` checklist review as an actionable backlog without starting implementation work now or overriding HL2 retail fidelity.
+- Tested how — `python3 scripts/checks/architecture.py`, `git diff --check`, repository isolation check on added lines, and `git status -s` / whitelist verification.
+- Result — Architecture guardrails, diff hygiene, whitelist check, and repository isolation check passed.
+- Still broken or not tested — `Q1`–`Q4` remain `open`; no Rust/runtime builds, packaged replays, or Windows checks were run for this documentation-only slice (**not tested**).
+- Next — Pick up `Q1`–`Q4` individually when scheduled, keeping any new plugin work proposed from concrete `Q4` inspection findings.
+
 ## 2026-12-01 — Live foreground Canals standing & moving pacing verification (O1/O9/O20/O22)
 
 - Agent/model — Antigravity (Gemini).
