@@ -1,5 +1,78 @@
 # Performance measurements - 2026-10-05
 
+## O47 matched ragdoll control and packaged comparison (2026-12-02)
+
+On Apple M1 Pro / Metal, the everyday package at `cae38f28` (the same runtime
+as `68cc41c1`, executable SHA-256 prefix `74eb8c1a75fe0415`) passed all
+114 packaged replays in 454 s with `NO_BUILD=1 JOBS=2 python3 scripts/checks/replays.py`.
+
+### Same eight ragdolls, same view
+
+Station 02 plaza, 1920×1080, HDR Full, high shadows, no MSAA. Used everyday
+`capture.py headless --mode stages --item O47` with `--uncapped --no-ai`
+and a movement script. Held the fly camera at `-2020 -2680 158`, yaw 90,
+pitch -14. Spawned eight named Combine soldiers at x=-2456 and -2360,
+y=-2556, -2492, -2428 and -2364, z=12. Sent each `SetHealth 0` at tick 320.
+The camera, ragdoll IDs and total population matched at both ends of the
+321–409 and 820–908 tick windows. There were zero NPC shots and 58 recorded
+`sim_physics` samples per window after warm-up. Pilot excluded from the
+three runs below.
+
+| Run | Simulating ragdolls, falling → settled | Awake bodies, falling → settled | Physics mean (ms/tick) | Fixed simulation mean (ms) |
+|---|---:|---:|---:|---:|
+| 1 | 8 → 0 | 121 → 1 | 0.919 → 0.095 | 1.586 → 0.765 |
+| 2 | 8 → 0 | 121 → 1 | 0.916 → 0.097 | 1.577 → 0.766 |
+| 3 | 8 → 0 | 121 → 1 | 0.912 → 0.097 | 1.578 → 0.775 |
+
+Keeping the same retained corpses and camera, settling removed about
+0.82 ms/tick of physics work. This isolates the cost of active bodies within
+one package. The package comparison below measures the change in code.
+
+### Unsampled mixed crowd, four alternating pairs
+
+Replayed `test-inputs/performance-research/mixed-crowd.json` with the same
+1920×1080 settings and the everyday stages mode, AI enabled. Baseline A was the
+archived `bc47a7a2` executable (`ba910833bafe5117`, matching the earlier
+attribution capture). B was `cae38f28`. Packaged shader assets matched.
+Discarded one warm-up per binary, then ran A–B–B–A twice, in serial.
+Each run finished 1,200 ticks with 71 successful reported NPC spawns,
+433 shots and 21 ragdolls spawned. Pre-launch device busy was 63–66%.
+No CPU sampler or Metal trace ran during these timings.
+
+| Metric | A median (range), ms | B median (range), ms | Median paired change |
+|---|---:|---:|---:|
+| Physics mean per tick | 0.881 (0.877–0.893) | 0.856 (0.853–0.868) | −2.68% |
+| Fixed simulation mean | 3.555 (3.537–3.625) | 3.507 (3.482–3.596) | −1.61% |
+| Frame mean | 6.681 (6.672–6.904) | 6.714 (6.661–7.053) | +0.36% |
+| Frame p95 | 9.312 (9.291–9.703) | 9.328 (9.280–9.866) | −0.16% |
+| Frame p99 | 10.586 (10.423–11.409) | 10.679 (10.477–11.390) | +0.89% |
+
+All four B runs had a lower physics mean than every A run. Whole-frame
+results overlapped. The adjacent A/A runs had frame means 6.673 and
+6.904 ms (3.46% apart), so this comparison found no reliable whole-frame
+change. The six-stop locality measurements below still show the larger
+post-fight savings. Active falling ragdolls remain a measurable solver cost.
+Live Canals sky/flashlight pacing and Windows runtime are **not tested** in
+this checkpoint.
+
+## O50 late precache verification summary (2026-12-02)
+
+The O50 measurements are complete on macOS across the
+`f0a7dd3b` weapon and `5a11544c` NPC/prop changes and the
+[foreground Canals verification](#live-canals-01-pacing-outdoor-metal-gpu-slice-and-f3f4-check-2026-12-01-o1o3o9o20o22o50).
+
+- Station 02 load: reported total 740.25 → 547.76 ms, request-to-installed
+  809.82 → 608.20 ms, and GPU-skinned meshes 227 → 193.
+- Late-spawn package checks: warm `PostUpdate` installation peak
+  22.55–23.25 → 4.18–4.48 ms, with peak RSS 3,226–3,380 → 3,367–3,381 MB.
+- Foreground Canals: `F3` and `F4` installation peaks 12.76 and 13.86 ms,
+  with process RSS up to 1,218.0 MB and six reported pipeline compiles
+  across the developer-action and post-spawn windows.
+
+Windows-target strict Clippy passed in the implementation checkpoints.
+Windows runtime scheduling is **not tested**. Remaining pipeline compilation
+hitches are tracked under O9.
+
 ## O47 debris ragdoll-vs-ragdoll collision parity and sleeping pose skip (2026-12-02)
 
 Follow-up on `O47` combat physics (`bc47a7a2` / `d07b5916` -> HEAD on Apple M1 Pro / Metal, `crates/hl2-simulation/src/{physics.rs,physics/hooks.rs,ragdolls.rs}`):
@@ -27,7 +100,7 @@ Measured under the `10 ms` stack sampler (`20 s` window, `76/76` spawns, `Combat
 ### Verification & remaining gaps
 
 - `hl2-simulation` unit tests passed (including `debris_ragdolls_ignore_each_other_while_solid_ragdolls_still_collide` covering debris-vs-debris, solid-vs-solid, debris-vs-solid, and same-serial self-collision pairs, and `sleeping_ragdoll_skips_update_and_frame_bump_until_woken` covering spawned-asleep, awake-to-sleep, woken active corpses, and `prop_ragdoll` entries), `validate.sh`, `check_windows.sh`, and `13/13` targeted physics/ragdoll replays (`crossbow`, `pallet-*`, `physcannon*`, `crate-*`) passed.
-- **Not tested:** a controlled same-population awake-vs-settled ragdoll benchmark, multi-round unsampled `mixed-crowd.json` A/B, full `114`-replay re-run, live Canals sky+flashlight pacing, and Windows runtime.
+- [Follow-up verification](#o47-matched-ragdoll-control-and-packaged-comparison-2026-12-02) covers the matched awake/settled benchmark, unsampled mixed-crowd comparison, and full replay suite. Live Canals sky/flashlight pacing and Windows runtime remain **not tested** in that checkpoint.
 
 ## O47 physics during active combat and after ragdolls settle (2026-12-02)
 

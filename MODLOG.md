@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-02 — Complete O47 combat locality and reconcile O50 precache verification
+
+- Agent/model — Codex desktop, exact model ID not recorded. Prior implementation and measurements by Antigravity (Gemini, exact model ID not recorded).
+- Changed — Closed O47 and O50 in the optimization backlog and added evidence for both.
+- Why — Verify final O47 package behavior and separate reproducible physics-stage savings from whole-frame variation. O50's full listed workload had already been measured on macOS.
+- Tested how — `NO_BUILD=1 JOBS=2 python3 scripts/checks/replays.py`, one pilot and three same-population Station 02 ragdoll controls, and four alternating unsampled mixed-crowd package pairs after warm-up. Reviewed prior O50 map-load, RSS and foreground developer-action reports.
+- Result — 114 replays passed. Eight active ragdolls cost about 0.82 ms/tick more than the same eight settled. O47 mixed-crowd physics fell 2.68% by median paired ratio. Whole-frame differences were within baseline run variation. O50 measurements include the load and the two developer input paths.
+- Still broken or not tested — Active falling ragdolls retain solver cost. Live Canals sky/flashlight pacing and Windows runtime are **not tested** in this checkpoint.
+- Next — Check O18 NPC sight and AI scaling, then prioritize the remaining costs that reproduce during ordinary play.
+
+
 ## 2026-12-02 — Record Rust and Bevy QA follow-ups
 
 - Agent/model — Codex desktop, exact model ID not recorded. Review input from Antigravity (Gemini).
