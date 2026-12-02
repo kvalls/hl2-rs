@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-02 — Verify O18 across NPC populations and count optimized sight stacks
+
+- Agent/model — Codex desktop, exact model ID not recorded.
+- Changed — Closed O18 in the backlog and taught the O32 sample reader to count the optimized masked-sight symbol in fixed-step stacks.
+- Why — Verify the NPC savings on matching workloads and keep symbol inlining from hiding sight work in the report.
+- Tested how — 46 unsampled paired O18 captures at 1920×1080, including a repeat of the 30-manhack case, six separate macOS CPU samples, the packaged replay checkpoint (114/114), and Python helper tests.
+- Result — Median AI time per tick decreased by 13.8% at 100 manhacks, 15.4% in the plaza and 8.8% in the mixed firefight, with identical decision counts in each workload. Mixed whole-frame mean fell 4.46% by median paired ratio across the package changes.
+- Still broken or not tested — Whole-frame improvement varies by workload. Windows runtime is **not tested**.
+- Next — Capture live Canals sky and flashlight pacing for O1/O9.
+
+
 ## 2026-12-02 — Complete O47 combat locality and reconcile O50 precache verification
 
 - Agent/model — Codex desktop, exact model ID not recorded. Prior implementation and measurements by Antigravity (Gemini, exact model ID not recorded).

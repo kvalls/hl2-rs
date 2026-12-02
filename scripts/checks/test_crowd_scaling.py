@@ -21,8 +21,9 @@ class CrowdScalingTests(unittest.TestCase):
     + 9 fixed_step
     +   5 PhysicsSight::visible
     +     5 PhysicsSight::first_solid
-    +   4 work
-    + 1 PhysicsSight::first_solid
+    +   3 Physics::masked_ray_blocked
+    +   1 work
+    + 1 Physics::masked_ray_blocked
 Total number in stack
 """
-        self.assertEqual(sight_share(graph), {"fixed_samples": 9, "sight_samples": 5})
+        self.assertEqual(sight_share(graph), {"fixed_samples": 9, "sight_samples": 8})

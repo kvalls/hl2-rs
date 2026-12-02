@@ -70,8 +70,9 @@ def sight_share(sample):
         if fixed_depth is None and "fixed_step" in symbol:
             fixed_depth = depth
             fixed += count
-        if fixed_depth is not None and sight_depth is None and "PhysicsSight" in symbol:
-            if "visible" in symbol or "first_solid" in symbol:
+        if fixed_depth is not None and sight_depth is None:
+            sight_wrapper = "PhysicsSight" in symbol and ("visible" in symbol or "first_solid" in symbol)
+            if sight_wrapper or "masked_ray_blocked" in symbol:
                 sight_depth = depth
                 sight += count
     require(fixed > 0, "no fixed-step CPU samples")
