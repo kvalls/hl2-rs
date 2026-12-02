@@ -72,6 +72,8 @@ const MIN_ACCEL: f32 = 0.001;
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Motor {
     speed: f32,
+    /// The direction of the last ground step, whichever way the actor faces.
+    pub(super) heading: Vec2,
     /// Seconds the rest of the walk takes (GetTimeToNavGoal).
     pub(super) time_left: Option<f32>,
     slope: slopes::Slope,
@@ -154,7 +156,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     let current = goal.motor.speed;
     let plan = Plan {
         feet: goal.feet,
-        heading: Vec2::new(yaw.cos(), yaw.sin()) * if current > 0. { 1. } else { 0. },
+        heading: goal.motor.heading * if current > 0. { 1. } else { 0. },
         speed: current,
         waypoints: goal.route.feet.get(goal.next..).unwrap_or(&[]),
         ideal,

@@ -190,3 +190,30 @@ fn stairs_are_walked_slower_and_the_speed_comes_back_below_them() {
     let up = over_the_stairs(floor, top, [82., 46.]);
     assert!((up - 0.9).abs() < 0.06, "{up}");
 }
+
+#[test]
+fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
+    use crate::npc::tests::{key, make_controller, pose, request, world};
+    let physics = Physics::new(&world(vec![]));
+    let travel = |yaw_degrees| {
+        let mut controller = make_controller(None);
+        controller.set_accel(7, Some(Accel::PlusFifty));
+        let mut actor = pose(Vec3::ZERO);
+        actor.yaw_degrees = yaw_degrees;
+        let destination = request(Vec3::X * 400.);
+        controller.request(key(1), destination.clone(), actor, &physics, &[]);
+        for tick in 0..80 {
+            if tick == 40 {
+                controller.cancel(key(1));
+                controller.request(key(1), destination.clone(), actor, &physics, &[]);
+            }
+            let updates = controller.tick(&physics, &[actor], &[], 0.015, false);
+            actor.feet = updates.last().unwrap().feet;
+        }
+        actor.feet.x
+    };
+    let forward = travel(0.);
+    let sideways = travel(90.);
+    assert!(forward > 30., "{forward}");
+    assert!((sideways - forward).abs() < 0.01, "{sideways} vs {forward}");
+}

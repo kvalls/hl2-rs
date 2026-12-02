@@ -157,6 +157,7 @@ impl Blocked<'_> {
                 goal.feet = moved.end;
                 goal.contact_normal = Vec3::ZERO;
                 goal.yaw = step.direction.y.atan2(step.direction.x).to_degrees();
+                goal.motor.heading = step.direction.truncate();
                 goal.animation_time += step.consumed;
                 return Steer::Moved;
             }

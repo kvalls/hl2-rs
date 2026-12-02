@@ -1014,8 +1014,8 @@ fn advance<W: NpcCollisionWorld>(
         goal.contact_normal = movement.normal;
         if actual > 0.0001 {
             goal.yaw = direction.y.atan2(direction.x).to_degrees();
-            // Partial travel can precede a blocked substep. Only consumed travel
-            // advances the animation; the obstruction immediately restores idle.
+            goal.motor.heading = direction.truncate();
+            // Only the travel completed before an obstruction advances the animation.
             goal.animation_time += consumed * (actual / amount).clamp(0., 1.);
         }
         if !movement.completed {
