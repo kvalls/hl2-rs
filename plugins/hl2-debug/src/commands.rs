@@ -40,6 +40,13 @@ pub enum Request {
 /// Most positions one `spawn_at` takes.
 pub const MAX_SPAWN_BATCH: usize = 32;
 
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpawnClearance {
+    Ground,
+    Air,
+}
+
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SpawnAt {
     pub class: String,
@@ -48,11 +55,15 @@ pub struct SpawnAt {
     pub name: Option<String>,
     pub model: Option<String>,
     pub equipment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<SpawnClearance>,
 }
 
 impl SpawnAt {
     pub(crate) fn valid(&self) -> bool {
         !self.class.is_empty()
+            && (self.clearance.is_none()
+                || (self.class.starts_with("npc_") && self.model.is_none()))
             && (1..=MAX_SPAWN_BATCH).contains(&self.origins.len())
             && self
                 .origins
@@ -72,6 +83,7 @@ fn parse_spawn_at(args: &[String]) -> Option<SpawnAt> {
         name: None,
         model: None,
         equipment: None,
+        clearance: None,
     };
     while let Some((key, tail)) = rest.split_first() {
         if key.eq_ignore_ascii_case("pos") {
@@ -85,6 +97,18 @@ fn parse_spawn_at(args: &[String]) -> Option<SpawnAt> {
             continue;
         }
         let (value, after) = tail.split_first()?;
+        if key.eq_ignore_ascii_case("clearance") {
+            let clearance = match value.to_ascii_lowercase().as_str() {
+                "ground" => SpawnClearance::Ground,
+                "air" => SpawnClearance::Air,
+                _ => return None,
+            };
+            if request.clearance.replace(clearance).is_some() {
+                return None;
+            }
+            rest = after;
+            continue;
+        }
         let field = match key.to_ascii_lowercase().as_str() {
             "targetname" => &mut request.name,
             "model" => &mut request.model,
@@ -254,7 +278,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 20] {
         ),
         command(
             "spawn_at",
-            "spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname name] [model path] [additionalequipment weapon]: one spawn per pos, up to 32",
+            "spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname name] [model path] [additionalequipment weapon] [clearance ground|air]: one spawn per pos, up to 32",
             &[
                 Arg::Free,
                 Arg::Values(&["pos"]),

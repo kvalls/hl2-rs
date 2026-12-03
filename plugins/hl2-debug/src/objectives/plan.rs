@@ -215,6 +215,9 @@ pub struct Task {
     /// Map to load before unlocking this node (sequential/root nodes only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<String>,
+    /// Reload even if the requested gameplay map is already installed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub map_force_reload: bool,
     /// Never blocks its group (unless `min_completed` needs it) and is not required.
     #[serde(default)]
     pub optional: bool,
@@ -261,6 +264,9 @@ pub struct Group {
     /// Map to load before unlocking this node (sequential/root nodes only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<String>,
+    /// Reload even if the requested gameplay map is already installed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub map_force_reload: bool,
     /// Unlock one child at a time in list order. An unsuccessful child ends the sequence.
     #[serde(skip)]
     pub sequential: bool,
@@ -321,6 +327,16 @@ impl Node {
     }
 }
 
+pub(crate) fn map_to_load<'a>(
+    map: Option<&'a str>,
+    force_reload: bool,
+    current_map: Option<&str>,
+) -> Option<&'a str> {
+    map.filter(|map| {
+        force_reload || !current_map.is_some_and(|name| map.eq_ignore_ascii_case(name))
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     /// Wall-clock seconds from the start; it never pauses (traces keep writing in menus).
@@ -349,6 +365,13 @@ impl Plan {
     }
     pub fn map(&self) -> Option<&str> {
         self.root.map()
+    }
+    pub fn map_to_load(&self, current_map: Option<&str>) -> Option<&str> {
+        let force_reload = match &self.root {
+            Node::Group(group) => group.map_force_reload,
+            Node::Task(task) => task.map_force_reload,
+        };
+        map_to_load(self.map(), force_reload, current_map)
     }
     pub fn validate(&self) -> Result<(), String> {
         if matches!(&self.root, Node::Group(group) if group.tasks.len() > MAX_NODES) {

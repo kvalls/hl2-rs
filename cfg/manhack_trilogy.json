@@ -2,6 +2,7 @@
   "id": "manhack_trilogy",
   "title": "The Manhack Trilogy",
   "map": "d1_trainstation_02",
+  "map_force_reload": true,
   "continue_on_failure": true,
   "on_start": [
     "sv_cheats 1",

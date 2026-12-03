@@ -1,0 +1,53 @@
+{
+  "id": "3crowds_spawn",
+  "title": "Three Crowds",
+  "map": "d1_trainstation_02",
+  "on_start": [
+    "sv_cheats 1",
+    "spawn_at npc_combine_s_elite targetname crowds_courtyard additionalequipment weapon_ar2 clearance ground pos -4380 12 30 pos -4316 12 30 pos -4252 12 30 pos -4380 76 30 pos -4316 76 30 pos -4252 76 30 pos -4380 140 30 pos -4316 140 30 pos -4252 140 30",
+    "spawn_at npc_combine_s targetname crowds_plaza additionalequipment weapon_smg1 clearance ground pos -2648 -2272 100 pos -2592 -2272 100 pos -2536 -2272 100 pos -2480 -2272 100 pos -2648 -2216 100 pos -2592 -2216 100 pos -2536 -2216 100 pos -2480 -2216 100 pos -2648 -2160 100 pos -2592 -2160 100 pos -2536 -2160 100 pos -2480 -2160 100 pos -2648 -2104 100 pos -2592 -2104 100 pos -2536 -2104 100 pos -2480 -2104 100",
+    "spawn_at npc_combine_s targetname crowds_plaza additionalequipment weapon_shotgun clearance ground pos -1940 -2350 100 pos -1888 -2350 100 pos -1836 -2350 100 pos -1784 -2350 100 pos -1890 -2290 100 pos -1838 -2290 100 pos -1786 -2290 100 pos -1734 -2290 100 pos -1840 -2230 100 pos -1788 -2230 100 pos -1736 -2230 100 pos -1684 -2230 100 pos -1790 -2170 100 pos -1738 -2170 100 pos -1686 -2170 100 pos -1634 -2170 100",
+    "spawn_at npc_manhack targetname crowds_playground clearance air pos -5260 -3980 104 pos -5208 -3980 104 pos -5156 -3980 104 pos -5104 -3980 104 pos -5052 -3980 104 pos -5000 -3980 104 pos -5260 -3928 104 pos -5208 -3928 104 pos -5156 -3928 104 pos -5104 -3928 104 pos -5052 -3928 104 pos -5000 -3928 104 pos -5260 -3876 104 pos -5208 -3876 104 pos -5156 -3876 104 pos -5104 -3876 104 pos -5052 -3876 104 pos -5000 -3876 104 pos -5260 -3824 104 pos -5208 -3824 104 pos -5156 -3824 104 pos -5104 -3824 104 pos -5052 -3824 104 pos -5000 -3824 104 pos -5260 -3772 104 pos -5208 -3772 104 pos -5156 -3772 104 pos -5104 -3772 104 pos -5052 -3772 104 pos -5000 -3772 104"
+  ],
+  "sequence": [
+    {
+      "id": "clear_crowds",
+      "title": "Clear all three crowds",
+      "parallel": [
+        {
+          "id": "courtyard",
+          "title": "Eliminate the elite Combine in the courtyard",
+          "condition": {
+            "entities_alive": {
+              "targetname": "crowds_courtyard",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
+          "id": "plaza",
+          "title": "Eliminate both Combine squads in the plaza",
+          "condition": {
+            "entities_alive": {
+              "targetname": "crowds_plaza",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
+          "id": "playground",
+          "title": "Eliminate the manhacks at the playground",
+          "condition": {
+            "entities_alive": {
+              "targetname": "crowds_playground",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

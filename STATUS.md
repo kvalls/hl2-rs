@@ -1,5 +1,18 @@
 # STATUS
 
+## Objective map reuse and Three Crowds (2026-12-04)
+
+A plan can reuse the loaded gameplay map or opt into a fresh load with
+`map_force_reload`. The Manhack Trilogy opts in. A packaged Station 02 run
+loaded Three Crowds five times without a map transition. All 355 actors
+spawned, the ground troops descended to the plaza and courtyard surfaces,
+and the manhacks stayed airborne. The HUD totals reached 45 courtyard,
+160 plaza and 150 playground. In a separate three-load run all three tasks
+unlocked together and each completed when its own targets were cleared.
+A Station 01 launch installed Station 02 before spawning all 71 actors.
+Interactive play, Windows runtime and retail stack recovery are **not tested**.
+
+
 ## Combine slow motion while aiming sideways (2026-12-02)
 
 The ground motor preserves travel direction separately from body yaw,

@@ -7,6 +7,7 @@ mod history;
 mod input;
 mod loading;
 mod session;
+mod spawn_clearance;
 mod subtitles;
 #[cfg(test)]
 mod tests;

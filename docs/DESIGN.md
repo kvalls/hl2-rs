@@ -3115,6 +3115,15 @@ Retail HL2 has no objectives tracker (`scripts/HudLayout.res` has only HudHintKe
 HudHintDisplay, HudMessage, HudSquadStatus and the EP2 radar/locator), so the runner, its
 commands, state and HUD live entirely in `plugins/hl2-debug`; a core-only build has none of it.
 
+### Objective map reuse and crowd setup
+
+Reuse an installed gameplay map for matching root and sequential tasks by default.
+An explicit reload follows the existing map-install handshake before task hooks run.
+Verify same-map reuse, forced reload, and different-map loading. Use named spawn
+batches so the crowd tasks can run in parallel and track only their own spawns.
+Check ground troop descent and flying hull clearance on demand when the crowd plan
+spawns. Repeat the plan three times and check actual spawn and landing positions.
+
 ### Live-session follow-up
 
 Render elapsed/target hold time and distance remaining on the objective card using the runner's

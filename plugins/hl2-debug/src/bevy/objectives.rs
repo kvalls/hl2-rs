@@ -78,6 +78,11 @@ fn read_plan(path: &str) -> PendingPlan {
     cell
 }
 
+fn installed_map<'a>(sim: &Simulation, game: Option<&'a Gameplay>) -> Option<&'a str> {
+    game.filter(|_| !sim.loading && !sim.background_level)
+        .map(|game| game.world.name.as_str())
+}
+
 impl Objectives {
     /// One frame: adopts a finished plan read, samples the world and advances the session.
     pub fn input(&mut self, context: &mut Context<'_>) {
@@ -88,7 +93,10 @@ impl Objectives {
         let Some(ui) = context.console.as_deref_mut() else {
             return;
         };
-        self.adopt_pending(ui);
+        self.adopt_pending(
+            ui,
+            installed_map(context.simulation, context.gameplay.as_deref()),
+        );
         if self.runner.is_idle() {
             return;
         }
@@ -106,6 +114,7 @@ impl Objectives {
                 };
                 let (yaw, pitch) = (sim.yaw.to_degrees(), -sim.pitch.to_degrees());
                 let world = WorldSnapshot {
+                    map: &game.world.name,
                     live,
                     eye: sim.eye(),
                     yaw,
@@ -137,7 +146,7 @@ impl Objectives {
         }
         self.tracking.sample(game);
     }
-    fn adopt_pending(&mut self, ui: &mut Console) {
+    fn adopt_pending(&mut self, ui: &mut Console, current_map: Option<&str>) {
         let Some((path, cell)) = &self.pending else {
             return;
         };
@@ -145,16 +154,16 @@ impl Objectives {
             return;
         };
         let line = match result {
-            Ok(plan) => self.adopt(plan.clone(), ui),
+            Ok(plan) => self.adopt(plan.clone(), ui, current_map),
             Err(error) => format!("objectives: could not load {path}: {error}"),
         };
         ui.source.log(line);
         self.pending = None;
     }
-    /// Requests `plan.map()` first when declared; otherwise arms `plan` at once.
-    fn adopt(&mut self, plan: Plan, ui: &mut Console) -> String {
+    /// Requests any required map load before arming the plan.
+    fn adopt(&mut self, plan: Plan, ui: &mut Console, current_map: Option<&str>) -> String {
         self.transition_map = None;
-        if let Some(map) = plan.map().map(str::to_owned) {
+        if let Some(map) = plan.map_to_load(current_map).map(str::to_owned) {
             let line = format!("objectives: loading map {map} for \"{}\"", plan.title());
             self.awaiting_map = Some((map.clone(), plan));
             for effect in ui.source.execute(&format!("map {map}")) {
@@ -313,7 +322,8 @@ impl Objectives {
                 self.pending = Some((path.clone(), read_plan(&path)));
                 Ok(Some(line))
             }
-            Command::Push(json) => Plan::parse(&json).map(|plan| Some(self.adopt(plan, ui))),
+            Command::Push(json) => Plan::parse(&json)
+                .map(|plan| Some(self.adopt(plan, ui, installed_map(sim, game.as_deref())))),
             Command::Start => self.runner.start().map(|()| None),
             Command::Pause => self.runner.set_paused(true).map(|()| None),
             Command::Resume => self.runner.set_paused(false).map(|()| None),

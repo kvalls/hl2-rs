@@ -261,11 +261,13 @@ can still cover the remaining count. A held gib is available, and a delivery sta
 after it fades.
 
 **`spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname n] [model p]
-[additionalequipment w]`.** Spawns one entity per `pos` (up to 32), in order, at exact
+[additionalequipment w] [clearance ground|air]`.** Spawns one entity per `pos` (up to 32), in order, at exact
 coordinates; the options apply to each, and `pos` groups may come before or after them, as
 space-separated keyword pairs like `ent_create`'s. A batch sharing one targetname is reached by a
 single `ent_fire <name> <input>`, for example `ent_fire mh_wave1 kill`. NPCs go through the NPC
 spawner, everything else (items, weapons, `prop_physics` with `model`) is queued as a model spawn.
+For NPCs, `clearance ground` checks the descent to the floor and `clearance air` checks the
+spawn hull. Both try nearby positions at the requested height when a spot is blocked.
 
 **`caption <text>`.** Shows the text as a subtitle on the game HUD for 4-15 seconds (by length),
 through the same runtime-speech path as the remote Console speaker, so it appears whatever the
@@ -283,7 +285,7 @@ have no such wait (maps use `logic_auto` OnMapSpawn).
 
 **Station manhack challenge.** With `hl2-debug` and the repository as the working directory,
 enter `objectives load cfg/manhack_trilogy.json` anywhere: from the main menu, on any map or
-again after a run. Its top-level `"map": "d1_trainstation_02"` reloads `d1_trainstation_02` as
+again after a run. Its top-level `"map": "d1_trainstation_02"` with `"map_force_reload": true` reloads the map as
 a fresh game, waits to arm until the map finishes loading, and its root `on_start` enables
 `sv_cheats 1`, makes the player mortal (`global_set gordon_invulnerable 0`), places the player
 before the opening to the courtyard facing it, gives the suit, crowbar, .357 and one box of
@@ -324,8 +326,17 @@ setup, story, rewards, penalties and finale commands (`manhack_trilogy`).
 
 `objectives status` shows each task's progress and time. A plan file has no 1024-byte alias
 limit; any root or sequential subgroup/task (disallowed inside `parallel` groups) can also declare
-`"map": "<name>"` to load a map fresh before unlocking without ending the session, and outcome
-lines can still chain a different plan with `objectives push` or `objectives load`.
+`"map": "<name>"` to load a gameplay map before unlocking. An already loaded matching
+gameplay map is reused unless `"map_force_reload": true`. The flag defaults to false and
+has no effect without a `map`. Outcome lines can chain another plan with `objectives push`
+or `objectives load`.
+
+Run `objectives load cfg/3crowds_spawn.json` to spawn three crowds in Station 02:
+nine AR2 elites in the courtyard, sixteen SMG and sixteen shotgun soldiers in the plaza,
+and thirty manhacks at the playground. Ground troops spawn above standing height and
+drop into place. Reload the plan to add another batch to the current map. Its three
+parallel tasks track the surviving members of their respective crowds, including any
+survivors from previous batches.
 
 Two clocks run. The capture budget (`session_deadline_s`) is wall time and never pauses.
 Task deadlines and `hold` count only live play, so menus, the console, loading and

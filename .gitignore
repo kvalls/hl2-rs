@@ -37,6 +37,7 @@
 !/test-inputs/objectives/*.json
 !/cfg/
 !/cfg/manhack_trilogy.json
+!/cfg/3crowds_spawn.json
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png
 !/plugins/*/Cargo.toml

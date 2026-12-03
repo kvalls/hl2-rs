@@ -1,6 +1,6 @@
 //! The objective tree: unlocking ready children, evaluating active tasks and closing groups.
 use super::condition::{Baseline, Eval, Progress, Tracker};
-use super::plan::{Condition, Policy};
+use super::plan::{Condition, Policy, map_to_load};
 use super::runner::{Member, Outcome, PendingMap, Session, Slot};
 use super::timeline::{Event, Subject};
 use super::world::{Stamp, WorldSnapshot};
@@ -33,25 +33,16 @@ impl Session {
             Member::Group(group) => self.groups[group].spec.optional,
         }
     }
-    fn member_map(&self, member: Member) -> Option<&str> {
-        match member {
-            Member::Task(task) => self.tasks[task].spec.map.as_deref(),
-            Member::Group(group) => self.groups[group].spec.map.as_deref(),
-        }
-    }
     fn member_title(&self, member: Member) -> &str {
         match member {
             Member::Task(task) => &self.tasks[task].spec.label,
             Member::Group(group) => &self.groups[group].spec.label,
         }
     }
-    fn wait_for_member_map(&mut self, member: Member, stamp: Stamp) -> bool {
+    fn wait_for_member_map(&mut self, member: Member, stamp: Stamp, current_map: &str) -> bool {
         if member == self.root {
             return false;
         }
-        let Some(map) = self.member_map(member).map(str::to_owned) else {
-            return false;
-        };
         if self
             .pending_map
             .as_ref()
@@ -60,7 +51,21 @@ impl Session {
             self.pending_map = None;
             return false;
         }
+        let (map, force_reload) = match member {
+            Member::Task(task) => {
+                let spec = &self.tasks[task].spec;
+                (spec.map.as_deref(), spec.map_force_reload)
+            }
+            Member::Group(group) => {
+                let spec = &self.groups[group].spec;
+                (spec.map.as_deref(), spec.map_force_reload)
+            }
+        };
+        let Some(map) = map_to_load(map, force_reload, Some(current_map)) else {
+            return false;
+        };
         if self.pending_map.is_none() {
+            let map = map.to_owned();
             self.outputs.load_map = Some(map.clone());
             self.outputs.log.push(format!(
                 "objectives: loading map {map} for \"{}\"",
@@ -90,7 +95,7 @@ impl Session {
         if slot.closed() {
             return;
         }
-        if matches!(slot, Slot::Locked) && self.wait_for_member_map(member, stamp) {
+        if matches!(slot, Slot::Locked) && self.wait_for_member_map(member, stamp, world.map) {
             return;
         }
         let Member::Group(index) = member else {

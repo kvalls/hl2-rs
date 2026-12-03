@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-04 — Reuse objective maps and spawn three crowds
+
+- Agent/model — Codex desktop, exact model ID not recorded.
+- Changed — Added optional `map_force_reload` to objective leaves and groups. The Manhack Trilogy sets it to true. Added Three Crowds with parallel clearance goals and opt-in `spawn_at` hull checks for airborne deployment.
+- Why — Repeated crowd runs need to preserve the map and earlier spawns. Exact repeated airborne positions let soldiers land on the preceding batch and stay stacked, so the crowd commands also check the landing path.
+- Tested how — Ran 139 debug plugin tests, the four application feature checks, strict plugin Clippy, Windows-target Clippy, formatting and architecture checks. Ran the packaged `debug_objectives`, `objectives_rerun` and `test_manhacks` replays and captured three- and five-batch runs plus a launch from Station 01.
+- Result — All checks passed. Five loads kept one Station 02 world and spawned all 355 actors. The HUD counted 45 elites, 160 plaza Combine and 150 manhacks. All ground troopers settled and all manhacks remained airborne. In the three-batch run, each objective completed independently when its own crowd was cleared.
+- Still broken or not tested — Interactive combat, Windows runtime and direct retail stack behavior are **not tested**. Clearance searches nearby positions at the authored height and reports if none fit.
+- Next — Use `objectives load cfg/3crowds_spawn.json` for crowd playtests.
+
+
 ## 2026-12-02 — Preserve NPC travel speed while aiming sideways
 
 - Agent/model — Codex desktop, exact model ID not recorded.

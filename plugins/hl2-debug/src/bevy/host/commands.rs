@@ -189,7 +189,17 @@ pub(super) fn spawn_at(
     request
         .origins
         .iter()
-        .map(|origin| spawn_one(sim, game, &request, glam::Vec3::from_array(*origin)))
+        .zip(super::spawn_clearance::positions(
+            &mut sim.physics,
+            &request,
+        ))
+        .map(|(requested, origin)| match origin {
+            Some(origin) => spawn_one(sim, game, &request, origin),
+            None => format!(
+                "spawn_at: no clear position for {} near {requested:?}",
+                request.class
+            ),
+        })
         .collect::<Vec<_>>()
         .join("; ")
 }

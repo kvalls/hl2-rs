@@ -33,6 +33,7 @@ fn frame(runner: &mut Runner, start: Instant, seconds: u64, shots: u64) -> Insta
         kills: &[],
         fps: None,
         entities: &NoEntities,
+        map: "d1_trainstation_02",
     };
     runner.update(
         Stamp {

@@ -103,6 +103,7 @@ impl EntityPoses for NoEntities {
 
 /// One frame of the world.
 pub struct WorldSnapshot<'a> {
+    pub map: &'a str,
     /// The world runs for the player: not loading, paused, a menu background, in a transition,
     /// dead or held by a freezing camera, with no console or menu open.
     pub live: bool,

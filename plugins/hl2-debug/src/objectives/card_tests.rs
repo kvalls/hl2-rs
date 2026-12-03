@@ -53,6 +53,7 @@ fn frame_with(
             frame: seconds,
         },
         Some(&WorldSnapshot {
+            map: "d1_trainstation_02",
             live: true,
             eye: Vec3::ZERO,
             yaw: 0.,

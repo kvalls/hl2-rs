@@ -192,6 +192,40 @@ fn the_profiler_status_maps_to_the_runners_facts() {
 }
 
 #[test]
+fn standalone_plan_reuses_a_matching_gameplay_map_unless_forced() {
+    for (fields, reload) in [
+        (r#""map":"D1_TRAINSTATION_02","#, false),
+        (
+            r#""map":"D1_TRAINSTATION_02","map_force_reload":false,"#,
+            false,
+        ),
+        (
+            r#""map":"D1_TRAINSTATION_02","map_force_reload":true,"#,
+            true,
+        ),
+        (r#""map_force_reload":true,"#, false),
+    ] {
+        let mut objectives = Objectives::default();
+        let mut ui = console();
+        let json = format!("{{{fields}{}", &PLAN[1..]).replace('\'', "\"");
+        let plan = crate::objectives::Plan::parse(&json).unwrap();
+        objectives.adopt(plan, &mut ui, Some("d1_trainstation_02"));
+        assert_eq!(
+            objectives.runner.phase(),
+            if reload { Phase::Idle } else { Phase::Armed }
+        );
+        assert_eq!(
+            ui.source.tick(0.),
+            if reload {
+                vec![hl2_ui::console::Effect::Map("D1_TRAINSTATION_02".into())]
+            } else {
+                vec![]
+            },
+        );
+    }
+}
+
+#[test]
 fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
     let (mut objectives, mut sim, mut ui) = (Objectives::default(), simulation(), console());
     let with_map = |map: &str| format!("{{'map': '{map}', {}", &PLAN[1..]).replace('\'', "\"");
@@ -260,6 +294,7 @@ fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
         objectives.frame += 1;
         let now_stamp = super::stamp(objectives.frame);
         let world = crate::objectives::world::WorldSnapshot {
+            map: "d1_trainstation_02",
             live: true,
             eye: glam::Vec3::ZERO,
             yaw: 0.,

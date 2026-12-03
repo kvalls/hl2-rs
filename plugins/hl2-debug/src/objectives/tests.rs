@@ -111,6 +111,7 @@ impl Rig {
         self.frame += 1;
         let stamp = self.stamp();
         let world = WorldSnapshot {
+            map: "d1_trainstation_02",
             live: self.live,
             eye: self.eye,
             yaw: self.yaw,
@@ -1794,6 +1795,35 @@ fn standalone_map_field_requires_a_single_nonempty_token() {
         ]}"#,
     );
     assert!(parallel_nested.is_err());
+}
+
+#[test]
+fn sequential_child_reuses_a_matching_map_unless_forced() {
+    for (flag, reload) in [("", false), (r#""map_force_reload":true,"#, true)] {
+        let plan = format!(
+            r#"{{"id":"tour","title":"Tour","sequence":[
+                {{"id":"one","title":"One","condition":{{"shots_fired":{{"count":1}}}}}},
+                {{"id":"two","title":"Two","map":"D1_TRAINSTATION_02",{flag}
+                 "on_start":["echo arrived"],"condition":{{"shots_fired":{{"count":1}}}}}}
+            ]}}"#
+        );
+        let mut rig = Rig::new(&plan);
+        rig.frame(0.1);
+        rig.counters.shots = 1;
+        rig.frame(0.1);
+        assert_eq!(rig.state("two"), if reload { "locked" } else { "active" });
+        assert_eq!(
+            rig.runner.outputs().unwrap().load_map.as_deref(),
+            reload.then_some("D1_TRAINSTATION_02")
+        );
+        if reload {
+            assert!(rig.runner.outputs().unwrap().commands.is_empty());
+            assert!(rig.runner.map_loaded("d1_trainstation_02"));
+            rig.frame(0.1);
+            assert_eq!(rig.state("two"), "active");
+        }
+        assert_eq!(rig.runner.outputs().unwrap().commands, ["echo arrived"]);
+    }
 }
 
 #[test]
