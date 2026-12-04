@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-05 — Record ep1_background01 visual differences against retail
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (findings from read-only subagents, same model).
+- Changed — docs/retail-differences.md World rendering: new rows for HDR sky faces from `$hdrbasetexture`, static prop baked vertex lighting (`sp_<n>.vhv`, lighting origin), the `Modulate` shader, UnlitGeneric static props taking prop lighting (unverified), precipitation and brush/model `renderfx`; Map fog, `$detail` textures, Model envmaps and lighting, and Smoke, steam, dust rows updated with Episode One evidence and counts.
+- Why — The owner's Episode One menu comparison showed a deep-red swirl (retail orange), missing grey haze and flatter lighting. The sky VMTs define only `$hdrbasetexture`, which is not read, so the 8-bit LDR faces draw; `func_smokevolume`, fog and baked static-prop lighting are not implemented.
+- Tested how — Installed VMT/VTF/BSP inspection and code reading only; documentation-only change, architecture check run.
+- Result — Rows recorded; no code changed.
+- Still broken or not tested — No fix implemented; the swirl colour prediction, Modulate, renderfx and UnlitGeneric effects are **not tested** on screen.
+- Next — None.
+
 ## 2026-12-05 — Posed fixture cops keep their posed post
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.
