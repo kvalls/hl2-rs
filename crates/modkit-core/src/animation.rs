@@ -126,6 +126,29 @@ pub struct BlendAxis {
     pub start: f32,
     pub end: f32,
 }
+impl BlendAxis {
+    /// SDK Studio_LocalPoseParameter (posekeyindex == 0): local fraction and lower index.
+    pub fn sample(&self, pose: &PoseParameter, mut value: f32, groups: usize) -> (f32, usize) {
+        if pose.looping != 0. {
+            let normalized_loop = pose.looping / (pose.end - pose.start);
+            let wrap = 0.5 + normalized_loop / 2.;
+            let shift = normalized_loop - wrap;
+            value -= normalized_loop * ((value + shift) / normalized_loop).floor();
+        }
+        let local_start = (self.start - pose.start) / (pose.end - pose.start);
+        let local_end = (self.end - pose.start) / (pose.end - pose.start);
+        let mut setting = ((value - local_start) / (local_end - local_start)).clamp(0., 1.);
+        if !setting.is_finite() {
+            setting = 0.;
+        }
+        let mut index = 0;
+        if groups > 2 {
+            index = ((setting * (groups - 1) as f32) as usize).min(groups - 2);
+            setting = setting * (groups - 1) as f32 - index as f32;
+        }
+        (setting, index)
+    }
+}
 /// Every blend animation of a sequence: `anims[x + y * groups[0]]` as in seqdesc.anim(x, y).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BlendGrid {
@@ -135,7 +158,6 @@ pub struct BlendGrid {
     pub all_zeros: Vec<bool>,
 }
 impl BlendGrid {
-    /// SDK Studio_LocalPoseParameter (posekeyindex == 0): local fraction and lower index.
     fn local(&self, axis: usize, params: &[f32], table: &[PoseParameter]) -> (f32, usize) {
         let Some(a) = &self.axes[axis] else {
             return (0., 0);
@@ -147,26 +169,7 @@ impl BlendGrid {
             .get(a.parameter)
             .copied()
             .unwrap_or_else(|| pose.normalize(0.));
-        let mut value = value;
-        if pose.looping != 0. {
-            let normalized_loop = pose.looping / (pose.end - pose.start);
-            let wrap = 0.5 + normalized_loop / 2.;
-            let shift = normalized_loop - wrap;
-            value -= normalized_loop * ((value + shift) / normalized_loop).floor();
-        }
-        let local_start = (a.start - pose.start) / (pose.end - pose.start);
-        let local_end = (a.end - pose.start) / (pose.end - pose.start);
-        let mut setting = ((value - local_start) / (local_end - local_start)).clamp(0., 1.);
-        if !setting.is_finite() {
-            setting = 0.;
-        }
-        let groups = self.groups[axis].max(1);
-        let mut index = 0;
-        if groups > 2 {
-            index = ((setting * (groups - 1) as f32) as usize).min(groups - 2);
-            setting = setting * (groups - 1) as f32 - index as f32;
-        }
-        (setting, index)
+        a.sample(pose, value, self.groups[axis])
     }
     fn anim(&self, x: usize, y: usize) -> Option<usize> {
         let i = x + y * self.groups[0].max(1);

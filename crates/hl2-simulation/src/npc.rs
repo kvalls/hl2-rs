@@ -23,7 +23,8 @@ mod simplify;
 mod steer;
 mod tracks;
 pub use restrictions::NavRestrictions;
-use tracks::checked_track;
+pub(crate) use tracks::DirectionalStride;
+use tracks::{checked_track, Aim};
 pub mod links;
 mod tactical;
 #[cfg(test)]
@@ -156,9 +157,8 @@ pub struct Locomotion {
     /// The sequence of each style when it is not the default walk_all/run_all (a
     /// weapon-translated ACT_WALK_RIFLE/ACT_RUN_RIFLE sequence, say).
     names: BTreeMap<MoveStyle, String>,
-    /// The aiming walk/run (Weapon_TranslateActivity of ACT_WALK_AIM/ACT_RUN_AIM) that
-    /// move and shoot plays over the same root-motion track.
-    aim_names: BTreeMap<MoveStyle, String>,
+    /// Aiming walk/run and their authored visual strides. Ground travel still uses `tracks`.
+    aim: BTreeMap<MoveStyle, Aim>,
     /// Why the custom move's sequence could not be used (it walks instead).
     pub custom_failure: Option<GoalBlockReason>,
 }
@@ -215,18 +215,13 @@ impl Locomotion {
             .map(|style| self.sequence_name(*style))
             .collect()
     }
-    /// The sequence a style plays.
-    /// Set the aiming sequences (both styles, or none).
-    pub fn set_aim(&mut self, walk: String, run: String) {
-        self.aim_names = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)].into();
-    }
     pub fn has_aim(&self) -> bool {
-        self.aim_names.len() == 2
+        self.aim.len() == 2
     }
     fn played_name(&self, style: MoveStyle, aiming: bool) -> String {
         let style = self.resolved(style);
-        match self.aim_names.get(&style).filter(|_| aiming) {
-            Some(name) => name.clone(),
+        match self.aim.get(&style).filter(|_| aiming) {
+            Some(aim) => aim.name.clone(),
             None => self.sequence_name(style),
         }
     }

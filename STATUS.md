@@ -1,5 +1,18 @@
 # STATUS
 
+## Combine foot sliding while aiming sideways (2026-12-04)
+
+The visible cycle of an aimed ground walk or run advances by accepted travel
+and the authored stride of its current `move_yaw` blend. The existing ground
+motor still determines travel. The owned Combine rifle and shotgun forward
+run cycles cover about 129 Source units. The 90-degree blends cover 96–97.
+The packaged plaza fight showed about 129 units per visible cycle before the
+change and 95–97 afterward on clear sideways intervals. At one matched
+shotgun interval, both builds moved at 121.13 units/s and rendered 0.564 and
+0.773 clip-seconds per gameplay second respectively. Direct retail and
+foreground play are **not tested**.
+
+
 ## Objective map reuse and Three Crowds (2026-12-04)
 
 A plan can reuse the loaded gameplay map or opt into a fresh load with

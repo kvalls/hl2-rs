@@ -2365,6 +2365,13 @@ Arsenal (step 13b), as one feature like the first six weapons (owner, 2026-10-09
 Validate per weapon: unit tests of state machines and launch math; owned tests of scripts/sequences/events; packaged captures and per-process audio against native HDR at the same places; the regression batch before the single merge.
 NPC behavior and AI (step 14, after 13b; owner 2026-10-09): SDK 2013 AI (schedules, tasks, conditions, squads, senses, navigation) and the per-class NPCs, checked against the private pass14/pass15 retail evidence, aiming at HL2 behavior. Campaign behavior follows the real game: e.g. the trainstation metrocops hold their posts and escalate (warnings, shove, stunstick) through their authored/AI logic, not a paraphrase. A developer NPC spawn overlay on F4 (drawn by the Bevy host like the F1 overlay, outside the claimed hl2-ui menus): choose an NPC class and its weapon (additionalequipment) and spawn it armed; console equivalents follow Source's npc_create/npc_create_aimed. Native F-key binds to avoid (owned config_default.cfg): F5 jpeg, F6 save quick, F9 load quick (F8 on macOS); the owner's config.cfg also binds F3 askconnect_accept. Ours: F1 overlay, F2 fly, F3 dev loadout, F10.
 
+14 — Aiming locomotion cadence (2026-12-04). Preserve ground travel and the aiming
+direction. At actor setup cache the authored displacement of each directional aim
+blend. Advance the visible cycle from the accepted horizontal step using the same
+move_yaw blend as the legs. Keep the existing clock for sequences without usable
+directional movement. Verify the owned rifle and shotgun blends, cycle continuity
+when turning, and the packaged plaza fight's ground trajectories and cadence.
+
 14 plan (cloud session 2026-10-10, branch `wip/cloud-npc-ai-20261010` from main; SDK 2013 b8cfb12 only, retail not compared). New module tree `hl2-simulation/src/ai/`, engine-free and unit-tested; the existing npc.rs Controller (routes, doors, locomotion) stays the motor and is reached through a navigator trait the host implements. Increments, each reversible:
 (1) `ai::conditions` (COND_* bitset with SDK names, ai_condition.h), `ai::state` (NPC_STATE_* and the SDK SelectIdealState transitions), `ai::memory` (CAI_Enemies: last seen/known positions, first/last seen times, eluded), `ai::relationships` (Classify classes and CHalfLife2::InitDefaultAIRelationships dispositions/priorities for the HL2 classes).
 (2) `ai::schedule`: tasks (TASK_* subset used by the default and police schedules) with start/run/complete/fail, schedules with interrupt condition masks (ai_default.cpp definitions for the subset), the CAI_BaseNPC::MaintainSchedule loop (interrupts, task failure -> SCHED_FAIL, TranslateSchedule/SelectSchedule hooks per class via a trait).

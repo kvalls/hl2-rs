@@ -2,11 +2,11 @@
 //! track (SDK ai_basenpc_schedule.cpp StartScriptMoveToTargetTask: CINE_MOVETO_CUSTOM
 //! moves with GetScriptCustomMoveActivity, ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove
 //! names a sequence, and GetScriptCustomMoveSequence plays that sequence).
-use super::{GoalBlockReason, Locomotion, MoveStyle};
-use glam::Vec3;
-use modkit_core::animation::RootMotion;
+use super::{Controller, GoalBlockReason, GoalKey, Locomotion, MoveStyle};
+use glam::{Vec2, Vec3};
+use modkit_core::animation::{BlendAxis, PoseParameter, Rig, RootMotion};
 use source_assets::models::MotionSequence;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// A named looping sequence's central forward track (with the activity it must have,
 /// when one is expected: the translated ACT_WALK/ACT_RUN a walk/run style plays).
@@ -31,7 +31,106 @@ pub(super) fn checked_track(
     Ok(track.clone())
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct Aim {
+    pub name: String,
+    pub stride: Option<Arc<DirectionalStride>>,
+}
+
+/// Displacement per cycle for the same one-dimensional blend that poses the legs.
+#[derive(Debug)]
+pub(crate) struct DirectionalStride {
+    axis: BlendAxis,
+    pose: PoseParameter,
+    displacements: Vec<Vec2>,
+    clip_duration: f32,
+}
+
+impl DirectionalStride {
+    fn from_clip(rig: &Rig, name: &str, motion: &MotionSequence) -> Option<Self> {
+        let clip = rig.clips.get(name)?;
+        let grid = clip.layer.blend.as_ref()?;
+        let [Some(axis), None] = &grid.axes else {
+            return None;
+        };
+        let pose = rig.pose_parameters.get(axis.parameter)?;
+        let clip_duration = clip.duration();
+        if !clip.looping
+            || pose.name != "move_yaw"
+            || grid.groups != motion.blend_dimensions
+            || grid.groups[1] != 1
+            || grid.groups[0] < 2
+            || clip_duration <= 0.
+        {
+            return None;
+        }
+        let displacements = motion
+            .blends
+            .iter()
+            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
+            .collect::<Option<Vec<_>>>()?;
+        (displacements.len() == grid.groups[0]).then_some(Self {
+            axis: axis.clone(),
+            pose: pose.clone(),
+            displacements,
+            clip_duration,
+        })
+    }
+
+    pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
+        let (weight, lower) = self.axis.sample(
+            &self.pose,
+            self.pose.normalize(yaw),
+            self.displacements.len(),
+        );
+        let axis = Vec2::from_angle(yaw.to_radians());
+        let stride = self.displacements[lower]
+            .lerp(self.displacements[lower + 1], weight)
+            .dot(axis)
+            * scale;
+        (stride.is_finite() && stride > 0.1).then(|| distance * self.clip_duration / stride)
+    }
+}
+
+impl Controller {
+    pub(crate) fn movement_stride(
+        &self,
+        key: GoalKey,
+        sequence: &str,
+    ) -> Option<(&DirectionalStride, f32)> {
+        let actor = self.actors.get(&key.actor).filter(|actor| actor.aiming)?;
+        let goal = self.goals.get(&key)?;
+        let aim = actor.locomotion.aim.get(&goal.request.style)?;
+        (aim.name == sequence).then_some((aim.stride.as_deref()?, actor.scale))
+    }
+}
+
 impl Locomotion {
+    /// Load aim clip timing beside the ground tracks. Missing stride data preserves the old clock.
+    pub(crate) fn set_aim(
+        &mut self,
+        (walk, run): (&str, &str),
+        rig: &Rig,
+        sequences: &BTreeMap<String, MotionSequence>,
+    ) {
+        self.aim = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)]
+            .into_iter()
+            .map(|(style, name)| {
+                let stride = sequences
+                    .get(name)
+                    .and_then(|motion| DirectionalStride::from_clip(rig, name, motion))
+                    .map(Arc::new);
+                (
+                    style,
+                    Aim {
+                        name: name.to_owned(),
+                        stride,
+                    },
+                )
+            })
+            .collect();
+    }
+
     /// The custom move's sequence and its central forward track, read at actor setup
     /// (d1_trainstation_01's vort_sweepy: Walk_all_HoldBroom). A missing or unusable
     /// sequence is kept as the failure and the custom move walks.
@@ -105,6 +204,69 @@ pub(super) fn validate_forward_track(track: &RootMotion) -> Result<(), GoalBlock
 mod tests {
     use super::*;
     use modkit_core::animation::MovementRecord;
+
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_combine_aim_cycles_follow_the_selected_stride() {
+        let install = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&install).unwrap();
+        let names = ["runaimall1", "runaimall1_sg"];
+        let wanted = names.into_iter().map(str::to_owned).collect();
+        let model = "models/combine_soldier.mdl";
+        let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
+        let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
+        for name in names {
+            let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+            let forward = stride.seconds_for_step(128.86829, 0., 1.).unwrap();
+            let left = stride.seconds_for_step(96.366234, -90., 1.).unwrap();
+            let right = stride.seconds_for_step(97.01705, 90., 1.).unwrap();
+            for elapsed in [forward, left, right] {
+                assert!((elapsed - rig.clips[name].duration()).abs() < 1e-5);
+            }
+            assert_eq!(stride.seconds_for_step(0., 90., 1.), Some(0.));
+            let sideways = stride.seconds_for_step(128.86829, 90., 1.).unwrap();
+            assert!(sideways > 1.3 * forward);
+            let scaled = stride.seconds_for_step(2. * 97.01705, 90., 2.).unwrap();
+            assert!((scaled - right).abs() < 1e-5);
+            assert_scene_steps(name, &stride);
+        }
+    }
+
+    fn assert_scene_steps(name: &str, stride: &DirectionalStride) {
+        use crate::npc::{GoalKey, AI_SCENE};
+        use modkit_core::{Entity, World};
+
+        let world = World {
+            entities: vec![Entity {
+                properties: vec![("classname".into(), "npc_combine_s".into())],
+            }],
+            ..Default::default()
+        };
+        let mut scene = crate::entities::Scene::new(&world);
+        let key = GoalKey {
+            scene: AI_SCENE,
+            event: 0,
+            actor: 0,
+        };
+        scene.ai_register_move(key);
+        for (feet, yaw, expected) in [
+            (Vec3::Y * (97.01705 / 2.), 90., 0.3),
+            (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 0., 0.6),
+            (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 90., 0.6),
+        ] {
+            scene.states[0].ai_move_facing = Some((feet + Vec3::X * 64., 1.));
+            scene.apply_movement_with_stride(
+                key,
+                feet,
+                yaw,
+                Some((name, 0.01)),
+                false,
+                Some((stride, 1.)),
+            );
+            assert_eq!(scene.states[0].origin, feet);
+            assert!((scene.animation_time(0) - expected).abs() < 1e-5);
+        }
+    }
 
     fn sequence(flags: u32, speed: f32) -> MotionSequence {
         MotionSequence {

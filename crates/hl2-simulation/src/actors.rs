@@ -169,12 +169,28 @@ fn locomotion_variants(
             aims.insert(weapon.to_owned(), (walk.0, run.0));
         }
     }
-    let wanted = choices
+    let required = choices
         .iter()
         .flat_map(|(_, walk, run)| [walk.0.clone(), run.0.clone()])
-        .chain(custom.iter().map(|name| name.to_lowercase()))
+        .chain(custom.iter().map(|name| name.to_lowercase()));
+    let wanted = required
+        .clone()
+        .chain(
+            aims.values()
+                .flat_map(|(walk, run)| [walk, run])
+                .filter(|name| rig.clips.contains_key(*name))
+                .cloned(),
+        )
         .collect();
-    let sequences = source_assets::models::read_root_motion(vfs, model, &wanted)?;
+    let sequences =
+        source_assets::models::read_root_motion(vfs, model, &wanted).or_else(|error| {
+            let required = required.collect();
+            if required == wanted {
+                Err(error)
+            } else {
+                source_assets::models::read_root_motion(vfs, model, &required)
+            }
+        })?;
     Ok(choices
         .into_iter()
         .map(|(weapon, walk, run)| {
@@ -186,7 +202,7 @@ fn locomotion_variants(
                 ],
             );
             if let Some((walk, run)) = aims.get(&weapon) {
-                locomotion.set_aim(walk.clone(), run.clone());
+                locomotion.set_aim((walk, run), rig, &sequences);
             }
             for name in custom {
                 locomotion.set_custom(name, &sequences);
@@ -470,15 +486,19 @@ pub fn tick_npcs(
         {
             scene.npc_open_door(world, door, update.feet);
         }
-        scene.apply_movement(
+        let animation = update
+            .sequence
+            .as_deref()
+            .map(|s| (s, update.animation_time));
+        let stride =
+            animation.and_then(|(sequence, _)| controller.movement_stride(update.key, sequence));
+        scene.apply_movement_with_stride(
             update.key,
             update.feet,
             update.yaw_degrees,
-            update
-                .sequence
-                .as_deref()
-                .map(|s| (s, update.animation_time)),
+            animation,
             update.state.is_arrived(),
+            stride,
         );
     }
     for pose in poses {

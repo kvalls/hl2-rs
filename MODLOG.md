@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-04 — Match aiming leg cadence to the authored directional stride
+
+- Agent/model — Codex desktop, exact model ID not recorded.
+- Changed — Cache the authored aim-blend strides at actor setup and advance the rendered loop from successful horizontal travel. Use the same normalized blend as pose sampling and preserve the central-track motor. Clips without usable stride data retain their existing clock.
+- Why — The Combine's sideways rifle and shotgun blends use a shorter stride than the forward blend. With the earlier motor fix, the body could still travel farther per cycle than the feet could cover.
+- Tested how — Ran the owned rifle and shotgun test, including sideways-to-forward phase continuity and stationary hold. Ran animation, NPC and scene tests, strict Clippy, Windows-target Clippy and architecture checks. Compared matched packaged Station 02 plaza runs and ran the campaign, attention, spawn_at, luggage-shove, test_manhacks and activity-idle replays.
+- Result — The prior build measured about 129 Source units per visible cycle. Sideways runs measured 95–97 after the change. A matched shotgun run preserved 121.13 units/s of travel while clip progress rose from 0.564 to 0.773 seconds per gameplay second. All six targeted packaged replays passed. Two alternating test pairs had mean fixed-step ranges of 2.015–2.219 ms before and 2.071–2.200 ms after, and mean frame ranges of 9.163–10.982 ms before and 9.552–10.312 ms after. The combat counts varied, so the timings do not isolate the change. A preliminary trace without combat was excluded.
+- Still broken or not tested — Direct comparison to retail and interactive play are **not tested**. Combat can diverge between builds because animation poses also drive hitboxes.
+- Next — Check the result during ordinary play if sliding is still visible.
+
+
 ## 2026-12-04 — Reuse objective maps and spawn three crowds
 
 - Agent/model — Codex desktop, exact model ID not recorded.
