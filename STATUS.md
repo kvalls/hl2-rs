@@ -9,6 +9,14 @@ delta. Owned soldier and cop guns turn and dip with the parameters; 114 replays 
 `m_flInteractionYaw` are missing; a live fight was **not tested** by eye. Reproduce:
 `cargo test -p hl2-simulation --lib gun_aim -- --include-ignored`.
 
+## Responsiveness and reliability research (2026-12-04)
+
+[Research notes](docs/responsiveness-research.md) cover twelve game feel, UI and correctness
+concepts. O51 adds a foreground input-to-display baseline, O49 adds loading acknowledgement
+and recovery checks, and O52 requires positive evidence in the transition replays. The first
+bounded step is to inventory existing replay witnesses and design a missing-witness control.
+Runtime latency, recovery hypotheses and native comparisons are **not tested** in this study.
+
 ## Capped frame pacing (2026-12-05)
 
 `fps_max` and `engine_no_focus_sleep` are retail cvars now; a capped windowed frame waits in

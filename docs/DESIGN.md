@@ -1,5 +1,43 @@
 # Design
 
+## Responsiveness and reliability (2026-12-04)
+
+See [research notes](responsiveness-research.md) and [backlog measures](optimization-backlog.md#responsiveness-and-reliability-follow-up-2026-12-04).
+This is a documentation and review checkpoint. Work starts with a measurement or an observable failure.
+
+1. **Replay evidence (O52, small).** Start in `scripts/checks/replays.py` with the console-map
+   and Station 02 → 03 transition checks. Inventory the snapshots and accepted, committed and
+   failed observations that already exist. Add only missing witnesses. Exercise a success, the
+   existing missing-map case and a negative control that removes a required witness. An empty
+   sample can be valid for an explicit negative case. Use the owning test for any host state
+   that the packaged report cannot observe. Keep this check independently revertible.
+2. **Foreground baseline (O51, medium).** Capture the physical input indicator and display on
+   one timebase with a high-speed camera or sensor. Calibrate sampling resolution and document
+   how the first changed frame is identified. Use a visible pistol response and a fixed scene
+   landmark for the motion test. Control display refresh, FPS cap, window mode, VSync, mouse
+   settings, scene and output resolution. Repeat the same build first, then alternate packages
+   only if evaluating a change. Correlate host event reception, fixed-tick consumption where
+   relevant and frame submission with available trace points in separate diagnostic runs.
+   Software markers alone support a software latency report. Defer a runtime intervention
+   until a repeatable bottleneck is located and report any hardware or platform omissions.
+3. **Loading response and recovery (O49, medium, after O52 where evidence is shared).** Baseline
+   the existing UI and worker path in `crates/hl2-bevy/src/campaign/loading.rs` with the backlog
+   matrix. Distinguish request acknowledgement, worker completion, world publication and the
+   first playable frame. Use a controlled delay and disconnected result to exercise polling and
+   recovery. Supersede a background request and release its old result after the replacement
+   request to check rejection of stale work. Check that any accepted request completes, fails
+   or is superseded within the fixture's deadline, and that only the current successful request
+   publishes its map and matching UI identity. A missing map preserves the previous world.
+   If a repeatable gap is found, fix the smallest affected boundary and rerun all O49 measures.
+
+For a runtime change, keep the 15 ms fixed-step order, held-input consumption, map-load clock
+freeze and installed localization. Keep measurement overhead out of ordinary play. Review
+packaged captures at normal view size and record latency, missed events and frame-time tails
+against the baseline. Keep instrumentation and each behavior change independently reversible.
+Skip a candidate change when the baseline meets its proposed acceptance check or the observed
+delta is within capture uncertainty. Native retail and Windows runtime are **not tested** at
+this planning checkpoint.
+
 ## Viewmodel blur at animation reversals (2026-11-27)
 
 Advanced and Ultra should retain some incoming surface motion when a swing or recoil
