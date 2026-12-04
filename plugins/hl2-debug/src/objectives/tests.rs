@@ -1953,3 +1953,6 @@ fn leaving_a_radius_reports_distance_from_the_start() {
     rig.frame(0.1);
     assert_eq!(rig.state("away"), "completed");
 }
+
+#[path = "reach_tests.rs"]
+mod reach_tests;

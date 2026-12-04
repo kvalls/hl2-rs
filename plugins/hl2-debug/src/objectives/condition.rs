@@ -192,6 +192,7 @@ impl Tracker {
                         ..
                     }
                 ) && let Progress::Distance { units, radius } = measured
+                    && radius > 0.
                 {
                     note(progress, Progress::Away { units, radius });
                 }
@@ -347,11 +348,14 @@ impl Tracker {
     }
 }
 
-/// The player's eye within `radius` of `pos`, facing `yaw`/`pitch` within `angle_tol` when given.
+/// The player's eye within `radius` of `pos` (or inside the `mins`..`maxs` box, at distance 0
+/// with radius 0), facing `yaw`/`pitch` within `angle_tol` when given.
 fn reach(condition: &Condition, world: &WorldSnapshot<'_>, progress: &mut Progress) -> bool {
     let Condition::Reach {
         pos,
         radius,
+        mins,
+        maxs,
         yaw,
         pitch,
         angle_tol,
@@ -359,18 +363,19 @@ fn reach(condition: &Condition, world: &WorldSnapshot<'_>, progress: &mut Progre
     else {
         unreachable!("reach condition")
     };
-    let units = world.eye.distance(Vec3::from(*pos));
-    note(
-        progress,
-        Progress::Distance {
-            units,
-            radius: *radius,
-        },
-    );
+    let (units, radius) = match (pos, radius, mins, maxs) {
+        (Some(pos), Some(radius), ..) => (world.eye.distance(Vec3::from(*pos)), *radius),
+        (_, _, Some(mins), Some(maxs)) => {
+            let inside = world.eye.clamp(Vec3::from(*mins), Vec3::from(*maxs));
+            (world.eye.distance(inside), 0.)
+        }
+        _ => unreachable!("validated reach"),
+    };
+    note(progress, Progress::Distance { units, radius });
     let near = |want: Option<f32>, have: f32| {
         want.is_none_or(|want| angle_difference(want, have) <= *angle_tol)
     };
-    units <= *radius && near(*yaw, world.yaw) && near(*pitch, world.pitch)
+    units <= radius && near(*yaw, world.yaw) && near(*pitch, world.pitch)
 }
 
 impl Tracker {

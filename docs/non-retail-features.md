@@ -209,8 +209,9 @@ shows the capture time and, while a profiler records, the trace size. A count su
 from live rolling 1 s FPS via `{"fps_below": {"max_fps": 115.0}}` (or `hold` `while`
 `fps_below`), and objective transitions log to `game.log` for external profiler triggers. The card displays
 hold time as elapsed/target and the distance to a reach objective's completion radius in
-Source units. A negated reach with no facing requirement displays distance from the
-start and the radius to leave, such as `120/180 u`. The task's deadline remains a
+Source units. A reach takes either `pos` and `radius` (the eye within that sphere) or `mins`
+and `maxs` (the eye inside that world box, whose distance is to its nearest point). A negated sphere reach with no facing requirement
+displays distance from the start and the radius to leave, such as `120/180 u`. The task's deadline remains a
 separate countdown. Captions emitted directly by objective hooks last 1.5 times as
 long as a regular runtime caption. Named agent chat and gameplay status captions
 last twice as long.

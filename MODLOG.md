@@ -1,5 +1,42 @@
 # MODLOG
 
+## 2026-12-04 — HL2 walkthrough objectives plan and box reach targets
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (four read-only review subagents and their verifiers, same model). A first seven-map draft of the plan came from another assistant (model not recorded) and was replaced.
+- Changed:
+  - `hl2-debug` objectives: `reach` takes either `pos` and `radius` or a world box `mins` and `maxs`. The eye must be inside the box, and the card shows the distance to the box's nearest point. Validation requires exactly one complete form. The negated-reach "distance from the start" display stays sphere-only.
+  - New `cfg/hl2_walkthrough.json` covers the campaign as one plan: 70 tasks, `d1_trainstation_01` to `d3_breen_01`, including the returns to `d1_town_02` and `d2_coast_07`.
+    - Each task's box comes from its map's `trigger_changelevel` brush planes to the next map. It is the trigger, grown by the player's hull reach (16 units sideways, 64 above, 8 below) plus 24 units for one frame of travel. Every later task carries its own `map`.
+    - The root has `map_force_reload` and `continue_on_failure`, so `objectives skip` moves past scripted exits that never fire. Those are the six touch-disabled triggers in canals 13, Black Mesa East 1, Ravenholm 5, Nova Prospekt 1 and 8, and Citadel 2.
+  - A unit test now parses every shipped plan in `cfg/` and `test-inputs/objectives`.
+- Why — Owner: a guided walk through every HL2 map, for live performance recording, in their plan format. The task should complete just before the map's own level change, and the next map should load through the plan. Script-driven exits that do not fire yet need a way around them. Implementing those scripts is out of scope.
+- Tested how:
+  - `cargo test -p hl2-debug`: 102 passed, including box reach completion and distance, form validation, and the shipped-plan parse.
+  - Strict Clippy for `hl2-debug`, fmt, architecture check, isolation check, and the workspace `validate.sh`.
+  - Packaged run at `d1_trainstation_06`, flying, eye 30 units in front of the exit trigger, loading the plan's last two tasks: Train Station 6 completed at once, `d1_canals_01` loaded, and the Canals 1 task became active.
+  - All 69 exits were read from the installed maps. 63 triggers are a single axis-aligned box brush. For the other 6 (angled sides in canals 2, Highway 17 3, 5, 9 and 11, and three brushes in City 17 11) the box covers their axis-aligned extent.
+- Result — `objectives load cfg/hl2_walkthrough.json` guides a playthrough one map at a time. The card shows the distance to each exit.
+- Still broken or not tested:
+  - A full playthrough with the plan is **not tested**.
+  - Loading by `map` skips the landmark transfer, so items, suit and position do not carry over. This is the owner's chosen trade-off.
+  - Vehicle maps need fly mode, since vehicles are not implemented.
+  - On the six scripted exits, reaching the box loads the next map before the script would have.
+  - `d3_breen_01` has no exit: its task runs until `objectives stop`.
+- Next — Benchmark run B: the owner plays with this plan while frame windows and positions are recorded.
+
+## 2026-12-04 — Responsiveness and reliability research plan (commit 4544d0fd)
+
+- Agent/model — Codex desktop (exact model not recorded). Entry added by Claude Code desktop, claude-opus-5-5, at Codex's request.
+- Changed — Documentation only. Added `docs/responsiveness-research.md` with cited notes on the twelve concepts the owner listed. Revised the optimization backlog (O49, O51, O52) and documented a staged validation plan in docs/DESIGN.md "Responsiveness and reliability".
+- Why — Owner asked which of those terms could benefit the project and for a plan, a backlog update and a review.
+- Tested how — Link, whitelist, backlog-format, architecture and scoped isolation checks passed. A review in the collaboration log (four reviewers, each finding verified twice) confirmed nine findings for revision:
+  - O51 needs named cap and V-sync configurations, separate launches and a scene with a pistol.
+  - O49 duplicates existing loader tests.
+  - O52's named checks already carry their witnesses.
+- Result — A prioritized plan: foreground input-to-display latency, recoverable loading and positive replay evidence.
+- Still broken or not tested — Runtime latency, native retail and Windows are **not tested**. The review's findings are not yet applied.
+- Next — Revise O49, O51 and O52 from the review, then inventory the transition witnesses.
+
 ## 2026-12-04 — Weapon and viewmodel benchmark across graphics tiers
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

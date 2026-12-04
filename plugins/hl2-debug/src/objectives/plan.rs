@@ -60,10 +60,17 @@ pub enum Condition {
     All(Vec<Condition>),
     Any(Vec<Condition>),
     Not(Box<Condition>),
-    /// The eye within `radius` units of `pos`; `yaw`/`pitch` (Source degrees) within `angle_tol`.
+    /// The eye within `radius` units of `pos`, or inside the world box `mins`..`maxs` (one form
+    /// or the other); `yaw`/`pitch` (Source degrees) within `angle_tol`.
     Reach {
-        pos: [f32; 3],
-        radius: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pos: Option<[f32; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mins: Option<[f32; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maxs: Option<[f32; 3]>,
         #[serde(default)]
         yaw: Option<f32>,
         #[serde(default)]
@@ -524,6 +531,45 @@ fn validate_cases(cases: &[Case]) -> Result<(), String> {
     Ok(())
 }
 
+/// A reach takes one complete form: a finite `pos` with a positive `radius`, or finite `mins`
+/// no greater than `maxs`.
+fn validate_reach(condition: &Condition) -> Result<(), String> {
+    let Condition::Reach {
+        pos,
+        radius,
+        mins,
+        maxs,
+        angle_tol,
+        ..
+    } = condition
+    else {
+        unreachable!("reach condition")
+    };
+    let finite = |values: &[f32]| values.iter().all(|v| v.is_finite());
+    let sphere = match (pos, radius) {
+        (Some(pos), Some(radius)) => finite(pos) && radius.is_finite() && *radius > 0.,
+        (None, None) => false,
+        _ => return Err("reach needs both pos and radius".into()),
+    };
+    let area = match (mins, maxs) {
+        (Some(mins), Some(maxs)) => {
+            finite(mins) && finite(maxs) && (0..3).all(|i| mins[i] <= maxs[i])
+        }
+        (None, None) => false,
+        _ => return Err("reach needs both mins and maxs".into()),
+    };
+    if pos.is_some() == mins.is_some() {
+        Err("reach needs either pos and radius or mins and maxs".into())
+    } else if !(sphere || area) || !angle_tol.is_finite() {
+        Err(
+            "reach needs a finite pos and a positive radius, or finite mins no greater than maxs"
+                .into(),
+        )
+    } else {
+        Ok(())
+    }
+}
+
 fn validate_condition(
     condition: &Condition,
     depth: usize,
@@ -534,7 +580,6 @@ fn validate_condition(
             "conditions nest at most {MAX_CONDITION_DEPTH} deep"
         ));
     }
-    let finite = |values: &[f32]| values.iter().all(|v| v.is_finite());
     match condition {
         Condition::OneOf(_) => Err("one_of is allowed only as a task's whole condition".into()),
         Condition::All(list) | Condition::Any(list) if list.is_empty() => {
@@ -544,14 +589,7 @@ fn validate_condition(
             .iter()
             .try_for_each(|c| validate_condition(c, depth + 1, delivery_failure)),
         Condition::Not(inner) => validate_condition(inner, depth + 1, delivery_failure),
-        Condition::Reach {
-            pos,
-            radius,
-            angle_tol,
-            ..
-        } if !finite(pos) || !(radius.is_finite() && *radius > 0.) || !angle_tol.is_finite() => {
-            Err("reach needs a finite pos and a positive radius".into())
-        }
+        Condition::Reach { .. } => validate_reach(condition),
         Condition::Hold { seconds, .. } if !(seconds.is_finite() && *seconds >= 0.) => {
             Err("hold needs seconds >= 0".into())
         }
@@ -622,5 +660,37 @@ fn positive(value: Option<f64>, name: &str) -> Result<(), String> {
     match value {
         Some(v) if !(v.is_finite() && v > 0.) => Err(format!("{name} must be positive")),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod bundled {
+    /// Every plan the repository ships parses and validates: the scenarios in `cfg/` (the HL2
+    /// walkthrough among them) and the test plans in `test-inputs/objectives`.
+    #[test]
+    fn every_bundled_plan_parses() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .expect("repository root");
+        let mut checked = Vec::new();
+        for folder in ["cfg", "test-inputs/objectives"] {
+            for entry in std::fs::read_dir(root.join(folder)).expect(folder) {
+                let path = entry.expect("entry").path();
+                if path.extension().is_some_and(|e| e == "json") {
+                    let text = std::fs::read_to_string(&path).expect("plan text");
+                    if let Err(error) = super::Plan::parse(&text) {
+                        panic!("{}: {error}", path.display());
+                    }
+                    checked.push(path.file_name().expect("name").to_owned());
+                }
+            }
+        }
+        for shipped in ["hl2_walkthrough.json", "manhack_trilogy.json", "smoke.json"] {
+            assert!(
+                checked.iter().any(|name| name == shipped),
+                "{shipped} not checked"
+            );
+        }
     }
 }

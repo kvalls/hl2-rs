@@ -233,6 +233,15 @@ spawn the manhacks, and run three stages whose outcomes give rewards (including 
 ammo) or punishments, stripping items and restoring invulnerability on completion. Load it again
 to start over.
 
+**Play the campaign.** `objectives load cfg/hl2_walkthrough.json` starts `d1_trainstation_01`
+fresh with one task per map, through `d3_breen_01`. Each task's target is a box just
+outside the map's level-change trigger, read from the trigger's brush. The box reaches 16
+units sideways, 64 above and 8 below for the player's hull, plus 24 for one frame of travel,
+so you reach it just before the trigger fires. The next task then loads its map with `map`,
+so you arrive at the map's spawn without your carried items or position. Six exits are fired
+by map scripts, not by touch. If one never fires, `objectives skip` moves on: the root's
+`continue_on_failure` keeps the run going.
+
 **Write a plan.** Try this JSON plan on `d1_trainstation_02` with the HEV suit
 equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
 
@@ -254,7 +263,7 @@ equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
 - Steps run in order; `after: [ids]` unlocks a step by other steps instead, and a
   `{"group": id, "tasks": [...]}` step runs its tasks together (`optional` members,
   `min_completed`).
-- Conditions: `reach`, `hold`, `flashlight`, `weapon_equipped`, `loadout_owned`,
+- Conditions: `reach` (`pos` and `radius`, or a box `mins` and `maxs`), `hold`, `flashlight`, `weapon_equipped`, `loadout_owned`,
   `shots_fired`, `projectile_spawned`, `gibs_created`, `launch_impact`, `entity_spawned`,
   `entity_moved`, `kills`, `entities_alive`, `deliver`, combined with `all`, `any`, `not`;
   `fail_if` fails a task.
