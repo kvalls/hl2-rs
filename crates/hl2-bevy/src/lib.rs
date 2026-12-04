@@ -16,6 +16,7 @@ mod exec_script;
 pub mod extensions;
 mod eyes;
 mod flashlight;
+mod frame_pacing;
 pub mod gameplay;
 mod gpu_skinning;
 pub mod input;
@@ -336,7 +337,11 @@ pub fn run(application: extensions::Application) -> Result<()> {
     // Every game sound plays through one mixer stream (DESIGN I).
     add_runtime_plugins(&mut app);
     launch::apply_timescale(&mut app, options.timescale);
-    launch::limit_frame_rate(&mut app, options.max_fps);
+    if options.background {
+        launch::limit_frame_rate(&mut app, options.max_fps);
+    } else {
+        app.add_plugins(frame_pacing::FramePacingPlugin);
+    }
     launch::add_video_systems(&mut app);
     launch::add_presentation_systems(&mut app);
     app.add_systems(

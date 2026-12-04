@@ -9,6 +9,7 @@ mod draw_windows;
 mod effect;
 mod focus;
 mod fonts;
+pub mod frame_rate;
 mod loading;
 mod scheme;
 use fonts::load_ui_fonts;
@@ -98,6 +99,8 @@ pub struct Console {
     /// Escape held over a dialog, key repeat and the latest pointer.
     pub shell: Shell<Window>,
     pub cheats: bool,
+    /// `fps_max` and `engine_no_focus_sleep`, which the host paces frames from.
+    pub frame_rate: frame_rate::FrameRate,
     /// What outside readers of the console use (log file).
     pub remote: remote::Remote,
     /// Command-line `+` commands, run once the first level loaded (or failed to).
@@ -304,6 +307,7 @@ impl Default for Console {
                 crate::proportional::SCALING,
             ),
             cheats: false,
+            frame_rate: frame_rate::FrameRate::default(),
             remote: remote::Remote::default(),
             startup_commands: Vec::new(),
             buffer: buffer::CommandBuffer::default(),

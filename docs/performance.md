@@ -1,5 +1,38 @@
 # Performance measurements - 2026-10-05
 
+## Capped frame pacing (2026-12-05)
+
+Scene: `test-inputs/performance-research/mixed-crowd.json` on `d1_trainstation_02` (its last
+label moved to tick 8000 so the crowd fight stays up), windowed, focused, muted, V-sync on, M1
+Pro 120 Hz panel. Maxed: 3456x2168, HDR full, 4x MSAA, very high detail, motion blur. Potato:
+320x240 frame, every setting at its lowest, every Potato item. Pacing is the game surface's
+`displayed-surfaces-interval` table from 10 s of Metal System Trace (how many refreshes each
+frame stayed up; the target is 2 at 60 and 4 at 30). CPU watts and CPU ms per frame are the
+process's `proc_pid_rusage` energy and CPU time over the trace attach and record (about 45 s);
+GPU busy is the system `Device Utilization %`. No `--profile`. Run-to-run spread of CPU watts
+in this chaotic crowd is about 25%; differences below that are noise.
+
+| Run | Effective FPS | Frames on target | CPU W | CPU ms/frame | GPU busy |
+|---|---|---|---|---|---|
+| old limiter, maxed 60 | 56.0 | 65% (11% 1, 22% 3) | 2.35 | 21.0 | 52% |
+| old limiter, maxed 30 | 28.5 | 70% | 1.46 | 24.8 | 28% |
+| old limiter, potato 60 | 56.1 | 85% | 1.80 | 16.3 | 9% |
+| old limiter, potato 30 | 28.6 | 76% | 1.14 | 19.2 | 5% |
+| V-sync only (uncapped), maxed | 117.1 | 98% at 1 | 3.91 | 18.1 | 76% |
+| pacer + hold, maxed 60 (2 runs) | 59.4, 59.3 | 72%, 80% | 2.46, 2.48 | 20.7, 21.0 | 55%, 58% |
+| pacer + hold, maxed 30 | 30.1, 30.1 | 83%, 95% | 1.52, 1.53 | 23.3, 23.5 | 28%, 29% |
+| pacer + hold, potato 60 | 59.7, 59.9 | 98%, 81% | 1.87, 1.87 | 15.3, 15.2 | 9% |
+| pacer + hold, potato 30 | 30.1, 29.9 | 28%, 98% | 1.20, 1.18 | 19.0, 18.1 | 5% |
+| pacer + hold, potato `+fps_max 30` | 30.1 | 84% | 1.18 | 18.1 | 5% |
+
+The pacer alone (deadline wait, no hold; two runs each) gave maxed 60 65%, 71%; maxed 30
+76%, 75%; potato 60 92%, 88%; potato 30 83%, 94%. Its hold then covered the slowest of 120
+frames, and one hitch turned it off for two seconds (logged); it now covers all but the three
+slowest. Frames on target now depend on where the hand-off lands against the refresh in each
+launch (potato 30: 28% and 98%), which the game cannot read: wgpu exposes no presented time.
+CPU work per frame is unchanged; watts rise with the rate the old limiter missed. Capping at 60
+instead of V-sync at 120 cuts CPU power by about 37% and GPU busy from 76% to 55% at maxed.
+
 ## Live Canals sky and flashlight pacing (2026-12-02, O1/O9)
 
 Apple M1 Pro / Metal, ordinary release `74eb8c1a75fe0415` (runtime

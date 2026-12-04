@@ -438,6 +438,31 @@ mat_vsync
     value Some("1")
   1 1: error "mat_vsync [0|1]: query or toggle vertical sync"
     value Some("1")
+fps_max
+  query: no effect
+    | "fps_max" = "300"
+    value Some("300")
+  60: no effect
+    value Some("60")
+  x: error "fps_max [fps]: frame rate limiter (0 is unlimited; below 30 needs sv_cheats)"
+    value Some("300")
+  9: no effect
+    | sv_cheats is 0 and fps_max is being limited to a minimum of 30 (or set to 0).
+    value Some("30")
+  1 1: error "fps_max [fps]: frame rate limiter (0 is unlimited; below 30 needs sv_cheats)"
+    value Some("300")
+engine_no_focus_sleep
+  query: no effect
+    | "engine_no_focus_sleep" = "50"
+    value Some("50")
+  0: no effect
+    value Some("0")
+  x: error "engine_no_focus_sleep [ms]: how long each frame waits while the game window is not focused"
+    value Some("50")
+  9: no effect
+    value Some("9")
+  1 1: error "engine_no_focus_sleep [ms]: how long each frame waits while the game window is not focused"
+    value Some("50")
 r_classic_blood
   query: no effect
     | "r_classic_blood" = "0"

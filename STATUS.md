@@ -1,5 +1,14 @@
 # STATUS
 
+## Capped frame pacing (2026-12-05)
+
+`fps_max` and `engine_no_focus_sleep` are retail cvars now; a capped windowed frame waits in
+the event loop on a whole-refresh schedule and hands off to the renderer at a fixed time after
+waking. The cap rate is exact and most frames stay up for the same number of refreshes, but the
+phase against the display refresh differs per launch (docs/performance.md "Capped frame
+pacing"). Reproduce: launch windowed with `+fps_max 60` on the `mixed-crowd` scene and export
+Metal System Trace's `displayed-surfaces-interval` table.
+
 ## Fixture cops keep their posed post (2026-12-05)
 
 The cop replays failed because the 2026-12-02 motor fix (4ac24bc0) let

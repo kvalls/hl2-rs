@@ -3078,6 +3078,43 @@ Plan (presentation only; simulation, replays and gameplay traces stay on tick va
   scene; the owner checks carrying while turning and walking, the train ride, a lift, the pause
   menu and a map change.
 
+## Capped frame pacing: `fps_max`, `engine_no_focus_sleep` (2026-12-05)
+
+Problem: the only frame cap was the `--max-fps` dev flag, a `Last` system that slept until
+`last + period` and then set `last = now`. Oversleep accumulated (a 60 cap ran at 56), the
+cadence drifted against the 120 Hz panel, and the sleep sat between the simulation and the
+render hand-off. Metal System Trace of the `mixed-crowd` fight (windowed, V-sync on): at a
+60 cap only 65% (maxed Retina) and 85% (potato) of frames stayed on screen for exactly two
+refreshes; at 30, 70% and 76% for four. Bevy's default also rendered an unfocused window at
+60 Hz.
+
+Retail (installed `bin/engine.dll` strings and the cvars it registers): `fps_max` (default 300,
+no flags; a non-zero value below 30 is raised to 30 while `sv_cheats` is 0) and
+`engine_no_focus_sleep` (50 ms a frame while the window is unfocused; archived in
+`cfg/config.cfg`).
+
+Design (`hl2-bevy` `frame_pacing.rs`, windowed runs; headless runs keep the old sleep):
+- The cvars live in `hl2-ui` `console::frame_rate`; `--max-fps` overrides `fps_max`;
+  `--uncapped` drops it. Neither is saved.
+- The wait happens in the winit runner: `WinitSettings` `UpdateMode::Reactive { wait }` with
+  every `react_to_*` off, so the event loop idles until the deadline (input is buffered for the
+  next update) and its deadlines advance by whole periods without catching up after a hitch.
+- With V-sync on, a cap within 5% of a whole number of refresh intervals waits exactly that many
+  intervals of the window's monitor; a cap at or above the refresh rate (the retail default
+  300) leaves pacing to V-sync. Each capped frame's clock is its deadline
+  (`TimeUpdateStrategy::ManualInstant`), so ticks per frame and the tick blend advance evenly.
+- Submission hold (`frame_pacing/hold.rs`): a frame that runs one more 15 ms tick finishes
+  later, so its picture crossed a refresh. A capped frame now hands its world to the renderer a
+  fixed time after it woke: the fourth-slowest wake-to-hand-off time of the last 120 frames
+  plus 1 ms, within the period less 2 ms. A frame over the hold hands off at once. Debug log
+  `hl2_bevy::frame_pacing` reports the hold every 5 s.
+- Unfocused windows wait `engine_no_focus_sleep` (or the cap, whichever is longer), except
+  `--no-focus` unattended runs.
+- Not reachable without patching wgpu: presenting at a chosen time
+  (`presentDrawable:afterMinimumDuration:`) or reading the presented time, so the phase of the
+  hand-off against the display's refresh is not controlled. GPU-time variance at maxed
+  settings still moves some frames across a refresh.
+
 ## Selective weapon precaching and mid-play async loading (2026-11-28)
 
 Problem: every map currently preloads and warms all 11 player weapon viewmodels, all NPC weapon

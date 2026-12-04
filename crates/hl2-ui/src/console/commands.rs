@@ -9,6 +9,7 @@
 mod audio;
 mod cheats;
 mod developer;
+mod frame_rate;
 mod map;
 mod mouse;
 mod movie;
@@ -552,6 +553,20 @@ pub const COMMANDS: &[Spec] = &[
         video::mat_vsync_value,
         video::set_mat_vsync,
     ),
+    cvar(
+        "fps_max",
+        "fps_max [fps]: frame rate limiter (0 is unlimited; below 30 needs sv_cheats)",
+        &[Arg::Free],
+        frame_rate::fps_max,
+        frame_rate::fps_max_value,
+    ),
+    cvar(
+        "engine_no_focus_sleep",
+        "engine_no_focus_sleep [ms]: how long each frame waits while the game window is not focused",
+        &[Arg::Free],
+        frame_rate::engine_no_focus_sleep,
+        frame_rate::engine_no_focus_sleep_value,
+    ),
     setting(
         "r_classic_blood",
         "r_classic_blood [0|1]: query or toggle classic blood effects",
@@ -904,6 +919,8 @@ mod tests {
             "sv_rcon_maxpacketsize" => "4096",
             "ip" => "127.0.0.1",
             "hostport" => "27016",
+            "fps_max" => "60",
+            "engine_no_focus_sleep" => "0",
             other => panic!("{other}: no golden value"),
         }
         .to_owned()
