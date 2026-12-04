@@ -126,6 +126,8 @@ Done before this file existed (MODLOG 2026-11-30):
 | Turn rate per class | `MaxYawSpeed` per class and activity. | Keyed on the sequence names `run_all` (150°/s) and `walk_all` (250°/s) with metropolice values; every other clip turns at 450°/s. | `entities/choreography/movement.rs` comment | open |
 | Weighted walk/run choice | `SelectWeightedSequence` picks among weighted sequences of one activity (the classic zombie's `walk` … `walk4`). | The first sequence of the activity always plays. | Not tracked | open |
 | Blended-motor playback easing | `SetMoveScriptAnim` eases the playback rate and an idle layer's weight with speed. | Not modeled. | Not tracked | open |
+| Standing turn toward a new enemy | `CAI_Motor::UpdateYaw` turns at `MaxYawSpeed` x 10 degrees a second, a step per think (0.1 s); the client draws NPCs `cl_interp` (0.1 s) back, so each step is spread over 0.1 s (Source SDK `game/server/ai_motor.cpp`, `game/client/c_baseentity.cpp`). | The think sets the turn (`Scene::ai_turn`) and the body turns every tick at the same rate. NPCs are drawn one tick back, blended with their sequence time. | Every standing NPC that faces an enemy | done (2026-12-05, MODLOG "NPC standing turns every tick") |
+| Gun aim pose (`aim_yaw`, `aim_pitch`) | `CAI_BaseNPC::SetAim` / `RelaxAim` (`bits_CAP_AIM_GUN`): `aim_pitch` approaches the enemy 20 degrees and 0.8 of the rest per think, `aim_yaw` jumps to the enemy, both relax 3 and 2 degrees a think without one; the arms point the gun inside the body's turn (Source SDK `game/server/ai_basenpc.cpp`). | Not written: guns follow the body only, so arms never aim up or down or ahead of the turn. | Combine, metropolice, citizens; not tracked | open |
 
 ## Viewmodel animation
 

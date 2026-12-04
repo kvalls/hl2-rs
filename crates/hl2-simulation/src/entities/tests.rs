@@ -12,6 +12,7 @@ use super::*;
 use glam::Mat4;
 use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
+mod ai_turns;
 mod lifecycle;
 mod next_script;
 mod outputs;

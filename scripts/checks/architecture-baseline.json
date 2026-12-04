@@ -185,9 +185,6 @@
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
    248
   ],
-  "crates/hl2-simulation/src/entities.rs::tick": [
-   106
-  ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
    366
   ],
@@ -335,10 +332,10 @@
  },
  "min_tests": {
   "hl2-advanced-options": 59,
-  "hl2-bevy": 342,
+  "hl2-bevy": 349,
   "hl2-debug": 139,
-  "hl2-simulation": 931,
-  "hl2-ui": 369,
+  "hl2-simulation": 933,
+  "hl2-ui": 371,
   "modkit-core": 80,
   "source-assets": 146,
   "source-ui": 168

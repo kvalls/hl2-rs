@@ -81,6 +81,7 @@ impl Scene {
         let origin = state.origin;
         self.states[key.actor].origin = feet;
         self.states[key.actor].rotation = physics::angles(Vec3::new(0., body, 0.));
+        self.states[key.actor].ai_turn = None;
         if let Some((sequence, elapsed)) = animation {
             let previous = self.states[key.actor]
                 .movement_animation

@@ -202,9 +202,12 @@ impl Motor for SceneMotor<'_> {
             }
         };
         let current = yaw_of(self.scene, self.entity);
-        let next = clamp_yaw(self.yaw_speed * 10., current, ideal, self.dt.min(0.2));
+        let rate = self.yaw_speed * 10.;
+        // The think's step, as retail's server takes it, decides whether the NPC faces its ideal;
+        // the body itself turns over the next ticks at the same rate (`Scene::ai_turn`).
+        let next = clamp_yaw(rate, current, ideal, self.dt.min(0.2));
         if next != current {
-            self.scene.ai_set_yaw(self.entity, next);
+            self.scene.ai_turn(self.entity, ideal, rate);
         }
         angle_diff(ideal, next).abs() <= 0.006
     }

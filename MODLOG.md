@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-05 — NPC standing turns every tick
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (read-only research subagent, same model).
+- Changed — `AiHost::face` no longer writes the think's yaw step; it starts `Scene::ai_turn` (ideal yaw, `MaxYawSpeed` x 10 degrees a second, lapsing 0.2 s after the last think that renews it), and `Scene::step_ai_turns` turns the body every tick at that rate. Moving (`apply_movement`) and `ai_set_yaw` end a turn. Whether the NPC faces its ideal is still decided from the think's step, so AI timing is unchanged. `Scene::tick`'s flex decay moved into `decay_flex_controllers` (tick back under 100 lines; baseline updated). New rows in docs/retail-differences.md (NPC animation): standing turn, and the missing gun aim pose parameters.
+- Why — Owner: NPCs aiming at a new enemy snap their gun to it in one frame. A standing NPC turned only on its 0.1 s think, by up to 35 degrees (Combine attacking) or 45 (metropolice), more when thinks are thinned, and the step was drawn within one 15 ms tick. Retail steps the same per think (Source SDK `ai_motor.cpp` `UpdateYaw`) but draws NPCs `cl_interp` back, spreading each step over 0.1 s; HL2-RS draws NPCs one tick back, so the turn itself now runs per tick at the same rate.
+- Tested how — Unit tests: a 90-degree turn at 350 degrees a second never moves more than one tick's share and ends in 18 ticks; an unrenewed or overridden turn ends. Full `scripts/checks/validate.sh`; packaged replays 114 of 114 unchanged.
+- Result — Standing NPCs swing toward a new target over about a quarter second instead of jumping.
+- Still broken or not tested — Not checked by eye in a live fight: **not tested**. Retail's `aim_yaw` / `aim_pitch` (`SetAim`, `RelaxAim`) are not written, so the arms never aim ahead of the body or up and down; that is a separate feature.
+- Next — The gun aim pose parameters, if the owner wants them.
+
 ## 2026-12-05 — NPCs, sequence time, the clock and view punch drawn between ticks
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

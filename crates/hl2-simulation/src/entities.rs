@@ -215,6 +215,8 @@ pub struct State {
     /// The AI motor's facing target while moving (AddFacingTarget: point, expiry); the
     /// body turns to it and move_yaw keeps the legs on the path.
     pub ai_move_facing: Option<(Vec3, f64)>,
+    /// A standing turn in progress (`Scene::ai_turn`); moving clears it.
+    pub ai_turn: Option<turning::AiTurn>,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT
@@ -800,6 +802,19 @@ impl Scene {
             .flatten()
             .any(|(child, ..)| *child == id)
     }
+    /// ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s) before scene
+    /// tracks are applied on the next choreography tick.
+    fn decay_flex_controllers(&mut self, dt: f32) {
+        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
+        self.flex_controllers.retain(|_, values| {
+            values.retain(|_, v| {
+                *v *= decay;
+                v.abs() > 1e-4
+            });
+            !values.is_empty()
+        });
+    }
+
     pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {
         self.begin_tick(dt);
         if let Some(camera) = self.view_control.expired(world, self.time) {
@@ -817,18 +832,10 @@ impl Scene {
         self.gestures
             .advance(dt, |id| states.get(id).is_some_and(|s| !s.killed));
         self.tick_choreography(world, dt);
+        self.step_ai_turns(dt);
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
-        // ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s)
-        // before scene tracks are applied on the next choreography tick.
-        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
-        self.flex_controllers.retain(|_, values| {
-            values.retain(|_, v| {
-                *v *= decay;
-                v.abs() > 1e-4
-            });
-            !values.is_empty()
-        });
+        self.decay_flex_controllers(dt);
         for id in 0..world.entities.len() {
             let e = self.ent(world, id);
             if self.states[id].killed {

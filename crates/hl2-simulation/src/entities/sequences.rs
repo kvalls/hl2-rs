@@ -177,6 +177,7 @@ impl Scene {
     pub fn ai_set_yaw(&mut self, id: usize, yaw_degrees: f32) {
         if let Some(state) = self.states.get_mut(id) {
             state.rotation = physics::angles(Vec3::new(0., yaw_degrees, 0.));
+            state.ai_turn = None;
         }
     }
 
