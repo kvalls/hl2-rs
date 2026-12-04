@@ -1,5 +1,62 @@
 # Performance measurements - 2026-10-05
 
+## Weapon and viewmodel cost per action and graphics tier (2026-12-04)
+
+Benchmark run A: what each weapon action costs a frame in a quiet scene, and how it scales
+with settings. Packaged release build at `c4f18b09`, Apple M1 Pro / Metal, headless,
+muted, uncapped, `--profile`, `--no-ai`, `d1_trainstation_02` spawn looking 10 degrees
+down. One movement script gives the full loadout, then walks every weapon (pistol, SMG1,
+shotgun, frag, crowbar, .357, AR2, crossbow, RPG, gravity gun, bug bait) through five
+phases, each inside its own profile window: draw (75 ticks), idle (60), primary fire (120:
+held every tick for SMG1 and AR2, pressed every 12 ticks for the rest), reload (120), and
+secondary fire (90). Ammo counts in the report confirm the shots (for example 24 SMG1 and
+18 AR2 rounds a fire phase). Tiers:
+
+- **Max:** maxed Retina, 3456x2168, full HDR, 4x MSAA, very high detail, motion blur.
+- **Mid:** 1920x1080, no HDR, medium models, high textures and shaders, medium shadows,
+  2x MSAA, trilinear, no motion blur.
+- **Potato:** 320x240, full Low and every Potato option.
+
+`frame_total` mean per phase, three runs each (ms):
+
+| Tier | Idle (median of weapons) | Most expensive phase | Phases over idle by more than 1 ms |
+|---|---|---|---|
+| Max | 4.14 / 3.99 / 3.98 | crossbow fire 7.03 / 6.21 / 6.34 | every fire phase except bug bait; SMG1, AR2, .357 and shotgun secondary; most reloads |
+| Mid | 2.90 / 3.07 / 2.98 | about 3.2–3.8, in no consistent phase | none consistently |
+| Potato | 2.82 / 2.77 / 2.66 | about 3.0–3.3, in no consistent phase | none consistently |
+
+- **Weapons are cheap.** No weapon action costs more than 7.1 ms on average at Max, or
+  3.9 ms at Mid and Potato.
+- **The Max firing cost is motion blur.** Max variants, idle and fire phases in ms:
+
+  | Variant | SMG1 fire | AR2 fire | Crossbow fire |
+  |---|---|---|---|
+  | Max (1st run) | 5.83 (idle 3.77) | 6.27 (idle 4.14) | 7.03 (idle 4.32) |
+  | 1920x1080 | 3.79 (3.53) | 3.66 (3.50) | 3.84 (3.74) |
+  | No MSAA | 4.38 (3.48) | 4.50 (3.55) | 4.72 (3.69) |
+  | No HDR | 5.61 (3.44) | 5.87 (3.60) | 5.93 (3.68) |
+  | Low shadows | 5.91 (3.79) | 6.35 (4.14) | 6.38 (4.13) |
+  | No motion blur | 4.14 (4.00) | 3.72 (3.58) | 4.37 (4.34) |
+
+  The cost grows with pixels and MSAA samples and goes away with motion blur off. It appears
+  in every phase that moves the viewmodel: the crowbar swing and the dry gravity gun punt
+  too. This is the viewmodel motion blur already measured and reduced under O20 (above 1 ms
+  a frame while the weapon moves at maxed Retina). It is the cost of the option, not new
+  waste.
+- **A fixed CPU floor dominates low settings.** Potato at 320x240 costs nearly what Mid costs
+  at 1920x1080 (about 2.5–2.8 ms against 2.9–3.0 ms). In a quiet idle scene,
+  `main_schedule.PostUpdate` is about 1.3 ms, `render_graph` 0.9 ms, `render_prepare`
+  0.8 ms and `fixed_simulation` 0.7 ms a frame, whatever the resolution. This is what a
+  slower CPU will hit first. It is the next profiling target for low-end hardware.
+- **Spikes.** Slowest frames above 60 ms appeared once and not again in two repeats:
+  potato pistol secondary 120 ms, potato frag 61–63 ms, and Max RPG draw 65 ms (with
+  `sim_hitboxes` 33 ms in one tick). In these, every stage stretched together, which points to
+  a system stall rather than weapon code. Crossbow fire at Max had a 21–23 ms frame in 2 of 3
+  runs, all of it in `render_graph`; the cause was not traced. Every other slowest frame
+  stayed under 20 ms.
+- **Not tested:** GPU pass times (no Metal trace), capped energy per frame, live windowed
+  presentation, and NPCs or effects in view.
+
 ## Capped frame pacing (2026-12-05)
 
 Scene: `test-inputs/performance-research/mixed-crowd.json` on `d1_trainstation_02` (its last

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-04 — Weapon and viewmodel benchmark across graphics tiers
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — Documentation only. docs/performance.md "Weapon and viewmodel cost per action and graphics tier" records benchmark run A.
+- Why — Owner asked how weapon animations, firing and reloading cost and scale between maxed, middle and minimum settings in a quiet scene, and where the bottlenecks are.
+- Tested how — A packaged release at `c4f18b09`, headless, muted and uncapped with `--profile` and `--no-ai`. One movement script runs all 11 weapons through draw, idle, fire, reload and secondary fire, each phase in its own profile window. Max, Mid and Potato tiers, three runs each, plus five Max variants: 1080p, no MSAA, no HDR, low shadows and no motion blur.
+- Result — No weapon action averages over 7.1 ms at Max, or 3.9 ms at Mid and Potato. At Max, firing adds 1–2.9 ms, which is the viewmodel motion blur: it scales with pixels and MSAA and disappears with blur off. Mid and Potato show no consistent per-action cost. A resolution-independent CPU floor of about 2.5 ms (PostUpdate 1.3, render_graph 0.9, render_prepare 0.8, fixed_simulation 0.7) sets the low-settings frame time. Large one-off spikes did not repeat.
+- Still broken or not tested — GPU pass times, capped energy, live windowed play, and NPCs or effects in view are **not tested**. Crossbow fire's 21–23 ms render_graph spike at Max (2 of 3 runs) is not traced.
+- Next — Profile the fixed CPU floor (PostUpdate, render_graph) in the quiet scene. Then benchmark run B: the owner plays the HL2 maps while frame windows and positions are recorded.
+
 ## 2026-12-04 — NPC gun aim pose parameters and base-sequence autolayers
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (side session; advisor reviewer, model not recorded).
