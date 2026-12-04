@@ -6,15 +6,16 @@ use bevy::{
     prelude::{Commands, Component, Entity, Query, Res, Visibility, With, Without},
 };
 
-/// The active viewmodel's pose sample: its clip, sampled time key and a hash of its pose
-/// parameters (the gravity gun's "active" changes the pose too).
+/// The active viewmodel's pose sample at scene time `time`: its clip, sampled time key and a
+/// hash of its pose parameters (the gravity gun's "active" changes the pose too).
 pub(crate) fn viewmodel_sample(
     game: &crate::gameplay::Gameplay,
     rig: &modkit_core::animation::Rig,
+    time: f64,
 ) -> (String, u32, u64) {
     let inventory = &game.inventory;
     let (clip, key) = inventory
-        .viewmodel_animation_state(rig, game.scene.time)
+        .viewmodel_animation_state(rig, time)
         .cache_key(rig);
     let params = inventory.viewmodel_pose_values(rig);
     let hash = params.iter().fold(0u64, |hash, v| {

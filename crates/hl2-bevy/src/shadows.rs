@@ -320,7 +320,8 @@ pub(crate) fn update(
     );
     if mode == Mode::Texture {
         shadows.textures.page.advance_frame();
-        shadows.silhouettes += rank(shadows, &game, &mut images, actor_poses.as_deref_mut());
+        let drawn = (&*game, blend.as_deref());
+        shadows.silhouettes += rank(shadows, drawn, &mut images, actor_poses.as_deref_mut());
     }
     let mut any_changed = !shadows.batches.is_synced();
     let step = (time.delta_secs() / LOD_FADE_SECONDS).clamp(0., 1.);
@@ -457,7 +458,7 @@ fn pin_outgoing_cells(casters: &mut [Caster], order: &[usize], textures: &mut Te
 /// silhouettes were drawn.
 fn rank(
     shadows: &mut MapShadows,
-    game: &Gameplay,
+    (game, blend): (&Gameplay, Option<&crate::tick_blend::TickBlend>),
     images: &mut Assets<Image>,
     mut actor_poses: Option<&mut crate::rendering::actor_poses::ActorPoses>,
 ) -> u64 {
@@ -487,7 +488,7 @@ fn rank(
         let id = *caster
             .texture
             .get_or_insert_with(|| textures.page.allocate(size));
-        let key = caster.silhouette_key(game);
+        let key = caster.silhouette_key(game, blend);
         let needs_redraw = if caster.dynamic {
             key.is_none() || caster.last_silhouette != key
         } else {
@@ -501,7 +502,7 @@ fn rank(
         };
         if fresh || needs_redraw {
             caster.silhouette(
-                game,
+                (game, blend),
                 (textures, images),
                 (n, corner),
                 actor_poses.as_deref_mut(),
@@ -667,15 +668,15 @@ mod tests {
             lod_transitions: 0,
         };
         let mut images = Assets::<Image>::default();
-        assert_eq!(rank(&mut shadows, game, &mut images, None), 1);
+        assert_eq!(rank(&mut shadows, (game, None), &mut images, None), 1);
         shadows.textures.page.advance_frame();
         // Unchanged pose + rotation skips redundant silhouette redraw.
-        assert_eq!(rank(&mut shadows, game, &mut images, None), 0);
+        assert_eq!(rank(&mut shadows, (game, None), &mut images, None), 0);
         // Advancing animation time invalidates the pose key and redraws once.
         shadows.textures.page.advance_frame();
         let game = app.world_mut().resource_mut::<Gameplay>().into_inner();
         game.scene.time += 0.2;
         let game = app.world().resource::<Gameplay>();
-        assert_eq!(rank(&mut shadows, game, &mut images, None), 1);
+        assert_eq!(rank(&mut shadows, (game, None), &mut images, None), 1);
     }
 }

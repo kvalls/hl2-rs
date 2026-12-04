@@ -93,11 +93,15 @@ pub fn present_player_view(
     let game = game.as_deref();
     let blend = blend.as_deref();
     let aspect = crate::video::frame_aspect(frame.as_deref());
+    // Time-driven view effects read the scene clock as drawn, between the last two ticks.
+    let time = game.map(|game| crate::tick_blend::drawn_time(game, blend));
     // The player's own FOV, including SetFOV ramps (crossbow zoom).
-    let player_fov = game.map_or(sim.fov, |game| game.inventory.view_fov(game.scene.time));
-    // CViewEffects::CalcShake's offset (units) and roll (degrees), read at the scene's time.
-    let (shake, roll) = game.map_or((glam::Vec3::ZERO, 0.), |g| {
-        g.scene.shakes.applied(g.scene.time)
+    let player_fov = game
+        .zip(time)
+        .map_or(sim.fov, |(game, time)| game.inventory.view_fov(time));
+    // CViewEffects::CalcShake's offset (units) and roll (degrees).
+    let (shake, roll) = game.zip(time).map_or((glam::Vec3::ZERO, 0.), |(g, time)| {
+        g.scene.shakes.applied(time)
     });
     if let (Some(game), Ok((mut transform, mut projection))) = (game, viewmodel.single_mut()) {
         let framing = sim.viewmodel_framing(&game.inventory.active, aspect);
@@ -117,7 +121,7 @@ pub fn present_player_view(
         let input = hl2_simulation::viewmodel_sway::SwayInput {
             angles: glam::Vec3::new(-pitch.to_degrees(), yaw.to_degrees(), 0.),
             speed: glam::Vec2::new(sim.player.velocity.x, sim.player.velocity.y).length(),
-            time: game.scene.time,
+            time: time.unwrap_or(game.scene.time),
             frame_time: clock.delta_secs(),
         };
         let mut sway = effects
@@ -142,7 +146,10 @@ pub fn present_player_view(
     if let Ok((mut camera, mut projection)) = cameras.single_mut() {
         let (yaw, pitch) = sim.view_angles();
         let (yaw, pitch) = match game.filter(|_| sim.player_view()) {
-            Some(game) => punched(yaw, pitch, game.inventory.punch.angle),
+            Some(game) => {
+                let punch = game.inventory.punch.angle;
+                punched(yaw, pitch, blend.map_or(punch, |b| b.punch(punch)))
+            }
             None => (yaw, pitch),
         };
         // The origin blends across the tick like retail's predicted player; angles stay per frame.

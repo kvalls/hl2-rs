@@ -14,11 +14,19 @@ pub struct PoseStamp {
     pub clip: String,
     pub key: u32,
     pub layers: u64,
+    /// The base sequence time drawn (`f32` bits): between the last two ticks when blended.
+    pub time: u32,
 }
 
-/// The stamp of entity `id`'s pose on `rig`; `None` when it is not posed: hidden or killed
-/// without a ragdoll, or a clip the rig lacks.
-pub fn entity_stamp(game: &crate::gameplay::Gameplay, rig: &Rig, id: usize) -> Option<PoseStamp> {
+/// The stamp of entity `id`'s pose on `rig` as drawn this frame (its sequence time blended
+/// across the tick with `blend`); `None` when it is not posed: hidden or killed without a
+/// ragdoll, or a clip the rig lacks.
+pub fn entity_stamp(
+    game: &crate::gameplay::Gameplay,
+    rig: &Rig,
+    id: usize,
+    blend: Option<&crate::tick_blend::TickBlend>,
+) -> Option<PoseStamp> {
     let state = game.scene.states.get(id)?;
     let ragdoll = game.scene.ragdoll_matrices.contains_key(&id);
     if (!state.visible || state.killed) && !ragdoll {
@@ -27,8 +35,9 @@ pub fn entity_stamp(game: &crate::gameplay::Gameplay, rig: &Rig, id: usize) -> O
     let clip = state.animation.as_str();
     // A ragdoll's pose comes from its solids (pose_signature changes per ragdoll frame), so a
     // prop_ragdoll without a clip still samples.
+    let time = crate::tick_blend::drawn_sequence_time(game, blend, id);
     let key = match rig.clips.get(clip) {
-        Some(definition) => super::sample_key(definition, game.scene.animation_time(id)),
+        Some(definition) => super::sample_key(definition, time),
         None if ragdoll => 0,
         None => return None,
     };
@@ -36,6 +45,7 @@ pub fn entity_stamp(game: &crate::gameplay::Gameplay, rig: &Rig, id: usize) -> O
         clip: clip.to_owned(),
         key,
         layers: game.scene.pose_signature(id),
+        time: time.to_bits(),
     })
 }
 
@@ -78,7 +88,8 @@ impl ActorPoses {
             return held.matrices.clone();
         }
         self.composed += 1;
-        let matrices = Arc::new(game.scene.actor_matrices(rig, id));
+        let time = f32::from_bits(stamp.time);
+        let matrices = Arc::new(game.scene.actor_matrices_at(rig, id, time));
         match entries.iter_mut().find(|held| held.rig == rig_key) {
             Some(held) => (held.stamp, held.matrices) = (stamp.clone(), matrices.clone()),
             None => entries.push(HeldPose {
@@ -101,6 +112,7 @@ mod tests {
             clip: "idle".into(),
             key,
             layers: 0,
+            time: 0,
         }
     }
 

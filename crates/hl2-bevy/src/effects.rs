@@ -550,7 +550,7 @@ fn push_physcannon_launch(
 fn viewmodel_quads(
     game: &Gameplay,
     effects: &mut Effects,
-    sim: &Simulation,
+    (sim, drawn): (&Simulation, f64),
     aspect: f32,
 ) -> Vec<hl2_simulation::projectile_visuals::Quad> {
     use hl2_simulation::viewmodel_effects as vm;
@@ -618,7 +618,7 @@ fn viewmodel_quads(
     }) else {
         return Vec::new();
     };
-    let matrices = game.inventory.viewmodel_matrices(rig, game.scene.time);
+    let matrices = game.inventory.viewmodel_matrices(rig, drawn);
     let fov = game.inventory.view_fov(game.scene.time);
     let framing = sim.viewmodel_framing(&game.inventory.active, aspect);
     let raw_viewmodel_fov =
@@ -809,7 +809,8 @@ pub fn present(
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
     let aspect = crate::video::frame_aspect(frame.as_deref());
-    let viewmodel = viewmodel_quads(&game, &mut effects, &sim, aspect);
+    let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
+    let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);
     effects.viewmodel_draws = viewmodel.len();
     quads::present_layers(
         &mut commands,

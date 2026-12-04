@@ -11,7 +11,17 @@ impl Scene {
     }
 
     pub fn actor_matrices(&self, rig: &modkit_core::animation::Rig, id: usize) -> Vec<glam::Mat4> {
-        self.actor_matrices_of(rig, id, None)
+        self.compose_actor(rig, id, None, None)
+    }
+    /// `actor_matrices` with the base sequence sampled at `time` instead of
+    /// [`Scene::animation_time`] (presentation between two ticks).
+    pub fn actor_matrices_at(
+        &self,
+        rig: &modkit_core::animation::Rig,
+        id: usize,
+        time: f32,
+    ) -> Vec<glam::Mat4> {
+        self.compose_actor(rig, id, None, Some(time))
     }
     /// `actor_matrices` exact for `bones` (`Rig::hitbox_bones`), the others unspecified.
     pub fn actor_matrices_of(
@@ -19,6 +29,16 @@ impl Scene {
         rig: &modkit_core::animation::Rig,
         id: usize,
         bones: modkit_core::animation::Bones,
+    ) -> Vec<glam::Mat4> {
+        self.compose_actor(rig, id, bones, None)
+    }
+
+    fn compose_actor(
+        &self,
+        rig: &modkit_core::animation::Rig,
+        id: usize,
+        bones: modkit_core::animation::Bones,
+        time: Option<f32>,
     ) -> Vec<glam::Mat4> {
         if let Some(ragdoll) = self.ragdoll_matrices.get(&id) {
             return ragdoll.clone();
@@ -33,7 +53,9 @@ impl Scene {
         // attachments, merged weapons): composed once per set of inputs. Whole skeletons are
         // asked for once each (the host's presentation, after the tick) and skip the memo.
         let rig_key = std::ptr::from_ref(rig) as usize;
-        let inputs = bones.map(|_| self.pose_inputs(id, &state.animation, &fades));
+        let inputs = bones
+            .filter(|_| time.is_none())
+            .map(|_| self.pose_inputs(id, &state.animation, &fades));
         if let Some(matrices) =
             inputs.and_then(|inputs| self.pose_memo.get(id, rig_key, bones, inputs))
         {
@@ -41,7 +63,10 @@ impl Scene {
         }
         let _span = crate::profile_span!("actor_pose", id, partial = bones.is_some());
         let params = self.actor_pose_values(rig, id);
-        let base = (state.animation.as_str(), self.animation_time(id));
+        let base = (
+            state.animation.as_str(),
+            time.unwrap_or_else(|| self.animation_time(id)),
+        );
         let mut matrices = (self.gestures)
             .compose_blended_of(rig, id, base, &params, &fades, bones)
             .0;

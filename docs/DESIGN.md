@@ -3078,6 +3078,20 @@ Plan (presentation only; simulation, replays and gameplay traces stay on tick va
   scene; the owner checks carrying while turning and walking, the train ride, a lift, the pause
   menu and a map change.
 
+Extension (2026-12-05): at a 60 or 30 cap every frame runs one to three ticks, so whatever was
+still drawn at tick values stepped on a 6.7 Hz beat. HL2-RS moves and animates NPCs every
+tick (retail moves them per think and draws them `cl_interp` back), so the retail rule for
+entities simulated every tick applies to them too:
+- NPC roots join the pose blend, and every drawn entity's base sequence time is blended with its
+  root (`TickBlend::sequence_time`; a sequence that changed this tick starts at its own time):
+  the stamp carries the drawn time and `Scene::actor_matrices_at` composes at it, so the
+  renderer, eyes (placed at the drawn pose) and shadow silhouettes share one skeleton per frame.
+  Gesture layers and pose parameters stay at tick values.
+- The scene clock is blended (`TickBlend::time`, exact when paused) for the viewmodel's sequence
+  and its effect attachments, bob, screen shake and SetFOV ramps; the view punch is blended.
+- The record runs only before a frame's last tick (`Time<Fixed>` overstep below one step),
+  since earlier ticks' values were overwritten unused.
+
 ## Capped frame pacing: `fps_max`, `engine_no_focus_sleep` (2026-12-05)
 
 Problem: the only frame cap was the `--max-fps` dev flag, a `Last` system that slept until

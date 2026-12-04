@@ -216,12 +216,21 @@ type EyeAssets<'w> = (
     ResMut<'w, ActorPoses>,
 );
 
+/// The profiler and the tick blend (eyes follow their actor as drawn).
+type EyeContext<'w> = (
+    Option<Res<'w, crate::performance::Performance>>,
+    crate::tick_blend::Blend<'w>,
+);
+
 /// Each eyed actor's skeleton, from the poses shared with the renderer (composed again only
 /// when the actor's pose changed); an actor whose clip its rig lacks is composed directly.
 fn collect_actor_poses<'a>(
     eyes: &'a Eyes,
     draws: impl IntoIterator<Item = EyeDrawItem<'a>>,
-    game: &crate::gameplay::Gameplay,
+    (game, blend): (
+        &crate::gameplay::Gameplay,
+        Option<&crate::tick_blend::TickBlend>,
+    ),
     shared: &mut ActorPoses,
 ) -> BTreeMap<usize, Arc<Vec<glam::Mat4>>> {
     let mut pose_keys: BTreeMap<usize, &str> = eyes
@@ -242,7 +251,7 @@ fn collect_actor_poses<'a>(
             let rig = game.world.rigs.get(key)?;
             Some((
                 id,
-                match entity_stamp(game, rig, id) {
+                match entity_stamp(game, rig, id, blend) {
                     Some(stamp) => shared.pose(game, (key, rig), id, &stamp),
                     None => Arc::new(game.scene.actor_matrices(rig, id)),
                 },
@@ -563,14 +572,14 @@ pub fn present(
     camera: Query<&Transform, With<FlyCamera>>,
     draws: Query<(&SourceEntity, &EyeMesh, &Mesh3d, &ViewVisibility)>,
     (mut meshes, mut buffers, mut shared_poses): EyeAssets,
-    performance: Option<Res<crate::performance::Performance>>,
+    (performance, blend): EyeContext,
 ) {
     let _timing = crate::performance::scope(performance.as_deref(), "eyes");
     let Ok(camera) = camera.single() else { return };
     eyes.release_gone(|mesh| meshes.contains(mesh));
     // Evaluate each visible actor once per presentation; target and iris consumers
     // share these skin transforms rather than sampling the full rig for every eye.
-    let poses = collect_actor_poses(&eyes, draws, &game, &mut shared_poses);
+    let poses = collect_actor_poses(&eyes, draws, (&game, blend.as_deref()), &mut shared_poses);
     let candidates = collect_candidates(&mut eyes, &game, camera.translation, &poses);
     eyes.projections.clear();
     eyes.lid_bases.clear();
@@ -649,7 +658,7 @@ pub fn present(
             continue;
         };
         // The pose the draws are placed at (`placement::place_entities`).
-        let placed = sim.physics.entity_pose(owner.0);
+        let placed = crate::tick_blend::drawn_pose(&game, &sim, blend.as_deref(), owner.0);
         let placed = placed.unwrap_or((state.origin, state.rotation));
         let rows = world_rows(projection, placed, mesh_eye.scale);
         eyes.set_rows(slot, rows);

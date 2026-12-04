@@ -211,12 +211,15 @@ type AnimationContext<'w> = (
 
 fn animation_sample_key(
     animation: &AnimatedMesh,
-    game: &crate::gameplay::Gameplay,
+    (game, blend): (
+        &crate::gameplay::Gameplay,
+        Option<&crate::tick_blend::TickBlend>,
+    ),
     rig: &modkit_core::animation::Rig,
 ) -> Option<AnimationSample> {
     let stamp = match animation
         .entity
-        .map(|id| (id, actor_poses::entity_stamp(game, rig, id)))
+        .map(|id| (id, actor_poses::entity_stamp(game, rig, id, blend)))
     {
         Some((id, Some(stamp))) => Some((id, stamp)),
         Some((_, None)) => return None,
@@ -230,7 +233,7 @@ fn animation_sample_key(
             s.key,
             s.layers ^ (*id as u64).rotate_left(32),
         ),
-        None => viewmodel_sample(game, rig),
+        None => viewmodel_sample(game, rig, crate::tick_blend::drawn_time(game, blend)),
     };
     Some((stamp, sample_key))
 }
@@ -288,7 +291,8 @@ pub fn present_entities(
                 flex_duration += started.elapsed();
             }
         }
-        let Some((stamp, (clip, key, layer_key))) = animation_sample_key(&animation, &game, rig)
+        let Some((stamp, (clip, key, layer_key))) =
+            animation_sample_key(&animation, (&game, blend.as_deref()), rig)
         else {
             continue;
         };
@@ -306,7 +310,10 @@ pub fn present_entities(
             .entry((animation.key.clone(), clip, key, layer_key))
             .or_insert_with(|| match &stamp {
                 Some((id, s)) => actor_poses.pose(&game, (&animation.key, rig), *id, s),
-                None => Arc::new(game.inventory.viewmodel_matrices(rig, game.scene.time)),
+                None => {
+                    let time = crate::tick_blend::drawn_time(&game, blend.as_deref());
+                    Arc::new(game.inventory.viewmodel_matrices(rig, time))
+                }
             });
         apply_skin_pose(
             &mut animation,

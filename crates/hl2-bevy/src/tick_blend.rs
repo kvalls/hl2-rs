@@ -1,9 +1,11 @@
-//! Entities and the view drawn blended across one tick, like retail single player: entities
-//! simulated every tick (every move type but `MOVETYPE_STEP`, so physics props and pushers such
-//! as doors and trains) and the predicted local player are drawn one tick back, between their
-//! last two tick values (Source SDK `game/client/c_baseentity.cpp` `GetInterpolationAmount`,
-//! `game/server/baseentity.cpp` `SetMoveType`). View angles stay per frame. NPCs, which retail
-//! draws `cl_interp` back, keep their tick poses.
+//! Entities, the view and the scene clock drawn blended across one tick, like retail single
+//! player draws every entity simulated and animated each tick: one tick back, between its last
+//! two tick values (Source SDK `game/client/c_baseentity.cpp` `GetInterpolationAmount`). That
+//! covers the predicted local player, physics props, pushers such as doors and trains, and
+//! NPCs, which HL2-RS moves and animates every tick (retail moves its NPCs at think rate and
+//! draws them `cl_interp` back instead). An entity's base sequence time is blended with its
+//! root, so feet stay planted; the scene clock is blended for whatever presentation samples
+//! time (the viewmodel, its bob, screen shake). View angles stay per frame.
 use bevy::prelude::{
     App, DetectChanges, Fixed, FixedUpdate, IntoScheduleConfigs, Plugin, Query, Res, ResMut,
     Resource, RunFixedMainLoop, Time, Vec3,
@@ -14,6 +16,9 @@ use crate::{gameplay::Gameplay, rendering::SourceEntity, simulation::Simulation}
 /// One tick's move over this distance (units) is a teleport and is not blended: an
 /// approximation of retail's no-interpolation flag.
 const SNAP: f32 = 128.;
+/// A clock or sequence time that moved back, or ahead by more than this (seconds), restarted
+/// or jumped: drawn at its current value.
+const TIME_SNAP: f64 = 0.1;
 
 type Pose = (glam::Vec3, glam::Quat);
 
@@ -25,7 +30,11 @@ pub(crate) type Blend<'w> = Option<Res<'w, TickBlend>>;
 pub struct TickBlend {
     /// Each drawn entity root's pose by entity id, reused across ticks.
     previous: Vec<Option<Pose>>,
+    /// Each drawn entity's base sequence (a hash of its name) and its time, by entity id.
+    previous_sequence: Vec<Option<(u64, f32)>>,
     previous_view: Option<Vec3>,
+    previous_time: Option<f64>,
+    punch: Option<glam::Vec3>,
     /// `Time<Fixed>::overstep_fraction`: 0 at the previous tick, toward 1 at the current one.
     alpha: f32,
 }
@@ -47,6 +56,24 @@ impl TickBlend {
             _ => current,
         }
     }
+    /// The scene clock as drawn this frame, given its value at the current tick.
+    pub fn time(&self, current: f64) -> f64 {
+        blend_time(self.previous_time, current, self.alpha)
+    }
+    /// The view punch as drawn this frame, given its value at the current tick.
+    pub fn punch(&self, current: glam::Vec3) -> glam::Vec3 {
+        self.punch.map_or(current, |p| p.lerp(current, self.alpha))
+    }
+    /// Entity `id`'s base sequence time as drawn this frame, given its sequence and time at the
+    /// current tick; a sequence that changed this tick is drawn from its current time.
+    pub fn sequence_time(&self, id: usize, sequence: &str, current: f32) -> f32 {
+        match self.previous_sequence.get(id).copied().flatten() {
+            Some((hash, previous)) if hash == sequence_hash(sequence) => {
+                blend_time(Some(f64::from(previous)), f64::from(current), self.alpha) as f32
+            }
+            _ => current,
+        }
+    }
 }
 
 /// `previous` toward `current` by `alpha`; exactly `current` when nothing moved or it jumped.
@@ -58,6 +85,23 @@ fn blend_pose(previous: Pose, current: Pose, alpha: f32) -> Pose {
         previous.0.lerp(current.0, alpha),
         previous.1.slerp(current.1, alpha),
     )
+}
+
+/// `previous` toward `current` by `alpha`; `current` when the time went back or leapt ahead.
+fn blend_time(previous: Option<f64>, current: f64, alpha: f32) -> f64 {
+    match previous {
+        Some(previous) if previous <= current && current - previous <= TIME_SNAP => {
+            previous + (current - previous) * f64::from(alpha)
+        }
+        _ => current,
+    }
+}
+
+/// FNV-1a of a sequence name: compares names without keeping a copy per entity.
+fn sequence_hash(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// An entity's pose at the current tick: its physics body, else its scene state.
@@ -81,30 +125,65 @@ pub(crate) fn drawn_pose(
     Some(blend.map_or(current, |b| b.pose(id, current)))
 }
 
-/// Records the view origin and every drawn entity root's pose before each tick, stepping or
-/// not, so a paused scene presents exactly its current values.
+/// The scene clock as drawn this frame (blended when `blend` is present).
+pub(crate) fn drawn_time(game: &Gameplay, blend: Option<&TickBlend>) -> f64 {
+    blend.map_or(game.scene.time, |b| b.time(game.scene.time))
+}
+
+/// Entity `id`'s base sequence time as drawn this frame (blended when `blend` is present).
+pub(crate) fn drawn_sequence_time(game: &Gameplay, blend: Option<&TickBlend>, id: usize) -> f32 {
+    let current = game.scene.animation_time(id);
+    match (blend, game.scene.states.get(id)) {
+        (Some(blend), Some(state)) => blend.sequence_time(id, &state.animation, current),
+        _ => current,
+    }
+}
+
+/// Whether the tick now running is the frame's last: only its starting values are drawn, so
+/// earlier ticks of a frame that runs several need not record theirs. Inside the fixed loop the
+/// overstep is what remains after this tick.
+fn last_tick_of_frame(fixed: &Time<Fixed>) -> bool {
+    fixed.overstep() < fixed.timestep()
+}
+
+/// Records the view origin, the clock and every drawn entity root's pose and sequence before
+/// the frame's last tick, stepping or not, so a paused scene presents exactly its current values.
 fn record(
     mut blend: ResMut<TickBlend>,
+    fixed: Res<Time<Fixed>>,
     sim: Res<Simulation>,
     game: Option<Res<Gameplay>>,
     roots: Query<&SourceEntity>,
     performance: Option<Res<crate::performance::Performance>>,
 ) {
+    if !last_tick_of_frame(&fixed) {
+        return;
+    }
     let _timing = crate::performance::scope(performance.as_deref(), "tick_blend");
     let blend = &mut *blend;
     blend.previous_view = Some(sim.view_origin());
     blend.previous.clear();
+    blend.previous_sequence.clear();
     let Some(game) = game else {
+        blend.previous_time = None;
+        blend.punch = None;
         return;
     };
-    blend.previous.resize(game.scene.states.len(), None);
+    blend.previous_time = Some(game.scene.time);
+    blend.punch = Some(game.inventory.punch.angle);
+    let len = game.scene.states.len();
+    blend.previous.resize(len, None);
+    blend.previous_sequence.resize(len, None);
     for root in &roots {
-        // NPCs (MOVETYPE_STEP) are drawn cl_interp back in retail, not a tick: out of this blend.
-        if let Some(slot) = blend.previous.get_mut(root.0)
-            && slot.is_none()
-            && !game.ai.actors.contains_key(&root.0)
-        {
-            *slot = tick_pose(&game, &sim, root.0);
+        let id = root.0;
+        if blend.previous.get(id).is_some_and(Option::is_none) {
+            blend.previous[id] = tick_pose(&game, &sim, id);
+            blend.previous_sequence[id] = game.scene.states.get(id).map(|state| {
+                (
+                    sequence_hash(&state.animation),
+                    game.scene.animation_time(id),
+                )
+            });
         }
     }
 }
@@ -113,7 +192,10 @@ fn record(
 fn advance(mut blend: ResMut<TickBlend>, fixed: Res<Time<Fixed>>, game: Option<Res<Gameplay>>) {
     if game.is_some_and(|g| g.is_added()) {
         blend.previous.clear();
+        blend.previous_sequence.clear();
         blend.previous_view = None;
+        blend.previous_time = None;
+        blend.punch = None;
     }
     blend.alpha = fixed.overstep_fraction().clamp(0., 1.);
 }
@@ -170,5 +252,65 @@ mod tests {
         assert_eq!(blend.pose(1, at(2., 0.)).0.x, 1.);
         assert_eq!(blend.view(Vec3::new(4., 0., 0.)).x, 2.);
         assert_eq!(blend.view(Vec3::new(400., 0., 0.)).x, 400.);
+    }
+
+    #[test]
+    fn the_clock_and_sequences_are_drawn_between_ticks() {
+        let mut blend = TickBlend {
+            alpha: 0.25,
+            previous_time: Some(10.),
+            ..Default::default()
+        };
+        assert!((blend.time(10.015) - 10.00375).abs() < 1e-9);
+        // A paused scene (no tick advanced the clock) draws exactly its time.
+        assert_eq!(blend.time(10.), 10.);
+        // A clock that went back or leapt (a new map, a load) is drawn at its value.
+        assert_eq!(blend.time(9.), 9.);
+        assert_eq!(blend.time(12.), 12.);
+        blend.previous_sequence = vec![None, Some((sequence_hash("run_all"), 1.))];
+        assert!((blend.sequence_time(1, "run_all", 1.015) - 1.00375).abs() < 1e-6);
+        // A sequence that changed or restarted this tick starts at its own time.
+        assert_eq!(blend.sequence_time(1, "walk_all", 0.015), 0.015);
+        assert_eq!(blend.sequence_time(1, "run_all", 0.015), 0.015);
+        assert_eq!(blend.sequence_time(7, "run_all", 0.5), 0.5);
+        blend.punch = Some(glam::Vec3::new(4., 0., 0.));
+        assert_eq!(blend.punch(glam::Vec3::ZERO).x, 3.);
+    }
+
+    /// Only the last tick of a frame records (its values start the drawn blend), whether the
+    /// frame runs one, two or three ticks.
+    #[test]
+    fn only_the_frames_last_tick_records() {
+        use bevy::prelude::{ResMut, Resource};
+        use bevy::time::{TimePlugin, TimeUpdateStrategy};
+        #[derive(Resource, Default)]
+        struct Ticks(Vec<bool>);
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_duration(
+                std::time::Duration::from_millis(15),
+            ))
+            .init_resource::<Ticks>()
+            .add_systems(
+                FixedUpdate,
+                |fixed: Res<Time<Fixed>>, mut ticks: ResMut<Ticks>| {
+                    ticks.0.push(last_tick_of_frame(&fixed));
+                },
+            );
+        // The first update starts the clock without a delta.
+        app.update();
+        for (ms, expected) in [
+            (16, vec![true]),
+            (30, vec![false, true]),
+            (45, vec![false, false, true]),
+            (5, vec![]),
+        ] {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(ms),
+            ));
+            app.world_mut().resource_mut::<Ticks>().0.clear();
+            app.update();
+            assert_eq!(app.world().resource::<Ticks>().0, expected, "{ms} ms frame");
+        }
     }
 }

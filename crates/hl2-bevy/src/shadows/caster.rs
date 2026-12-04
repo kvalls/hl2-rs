@@ -144,7 +144,11 @@ impl Caster {
     }
 
     /// Returns the current silhouette cache key for a dynamic caster when pose & rotation match.
-    pub(super) fn silhouette_key(&self, game: &Gameplay) -> Option<(String, u32, u64, [u32; 4])> {
+    pub(super) fn silhouette_key(
+        &self,
+        game: &Gameplay,
+        blend: Option<&crate::tick_blend::TickBlend>,
+    ) -> Option<(String, u32, u64, [u32; 4])> {
         if !self.dynamic {
             return None;
         }
@@ -157,7 +161,8 @@ impl Caster {
             .get(&self.key)
             .filter(|r| !r.clips.is_empty())
         {
-            return entity_stamp(game, rig, self.id).map(|s| (s.clip, s.key, s.layers, rot));
+            let stamp = entity_stamp(game, rig, self.id, blend);
+            return stamp.map(|s| (s.clip, s.key, s.layers, rot));
         }
         Some((String::new(), 0, 0, rot))
     }
@@ -234,7 +239,7 @@ impl Caster {
     /// Draws the silhouette from the model's coarsest level, posed by its rig, into `cell`.
     pub fn silhouette(
         &self,
-        game: &Gameplay,
+        (game, blend): (&Gameplay, Option<&crate::tick_blend::TickBlend>),
         (textures, images): (&mut Textures, &mut Assets<Image>),
         cell: (u32, UVec2),
         actor_poses: Option<&mut ActorPoses>,
@@ -256,7 +261,7 @@ impl Caster {
             .get(&self.key)
             .filter(|rig| !rig.clips.is_empty())
             .map(
-                |rig| match (actor_poses, entity_stamp(game, rig, self.id)) {
+                |rig| match (actor_poses, entity_stamp(game, rig, self.id, blend)) {
                     (Some(poses), Some(stamp)) => {
                         poses.pose(game, (&self.key, rig), self.id, &stamp)
                     }
@@ -394,14 +399,14 @@ mod tests {
         ));
 
         let mut poses = ActorPoses::default();
-        let stamp = entity_stamp(&game, &rig, 0).expect("visible animated entity");
+        let stamp = entity_stamp(&game, &rig, 0, None).expect("visible animated entity");
         poses.pose(&game, ("hero.mdl#0", &rig), 0, &stamp);
         assert_eq!((poses.composed, poses.reused), (1, 0));
 
         let mut textures = Textures::batch_only();
         let mut images = Assets::<Image>::default();
         caster.silhouette(
-            &game,
+            (&game, None),
             (&mut textures, &mut images),
             (16, UVec2::ZERO),
             Some(&mut poses),
@@ -414,7 +419,7 @@ mod tests {
 
         game.scene.time += 0.1;
         caster.silhouette(
-            &game,
+            (&game, None),
             (&mut textures, &mut images),
             (16, UVec2::ZERO),
             Some(&mut poses),

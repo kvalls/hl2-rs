@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-05 — NPCs, sequence time, the clock and view punch drawn between ticks
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `tick_blend`: NPC roots join the one-tick pose blend; each drawn entity's base sequence time is blended with its root (`TickBlend::sequence_time`, carried in `PoseStamp::time`, composed by the new `Scene::actor_matrices_at`), shared by the renderer, eyes (now placed at the drawn pose) and shadow silhouettes; the scene clock is blended (`drawn_time`) for the viewmodel sequence and its effect attachments, bob, screen shake and SetFOV ramps; the view punch is blended. The record runs only before a frame's last tick.
+- Why — At a 60 or 30 cap every frame runs one to three 15 ms ticks, so NPCs, their limbs, the viewmodel and recoil recovery stepped on a 6.7 Hz beat while the view and props moved smoothly. HL2-RS moves and animates NPCs every tick, which is the retail case for one-tick interpolation (Source SDK `c_baseentity.cpp` `GetInterpolationAmount`).
+- Tested how — Unit tests (clock and sequence blending, paused and restarted values, punch; the record runs only on a frame's last tick for 1-, 2- and 3-tick frames, through Bevy's fixed loop); full `scripts/checks/validate.sh`; packaged replays 114 of 114 unchanged. Two maxed Retina 60-cap `mixed-crowd` runs: CPU 20.7 and 21.0 ms per frame, 2.43 W both (pacer-only build 20.7 and 21.0 ms, 2.46 and 2.48 W).
+- Result — Every moving thing a player watches in a fight is drawn at one time, a tick back; no measurable CPU cost.
+- Still broken or not tested — Not checked by eye in play: **not tested**. Gesture layers and pose parameters stay at tick values; projectiles, gibs and ragdolls are still drawn at tick poses.
+- Next — Per-tick standing turns (separate commit).
+
 ## 2026-12-05 — Capped frame pacing: `fps_max`, `engine_no_focus_sleep`, submission hold
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (read-only mapping subagents, same model).
