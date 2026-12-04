@@ -10,6 +10,21 @@ use source_ui::{canvas::Color, font::TextOutline, windows::Layer};
 /// at the scaled TitleN.Y and vgui Label adds no inset, so the source of the offset is unfound.
 const TITLE_TEXT_DROP: f32 = 4.;
 
+/// The retail main menu of a game without a subtitle (hl2_complete, hl2) draws its title on the
+/// subtitle row: the owner's 16:10 retail capture puts the title cell at Main.Title2.Y (172)
+/// within a pixel, while the in-game pause menu keeps Main.Title1.Y (145). Title2 follows the
+/// same scaling as Title1, so other aspect ratios keep their layout.
+fn title_geometry(geometry: MenuGeometry, main_menu: bool, title: &str) -> MenuGeometry {
+    if main_menu && title.lines().count() <= 1 {
+        MenuGeometry {
+            title: vec2(geometry.title.x, geometry.title2.y),
+            ..geometry
+        }
+    } else {
+        geometry
+    }
+}
+
 impl Console {
     pub(super) fn draw_menu_buttons(
         &self,
@@ -81,6 +96,7 @@ impl Console {
         };
         let title_outline = TextOutline::DEFAULT.faded(base_focus);
         let sub_outline = title_outline;
+        let geometry = title_geometry(geometry, self.base == Mode::MainMenu, self.current_title());
 
         if let Some(face) = &self.title_face {
             self.draw_face_menu_titles(
@@ -240,5 +256,37 @@ impl Console {
                 },
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_main_menu_without_subtitle_draws_its_title_on_the_subtitle_row() {
+        let geometry = MenuGeometry {
+            title: vec2(76., 145.),
+            title2: vec2(76., 172.),
+            menu: vec2(76., 240.),
+            title_tall: 32.,
+            font_tall: 16.,
+            item_tall: 21.,
+            row_wide: 200.,
+        };
+        assert_eq!(
+            title_geometry(geometry, true, "HALF-LIFE'").title,
+            vec2(76., 172.)
+        );
+        // A subtitle keeps both rows; the pause menu keeps Title1.
+        let episodic = "HALF-LIFE'\n== episode one==";
+        assert_eq!(
+            title_geometry(geometry, true, episodic).title,
+            vec2(76., 145.)
+        );
+        assert_eq!(
+            title_geometry(geometry, false, "HALF-LIFE'").title,
+            vec2(76., 145.)
+        );
     }
 }

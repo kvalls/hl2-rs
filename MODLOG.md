@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-04 — Main menu title on the subtitle row
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `console::draw_menu::title_geometry`: the main menu of a game without a subtitle (hl2_complete, hl2) draws its title at `Main.Title2.Y` instead of `Main.Title1.Y`. Pause menus and subtitled menus keep their rows. Title2 follows the same scaling (design height, widescreen growth), so other aspect ratios keep their layout.
+- Why — The owner's retail capture of the hl2_complete main menu (16:10) puts the title glyphs at 0.376 of the screen height. With the HL2EP2 title font's inset at tall 32, that is a cell at 172 design units, which is `Main.Title2.Y`, within a pixel. HL2-RS drew it at 145 (`Title1.Y`), about 27 units too high. A 720p retail pause-menu capture without a subtitle keeps the title at `Title1.Y`. The installed files do not show the mechanism.
+- Tested how — Unit test of the rule (main menu without subtitle, with subtitle, pause menu). hl2-ui tests, `scripts/checks/validate.sh`. Packaged main-menu capture at 1600x1000: title glyph top at 0.378 of the height and first button at 0.521, against 0.376 and 0.522 in the owner's retail capture.
+- Result — The title sits where retail draws it at 16:10; buttons are unchanged.
+- Still broken or not tested — 16:9 retail main menu, episode main menus and the Lost Coast menu were not compared for this change: **not tested**.
+- Next — Compare a 16:9 retail main-menu capture when one is available.
+
 ## 2026-12-04 — Weighted viewmodel sequences: crowbar swings and dry fire
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (audit subagents on the same model).
