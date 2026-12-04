@@ -109,12 +109,13 @@ impl Gameplay {
                 origin,
                 yaw,
             } => {
-                if !self.scene.fixture_actor_pose(
-                    &self.world,
-                    &target,
-                    Vec3::from_array(origin),
-                    yaw,
-                ) {
+                let origin = Vec3::from_array(origin);
+                if let Some(id) = self
+                    .scene
+                    .fixture_actor_pose(&self.world, &target, origin, yaw)
+                {
+                    self.ai.fixture_station(id, origin, yaw);
+                } else {
                     *self
                         .scene
                         .diagnostics

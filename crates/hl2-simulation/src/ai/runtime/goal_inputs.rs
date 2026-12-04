@@ -783,6 +783,47 @@ impl AiRuntime {
     }
 
     /// The PoliceTarget: "!player" or a named entity (resolved each think).
+    /// The cop's policing goal and its resolved target for this think (the goal entity can
+    /// change through inputs). A fixture post moves only where the cop stands guard.
+    pub(super) fn policing_goal(
+        &self,
+        world: &World,
+        scene: &Scene,
+        id: usize,
+    ) -> Option<(super::PoliceGoal, Option<(usize, Vec3)>)> {
+        let entity = self
+            .actors
+            .get(&id)?
+            .class
+            .cop()?
+            .policing
+            .as_ref()?
+            .goal
+            .entity;
+        let mut goal = self.goals.get(&entity)?.clone();
+        if let Some(&(origin, yaw)) = self.fixture_posts.get(&id) {
+            goal.origin = origin;
+            goal.yaw = yaw;
+        }
+        let target = Self::goal_target(world, scene, entity);
+        goal.target = target.map(|t| t.0);
+        Some((goal, target))
+    }
+
+    /// Developer fixture setup only: a policing cop posed by a test keeps the posed spot as
+    /// its post, as if SetPoliceGoal named an ai_goal_police standing there, instead of
+    /// walking back to its map post (CAI_PolicingBehavior MaintainGoalPosition).
+    pub fn fixture_station(&mut self, actor: usize, origin: Vec3, yaw: f32) {
+        let policing = self
+            .actors
+            .get(&actor)
+            .and_then(|a| a.class.cop())
+            .is_some_and(|cop| cop.policing.is_some());
+        if policing {
+            self.fixture_posts.insert(actor, (origin, yaw));
+        }
+    }
+
     pub(super) fn goal_target(world: &World, scene: &Scene, goal: usize) -> Option<(usize, Vec3)> {
         let name = world.entities.get(goal)?.get("PoliceTarget")?;
         if name.eq_ignore_ascii_case("!player") {

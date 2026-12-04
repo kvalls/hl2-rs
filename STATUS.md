@@ -1,14 +1,18 @@
 # STATUS
 
-## Viewmodel sequences and three failing replays (2026-12-04)
+## Fixture cops keep their posed post (2026-12-05)
+
+The cop replays failed because the 2026-12-02 motor fix (4ac24bc0) let
+`terminal_side_cop`, posed far from its ai_goal_police post, walk back
+to it as retail does. Posed fixture cops now keep the posed spot as their
+post (test-only). All 114 packaged replays pass; three expected outcomes
+were recorded again with the owner's approval.
+
+## Viewmodel sequences (2026-12-04)
 
 Viewmodel activities resolve to a weighted random sequence, so the crowbar
 plays all its hit and miss swings and the pistol shows `fireempty` on an
-empty attack. The packaged replays `studio-decal-cop`,
-`trace-bleed-cop-wall` (the player's ray no longer reaches the metrocop,
-entity 577) and `pallet-on-npc-hull` (six I/O outcomes) fail on this build
-and equally on the e0eeee2d build, so the cause predates the leg and
-viewmodel changes; it is not yet found. Interactive play is **not tested**.
+empty attack. Interactive play is **not tested**.
 
 ## NPC legs follow move_yaw (2026-12-04)
 

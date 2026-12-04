@@ -387,6 +387,9 @@ pub struct AiRuntime {
     pub actors: BTreeMap<usize, AiActor>,
     /// ai_goal_police entities by id.
     pub goals: BTreeMap<usize, PoliceGoal>,
+    /// Developer fixture posts (`fixture_station`): cop -> post origin and yaw.
+    #[serde(skip)]
+    fixture_posts: BTreeMap<usize, (Vec3, f32)>,
     serial: usize,
     /// weapon_stunstick script SoundData (melee_hit, melee_miss).
     stunstick_sounds: (Option<String>, Option<String>),
@@ -755,6 +758,7 @@ impl AiRuntime {
             sounds: SoundEnt::default(),
             actors,
             goals,
+            fixture_posts: BTreeMap::new(),
             serial: 0,
             stunstick_sounds,
             stunstick_damage: skill.stunstick,
@@ -1248,17 +1252,7 @@ impl AiRuntime {
                 cop.chase_until = 0.;
             }
         }
-        // Policing goal state (the goal entity can change through inputs).
-        let goal_entity = self.actors[&id]
-            .class
-            .cop()
-            .and_then(|cop| cop.policing.as_ref().map(|p| p.goal.entity));
-        let goal = goal_entity.and_then(|g| {
-            let mut goal = self.goals.get(&g)?.clone();
-            let target = Self::goal_target(world, scene, g);
-            goal.target = target.map(|t| t.0);
-            Some((goal, target))
-        });
+        let goal = self.policing_goal(world, scene, id);
         let player_override = self.relationship_overrides.get(&(id, PLAYER)).copied();
         let attacker_disposition = self.actors[&id]
             .damaged_by

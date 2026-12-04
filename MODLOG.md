@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-05 — Posed fixture cops keep their posed post
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `Scene::fixture_actor_pose` returns the posed actor; the host then calls `AiRuntime::fixture_station`, which keeps a posed policing cop's post at the posed origin and yaw (the cop's goal entity and PoliceTarget are unchanged). The per-think policing goal lookup moved into `AiRuntime::policing_goal` (runtime.rs 2345 -> 2339 lines, `think` 1156 -> 1146; choreography.rs 1081 -> 1078). Recorded new expected outcomes for `trace-bleed-cop-wall`, `pallet-on-npc-hull` and `physcannon-npc-impact` (owner-approved).
+- Why — `studio-decal-cop`, `trace-bleed-cop-wall` and `pallet-on-npc-hull` pose `terminal_side_cop` about 1,900 units from its ai_goal_police post (goal 674, radius 48). Once shot or harassed, the cop walks back to its post (CAI_PolicingBehavior, `SCHED_POLICE_RETURN_FROM_HARASS`), as in retail. Before the 2026-12-02 motor fix (4ac24bc0, found by bisect), a body facing away from its path drained the motor speed, so the cop barely moved; the recorded outcomes captured that. The fixtures meant a cop standing where it was posed.
+- Tested how — Bisect over 27 commits (4989c815 good, e0eeee2d bad) with the three replays. `scripts/checks/validate.sh`. Replays: `studio-decal-cop` passes unchanged. `trace-bleed-cop-wall`: all impact and bleed counts as before; only the aim-line target at end/final (now the cop) and side (now none) changed. `pallet-on-npc-hull`: all pallet and physics fields as before; only the `lcs_Activator` scene, its gesture layer and I/O counters from tick 410 changed (the old cop walked toward its map post and set them off). Full packaged suite after recording: see Result.
+- Result — The full packaged suite (114 checks) passed except `physcannon-npc-impact`, which poses the same cop: only its end-of-run aim line and look target changed (the cop stays in view), its impact, damage and hit fields match; recorded after owner approval. All eight cop and pallet-on-cop replays then passed.
+- Still broken or not tested — Interactive play is not affected (fixture-only path) and **not tested**.
+- Next — None.
+
 ## 2026-12-04 — Main menu title on the subtitle row
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

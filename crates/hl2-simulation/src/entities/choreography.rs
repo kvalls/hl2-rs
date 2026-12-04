@@ -134,8 +134,8 @@ impl Scene {
         target: &str,
         origin: Vec3,
         yaw: f32,
-    ) -> bool {
-        let Some(id) = world
+    ) -> Option<usize> {
+        let id = world
             .entities
             .iter()
             .enumerate()
@@ -145,13 +145,10 @@ impl Scene {
                     && e.get("targetname")
                         .is_some_and(|n| n.eq_ignore_ascii_case(target))
             })
-            .map(|(id, _)| id)
-        else {
-            return false;
-        };
+            .map(|(id, _)| id)?;
         self.states[id].origin = origin;
         self.states[id].rotation = physics::angles(Vec3::new(0., yaw, 0.));
-        true
+        Some(id)
     }
 
     fn scene_look_target(
