@@ -120,3 +120,19 @@ Done before this file existed (MODLOG 2026-11-30):
 | Turn rate per class | `MaxYawSpeed` per class and activity. | Keyed on the sequence names `run_all` (150°/s) and `walk_all` (250°/s) with metropolice values; every other clip turns at 450°/s. | `entities/choreography/movement.rs` comment | open |
 | Weighted walk/run choice | `SelectWeightedSequence` picks among weighted sequences of one activity (the classic zombie's `walk` … `walk4`). | The first sequence of the activity always plays. | Not tracked | open |
 | Blended-motor playback easing | `SetMoveScriptAnim` eases the playback rate and an idle layer's weight with speed. | Not modeled. | Not tracked | open |
+
+## Viewmodel animation
+
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Weighted swing variants | `SendWeaponAnim` resolves an activity with `SelectWeightedSequence`, re-rolled per send: the crowbar plays one of `hitcenter1`–`3` on a hit and `misscenter1`/`2` on a miss (Source SDK `game/server/basebludgeonweapon.cpp` Swing). | Swings and dry fire are sent as activities with a weighted draw on a viewmodel stream of their own; every variant is loaded. A hit on a refusing friend also plays a hit swing. | Crowbar | done (2026-12-04, MODLOG "Weighted viewmodel sequences: crowbar swings and dry fire") |
+| Pistol and .357 dry fire | Pistol sends ACT_VM_DRYFIRE (`fireempty`) and waits for it; the .357 only clicks, 0.15 s apart (`weapon_pistol.cpp`, `weapon_357.cpp`). | As retail. | Pistol, .357 | done (2026-12-04, same MODLOG entry) |
+| Lowered weapon posture | `CHL2_Player::UpdateWeaponPosture` lowers the weapon while aiming at a liked, non-combat NPC; `friendly_encounter` and `logic_playerproxy` LowerWeapon do too. Weapons reach ACT_VM_IDLE_LOWERED through the model's transition sequences. | Only the RPG's out-of-ammo lowering; no sequence transition graph is parsed, so `up_to_down` / `down_to_up` and the lowered idles of seven weapons never play. | Pistol, .357, SMG, AR2, shotgun, crossbow, RPG; not tracked | open |
+| Pistol empty idle and draw (**unverified**) | The SDK never sends `idle01empty`, `drawempty` or ACT_VM_IDLE_EMPTY. | Plays `idle01empty` and `drawempty` with an empty clip. Retail behaviour not observed; keep until a retail check. | Pistol | open |
+| Holster sequences | ACT_VM_HOLSTER plays on holster-only paths; a normal switch replaces it at once with the draw. | Not loaded; switches match. | Low value | open |
+
+## Main menu
+
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Title row on a main menu without subtitle | The owner's 16:10 retail capture of the hl2_complete main menu puts the title cell at `Main.Title2.Y` (172); the in-game pause menu keeps `Main.Title1.Y` (145). The mechanism is not found in the installed files; episode main menus (with a subtitle) and 16:9 main menus were not captured for this check. | The main menu of a game without a subtitle draws the title on the Title2 row; the pause menu and subtitled menus are unchanged. | hl2_complete, hl2 | done (2026-12-04, MODLOG "Main menu title on the subtitle row") |

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-04 — Weighted viewmodel sequences: crowbar swings and dry fire
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (audit subagents on the same model).
+- Changed — New `gameplay::viewmodel` module: `Inventory::send_activity` resolves an activity with `Rig::lookup_sequence` and a weighted draw from a viewmodel stream (`vm_rng`) apart from the spread stream. The crowbar sends ACT_VM_MISSCENTER on the swing and ACT_VM_HITCENTER on any traced hit, a refusing friend included; the pistol and shotgun send ACT_VM_DRYFIRE on an empty attack and wait for it, the .357 only clicks 0.15 s apart. Viewmodels load every sequence of ACT_VM_MISSCENTER, ACT_VM_HITCENTER and ACT_VM_DRYFIRE; the absent `swing` and `reloadempty` names are dropped. `fire_animation` and `activity_sequence` moved into the module (gameplay.rs 2694 -> 2675 lines, `attack` 182 -> 179).
+- Why — The crowbar always played `misscenter1` / `hitcenter1`: the other variants were never loaded and every viewmodel lookup took the first weighted sequence. Retail `SendWeaponAnim` re-rolls `SelectWeightedSequence` per send (Source SDK `game/shared/animation.cpp`, `game/server/basebludgeonweapon.cpp`). The pistol's dry fire named a sequence (`dryfire`) its model does not have, so the idle showed and the 0.2 s fallback timed it.
+- Tested how — Unit tests (every weighted variant reached in 60 sends, spread stream untouched, same seed same order; pistol dry fire sends its activity, .357 only clicks). Owned test on the installed crowbar, pistol and shotgun rigs after `prepare_weapons` (all five swing variants and `fireempty` / `dryfire` reached and loaded). `scripts/checks/validate.sh`; the packaged replay suite.
+- Result — The crowbar plays all three hit and both miss swings, the pistol shows its dry-fire sequence. The packaged suite ran 114 checks: 111 passed; `studio-decal-cop`, `trace-bleed-cop-wall` and `pallet-on-npc-hull` failed, and the e0eeee2d build (before this and the leg change) fails the same three, so they predate both changes (STATUS).
+- Still broken or not tested — Interactive play and a retail side-by-side are **not tested**. The lowered weapon posture, holster-only sequences and the pistol's empty idle/draw stay open in docs/retail-differences.md. The per-tick `idle_override` lookups of the RPG, crossbow and bugbait still allocate a String each tick (unchanged, first weighted choice).
+- Next — Lowered weapon posture needs the model's sequence transition graph first (docs/retail-differences.md).
+
 ## 2026-12-04 — NPC legs follow move_yaw and directional ground speed
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (research and verification subagents on the same model).

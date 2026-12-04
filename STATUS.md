@@ -1,5 +1,15 @@
 # STATUS
 
+## Viewmodel sequences and three failing replays (2026-12-04)
+
+Viewmodel activities resolve to a weighted random sequence, so the crowbar
+plays all its hit and miss swings and the pistol shows `fireempty` on an
+empty attack. The packaged replays `studio-decal-cop`,
+`trace-bleed-cop-wall` (the player's ray no longer reaches the metrocop,
+entity 577) and `pallet-on-npc-hull` (six I/O outcomes) fail on this build
+and equally on the e0eeee2d build, so the cause predates the leg and
+viewmodel changes; it is not yet found. Interactive play is **not tested**.
+
 ## NPC legs follow move_yaw (2026-12-04)
 
 A walking or running NPC's legs now use the authored move_yaw blend, so a

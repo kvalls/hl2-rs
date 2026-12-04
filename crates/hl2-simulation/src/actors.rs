@@ -552,7 +552,6 @@ pub fn prepare_weapon(world: &mut World, vfs: &Vfs, w: &crate::gameplay::Weapon)
         "shake",
         "ir_fire2",
         "reload",
-        "reloadempty",
         "reload1",
         "reload2",
         "reload3",
@@ -564,9 +563,10 @@ pub fn prepare_weapon(world: &mut World, vfs: &Vfs, w: &crate::gameplay::Weapon)
         "ir_reload",
         "draw",
         "drawempty",
-        "swing",
-        "misscenter1",
-        "hitcenter1",
+        // SendWeaponAnim picks among every sequence of these (crowbar swings, dry fire).
+        "act_vm_misscenter",
+        "act_vm_hitcenter",
+        "act_vm_dryfire",
         // weapon_frag (v_grenade.mdl)
         "drawbackhigh",
         "drawbacklow",

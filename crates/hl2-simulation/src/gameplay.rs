@@ -20,9 +20,11 @@ mod hits;
 mod precache;
 mod rebase;
 mod strip;
+mod viewmodel;
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
+pub(crate) use viewmodel::activity_sequence;
 
 #[derive(Clone, Default)]
 pub struct Weapon {
@@ -458,6 +460,8 @@ pub struct Inventory {
     pub(crate) last_shot: f64,
     penalty: f32,
     rng: u64,
+    /// The viewmodel sequence stream (`viewmodel`), apart from the spread stream.
+    vm_rng: u64,
 }
 impl Default for Inventory {
     fn default() -> Self {
@@ -515,6 +519,7 @@ impl Default for Inventory {
             last_shot: -1e30,
             penalty: 0.,
             rng: 1,
+            vm_rng: 1,
         }
     }
 }
@@ -1060,10 +1065,7 @@ impl Inventory {
                     empty.next_sound = scene.time + 0.5;
                 }
             } else {
-                self.soonest_attack = scene.time + 0.2;
-                self.next_attack = scene.time + duration(world, w, "dryfire");
-                self.animate("dryfire", scene.time);
-                play_sound(scene, w, "empty", world, "dryfire");
+                self.empty_attack(world, w, scene);
             }
             return;
         }
@@ -1112,7 +1114,7 @@ impl Inventory {
         ) {
             self.muzzle_flash_count += 1;
         }
-        self.animate(fire_animation(&self.active, self.burst), scene.time);
+        self.send_fire_animation(world, w, scene.time);
         let spread_cone = match self.active.as_str() {
             "weapon_pistol" => {
                 let ramp = (self.penalty / 1.5).clamp(0., 1.);
@@ -1677,6 +1679,10 @@ impl Inventory {
         melee: bool,
         eye: Vec3,
     ) {
+        // Swing sends ACT_VM_HITCENTER for any traced hit, a refusing friend included.
+        if melee {
+            self.send_activity(world, weapon, "ACT_VM_HITCENTER", scene.time);
+        }
         // m_fNoDamageDecal: a friend refusing the player's damage gets no impact.
         if player_damage_refused(world, scene, hit.entity) {
             self.hits += 1;
@@ -1710,9 +1716,6 @@ impl Inventory {
         if weapon.class == "weapon_ar2" && !melee {
             self.ar2_impacts
                 .push((hit.position + hit.normal, hit.normal));
-        }
-        if melee {
-            self.animate("hitcenter1", scene.time);
         }
         self.hits += 1;
         let mut blood = std::mem::take(&mut self.blood);
@@ -1909,7 +1912,7 @@ impl Inventory {
         {
             activity = "ACT_VM_DRAW".into();
         }
-        self.animation = activity_sequence(world, weapon, &activity);
+        self.animation = self.pick_sequence(world, weapon, &activity);
         if activity.contains("DRAW") {
             let end = self.animation_at + duration(world, weapon, &self.animation);
             self.next_attack = end;
@@ -2636,16 +2639,6 @@ fn fire_rate(class: &str) -> f64 {
         _ => 0.5,
     }
 }
-fn fire_animation(class: &str, burst: usize) -> &'static str {
-    match class {
-        "weapon_crowbar" => "misscenter1",
-        "weapon_shotgun" => "fire01",
-        "weapon_smg1" => ["fire01", "fire02", "fire03", "fire04"][burst.saturating_sub(1).min(3)],
-        "weapon_ar2" => ["ir_fire", "fire2", "fire3", "fire4"][burst.saturating_sub(1).min(3)],
-        "weapon_pistol" => ["fire", "fire1", "fire2", "fire3"][burst.min(3)],
-        _ => "fire",
-    }
-}
 fn cone(degrees: f32) -> f32 {
     // Source uses these rounded float32 vector constants. In particular retail
     // AR2/SMG1 GetBulletSpread return bit patterns 3cd67770 / 3d32aae3.
@@ -2657,18 +2650,6 @@ fn cone(degrees: f32) -> f32 {
         10. => 0.08716,
         _ => (degrees.to_radians() * 0.5).sin(),
     }
-}
-/// The viewmodel sequence for an activity (CBaseAnimating::SelectWeightedSequence with
-/// the first weighted choice), or the lowercase activity name when the rig is absent.
-pub(crate) fn activity_sequence(world: &World, weapon: &Weapon, activity: &str) -> String {
-    world
-        .rigs
-        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
-        .and_then(|rig| {
-            rig.lookup_sequence(activity, None, |_| 0)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| activity.to_lowercase())
 }
 pub(crate) fn duration(world: &World, weapon: &Weapon, animation: &str) -> f64 {
     world
