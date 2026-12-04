@@ -33,6 +33,17 @@ launch (potato 30: 28% and 98%), which the game cannot read: wgpu exposes no pre
 CPU work per frame is unchanged; watts rise with the rate the old limiter missed. Capping at 60
 instead of V-sync at 120 cuts CPU power by about 37% and GPU busy from 76% to 55% at maxed.
 
+Where the CPU goes at a cap (macOS `sample`, 15 s of the same fight, no Metal trace, 2026-12-05):
+maxed 60 and potato 60 both use about 0.75 of a core (1.6 and 1.5 W). The 66.7 Hz simulation
+is about 160 ms of CPU a second at both, the same at any cap (`Physics::tick`, NPC pose
+composition for hitboxes and attachments, AI think, `Scene::tick`, NPC hull traces). Per-frame
+presentation is small: `present_entities` 0.38-0.47 ms a frame, `shadows::update` 0.27 (maxed
+only), `effects::present` 0.19, the `GpuShaderBuffer` re-uploads (the light-row buffer is
+written whole when any row changes) 0.13, `eyes::present` 0.1. A lower cap therefore saves
+the renderer and GPU work in proportion and leaves the simulation as is; further cuts belong
+to per-tick simulation cost. Under `taskpolicy -b` (efficiency cores, background QoS) the game
+ran at 8-12 FPS and lost window focus: too extreme to stand in for a low-end machine.
+
 ## Live Canals sky and flashlight pacing (2026-12-02, O1/O9)
 
 Apple M1 Pro / Metal, ordinary release `74eb8c1a75fe0415` (runtime
