@@ -123,7 +123,8 @@ pub(super) fn starting(previous: Option<&Goal>, actor: Option<&mut Actor>, clock
 }
 
 /// The root motion's time this tick covers: `dt` at the playback rate, less what the motor holds
-/// back (nothing for an actor without the blended motor). Updates the goal's motor.
+/// back (nothing for an actor without the blended motor). Full speed is the directional ground
+/// speed (`tracks::ground_ratio`). Updates the goal's motor.
 pub(super) fn motion_time<W: NpcCollisionWorld>(
     (world, query): (&W, Query<'_>),
     actor: &Actor,
@@ -131,6 +132,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     track: &RootMotion,
     dt: f32,
 ) -> Result<f32, GoalBlockReason> {
+    let ratio = super::tracks::ground_ratio(actor, goal, track);
     let full = dt * actor.playback_rate;
     let duration = track
         .duration()
@@ -140,7 +142,8 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?
         .position
         .x;
-    let ideal = cycle * actor.scale * actor.playback_rate / duration;
+    let forward = cycle * actor.scale * actor.playback_rate / duration;
+    let ideal = forward * ratio;
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
         return Ok(full);
     }
@@ -149,7 +152,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         let legs = std::iter::once(&goal.feet).chain(waypoints).zip(waypoints);
         let path: f32 = legs.map(|(a, b)| a.truncate().distance(b.truncate())).sum();
         goal.motor.time_left = Some(path / ideal);
-        return Ok(full);
+        return Ok(full * ratio);
     };
     slopes::tick(world, actor, goal, query, (ideal, dt));
     let yaw = goal.yaw.to_radians();
@@ -167,7 +170,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     let (distance, speed, left) = step(&plan, dt);
     goal.motor.speed = speed;
     goal.motor.time_left = Some(left);
-    Ok(full * (distance / (ideal * dt)).clamp(0., 1.))
+    Ok(full * (distance / (forward * dt)).clamp(0., ratio.max(1.)))
 }
 
 /// This tick's distance along the path, the speed at its end, and the seconds the whole rest of

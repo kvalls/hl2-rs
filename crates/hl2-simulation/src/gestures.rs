@@ -186,9 +186,12 @@ impl GestureLayers {
     ) -> (Vec<Mat4>, Vec<PoseError>) {
         let layers = self.layers(actor);
         if layers.is_empty() && rig.autoplay.is_empty() && fades.is_empty() {
-            return (rig.matrices(base, time), Vec::new());
+            return (
+                rig.local_matrices(&rig.local_pose_of(base, time, params)),
+                Vec::new(),
+            );
         }
-        let mut pose = rig.local_pose(base, time);
+        let mut pose = rig.local_pose_of(base, time, params);
         let mut errors = Vec::new();
         for (sequence, at, weight) in fades {
             let Some(clip) = rig.clips.get(&sequence.to_lowercase()) else {
