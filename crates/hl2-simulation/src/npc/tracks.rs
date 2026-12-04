@@ -37,6 +37,22 @@ pub(super) struct Aim {
     pub stride: Option<Arc<DirectionalStride>>,
 }
 
+/// The aiming walk/run (move and shoot) and the plain walk/run directional strides.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Strides {
+    aim: BTreeMap<MoveStyle, Aim>,
+    plain: BTreeMap<MoveStyle, Arc<DirectionalStride>>,
+}
+
+impl Strides {
+    pub fn get(&self, style: &MoveStyle) -> Option<&Aim> {
+        self.aim.get(style)
+    }
+    pub fn len(&self) -> usize {
+        self.aim.len()
+    }
+}
+
 /// Displacement per cycle for the same one-dimensional blend that poses the legs.
 #[derive(Debug)]
 pub(crate) struct DirectionalStride {
@@ -77,7 +93,8 @@ impl DirectionalStride {
         })
     }
 
-    pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
+    /// Unscaled travel per cycle along `yaw` of the move_yaw blend at `yaw`.
+    fn stride(&self, yaw: f32) -> Option<f32> {
         let (weight, lower) = self.axis.sample(
             &self.pose,
             self.pose.normalize(yaw),
@@ -86,26 +103,79 @@ impl DirectionalStride {
         let axis = Vec2::from_angle(yaw.to_radians());
         let stride = self.displacements[lower]
             .lerp(self.displacements[lower + 1], weight)
-            .dot(axis)
-            * scale;
-        (stride.is_finite() && stride > 0.1).then(|| distance * self.clip_duration / stride)
+            .dot(axis);
+        (stride.is_finite() && stride > 0.1).then_some(stride)
+    }
+
+    pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
+        let stride = self.stride(yaw)? * scale;
+        (stride > 0.1).then(|| distance * self.clip_duration / stride)
     }
 }
 
 impl Controller {
+    /// The played walk/run's directional stride (the aiming one while move and shoot).
     pub(crate) fn movement_stride(
         &self,
         key: GoalKey,
         sequence: &str,
     ) -> Option<(&DirectionalStride, f32)> {
-        let actor = self.actors.get(&key.actor).filter(|actor| actor.aiming)?;
+        let actor = self.actors.get(&key.actor)?;
         let goal = self.goals.get(&key)?;
-        let aim = actor.locomotion.aim.get(&goal.request.style)?;
-        (aim.name == sequence).then_some((aim.stride.as_deref()?, actor.scale))
+        let stride = actor
+            .locomotion
+            .played_stride(goal.request.style, actor.aiming)?;
+        let name = actor
+            .locomotion
+            .played_name(goal.request.style, actor.aiming);
+        name.eq_ignore_ascii_case(sequence)
+            .then_some((stride, actor.scale))
     }
 }
 
+/// CAI_BlendedMotor ground speed (GetSequenceGroundSpeed at the current move_yaw) over the
+/// central track's forward speed: sideways and backward blends travel shorter strides.
+/// 1 without directional data, so the travel follows the central track as before.
+pub(super) fn ground_ratio(actor: &super::Actor, goal: &super::Goal, track: &RootMotion) -> f32 {
+    let ratio = || {
+        let stride = actor
+            .locomotion
+            .played_stride(goal.request.style, actor.aiming)?;
+        let path = (*goal.route.feet.get(goal.next)? - goal.feet).truncate();
+        if path.length_squared() < 1e-6 {
+            return None;
+        }
+        let path_yaw = path.y.atan2(path.x).to_degrees();
+        let move_yaw = (path_yaw - goal.yaw + 540.).rem_euclid(360.) - 180.;
+        let speed = stride.stride(move_yaw)? / stride.clip_duration;
+        let forward = track.movement(0., 1.).ok()?.position.x / track.duration().ok()?;
+        let ratio = speed / forward;
+        (ratio.is_finite() && ratio > 0.).then_some(ratio)
+    };
+    ratio().unwrap_or(1.)
+}
+
 impl Locomotion {
+    fn played_stride(&self, style: MoveStyle, aiming: bool) -> Option<&DirectionalStride> {
+        let style = self.resolved(style);
+        match self.aim.get(&style).filter(|_| aiming) {
+            Some(aim) => aim.stride.as_deref(),
+            None => self.aim.plain.get(&style).map(Arc::as_ref),
+        }
+    }
+
+    /// Directional strides of the plain walk and run, read beside their central tracks.
+    pub(crate) fn set_strides(&mut self, rig: &Rig, sequences: &BTreeMap<String, MotionSequence>) {
+        self.aim.plain = [MoveStyle::Walk, MoveStyle::Run]
+            .into_iter()
+            .filter_map(|style| {
+                let name = self.sequence_name(style).to_lowercase();
+                let stride = DirectionalStride::from_clip(rig, &name, sequences.get(&name)?)?;
+                Some((style, Arc::new(stride)))
+            })
+            .collect();
+    }
+
     /// Load aim clip timing beside the ground tracks. Missing stride data preserves the old clock.
     pub(crate) fn set_aim(
         &mut self,
@@ -113,7 +183,7 @@ impl Locomotion {
         rig: &Rig,
         sequences: &BTreeMap<String, MotionSequence>,
     ) {
-        self.aim = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)]
+        self.aim.aim = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)]
             .into_iter()
             .map(|(style, name)| {
                 let stride = sequences
@@ -230,6 +300,43 @@ mod tests {
             assert!((scaled - right).abs() < 1e-5);
             assert_scene_steps(name, &stride);
         }
+    }
+
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_combine_run_legs_and_speed_follow_move_yaw() {
+        let install = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&install).unwrap();
+        let name = "runall";
+        let wanted = [name.to_owned()].into();
+        let model = "models/combine_soldier.mdl";
+        let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
+        let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
+        let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+        // CAI_BlendedMotor: sideways and backward blends travel shorter strides.
+        let forward = stride.stride(0.).unwrap();
+        for yaw in [-90., 90., 180.] {
+            let ratio = stride.stride(yaw).unwrap() / forward;
+            assert!((0.6..0.9).contains(&ratio), "{yaw}: {ratio}");
+        }
+        // The legs sample the move_yaw blend instead of the forward central blend.
+        let index = rig.pose_parameter("move_yaw").unwrap();
+        let mut params = rig.default_pose_values();
+        let mut legs = |yaw: f32| {
+            params[index] = rig.pose_parameters[index].normalize(yaw);
+            rig.local_pose_of(name, 0.2, &params, None)
+        };
+        let ahead = legs(0.);
+        let central = rig.local_pose_of(name, 0.2, &[], None);
+        let side = legs(90.);
+        let moved = |a: &[modkit_core::animation::Pose], b: &[modkit_core::animation::Pose]| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| a.rotation.angle_between(b.rotation))
+                .fold(0f32, f32::max)
+        };
+        assert!(moved(&ahead, &central) < 0.01);
+        assert!(moved(&side, &central) > 0.3, "{}", moved(&side, &central));
     }
 
     fn assert_scene_steps(name: &str, stride: &DirectionalStride) {

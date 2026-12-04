@@ -201,6 +201,7 @@ fn locomotion_variants(
                     (MoveStyle::Run, &run.0, &run.1),
                 ],
             );
+            locomotion.set_strides(rig, &sequences);
             if let Some((walk, run)) = aims.get(&weapon) {
                 locomotion.set_aim((walk, run), rig, &sequences);
             }

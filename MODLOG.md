@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-04 — NPC legs follow move_yaw and directional ground speed
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (research and verification subagents on the same model).
+- Changed — `Rig::local_pose_of` takes pose parameters and samples a base clip's blend grid as CalcPoseSingle does, falling back to the central blend without parameters or for an all-zeros selection; `Gestures::compose_blended_of` passes the actor's parameters. The plain walk/run now caches its directional stride beside the aiming one (`npc::tracks::Strides`), and the blended motor's throttle scales travel by the posed blend's ground speed over the central forward track (`tracks::ground_ratio`). The visible cycle of every walk/run with stride data advances from accepted travel.
+- Why — The base pose always played the central (0°) blend, so NPCs that aimed while moving slid sideways or backward with forward-striding legs. Retail `CAI_Motor::MoveFacing` sets move_yaw from the path and `CAI_BlendedMotor` recomputes ground speed from the posed blend every step (Source SDK `game/server/ai_motor.cpp`, `ai_blended_movement.cpp`). Every installed human, Combine and metrocop walk/run is a 9-way move_yaw blend; there are no strafe sequences to add. Not a regression of the 2026-12-02 motor fix: that fix let sideways movers reach full speed, which made the existing leg mismatch visible.
+- Tested how — New modkit-core unit test (base clip follows its blend grid; no parameters keep the central blend). New owned test on `models/combine_soldier.mdl` `runall`: sideways and backward strides are 0.6–0.9 of forward, the move_yaw 0 pose matches the central blend and the 90° pose differs by more than 0.3 rad on some bone. Existing owned aim-stride test, `scripts/checks/validate.sh` (tests, strict Clippy, fmt, architecture). Packaged d1_trainstation_02 plaza fight (eight SMG Combine, player in god mode firing) from private copies of the previous and new builds, 1280x720 timelapse captures, and alternating before/after/after/before `--profile --uncapped` runs.
+- Result — In the new build a soldier strafing across the view while aiming at the player steps sideways; the previous build shows a forward running stride at the same kind of moment. Frame total mean 5.527/5.033 ms before and 5.279/5.066 ms after; animation stage mean 0.271/0.251 ms before and 0.266/0.254 ms after (combat diverges between runs, so these show no measurable cost rather than an exact delta). Forward walking takes the same single-sample path as before.
+- Still broken or not tested — Retail side-by-side, foreground interactive play and Windows runtime are **not tested**. Facing without a move_yaw blend, per-class turn rates, weighted walk choice and blended-motor playback easing remain open in docs/retail-differences.md.
+- Next — None for the leg mismatch.
+
 ## 2026-12-04 — Match aiming leg cadence to the authored directional stride
 
 - Agent/model — Codex desktop, exact model ID not recorded.

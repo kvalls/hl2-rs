@@ -2372,6 +2372,13 @@ move_yaw blend as the legs. Keep the existing clock for sequences without usable
 directional movement. Verify the owned rifle and shotgun blends, cycle continuity
 when turning, and the packaged plaza fight's ground trajectories and cadence.
 
+14 — Directional legs and ground speed (2026-12-04). Sample each base clip through its
+blend grid with the actor's pose parameters (central blend without them). Cache the plain
+walk/run directional stride beside the aiming one; the blended motor scales travel by the
+posed blend's ground speed over the central forward track, and the visible cycle advances
+from accepted travel. Verify with a blend-grid unit test, the owned Combine `runall` stride
+and pose test, and the packaged plaza fight with before/after frame time.
+
 14 plan (cloud session 2026-10-10, branch `wip/cloud-npc-ai-20261010` from main; SDK 2013 b8cfb12 only, retail not compared). New module tree `hl2-simulation/src/ai/`, engine-free and unit-tested; the existing npc.rs Controller (routes, doors, locomotion) stays the motor and is reached through a navigator trait the host implements. Increments, each reversible:
 (1) `ai::conditions` (COND_* bitset with SDK names, ai_condition.h), `ai::state` (NPC_STATE_* and the SDK SelectIdealState transitions), `ai::memory` (CAI_Enemies: last seen/known positions, first/last seen times, eluded), `ai::relationships` (Classify classes and CHalfLife2::InitDefaultAIRelationships dispositions/priorities for the HL2 classes).
 (2) `ai::schedule`: tasks (TASK_* subset used by the default and police schedules) with start/run/complete/fail, schedules with interrupt condition masks (ai_default.cpp definitions for the subset), the CAI_BaseNPC::MaintainSchedule loop (interrupts, task failure -> SCHED_FAIL, TranslateSchedule/SelectSchedule hooks per class via a trait).

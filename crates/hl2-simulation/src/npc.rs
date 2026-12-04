@@ -24,7 +24,7 @@ mod steer;
 mod tracks;
 pub use restrictions::NavRestrictions;
 pub(crate) use tracks::DirectionalStride;
-use tracks::{checked_track, Aim};
+use tracks::{checked_track, Strides};
 pub mod links;
 mod tactical;
 #[cfg(test)]
@@ -157,8 +157,8 @@ pub struct Locomotion {
     /// The sequence of each style when it is not the default walk_all/run_all (a
     /// weapon-translated ACT_WALK_RIFLE/ACT_RUN_RIFLE sequence, say).
     names: BTreeMap<MoveStyle, String>,
-    /// Aiming walk/run and their authored visual strides. Ground travel still uses `tracks`.
-    aim: BTreeMap<MoveStyle, Aim>,
+    /// Aiming and plain walk/run strides (legs and ground speed); travel follows `tracks`.
+    aim: Strides,
     /// Why the custom move's sequence could not be used (it walks instead).
     pub custom_failure: Option<GoalBlockReason>,
 }

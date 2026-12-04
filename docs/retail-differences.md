@@ -110,3 +110,13 @@ Done before this file existed (MODLOG 2026-11-30):
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
 | Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment | open |
+
+## NPC animation
+
+| Difference | Retail | HL2-RS today | Content / tracked | Status |
+|---|---|---|---|---|
+| Sideways and backward legs | `CAI_Motor::MoveFacing` sets `move_yaw` to the path angle from the body; every human, Combine and metrocop walk/run is a 9-way `move_yaw` blend, so the legs step sideways or backward while the body aims. `CAI_BlendedMotor` recomputes the ground speed from the posed blend each step. | The base sequence is sampled through its blend grid with the actor's pose parameters, and the plain and aiming walk/run travel at the authored directional ground speed. | Every moving humanoid; most visible in move and shoot | done (2026-12-04, MODLOG "NPC legs follow move_yaw and directional ground speed") |
+| Facing without a `move_yaw` blend | When the current sequence has no `move_yaw` pose parameter, the body faces the path (minus the sequence's own move yaw) and facing targets are ignored. | Facing targets turn the body for any sequence and `move_yaw` is written anyway. Fast zombie `Run`, classic zombie `FireWalk` and Combine `WalkMarch_all` have no blend; none of those classes gets a facing target today, so it shows only as turn lag. | Not tracked | open |
+| Turn rate per class | `MaxYawSpeed` per class and activity. | Keyed on the sequence names `run_all` (150°/s) and `walk_all` (250°/s) with metropolice values; every other clip turns at 450°/s. | `entities/choreography/movement.rs` comment | open |
+| Weighted walk/run choice | `SelectWeightedSequence` picks among weighted sequences of one activity (the classic zombie's `walk` … `walk4`). | The first sequence of the activity always plays. | Not tracked | open |
+| Blended-motor playback easing | `SetMoveScriptAnim` eases the playback rate and an idle layer's weight with speed. | Not modeled. | Not tracked | open |

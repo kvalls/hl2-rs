@@ -855,10 +855,12 @@ impl Rig {
     }
     /// Base-clip local pose at seconds. Delta sequences are composed onto the bind pose.
     pub fn local_pose(&self, name: &str, time: f32) -> Vec<Pose> {
-        self.local_pose_of(name, time, None)
+        self.local_pose_of(name, time, &[], None)
     }
-    /// `local_pose` on `bones` only.
-    pub fn local_pose_of(&self, name: &str, time: f32, bones: Bones) -> Vec<Pose> {
+    /// `local_pose` on `bones` only. With pose parameters a blend grid is sampled as
+    /// CalcPoseSingle does (move_yaw picks the walk direction); without them, or when the
+    /// selection is all zeros, the central blend plays.
+    pub fn local_pose_of(&self, name: &str, time: f32, params: &[f32], bones: Bones) -> Vec<Pose> {
         let Some((_, clip)) = self.clip(name) else {
             return self.bind_pose();
         };
@@ -866,14 +868,22 @@ impl Rig {
             return self.bind_pose();
         };
         let frames = last.max(1) as f32;
-        let frame = if clip.looping {
-            (time.max(0.) * clip.fps) % frames
-        } else {
-            (time.max(0.) * clip.fps).min(frames)
-        };
-        let a = (frame.floor() as usize).min(last);
-        let b = (a + 1).min(last);
-        let sampled = interpolate(&clip.frames[a], &clip.frames[b], frame.fract(), bones);
+        let posed = (clip.layer.blend.is_some() && !params.is_empty())
+            .then(|| {
+                let cycle = time.max(0.) * clip.fps / frames;
+                clip.sample_posed_of(cycle, params, &self.pose_parameters, bones)
+            })
+            .flatten();
+        let sampled = posed.unwrap_or_else(|| {
+            let frame = if clip.looping {
+                (time.max(0.) * clip.fps) % frames
+            } else {
+                (time.max(0.) * clip.fps).min(frames)
+            };
+            let a = (frame.floor() as usize).min(last);
+            let b = (a + 1).min(last);
+            interpolate(&clip.frames[a], &clip.frames[b], frame.fract(), bones)
+        });
         if clip.layer.flags & sequence_flags::DELTA == 0 {
             return sampled;
         }
@@ -1563,6 +1573,31 @@ mod blend_tests {
         assert!((at(60.) - 1.).abs() < 1e-4);
         assert!((at(-30.) + 0.5).abs() < 1e-3, "{}", at(-30.));
         assert_eq!(table[0].normalize(0.), 0.5);
+    }
+    #[test]
+    fn a_base_clip_follows_its_blend_grid_with_pose_parameters() {
+        let (mut clip, table) = yaw_clip(false);
+        clip.layer.flags = 0;
+        let rig = Rig {
+            bones: vec![Bone {
+                name: "root".into(),
+                parent: None,
+                bind: Pose {
+                    position: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                },
+                inverse_bind: Mat4::IDENTITY,
+            }],
+            clips: BTreeMap::from([("walk_all".into(), clip)]),
+            pose_parameters: table.clone(),
+            ..Default::default()
+        };
+        let at = |params: &[f32]| angle(&rig.local_pose_of("walk_all", 0., params, None));
+        // Without pose parameters the central blend plays, as before.
+        assert!(at(&[]).abs() < 1e-5);
+        assert!(at(&[table[0].normalize(0.)]).abs() < 1e-5);
+        assert!((at(&[table[0].normalize(-60.)]) + 1.).abs() < 1e-4);
+        assert!((at(&[table[0].normalize(-30.)]) + 0.5).abs() < 1e-3);
     }
     #[test]
     fn all_zero_selection_skips_calc_pose_single() {

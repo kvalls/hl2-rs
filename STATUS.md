@@ -1,5 +1,16 @@
 # STATUS
 
+## NPC legs follow move_yaw (2026-12-04)
+
+A walking or running NPC's legs now use the authored move_yaw blend, so a
+soldier aiming at the player while moving sideways or backward steps that
+way instead of striding forward. Sideways and backward moves travel at the
+posed blend's ground speed (about 0.7 of forward for Combine `runall`). In a
+packaged plaza fight the new build showed sideways steps where the previous
+build showed a forward stride; frame time and the animation stage were
+unchanged within run-to-run noise. Retail side-by-side and interactive play
+are **not tested**.
+
 ## Combine foot sliding while aiming sideways (2026-12-04)
 
 The visible cycle of an aimed ground walk or run advances by accepted travel

@@ -116,15 +116,16 @@ pub(super) fn starting_motion(
 }
 
 /// The share of this tick's full-speed root-motion travel the motor allows; updates the goal's
-/// speed. 1 for an actor without the blended motor.
+/// speed. Full speed is the directional ground speed (`tracks::ground_ratio`).
 pub(super) fn throttle(
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
     dt: f32,
 ) -> Result<f32, GoalBlockReason> {
+    let ratio = super::tracks::ground_ratio(actor, goal, track);
     let Some(rule) = actor.accel else {
-        return Ok(1.);
+        return Ok(ratio);
     };
     let duration = track
         .duration()
@@ -134,7 +135,8 @@ pub(super) fn throttle(
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?
         .position
         .x;
-    let ideal = cycle * actor.scale * actor.playback_rate / duration;
+    let forward = cycle * actor.scale * actor.playback_rate / duration;
+    let ideal = forward * ratio;
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
         return Ok(1.);
     }
@@ -158,7 +160,7 @@ pub(super) fn throttle(
     };
     let (distance, speed) = step(&plan, dt);
     goal.motor.speed = speed;
-    Ok((distance / (ideal * dt)).clamp(0., 1.))
+    Ok((distance / (forward * dt)).clamp(0., ratio.max(1.)))
 }
 
 /// This tick's distance along the path and the speed at its end.
