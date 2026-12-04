@@ -197,7 +197,12 @@ impl GestureLayers {
         bones: Bones,
     ) -> (Vec<Mat4>, Vec<PoseError>) {
         let layers = self.layers(actor);
-        if layers.is_empty() && rig.autoplay.is_empty() && fades.is_empty() {
+        let base_clip = rig
+            .clips
+            .get(base)
+            .or_else(|| rig.clips.get(&base.to_lowercase()))
+            .filter(|c| !c.layer.autolayers.is_empty());
+        if base_clip.is_none() && layers.is_empty() && rig.autoplay.is_empty() && fades.is_empty() {
             return (
                 rig.local_matrices_of(&rig.local_pose_of(base, time, params, bones), bones),
                 Vec::new(),
@@ -205,6 +210,16 @@ impl GestureLayers {
         }
         let mut pose = rig.local_pose_of(base, time, params, bones);
         let mut errors = Vec::new();
+        // AccumulatePose of the base sequence goes on to its autolayers (AddSequenceLayers),
+        // such as the soldiers' aim_yaw/aim_pitch delta, before the transitions and layers.
+        // Accumulated in place: a child that fails (missing or unsupported) is skipped, the
+        // others stay, as AddSequenceLayers skips a bad child.
+        if let Some(clip) = base_clip {
+            let cycle = base_cycle(clip, time);
+            if let Err(e) = rig.accumulate_autolayers_of(&mut pose, base, cycle, params, bones) {
+                errors.push(e);
+            }
+        }
         for (sequence, at, weight) in fades {
             let Some(clip) = rig.clips.get(&sequence.to_lowercase()) else {
                 errors.push(PoseError::MissingSequence((*sequence).to_owned()));
@@ -267,6 +282,16 @@ impl GestureLayers {
             }
         }
         hash
+    }
+}
+/// The base clip's cycle at `time` seconds, as `Rig::local_pose_of` samples it.
+fn base_cycle(clip: &modkit_core::animation::Clip, time: f32) -> f32 {
+    let frames = clip.frames.len().saturating_sub(1).max(1) as f32;
+    let frame = time.max(0.) * clip.fps;
+    if clip.looping {
+        (frame % frames) / frames
+    } else {
+        frame.min(frames) / frames
     }
 }
 #[cfg(test)]

@@ -835,7 +835,33 @@ impl Rig {
         if let Some(layer) = clip.sample_posed_of(cycle, params, &self.pose_parameters, bones) {
             slerp_bones_of(pose, &layer, &clip.layer, weight, bones)?;
         }
-        for auto in &clip.layer.autolayers {
+        self.add_sequence_layers(pose, &clip.layer, cycle, weight, params, (depth, bones))
+    }
+    /// AddSequenceLayers of a sequence already sampled onto `pose` (a base clip from
+    /// `local_pose_of`): its non-local autolayers at the parent's `cycle` and `weight`.
+    pub fn accumulate_autolayers_of(
+        &self,
+        pose: &mut [Pose],
+        sequence: &str,
+        cycle: f32,
+        params: &[f32],
+        bones: Bones,
+    ) -> Result<(), PoseError> {
+        let Some((_, clip)) = self.clip(sequence) else {
+            return Ok(());
+        };
+        self.add_sequence_layers(pose, &clip.layer, cycle, 1., params, (0, bones))
+    }
+    fn add_sequence_layers(
+        &self,
+        pose: &mut [Pose],
+        layer: &ClipLayer,
+        cycle: f32,
+        weight: f32,
+        params: &[f32],
+        (depth, bones): (usize, Bones),
+    ) -> Result<(), PoseError> {
+        for auto in &layer.autolayers {
             // AddSequenceLayers skips local layers; those belong to AddLocalLayers.
             if auto.flags & autolayer_flags::LOCAL != 0 {
                 continue;

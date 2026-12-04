@@ -40,6 +40,7 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+mod aim;
 mod barnacles;
 mod birds;
 mod class;
@@ -282,6 +283,9 @@ pub struct AiActor {
     /// The last think interval: the weapon's m_flAnimTime - m_flPrevAnimTime, which
     /// Operator_FrameUpdate advances once per think (WeaponSoundRealtime's estimate).
     think_dt: f32,
+    /// bits_CAP_AIM_GUN: AimGun after each think (`aim::post_movement`).
+    #[serde(skip)]
+    aims_gun: bool,
     /// CAI_MoveAndShootOverlay.
     pub move_shoot: super::moveshoot::MoveShoot,
     /// The soldier's GetShotRegulator() for move and shoot (CNPC_Combine has no
@@ -2278,49 +2282,9 @@ impl AiRuntime {
         if let Some(busy) = actor.class.actbusy_mut() {
             actbusy_host::settle(busy, id, &mut self.hint_locks, scene);
         }
-        self.record_decision(id, scene, player);
+        self.post_movement(id, world, scene, player);
         self.apply_requests(id, world, scene, physics, player);
     }
-}
-
-/// CZombieSwatEntitiesEnum over UTIL_EntitiesInBox(origin -+ half): entities whose VPhysics
-/// body is at most ZOMBIE_MAX_PHYSOBJ_MASS, asleep and moveable, with what
-/// FindNearestPhysicsObject then reads (center, BoundingRadius from the world bounds, AABB
-/// top, FVisible from the eyes, ragdoll classes).
-fn swat_candidates(
-    physics: &Physics,
-    world: &World,
-    sight: &PhysicsSight,
-    zombie: usize,
-    origin: Vec3,
-    eye: Vec3,
-    half: Vec3,
-) -> Vec<zombie::SwatCandidate> {
-    let (lo, hi) = (origin - half, origin + half);
-    physics
-        .dynamic
-        .iter()
-        .filter_map(|(&entity, &body)| {
-            let (mass, asleep, moveable) = physics.entity_rest_state(entity)?;
-            if mass > zombie::MAX_PHYSOBJ_MASS || !asleep || !moveable {
-                return None;
-            }
-            let (mins, maxs) = physics.entity_world_bounds(entity)?;
-            if maxs.cmplt(lo).any() || mins.cmpgt(hi).any() {
-                return None;
-            }
-            let center = physics.bounds_center(body)?;
-            let class = world.entities.get(entity).map_or("", |e| e.class());
-            Some(zombie::SwatCandidate {
-                entity,
-                center,
-                radius: (maxs - mins).length() * 0.5,
-                top: maxs.z,
-                visible: sight.visible(eye, center, &[zombie, entity]),
-                ragdoll: matches!(class, "physics_prop_ragdoll" | "prop_ragdoll"),
-            })
-        })
-        .collect()
 }
 
 /// WorldSpaceCenter / EyePosition heights of an NPC by class (`ai_hull`).

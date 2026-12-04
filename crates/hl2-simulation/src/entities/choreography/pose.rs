@@ -213,6 +213,14 @@ impl Scene {
         if let (Some(m), Some(i)) = (move_yaw, rig.pose_parameter("move_yaw")) {
             params[i] = rig.pose_parameters[i].normalize(m.move_yaw);
         }
+        // AimGun: aim_pitch and aim_yaw as drawn this tick.
+        if let Some(aim) = self.gun_aim(id) {
+            for (name, value) in [("aim_pitch", aim.x), ("aim_yaw", aim.y)] {
+                if let Some(i) = rig.pose_parameter(name) {
+                    params[i] = rig.pose_parameters[i].normalize(value);
+                }
+            }
+        }
         if let Some(pose) = self.scanner_poses.get(&id) {
             pose.apply(rig, &mut params);
         }
@@ -253,6 +261,9 @@ impl Scene {
         }
         if let Some(open) = self.manhack_panels.get(&id) {
             hash = open.iter().copied().fold(hash, mix);
+        }
+        if let Some(aim) = self.gun_aim(id) {
+            hash = mix(mix(hash, aim.x), aim.y);
         }
         for (_, time, weight) in self.sequence_fades(id) {
             hash = mix(mix(hash, time), weight);

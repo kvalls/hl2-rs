@@ -120,6 +120,7 @@ impl AiRuntime {
             events_sequence: None,
             idle_angry: false,
             think_dt: THINK_INTERVAL as f32,
+            aims_gun: aims_gun(kind, e.class(), flags),
             move_shoot: Default::default(),
             move_regulator: None,
             move_fire: 0,
@@ -238,16 +239,7 @@ impl AiRuntime {
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
             let origin = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
-            let class = world.entities.get(enemy)?.class();
-            // BodyTarget starts at 75% of the height of WorldSpaceCenter. For a
-            // centered flyer that is its origin, not a point above a humanoid's feet.
-            let (low, high) = if crate::ai_hull::class_hull(class)
-                == Some(crate::ai_hull::HullType::TinyCentered)
-            {
-                (0., crate::ai_hull::eye_height(class))
-            } else {
-                (27., 64.)
-            };
+            let (low, high) = body_target_span(world.entities.get(enemy)?.class());
             origin + Vec3::Z * (low + (high - low) * (0.5 * self.random() + 0.5 * self.random()))
         };
         Some((shoot, target, since_valid))
@@ -365,4 +357,23 @@ impl AiRuntime {
     ) -> Vec<String> {
         npc_weapons::usable_weapons(class, activities, &self.weapon_defs)
     }
+}
+
+/// CAI_BaseNPC::BodyTarget's span above an NPC's origin: from 75% of the height of
+/// WorldSpaceCenter to the eyes. For a centered flyer the center is its origin, not a point
+/// above a humanoid's feet.
+pub(super) fn body_target_span(class: &str) -> (f32, f32) {
+    if crate::ai_hull::class_hull(class) == Some(crate::ai_hull::HullType::TinyCentered) {
+        (0., crate::ai_hull::eye_height(class))
+    } else {
+        (27., 64.)
+    }
+}
+
+/// bits_CAP_AIM_GUN: CNPC_Combine always; the companions and cops unless
+/// SF_NPC_START_EFFICIENT.
+fn aims_gun(kind: Option<humanoid::Kind>, class: &str, spawnflags: u32) -> bool {
+    kind == Some(humanoid::Kind::Combine)
+        || ((kind.is_some() || class == "npc_metropolice")
+            && spawnflags & crate::citizens::SF_NPC_START_EFFICIENT == 0)
 }

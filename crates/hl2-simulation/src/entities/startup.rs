@@ -253,6 +253,7 @@ impl Scene {
             movement_animation: None,
             ai_move_facing: None,
             ai_turn: None,
+            gun_aim: None,
             ai_sleeping: false,
             script_actor: None,
             scripted_by: None,

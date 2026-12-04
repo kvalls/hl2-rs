@@ -21,9 +21,11 @@ mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
 pub use startup::weapon_idle_activity;
+mod gun_aim;
 mod touch;
 mod tracktrain;
 mod triggers;
+pub use gun_aim::GunAim;
 mod turning;
 mod types;
 use turning::{angle_diff, clamp_yaw};
@@ -217,6 +219,8 @@ pub struct State {
     pub ai_move_facing: Option<(Vec3, f64)>,
     /// A standing turn in progress (`Scene::ai_turn`); moving clears it.
     pub ai_turn: Option<turning::AiTurn>,
+    /// The gun aim pose of an NPC with bits_CAP_AIM_GUN (`Scene::aim_gun`).
+    pub gun_aim: Option<GunAim>,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT

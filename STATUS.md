@@ -1,5 +1,14 @@
 # STATUS
 
+## NPC gun aim pose (2026-12-04)
+
+NPCs with bits_CAP_AIM_GUN write `aim_pitch`/`aim_yaw` after each think (SetAim/RelaxAim) and
+draw each change over 0.1 s; base sequences now add their autolayers, which carry the aim
+delta. Owned soldier and cop guns turn and dip with the parameters; 114 replays unchanged;
+`mixed-crowd` +0.30 ms a frame. Companion aim targets, agitated aim-down and
+`m_flInteractionYaw` are missing; a live fight was **not tested** by eye. Reproduce:
+`cargo test -p hl2-simulation --lib gun_aim -- --include-ignored`.
+
 ## Capped frame pacing (2026-12-05)
 
 `fps_max` and `engine_no_focus_sleep` are retail cvars now; a capped windowed frame waits in
