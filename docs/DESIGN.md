@@ -1,5 +1,49 @@
 # Design
 
+## Retail world fidelity (2026-12-05)
+
+[Retail differences](retail-differences.md) owns the status of each gap. Use the same owned
+map, camera, resolution, HDR mode and graphics settings in both games for visual checks.
+Capture at native resolution. Use a packaged replay for state and regression checks and a
+matched baseline and changed run for frame time. Record any missing evidence in MODLOG.
+
+1. Restore map-authored effects in bounded slices. First, gather the material names and needed
+   render variants for supported `env_sprite` entities on the map-loading worker. Resolve
+   each distinct texture through the mounted VFS, share textures with other effects, and
+   create only variants the map uses. Keep the existing frame-quad and entity-I/O paths.
+   Check formerly absent additive and glow materials from owned maps, named sprites that
+   start hidden, and an unchanged weapon sprite that shares a texture. Follow with orientation
+   and animation, then `env_lightglow` and `env_sun` as separate changes. Confirm that the sun
+   disc stays on its authored heading and fades with occlusion, and that a local halo respects
+   its range and sightline. Check the plaza and the Episode One menu ahead of any bloom tuning.
+2. Restore player ladders. Use the existing fixed-step player and hull queries for mount,
+   climb, blocked dismount, jump-off and re-entry. Keep authored `func_useableladder`
+   endpoints and `info_ladder_dismount` positions distinct from NPC climb links and
+   brush-contact ladders. Exercise the Trainstation plaza and a canals ladder walking in both
+   directions. Verify map reload and ladder I/O. Add hints and step audio after movement.
+3. Add detail sprites. Start with the earlier BSP v4 decoder; validate actual owned atlases
+   and the ordinary upright grass cards first. Build local static batches once and do
+   facing and distance fade in the shader. Keep model entries and cross/tri cards separate
+   until witnessed. Compare the plaza park and a coast map with dense vegetation.
+4. Add ordinary world fog and then independent 3D-sky fog. Reuse one fog definition across
+   applicable materials; propagate changes only when the view or authored settings require
+   them. Use the plaza for mild fog and the Episode One menu for contrasting world and sky
+   colors. Check disabled fog, near/far and maximum density, directional blend, and the
+   coverage of brushwork, models, decals and other translucent effects.
+5. Restore visible water on a canals map and the coast. Separate the VMT and volume decode,
+   cheap water, and the expensive view-dependent path. Validate animated normals, reflection
+   LOD, shore occlusion, underwater fog and screen warp. Check graphics settings and maps
+   with no visible water. Handle swimming, emerging, drowning and water sounds independently
+   in simulation and audio; the render surface cannot classify player contents.
+6. Use the scene-color work from water to evaluate glass refraction. Cover ordinary
+   cubemap reflections on static props separately. Keep local cubemap selection, refractive
+   compositing, and breakable pane state as distinct checks. Test an intact window against a
+   moving background and verify that an opened pane changes both draw coverage and collision.
+7. Work through ropes, smoke/steam/dust, sparks and splashes, then material/lighting gaps
+   such as detail textures, baked prop lighting, HDR sky faces and bumped diffuse lighting.
+   Add map and set-piece work as campaign evidence identifies blockers. Existing HDR bloom
+   and tonemap controls get matched scene evidence before any change to their algorithms.
+
 ## Responsiveness and reliability (2026-12-04)
 
 See [research notes](responsiveness-research.md) and [backlog measures](optimization-backlog.md#responsiveness-and-reliability-follow-up-2026-12-04).

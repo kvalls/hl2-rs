@@ -47,11 +47,15 @@ Done before this file existed (MODLOG 2026-11-30):
 
 ## World rendering
 
+The [retail world fidelity plan](DESIGN.md#retail-world-fidelity-2026-12-05) gives the
+implementation order and scene checks for these rendering and traversal gaps.
+
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
 | Detail props (grass, weeds) | Camera-facing sprites from the `dprp` game lump with the worldspawn `detailmaterial`, distance-faded. The plaza's fenced park shows grass. | Only the `sprp` static-prop lump is read; no detail sprites. | 78 of 79 maps; d1_trainstation_02 has 3,622 records. DESIGN 11c, STATUS | open |
 | Map fog | `env_fog_controller` fog on world and models; `sky_camera` fog on the 3D sky. d1_trainstation_02: colour 223 216 173, start 512, end 20000. | None; only monitor cameras read fog keys, for their far plane. | 69 of 79 maps; README. Episodic too: ep1_background01 `fog` 22 21 32, 500-6000, and `sky_camera` fog 222 169 69 / 72 80 98 (fogblend 1), 10000-100000 at scale 16 | open |
 | Water | `Water` shader: reflection and refraction targets, scrolling normal map, underwater fog, `water_lod_control`. | No water path. A water VMT without `$basetexture` or `$refracttinttexture` fails planning and draws the missing-texture image. | 42-43 VMTs, 29 maps (canals, coast); README | open |
+| Swimming and water contents | Entering water changes movement, breathing, water jumps and weapon behavior according to immersion. | Movement has no water-contents state. Track this independently of visible water and wade/swim sounds. | Canals and Highway 17 maps; README | open |
 | Ropes and cables | `keyframe_rope` / `move_rope` draw sagging, wind-swayed `Cable` splines. | Not drawn. | 1,704 + 714 entities in 67 maps (46 on d1_trainstation_02); README as a physics leftover | open |
 | Bumped diffuse lighting | Bumped lightmaps (three basis directions) on world brushes; per-pixel bump on models. | `$bumpmap` only bends the world envmap; only the first of the four bumped lightmaps is used. | README | open |
 | `$detail` textures | A tiled detail layer at `$detailscale` over the base (`$detailblendmode`). | Ignored. | About 1,056 VMTs; not tracked. Episode One model materials use it too: `models/props_combine/combine_innerwall001` (`detail/metal_detail_01`) and `models/props_debris/concretefloor013a` (`detail/noise_detail_01`), both in the ep1_background01 menu view | open |
@@ -63,7 +67,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | Sun and light glows | `env_sun` sun disc and overlay; `env_lightglow` halos. | Neither class. d1_trainstation_02 has an `env_sun`. | Not tracked | open |
 | Smoke, steam, dust | `func_smokevolume`, `env_steam`, `env_smokestack`, `func_dustmotes`, `func_dustcloud`. | None. | env_steam 70 in 16 maps, env_smokestack 25 in 9, func_smokevolume 102 in 35; episodic func_smokevolume about 42 in 11 maps (entity text scan). ep1_background01's `smoke` volume (Color1 227 228 205, density .15, 800-unit particles) matches the grey haze around the Citadel in the owner's retail menu capture (attribution not tested); README lists fire only | open |
 | Sparks and splashes | `env_spark` showers with sound, `env_splash`, `env_shooter` debris. | None as map entities; weapon and NPC sparks exist. | env_spark 269 in 42 maps; not tracked | open |
-| `env_sprite` materials | Any sprite named by `model`. | A fixed preload list (flare1, glow01, glow06 plus effect lists); others such as glow02, light_glow01 and glow03 never appear. | env_sprite module header | open |
+| Map-authored env_sprite materials (**partial**) | Any sprite named by `model`. | Map loading resolves authored materials for modes 3, 5 and 9, including sprites initially hidden. Verified assets include glow02, glow03 and light_glow01. Opaque/blended modes, frame animation, glow proxy size and HDR scale remain open. | MODLOG "Map-authored glow and additive sprite materials" | partial (2026-12-05): remaining sprite modes and presentation |
 | Sprite orientation | `$spriteorientation`: vp_parallel, parallel_upright, oriented. | All sprites face the view. | Not tracked | open |
 | WorldVertexTransition extras (**partial**) | `$blendmodulatetexture`, `$bumpmap2`. | Two-base vertex-alpha blend works; these are missing. | STATUS | open |
 | `$selfillummask`, `$selfillumfresnel` (**partial**) | Separate mask texture and Fresnel ranges on VertexLitGeneric. | `$selfillum` with base-alpha mask works; these modes are unsupported. | 5 VMTs; code comment | open |

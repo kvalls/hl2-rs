@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-05 — Map-authored glow and additive sprite materials
+
+- The map loader resolves the materials named by its supported `env_sprite` entities,
+  including sprites hidden until `ShowSprite`. Additive and glow variants use one texture
+  per material. Materials shared with weapon and scanner effects keep their existing draw variants.
+- The simulation test covers visibility, inputs and both draw modes. The host tests use assets
+  from `d1_eli_01`, `d2_coast_07` and `d2_prison_08`. Mac packaged checks passed for the
+  canals lamp, crossbow, frag, and ball, fire and smoke particles. The packaged 1080p
+  `d1_eli_01` capture shows the lamp halo that was missing before.
+- At the fixed lab camera (eye -1704, 1920, -2561, yaw 180), two 792-frame Metal samples
+  measured 19.67 and 21.15 ms/frame before, and 19.61 and 21.57 ms/frame after.
+  Run-to-run variation was larger than the change in the mean. The feature uses the effect pass.
+- Other sprite render modes, orientation, animation, exact occlusion and HDR color scale
+  remain open. Live retail comparison and Windows runtime were **not tested**.
+
 ## 2026-12-04 — HL2 walkthrough objectives plan and box reach targets
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (four read-only review subagents and their verifiers, same model). A first seven-map draft of the plan came from another assistant (model not recorded) and was replaced.
