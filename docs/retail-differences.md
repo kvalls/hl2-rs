@@ -28,6 +28,42 @@ Done before this file existed (MODLOG 2026-11-30):
 - translucent surfaces (the plaza's additive light-shaft models) cast flashlight shadows;
 - static infodecals mirrored left to right on faces with mirrored texture axes.
 
+## Port order by implementation effort
+
+Ranked from the smallest changes to the largest integrations. This order accounts for
+what HL2-RS already has and how much of the reference implementation can be reused.
+The rows below still own feature status and verification. Ladders and sprint are already
+implemented. The water and grass entries here cover their remaining work.
+
+| Rank | Gap | First bounded change |
+|---|---|---|
+| 1 | HDR sky faces from `$hdrbasetexture` | Reuse the existing half-float VTF and HDR sky upload paths. Check the orange swirl in `ep1_background01`. |
+| 2 | `env_lightglow` and remaining `env_sprite` presentation | Feed authored halo distance and size into the existing glow quads. Follow with upright and oriented sprites, blend modes and frame animation. |
+| 3 | `trigger_push` and `trigger_teleport` | Add player handling to the existing brush-trigger path. Cover entities and physics bodies as a second slice. |
+| 4 | Overlays on displacements | Project and clip to the raised terrain triangles using the existing overlay builder. |
+| 5 | `$detail` textures | Wire a second tiled texture and the common blend modes into world materials, then cover model materials. |
+| 6 | Remaining grass and foliage modes | Extend the current detail-sprite batches with fixed and fully facing cards, cross/tri shapes and sway. Spawn detail models through the static-prop path without collision. Detail lightstyles need separate work. |
+| 7 | World fog, then 3D-sky fog | Share the authored range, density and directional blend across world materials. Add an independent sky-camera range and colour, then extend coverage to decals and effects. |
+| 8 | Water movement and HEV oxygen | Add the ledge-exit trace first. Follow with water weapon restrictions, drowning and oxygen using the existing immersion, damage and suit-power state. Entry and exit sounds need their own checks. |
+| 9 | Static-prop reflections and self-illumination masks | Reuse existing model cubemap selection for static props and add the separate emission mask. Check the Fresnel branch independently. |
+| 10 | Stereo panning | Adapt left/right gain to the existing spatial mixer and verify moving voices and ambient loops. |
+| 11 | Pickup history and wall chargers | Feed pickup events into the HUD history panel. Add charger use, transfer, sounds and gauge state using campaign rules. |
+| 12 | Sparks, shooter debris and fire | Add `env_spark` and `env_shooter` through existing effects and gib paths. Follow with visible `env_fire` and its source logic. |
+| 13 | Ropes and cables | Load linked anchors and render static sag first. Add wind sway and moving endpoints once that path is verified. |
+| 14 | Model lighting, `$phong`, rim light and lightwarp | Add the material inputs in separate passes. Keep each variant opt-in and check character and viewmodel lighting. |
+| 15 | Animated material proxies and terrain blends | Start with AnimatedTexture and TextureScroll. Follow with the other proxies and `$blendmodulatetexture` / `$bumpmap2`. |
+| 16 | Steam, dust and smoke | Start with `env_steam`, dust emitters and `env_smokestack`. Map-wide smoke volumes and precipitation need further work. |
+| 17 | Generic glass refraction, then breakable glass | Adapt scene-colour distortion from the water path. Handle material parameters, then add pane damage, collision changes and shards separately. |
+| 18 | Baked static-prop vertex lighting and bumped world lightmaps | Port the VHV decode and vertex association as one slice. Keep directional lightmap decode and shading in another. |
+| 19 | Underwater rendering and planar water reflections | Use the fog path for submerged views and the scene copy for the underwater overlay. Depth-aware shores and mirrored world/entity views need extra rendering and frame-time checks. |
+| 20 | Campaign set-piece spawners | Start with the available `env_headcrabcanister` and `env_entity_maker` patterns. Fit them to campaign NPC spawning and entity I/O. |
+
+`env_sun` needs its own disc, overlay and occlusion work. HDR bloom already runs, so any
+bloom changes should come from a native scene comparison. General DSP and sound-mixer
+behavior, full campaign vehicles, saves and entity transfer, squad AI, credits and
+achievements still belong to their own backlog rows. Small local fixes such as the HUD
+font scheme and existing command bindings are independent of this port order.
+
 ## HUD, GameUI and input (current scope)
 
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
