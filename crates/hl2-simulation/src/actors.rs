@@ -169,12 +169,28 @@ fn locomotion_variants(
             aims.insert(weapon.to_owned(), (walk.0, run.0));
         }
     }
-    let wanted = choices
+    let required = choices
         .iter()
         .flat_map(|(_, walk, run)| [walk.0.clone(), run.0.clone()])
-        .chain(custom.iter().map(|name| name.to_lowercase()))
+        .chain(custom.iter().map(|name| name.to_lowercase()));
+    let wanted = required
+        .clone()
+        .chain(
+            aims.values()
+                .flat_map(|(walk, run)| [walk, run])
+                .filter(|name| rig.clips.contains_key(*name))
+                .cloned(),
+        )
         .collect();
-    let sequences = source_assets::models::read_root_motion(vfs, model, &wanted)?;
+    let sequences =
+        source_assets::models::read_root_motion(vfs, model, &wanted).or_else(|error| {
+            let required = required.collect();
+            if required == wanted {
+                Err(error)
+            } else {
+                source_assets::models::read_root_motion(vfs, model, &required)
+            }
+        })?;
     Ok(choices
         .into_iter()
         .map(|(weapon, walk, run)| {
@@ -185,8 +201,9 @@ fn locomotion_variants(
                     (MoveStyle::Run, &run.0, &run.1),
                 ],
             );
+            locomotion.set_strides(rig, &sequences);
             if let Some((walk, run)) = aims.get(&weapon) {
-                locomotion.set_aim(walk.clone(), run.clone());
+                locomotion.set_aim((walk, run), rig, &sequences);
             }
             for name in custom {
                 locomotion.set_custom(name, &sequences);
@@ -215,6 +232,140 @@ fn load_graph(
         None
     })
 }
+/// VFS-derived registration data for one ground or AI actor, safe to build off the main thread.
+pub struct PreparedActor {
+    class: String,
+    ai_only: bool,
+    scale: f32,
+    ground: crate::npc_probe::GroundConfig,
+    motion: crate::npc::Locomotion,
+    variants: Option<std::collections::BTreeMap<String, crate::npc::Locomotion>>,
+    move_caps: crate::npc::MoveCaps,
+    view_offset: Option<glam::Vec3>,
+}
+/// Build `PreparedActor` and the animation clip names needed by its locomotion variants.
+fn prepare_actor_data(
+    world: &World,
+    vfs: &Vfs,
+    instance: &modkit_core::ModelInstance,
+    actor: usize,
+) -> Result<Option<(PreparedActor, std::collections::BTreeSet<String>)>> {
+    let class = world.entities[actor].class();
+    let ai_only = AI_GROUND_HUMANS.contains(&class);
+    if !GROUND_HUMANS.contains(&class) && !ai_only {
+        return Ok(None);
+    }
+    let hull = crate::ai_hull::class_hull(class).unwrap_or(crate::ai_hull::HullType::Human);
+    let ground = crate::npc::ground_for_hull(hull, instance.scale, 18., 1.)
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let (motion, variants, move_caps, wanted) = if ai_only {
+        let rig = world
+            .rigs
+            .get(&instance.asset_key())
+            .ok_or_else(|| anyhow::anyhow!("no rig for {}", instance.model))?;
+        let custom = custom_moves(world, actor);
+        let variants = locomotion_variants(vfs, &instance.model, rig, &custom)?;
+        let equipment = world.entities[actor]
+            .get("additionalequipment")
+            .unwrap_or("")
+            .to_lowercase();
+        let motion = variants
+            .get(&equipment)
+            .or_else(|| variants.get(""))
+            .or_else(|| variants.values().next())
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no walk/run locomotion"))?;
+        let wanted = variants
+            .values()
+            .flat_map(|v| v.required_clips())
+            .collect::<std::collections::BTreeSet<_>>();
+        let move_caps = move_caps(vfs, &instance.model, class, rig)?;
+        (motion, Some(variants), move_caps, wanted)
+    } else {
+        let motion = crate::npc::Locomotion::load(vfs, &instance.model)?;
+        let wanted = motion.required_clips();
+        (motion, None, Default::default(), wanted)
+    };
+    let view_offset = (instance.scale == 1.)
+        .then(|| source_assets::models::read_eye_position(vfs, &instance.model))
+        .transpose()?;
+    Ok(Some((
+        PreparedActor {
+            class: class.to_owned(),
+            ai_only,
+            scale: instance.scale,
+            ground,
+            motion,
+            variants,
+            move_caps,
+            view_offset,
+        },
+        wanted,
+    )))
+}
+/// Register an already-prepared actor in `controller` using only in-memory tables.
+pub fn register_prepared_actor(
+    controller: &mut crate::npc::Controller,
+    world: &World,
+    actor: usize,
+    prepared: PreparedActor,
+) -> Result<()> {
+    let class = prepared.class.as_str();
+    if prepared.ai_only {
+        controller
+            .register_ai_actor(actor, prepared.scale, prepared.ground, prepared.motion)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        if let Some(variants) = prepared.variants {
+            controller.set_locomotion_variants(actor, variants);
+        }
+        // The zombies, crabs and birds have no bits_CAP_DOORS_GROUP (CZombie pounds on doors).
+        if crate::ai::zombie::is_zombie_class(class)
+            || crate::ai::headcrab::is_headcrab_class(class)
+            || crate::ai::bird::Kind::for_class(class).is_some()
+        {
+            controller.set_opens_doors(actor, false);
+        }
+        controller.set_headcrab(actor, crate::ai::headcrab::is_headcrab_class(class));
+        controller.set_nav_ignored(actor, world, class);
+        controller.set_hint_limit(actor, world);
+        controller.set_move_caps(actor, prepared.move_caps);
+    } else {
+        controller
+            .register_actor(actor, prepared.scale, prepared.ground, prepared.motion)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    }
+    controller.set_accel(actor, crate::npc::blended::Accel::for_class(class));
+    if let Some(eye_offset) = prepared.view_offset {
+        controller
+            .set_view_offset(actor, eye_offset)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    }
+    Ok(())
+}
+/// Prepare a single late-precached actor off the main thread and load its required clips into `world`.
+pub fn prepare_single_actor(
+    world: &mut World,
+    vfs: &Vfs,
+    actor: usize,
+    actbusy_clips: &std::collections::BTreeSet<String>,
+) -> Result<Option<PreparedActor>> {
+    let Some(instance) = world
+        .model_instances
+        .iter()
+        .find(|instance| instance.entity == Some(actor))
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let Some((prepared, mut wanted)) = prepare_actor_data(world, vfs, &instance, actor)? else {
+        return Ok(None);
+    };
+    wanted.extend(actbusy_clips.iter().cloned());
+    let mut clips = std::collections::BTreeMap::new();
+    clips.insert(instance.asset_key(), wanted);
+    prepare_actor_animations(world, vfs, clips);
+    Ok(Some(prepared))
+}
 pub fn prepare_npcs(
     world: &mut World,
     vfs: &Vfs,
@@ -236,73 +387,18 @@ pub fn prepare_npcs(
         let Some(actor) = instance.entity else {
             continue;
         };
-        let class = world.entities[actor].class();
-        let ai_only = AI_GROUND_HUMANS.contains(&class);
-        if !GROUND_HUMANS.contains(&class) && !ai_only {
-            continue;
-        }
-        let loaded = (|| -> anyhow::Result<_> {
-            let hull = crate::ai_hull::class_hull(class).unwrap_or(crate::ai_hull::HullType::Human);
-            let ground = crate::npc::ground_for_hull(hull, instance.scale, 18., 1.)
-                .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            let wanted = if ai_only {
-                let rig = world
-                    .rigs
-                    .get(&instance.asset_key())
-                    .ok_or_else(|| anyhow::anyhow!("no rig for {}", instance.model))?;
-                let custom = custom_moves(world, actor);
-                let variants = locomotion_variants(vfs, &instance.model, rig, &custom)?;
-                let equipment = world.entities[actor]
-                    .get("additionalequipment")
-                    .unwrap_or("")
-                    .to_lowercase();
-                let motion = variants
-                    .get(&equipment)
-                    .or_else(|| variants.get(""))
-                    .or_else(|| variants.values().next())
-                    .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("no walk/run locomotion"))?;
-                let wanted = variants
-                    .values()
-                    .flat_map(|v| v.required_clips())
-                    .collect::<std::collections::BTreeSet<_>>();
-                controller
-                    .register_ai_actor(actor, instance.scale, ground, motion)
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-                controller.set_locomotion_variants(actor, variants);
-                set_ai_caps(
-                    &mut controller,
-                    world,
-                    vfs,
-                    actor,
-                    (class, &instance.model),
-                    rig,
-                )?;
-                wanted
-            } else {
-                let motion = crate::npc::Locomotion::load(vfs, &instance.model)?;
-                let wanted = motion.required_clips();
-                controller
-                    .register_actor(actor, instance.scale, ground, motion)
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-                wanted
-            };
-            controller.set_accel(actor, crate::npc::blended::Accel::for_class(class));
-            // Verified ordinary Barney eye offset comes from his MDL, not the player's eye.
-            if instance.scale == 1. {
-                controller
-                    .set_view_offset(
-                        actor,
-                        source_assets::models::read_eye_position(vfs, &instance.model)?,
-                    )
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let loaded = prepare_actor_data(world, vfs, instance, actor).and_then(|opt| match opt {
+            Some((prepared, wanted)) => {
+                register_prepared_actor(&mut controller, world, actor, prepared)?;
+                Ok(Some(wanted))
             }
-            Ok(wanted)
-        })();
+            None => Ok(None),
+        });
         match loaded {
-            Ok(wanted) => {
+            Ok(Some(wanted)) => {
                 clips.insert(instance.asset_key(), wanted);
             }
+            Ok(None) => {}
             Err(error) => world
                 .warnings
                 .push(format!("NPC {}: {error:#}", instance.model)),
@@ -311,29 +407,6 @@ pub fn prepare_npcs(
     add_hint_sequences(world, vfs, &mut clips);
     prepare_actor_animations(world, vfs, clips);
     controller
-}
-/// An AI actor's movement capabilities by class: doors, crab exclusions, navigation
-/// exclusions, hint limits, jumps and climbs.
-fn set_ai_caps(
-    controller: &mut crate::npc::Controller,
-    world: &World,
-    vfs: &Vfs,
-    actor: usize,
-    (class, model): (&str, &str),
-    rig: &modkit_core::animation::Rig,
-) -> anyhow::Result<()> {
-    // The zombies, crabs and birds have no bits_CAP_DOORS_GROUP (CZombie pounds on doors).
-    if crate::ai::zombie::is_zombie_class(class)
-        || crate::ai::headcrab::is_headcrab_class(class)
-        || crate::ai::bird::Kind::for_class(class).is_some()
-    {
-        controller.set_opens_doors(actor, false);
-    }
-    controller.set_headcrab(actor, crate::ai::headcrab::is_headcrab_class(class));
-    controller.set_nav_ignored(actor, world, class);
-    controller.set_hint_limit(actor, world);
-    controller.set_move_caps(actor, move_caps(vfs, model, class, rig)?);
-    Ok(())
 }
 /// Every NPC model also loads the busy sequences of the map's actbusy hints
 /// (`actbusy::hint_sequences`: LineIdle01, d1_t01_BreakRoom_WatchBreen).
@@ -414,15 +487,19 @@ pub fn tick_npcs(
         {
             scene.npc_open_door(world, door, update.feet);
         }
-        scene.apply_movement(
+        let animation = update
+            .sequence
+            .as_deref()
+            .map(|s| (s, update.animation_time));
+        let stride =
+            animation.and_then(|(sequence, _)| controller.movement_stride(update.key, sequence));
+        scene.apply_movement_with_stride(
             update.key,
             update.feet,
             update.yaw_degrees,
-            update
-                .sequence
-                .as_deref()
-                .map(|s| (s, update.animation_time)),
+            animation,
             update.state.is_arrived(),
+            stride,
         );
     }
     for pose in poses {
@@ -437,7 +514,28 @@ pub fn prepare_weapons(
     vfs: &Vfs,
     weapons: &std::collections::BTreeMap<String, crate::gameplay::Weapon>,
 ) -> Result<()> {
-    let wanted = [
+    let selected: std::collections::BTreeSet<String> = weapons.keys().cloned().collect();
+    prepare_selected_weapons(world, vfs, weapons, &selected)
+}
+
+/// Preloads only `selected` weapons from `weapons`.
+pub fn prepare_selected_weapons(
+    world: &mut World,
+    vfs: &Vfs,
+    weapons: &std::collections::BTreeMap<String, crate::gameplay::Weapon>,
+    selected: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    for class in selected {
+        if let Some(w) = weapons.get(class) {
+            prepare_weapon(world, vfs, w)?;
+        }
+    }
+    Ok(())
+}
+
+/// Loads one weapon's `#0`/`#1` viewmodels and animation rig into `world`.
+pub fn prepare_weapon(world: &mut World, vfs: &Vfs, w: &crate::gameplay::Weapon) -> Result<()> {
+    let mut wanted: std::collections::BTreeSet<String> = [
         "idle01",
         "idle01empty",
         "idle",
@@ -454,7 +552,6 @@ pub fn prepare_weapons(
         "shake",
         "ir_fire2",
         "reload",
-        "reloadempty",
         "reload1",
         "reload2",
         "reload3",
@@ -466,9 +563,10 @@ pub fn prepare_weapons(
         "ir_reload",
         "draw",
         "drawempty",
-        "swing",
-        "misscenter1",
-        "hitcenter1",
+        // SendWeaponAnim picks among every sequence of these (crowbar swings, dry fire).
+        "act_vm_misscenter",
+        "act_vm_hitcenter",
+        "act_vm_dryfire",
         // weapon_frag (v_grenade.mdl)
         "drawbackhigh",
         "drawbacklow",
@@ -478,9 +576,9 @@ pub fn prepare_weapons(
     ]
     .into_iter()
     .map(String::from)
-    .collect::<std::collections::BTreeSet<String>>();
-    // The remaining arsenal resolves its sequences from activities (SendWeaponAnim),
-    // so those viewmodels load every sequence carrying one of these activities.
+    .collect();
+    // The remaining arsenal (and custom mod weapons) resolve sequences from activities
+    // (SendWeaponAnim), so those viewmodels load every sequence carrying these activities.
     let activities = [
         "act_vm_draw",
         "act_vm_idle",
@@ -497,35 +595,38 @@ pub fn prepare_weapons(
         "act_vm_idle_to_lowered",
         "act_crossbow_draw_unloaded",
     ];
-    for w in weapons.values() {
-        let mut wanted = wanted.clone();
-        if matches!(
-            w.class.as_str(),
-            "weapon_crossbow" | "weapon_rpg" | "weapon_bugbait" | "weapon_physcannon"
-        ) {
-            wanted.extend(activities.iter().map(|a| (*a).to_owned()));
-        }
-        let key = format!("{}#0", w.viewmodel.to_lowercase());
-        let base = source_assets::models::read_model(vfs, &w.viewmodel, 0)?;
-        // Skin 1 (the crossbow's glowing bolt, CWeaponCrossbow::SetSkin): kept when any
-        // surface material differs; the host draws only the differing surfaces.
-        let alternate = source_assets::models::read_model(vfs, &w.viewmodel, 1)?;
-        if alternate.len() == base.len()
-            && alternate
-                .iter()
-                .zip(&base)
-                .any(|(a, b)| a.material != b.material)
-        {
-            world
-                .model_assets
-                .insert(format!("{}#1", w.viewmodel.to_lowercase()), alternate);
-        }
-        world.model_assets.insert(key.clone(), base);
-        world.rigs.insert(
-            key,
-            source_assets::animation::load(vfs, &w.viewmodel, &wanted)?,
-        );
+    if !matches!(
+        w.class.as_str(),
+        "weapon_crowbar"
+            | "weapon_pistol"
+            | "weapon_357"
+            | "weapon_smg1"
+            | "weapon_ar2"
+            | "weapon_shotgun"
+            | "weapon_frag"
+    ) {
+        wanted.extend(activities.iter().map(|a| (*a).to_owned()));
     }
+    let key = format!("{}#0", w.viewmodel.to_lowercase());
+    let base = source_assets::models::read_model(vfs, &w.viewmodel, 0)?;
+    // Skin 1 (the crossbow's glowing bolt, CWeaponCrossbow::SetSkin): kept when any
+    // surface material differs; the host draws only the differing surfaces.
+    let alternate = source_assets::models::read_model(vfs, &w.viewmodel, 1)?;
+    if alternate.len() == base.len()
+        && alternate
+            .iter()
+            .zip(&base)
+            .any(|(a, b)| a.material != b.material)
+    {
+        world
+            .model_assets
+            .insert(format!("{}#1", w.viewmodel.to_lowercase()), alternate);
+    }
+    world.model_assets.insert(key.clone(), base);
+    world.rigs.insert(
+        key,
+        source_assets::animation::load(vfs, &w.viewmodel, &wanted)?,
+    );
     Ok(())
 }
 
@@ -619,5 +720,57 @@ mod tests {
             ),
             ("firewalk".into(), "firewalk".into())
         );
+    }
+    #[test]
+    fn prepare_single_actor_skips_classes_without_ground_or_ai_controller() {
+        let vfs = Vfs::default();
+        let mut world = World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_strider".into()),
+                    ("model".into(), "models/combine_strider.mdl".into()),
+                ],
+            }],
+            model_instances: vec![modkit_core::ModelInstance {
+                background: false,
+                model: "models/combine_strider.mdl".into(),
+                origin: glam::Vec3::ZERO,
+                angles: glam::Vec3::ZERO,
+                skin: 0,
+                body: 0,
+                scale: 1.,
+                kind: "npc_strider".into(),
+                solid: true,
+                solid_mode: None,
+                entity: Some(0),
+            }],
+            ..Default::default()
+        };
+        assert!(
+            prepare_single_actor(&mut world, &vfs, 0, &Default::default())
+                .unwrap()
+                .is_none()
+        );
+    }
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_prepare_single_actor_loads_vortigaunt_locomotion_and_registers() {
+        let vfs = Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
+        let mut world = World {
+            entities: vec![crate::ai::spawn::template_entity("npc_vortigaunt", 0).unwrap()],
+            ..Default::default()
+        };
+        source_assets::models::append_models_lod(&mut world, &vfs, 0);
+        let prepared = prepare_single_actor(&mut world, &vfs, 0, &Default::default())
+            .unwrap()
+            .expect("vortigaunt is an AI_GROUND_HUMANS actor");
+        let mut controller = crate::npc::Controller::new(None, Default::default());
+        register_prepared_actor(&mut controller, &world, 0, prepared).unwrap();
+        assert!(controller.has_actor(0));
+        let rig = &world.rigs["models/vortigaunt.mdl#0"];
+        assert!(rig
+            .clips
+            .keys()
+            .any(|k| k.contains("walk") || k.contains("run")));
     }
 }

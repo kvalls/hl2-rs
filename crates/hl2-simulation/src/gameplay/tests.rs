@@ -1,3 +1,4 @@
+mod pickups;
 mod shotgun;
 #[test]
 fn an_empty_frag_switches_to_the_heaviest_weapon_with_ammo() {
@@ -401,6 +402,62 @@ fn map_clock_transfer_preserves_remaining_cooldown_reload_and_charge() {
     assert_eq!(inv.next_secondary["weapon_smg1"], 4.);
     assert!((inv.empty_fire["weapon_smg1"].next_sound - 0.4).abs() < 1e-9);
     assert!(inv.suit && inv.health == 42.);
+}
+
+#[test]
+fn changelevel_rebases_weapon_states_and_clears_old_world_launch() {
+    use super::*;
+    use crate::weapon_rpg::LaserDot;
+    let mut inv = Inventory {
+        active: "weapon_physcannon".into(),
+        ..Default::default()
+    };
+    inv.physcannon.held = Some(17);
+    inv.physcannon.holds_npc = true;
+    inv.physcannon.holding_effect = true;
+    inv.physcannon.launches.push(Vec3::new(1., 2., 3.));
+    inv.physcannon.last_launch = Some((39.95, Vec3::new(157., -1281., -736.)));
+    inv.crossbow.load_effects.push(39.8);
+    inv.crossbow.idle_at = 42.5;
+    inv.fov.set(20, 0.2, 39.9);
+    inv.rpg.dot = Some(LaserDot::npc(Vec3::new(5., 6., 7.), Vec3::ZERO));
+    inv.rpg.missile_out = true;
+    inv.rpg.idle_at = 41.2;
+    inv.frag.cursor = Some(("throw".into(), 39.7, 0.1));
+    inv.frag.pending.push(FragThrow::Throw);
+    inv.bugbait_events
+        .push(crate::weapon_bugbait::BugBaitEvent {
+            position: Vec3::X,
+            squeezed: true,
+            call: false,
+            combine: Vec::new(),
+        });
+    inv.tracer_requests
+        .push((Vec3::ZERO, Vec3::X, Vec3::Y, false));
+    inv.ar2_impacts.push((Vec3::ZERO, Vec3::Z));
+    inv.deferred_sounds
+        .push(crate::sounds::SoundRequest::ui("Weapon_Pistol.Single"));
+
+    inv.rebase_clock(40., 0.);
+
+    assert!(inv.physcannon.last_launch.is_none());
+    assert!(inv.physcannon.launches.is_empty());
+    assert!(inv.physcannon.held.is_none());
+    assert!(!inv.physcannon.holds_npc);
+    assert!(!inv.physcannon.holding_effect);
+    assert!(inv.crossbow.load_effects.is_empty());
+    assert!((inv.crossbow.idle_at - 2.5).abs() < 1e-9);
+    assert!((inv.fov.time - (-0.1)).abs() < 1e-9);
+    assert!(inv.rpg.dot.is_none());
+    assert!(!inv.rpg.missile_out);
+    assert!((inv.rpg.idle_at - 1.2).abs() < 1e-9);
+    assert!((inv.frag.cursor.as_ref().unwrap().1 - (-0.3)).abs() < 1e-9);
+    assert!(inv.frag.pending.is_empty());
+    assert!(inv.bugbait_events.is_empty());
+    assert!(inv.tracer_requests.is_empty());
+    assert!(inv.ar2_impacts.is_empty());
+    assert!(inv.deferred_sounds.is_empty());
+    assert!(inv.carry.is_none());
 }
 
 use super::*;
@@ -1332,24 +1389,6 @@ fn full_reserve_leaves_pickup_available_and_types_independent() {
 }
 
 #[test]
-fn a_dropped_weapon_keeps_its_clip_when_equipped() {
-    // An NPC's SMG1 drop carries 25 rounds (Weapon_Drop); Weapon_Equip keeps them.
-    let defs = definitions();
-    let mut world = World::default();
-    world.entities.push(modkit_core::Entity {
-        properties: vec![
-            ("classname".into(), "weapon_smg1".into()),
-            ("origin".into(), "0 0 24".into()),
-            ("ammo".into(), "25".into()),
-        ],
-    });
-    let mut scene = Scene::new(&world);
-    let mut inv = Inventory::default();
-    inv.tick(&world, &mut scene, &defs, Vec3::ZERO, false, 0.015);
-    assert!(scene.states[0].killed);
-    assert_eq!(inv.owned.get("weapon_smg1"), Some(&25));
-}
-#[test]
 fn secondary_ammo_pickups_clamp_independently_and_full_pickups_remain() {
     let defs = definitions();
     let mut inv = Inventory::default();
@@ -1847,4 +1886,98 @@ fn exploding_props_credit_their_last_attacker_or_recent_physics_attacker() {
         attackers,
         [Attacker::Player, Attacker::Player, Attacker::Entity(3)]
     );
+}
+#[test]
+fn required_weapons_collects_bsp_equip_and_extra_sources_and_excludes_npc_only_weapons() {
+    use std::collections::BTreeSet;
+    let defs: BTreeMap<String, Weapon> = [
+        ("weapon_crowbar", "None", -1, 0),
+        ("weapon_pistol", "Pistol", 18, 18),
+        ("weapon_smg1", "SMG1", 45, 45),
+        ("weapon_rpg", "RPG_Round", -1, 3),
+        ("weapon_physcannon", "None", -1, 0),
+    ]
+    .into_iter()
+    .map(|(class, ammo, mag, clip)| {
+        (
+            class.into(),
+            Weapon {
+                class: class.into(),
+                ammo_type: ammo.into(),
+                ammo_max: 150,
+                magazine: mag,
+                default_clip: clip,
+                ..Default::default()
+            },
+        )
+    })
+    .collect();
+
+    let unarmed = World {
+        entities: vec![
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_metropolice".into()),
+                    ("additionalequipment".into(), "weapon_pistol".into()),
+                ],
+            },
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "trigger_once".into()),
+                    (
+                        "OnStartTouch".into(),
+                        "barney,GiveWeapon,weapon_smg1,0,-1".into(),
+                    ),
+                ],
+            },
+        ],
+        ..Default::default()
+    };
+    assert!(required_weapons(&unarmed, &defs, &BTreeSet::new()).is_empty());
+
+    let map = World {
+        entities: vec![
+            modkit_core::Entity {
+                properties: vec![("classname".into(), "weapon_pistol".into())],
+            },
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "game_player_equip".into()),
+                    ("weapon_crowbar".into(), "1".into()),
+                    ("weapon_smg1".into(), "0".into()),
+                ],
+            },
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_citizen".into()),
+                    ("additionalequipment".into(), "weapon_rpg".into()),
+                ],
+            },
+        ],
+        ..Default::default()
+    };
+    let extra: BTreeSet<String> = ["weapon_physcannon".to_owned(), "weapon_unknown".to_owned()]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        required_weapons(&map, &defs, &extra),
+        ["weapon_crowbar", "weapon_pistol", "weapon_physcannon"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+    assert_eq!(
+        projectile_models("weapon_rpg"),
+        [
+            crate::weapon_rpg::MISSILE_LAUNCH_MODEL,
+            crate::weapon_rpg::MISSILE_MODEL,
+        ]
+    );
+    assert!(projectile_models("weapon_crowbar").is_empty());
+
+    let mut inv = Inventory::default();
+    inv.give("weapon_crowbar", &defs, 1.0);
+    inv.grant_without_switch("weapon_pistol", &defs);
+    assert_eq!(inv.active, "weapon_crowbar");
+    assert_eq!(inv.owned.get("weapon_pistol"), Some(&18));
 }

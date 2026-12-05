@@ -5,13 +5,16 @@
 //! becomes the key bound to that command in HudHintTextLarge. The labels alternate between
 //! two columns, each row as tall as its taller label, and the panel grows from its right and
 //! bottom edges (`r` positions) to fit them. KeyHintMessageShow / KeyHintMessageHide animate it.
+//! The formatter ([`labels`]), the label sizes, the card painter and the base colors are public
+//! so other HUD text can be drawn in this panel's look ([`WeaponHud::draw_hint_card`]).
 use super::{font::HudFont, panel_axis, NumericProperty, PanelEffects, WeaponHud};
 use crate::gameui::localize::{placeholders, Localization};
 use glam::{vec2, Vec2};
 use source_assets::{keyvalues::Entry, vpk::Vfs};
-use source_ui::canvas::{Canvas, MutexCell, Rect};
+use source_ui::canvas::{Canvas, Color, MutexCell, Rect};
 use source_ui::font::{CellBaseline, FontFace};
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 /// The faces drawn for the hint fonts' Verdana, which the installation does not have: DejaVu
 /// Sans Bold and DejaVu Sans, the installed faces nearest Verdana's widths (native's FORWARD is
@@ -33,13 +36,18 @@ pub(super) fn faces(vfs: &Vfs, canvas: &Canvas, fallback: &FontFace) -> (FontFac
 
 /// One label: its text (lines split at `\n`) and whether it names a key (HudHintTextLarge).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct HintLabel {
-    pub(super) text: String,
-    pub(super) key: bool,
+pub struct HintLabel {
+    /// The label's text; each `\n` starts another line.
+    pub text: String,
+    /// A `%command%`'s key (HudHintTextLarge); text runs use HudHintTextSmall.
+    pub key: bool,
 }
 
-/// SetHintText's labels for a KeyHintText message; `None` hides the hint.
-pub(super) fn labels(
+/// SetHintText's labels for a KeyHintText message; `None` hides the hint. The message is looked
+/// up as a token of `loc` (the raw text when it has none; `None` for a missing `#token`), and each
+/// `%command%` becomes the key `keys` (console command to key code, `+use` to `KeyE`) binds to it,
+/// or `< not bound >`. Callers may pass any localization table, such as the GameUI one.
+pub fn labels(
     message: &str,
     loc: &Localization,
     keys: &BTreeMap<String, String>,
@@ -184,12 +192,24 @@ struct State {
     placed: Option<(Vec2, Rect, Vec<Vec2>)>,
 }
 
+/// The scheme's BaseSettings FgColor and BgColor as a panel starts from them (PanelEffects at
+/// full alpha, with its fallbacks): `(foreground, background)`.
+fn base_colors(settings: &Entry) -> (Color, Color) {
+    let base = PanelEffects::new(settings);
+    (
+        base.color(NumericProperty::Foreground),
+        base.color(NumericProperty::Background),
+    )
+}
+
 pub(super) struct KeyHintHud {
     layout: Layout,
     large: HudFont,
     small: HudFont,
     loc: Localization,
     state: MutexCell<State>,
+    /// [`base_colors`] of the HUD's BaseSettings, read once on first use.
+    colors: OnceLock<(Color, Color)>,
 }
 
 impl KeyHintHud {
@@ -207,6 +227,7 @@ impl KeyHintHud {
             small: HudFont::read(fonts, "HudHintTextSmall", faces.1, 11.),
             loc,
             state: MutexCell::new(State::default()),
+            colors: OnceLock::new(),
         }
     }
 
@@ -262,8 +283,63 @@ impl WeaponHud {
         self.key_hint.receive(hint, keys);
     }
 
+    /// Label::SizeToContents for `label`: its widest line wide and a font height per line tall,
+    /// in HudHintTextLarge for a key and HudHintTextSmall for text, at the canvas's current size
+    /// (inside a HUD frame when one is set: size and draw under the same one).
+    pub fn hint_label_size(&self, label: &HintLabel) -> Vec2 {
+        self.key_hint.size(label)
+    }
+
+    /// The scheme's base `(FgColor, BgColor)` the key hint panel starts from (BaseSettings, at
+    /// full alpha). Foreground first; [`Self::draw_hint_card`] takes the background first.
+    pub fn hint_colors(&self) -> (Color, Color) {
+        *self
+            .key_hint
+            .colors
+            .get_or_init(|| base_colors(&self.settings))
+    }
+
+    /// A card in CHudHintKeyDisplay's look: `panel` as the PaintBackgroundType 2 rounded box
+    /// (the installed corner textures) in `background`, then each label in its hint font at
+    /// `panel`'s top-left plus its `origins` entry (a label without one is not drawn), every
+    /// line a font height below the last, drawn additively in `foreground`. Canvas pixels, in
+    /// the current frame; the canvas is left non-additive.
+    pub fn draw_hint_card(
+        &self,
+        panel: Rect,
+        labels: &[HintLabel],
+        origins: &[Vec2],
+        background: Color,
+        foreground: Color,
+    ) {
+        self.rounded_box(panel, background);
+        self.draw_hint_labels(vec2(panel.x, panel.y), labels, origins, foreground);
+    }
+
+    /// The labels of [`Self::draw_hint_card`] without its background: each label in its hint
+    /// font at `corner` plus its `origins` entry, additively in `foreground`, so one card can
+    /// hold rows of different colors. The canvas is left non-additive.
+    pub fn draw_hint_labels(
+        &self,
+        corner: Vec2,
+        labels: &[HintLabel],
+        origins: &[Vec2],
+        foreground: Color,
+    ) {
+        self.canvas.additive(true);
+        for (label, origin) in labels.iter().zip(origins) {
+            let font = self.key_hint.font(label);
+            let height = font.gdi_height();
+            for (row, line) in label.text.split('\n').enumerate() {
+                let top = corner.y + origin.y + row as f32 * height;
+                font.draw(line, corner.x + origin.x, top, foreground);
+            }
+        }
+        self.canvas.additive(false);
+    }
+
     /// CHudHintKeyDisplay's background (PaintBackgroundType 2) and labels, all in the panel's
-    /// FgColor (OnThink), under its alpha.
+    /// FgColor (OnThink), under its alpha, through [`Self::draw_hint_card`].
     pub(super) fn draw_key_hint(&self, effects: PanelEffects) {
         if effects.opacity() <= 0. {
             return;
@@ -283,18 +359,9 @@ impl WeaponHud {
         let Some((_, panel, origins)) = &state.placed else {
             return;
         };
-        self.rounded_box(*panel, effects.color(NumericProperty::Background));
-        let color = effects.color(NumericProperty::Foreground);
-        self.canvas.additive(true);
-        for (label, origin) in state.labels.iter().zip(origins) {
-            let font = hint.font(label);
-            let height = font.gdi_height();
-            for (row, line) in label.text.split('\n').enumerate() {
-                let top = panel.y + origin.y + row as f32 * height;
-                font.draw(line, panel.x + origin.x, top, color);
-            }
-        }
-        self.canvas.additive(false);
+        let background = effects.color(NumericProperty::Background);
+        let foreground = effects.color(NumericProperty::Foreground);
+        self.draw_hint_card(*panel, &state.labels, origins, background, foreground);
     }
 }
 

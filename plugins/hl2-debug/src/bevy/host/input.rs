@@ -153,8 +153,7 @@ fn process_background_debug_keys(
         state.background_debug.adjust_fov(
             &fired,
             step,
-            hl2_bevy::camera::background_fov(input.aspect, sim.background_force_default_blur)
-                .to_degrees(),
+            hl2_bevy::camera::background_fov(input.aspect, sim.standard_background).to_degrees(),
         );
 
         let opacity_fired = opacity_repeat.update(
@@ -177,7 +176,9 @@ fn process_background_debug_keys(
             if input.keys.just_pressed(KeyCode::Minus)
                 || input.keys.just_pressed(KeyCode::NumpadSubtract)
             {
-                ui.source.toggle_background_force_default_blur();
+                let on = !crate::standard_background::forced(&ui.source.config.video);
+                let effect = crate::standard_background::set_forced(&mut ui.source, on);
+                ui.source.defer(effect);
                 state.background_debug.blur_texture_name = ui
                     .source
                     .blur_texture_name(&state.background_debug.map_name, ui.source.is_widescreen());
@@ -280,4 +281,26 @@ fn swap_background_map(
     ui.map_request_game = Some(game.to_owned());
     ui.background_request = true;
     sim.loading = true;
+}
+
+/// The debug bindings that act at once: `push` shoves the physics object within 128 units of the
+/// eye along the view, and `debug_quit` exits without the quit confirmation.
+pub(super) fn debug_keys(
+    context: &mut hl2_bevy::extensions::Context<'_>,
+    input: &hl2_bevy::extensions::Input<'_>,
+) {
+    let config = context.console.as_ref().map(|ui| &ui.source.config);
+    let pressed =
+        |action| hl2_bevy::input::action_just_pressed(action, input.keys, input.buttons, config);
+    let (push, quit) = (pressed("push"), pressed("debug_quit"));
+    if quit && let Some(ui) = context.console.as_deref_mut() {
+        ui.quit_requested = true;
+    }
+    let sim = &mut *context.simulation;
+    if push && input.cursor_grabbed && context.gameplay.is_some() && !sim.paused() {
+        let (eye, direction) = (sim.eye(), sim.forward());
+        if let Some((id, _)) = sim.physics.ray(eye, direction, 128.) {
+            sim.physics.impulse(id, direction, 6.);
+        }
+    }
 }

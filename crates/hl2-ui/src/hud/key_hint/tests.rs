@@ -34,6 +34,41 @@ fn label(text: &str, key: bool) -> HintLabel {
     }
 }
 
+/// The installed ClientScheme.res BaseSettings colors.
+fn base_settings() -> Entry {
+    keyvalues::parse_resource(br#"BaseSettings { FgColor "255 220 0 100" BgColor "0 0 0 76" }"#)
+        .unwrap()
+        .remove(0)
+}
+
+#[test]
+fn the_public_formatter_turns_a_use_command_into_its_bound_key() {
+    let labels = crate::hud::key_hint::labels("%+use% PICKUP OBJECT", &localization(), &keys());
+    assert_eq!(
+        labels,
+        Some(vec![label("E", true), label(" PICKUP OBJECT", false)])
+    );
+}
+
+#[test]
+fn the_card_colors_are_the_schemes_base_foreground_and_background() {
+    assert_eq!(
+        base_colors(&base_settings()),
+        (
+            Color::from_rgba(255, 220, 0, 100),
+            Color::from_rgba(0, 0, 0, 76)
+        )
+    );
+    let custom =
+        keyvalues::parse_resource(br#"BaseSettings { FgColor "1 2 3 4" BgColor "5 6 7 8" }"#)
+            .unwrap()
+            .remove(0);
+    assert_eq!(
+        base_colors(&custom),
+        (Color::from_rgba(1, 2, 3, 4), Color::from_rgba(5, 6, 7, 8))
+    );
+}
+
 #[test]
 fn the_movement_hint_alternates_text_and_bound_keys() {
     let labels = labels("Valve_Hint_Movement", &localization(), &keys()).unwrap();
@@ -106,11 +141,7 @@ fn key_hint_events_fade_the_panel_in_flash_it_and_fade_it_out() {
     // hl2/scripts/hudanimations.txt KeyHintMessageShow / KeyHintMessageHide.
     let source = "event KeyHintMessageShow\n{\nStopPanelAnimations HudHintKeyDisplay 0.0\nAnimate HudHintKeyDisplay Alpha 255 Linear 0.0 0.5\nAnimate HudHintKeyDisplay FgColor \"FgColor\" Linear 0.0 0.01\nAnimate HudHintKeyDisplay FgColor \"255 220 0 255\" Linear 0.5 0.2\nAnimate HudHintKeyDisplay FgColor \"FgColor\" Linear 0.7 0.2\nAnimate HudHintKeyDisplay Alpha 0 Linear 12.0 1.0\n}\nevent KeyHintMessageHide\n{\nAnimate HudHintKeyDisplay Alpha 0 Linear 0.0 0.5\n}";
     let (rules, events) = (animations(source).unwrap(), event_rules(source).unwrap());
-    let settings = keyvalues::parse_resource(
-        br#"BaseSettings { FgColor "255 220 0 100" BgColor "0 0 0 76" }"#,
-    )
-    .unwrap()
-    .remove(0);
+    let settings = base_settings();
     let mut effects = NumericHudEffects::new(&settings);
     let panel = NumericPanel::HintKeyDisplay as usize;
     let alpha = |e: &NumericHudEffects| e.panels[panel].values[NumericProperty::Alpha as usize][0];
@@ -158,4 +189,68 @@ fn owned_movement_hint_draws_at_the_native_right_edge() {
     // Native: right edge 1250, bottom 510, rows 34 px apart (Verdana bold 22 px high).
     assert_eq!((panel.x + panel.w, panel.y + panel.h), (1250., 510.));
     assert_eq!(origins[3].y - origins[1].y, 34.);
+}
+
+/// What a drawn quad shows: its destination, source, color, blend and texture.
+type QuadView = (
+    Rect,
+    Rect,
+    Color,
+    bool,
+    Option<*const source_ui::canvas::TextureData>,
+);
+
+fn view(quads: &[source_ui::canvas::Quad]) -> Vec<QuadView> {
+    quads
+        .iter()
+        .map(|q| {
+            let texture = q.texture.as_ref().map(|t| std::sync::Arc::as_ptr(&t.0));
+            (q.destination, q.source, q.color, q.additive, texture)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn owned_hint_card_draws_what_the_key_hint_draws() {
+    let root = source_assets::install::discover().expect("installed game");
+    let vfs = Vfs::mount(&root).unwrap();
+    let canvas = Canvas::default();
+    canvas.resize(1280., 720.);
+    let hud = WeaponHud::load(&vfs, canvas.clone()).unwrap();
+    let (foreground, background) = hud.hint_colors();
+    assert_eq!(
+        (foreground, background),
+        (
+            Color::from_rgba(255, 220, 0, 100),
+            Color::from_rgba(0, 0, 0, 76)
+        ),
+        "the installed BaseSettings FgColor and BgColor"
+    );
+    hud.set_key_hint(Some(&("Valve_Hint_Movement".to_owned(), 1.)), &keys());
+    let effects = PanelEffects::new(&hud.settings);
+    hud.draw_key_hint(effects);
+    let retail = canvas.drain();
+    let (labels, panel, origins) = {
+        let state = hud.key_hint.state.borrow();
+        let (_, panel, origins) = state.placed.clone().unwrap();
+        (state.labels.clone(), panel, origins)
+    };
+    let sizes: Vec<Vec2> = labels.iter().map(|l| hud.hint_label_size(l)).collect();
+    assert_eq!(
+        hud.key_hint.layout.place(&sizes, vec2(1280., 720.)),
+        (panel, origins.clone()),
+        "the public label sizes place the panel the key hint draws"
+    );
+    hud.draw_hint_card(panel, &labels, &origins, background, foreground);
+    canvas.rectangle(0., 0., 1., 1., source_ui::canvas::WHITE);
+    let mut card = canvas.drain();
+    assert!(
+        !card.pop().unwrap().additive,
+        "the canvas is left non-additive"
+    );
+    assert_eq!(view(&card), view(&retail));
+    // The rounded box (three fills and four corners), then the additive labels.
+    assert!(card.len() > 7);
+    assert!(card[..7].iter().all(|q| !q.additive) && card[7..].iter().all(|q| q.additive));
 }

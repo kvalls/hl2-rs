@@ -1,8 +1,7 @@
-//! Shared Advanced motion reconstruction for world and weapon cameras.
+//! Advanced viewmodel motion reconstruction for the weapon camera.
 use bevy::{
     core_pipeline::{
         FullscreenShader,
-        core_3d::main_opaque_pass_3d,
         schedule::{Core3d, Core3dSystems},
     },
     ecs::{
@@ -36,21 +35,22 @@ pub(super) mod memory;
 mod prepare;
 mod region;
 mod strength;
-mod world;
 
 #[derive(Component, Clone, Copy, PartialEq, ExtractComponent)]
 #[extract_app(bevy::render::RenderApp)]
 pub(super) struct WeaponBlur {
     pub max: f32,
-    pub scale: f32,
-    pub world: bool,
-    pub camera_moving: bool,
 }
 
 pub(super) struct WeaponBlurPlugin;
 impl Plugin for WeaponBlurPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ExtractComponentPlugin::<WeaponBlur>::default());
+        app.add_plugins((
+            ExtractComponentPlugin::<WeaponBlur>::default(),
+            bevy::render::extract_resource::ExtractResourcePlugin::<strength::Shutter>::default(),
+        ))
+        .init_resource::<strength::Shutter>()
+        .add_systems(bevy::app::PostUpdate, strength::update_shutter);
         region::install(app);
         let Some(render) = app.get_sub_app_mut(RenderApp) else {
             return;
@@ -66,9 +66,10 @@ impl Plugin for WeaponBlurPlugin {
             )
             .add_systems(
                 Core3d,
+                // The world image is copied before this camera's main pass draws over it.
                 snapshot
-                    .in_set(Core3dSystems::MainPass)
-                    .before(main_opaque_pass_3d),
+                    .after(Core3dSystems::Prepass)
+                    .before(Core3dSystems::MainPass),
             )
             .add_systems(
                 Core3d,
@@ -84,7 +85,6 @@ struct Pipelines {
     raw_layouts: [BindGroupLayoutDescriptor; 2],
     reduce_layout: BindGroupLayoutDescriptor,
     composite_layouts: [BindGroupLayoutDescriptor; 2],
-    image_layout: BindGroupLayoutDescriptor,
     fullscreen: FullscreenShader,
     shader: Handle<Shader>,
     sampler: Sampler,
@@ -93,7 +93,6 @@ struct Pipelines {
 #[derive(Clone, Copy, Default, ShaderType)]
 struct Data {
     params: bevy::math::Vec4,
-    reprojection: bevy::math::Mat4,
     flags: bevy::math::Vec4,
 }
 
@@ -133,7 +132,11 @@ fn init(
         "weapon_motion_reduce",
         &BindGroupLayoutEntries::sequential(
             ShaderStages::FRAGMENT,
-            (texture_2d(float), uniform_buffer::<Data>(false)),
+            (
+                texture_2d(float),
+                uniform_buffer::<Data>(false),
+                texture_2d(float),
+            ),
         ),
     );
     let composite_layouts = [false, true].map(|msaa| {
@@ -150,25 +153,11 @@ fn init(
                     motion_binding(msaa, TextureSampleType::Depth),
                     texture_2d(float),
                     texture_2d(filtered),
-                    texture_2d(filtered),
-                    texture_2d(filtered),
                 ),
             ),
         )
     });
-    let image_layout = BindGroupLayoutDescriptor::new(
-        "world_blur_image",
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::FRAGMENT,
-            (
-                texture_2d(filtered),
-                sampler(SamplerBindingType::Filtering),
-                texture_2d(filtered),
-            ),
-        ),
-    );
     commands.insert_resource(Pipelines {
-        image_layout,
         raw_layouts,
         reduce_layout,
         composite_layouts,
@@ -188,12 +177,9 @@ fn pipeline(
     entry: &'static str,
     format: TextureFormat,
     samples: u32,
-    world: bool,
 ) -> CachedRenderPipelineId {
     let msaa = usize::from(samples > 1);
     let layout = match entry {
-        "world_downsample" | "world_environment" => &p.image_layout,
-        "world_objects" | "world_object_gather" => &p.composite_layouts[msaa],
         "reduce_raw" => &p.raw_layouts[msaa],
         "composite" => &p.composite_layouts[msaa],
         _ => &p.reduce_layout,
@@ -207,35 +193,17 @@ fn pipeline(
             shader: p.shader.clone(),
             shader_defs: {
                 let mut defs = Vec::new();
-                if matches!(entry, "world_downsample" | "world_environment") {
-                    defs.push("WORLD_IMAGE".into());
-                } else if world {
-                    defs.push("WORLD_RECONSTRUCTION".into());
-                }
-                if matches!(entry, "world_objects" | "world_object_gather") {
-                    defs.push("WORLD_OBJECTS".into());
-                }
-                if entry == "world_object_gather" {
-                    defs.push("OBJECT_GATHER".into());
-                }
                 if msaa == 1 {
                     defs.push("MULTISAMPLED".into());
                 }
                 if entry == "reduce_raw" {
                     defs.push("REDUCE_RAW".into());
-                } else if !matches!(entry, "composite" | "world_objects" | "world_object_gather") {
+                } else if entry != "composite" {
                     defs.push("REDUCE_FIELD".into());
                 }
                 defs
             },
-            entry_point: Some(
-                if matches!(entry, "world_objects" | "world_object_gather") {
-                    "composite"
-                } else {
-                    entry
-                }
-                .into(),
-            ),
+            entry_point: Some(entry.into()),
             targets: vec![Some(ColorTargetState {
                 format,
                 blend: None,
@@ -253,10 +221,8 @@ struct Textures {
     size: bevy::math::UVec2,
     format: TextureFormat,
     reduced: [CachedTexture; 3],
-    world: bool,
-    output: Option<CachedTexture>,
-    environment: Option<CachedTexture>,
-    object_gathered: Option<CachedTexture>,
+    previous_motion: CachedTexture,
+    last_motion_frame: Option<(u32, u32)>,
 }
 
 #[derive(Component)]
@@ -265,23 +231,46 @@ struct Prepared {
     groups: [BindGroup; 3],
     frames: [FrameGroups; 2],
     _buffer: UniformBuffer<Data>,
+    samples: u32,
 }
 
 struct FrameGroups {
     source: TextureViewId,
     composite: BindGroup,
-    world: Option<world::Prepared>,
 }
 
-fn snapshot(view: ViewQuery<(&ViewTarget, &Textures, &WeaponBlur)>, mut ctx: RenderContext) {
-    let (target, textures, blur) = view.into_inner();
-    if blur.max == 0. || blur.world {
+fn snapshot(
+    view: ViewQuery<(
+        &ViewTarget,
+        &Textures,
+        &WeaponBlur,
+        Option<&region::MotionRegion>,
+    )>,
+    mut ctx: RenderContext,
+) {
+    let (target, textures, blur, region) = view.into_inner();
+    if blur.max == 0. || region.is_some_and(|r| r.is_empty()) {
         return;
     }
+    let [x, y, width, height] = region.map_or([0, 0, textures.size.x, textures.size.y], |r| {
+        r.pixel_rect(textures.size, blur.max)
+    });
+    if width == 0 || height == 0 {
+        return;
+    }
+    let origin = bevy::render::render_resource::Origin3d { x, y, z: 0 };
+    let mut src = target.main_texture().as_image_copy();
+    src.origin = origin;
+    let mut dst = textures.background.texture.as_image_copy();
+    dst.origin = origin;
     ctx.command_encoder().copy_texture_to_texture(
-        target.main_texture().as_image_copy(),
-        textures.background.texture.as_image_copy(),
-        textures.background.texture.size(),
+        src,
+        dst,
+        bevy::render::render_resource::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
 }
 
@@ -341,16 +330,17 @@ fn draw_region(
 fn reconstruct(
     view: ViewQuery<(
         &ViewTarget,
-        &Textures,
+        &mut Textures,
         &Prepared,
         &WeaponBlur,
         Option<&region::MotionRegion>,
     )>,
+    frame_count: Res<bevy::diagnostic::FrameCount>,
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
     performance: Option<Res<crate::bevy::diagnostics::Diagnostics>>,
 ) {
-    let (target, textures, prepared, blur, region) = view.into_inner();
+    let (target, mut textures, prepared, blur, region) = view.into_inner();
     let Some(frame) = prepared
         .frames
         .iter()
@@ -359,11 +349,6 @@ fn reconstruct(
         return;
     };
     if blur.max == 0.
-        || frame.world.as_ref().is_some_and(|w| {
-            w.pipelines
-                .iter()
-                .any(|id| cache.get_render_pipeline(*id).is_none())
-        })
         || prepared
             .pipelines
             .iter()
@@ -371,52 +356,22 @@ fn reconstruct(
     {
         return;
     }
-    if let Some(world) = &frame.world
-        && blur.camera_moving
-    {
-        world::prepare_images(&mut ctx, &cache, textures, world);
-    }
-    for i in 0..3 {
-        let scissor = (i == 0 && !blur.world)
-            .then(|| region.map(|r| r.scissor(textures.size)))
-            .flatten();
-        if i == 0
-            && let Some(performance) = performance.as_deref()
-        {
-            let size = textures.reduced[0].texture.size();
-            let r = scissor.unwrap_or([0, 0, size.width, size.height]);
-            performance.record_reduction(
-                blur.world,
-                u64::from(r[2]) * u64::from(r[3]),
-                u64::from(size.width) * u64::from(size.height),
-            );
-        }
-        draw_region(
-            &mut ctx,
-            &cache,
-            prepared.pipelines[i],
-            &prepared.groups[i],
-            &textures.reduced[i].default_view,
-            [
-                "weapon_reduce_4",
-                "weapon_reduce_32",
-                "weapon_motion_dilate",
-            ][i],
-            scissor,
+    let object_motion = region.is_none_or(|r| !r.is_empty());
+    if let Some(performance) = performance.as_deref() {
+        let size = textures.reduced[0].texture.size();
+        let raw = region.map_or([0, 0, size.width, size.height], |r| {
+            r.scissor(textures.size)
+        });
+        performance.record_reduction(
+            false,
+            u64::from(raw[2]) * u64::from(raw[3]),
+            u64::from(size.width) * u64::from(size.height),
         );
     }
-    if let Some(world) = &frame.world {
-        world::reconstruct(
-            &mut ctx,
-            &cache,
-            target,
-            textures,
-            prepared,
-            world,
-            &frame.composite,
-        );
+    if !object_motion {
         return;
     }
+    draw_reductions(&mut ctx, &cache, &textures, prepared, region, blur.max);
     let write = target.post_process_write();
     draw(
         &mut ctx,
@@ -426,4 +381,39 @@ fn reconstruct(
         write.destination,
         "viewmodel_animation_blur",
     );
+    let raw = &textures.reduced[0].texture;
+    ctx.command_encoder().copy_texture_to_texture(
+        raw.as_image_copy(),
+        textures.previous_motion.texture.as_image_copy(),
+        raw.size(),
+    );
+    textures.last_motion_frame = Some((frame_count.0, prepared.samples));
+}
+
+fn draw_reductions(
+    ctx: &mut RenderContext,
+    cache: &PipelineCache,
+    textures: &Textures,
+    prepared: &Prepared,
+    region: Option<&region::MotionRegion>,
+    max_blur: f32,
+) {
+    for (i, label) in [
+        "weapon_reduce_4",
+        "weapon_reduce_32",
+        "weapon_motion_dilate",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        draw_region(
+            ctx,
+            cache,
+            prepared.pipelines[i],
+            &prepared.groups[i],
+            &textures.reduced[i].default_view,
+            label,
+            region.map(|r| r.pass_scissor(i, textures.size, max_blur)),
+        );
+    }
 }

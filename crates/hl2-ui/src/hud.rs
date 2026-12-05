@@ -5,7 +5,7 @@ mod commentary;
 mod crosshair;
 mod effects;
 mod font;
-mod key_hint;
+pub mod key_hint;
 mod overlays;
 mod power;
 mod quick_info;

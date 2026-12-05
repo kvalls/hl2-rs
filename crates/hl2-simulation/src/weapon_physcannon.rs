@@ -465,17 +465,15 @@ impl Inventory {
     }
     /// DetachObject + DetachEntity: restore gravity, clear (launch) or clamp (drop) the
     /// velocity; MELEE_MISS on a plain drop.
-    fn detach(
+    pub(crate) fn physcannon_release(
         &mut self,
         physics: &mut Physics,
         scene: &mut Scene,
-        weapon: &Weapon,
         world: &World,
-        sound: bool,
         launched: bool,
-    ) {
+    ) -> bool {
         let Some(id) = self.physcannon.held.take() else {
-            return;
+            return false;
         };
         let grab = self.physcannon.grab.take();
         if self.physcannon.holds_npc {
@@ -490,6 +488,20 @@ impl Inventory {
             scene.prop_physgun_drop(world, id);
         }
         motor_wind_down(scene);
+        true
+    }
+    fn detach(
+        &mut self,
+        physics: &mut Physics,
+        scene: &mut Scene,
+        weapon: &Weapon,
+        world: &World,
+        sound: bool,
+        launched: bool,
+    ) {
+        if !self.physcannon_release(physics, scene, world, launched) {
+            return;
+        }
         if sound {
             play_sound(scene, weapon, "melee_miss", world, "");
         }
@@ -510,6 +522,13 @@ impl Inventory {
         let Some(grab) = self.physcannon.grab.as_mut() else {
             return false;
         };
+        if scene
+            .states
+            .get(grab.entity)
+            .is_some_and(|state| state.killed)
+        {
+            return false;
+        }
         let crate::grab::HoldView {
             eye,
             forward,

@@ -10,13 +10,14 @@ fn context(now: f64, suit: bool) -> Context {
 }
 
 #[test]
-fn suit_acquisition_unlocks_without_a_weapon_and_removal_blocks_reactivation() {
+fn suit_acquisition_unlocks_without_a_weapon_and_removal_extinguishes_and_blocks() {
     for legacy in [true, false] {
         let mut player = PlayerFlashlight::default();
         assert!(!player.step(legacy, 1, true, None, context(0., false)).on);
         assert!(player.step(legacy, 1, true, None, context(1., true)).on);
-        // SDK RemoveSuit does not turn the light off; the next activation needs a suit.
-        assert!(player.step(legacy, 0, true, None, context(2., false)).on);
+        let lost_suit = player.step(legacy, 0, true, None, context(2., false));
+        assert!(!lost_suit.on);
+        assert_eq!(lost_suit.sounds, [SOUND_ON, SOUND_OFF]);
         assert!(!player.step(legacy, 1, true, None, context(3., false)).on);
         assert!(!player.step(legacy, 1, true, None, context(4., false)).on);
     }

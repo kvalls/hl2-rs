@@ -87,16 +87,26 @@ pub fn present_player_view(
     mut cameras: Query<(&mut Transform, &mut Projection), With<crate::FlyCamera>>,
     mut viewmodel: Query<(&mut Transform, &mut Projection), ViewmodelCameraFilter>,
     frame: Option<Res<crate::video::GameFrame>>,
-    clock: Res<Time>,
+    (clock, blend, console, mut stairs): (
+        Res<Time>,
+        crate::tick_blend::Blend,
+        Option<Res<crate::ui_host::Console>>,
+        Local<modkit_core::step_smoothing::StepSmoothing>,
+    ),
     mut effects: Option<ResMut<crate::effects::Effects>>,
 ) {
     let game = game.as_deref();
+    let blend = blend.as_deref();
     let aspect = crate::video::frame_aspect(frame.as_deref());
+    // Time-driven view effects read the scene clock as drawn, between the last two ticks.
+    let time = game.map(|game| crate::tick_blend::drawn_time(game, blend));
     // The player's own FOV, including SetFOV ramps (crossbow zoom).
-    let player_fov = game.map_or(sim.fov, |game| game.inventory.view_fov(game.scene.time));
-    // CViewEffects::CalcShake's offset (units) and roll (degrees), read at the scene's time.
-    let (shake, roll) = game.map_or((glam::Vec3::ZERO, 0.), |g| {
-        g.scene.shakes.applied(g.scene.time)
+    let player_fov = game
+        .zip(time)
+        .map_or(sim.fov, |(game, time)| game.inventory.view_fov(time));
+    // CViewEffects::CalcShake's offset (units) and roll (degrees).
+    let (shake, roll) = game.zip(time).map_or((glam::Vec3::ZERO, 0.), |(g, time)| {
+        g.scene.shakes.applied(time)
     });
     if let (Some(game), Ok((mut transform, mut projection))) = (game, viewmodel.single_mut()) {
         let framing = sim.viewmodel_framing(&game.inventory.active, aspect);
@@ -116,7 +126,7 @@ pub fn present_player_view(
         let input = hl2_simulation::viewmodel_sway::SwayInput {
             angles: glam::Vec3::new(-pitch.to_degrees(), yaw.to_degrees(), 0.),
             speed: glam::Vec2::new(sim.player.velocity.x, sim.player.velocity.y).length(),
-            time: game.scene.time,
+            time: time.unwrap_or(game.scene.time),
             frame_time: clock.delta_secs(),
         };
         let mut sway = effects
@@ -139,33 +149,111 @@ pub fn present_player_view(
         }
     }
     if let Ok((mut camera, mut projection)) = cameras.single_mut() {
-        let (yaw, pitch) = sim.view_angles();
-        let (yaw, pitch) = match game.filter(|_| sim.player_view()) {
-            Some(game) => punched(yaw, pitch, game.inventory.punch.angle),
-            None => (yaw, pitch),
+        let view = WorldView {
+            player_fov,
+            shake,
+            roll,
+            aspect,
+            frame_time: clock.delta_secs(),
+            smooth_stairs: console.as_deref().is_none_or(|c| c.source.smooth_stairs),
         };
-        *camera = Transform::from_translation(crate::source_to_bevy(sim.view_origin())).looking_to(
-            crate::source_to_bevy(crate::source_direction(yaw, pitch)),
-            Vec3::Y,
+        place_world_camera(
+            (&sim, game, blend),
+            (&mut camera, &mut projection),
+            &view,
+            &mut stairs,
         );
-        // CViewEffects::ApplyShake, factor 1: the offset onto the origin, the angle onto the roll.
-        camera.translation += crate::source_to_bevy(Vec3::from_array(shake.to_array()));
-        camera.rotate_local_z(roll.to_radians());
-        let fov = sim.world_camera_fov(sim.view_fov(player_fov), aspect);
-        if let Projection::Perspective(perspective) = &mut *projection {
-            let active_fov = sim
-                .extensions
-                .iter()
-                .find_map(|extension| extension.projection(&sim, aspect))
-                .unwrap_or(fov);
-            if perspective.fov != active_fov {
-                perspective.fov = active_fov;
-            }
-            if perspective.aspect_ratio != aspect {
-                perspective.aspect_ratio = aspect;
-            }
+    }
+}
+
+/// What the world camera takes from the rest of the view this frame.
+struct WorldView {
+    player_fov: f32,
+    /// CViewEffects::CalcShake's offset (units) and roll (degrees).
+    shake: glam::Vec3,
+    roll: f32,
+    aspect: f32,
+    frame_time: f32,
+    smooth_stairs: bool,
+}
+
+/// The world camera: the view origin (blended, eased over stairs), punched angles, shake and
+/// the field of view.
+fn place_world_camera(
+    (sim, game, blend): (
+        &crate::simulation::Simulation,
+        Option<&crate::gameplay::Gameplay>,
+        Option<&crate::tick_blend::TickBlend>,
+    ),
+    (camera, projection): (&mut Transform, &mut Projection),
+    view: &WorldView,
+    stairs: &mut modkit_core::step_smoothing::StepSmoothing,
+) {
+    let (yaw, pitch) = sim.view_angles();
+    let (yaw, pitch) = match game.filter(|_| sim.player_view()) {
+        Some(game) => {
+            let punch = game.inventory.punch.angle;
+            punched(yaw, pitch, blend.map_or(punch, |b| b.punch(punch)))
+        }
+        None => (yaw, pitch),
+    };
+    // The origin blends across the tick like retail's predicted player; angles stay per frame.
+    let mut origin = blend.map_or(sim.view_origin(), |b| b.view(sim.view_origin()));
+    if sim.player_view() {
+        origin.z = stair_view(sim, stairs, origin.z, view.smooth_stairs, view.frame_time);
+    }
+    *camera = Transform::from_translation(crate::source_to_bevy(origin)).looking_to(
+        crate::source_to_bevy(crate::source_direction(yaw, pitch)),
+        Vec3::Y,
+    );
+    // CViewEffects::ApplyShake, factor 1: the offset onto the origin, the angle onto the roll.
+    camera.translation += crate::source_to_bevy(Vec3::from_array(view.shake.to_array()));
+    camera.rotate_local_z(view.roll.to_radians());
+    let fov = sim.world_camera_fov(sim.view_fov(view.player_fov), view.aspect);
+    if let Projection::Perspective(perspective) = projection {
+        let active_fov = sim
+            .extensions
+            .iter()
+            .find_map(|extension| extension.projection(sim, view.aspect))
+            .unwrap_or(fov);
+        if perspective.fov != active_fov {
+            perspective.fov = active_fov;
+        }
+        if perspective.aspect_ratio != view.aspect {
+            perspective.aspect_ratio = view.aspect;
         }
     }
+}
+
+/// The drawn eye height after `CBasePlayer::SmoothViewOnStairs` (`modkit_core::step_smoothing`),
+/// given this frame's eye height: eased over steps while the player stands on non-moving ground
+/// (world brushes and static props; physics props and brush entities such as doors, trains and
+/// `func_brush` move, as retail's `MOVETYPE_NONE` test excludes them), snapped otherwise.
+fn stair_view(
+    sim: &crate::simulation::Simulation,
+    stairs: &mut modkit_core::step_smoothing::StepSmoothing,
+    eye_z: f32,
+    enabled: bool,
+    frame_time: f32,
+) -> f32 {
+    let player = &sim.player;
+    let still_ground = enabled
+        && player.grounded
+        && !player.dead
+        && !sim.flying()
+        && sim
+            .physics
+            .ground_ray(player.feet + glam::Vec3::Z * 2., glam::Vec3::NEG_Z, 8.)
+            .is_some_and(|hit| hit.entity == usize::MAX);
+    let offset = player.eye_height;
+    let drawn = stairs.update(
+        eye_z - offset,
+        offset,
+        still_ground,
+        modkit_core::step_smoothing::PLAYER_SPEED,
+        frame_time,
+    );
+    drawn + offset
 }
 
 /// Keeps [`crate::simulation::Simulation::camera_fov`] on the vertical fields of view the world

@@ -105,6 +105,8 @@ impl AiRuntime {
             class,
             next_think: 0.,
             last_think: 0.,
+            decisions: super::decisions::DecisionClock::new(e, flags),
+            sleep: super::sleep::Sleep::new(e, flags),
             weapon,
             player_disposition: None,
             origin: [0.; 3],
@@ -118,6 +120,7 @@ impl AiRuntime {
             events_sequence: None,
             idle_angry: false,
             think_dt: THINK_INTERVAL as f32,
+            aims_gun: aims_gun(kind, e.class(), flags),
             move_shoot: Default::default(),
             move_regulator: None,
             move_fire: 0,
@@ -220,6 +223,7 @@ impl AiRuntime {
     pub(super) fn weapon_aim(
         &mut self,
         id: usize,
+        world: &modkit_core::World,
         scene: &Scene,
         player: PlayerState,
         now: f64,
@@ -234,8 +238,9 @@ impl AiRuntime {
             let view = if player.crouched { 28. } else { 64. };
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
-            let feet = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
-            feet + Vec3::Z * (27. + 37. * (0.5 * self.random() + 0.5 * self.random()))
+            let origin = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
+            let (low, high) = body_target_span(world.entities.get(enemy)?.class());
+            origin + Vec3::Z * (low + (high - low) * (0.5 * self.random() + 0.5 * self.random()))
         };
         Some((shoot, target, since_valid))
     }
@@ -352,4 +357,23 @@ impl AiRuntime {
     ) -> Vec<String> {
         npc_weapons::usable_weapons(class, activities, &self.weapon_defs)
     }
+}
+
+/// CAI_BaseNPC::BodyTarget's span above an NPC's origin: from 75% of the height of
+/// WorldSpaceCenter to the eyes. For a centered flyer the center is its origin, not a point
+/// above a humanoid's feet.
+pub(super) fn body_target_span(class: &str) -> (f32, f32) {
+    if crate::ai_hull::class_hull(class) == Some(crate::ai_hull::HullType::TinyCentered) {
+        (0., crate::ai_hull::eye_height(class))
+    } else {
+        (27., 64.)
+    }
+}
+
+/// bits_CAP_AIM_GUN: CNPC_Combine always; the companions and cops unless
+/// SF_NPC_START_EFFICIENT.
+fn aims_gun(kind: Option<humanoid::Kind>, class: &str, spawnflags: u32) -> bool {
+    kind == Some(humanoid::Kind::Combine)
+        || ((kind.is_some() || class == "npc_metropolice")
+            && spawnflags & crate::citizens::SF_NPC_START_EFFICIENT == 0)
 }

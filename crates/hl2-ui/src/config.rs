@@ -226,6 +226,9 @@ impl StoredExtensions {
     pub fn set_bool(&mut self, key: &str, value: bool) {
         self.0.insert(key.to_owned(), serde_json::json!(value));
     }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// Video > Advanced. Detail levels (`model_detail`, `texture_detail`), `antialiasing`, `filtering`, and `vsync` affect rendering.
@@ -288,8 +291,10 @@ pub struct VideoSettings {
     pub width: u32,
     pub height: u32,
     pub display_mode: DisplayMode,
-    /// Force standard pre-blurred background artwork even on wide frames.
-    pub background_force_default_blur: bool,
+    /// A contributor's rule asking for the standard (4:3) menu background presentation on wide
+    /// frames (`Extensions::standard_background`); none keeps retail's choice by aspect.
+    #[serde(skip)]
+    pub standard_background: crate::extensions::StandardBackground,
     pub fov: f32,
     pub hdr: HdrMode,
     /// Set once the old default `hdr: none` has been replaced (see [`crate::hdr::migrate_default`]).
@@ -330,9 +335,16 @@ impl VideoSettings {
         self.policy.0.viewmodel_fov(self)
     }
 
+    /// The field of view in use: the stored `fov_desired` within the policy's range (retail's
+    /// 75..110 without one). The stored value is kept as saved.
+    pub fn effective_fov(&self) -> f32 {
+        let (min, max) = self.policy.0.fov_range();
+        self.fov.clamp(min, max)
+    }
+
     /// Effective artwork variant; presentation aspect and gameplay FOV are independent.
     pub fn background_uses_widescreen(&self, widescreen: bool) -> bool {
-        widescreen && !self.background_force_default_blur
+        widescreen && !self.standard_background.0.is_some_and(|rule| rule(self))
     }
 
     pub fn render_budget(&self) -> crate::extensions::RenderBudget {
@@ -377,7 +389,7 @@ impl Default for VideoSettings {
             width: 1280,
             height: 720,
             display_mode: DisplayMode::Fullscreen,
-            background_force_default_blur: false,
+            standard_background: Default::default(),
             fov: 75.0,
             hdr: HdrMode::Full,
             hdr_migrated: None,
@@ -595,6 +607,40 @@ impl Default for GameplaySettings {
     }
 }
 
+impl GameplaySettings {
+    /// A stored background map must be a simple map name (`.bsp` dropped), and its game a
+    /// simple folder name; anything else falls back to the installed default.
+    fn clean_background(&mut self) {
+        if let Some(map) = self.background_map.take() {
+            let clean = map
+                .trim()
+                .strip_suffix(".bsp")
+                .unwrap_or(map.trim())
+                .to_owned();
+            if !clean.is_empty()
+                && clean.len() <= 128
+                && clean
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                self.background_map = Some(clean);
+            }
+        }
+        if let Some(game) = self.background_game.take() {
+            let game = game.trim();
+            if self.background_map.is_some()
+                && !game.is_empty()
+                && game.len() <= 64
+                && game
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                self.background_game = Some(game.to_owned());
+            }
+        }
+    }
+}
+
 choice_enum! {
     /// Gamepad weapon selection style (`hud_weaponui_gamepad` 2 cross, 3 carousel).
     WeaponSelectionStyle {
@@ -668,6 +714,10 @@ pub struct Config {
     pub gamepad: GamepadSettings,
     pub dialogs: DialogPlacements,
     pub keys: BTreeMap<String, String>,
+    /// Plugin settings that belong to no Options section (overlay visibility, ...); kept whether
+    /// or not those plugins are in this build.
+    #[serde(skip_serializing_if = "StoredExtensions::is_empty")]
+    pub extensions: StoredExtensions,
 }
 
 impl Default for Config {
@@ -695,7 +745,6 @@ impl Default for Config {
         keys.insert("lastinv".into(), "KeyQ".into());
         keys.insert("invprev".into(), "MWHEELUP".into());
         keys.insert("invnext".into(), "MWHEELDOWN".into());
-        keys.insert("impulse".into(), "KeyG".into());
         // config_default.cfg: `bind "f" "impulse 100"`.
         keys.insert("impulse 100".into(), "KeyF".into());
         keys.insert("slot1".into(), "Digit1".into());
@@ -712,17 +761,20 @@ impl Default for Config {
             keyboard: KeyboardSettings::default(),
             gamepad: GamepadSettings::default(),
             dialogs: DialogPlacements::default(),
+            extensions: StoredExtensions::default(),
             keys,
         }
     }
 }
 
 impl Config {
+    /// The settings file: the one `HL2RS_SETTINGS` names (a copied settings profile, so runs stay
+    /// isolated and can run side by side), otherwise `hl2-config.json` beside the executable.
     pub fn config_path() -> PathBuf {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("hl2-config.json")))
-            .unwrap_or_else(|| PathBuf::from("hl2-config.json"))
+        settings_path(
+            std::env::var_os("HL2RS_SETTINGS"),
+            std::env::current_exe().ok(),
+        )
     }
 
     pub fn load_or_default() -> Self {
@@ -796,37 +848,13 @@ impl Config {
             2.,
             defaults.gamepad.aim_assist_scale,
         );
-        clamp(&mut self.video.fov, 50., 120., defaults.video.fov);
+        // Kept as saved: the policy's range applies when it is used (`effective_fov`).
+        if !self.video.fov.is_finite() {
+            self.video.fov = defaults.video.fov;
+        }
         self.gameplay.skill = self.gameplay.skill.clamp(1, 3);
-        if let Some(map) = self.gameplay.background_map.take() {
-            let clean = map
-                .trim()
-                .strip_suffix(".bsp")
-                .unwrap_or(map.trim())
-                .to_owned();
-            if !clean.is_empty()
-                && clean.len() <= 128
-                && clean
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
-                self.gameplay.background_map = Some(clean);
-            } else {
-                self.gameplay.background_map = None;
-            }
-        }
-        if let Some(game) = self.gameplay.background_game.take() {
-            let game = game.trim();
-            if self.gameplay.background_map.is_some()
-                && !game.is_empty()
-                && game.len() <= 64
-                && game
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            {
-                self.gameplay.background_game = Some(game.to_owned());
-            }
-        }
+        drop_legacy_bindings(&mut self.keys);
+        self.gameplay.clean_background();
         // A hand-edited or corrupt placement opens the dialog at its default place instead.
         for placement in [&mut self.dialogs.options, &mut self.dialogs.console] {
             let valid = placement.is_some_and(|p| {
@@ -860,9 +888,44 @@ impl Config {
     }
 }
 
+/// Earlier builds bound a bare `impulse` (no number) on G to a prop push retail does not have; the
+/// push is now a debug binding of its own.
+fn drop_legacy_bindings(keys: &mut BTreeMap<String, String>) {
+    if keys.get("impulse").is_some_and(|key| key == "KeyG") {
+        keys.remove("impulse");
+    }
+}
+
+fn settings_path(chosen: Option<std::ffi::OsString>, exe: Option<PathBuf>) -> PathBuf {
+    match chosen.filter(|path| !path.is_empty()) {
+        Some(path) => PathBuf::from(path),
+        None => exe
+            .and_then(|p| p.parent().map(|d| d.join("hl2-config.json")))
+            .unwrap_or_else(|| PathBuf::from("hl2-config.json")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_file_is_chosen_or_beside_the_executable() {
+        let exe = Some(PathBuf::from("game/hl2-bevy"));
+        assert_eq!(
+            settings_path(Some("runs/a/settings.json".into()), exe.clone()),
+            PathBuf::from("runs/a/settings.json")
+        );
+        assert_eq!(
+            settings_path(Some("".into()), exe.clone()),
+            PathBuf::from("game/hl2-config.json")
+        );
+        assert_eq!(
+            settings_path(None, exe),
+            PathBuf::from("game/hl2-config.json")
+        );
+        assert_eq!(settings_path(None, None), PathBuf::from("hl2-config.json"));
+    }
 
     #[test]
     fn config_defaults_and_serialization() {
@@ -950,6 +1013,23 @@ mod tests {
         assert!(Config::from_json(b"not json").is_none());
         assert_eq!(HdrMode::from_level(1), Some(HdrMode::Bloom));
         assert_eq!(HdrMode::from_level(3), None);
+    }
+
+    #[test]
+    fn a_saved_fov_outside_retail_is_kept_but_used_within_retail_bounds() {
+        let saved = Config::from_json(br#"{ "video": { "fov": 120 } }"#).unwrap();
+        assert_eq!(saved.video.fov, 120., "kept for the policy that set it");
+        assert_eq!(saved.video.effective_fov(), 110.);
+        let low = Config::from_json(br#"{ "video": { "fov": 50 } }"#).unwrap();
+        assert_eq!(low.video.effective_fov(), 75.);
+    }
+
+    #[test]
+    fn migrate_drops_the_old_bare_impulse_push_binding_only() {
+        let old = Config::from_json(br#"{ "keys": { "impulse": "KeyG" } }"#).unwrap();
+        assert_eq!(old.keys.get("impulse"), None);
+        let user = Config::from_json(br#"{ "keys": { "impulse": "KeyH" } }"#).unwrap();
+        assert_eq!(user.keys.get("impulse").map(String::as_str), Some("KeyH"));
     }
 
     #[test]

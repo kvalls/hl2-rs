@@ -32,7 +32,7 @@ fn insert_entity_draw(
     id: usize,
     handle: &Handle<Mesh>,
     animation: Option<&AnimatedMesh>,
-    meshes: &mut Assets<Mesh>,
+    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
 ) {
     draw.insert(SourceEntity(id));
     let eye = cx
@@ -79,15 +79,30 @@ pub(crate) fn insert_map_draw_components(
     cx: &MapDrawContext,
     handle: &Handle<Mesh>,
     animation: Option<&AnimatedMesh>,
-    meshes: &mut Assets<Mesh>,
+    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
 ) {
+    use super::main_pass::RefractionOrder;
+    if cx.definition.refract.is_some() {
+        draw.insert(RefractionOrder::Glass);
+    } else if cx.name.starts_with("decals/") || cx.definition.modulate {
+        draw.insert(RefractionOrder::SurfaceOverlay);
+    } else if cx.definition.translucent && !cx.definition.additive && !cx.definition.unlit {
+        // Instances of this material can fall on opposite sides of the transmission copy.
+        draw.insert((
+            RefractionOrder::BlendedSurface,
+            bevy::render::batching::NoAutomaticBatching,
+        ));
+    }
     if matches!(cx.owner, Owner::SkyWorld)
         || cx
             .owner
             .entity()
             .is_some_and(|id| cx.world.background_entities.contains(&id))
     {
-        draw.insert(bevy::camera::visibility::RenderLayers::layer(4));
+        draw.insert((
+            bevy::camera::visibility::RenderLayers::layer(4),
+            crate::sky::SkyDraw,
+        ));
     }
     if matches!(
         cx.owner,
@@ -153,5 +168,30 @@ pub(crate) fn insert_map_draw_components(
                 draw.insert(WeaponSkin(0));
             }
         }
+    }
+}
+
+/// Where a lit model draw takes its light state: its entity (an NPC weapon is lit at its owner,
+/// bone-merged entities sharing the light state) or the viewmodel, with the model asset and
+/// scale.
+pub(crate) fn lit_target(cx: &MapDrawContext) -> (Option<usize>, String, f32) {
+    match cx.owner {
+        Owner::Entity(id) | Owner::NpcWeapon(id, _) => {
+            let instance = (cx.world.model_instances.iter()).find(|i| i.entity == Some(*id));
+            (
+                Some(*id),
+                instance.map(|i| i.asset_key()).unwrap_or_default(),
+                instance.map_or(1., |i| i.scale),
+            )
+        }
+        Owner::Weapon(weapon) => (
+            None,
+            format!(
+                "{}#0",
+                cx.loaded.gameplay.weapons[weapon].viewmodel.to_lowercase()
+            ),
+            1.,
+        ),
+        Owner::World | Owner::SkyWorld => unreachable!("lit draws are model owned"),
     }
 }

@@ -1,5 +1,5 @@
 [
-  {"tick":1,"label":"aim","eye":[-3490,-2110,128],"yaw":236,"pitch":-35,"actions":[{"action":"loadout"},{"action":"slot","slot":0}]},
+  {"tick":1,"label":"aim","eye":[-3506,-2110,128],"yaw":245,"pitch":-37,"actions":[{"action":"loadout"},{"action":"slot","slot":0}]},
   {"tick":2,"actions":[{"action":"slot","slot":0}]},
   {"tick":3,"actions":[{"action":"confirm"}]},
   {"tick":4},

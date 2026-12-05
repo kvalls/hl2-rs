@@ -2,10 +2,10 @@
 //! GatherConditions (sight of the player and hated NPCs, hearing, enemy memory and
 //! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY), SelectIdealState and
 //! MaintainSchedule through the class behavior. Switched by `enabled` (the host's
-//! `ai_enable`, on by default like Source's ai_disabled 0). NPCs owned by a
+//! `ai_disable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
-//! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
-//! throttling, no think staggering). Class layers: npc_metropolice and the humanoids
+//! them alone. Quiet, stationary actors can run decisions at the Source efficiency
+//! cadence. Class layers: npc_metropolice and the humanoids
 //! (npc_citizen, npc_barney, npc_alyx, npc_combine_s); other classes have no AI yet.
 use super::assault;
 use super::bird;
@@ -40,10 +40,12 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+mod aim;
 mod barnacles;
 mod birds;
 mod class;
 mod crabs;
+mod decisions;
 mod equipment;
 mod events;
 mod gather;
@@ -56,6 +58,7 @@ mod requests;
 mod scanners;
 mod script_conditions;
 mod setup;
+mod sleep;
 mod speech;
 mod squads;
 mod toss;
@@ -246,6 +249,9 @@ pub struct AiActor {
     pub class: AiClass,
     pub next_think: f64,
     pub last_think: f64,
+    pub decisions: decisions::DecisionClock,
+    #[serde(skip)]
+    sleep: sleep::Sleep,
     /// The active weapon (Weapon_Equip of `additionalequipment`; DESIGN 14w).
     pub weapon: Option<NpcWeapon>,
     /// The F4 per-spawn disposition toward the player (an ai_relationship aimed at
@@ -277,6 +283,9 @@ pub struct AiActor {
     /// The last think interval: the weapon's m_flAnimTime - m_flPrevAnimTime, which
     /// Operator_FrameUpdate advances once per think (WeaponSoundRealtime's estimate).
     think_dt: f32,
+    /// bits_CAP_AIM_GUN: AimGun after each think (`aim::post_movement`).
+    #[serde(skip)]
+    aims_gun: bool,
     /// CAI_MoveAndShootOverlay.
     pub move_shoot: super::moveshoot::MoveShoot,
     /// The soldier's GetShotRegulator() for move and shoot (CNPC_Combine has no
@@ -372,7 +381,7 @@ pub struct Diagnostics {
 }
 #[derive(Serialize)]
 pub struct AiRuntime {
-    /// The `ai_enable` switch (the host turns it on by default, like Source).
+    /// The AI switch (`ai_disable`; the host turns it on by default, like Source).
     pub enabled: bool,
     #[serde(skip)]
     schedules: Schedules,
@@ -382,6 +391,9 @@ pub struct AiRuntime {
     pub actors: BTreeMap<usize, AiActor>,
     /// ai_goal_police entities by id.
     pub goals: BTreeMap<usize, PoliceGoal>,
+    /// Developer fixture posts (`fixture_station`): cop -> post origin and yaw.
+    #[serde(skip)]
+    fixture_posts: BTreeMap<usize, (Vec3, f32)>,
     serial: usize,
     /// weapon_stunstick script SoundData (melee_hit, melee_miss).
     stunstick_sounds: (Option<String>, Option<String>),
@@ -448,7 +460,6 @@ pub struct AiRuntime {
     /// schedules a machine gun's second sound ahead of the next think).
     #[serde(skip)]
     delayed_sounds: Vec<(f64, crate::sounds::SoundRequest)>,
-    /// The enabled ai_script_conditions entities (script_conditions.rs).
     #[serde(skip)]
     script_conditions: script_conditions::ScriptConditions,
     pub diagnostics: Diagnostics,
@@ -751,6 +762,7 @@ impl AiRuntime {
             sounds: SoundEnt::default(),
             actors,
             goals,
+            fixture_posts: BTreeMap::new(),
             serial: 0,
             stunstick_sounds,
             stunstick_damage: skill.stunstick,
@@ -818,17 +830,6 @@ impl AiRuntime {
         (self.random >> 40) as f32 / (1u32 << 24) as f32
     }
     /// OnTakeDamage_Alive: hits since the last tick, per victim.
-    fn take_damage_reports(&mut self, world: &World, scene: &mut Scene, player: PlayerState) {
-        for report in std::mem::take(&mut scene.npc_damage) {
-            if let Some(actor) = self.actors.get_mut(&report.victim) {
-                actor.damage_taken = actor.damage_taken.max(report.damage);
-                actor.damaged_by_player |= report.by_player;
-                actor.class.hurt(&report, scene);
-            }
-            self.barnacle_hurt(report.victim);
-            self.pain_or_death_sound(report.victim, world, scene, player);
-        }
-    }
     /// One fixed tick of the NPC stage (before the movement controller tick).
     pub fn tick(
         &mut self,
@@ -839,6 +840,7 @@ impl AiRuntime {
         transients: &[ActorHull],
         player: PlayerState,
     ) {
+        let _span = crate::profile_span!("npc_ai", actors = self.actors.len());
         self.take_damage_reports(world, scene, player);
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
@@ -870,37 +872,20 @@ impl AiRuntime {
         self.update_squads(world, scene);
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
+        let sight = PhysicsSight { physics, world };
         for id in ids {
-            let state = &scene.states[id];
-            if state.killed || !state.visible || self.held_npcs.contains(&id) {
+            if !self.actor_runs_ai(id, scene, controller, &sight, player) {
                 continue;
             }
-            // NPC_STATE_SCRIPT: scripts own the actor; the AI yields.
-            if scene.ai_scripted(id) && !self.refuses_scene(id, scene) {
-                self.yield_to_script(id, world, scene, controller);
-                self.diagnostics.scripted_skips += 1;
-                continue;
-            }
-            let think_at = self.actors[&id].next_think;
-            // Animation events of the AI's sequence since the last tick.
-            let current = (
-                scene.states[id].animation.clone(),
-                scene.states[id].animation_started,
-            );
-            let actor = self.actors.get_mut(&id).expect("actor");
-            let since = event_window_start(
-                actor.events_until.min(now),
-                actor.events_sequence.as_ref(),
-                &current,
-            );
-            actor.events_until = now;
-            actor.events_sequence = Some(current);
+            let _span = crate::profile_span!("npc", id);
+            let decision_due = self.decision_due(id, scene, player);
+            let since = self.advance_event_window(id, scene, now);
             let mut events = scene.ai_events(world, id, since, now);
             self.weapon_events(id, world, now, &mut events);
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);
-                let aim = self.weapon_aim(id, scene, player, now);
+                let aim = self.weapon_aim(id, world, scene, player, now);
                 let def = self.actors[&id]
                     .weapon
                     .as_ref()
@@ -1059,7 +1044,7 @@ impl AiRuntime {
                 self.weapon_sounds(id, def.as_ref(), shots, scene, now);
                 self.apply_requests(id, world, scene, physics, player);
             }
-            if now + 1e-9 < think_at {
+            if !decision_due {
                 continue;
             }
             self.think(
@@ -1221,18 +1206,14 @@ impl AiRuntime {
         let fvisible = !player.noclip && sight.visible(eye, player.center(), &[id]);
         // NPC-vs-NPC sight (DESIGN 14n step 1): hated, live NPCs in the view cone and look
         // distance with LOS to their center.
-        let npc_ids = self
-            .npc_ids
-            .get_or_insert_with(|| {
-                world
-                    .entities
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.class().starts_with("npc_"))
-                    .map(|(i, _)| i)
-                    .collect()
-            })
-            .clone();
+        self.npc_ids.get_or_insert_with(|| {
+            world
+                .entities
+                .iter()
+                .enumerate()
+                .filter_map(|(id, entity)| entity.class().starts_with("npc_").then_some(id))
+                .collect()
+        });
         let viewer = Viewer {
             entity: id,
             class: my_class,
@@ -1241,8 +1222,12 @@ impl AiRuntime {
             field_of_view,
             look_distance: senses::LOOK_DISTANCE,
         };
-        let seen_npcs: Vec<(usize, Vec3)> = npc_ids
-            .into_iter()
+        let seen_npcs: Vec<(usize, Vec3)> = self
+            .npc_ids
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .copied()
             .filter(|&other| {
                 let Some(state) = scene.states.get(other) else {
                     return false;
@@ -1250,11 +1235,11 @@ impl AiRuntime {
                 let center = state.origin + Vec3::Z * 36.;
                 other != id
                     && !state.dead()
-                    && state.visible
+                    && state.is_visible()
                     && sees_height(state.origin.z)
-                    && center.distance(eye) <= senses::LOOK_DISTANCE
-                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
+                    && center.distance_squared(eye) <= senses::LOOK_DISTANCE * senses::LOOK_DISTANCE
                     && senses::in_view_cone(&viewer, center)
+                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
                     && sight.visible(eye, center, &[id, other])
             })
             .map(|other| (other, scene.states[other].origin))
@@ -1271,17 +1256,7 @@ impl AiRuntime {
                 cop.chase_until = 0.;
             }
         }
-        // Policing goal state (the goal entity can change through inputs).
-        let goal_entity = self.actors[&id]
-            .class
-            .cop()
-            .and_then(|cop| cop.policing.as_ref().map(|p| p.goal.entity));
-        let goal = goal_entity.and_then(|g| {
-            let mut goal = self.goals.get(&g)?.clone();
-            let target = Self::goal_target(world, scene, g);
-            goal.target = target.map(|t| t.0);
-            Some((goal, target))
-        });
+        let goal = self.policing_goal(world, scene, id);
         let player_override = self.relationship_overrides.get(&(id, PLAYER)).copied();
         let attacker_disposition = self.actors[&id]
             .damaged_by
@@ -1321,7 +1296,7 @@ impl AiRuntime {
                 .chain(seen_npcs.iter().map(|&(e, _)| e))
                 .chain(actor.damaged_by)
                 .filter(|&e| e != PLAYER)
-                .filter(|&e| scene.states.get(e).is_some_and(|s| !s.killed && s.visible))
+                .filter(|&e| scene.states.get(e).is_some_and(|s| s.is_visible()))
                 .map(|e| {
                     let class = self.npc_class(world, e, precriminal);
                     (
@@ -1510,7 +1485,7 @@ impl AiRuntime {
             };
             let initial = actor.npc.enemy;
             let went_null = initial.is_some_and(|e| {
-                e != PLAYER && scene.states.get(e).is_none_or(|s| s.killed || !s.visible)
+                e != PLAYER && scene.states.get(e).is_none_or(|s| !s.is_visible())
             });
             let eluded = went_null
                 || initial
@@ -2075,7 +2050,6 @@ impl AiRuntime {
         }
         actor.origin = origin.to_array();
         actor.yaw = yaw_of(scene, id);
-        actor.next_think = now + THINK_INTERVAL;
         // CZombie::PrescheduleThink's idle moans.
         // CAI_ActBusyBehavior::FindActBusyHintNode for a behavior about to search.
         let npc_state = actor.npc.state;
@@ -2308,48 +2282,9 @@ impl AiRuntime {
         if let Some(busy) = actor.class.actbusy_mut() {
             actbusy_host::settle(busy, id, &mut self.hint_locks, scene);
         }
+        self.post_movement(id, world, scene, player);
         self.apply_requests(id, world, scene, physics, player);
     }
-}
-
-/// CZombieSwatEntitiesEnum over UTIL_EntitiesInBox(origin -+ half): entities whose VPhysics
-/// body is at most ZOMBIE_MAX_PHYSOBJ_MASS, asleep and moveable, with what
-/// FindNearestPhysicsObject then reads (center, BoundingRadius from the world bounds, AABB
-/// top, FVisible from the eyes, ragdoll classes).
-fn swat_candidates(
-    physics: &Physics,
-    world: &World,
-    sight: &PhysicsSight,
-    zombie: usize,
-    origin: Vec3,
-    eye: Vec3,
-    half: Vec3,
-) -> Vec<zombie::SwatCandidate> {
-    let (lo, hi) = (origin - half, origin + half);
-    physics
-        .dynamic
-        .iter()
-        .filter_map(|(&entity, &body)| {
-            let (mass, asleep, moveable) = physics.entity_rest_state(entity)?;
-            if mass > zombie::MAX_PHYSOBJ_MASS || !asleep || !moveable {
-                return None;
-            }
-            let (mins, maxs) = physics.entity_world_bounds(entity)?;
-            if maxs.cmplt(lo).any() || mins.cmpgt(hi).any() {
-                return None;
-            }
-            let center = physics.bounds_center(body)?;
-            let class = world.entities.get(entity).map_or("", |e| e.class());
-            Some(zombie::SwatCandidate {
-                entity,
-                center,
-                radius: (maxs - mins).length() * 0.5,
-                top: maxs.z,
-                visible: sight.visible(eye, center, &[zombie, entity]),
-                ragdoll: matches!(class, "physics_prop_ragdoll" | "prop_ragdoll"),
-            })
-        })
-        .collect()
 }
 
 /// WorldSpaceCenter / EyePosition heights of an NPC by class (`ai_hull`).

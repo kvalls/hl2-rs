@@ -1,5 +1,6 @@
 //! A bounded standalone console. Commands without a Rust implementation report an error.
 pub(crate) mod background_select;
+mod buffer;
 mod chapter_dialog;
 pub mod commands;
 pub mod complete;
@@ -8,12 +9,14 @@ mod draw_windows;
 mod effect;
 mod focus;
 mod fonts;
+pub mod frame_rate;
 mod loading;
 mod scheme;
 use fonts::load_ui_fonts;
 mod menu_flow;
 mod options_dialog;
 mod panel;
+pub mod remote;
 mod video_panel;
 
 use crate::gameui::{
@@ -21,7 +24,8 @@ use crate::gameui::{
     options::OptionsDialog,
     resources::{self, fallback_game_menu, GameUiResources},
 };
-pub use effect::{Effect, GameMap};
+pub use buffer::ExecRead;
+pub use effect::{getpos_text, Effect, GameMap};
 use glam::{vec2, Vec2};
 use serde::Serialize;
 use source_assets::vpk::Vfs;
@@ -90,10 +94,25 @@ pub struct Console {
     mode: Mode,
     /// What the windows are over: the main menu, the pause menu or the game.
     base: Mode,
+    restore_console_on_pause: bool,
     /// The window stack and focus (the Options dialog and the console), the console dialog,
     /// Escape held over a dialog, key repeat and the latest pointer.
     pub shell: Shell<Window>,
     pub cheats: bool,
+    pub ladder_use_only: bool,
+    /// `smoothstairs`: ease the drawn view height over steps (retail default on).
+    pub smooth_stairs: bool,
+    /// `fps_max` and `engine_no_focus_sleep`, which the host paces frames from.
+    pub frame_rate: frame_rate::FrameRate,
+    /// What outside readers of the console use (log file).
+    pub remote: remote::Remote,
+    /// Command-line `+` commands, run once the first level loaded (or failed to).
+    startup_commands: Vec<String>,
+    /// Queued commands, aliases, `wait` tick delays and held `exec` reads.
+    buffer: buffer::CommandBuffer,
+    /// History lines kept for this run only: chat (`say` lines and chat routed by an extension)
+    /// is left out of the saved history.
+    session_only_history: std::collections::HashSet<String>,
     /// Where the quit / main-menu box was dragged (centered on opening).
     quit_placement: Placement,
     /// Names arguments complete from (installed maps, the loaded map's entities), set by the host.
@@ -283,6 +302,7 @@ impl Default for Console {
             canvas: Canvas::default(),
             mode: Mode::Gameplay,
             base: Mode::Gameplay,
+            restore_console_on_pause: false,
             // `Frame.FocusTransitionEffectTime` of the installed desktop scheme.
             shell: Shell::new(
                 0.3,
@@ -290,6 +310,13 @@ impl Default for Console {
                 crate::proportional::SCALING,
             ),
             cheats: false,
+            ladder_use_only: false,
+            smooth_stairs: true,
+            frame_rate: frame_rate::FrameRate::default(),
+            remote: remote::Remote::default(),
+            startup_commands: Vec::new(),
+            buffer: buffer::CommandBuffer::default(),
+            session_only_history: Default::default(),
             quit_placement: Placement::default(),
             completion: complete::Context::default(),
             font: None,
@@ -335,7 +362,8 @@ impl Default for Console {
             chapter_index: Default::default(),
         };
         console.set_resources(gameui);
-        console.log("HL2-RS developer console. Type help for implemented commands.");
+        console
+            .log("HL2-RS developer console. Type find <text> to search the implemented commands.");
         console.log("Other Source commands are not implemented in this runtime.");
         console
     }
@@ -418,6 +446,9 @@ impl Console {
     /// Advances the UI clock to `now` (real seconds), once per frame whatever drives the input
     /// (scripted replays too): a keep-video confirmation counts down and reverts at its timeout.
     pub fn tick(&mut self, now: f64) -> Vec<Effect> {
+        self.buffer.advance_tick();
+        let buffered = self.drain_command_buffer();
+        self.deferred.extend(buffered);
         let dt = if self.ui_clock > 0.0 {
             (now - self.ui_clock).max(0.0) as f32
         } else {

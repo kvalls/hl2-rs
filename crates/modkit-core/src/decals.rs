@@ -89,8 +89,41 @@ impl Frame {
         len
     }
 }
+/// Slack around `reach` for rounding: a box a little too large only adds triangles to test.
+const REACH_MARGIN: f32 = 1.;
+/// Every triangle of `surfaces` as (surface, triangle) indices, in order.
+pub fn all_triangles(surfaces: &[Surface]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    (surfaces.iter().enumerate())
+        .flat_map(|(s, surface)| (0..surface.indices.len() / 3).map(move |t| (s, t)))
+}
+fn triangle(surface: &Surface, t: usize) -> [Vec3; 3] {
+    [0, 1, 2].map(|k| surface.vertices[surface.indices[3 * t + k] as usize].position)
+}
+/// A world box around everything a mark of half-width `radius` at `center`, facing `normal`,
+/// reaches at any turn: the in-plane square (within `radius` x sqrt 2 of the center) and half a
+/// unit off its plane. Only a triangle whose box meets it can take part of the mark.
+pub fn reach(center: Vec3, normal: Vec3, radius: f32) -> (Vec3, Vec3) {
+    let n = normal.normalize_or_zero().to_array();
+    let half =
+        n.map(|c| radius * std::f32::consts::SQRT_2 * (1. - c * c).max(0.).sqrt() + 0.5 * c.abs());
+    let half = Vec3::from_array(half) + Vec3::splat(REACH_MARGIN);
+    (center - half, center + half)
+}
 pub fn project(
     surfaces: &[Surface],
+    center: Vec3,
+    normal: Vec3,
+    radius: f32,
+    angle: f32,
+) -> Vec<DecalVertex> {
+    let triangles = all_triangles(surfaces);
+    project_triangles(surfaces, triangles, center, normal, radius, angle)
+}
+/// `project` on the given (surface, triangle) indices, in their order: the same mark when they
+/// include every triangle `reach` meets.
+pub fn project_triangles(
+    surfaces: &[Surface],
+    triangles: impl IntoIterator<Item = (usize, usize)>,
     center: Vec3,
     normal: Vec3,
     radius: f32,
@@ -101,18 +134,17 @@ pub fn project(
     };
     let mut result = Vec::new();
     let mut polygon = EMPTY_POLYGON;
-    for surface in surfaces.iter().filter(|s| !s.background) {
-        for tri in surface.indices.as_chunks::<3>().0 {
-            let len = frame.clip(
-                tri.map(|i| surface.vertices[i as usize].position),
-                &mut polygon,
-            );
-            for i in 1..len.saturating_sub(1) {
-                for mut vertex in [polygon[0], polygon[i], polygon[i + 1]] {
-                    vertex.position += frame.normal * 0.06;
-                    vertex.uv = vertex.uv / (radius * 2.) + Vec2::splat(0.5);
-                    result.push(vertex);
-                }
+    for (s, t) in triangles {
+        let surface = &surfaces[s];
+        if surface.background {
+            continue;
+        }
+        let len = frame.clip(triangle(surface, t), &mut polygon);
+        for i in 1..len.saturating_sub(1) {
+            for mut vertex in [polygon[0], polygon[i], polygon[i + 1]] {
+                vertex.position += frame.normal * 0.06;
+                vertex.uv = vertex.uv / (radius * 2.) + Vec2::splat(0.5);
+                result.push(vertex);
             }
         }
     }
@@ -121,22 +153,48 @@ pub fn project(
 /// Whether `project` would put any of a mark on `surface`, without building it: stops at the
 /// first triangle the mark reaches.
 pub fn touches(surface: &Surface, center: Vec3, normal: Vec3, radius: f32) -> bool {
+    let triangles = 0..surface.indices.len() / 3;
+    touches_triangles(surface, triangles, center, normal, radius)
+}
+/// `touches` on the given triangles of `surface`.
+pub fn touches_triangles(
+    surface: &Surface,
+    triangles: impl IntoIterator<Item = usize>,
+    center: Vec3,
+    normal: Vec3,
+    radius: f32,
+) -> bool {
     !surface.background
         && Frame::new(center, normal, radius, 0.).is_some_and(|frame| {
             let mut polygon = EMPTY_POLYGON;
-            surface.indices.as_chunks::<3>().0.iter().any(|tri| {
-                frame.clip(
-                    tri.map(|i| surface.vertices[i as usize].position),
-                    &mut polygon,
-                ) >= 3
-            })
+            (triangles.into_iter()).any(|t| frame.clip(triangle(surface, t), &mut polygon) >= 3)
         })
 }
+/// A static decal's world u (right) and v (down) axes on a receiving triangle: the
+/// directions of increasing texture u and v there. A mirrored face texture (u x v along
+/// the normal) does not mirror the decal: its v axis is kept and u runs to the right as
+/// seen from the front.
+fn decal_axes(v: [&crate::Vertex; 3], normal: Vec3) -> Option<(Vec3, Vec3)> {
+    let (e1, e2) = (v[1].position - v[0].position, v[2].position - v[0].position);
+    let (d1, d2) = (v[1].uv - v[0].uv, v[2].uv - v[0].uv);
+    let det = d1.x * d2.y - d1.y * d2.x;
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let u_axis = ((e1 * d2.y - e2 * d1.y) / det).normalize_or_zero();
+    let v_axis = ((e2 * d1.x - e1 * d2.x) / det).normalize_or_zero();
+    if u_axis == Vec3::ZERO || v_axis == Vec3::ZERO {
+        return None;
+    }
+    let mirrored = u_axis.cross(v_axis).dot(normal) > 0.;
+    Some((if mirrored { -u_axis } else { u_axis }, v_axis))
+}
+
 /// Static map decal (infodecal) on lightmapped world faces: centered on the plane point
 /// nearest `center`, `size` world units wide/high, oriented by each face's texture axes
-/// (decals follow the receiving surface's texture u/v directions), clipped to the decal
-/// rectangle and lit by the receiver's lightmap. Faces farther than `reach` from `center`
-/// are skipped (the engine's +-5 unit placement trace).
+/// ([`decal_axes`]), clipped to the decal rectangle and lit by the receiver's lightmap.
+/// Faces farther than `reach` from `center` are skipped (the engine's +-5 unit placement
+/// trace).
 pub fn static_decal(
     surfaces: &[Surface],
     center: Vec3,
@@ -169,18 +227,9 @@ pub fn static_decal(
             if normal == Vec3::ZERO || normal.dot(center - p0).abs() > reach {
                 continue;
             }
-            // World directions of increasing texture u and v on this triangle.
-            let (e1, e2) = (p1 - p0, p2 - p0);
-            let (d1, d2) = (v[1].uv - v[0].uv, v[2].uv - v[0].uv);
-            let det = d1.x * d2.y - d1.y * d2.x;
-            if det.abs() < 1e-9 {
+            let Some((u_axis, v_axis)) = decal_axes(v, normal) else {
                 continue;
-            }
-            let u_axis = ((e1 * d2.y - e2 * d1.y) / det).normalize_or_zero();
-            let v_axis = ((e2 * d1.x - e1 * d2.x) / det).normalize_or_zero();
-            if u_axis == Vec3::ZERO || v_axis == Vec3::ZERO {
-                continue;
-            }
+            };
             let origin = center - normal * normal.dot(center - p0);
             let local = |p: Vec3| Vec2::new((p - origin).dot(u_axis), (p - origin).dot(v_axis));
             // Clip in decal space, carrying barycentric weights for lightmap/color.
@@ -328,5 +377,61 @@ mod tests {
         assert!(
             static_decal(&[wall], Vec3::new(50., 20., 50.), Vec2::splat(10.), 5., "d").is_empty()
         );
+    }
+
+    #[test]
+    fn static_decal_reads_left_to_right_on_mirrored_face_textures() {
+        // A wall facing -Y seen from the front: the viewer looks along +Y, so +X is to the right.
+        // Hammer's default mapping has u along +X there (u x v = -normal); a mirrored face
+        // has u along -X. Both put the decal's u = 0 edge on the viewer's left (-X side).
+        let wall = |u_sign: f32| {
+            let corner = |x: f32, z: f32| crate::Vertex {
+                normal: Default::default(),
+                position: Vec3::new(x, 0., z),
+                uv: Vec2::new(u_sign * x / 100., -z / 100.),
+                color: [255; 4],
+                light_uv: Vec2::ZERO,
+                skin: None,
+            };
+            let vertices = vec![
+                corner(0., 0.),
+                corner(100., 0.),
+                corner(100., 100.),
+                corner(0., 100.),
+            ];
+            let normal = (vertices[1].position - vertices[0].position)
+                .cross(vertices[2].position - vertices[0].position)
+                .normalize();
+            assert_eq!(normal, Vec3::NEG_Y);
+            Surface {
+                flex_source: None,
+                background: false,
+                material: "wall".into(),
+                lightmap: Some(0),
+                vertices,
+                indices: vec![0, 1, 2, 0, 2, 3],
+            }
+        };
+        for u_sign in [-1., 1.] {
+            let decals = static_decal(
+                &[wall(u_sign)],
+                Vec3::new(50., -2., 50.),
+                Vec2::new(20., 10.),
+                5.,
+                "poster",
+            );
+            assert_eq!(decals.len(), 1);
+            for v in &decals[0].vertices {
+                if v.position.x < 40.1 {
+                    assert!(v.uv.x < 1e-3, "u_sign {u_sign}: {v:?}");
+                }
+                if v.position.x > 59.9 {
+                    assert!(v.uv.x > 1. - 1e-3, "u_sign {u_sign}: {v:?}");
+                }
+                if v.position.z > 54.9 {
+                    assert!(v.uv.y < 1e-3, "u_sign {u_sign}: {v:?}");
+                }
+            }
+        }
     }
 }

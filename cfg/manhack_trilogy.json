@@ -1,0 +1,273 @@
+{
+  "id": "manhack_trilogy",
+  "title": "The Manhack Trilogy",
+  "map": "d1_trainstation_02",
+  "map_force_reload": true,
+  "continue_on_failure": true,
+  "on_start": [
+    "sv_cheats 1",
+    "global_set gordon_invulnerable 0",
+    "setpos -4256 -224 -63",
+    "setang 0 90 0",
+    "give item_suit",
+    "give weapon_crowbar",
+    "give weapon_357",
+    "give item_ammo_357",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "give item_battery",
+    "spawn_at npc_manhack targetname mh_wave1 pos -4360 40 0 pos -4300 40 0 pos -4240 40 0 pos -4360 120 0 pos -4300 120 0",
+    "wait 2; spawn_at npc_manhack targetname mh_wave2 pos -4240 120 0 pos -4360 200 0 pos -4300 200 0 pos -4240 200 0 pos -4300 240 20"
+  ],
+  "sequence": [
+    {
+      "id": "courtyard",
+      "title": "Attack of the Manhacks",
+      "parallel": [
+        {
+          "id": "crowbar",
+          "title": "Kill a manhack with the crowbar",
+          "optional": true,
+          "on_complete": [
+            "caption <clr:255,160,40>Up close: two batteries.",
+            "give item_battery",
+            "give item_battery"
+          ],
+          "on_dropped": [
+            "caption <clr:255,160,40>No crowbar kill: the courtyard calls for backup.",
+            "spawn_at npc_manhack targetname mh_wave3 pos -4330 80 0 pos -4270 80 0 pos -4330 160 0 pos -4270 160 0 pos -4300 220 20"
+          ],
+          "condition": {
+            "kills": {
+              "count": 1,
+              "classname": "npc_manhack",
+              "weapon": "weapon_crowbar"
+            }
+          }
+        },
+        {
+          "id": "revolver",
+          "title": "Kill 5 manhacks with the .357",
+          "progress_label": "manhacks with the .357",
+          "deadline_s": 40,
+          "on_complete": [
+            "caption <clr:255,160,40>Sharpshooter: a box of .357, a shotgun and buckshot.",
+            "give item_ammo_357_large",
+            "give weapon_shotgun",
+            "give item_box_buckshot"
+          ],
+          "on_timed_out": [
+            "caption <clr:255,160,40>Too slow: three more behind you.",
+            "spawn_at npc_manhack targetname mh_slow pos -4300 -200 0 pos -4256 -200 0 pos -4212 -200 0"
+          ],
+          "on_failed": [
+            "caption <clr:255,160,40>Out of manhacks: a metrocop comes for you.",
+            "spawn_at npc_metropolice pos -4300 100 -60 additionalequipment weapon_stunstick"
+          ],
+          "condition": {
+            "kills": {
+              "count": 5,
+              "classname": "npc_manhack",
+              "weapon": "weapon_357"
+            }
+          },
+          "fail_if": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        },
+        {
+          "id": "all",
+          "title": "Kill all 10 manhacks",
+          "on_complete": [
+            "caption <clr:255,160,40>Courtyard cleared: the SMG.",
+            "give weapon_smg1",
+            "give item_ammo_smg1",
+            "give item_ammo_smg1",
+            "give item_ammo_smg1_grenade"
+          ],
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0,
+              "require_seen": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "trash_talk",
+      "title": "Manhacks 2: Trash Talk",
+      "on_start": [
+        "spawn_at npc_manhack targetname mh_trash_fallback pos -3830 -810 120 pos -3630 -780 120"
+      ],
+      "sequence": [
+        {
+          "id": "trash",
+          "title": "Throw 2 manhack gibs in the trash can by the cop",
+          "progress_label": "gibs in the trash",
+          "on_fail": "stop",
+          "on_failed": [
+            "caption <clr:255,160,40>Not enough manhack gibs left."
+          ],
+          "fail_if": {
+            "all": [
+              "delivery_shortfall",
+              {
+                "entities_alive": {
+                  "classname": "npc_manhack",
+                  "max": 0,
+                  "require_seen": true
+                }
+              }
+            ]
+          },
+          "condition": {
+            "deliver": {
+              "parent_classname": "npc_manhack",
+              "count": 2,
+              "mins": [
+                -3726,
+                -936,
+                60
+              ],
+              "maxs": [
+                -3686,
+                -896,
+                108
+              ]
+            }
+          }
+        },
+        {
+          "id": "trash_cleanup",
+          "title": "Kill the remaining manhacks",
+          "complete_if_met_on_unlock": true,
+          "condition": {
+            "entities_alive": {
+              "classname": "npc_manhack",
+              "max": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "title": "Manhacks 3: Return of the Manhack",
+      "on_start": [
+        "caption <clr:255,160,40>Two gibs, one manhack. Somehow, the manhack returned.",
+        "spawn_at npc_manhack targetname mh_boss pos -3706 -916 140; wait 2; ent_fire mh_boss SetRelationship \"player D_HT 0 npc_citizen D_NU 0 npc_alyx D_NU 0 npc_vortigaunt D_NU 0 npc_antlion D_NU 0 npc_headcrab D_NU 0 npc_zombie D_NU 0\"; ent_fire mh_boss SetHealth 5000 1"
+      ],
+      "on_complete": [
+        "caption <clr:255,160,40>The Manhack Trilogy is complete.",
+        "ent_fire mh_squad1_weapon Kill",
+        "ent_fire mh_squad2_weapon Kill",
+        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad1 hint_sit_chair_3 nearest 20\"",
+        "ent_fire actbusy_random_individuals ForceNPCToActBusy \"mh_squad2 nearest 20\"",
+        "ent_create player_weaponstrip",
+        "ent_fire player_weaponstrip StripWeaponsAndSuit",
+        "global_set gordon_invulnerable 1"
+      ],
+      "sequence": [
+        {
+          "id": "lure",
+          "title": "Lead the reborn manhack to the plaza doors",
+          "deadline_s": 90,
+          "on_complete": [
+            "caption <clr:255,160,40>The rebels know its weakness.",
+            "spawn_at npc_citizen_rebel targetname mh_squad1 additionalequipment weapon_smg1 pos -2575 -1900 72",
+            "spawn_at npc_citizen_rebel targetname mh_squad2 additionalequipment weapon_smg1 pos -2575 -2080 72",
+            "ent_fire mh_squad* SetRelationship \"mh_boss D_HT 0\" 1",
+            "ent_fire mh_boss SetHealth 25 3"
+          ],
+          "condition": {
+            "reach": {
+              "pos": [
+                -3280,
+                -2048,
+                128
+              ],
+              "radius": 112
+            }
+          },
+          "on_timeout": "stop"
+        },
+        {
+          "id": "defeat",
+          "title": "Defeat the reborn manhack",
+          "deadline_s": 180,
+          "condition": {
+            "one_of": [
+              {
+                "id": "crowbar",
+                "title": "Finish it with your crowbar",
+                "on_complete": [
+                  "caption <clr:255,160,40>Personally finished: no rebel needed."
+                ],
+                "condition": {
+                  "all": [
+                    {
+                      "kills": {
+                        "count": 1,
+                        "classname": "npc_manhack",
+                        "weapon": "weapon_crowbar"
+                      }
+                    },
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "!player"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "rebels",
+                "title": "Let the rebels finish it",
+                "condition": {
+                  "any": [
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "mh_squad1"
+                      }
+                    },
+                    {
+                      "entity_killed_by": {
+                        "targetname": "mh_boss",
+                        "attacker_targetname": "mh_squad2"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "other",
+                "title": "Destroy it any other way",
+                "condition": {
+                  "entities_alive": {
+                    "classname": "npc_manhack",
+                    "targetname": "mh_boss",
+                    "max": 0,
+                    "require_seen": true
+                  }
+                }
+              }
+            ]
+          },
+          "on_timeout": "stop"
+        }
+      ]
+    }
+  ]
+}

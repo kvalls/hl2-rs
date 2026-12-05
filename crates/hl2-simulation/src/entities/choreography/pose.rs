@@ -11,31 +11,99 @@ impl Scene {
     }
 
     pub fn actor_matrices(&self, rig: &modkit_core::animation::Rig, id: usize) -> Vec<glam::Mat4> {
+        self.compose_actor(rig, id, None, None)
+    }
+    /// `actor_matrices` with the base sequence sampled at `time` instead of
+    /// [`Scene::animation_time`] (presentation between two ticks).
+    pub fn actor_matrices_at(
+        &self,
+        rig: &modkit_core::animation::Rig,
+        id: usize,
+        time: f32,
+    ) -> Vec<glam::Mat4> {
+        self.compose_actor(rig, id, None, Some(time))
+    }
+    /// `actor_matrices` exact for `bones` (`Rig::hitbox_bones`), the others unspecified.
+    pub fn actor_matrices_of(
+        &self,
+        rig: &modkit_core::animation::Rig,
+        id: usize,
+        bones: modkit_core::animation::Bones,
+    ) -> Vec<glam::Mat4> {
+        self.compose_actor(rig, id, bones, None)
+    }
+
+    fn compose_actor(
+        &self,
+        rig: &modkit_core::animation::Rig,
+        id: usize,
+        bones: modkit_core::animation::Bones,
+        time: Option<f32>,
+    ) -> Vec<glam::Mat4> {
         if let Some(ragdoll) = self.ragdoll_matrices.get(&id) {
             return ragdoll.clone();
         }
         let Some(state) = self.states.get(id) else {
             return rig.matrices("", 0.);
         };
-        let params = self.actor_pose_values(rig, id);
         let fades = self.sequence_fades(id);
-        let mut matrices = self
-            .gestures
-            .compose_blended(
-                rig,
-                id,
-                &state.animation,
-                self.animation_time(id),
-                &params,
-                &fades,
-            )
+        // A barnacle tongue reads and writes whole chains: every bone then.
+        let bones = bones.filter(|_| !self.tongues.contains_key(&id));
+        // Within a tick the same partial pose is asked for many times (hitboxes, eye and hand
+        // attachments, merged weapons): composed once per set of inputs. Whole skeletons are
+        // asked for once each (the host's presentation, after the tick) and skip the memo.
+        let rig_key = std::ptr::from_ref(rig) as usize;
+        let inputs = bones
+            .filter(|_| time.is_none())
+            .map(|_| self.pose_inputs(id, &state.animation, &fades));
+        if let Some(matrices) =
+            inputs.and_then(|inputs| self.pose_memo.get(id, rig_key, bones, inputs))
+        {
+            return matrices;
+        }
+        let _span = crate::profile_span!("actor_pose", id, partial = bones.is_some());
+        let params = self.actor_pose_values(rig, id);
+        let base = (
+            state.animation.as_str(),
+            time.unwrap_or_else(|| self.animation_time(id)),
+        );
+        let mut matrices = (self.gestures)
+            .compose_blended_of(rig, id, base, &params, &fades, bones)
             .0;
         if let Some(tongue) = self.tongues.get(&id) {
             let to_model =
                 glam::Mat4::from_rotation_translation(state.rotation, state.origin).inverse();
             crate::ai::barnacle::pose_tongue(rig, tongue, to_model, &mut matrices);
         }
+        if let Some(inputs) = inputs {
+            self.pose_memo.put(id, rig_key, bones, inputs, &matrices);
+        }
         matrices
+    }
+    /// Advances the clock by one tick of `dt` seconds and forgets the previous tick's poses.
+    pub(in crate::entities) fn begin_tick(&mut self, dt: f32) {
+        self.time += f64::from(dt);
+        self.tick_dt = dt;
+        self.pose_memo.clear();
+    }
+    fn pose_inputs(&self, id: usize, animation: &str, fades: &[(&str, f32, f32)]) -> u64 {
+        let mix = |hash: u64, v: u64| (hash ^ v).wrapping_mul(0x100000001b3).rotate_left(11);
+        let text = |hash: u64, s: &str| {
+            s.bytes()
+                .fold(mix(hash, s.len() as u64), |h, b| mix(h, b.into()))
+        };
+        let mut hash = mix(
+            self.pose_signature(id),
+            self.animation_time(id).to_bits().into(),
+        );
+        hash = text(hash, animation);
+        for (sequence, time, weight) in fades {
+            hash = mix(
+                mix(text(hash, sequence), time.to_bits().into()),
+                weight.to_bits().into(),
+            );
+        }
+        hash
     }
     /// Previous base sequences to blend now, newest first: (sequence, time, weight).
     pub fn sequence_fades(&self, id: usize) -> Vec<(&str, f32, f32)> {
@@ -145,6 +213,14 @@ impl Scene {
         if let (Some(m), Some(i)) = (move_yaw, rig.pose_parameter("move_yaw")) {
             params[i] = rig.pose_parameters[i].normalize(m.move_yaw);
         }
+        // AimGun: aim_pitch and aim_yaw as drawn this tick.
+        if let Some(aim) = self.gun_aim(id) {
+            for (name, value) in [("aim_pitch", aim.x), ("aim_yaw", aim.y)] {
+                if let Some(i) = rig.pose_parameter(name) {
+                    params[i] = rig.pose_parameters[i].normalize(value);
+                }
+            }
+        }
         if let Some(pose) = self.scanner_poses.get(&id) {
             pose.apply(rig, &mut params);
         }
@@ -186,6 +262,9 @@ impl Scene {
         if let Some(open) = self.manhack_panels.get(&id) {
             hash = open.iter().copied().fold(hash, mix);
         }
+        if let Some(aim) = self.gun_aim(id) {
+            hash = mix(mix(hash, aim.x), aim.y);
+        }
         for (_, time, weight) in self.sequence_fades(id) {
             hash = mix(mix(hash, time), weight);
         }
@@ -214,4 +293,137 @@ impl Scene {
         }
         hash
     }
+
+    /// MaintainLookTargets: blend this tick's interests into each NPC's head control.
+    pub(in crate::entities) fn update_heads(&mut self, world: &World, dt: f32) {
+        let mut actors: std::collections::BTreeSet<usize> = self.look_targets.actors().collect();
+        actors.extend(self.heads.keys().copied());
+        let mut eye_cache: std::collections::HashMap<usize, glam::Vec3> =
+            std::collections::HashMap::new();
+        for actor in actors {
+            let state = &self.states[actor];
+            if state.killed || !crate::attention::is_flex_actor(self.ent(world, actor).class()) {
+                self.heads.remove(&actor);
+                eye_cache.remove(&actor);
+                continue;
+            }
+            // Outside the player's PVS the head control keeps its last values.
+            if !self.look_targets.in_pvs(actor) {
+                continue;
+            }
+            // CAI_BaseActor: eye position from the animated "eyes" attachment; self-interest
+            // and the head frame follow the animated "forward" attachment.
+            let frames = self.attachment_frames(world, actor, &["eyes", "forward"]);
+            let state = &self.states[actor];
+            let eye = frames[0].map_or(state.origin + glam::Vec3::Z * 64., |m| m.w_axis.truncate());
+            let frame = frames[1].map_or(glam::Mat3::from_quat(state.rotation), |m| {
+                glam::Mat3::from_mat4(m)
+            });
+            let forward = frame.x_axis;
+            // Active interests (random, then explicit) at their ramped Interest(), scaled by
+            // HeadTargetValidity; targets are eye positions (CAI_InterestTarget_t::
+            // GetPosition -> EyePosition).
+            let now = self.time;
+            let targets = self
+                .look_targets
+                .active(actor)
+                .filter_map(|interest| {
+                    let value = interest.interest(now);
+                    let position = match interest.target {
+                        crate::attention::Target::Entity(t) if t == actor => {
+                            return Some((forward, value));
+                        }
+                        crate::attention::Target::Entity(t) => {
+                            if let Some(&pos) = eye_cache.get(&t) {
+                                pos
+                            } else {
+                                let pos = self.look_position(world, interest.target)?;
+                                eye_cache.insert(t, pos);
+                                pos
+                            }
+                        }
+                        target => self.look_position(world, target)?,
+                    };
+                    let validity = crate::attention::head_target_validity(eye, forward, position);
+                    Some((position - eye, value * validity))
+                })
+                .collect::<Vec<_>>();
+            let head = self.heads.entry(actor).or_default();
+            head.update(&targets, frame, dt);
+            if targets.is_empty() && head.influence == 0. && head.goal.length() < 0.01 {
+                self.heads.remove(&actor);
+            }
+            eye_cache.remove(&actor);
+        }
+    }
 }
+
+/// Partial skeletons composed since the tick began, by `(actor, rig)`: a request whose
+/// inputs ([`Scene::pose_inputs`]) and requested bones are covered by a stored pose reuses it.
+/// Cleared at the start of each tick; an AI change to a sequence mid-tick changes the inputs, so
+/// it is composed again.
+#[derive(Default)]
+pub struct PoseMemo(std::sync::Mutex<PoseEntries>);
+pub(super) struct CachedPose {
+    inputs: u64,
+    bones: Option<Vec<bool>>,
+    matrices: std::sync::Arc<Vec<glam::Mat4>>,
+}
+type PoseEntries = std::collections::HashMap<(usize, usize), CachedPose>;
+impl PoseMemo {
+    fn covers(stored: Option<&[bool]>, requested: modkit_core::animation::Bones) -> bool {
+        match (stored, requested) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(have), Some(need)) => {
+                have.len() >= need.len() && need.iter().enumerate().all(|(i, &b)| !b || have[i])
+            }
+        }
+    }
+    fn get(
+        &self,
+        id: usize,
+        rig: usize,
+        bones: modkit_core::animation::Bones,
+        inputs: u64,
+    ) -> Option<Vec<glam::Mat4>> {
+        let entries = self.0.lock().ok()?;
+        entries
+            .get(&(id, rig))
+            .filter(|entry| entry.inputs == inputs && Self::covers(entry.bones.as_deref(), bones))
+            .map(|entry| entry.matrices.as_ref().clone())
+    }
+    fn put(
+        &self,
+        id: usize,
+        rig: usize,
+        bones: modkit_core::animation::Bones,
+        inputs: u64,
+        matrices: &[glam::Mat4],
+    ) {
+        if let Ok(mut entries) = self.0.lock() {
+            if let Some(existing) = entries.get(&(id, rig)) {
+                if existing.inputs == inputs && Self::covers(existing.bones.as_deref(), bones) {
+                    return;
+                }
+            }
+            entries.insert(
+                (id, rig),
+                CachedPose {
+                    inputs,
+                    bones: bones.map(|b| b.to_vec()),
+                    matrices: std::sync::Arc::new(matrices.to_vec()),
+                },
+            );
+        }
+    }
+    /// Forgets the previous tick's skeletons.
+    pub fn clear(&mut self) {
+        if let Ok(entries) = self.0.get_mut() {
+            entries.clear();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

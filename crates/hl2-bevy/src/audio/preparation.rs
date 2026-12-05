@@ -32,6 +32,7 @@ impl PreparedAudio {
                 .into_iter()
                 .map(|r| r.name),
         );
+        collect_movement_cues(game, &mut cues);
         // PhysBreakSound: every surfaceprop's break cue (a prop can break on any map).
         cues.extend(
             game.world
@@ -39,9 +40,7 @@ impl PreparedAudio {
                 .values()
                 .filter_map(|m| m.break_sound.clone()),
         );
-        for weapon in game.weapons.values() {
-            cues.extend(weapon.sounds.values().cloned());
-        }
+        collect_weapon_cues(game, &mut cues);
         // Player-ally speech (talker response rules: scene speak sounds, die sounds).
         cues.extend(game.ai.speech_cues());
         // Studio client sound events: viewmodels and NPC sequences (5004 sounds and
@@ -53,17 +52,17 @@ impl PreparedAudio {
             cues::FIXED
                 .iter()
                 .copied()
-                .chain(hl2_simulation::ai::zombie::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::zombie::fast::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::headcrab::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::barnacle::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::bird::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::manhack::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
                 .chain(hl2_simulation::fire::SOUNDS.iter().copied())
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
                 .map(str::to_owned),
         );
+        for entity in &game.world.entities {
+            cues.extend(
+                super::late::class_sound_cues(entity.class())
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+        }
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient
             .values()
@@ -106,6 +105,66 @@ impl PreparedAudio {
             soundscapes,
         }
     }
+}
+
+fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<String>) {
+    if game.scene.trains.player_ladders.has_ladders() {
+        let ladder = game.impacts.step_surface("ladder");
+        cues.extend([ladder.step_left, ladder.step_right].into_iter().flatten());
+        cues.insert(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+    }
+    if !game.world.water_brushes.is_empty() {
+        for property in ["water", "wade"] {
+            let surface = game.impacts.step_surface(property);
+            cues.extend(
+                [surface.step_left, surface.step_right]
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+        cues.insert("Player.Swim".into());
+    }
+}
+
+fn collect_weapon_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<String>) {
+    for class in &game.precached_weapons {
+        if let Some(weapon) = game.weapons.get(class) {
+            cues.extend(weapon.sounds.values().cloned());
+        }
+        cues.extend(
+            hl2_simulation::gameplay::extra_sound_cues(class)
+                .iter()
+                .copied()
+                .map(str::to_owned),
+        );
+    }
+    // The NPCs' own weapons fire and reload with their script's sounds (`single_shot_npc`,
+    // `reload_npc`) on a map where the player has none of those weapons.
+    let npc_weapons =
+        hl2_simulation::npc_weapons::required_npc_weapons(&game.world, &BTreeSet::new());
+    for weapon in npc_weapons
+        .iter()
+        .filter_map(|class| game.weapons.get(class))
+    {
+        cues.extend(weapon.sounds.values().cloned());
+    }
+    if !game.precached_weapons.contains("weapon_frag")
+        && game
+            .world
+            .entities
+            .iter()
+            .any(|e| e.class() == "npc_combine_s")
+    {
+        cues.extend(
+            hl2_simulation::gameplay::extra_sound_cues("weapon_frag")
+                .iter()
+                .copied()
+                .map(str::to_owned),
+        );
+    }
+}
+
+impl PreparedAudio {
     /// No sample, VOX, scene or soundscape decoding for the startup placeholder.
     pub fn silent() -> Self {
         Self {
@@ -240,4 +299,35 @@ fn ambient(
         );
     }
     ambient
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn npc_weapon_sounds_load_on_a_map_where_the_player_has_no_weapons() {
+        let world = modkit_core::World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_metropolice".into()),
+                    ("additionalequipment".into(), "weapon_pistol".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        let mut game = crate::gameplay::Gameplay::synthetic(world);
+        let mut pistol = hl2_simulation::gameplay::Weapon {
+            class: "weapon_pistol".into(),
+            ..Default::default()
+        };
+        pistol
+            .sounds
+            .insert("single_shot_npc".into(), "Weapon_Pistol.NPC_Single".into());
+        game.weapons.insert("weapon_pistol".into(), pistol);
+        assert!(game.precached_weapons.is_empty());
+        let mut cues = BTreeSet::new();
+        super::collect_weapon_cues(&game, &mut cues);
+        assert!(cues.contains("Weapon_Pistol.NPC_Single"));
+    }
 }

@@ -12,6 +12,12 @@ impl PlayerFlashlight {
         self.state.as_ref()
     }
 
+    pub fn sprint(&mut self, held: bool, allowed: bool, moving: bool, now: f64) -> bool {
+        self.state
+            .as_mut()
+            .is_some_and(|state| state.sprint(held, allowed, moving, now))
+    }
+
     /// Deferred so the host supplies the current game's drain rules, suit and clock.
     pub fn request_enabled(&mut self, enabled: bool) {
         self.enabled_requests.push(enabled);
@@ -30,13 +36,16 @@ impl PlayerFlashlight {
         for enabled in self.enabled_requests.drain(..) {
             state.set_enabled(enabled, context);
         }
-        if alive {
+        if alive && context.suit {
             for _ in 0..toggles {
                 state.toggle(context);
             }
         } else if state.on {
-            // CBasePlayer::Event_Killed; dead player input cannot reactivate the light.
+            // Death or losing the HEV suit extinguishes an active flashlight and blocks toggling.
             state.turn_off(context);
+        }
+        if !alive || !context.suit {
+            state.sprint(false, false, false, context.now);
         }
         if let Some(dt) = dt {
             state.update(dt, context);

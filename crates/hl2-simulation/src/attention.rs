@@ -148,6 +148,14 @@ impl LookTargets {
         self.pvs = Some(actors);
         self.pvs_time = now;
     }
+    pub fn clear_pvs(&mut self, now: f64) {
+        self.pvs = None;
+        self.pvs_time = now;
+    }
+    /// A missing row must keep AI at its regular cadence.
+    pub(crate) fn actor_pvs(&self, actor: usize) -> Option<bool> {
+        self.pvs.as_ref().map(|set| set.contains(&actor))
+    }
     /// MaintainLookTargets returns before the head and eye updates when the player cannot
     /// see the actor; random picks still happen.
     pub fn in_pvs(&self, actor: usize) -> bool {
@@ -184,6 +192,27 @@ impl LookTargets {
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         min + (self.next_u32() >> 8) as f32 / (1u32 << 24) as f32 * (max - min)
     }
+    /// Ramps down any active random glance when an explicit scripted interest is present and
+    /// delays the next random pick by 1 s. Returns `true` when explicit interests are active.
+    pub(crate) fn fade_random_for_scripted(&mut self, actor: usize, now: f64) -> bool {
+        if !self.actors.get(&actor).is_some_and(|q| !q.is_empty()) {
+            return false;
+        }
+        for interest in self.random.get_mut(&actor).into_iter().flatten() {
+            let ramp = f64::from(interest.ramp);
+            if now < interest.end - ramp - 0.2 {
+                interest.end = now + ramp + 0.2;
+            }
+        }
+        self.next_random.insert(actor, now + 1.);
+        true
+    }
+    /// Whether `actor` has no explicit or script state blocking a random look pick due at `now`.
+    pub(crate) fn needs_candidates(&self, actor: usize, now: f64, scripted: bool) -> bool {
+        !self.actors.get(&actor).is_some_and(|q| !q.is_empty())
+            && !scripted
+            && now >= self.next_random.get(&actor).copied().unwrap_or(0.)
+    }
     /// The random-queue part of CAI_BaseActor::MaintainLookTargets for one NPC think:
     /// explicit interests cut random ones short (end = now + ramp + 0.2, with the SDK's
     /// ramp fraction) and push the next random pick 1 s away; otherwise, when due and
@@ -197,17 +226,9 @@ impl LookTargets {
         candidates: impl FnOnce() -> Vec<Candidate>,
         visible: impl Fn(&Candidate) -> bool,
     ) {
-        if self.actors.get(&actor).is_some_and(|q| !q.is_empty()) {
-            for interest in self.random.get_mut(&actor).into_iter().flatten() {
-                let ramp = f64::from(interest.ramp);
-                if now < interest.end - ramp - 0.2 {
-                    interest.end = now + ramp + 0.2;
-                }
-            }
-            self.next_random.insert(actor, now + 1.);
-            return;
-        }
-        if looker.scripted || now < self.next_random.get(&actor).copied().unwrap_or(0.) {
+        if self.fade_random_for_scripted(actor, now)
+            || !self.needs_candidates(actor, now, looker.scripted)
+        {
             return;
         }
         let candidates = candidates();
@@ -370,6 +391,57 @@ pub fn has_animated_face(class: &str) -> bool {
             | "monster_generic"
     )
 }
+fn candidate_targets(
+    scene: &crate::entities::Scene,
+    world: &modkit_core::World,
+    physics: &crate::physics::Physics,
+    actor: usize,
+    (origin, player_eye, player_moving): (Vec3, Vec3, bool),
+) -> Vec<Candidate> {
+    let mut list = Vec::new();
+    if player_eye.distance(origin) <= 360. + 64. {
+        list.push(Candidate {
+            target: Target::Player,
+            eye: player_eye,
+            npc: false,
+            moving: player_moving,
+        });
+    }
+    for instance in &world.model_instances {
+        let Some(id) = instance.entity else {
+            continue;
+        };
+        if id == actor {
+            continue;
+        }
+        let Some(other) = scene.states.get(id) else {
+            continue;
+        };
+        if other.killed || !other.visible || other.origin.distance(origin) > 360. {
+            continue;
+        }
+        let npc = world.entities[id].class().starts_with("npc_");
+        let moving = if npc {
+            other.is_moving()
+        } else {
+            physics
+                .entity_body(id)
+                .and_then(|b| physics.body_state(b))
+                .is_some_and(|b| b.velocity.length() > 1.)
+        };
+        let Some(eye) = scene.look_position(world, Target::Entity(id)) else {
+            continue;
+        };
+        list.push(Candidate {
+            target: Target::Entity(id),
+            eye,
+            npc,
+            moving,
+        });
+    }
+    list
+}
+
 /// One NPC think (0.1 s) of the random look queue for every animated-face NPC, with or
 /// without `--ai` (CAI_BaseNPC::PostMovement -> MaintainLookTargets). Candidates are the
 /// drawn studio-model entities and the player within 360 units (CEntitySphereQuery; moving
@@ -385,17 +457,27 @@ pub fn think(
         return;
     }
     scene.look_targets.next_think = now + 0.1;
-    let player_eye = scene
-        .look_position(world, Target::Player)
-        .unwrap_or(Vec3::ZERO);
+    let mut player_eye = None;
     for actor in 0..world.entities.len() {
         let state = &scene.states[actor];
         if state.killed || !state.visible || !has_animated_face(world.entities[actor].class()) {
             continue;
         }
+        let scripted = state.scripted_by.is_some() || state.script_post_idle.is_some();
+        if scene.look_targets.fade_random_for_scripted(actor, now)
+            || !scene.look_targets.needs_candidates(actor, now, scripted)
+        {
+            continue;
+        }
+        let player_eye = *player_eye.get_or_insert_with(|| {
+            scene
+                .look_position(world, Target::Player)
+                .unwrap_or(Vec3::ZERO)
+        });
         let frames = scene.attachment_frames(world, actor, &["eyes"]);
         let state = &scene.states[actor];
-        let eye = frames[0].map_or(state.origin + Vec3::Z * 64., |m| m.w_axis.truncate());
+        let origin = state.origin;
+        let eye = frames[0].map_or(origin + Vec3::Z * 64., |m| m.w_axis.truncate());
         let forward = state.rotation * Vec3::X;
         let flat = Vec3::new(forward.x, forward.y, 0.).normalize_or(Vec3::X);
         let looker = Looker {
@@ -404,55 +486,15 @@ pub fn think(
             forward,
             right: state.rotation * Vec3::NEG_Y,
             up: state.rotation * Vec3::Z,
-            // GetState() != NPC_STATE_SCRIPT, including a scripted post idle.
-            scripted: state.scripted_by.is_some() || state.script_post_idle.is_some(),
+            scripted,
         };
-        let origin = state.origin;
-        let candidates = || {
-            let mut list = Vec::new();
-            if player_eye.distance(origin) <= 360. + 64. {
-                list.push(Candidate {
-                    target: Target::Player,
-                    eye: player_eye,
-                    npc: false,
-                    moving: player_moving,
-                });
-            }
-            for instance in &world.model_instances {
-                let Some(id) = instance.entity else {
-                    continue;
-                };
-                if id == actor {
-                    continue;
-                }
-                let Some(other) = scene.states.get(id) else {
-                    continue;
-                };
-                if other.killed || !other.visible || other.origin.distance(origin) > 360. {
-                    continue;
-                }
-                let npc = world.entities[id].class().starts_with("npc_");
-                let moving = if npc {
-                    other.is_moving()
-                } else {
-                    physics
-                        .entity_body(id)
-                        .and_then(|b| physics.body_state(b))
-                        .is_some_and(|b| b.velocity.length() > 1.)
-                };
-                let Some(eye) = scene.look_position(world, Target::Entity(id)) else {
-                    continue;
-                };
-                list.push(Candidate {
-                    target: Target::Entity(id),
-                    eye,
-                    npc,
-                    moving,
-                });
-            }
-            list
-        };
-        let candidates = candidates();
+        let candidates = candidate_targets(
+            scene,
+            world,
+            physics,
+            actor,
+            (origin, player_eye, player_moving),
+        );
         let visible = |c: &Candidate| {
             let excluded = match c.target {
                 Target::Entity(id) => vec![actor, id],
@@ -744,6 +786,33 @@ mod head_tests {
         let mut level = Head::default();
         level.update(&[(Vec3::X, 1.)], frame, 0.1);
         assert!((level.goal.x + 10.).abs() < 1e-3, "{:?}", level.goal);
+    }
+    #[test]
+    fn lazy_think_preserves_random_glance_until_due_and_cuts_on_scripted_interest() {
+        let mut world = modkit_core::World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: vec![("classname".into(), "npc_citizen".into())],
+        });
+        let mut scene = crate::entities::Scene::new(&world);
+        scene.states[0].visible = true;
+        let physics = crate::physics::Physics::new(&world);
+
+        think(&mut scene, &world, &physics, false);
+        let initial = scene.look_targets.random_report()[&0][0].clone();
+
+        // Advance past the 0.1 s think throttle but before the random glance deadline.
+        scene.time = 0.25;
+        think(&mut scene, &world, &physics, false);
+        let retained = scene.look_targets.random_report()[&0][0].clone();
+        assert_eq!(retained.start, initial.start);
+        assert_eq!(retained.end, initial.end);
+
+        // Adding a scripted interest cuts the random glance short cleanly on the next think.
+        scene.look_targets.refresh(0, Target::Player, 1., 0.3, 1, 0);
+        scene.time = 0.35;
+        think(&mut scene, &world, &physics, false);
+        let cut = &scene.look_targets.random_report()[&0][0];
+        assert!((cut.end - (0.35 + f64::from(cut.ramp) + 0.2)).abs() < 1e-6);
     }
     #[test]
     fn head_turns_toward_interest_at_think_rates_and_relaxes_without_one() {

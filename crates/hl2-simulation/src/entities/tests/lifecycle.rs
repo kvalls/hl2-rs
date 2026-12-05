@@ -1,4 +1,33 @@
 use super::*;
+
+#[test]
+fn removing_a_prop_removes_its_monitor_and_nested_attachments() {
+    let named = |class: &str, name: &str, parent: &str| Entity {
+        properties: vec![
+            ("classname".into(), class.into()),
+            ("targetname".into(), name.into()),
+            ("parentname".into(), parent.into()),
+        ],
+    };
+    let world = World {
+        entities: vec![
+            named("func_brush", "overlay", "screen"),
+            named("func_monitor", "screen", "tv"),
+            named("prop_physics", "tv", ""),
+            named("func_monitor", "other_screen", ""),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    scene.states[2].origin = Vec3::new(20., 30., 40.);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert_eq!(scene.states[1].origin, scene.states[2].origin);
+    assert_eq!(scene.states[0].origin, scene.states[2].origin);
+    scene.send(2, "Kill", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(scene.states[..3].iter().all(|s| s.killed && !s.visible));
+    assert!(!scene.states[3].killed);
+}
 #[test]
 fn sequences_finish_at_the_last_visible_cycle_like_studio_frame_advance() {
     let clip = |frames: usize, fps: f32, looping: bool| modkit_core::animation::Clip {

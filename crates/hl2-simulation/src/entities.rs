@@ -21,24 +21,16 @@ mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
 pub use startup::weapon_idle_activity;
+mod gun_aim;
 mod touch;
 mod tracktrain;
 mod triggers;
+pub use gun_aim::GunAim;
 mod turning;
 mod types;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
-/// Entity classes that move with VPhysics (MOVETYPE_VPHYSICS) for trigger touches.
-fn is_vphysics_class(class: &str) -> bool {
-    class.starts_with("prop_physics")
-        || class.starts_with("weapon_")
-        || class.starts_with("item_")
-        || matches!(
-            class,
-            "physics_prop" | "func_physbox" | "func_physbox_multiplayer" | "prop_ragdoll"
-        )
-}
 /// A base sequence an actor left that still blends over the new one (an entry of the
 /// client CSequenceTransitioner's m_animationQueue). It keeps advancing while it fades.
 #[derive(Clone, Debug, Serialize)]
@@ -212,6 +204,8 @@ pub struct State {
     pub origin: Vec3,
     pub rotation: Quat,
     pub visible: bool,
+    /// NPC sleep suppresses drawing and sight without changing its solid body.
+    pub ai_sleeping: bool,
     pub enabled: bool,
     pub killed: bool,
     pub animation: String,
@@ -223,6 +217,10 @@ pub struct State {
     /// The AI motor's facing target while moving (AddFacingTarget: point, expiry); the
     /// body turns to it and move_yaw keeps the legs on the path.
     pub ai_move_facing: Option<(Vec3, f64)>,
+    /// A standing turn in progress (`Scene::ai_turn`); moving clears it.
+    pub ai_turn: Option<turning::AiTurn>,
+    /// The gun aim pose of an NPC with bits_CAP_AIM_GUN (`Scene::aim_gun`).
+    pub gun_aim: Option<GunAim>,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT
@@ -275,6 +273,9 @@ impl State {
     pub fn dead(&self) -> bool {
         self.killed || self.corpse
     }
+    pub fn is_visible(&self) -> bool {
+        self.visible && !self.killed && !self.ai_sleeping
+    }
     /// The actor plays authored locomotion (IsMoving for look-target choice).
     pub fn is_moving(&self) -> bool {
         self.movement_animation.is_some()
@@ -303,7 +304,7 @@ pub struct Parent {
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
     // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    class != "func_brush"
+    !matches!(class, "func_brush" | "func_monitor")
         && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()
@@ -399,6 +400,8 @@ pub struct Scene {
     pub phys_impacts: Vec<usize>,
     /// Set by the host: a dead player no longer takes damage (m_takedamage).
     pub player_dead: bool,
+    /// `player_weaponstrip` stripped the player this tick (`Some(true)` removes suit and armor).
+    pub strip_player: Option<bool>,
     pub flashlight: crate::flashlight::PlayerFlashlight,
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
@@ -442,6 +445,7 @@ pub struct Scene {
     player_feet: Vec3,
     /// Duration of the latest tick (NPC movement turning runs after the scene tick).
     tick_dt: f32,
+    pose_memo: choreography::pose::PoseMemo,
     /// Inputs for the AI (step 14): (target entity, lowercase input, parameter,
     /// activator). The AI runtime drains them; without it they are dropped.
     pub ai_inputs: Vec<(usize, String, String, usize)>,
@@ -465,6 +469,8 @@ pub struct Scene {
     /// NPCs killed by damage this tick (CBaseCombatCharacter::Event_Killed, not removal
     /// by Kill inputs): the host drops their active weapons (DESIGN 14r part B).
     pub npc_deaths: Vec<usize>,
+    /// Attacker credited with each NPC's lethal damage. Entity IDs are map-local.
+    pub npc_killers: BTreeMap<usize, crate::projectiles::Attacker>,
     /// The killing damage's force (kg in/s) per NPC killed this tick (CTakeDamageInfo
     /// damage force; the ragdoll's nudge) and the point whose nearest solid takes it
     /// (m_nForceBone; None: the root solid, the server's default force bone 0).
@@ -573,6 +579,14 @@ pub fn scorch(
     }
 }
 impl Scene {
+    pub(crate) fn record_npc_death(
+        &mut self,
+        entity: usize,
+        attacker: crate::projectiles::Attacker,
+    ) {
+        self.npc_deaths.push(entity);
+        self.npc_killers.insert(entity, attacker);
+    }
     /// CBaseAnimating::Ignite on a live NPC for `lifetime` seconds: once (already burning
     /// does nothing), only AllowedToIgnite classes unless a level designer asked
     /// (`designer`: the Ignite inputs); CNPC_BaseZombie::Ignite caps its health to about
@@ -681,7 +695,12 @@ impl Scene {
         Self::with_campaign(world, true)
     }
     pub fn with_campaign(world: &World, new_game: bool) -> Self {
-        let mut scene = Self {
+        let mut scene = Self::empty_map(world);
+        scene.spawn_entities(world, new_game);
+        scene
+    }
+    fn empty_map(world: &World) -> Self {
+        Self {
             states: Vec::new(),
             time: 0.,
             sequence: 0,
@@ -709,6 +728,7 @@ impl Scene {
             keyvalue_overrides: BTreeMap::new(),
             lighting_origin_changes: 0,
             player_dead: false,
+            strip_player: None,
             flashlight: Default::default(),
             screen_fades: Vec::new(),
             hurt: BTreeMap::new(),
@@ -727,6 +747,7 @@ impl Scene {
             last_npc_hit: None,
             npc_damage: Vec::new(),
             npc_deaths: Vec::new(),
+            npc_killers: BTreeMap::new(),
             npc_death_forces: BTreeMap::new(),
             npc_max_health: BTreeMap::new(),
             zombie_splits: Vec::new(),
@@ -774,10 +795,9 @@ impl Scene {
             templates: BTreeMap::new(),
             player_feet: Vec3::ZERO,
             tick_dt: 0.,
+            pose_memo: Default::default(),
             ai_auto_motion_time: BTreeMap::new(),
-        };
-        scene.spawn_entities(world, new_game);
-        scene
+        }
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {
@@ -786,9 +806,21 @@ impl Scene {
             .flatten()
             .any(|(child, ..)| *child == id)
     }
+    /// ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s) before scene
+    /// tracks are applied on the next choreography tick.
+    fn decay_flex_controllers(&mut self, dt: f32) {
+        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
+        self.flex_controllers.retain(|_, values| {
+            values.retain(|_, v| {
+                *v *= decay;
+                v.abs() > 1e-4
+            });
+            !values.is_empty()
+        });
+    }
+
     pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {
-        self.time += dt as f64;
-        self.tick_dt = dt;
+        self.begin_tick(dt);
         if let Some(camera) = self.view_control.expired(world, self.time) {
             self.view_control.disable(camera);
             self.fire(camera, "OnEndFollow", usize::MAX);
@@ -804,18 +836,10 @@ impl Scene {
         self.gestures
             .advance(dt, |id| states.get(id).is_some_and(|s| !s.killed));
         self.tick_choreography(world, dt);
+        self.step_ai_turns(dt);
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
-        // ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s)
-        // before scene tracks are applied on the next choreography tick.
-        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
-        self.flex_controllers.retain(|_, values| {
-            values.retain(|_, v| {
-                *v *= decay;
-                v.abs() > 1e-4
-            });
-            !values.is_empty()
-        });
+        self.decay_flex_controllers(dt);
         for id in 0..world.entities.len() {
             let e = self.ent(world, id);
             if self.states[id].killed {
@@ -894,11 +918,16 @@ impl Scene {
         self.diagnostics.budget_exhaustions += 1;
     }
 }
+/// Source SDK `game/server/baseentity.cpp` NamesMatch: ASCII case-insensitive, and only a `*`
+/// ends the comparison (whatever follows it is ignored), so `a*` matches every name starting
+/// with `a` and `*` every name.
 pub(crate) fn glob(pattern: &str, value: &str) -> bool {
-    if let Some((first, last)) = pattern.split_once('*') {
-        value.starts_with(first) && value.ends_with(last)
-    } else {
-        pattern == value
+    match pattern.split_once('*') {
+        Some((prefix, _)) => value
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix.as_bytes())),
+        None => pattern.eq_ignore_ascii_case(value),
     }
 }
 /// Seconds after its start when CBaseAnimating::StudioFrameAdvanceInternal marks a
@@ -917,5 +946,7 @@ pub fn sequence_finish(clip: &modkit_core::animation::Clip) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod name_match_tests;
 #[cfg(test)]
 mod tests;

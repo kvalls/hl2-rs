@@ -1,0 +1,255 @@
+//! One render pass for a 3D camera's opaque, alpha-mask, skybox and transparent draws (O1).
+//! Bevy's `Core3d` encodes `main_opaque_pass_3d` and `main_transparent_pass_3d` as two render
+//! passes, so every camera stores its multisampled colour and depth to memory after the opaque
+//! draws and loads them again for the transparent ones. At 4x MSAA in Retina that round trip cost
+//! about as much as the viewmodel camera's own drawing. Water refraction keeps a pass boundary so the scene copy
+//! contains the opaque draws.
+use bevy::{
+    app::{App, Plugin},
+    camera::{MainPassResolutionOverride, Viewport},
+    core_pipeline::{
+        core_3d::{
+            AlphaMask3d, Opaque3d, Transparent3d, main_opaque_pass_3d, main_transparent_pass_3d,
+        },
+        schedule::{Core3d, Core3dSystems},
+        skybox::{SkyboxBindGroup, SkyboxPipelineId},
+    },
+    ecs::{
+        prelude::{Component, Query, Resource, World},
+        schedule::{IntoScheduleConfigs, ScheduleCleanupPolicy},
+        system::{Local, Res, ResMut, SystemParam},
+    },
+    log::error,
+    pbr::{Transmissive3d, main_transmissive_pass_3d},
+    render::{
+        Render, RenderApp, RenderSystems,
+        camera::ExtractedCamera,
+        diagnostic::RecordDiagnostics,
+        extract_component::{ExtractComponent, ExtractComponentPlugin},
+        render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases, sort_phase_system},
+        render_resource::{PipelineCache, RenderPassDescriptor, StoreOp},
+        renderer::{RenderContext, ViewQuery},
+        sync_world::MainEntity,
+        view::{
+            ExtractedView, RetainedViewEntity, ViewDepthStencilTexture, ViewTarget,
+            ViewUniformOffset,
+        },
+    },
+};
+
+/// How a draw contributes to the refraction copy.
+#[derive(Component, Clone, Copy, ExtractComponent)]
+#[extract_app(RenderApp)]
+pub(crate) enum RefractionOrder {
+    SurfaceOverlay,
+    BlendedSurface,
+    Glass,
+}
+
+#[derive(Resource, Default)]
+struct RefractionSplits(std::collections::HashMap<RetainedViewEntity, usize>);
+
+pub struct MainPassPlugin;
+
+impl Plugin for MainPassPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ExtractComponentPlugin::<RefractionOrder>::default());
+        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        render_app.init_resource::<RefractionSplits>().add_systems(
+            Render,
+            sort_refraction_background
+                .after(sort_phase_system::<Transparent3d>)
+                .after(sort_phase_system::<Transmissive3d>)
+                .in_set(RenderSystems::PhaseSort),
+        );
+        for removed in [
+            render_app.remove_systems_in_set(
+                Core3d,
+                main_opaque_pass_3d,
+                ScheduleCleanupPolicy::RemoveSystemsOnly,
+            ),
+            render_app.remove_systems_in_set(
+                Core3d,
+                main_transparent_pass_3d,
+                ScheduleCleanupPolicy::RemoveSystemsOnly,
+            ),
+        ] {
+            debug_assert_eq!(removed.ok(), Some(1), "Bevy's main 3D pass systems");
+        }
+        render_app.add_systems(
+            Core3d,
+            (
+                main_pass_3d.before(main_transmissive_pass_3d),
+                water_transparent_pass.after(main_transmissive_pass_3d),
+            )
+                .in_set(Core3dSystems::MainPass),
+        );
+    }
+}
+
+#[derive(SystemParam)]
+struct MainPhases<'w> {
+    opaque: Res<'w, ViewBinnedRenderPhases<Opaque3d>>,
+    alpha_mask: Res<'w, ViewBinnedRenderPhases<AlphaMask3d>>,
+    transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
+    transmissive: Res<'w, ViewSortedRenderPhases<Transmissive3d>>,
+    pipelines: Res<'w, PipelineCache>,
+    splits: Res<'w, RefractionSplits>,
+}
+
+fn sort_refraction_background(
+    transmissive: Res<ViewSortedRenderPhases<Transmissive3d>>,
+    mut transparent: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+    order: Query<(&MainEntity, &RefractionOrder)>,
+    mut order_by_entity: Local<bevy::platform::collections::HashMap<MainEntity, RefractionOrder>>,
+    mut splits: ResMut<RefractionSplits>,
+) {
+    splits.0.clear();
+    let active = || {
+        transmissive
+            .0
+            .iter()
+            .filter(|(_, phase)| !phase.items.is_empty())
+    };
+    if active().next().is_none() {
+        return;
+    }
+    // Material phase items identify their mesh by its main-world entity.
+    order_by_entity.clear();
+    order_by_entity.extend(order.iter().map(|(&entity, &order)| (entity, order)));
+    for (view, phase) in active() {
+        if let Some(transparent) = transparent.get_mut(view) {
+            let glass_depth = phase.items.values().find_map(|item| {
+                matches!(
+                    order_by_entity.get(&item.entity.1),
+                    Some(RefractionOrder::Glass)
+                )
+                .then_some(item.distance)
+            });
+            let early = |item: &Transparent3d| match order_by_entity.get(&item.entity.1) {
+                Some(RefractionOrder::SurfaceOverlay) => true,
+                Some(RefractionOrder::BlendedSurface) => {
+                    glass_depth.is_some_and(|z| item.distance < z)
+                }
+                _ => false,
+            };
+            let count = transparent
+                .items
+                .values()
+                .filter(|item| early(item))
+                .count();
+            if count != 0 && count != transparent.items.len() {
+                // Keep the back-to-front order within each half, including coplanar decals.
+                transparent
+                    .items
+                    .sort_by(|_, a, _, b| early(b).cmp(&early(a)));
+            }
+            splits.0.insert(*view, count);
+        }
+    }
+}
+
+type MainView<'w, 's> = ViewQuery<
+    'w,
+    's,
+    (
+        &'static ExtractedCamera,
+        &'static ExtractedView,
+        &'static ViewTarget,
+        &'static ViewDepthStencilTexture,
+        Option<&'static SkyboxPipelineId>,
+        Option<&'static SkyboxBindGroup>,
+        &'static ViewUniformOffset,
+        Option<&'static MainPassResolutionOverride>,
+    ),
+>;
+
+fn main_pass_3d(world: &World, view: MainView, phases: MainPhases, ctx: RenderContext) {
+    draw_main(world, view, phases, ctx, false);
+}
+
+fn water_transparent_pass(world: &World, view: MainView, phases: MainPhases, ctx: RenderContext) {
+    draw_main(world, view, phases, ctx, true);
+}
+
+fn draw_main(
+    world: &World,
+    view: MainView,
+    phases: MainPhases,
+    mut ctx: RenderContext,
+    delayed_transparent: bool,
+) {
+    let view_entity = view.entity();
+    let (camera, extracted_view, target, depth, skybox, skybox_group, uniform, resolution) =
+        view.into_inner();
+    let key = &extracted_view.retained_view_entity;
+    let (Some(opaque), Some(alpha_mask)) = (phases.opaque.get(key), phases.alpha_mask.get(key))
+    else {
+        return;
+    };
+    let has_transmission = phases
+        .transmissive
+        .get(key)
+        .is_some_and(|p| !p.items.is_empty());
+    let transparent = phases.transparent.get(key).filter(|p| !p.items.is_empty());
+    let overlay_count = phases.splits.0.get(key).copied().unwrap_or(0);
+    if delayed_transparent
+        && (!has_transmission || transparent.is_none_or(|p| p.items.len() == overlay_count))
+    {
+        return;
+    }
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let color_attachments = [Some(target.get_color_attachment())];
+    let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("main_pass_3d"),
+        color_attachments: &color_attachments,
+        depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    let span = diagnostics.pass_span(&mut pass, "main_pass_3d");
+    if let Some(viewport) =
+        Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution)
+    {
+        pass.set_camera_viewport(&viewport);
+    }
+    if !delayed_transparent
+        && !opaque.is_empty()
+        && let Err(err) = opaque.render(&mut pass, world, view_entity)
+    {
+        error!("Error encountered while rendering the opaque phase {err:?}");
+    }
+    if !delayed_transparent
+        && !alpha_mask.is_empty()
+        && let Err(err) = alpha_mask.render(&mut pass, world, view_entity)
+    {
+        error!("Error encountered while rendering the alpha mask phase {err:?}");
+    }
+    if !delayed_transparent
+        && let (Some(skybox), Some(SkyboxBindGroup(group))) = (skybox, skybox_group)
+        && let Some(pipeline) = phases.pipelines.get_render_pipeline(skybox.0)
+    {
+        pass.set_render_pipeline(pipeline);
+        pass.set_bind_group(0, &group.0, &[uniform.offset, group.1]);
+        pass.draw(0..3, 0..1);
+    }
+    if let Some(transparent) = transparent {
+        let range = if delayed_transparent {
+            overlay_count..transparent.items.len()
+        } else if has_transmission {
+            0..overlay_count
+        } else {
+            0..transparent.items.len()
+        };
+        if !range.is_empty()
+            && let Err(err) = transparent.render_range(&mut pass, world, view_entity, range)
+        {
+            error!("Error encountered while rendering the transparent phase {err:?}");
+        }
+    }
+    span.end(&mut pass);
+}

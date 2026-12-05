@@ -157,7 +157,7 @@ fn fov_cvars_query_set_and_clamp() {
 }
 
 #[test]
-fn motion_blur_has_distinct_retail_advanced_and_ultra_tiers() {
+fn motion_blur_has_distinct_retail_and_advanced_tiers() {
     let choice = AdvancedChoice::MotionBlur;
     let mut a = with_policy(Config::default()).video.advanced;
     assert_eq!(choice.selected(&a), 1);
@@ -167,29 +167,23 @@ fn motion_blur_has_distinct_retail_advanced_and_ultra_tiers() {
             "#gameui_disabled",
             "#gameui_enabled",
             "#GameUI_SettingAdvanced",
-            "#HL2RS_MotionBlurUltra"
         ]
     );
     choice.select(&mut a, 2);
     assert!(a.motion_blur && crate::settings::blur_viewmodel(&a));
     assert_eq!(choice.selected(&a), 2);
-    assert!(!crate::settings::blur_world(&a));
+    assert!(!crate::settings::legacy_blur_world(&a));
     assert!(crate::motion_blur::selected(&a).viewmodel());
     assert!(crate::motion_blur::selected(&a).retail_camera());
-    assert!(!crate::motion_blur::selected(&a).world());
     choice.select(&mut a, 3);
-    assert_eq!(choice.selected(&a), 3);
-    assert!(
-        crate::motion_blur::selected(&a).viewmodel() && crate::motion_blur::selected(&a).world()
-    );
-    assert!(!crate::motion_blur::selected(&a).retail_camera());
-    choice.select(&mut a, 4);
-    assert_eq!(choice.selected(&a), 3);
+    assert_eq!(choice.selected(&a), 2);
     choice.select(&mut a, 1);
     assert!(a.motion_blur && !crate::settings::blur_viewmodel(&a));
     choice.select(&mut a, 0);
     assert!(
-        !a.motion_blur && !crate::settings::blur_viewmodel(&a) && !crate::settings::blur_world(&a)
+        !a.motion_blur
+            && !crate::settings::blur_viewmodel(&a)
+            && !crate::settings::legacy_blur_world(&a)
     );
 }
 
@@ -215,16 +209,9 @@ fn advanced_tiers_round_trip_through_saved_settings() {
         AdvancedChoice::MotionBlur.selected(&legacy.video.advanced),
         2
     );
-    assert!(!crate::settings::blur_world(&legacy.video.advanced));
-    let mut ultra = restored.clone();
-    AdvancedChoice::MotionBlur.select(&mut ultra.video.advanced, 3);
-    let restored_ultra = reload(&ultra);
-    assert_eq!(
-        AdvancedChoice::MotionBlur.selected(&restored_ultra.video.advanced),
-        3
-    );
+    assert!(!crate::settings::legacy_blur_world(&legacy.video.advanced));
     let mut console = console();
-    console.config = restored_ultra;
+    console.config = restored;
     assert_eq!(
         console.cvar_value("mat_motion_blur_enabled").as_deref(),
         Some("1")
@@ -330,7 +317,6 @@ fn every_plugin_placeholder_has_text_and_an_hl2rs_token() {
         "#HL2RS_KeepVideoSettings",
         "#HL2RS_VerticalFov",
         "#HL2RS_ViewmodelFov",
-        "#HL2RS_MotionBlurUltra",
         "#HL2RS_StatusMotionBlur",
     ] {
         let key = token.trim_start_matches('#');
@@ -402,9 +388,9 @@ fn old_save_files_keep_their_values_and_format() {
     assert_eq!(config.video.effective_viewmodel_fov(), 70.);
     assert_eq!(
         crate::motion_blur::selected(&config.video.advanced),
-        crate::motion_blur::MotionBlurMode::Ultra
+        crate::motion_blur::MotionBlurMode::Advanced
     );
-    assert!(!config.video.advanced.retail_camera_blur());
+    assert!(config.video.advanced.retail_camera_blur());
     assert_eq!(
         Draft::new(config.clone()).aspect,
         crate::display::FIT_DISPLAY
@@ -416,13 +402,50 @@ fn old_save_files_keep_their_values_and_format() {
 }
 
 #[test]
+fn legacy_world_only_save_falls_back_to_advanced_and_clears_on_select() {
+    let bytes = br#"{"video":{"advanced":{"motion_blur":true,"motion_blur_world":true}}}"#;
+    let mut config = with_policy(Config::from_json(bytes).unwrap());
+    assert_eq!(
+        crate::motion_blur::selected(&config.video.advanced),
+        crate::motion_blur::MotionBlurMode::Advanced
+    );
+    assert!(config.video.advanced.retail_camera_blur());
+    AdvancedChoice::MotionBlur.select(&mut config.video.advanced, 2);
+    assert!(!crate::settings::legacy_blur_world(&config.video.advanced));
+    assert!(crate::settings::blur_viewmodel(&config.video.advanced));
+}
+
+#[test]
+fn legacy_ultra_with_blur_disabled_stays_disabled() {
+    let bytes = br#"{"video":{"advanced":{"motion_blur":false,"motion_blur_viewmodel":true,"motion_blur_world":true}}}"#;
+    let config = with_policy(Config::from_json(bytes).unwrap());
+    assert_eq!(
+        AdvancedChoice::MotionBlur.selected(&config.video.advanced),
+        0
+    );
+    assert!(!config.video.advanced.retail_camera_blur());
+}
+
+#[test]
 fn the_motion_blur_cvar_returns_to_the_retail_tiers() {
     let mut console = console();
     console.set_mode(Mode::Console);
-    crate::settings::set_blur_tier(&mut console.config.video.advanced, true, true);
+    crate::settings::set_blur_tier(&mut console.config.video.advanced, true);
     console.submit("mat_motion_blur_enabled 1");
     assert_eq!(
         crate::motion_blur::selected(&console.config.video.advanced),
         crate::motion_blur::MotionBlurMode::Enabled
     );
+}
+
+#[test]
+fn the_policy_widens_the_console_fov_range_past_retail() {
+    let mut console = console();
+    console.submit("fov 120");
+    assert_eq!(console.config.video.fov, 120.);
+    assert_eq!(console.config.video.effective_fov(), 120.);
+    console.submit("fov 40");
+    assert_eq!(console.config.video.fov, 50., "the plugin's own floor");
+    let saved = Config::from_json(br#"{ "video": { "fov": 120 } }"#).unwrap();
+    assert_eq!(with_policy(saved).video.effective_fov(), 120.);
 }

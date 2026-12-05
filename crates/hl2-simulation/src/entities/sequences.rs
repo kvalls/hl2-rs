@@ -6,8 +6,9 @@ use crate::physics;
 use glam::Vec3;
 use modkit_core::World;
 
-/// The internal input name of a scripted_sequence's search think.
-pub(super) const SCRIPT_THINK: &str = "ScriptThink";
+/// The internal input name of a scripted_sequence's search think (CAI_ScriptedSequence::ScriptThink is
+/// a think, not an input): its leading NUL keeps `ent_fire` and map outputs from reaching it.
+pub(super) const SCRIPT_THINK: &str = "\0scriptthink";
 /// A scripted move's arrival to TASK_PLANT_ON_SCRIPT: two thinks of the AI (0.1 s each, seven
 /// 15 ms ticks). Native (owned game, npc_task_text with point_proximity_sensor positions,
 /// d1_trainstation_01's vortigaunt): on the mark at 105.96 and 119.17 s, planted (and
@@ -176,6 +177,7 @@ impl Scene {
     pub fn ai_set_yaw(&mut self, id: usize, yaw_degrees: f32) {
         if let Some(state) = self.states.get_mut(id) {
             state.rotation = physics::angles(Vec3::new(0., yaw_degrees, 0.));
+            state.ai_turn = None;
         }
     }
 
@@ -280,7 +282,9 @@ impl Scene {
     /// which keeps it closed and disabled.
     pub(super) fn spawn_combine_cameras(&mut self, world: &World) {
         for id in 0..world.entities.len() {
-            if world.entities[id].class() == "npc_combine_camera" {
+            if world.entities[id].class() == "npc_combine_camera"
+                && world.entities[id].get(crate::ai::spawn::POOL_KEY).is_none()
+            {
                 let enabled =
                     super::number(&world.entities[id], "spawnflags", 0.) as u32 & 0x80 == 0;
                 self.states[id].enabled = enabled;

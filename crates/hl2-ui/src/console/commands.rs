@@ -9,9 +9,12 @@
 mod audio;
 mod cheats;
 mod developer;
+mod frame_rate;
 mod map;
 mod mouse;
 mod movie;
+mod remote;
+mod script;
 mod video;
 
 use super::{Console, Effect};
@@ -152,7 +155,7 @@ const BOOLEAN: &[Arg] = &[Arg::Values(&["0", "1"])];
 pub const COMMANDS: &[Spec] = &[
     command(
         "help",
-        "help [command]: describe implemented commands",
+        "help <cvarname>: describe a command or cvar",
         &[Arg::Command],
         developer::help,
     ),
@@ -169,24 +172,44 @@ pub const COMMANDS: &[Spec] = &[
         cheats::sv_cheats,
         cheats::sv_cheats_value,
     ),
+    cvar(
+        "sv_ladder_useonly",
+        "sv_ladder_useonly [0|1]: require Use to mount an authored ladder",
+        BOOLEAN,
+        cheats::ladder_use_only,
+        cheats::ladder_use_only_value,
+    ),
+    cvar(
+        "smoothstairs",
+        "smoothstairs [0|1]: smooth the player's view height when traversing stairs",
+        BOOLEAN,
+        cheats::smooth_stairs,
+        cheats::smooth_stairs_value,
+    ),
     command(
         "impulse",
-        "impulse 100: toggle the flashlight; impulse 101: grant the six implemented weapons, ammunition and suit (cheat)",
+
+        "impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",
         &[Arg::Values(&["101"])],
         cheats::impulse,
     ),
     command(
-        "noclip",
-        "noclip [0|1]: toggle collision-free flight (cheat)",
-        BOOLEAN,
-        cheats::noclip,
+        "give",
+        "give <classname>: give the player a weapon or item (an owned weapon is not given twice)",
+        &[Arg::Free],
+        cheats::give,
     ),
-    setting(
-        "background_force_default_blur",
-        "background_force_default_blur [0|1]: query or force standard background blur artwork on all aspect ratios",
-        BOOLEAN,
-        video::background_force_default_blur_value,
-        video::set_background_force_default_blur,
+    command(
+        "global_set",
+        "global_set <globalname> <state>: set a global entity state (0=off, 1=on, 2=dead) (cheat)",
+        &[Arg::Free, Arg::Values(&["0", "1", "2"])],
+        cheats::global_set,
+    ),
+    command(
+        "noclip",
+        "noclip: toggle collision-free flight (cheat)",
+        &[],
+        cheats::noclip,
     ),
     command(
         "getpos",
@@ -261,10 +284,10 @@ pub const COMMANDS: &[Spec] = &[
         cheats::ai_disable,
     ),
     command(
-        "ai_enable",
-        "ai_enable [0|1]: switch the NPC AI think loop (ours, default 1; Source uses ai_disable)",
-        BOOLEAN,
-        cheats::ai_enable,
+        "notarget",
+        "notarget: toggle whether NPCs sense the player (cheat, Source command)",
+        &[],
+        cheats::notarget,
     ),
     command(
         "clear",
@@ -285,14 +308,38 @@ pub const COMMANDS: &[Spec] = &[
         developer::echo,
     ),
     command(
+        "screenshot",
+        "screenshot: save the next frame as a PNG in the screenshots folder beside the settings file",
+        &[],
+        remote::screenshot,
+    ),
+    command(
+        "say",
+        "say <text>: show a chat line from the player (from the remote console: from Console)",
+        &[Arg::Free],
+        remote::say,
+    ),
+    command(
         "toggleconsole",
         "toggleconsole: close or open the console",
         &[],
         developer::toggleconsole,
     ),
     command(
+        "showconsole",
+        "showconsole: open the console",
+        &[],
+        developer::showconsole,
+    ),
+    command(
+        "hideconsole",
+        "hideconsole: close the console",
+        &[],
+        developer::hideconsole,
+    ),
+    command(
         "quit",
-        "quit: exit and save the runtime report",
+        "quit: exit the engine",
         &[],
         developer::quit,
     ),
@@ -521,6 +568,20 @@ pub const COMMANDS: &[Spec] = &[
         video::mat_vsync_value,
         video::set_mat_vsync,
     ),
+    cvar(
+        "fps_max",
+        "fps_max [fps]: frame rate limiter (0 is unlimited; below 30 needs sv_cheats)",
+        &[Arg::Free],
+        frame_rate::fps_max,
+        frame_rate::fps_max_value,
+    ),
+    cvar(
+        "engine_no_focus_sleep",
+        "engine_no_focus_sleep [ms]: how long each frame waits while the game window is not focused",
+        &[Arg::Free],
+        frame_rate::engine_no_focus_sleep,
+        frame_rate::engine_no_focus_sleep_value,
+    ),
     setting(
         "r_classic_blood",
         "r_classic_blood [0|1]: query or toggle classic blood effects",
@@ -577,21 +638,26 @@ pub const COMMANDS: &[Spec] = &[
         video::mat_setvideomode,
     ),
     command(
-        "mainmenu",
-        "mainmenu: show the main menu",
-        &[],
-        map::mainmenu,
+        "gamemenucommand",
+        "gamemenucommand <command>: run a game menu command (OpenOptionsDialog, ResumeGame, OpenNewGameDialog [game], ...)",
+        &[Arg::Free],
+        map::gamemenucommand,
     ),
-    cvar(
-        "background_map",
-        "background_map [name|default]: query or set the persistent main-menu background map",
-        &[Arg::Names(Names::Map)],
-        map::background_map,
-        map::background_map_value,
+    command(
+        "gameui_activate",
+        "gameui_activate: show the pause menu over the game",
+        &[],
+        map::gameui_activate,
+    ),
+    command(
+        "gameui_hide",
+        "gameui_hide: close the menus and return to the game",
+        &[],
+        map::gameui_hide,
     ),
     command(
         "map_background",
-        "map_background <name>: load an installed map as the main-menu background and persist it",
+        "map_background <name>: load an installed map as the main-menu background",
         &[Arg::Names(Names::Map)],
         map::map_background,
     ),
@@ -616,6 +682,76 @@ pub const COMMANDS: &[Spec] = &[
         developer::con_timestamp,
         developer::con_timestamp_value,
     ),
+    cvar(
+        "con_logfile",
+        "con_logfile [file]: append console output to this file in the settings folder (empty stops)",
+        &[Arg::Free],
+        remote::con_logfile,
+        remote::con_logfile_value,
+    ),
+    cvar(
+        "rcon_password",
+        "rcon_password [password]: remote console password (empty refuses every client; never saved)",
+        &[Arg::Free],
+        remote::rcon_password,
+        remote::rcon_password_value,
+    ),
+    cvar(
+        "sv_rcon_log",
+        "sv_rcon_log [0|1]: print each remote console command",
+        BOOLEAN,
+        remote::sv_rcon_log,
+        remote::sv_rcon_log_value,
+    ),
+    cvar(
+        "sv_rcon_maxfailures",
+        "sv_rcon_maxfailures [count]: failed remote console logins before the address is banned",
+        &[Arg::Free],
+        remote::sv_rcon_maxfailures,
+        remote::sv_rcon_maxfailures_value,
+    ),
+    cvar(
+        "sv_rcon_minfailures",
+        "sv_rcon_minfailures [count]: failed logins within sv_rcon_minfailuretime before a ban",
+        &[Arg::Free],
+        remote::sv_rcon_minfailures,
+        remote::sv_rcon_minfailures_value,
+    ),
+    cvar(
+        "sv_rcon_minfailuretime",
+        "sv_rcon_minfailuretime [seconds]: how long failed logins count for sv_rcon_minfailures",
+        &[Arg::Free],
+        remote::sv_rcon_minfailuretime,
+        remote::sv_rcon_minfailuretime_value,
+    ),
+    cvar(
+        "sv_rcon_banpenalty",
+        "sv_rcon_banpenalty [minutes]: how long a remote console ban lasts (0: until quit)",
+        &[Arg::Free],
+        remote::sv_rcon_banpenalty,
+        remote::sv_rcon_banpenalty_value,
+    ),
+    cvar(
+        "sv_rcon_maxpacketsize",
+        "sv_rcon_maxpacketsize [bytes]: larger remote console packets ban their address",
+        &[Arg::Free],
+        remote::sv_rcon_maxpacketsize,
+        remote::sv_rcon_maxpacketsize_value,
+    ),
+    cvar(
+        "ip",
+        "ip [address]: the address the remote console listens on (read at startup)",
+        &[Arg::Free],
+        remote::ip,
+        remote::ip_value,
+    ),
+    cvar(
+        "hostport",
+        "hostport [port]: the port the remote console listens on (read at startup)",
+        &[Arg::Free],
+        remote::hostport,
+        remote::hostport_value,
+    ),
     setting(
         "skill",
         "skill [1|2|3]: query or set game skill level (1=easy, 2=normal, 3=hard)",
@@ -635,6 +771,24 @@ pub const COMMANDS: &[Spec] = &[
         "migrate_episodic_data: migrate save data from standalone episodes (placeholder)",
         &[],
         map::migrate_episodic_data,
+    ),
+    command(
+        "alias",
+        "alias [name [commands...]]: alias a command",
+        &[Arg::Free, Arg::Free],
+        script::alias,
+    ),
+    command(
+        "exec",
+        "exec <filename>: execute script file",
+        &[Arg::Free, Arg::Free],
+        script::exec,
+    ),
+    command(
+        "wait",
+        "wait [ticks]: pause command buffer execution for ticks frames",
+        &[Arg::Free],
+        script::wait,
     ),
 ];
 
@@ -680,6 +834,8 @@ mod tests {
         // Commands that take any arguments: the rest of the line or the host's NPC console.
         let free = [
             "echo",
+            "say",
+            "gamemenucommand",
             "npc_create",
             "npc_create_aimed",
             "npc_create_equipment",
@@ -713,14 +869,34 @@ mod tests {
                 Ok(Some(Effect::NpcCommand(line))) if free.contains(&spec.name) => {
                     assert!(line.starts_with(&format!("{} x", spec.name)), "{line}");
                 }
-                Ok(None) if spec.name == "echo" => {}
+                Ok(None) if matches!(spec.name, "echo" | "say" | "gamemenucommand" | "alias") => {}
                 Ok(Some(Effect::PlayVideo {
                     exit_command: Some(_),
                     ..
                 })) if spec.name == "playvideo_exitcommand" => {}
+                // The engine's own usage line.
+                Err(line) if spec.name == "help" => assert_eq!(line, "Usage:  help <cvarname>"),
+                // CC_Player_NoClip ignores its arguments.
+                Ok(Some(Effect::Noclip)) if spec.name == "noclip" => {}
                 other => assert_eq!(other, Err(spec.usage()), "{}", spec.name),
             }
         }
+    }
+
+    #[test]
+    fn help_prints_one_description_or_the_engine_miss_line() {
+        let mut console = Console::default();
+        let last = |c: &Console| c.shell.panel.output.back().map(|l| l.text.clone());
+        assert!(console.submit("help noclip").is_empty());
+        assert_eq!(
+            last(&console).as_deref(),
+            Some(find("noclip").unwrap().help)
+        );
+        console.submit("help no_such_cvar");
+        assert_eq!(
+            last(&console).as_deref(),
+            Some("help:  no cvar or command named no_such_cvar")
+        );
     }
 
     #[test]
@@ -751,7 +927,15 @@ mod tests {
             "sk_autoaim_scale1" | "m_autoaim_scale" => "1.5",
             "fov" | "fov_desired" => "100",
             "con_filter_text" => "bridge",
-            "background_map" => "background02",
+            "con_logfile" => "session",
+            "rcon_password" => "golden",
+            "sv_rcon_maxfailures" | "sv_rcon_minfailures" => "3",
+            "sv_rcon_minfailuretime" | "sv_rcon_banpenalty" => "60",
+            "sv_rcon_maxpacketsize" => "4096",
+            "ip" => "127.0.0.1",
+            "hostport" => "27016",
+            "fps_max" => "60",
+            "engine_no_focus_sleep" => "0",
             other => panic!("{other}: no golden value"),
         }
         .to_owned()
@@ -803,17 +987,13 @@ mod tests {
         for spec in COMMANDS.iter().filter(|spec| spec.is_cvar()) {
             let value = spec.value.expect("a cvar");
             let current = value(&Console::default()).unwrap_or_default();
-            let mut cases = vec![
+            let cases = vec![
                 Vec::new(),
                 vec![golden_value(spec, &current)],
                 vec!["x".to_owned()],
                 vec!["9".to_owned()],
                 vec!["1".to_owned(), "1".to_owned()],
             ];
-            if spec.name == "background_map" {
-                // `default` resets the background instead of naming a map.
-                cases.insert(2, vec!["default".to_owned()]);
-            }
             transcript += &format!("{}\n", spec.name);
             for args in cases {
                 let mut console = Console::default();

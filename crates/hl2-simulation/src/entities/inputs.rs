@@ -37,6 +37,7 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 /// Class name -> the handler of the inputs only that class takes.
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
+    ("player_weaponstrip", player::weaponstrip),
     ("func_door", doors::door),
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
@@ -79,6 +80,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_dynamic", lights::dynamic),
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
+    ("func_useableladder", |scene, d| {
+        scene.trains.player_ladders.input(d.id, d.input)
+    }),
 ];
 
 pub(super) use lights::spawn_lights;

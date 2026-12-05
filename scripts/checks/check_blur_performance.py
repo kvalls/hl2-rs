@@ -47,7 +47,6 @@ def measure(scene, advanced, repeat):
         replay.CONFIG.unlink()
     replay.settings(video={"width": width, "height": height, "hdr": "none", "hdr_migrated": True,
                            "advanced": {"motion_blur": True, "motion_blur_viewmodel": advanced,
-                                        "motion_blur_world": advanced and os.environ.get("BLUR_TIER", "ultra") == "ultra",
                                         "antialiasing": aa, "vsync": False}})
     name = f"{scene}-{'advanced' if advanced else 'retail'}-{repeat}"
     path = replay.OUT / (scene + ".input.json")
@@ -73,7 +72,7 @@ def measure(scene, advanced, repeat):
     if not windows.get("dropped_windows"):
         replay.expect("profile window frame count", sum(w["frames"] for w in windows["windows"]), result["measured_frames"])
     monitor.metadata.update(adapter=run.report["render"].get("adapter"), backend=run.report["render"].get("backend"))
-    result["blur_tier"] = (os.environ.get("BLUR_TIER", "ultra") if advanced else "enabled")
+    result["blur_tier"] = ("advanced" if advanced else "enabled")
     result["environment"] = monitor.finish(replay.OUT/(name+".environment.json"), result, (width, height))
     replay.expect("uncapped background profiling", run.report["render"]["presentation"].get("background_profile_interval_ms"), 0.0)
     completion = run.report["render"]["presentation"].get("gpu_completion", {})

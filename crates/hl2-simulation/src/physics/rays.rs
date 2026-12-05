@@ -1,12 +1,39 @@
 //! Ray queries against the physics world: shots, impacts, the ground and picking.
 use super::{
-    groups_filter, vector, Collider, ColliderHandle, Physics, RayHit, MASK_SHOT, PICK_GROUPS,
-    QUERY_GROUPS, SCALE,
+    groups_filter, vector, Collider, ColliderHandle, Physics, RayHit, HULL_GROUP, MASK_SHOT,
+    NPC_GROUP, PICK_GROUPS, PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP,
 };
 use glam::Vec3;
-use rapier3d::prelude::{InteractionGroups, QueryFilter, Ray};
+use rapier3d::prelude::{Group, InteractionGroups, InteractionTestMode, QueryFilter, Ray};
+
+/// Sight lines pass through NPC hulls, model meshes, and studio hitboxes (`NPC_GROUP`), so
+/// skipping them in the interaction bitmask avoids running the predicate on ~1,400 hitbox
+/// colliders per ray.
+const SIGHT_GROUPS: InteractionGroups = InteractionGroups::new(
+    Group::ALL,
+    Group::ALL
+        .difference(PROJECTILE_GROUP)
+        .difference(SHADOW_GROUP)
+        .difference(HULL_GROUP)
+        .difference(RAGDOLL_GROUP)
+        .difference(NPC_GROUP),
+    InteractionTestMode::Or,
+);
+
+struct MaskedSegment<P> {
+    direction: Vec3,
+    length: f32,
+    ray: Ray,
+    predicate: P,
+}
 
 impl Physics {
+    pub(super) fn hitgroup(&self, handle: ColliderHandle) -> i32 {
+        self.collider_hitgroups.get(&handle).copied().unwrap_or(0)
+    }
+    pub(super) fn hitbox_bone(&self, handle: ColliderHandle) -> Option<usize> {
+        self.collider_hitbox_bones.get(&handle).copied()
+    }
     pub fn ray(&self, origin: Vec3, direction: Vec3, distance: f32) -> Option<(usize, Vec3)> {
         self.impact_ray(origin, direction, distance)
             .map(|h| (h.entity, h.position))
@@ -147,13 +174,35 @@ impl Physics {
         mask: u32,
         keep: &dyn Fn(usize) -> bool,
     ) -> Option<RayHit> {
+        self.masked_ray_in(QUERY_GROUPS, start, end, mask, keep)
+    }
+    /// `masked_ray` restricted to `SIGHT_GROUPS` (`NPC_GROUP` excluded in the bitmask).
+    pub fn filtered_sight_ray(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        keep: &dyn Fn(usize) -> bool,
+    ) -> Option<RayHit> {
+        self.masked_ray_in(SIGHT_GROUPS, start, end, 0x0200_400b, keep)
+    }
+    fn masked_segment<'a>(
+        &'a self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        keep: &'a dyn Fn(usize) -> bool,
+    ) -> Option<MaskedSegment<impl Fn(ColliderHandle, &Collider) -> bool + 'a>> {
         let delta = end - start;
         let length = delta.length();
         if !length.is_finite() || length <= 1e-5 {
             return None;
         }
         let direction = delta / length;
-        let predicate = |handle: ColliderHandle, collider: &Collider| {
+        let ray = Ray::new(
+            vector(start),
+            Vec3::new(direction.x, direction.y, direction.z),
+        );
+        let predicate = move |handle: ColliderHandle, collider: &Collider| {
             let entity = (collider.user_data as usize).wrapping_sub(1);
             collider.is_enabled()
                 && keep(entity)
@@ -162,27 +211,70 @@ impl Physics {
                     .get(&handle)
                     .is_none_or(|contents| contents & mask != 0)
         };
+        Some(MaskedSegment {
+            direction,
+            length,
+            ray,
+            predicate,
+        })
+    }
+    fn masked_ray_in(
+        &self,
+        groups: InteractionGroups,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        keep: &dyn Fn(usize) -> bool,
+    ) -> Option<RayHit> {
+        let seg = self.masked_segment(start, end, mask, keep)?;
         let (handle, hit) = self
             .queries(
                 QueryFilter::default()
-                    .groups(QUERY_GROUPS)
+                    .groups(groups)
                     .exclude_sensors()
-                    .predicate(&predicate),
+                    .predicate(&seg.predicate),
             )
-            .cast_ray_and_get_normal(
-                &Ray::new(
-                    vector(start),
-                    Vec3::new(direction.x, direction.y, direction.z),
-                ),
-                length * SCALE,
-                true,
-            )?;
+            .cast_ray_and_get_normal(&seg.ray, seg.length * SCALE, true)?;
         Some(RayHit {
             entity: (self.colliders[handle].user_data as usize).wrapping_sub(1),
-            position: start + direction * (hit.time_of_impact / SCALE),
+            position: start + seg.direction * (hit.time_of_impact / SCALE),
             normal: Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z),
             hitgroup: self.hitgroup(handle),
             bone: self.hitbox_bone(handle),
+        })
+    }
+    /// Early-exit boolean blocker test matching `masked_ray_in`, stopping on the first hit.
+    fn masked_ray_blocked(
+        &self,
+        groups: InteractionGroups,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        keep: &dyn Fn(usize) -> bool,
+    ) -> bool {
+        let Some(seg) = self.masked_segment(start, end, mask, keep) else {
+            return false;
+        };
+        let blocked = self
+            .queries(
+                QueryFilter::default()
+                    .groups(groups)
+                    .exclude_sensors()
+                    .predicate(&seg.predicate),
+            )
+            .intersect_ray(seg.ray, seg.length * SCALE, true)
+            .next()
+            .is_some();
+        blocked
+    }
+    /// True if any sight-blocking collider intersects the segment `start..=end`.
+    pub fn sight_blocked(&self, start: Vec3, end: Vec3, keep: &dyn Fn(usize) -> bool) -> bool {
+        self.masked_ray_blocked(SIGHT_GROUPS, start, end, 0x0200_400b, keep)
+    }
+    /// True if `projectile_ray(start, end, excluded)` would hit any collider.
+    pub fn ray_blocked(&self, start: Vec3, end: Vec3, excluded: &[usize]) -> bool {
+        self.masked_ray_blocked(QUERY_GROUPS, start, end, 0x0200_400b, &|entity| {
+            !excluded.contains(&entity)
         })
     }
     /// MASK_SOLID_BRUSHONLY: where a trace from `start` to `end` meets the world's solid

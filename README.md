@@ -24,6 +24,8 @@ Map loading overlaps independent resource preparation. Menu backgrounds reveal t
 
 For the builds you play, `./launch-bevy.sh --dist` (Windows: `.\launch-bevy.cmd --dist`, or `.\scripts\build-bevy.ps1 -Dist`) uses the `dist` profile: on an Apple M1 Pro about 4% less CPU work per frame and 1-3% lower frame time at Low, nothing measurable at Max where the GPU limits the frame, for a build of about 5 minutes; Windows is **not tested**. A later launch without `--dist` on macOS or Linux returns to the release profile.
 
+On macOS every build gives its frame threads the highest interactive scheduling class (performance cores under load: in a CPU-saturated crowd test about 17% lower mean frame time) and opts out of App Nap. Game Mode needs the game to run from an application bundle, which the packaged `bin/` is not; measured full screen under load it brought no frame-time gain on top of the thread priority (optimization backlog O35). Windows priority is backlog O34.
+
 To change the remembered folder, run `.\launch-bevy.cmd --setup` (macOS: `./launch-bevy.sh --setup`). If a remembered folder stops working, HL2-RS retries Steam discovery and opens setup if necessary. `--game PATH` takes priority over `HL2_ROOT`, then the remembered folder, then Steam discovery; explicit overrides apply to that launch and are not automatically saved. Correct or unset an outdated `HL2_ROOT` so it does not keep overriding your saved choice.
 
 The folder preference is stored in `%LOCALAPPDATA%\hl2-rs\installation.json` on Windows, `~/Library/Application Support/hl2-rs/installation.json` on macOS, or `${XDG_CONFIG_HOME:-~/.config}/hl2-rs/installation.json` on Linux. `HL2_RS_CONFIG_DIR` selects an alternative settings directory. To reset setup, remove that file or use `--setup`. Automated runs can use `--no-setup` to return a text error instead of opening a window; bounded captures, movement scripts and `--no-focus` runs already do this unless `--setup` is explicit. The new setup screen has not yet been tested on macOS/Linux.
@@ -63,8 +65,11 @@ See the pinned [rfd backend requirements](https://docs.rs/rfd/0.17.2/rfd/#linux-
 Source builds need Git, Rust stable/Cargo, and the platform compiler tools:
 Visual Studio C++ tools/Windows SDK on Windows, Xcode command-line tools on macOS,
 and a C++ compiler plus pkg-config and development headers on Linux. Python 3,
-rustfmt and Clippy are needed for the repository's validation scripts; they are
-not game runtime dependencies. Cargo library versions are locked in `Cargo.lock`.
+rustfmt and Clippy are needed for the repository's validation scripts and the
+optional `/hl2-session` skill scripts; `python3 scripts/checks/coverage.py`
+optionally uses `rustup component add llvm-tools` (`llvm-profdata`, `llvm-cov`)
+for on-demand line coverage of Bevy-free crates; none of these are game runtime
+dependencies. Cargo library versions are locked in `Cargo.lock`.
 
 For an Ubuntu/Debian source build, the initial dependency setup is:
 
@@ -133,7 +138,7 @@ cd hl2-rs
 
 `launch-bevy.sh` is an all-in-one launcher that manages builds automatically:
 - **Automatic build & freshness check**: It checks whether `bin/hl2-bevy` exists and is up to date with respect to source files (`crates/`, `plugins/`, `apps/`), `Cargo.toml`, shader assets (`crates/hl2-bevy/assets`), git branch switches, and git commits.
-- **Automatic target cleanup**: Before a required build, the launcher prunes stale workspace artifacts while preserving third-party caches. It holds Cargo-compatible debug/release locks throughout cleanup, then releases them before building. Busy targets and unsupported/network filesystems skip pruning. Use `--no-clean` to disable cleanup; `--no-build` and up-to-date launches do not clean. Manual preview: `./scripts/clean-target.sh --stale --dry-run`.
+- **Automatic target cleanup**: Before every build, `scripts/build-bevy.sh` and `scripts/build-bevy.ps1` prune stale workspace artifacts while preserving third-party caches, so the launcher, the agent session and manual builds all clean the same way. The cleaner holds Cargo-compatible locks for debug, release and dist throughout cleanup, then releases them before building. Busy targets and unsupported/network filesystems skip pruning; on Windows it also needs Python. Use `--no-clean` (`build-bevy.sh`, `launch-bevy.sh`) or `-NoClean` (`build-bevy.ps1`) to disable it; `--no-build` and up-to-date launches do not build or clean. Manual preview: `./scripts/clean-target.sh --stale --dry-run`.
 - **Direct launch**: If the build is already up to date, it launches immediately without rebuilding.
 
 Convenience launcher scripts:
@@ -146,14 +151,14 @@ Common `launch-bevy.sh` arguments:
 - `--debug` (or `-d`) — build and run the debug profile instead of release.
 - `--plugins <list>` — build and run with these comma-separated plugins (`advanced-options`, `debug-tools`) or `none`. Without it the last selection stays, also across automatic rebuilds; the first build has both.
 - `--no-build` — launch the existing executable directly without checking for updates, cleaning or compiling.
-- `--no-clean` — skip automatic stale-target cleanup when a build is needed.
+- `--no-clean` — skip the stale-target cleanup that `scripts/build-bevy.sh` runs before a needed build.
 - Any game arguments (such as `--map d1_trainstation_01`, `--setup`, `--game <path>`, `--fullscreen`, `--windowed`) are forwarded directly to the game binary.
 
 To compile and package `bin/hl2-bevy` and the `bin/bevy-assets` shader folder without immediately launching the game, run `./scripts/build-bevy.sh`. The executable and shader folder must remain together.
 
 ## Play the current build
 
-Double-click `launch-bevy.cmd` in this folder. It launches `bin/hl2-bevy.exe`, the packaged release build. Rust is needed only for rebuilding. Without `--map` (or when the requested map cannot be loaded) the game opens the main menu over the chapter-1 background map `background01`; a loadable `--map` starts gameplay directly. Options that need an immediately loaded map (`--position`, `--yaw`, `--pitch`, `--fly`, `--movement-script`, `--capture-live`, `--capture-burst`, `--capture-monitor`) make the launch fail with an error when no loadable `--map` is given. The main menu uses the installed `gamemenu.res` categories; Load Game, Achievements and Workshop are disabled placeholders (see [docs/gameui.md](docs/gameui.md)); EXTRAS opens the Extras submenu (Lost Coast and Workshop placeholder), and New Game opens a resource-driven chapter browser for Half-Life 2, Episode One, Episode Two, and Lost Coast. Select a chapter and use Start New Game (or Enter) to load its first map; all installed chapters are selectable. Chapter progress locking remains unfinished. Developer commentary and startup/movie playback are implemented; see docs/gameui.md for their current limitations. OPTIONS opens the Options dialog (Gameplay, Keyboard with its Advanced dialog, Mouse, Gamepad, Audio, Video with its Advanced dialog) laid out from the installed resources; unfinished or partial controls carry cyan development status hints, and unavailable controls are hidden per platform; settings are saved to `hl2-config.json` next to the executable. Dialog buttons follow the installed scheme colors, plus a slight hover fill that retail lacks on desktop, and keep a press while the pointer is dragged off and back; an open drop-down list takes all clicks until it closes (see docs/gameui.md sections 6a and 6b). On macOS the green full-screen button is recognized as the Full screen display mode (and leaving it as Windowed); applying settings that do not change resolution or display mode never touches the window (docs/gameui.md section 10; not tested by hand). Key and mouse-button bindings, mouse sensitivity/invert/filter/acceleration, difficulty, master and music volume, resolution and display mode take effect; the window starts in the stored display mode unless `--windowed`, `--fullscreen` or `--borderless` is given (runs with `--frames`, `--capture` or `--movement-script` start windowed). Brightness (gamma) applies in every display mode with a live preview; The Closed captions setting shows subtitles or closed captions from the installed caption dictionaries for scene speech and sound scripts, also behind the main menu (VOX sentences such as HEV lines have none yet). HDR selects LDR without bloom, LDR with bloom, or full HDR. Model/texture/shadow detail, supported antialiasing, filtering, color correction and motion blur affect rendering; Advanced motion blur adds viewmodel animation blur to retail camera blur; Ultra adds denser camera/world and opaque/masked moving-model reconstruction, including projectiles. Ultra GPU performance tuning is in progress; transparent particle motion is not reconstructed. Speaker setup, sound quality and spoken language remain stored-only; focus-loss muting is partial (see the cyan hints and docs/gameui.md).
+Double-click `launch-bevy.cmd` in this folder. It launches `bin/hl2-bevy.exe`, the packaged release build. Rust is needed only for rebuilding. Without `--map` (or when the requested map cannot be loaded) the game opens the main menu over the chapter-1 background map `background01`; a loadable `--map` starts gameplay directly. Options that need an immediately loaded map (`--position`, `--yaw`, `--pitch`, `--fly`, `--movement-script`, `--capture-live`, `--capture-burst`, `--capture-monitor`) make the launch fail with an error when no loadable `--map` is given. The main menu uses the installed `gamemenu.res` categories; Load Game, Achievements and Workshop are disabled placeholders (see [docs/gameui.md](docs/gameui.md)); EXTRAS opens the Extras submenu (Lost Coast and Workshop placeholder), and New Game opens a resource-driven chapter browser for Half-Life 2, Episode One, Episode Two, and Lost Coast. Select a chapter and use Start New Game (or Enter) to load its first map; all installed chapters are selectable. Chapter progress locking remains unfinished. Developer commentary and startup/movie playback are implemented; see docs/gameui.md for their current limitations. OPTIONS opens the Options dialog (Gameplay, Keyboard with its Advanced dialog, Mouse, Gamepad, Audio, Video with its Advanced dialog) laid out from the installed resources; unfinished or partial controls carry cyan development status hints, and unavailable controls are hidden per platform; settings are saved to `hl2-config.json` next to the executable. Dialog buttons follow the installed scheme colors, plus a slight hover fill that retail lacks on desktop, and keep a press while the pointer is dragged off and back; an open drop-down list takes all clicks until it closes (see docs/gameui.md sections 6a and 6b). On macOS the green full-screen button is recognized as the Full screen display mode (and leaving it as Windowed); applying settings that do not change resolution or display mode never touches the window (docs/gameui.md section 10; not tested by hand). Key and mouse-button bindings, mouse sensitivity/invert/filter/acceleration, difficulty, master and music volume, resolution and display mode take effect; the window starts in the stored display mode unless `--windowed`, `--fullscreen` or `--borderless` is given (runs with `--frames`, `--capture` or `--movement-script` start windowed). Brightness (gamma) applies in every display mode with a live preview; The Closed captions setting shows subtitles or closed captions from the installed caption dictionaries for scene speech and sound scripts, also behind the main menu (VOX sentences such as HEV lines have none yet). HDR selects LDR without bloom, LDR with bloom, or full HDR. Model/texture/shadow detail, supported antialiasing, filtering, color correction and motion blur affect rendering; Advanced motion blur adds viewmodel animation blur to retail camera blur. Speaker setup, sound quality and spoken language remain stored-only; focus-loss muting is partial (see the cyan hints and docs/gameui.md).
 
 ```powershell
 .\launch-bevy.cmd --map d1_trainstation_01
@@ -176,14 +181,14 @@ Steam libraries are discovered automatically; `HL2_ROOT` can override discovery.
 | Q | Switch to the previous weapon |
 | F3 (`hl2-debug` plugin) | Developer loadout: crowbar, pistol, .357, SMG1, AR2, shotgun, reserves and suit |
 | F1 (`hl2-debug` plugin) | Toggle the development overlay; hidden by default |
-| G | Apply a test impulse to a nearby prop |
+| G (`hl2-debug` plugin) | Push the physics prop in front of you (bound as `push`) |
 | F2 (`hl2-debug` plugin) | Toggle flight (Space/Ctrl rise/fall) |
 | F4 (`hl2-debug` plugin) | NPC and prop spawn panel |
-| F10 | Quit |
+| F10 (`hl2-debug` plugin) | Quit at once, without the quit box (bound as `debug_quit`) |
 
 The starting map normally has no player weapon. F3 is a test aid. It does not demonstrate campaign weapon acquisition. Some campaign scripts still block progression.
 
-The pause menu has working Resume Game, Developer Console and Quit controls. The console completes commands, cvars and their arguments (installed maps, the loaded map's entity names and inputs) as you type, in a list under the line: Tab/Down and Shift+Tab/Up step through it, an empty line lists the command history (kept across runs), Ctrl+R searches it, and a help line shows the usage of the command being typed. Ctrl+W/U/K/E/L and Ctrl+arrows edit the line. Shift with arrows, Home or End selects text; Cmd+A, Cmd+C and Cmd+V on macOS (Ctrl+A, Ctrl+C and Ctrl+V elsewhere) select all, copy and paste, replacing the current selection when typing or pasting; `con_filter_enable`, `con_filter_text` and `con_timestamp` filter and stamp the output, and engine warnings appear in it. `help` lists the implemented commands. Enter `sv_cheats 1; impulse 101` to get the implemented weapons, ammunition and suit. Other supported commands include `noclip`, `getpos`, `setpos`, `setang`, `map`, `ent_fire`, `find`, `echo`, `clear`, `toggleconsole` and `quit`. `ent_fire <target> [input] [parameter] [delay]` sends normal entity I/O to named targets; its console delay uses whole seconds. Classname fallback and the full Source command registry are unfinished. Unsupported commands report an error. Save/load is unfinished; the Options dialog is described above. Player, weapon, entity and prop simulation pauses while the menu or console is open; ambient audio does not yet pause. The UI uses installed GameUI labels/colors and fonts read from the owned VFS, with the MIT ProggyClean fallback, but its layout is not an exact VGUI reconstruction.
+The pause menu has working Resume Game, Developer Console and Quit controls. The console completes commands, cvars and their arguments (installed maps, the loaded map's entity names and inputs) as you type, in a list under the line: Tab/Down and Shift+Tab/Up step through it, an empty line lists the command history (kept for the run as in retail; the `hl2-debug` plugin keeps it across runs), Ctrl+R searches it, and a help line shows the usage of the command being typed. Ctrl+W/U/K/E/L and Ctrl+arrows edit the line. Shift with arrows, Home or End selects text; Cmd+A, Cmd+C and Cmd+V on macOS (Ctrl+A, Ctrl+C and Ctrl+V elsewhere) select all, copy and paste, replacing the current selection when typing or pasting; `con_filter_enable`, `con_filter_text` and `con_timestamp` filter and stamp the output, and engine warnings appear in it. Console output can be followed from outside the game: `con_logfile <file>` (or `-condebug` for `console.log`) appends it to a file beside the settings file, and `-usercon +rcon_password <password>` starts Source's remote console (RCON) on `ip`:`hostport` (default `localhost:27015`), where any RCON client runs commands and gets their output back; `say <text>` shows a chat line in the console, and `screenshot` saves the next frame into `screenshots/` beside the settings file. `+command` words on the command line run at startup. `help <name>` describes a command and `find <text>` searches them. Enter `sv_cheats 1; impulse 101` to get the implemented weapons, ammunition and suit. Other supported commands include `noclip`, `getpos`, `setpos`, `setang`, `map`, `ent_fire`, `find`, `echo`, `clear`, `toggleconsole` and `quit`. `ent_fire <target> [input] [parameter] [delay]` sends normal entity I/O to named targets; its console delay uses whole seconds. Classname fallback and the full Source command registry are unfinished. Unsupported commands report an error. Save/load is unfinished; the Options dialog is described above. Player, weapon, entity and prop simulation pauses while the menu or console is open; ambient audio does not yet pause. The UI uses installed GameUI labels/colors and fonts read from the owned VFS, with the MIT ProggyClean fallback, but its layout is not an exact VGUI reconstruction.
 
 ## Non-retail features
 
@@ -194,13 +199,16 @@ temporary settings, and current limits.
 
 | Feature | Where to find it |
 | --- | --- |
-| Advanced and Ultra motion blur | Options > Video > Advanced > Motion Blur. Advanced adds weapon animation blur; Ultra also reconstructs world/camera and moving-model motion. |
+| Advanced motion blur | Options > Video > Advanced > Motion Blur. Advanced adds weapon animation blur to retail camera blur. |
 | Additional aspect ratios | Options > Video: Fit Display, Ultrawide 21:9, Super-ultrawide 32:9, Square 1:1, Portrait 3:4, 10:16 and 9:16. |
 | 15-second keep/revert confirmation | Applying a different aspect-ratio choice, including Fit Display; same-aspect resolution changes currently do not prompt. |
 | Vertical FOV slider | Options > Video > Advanced: Auto or an explicit gameplay vertical angle. |
 | Viewmodel FOV slider | Options > Video > Advanced: the weapon camera's base FOV. |
 | Viewmodel debug mode | Console: `viewmodel_debug_mode 1`; tune weapon FOV and position offsets for the current aspect profile. |
 | Menu background debug mode | Console from the main menu: `background_debug_mode 1`; compare background FOV, blur opacity and chapter artwork. |
+| Objectives and scenarios | Console: `objectives load cfg/manhack_trilogy.json` runs a standalone scenario; `objectives load <plan.json>` runs your own timed tasks (see [Objectives and scenarios](#objectives-and-scenarios)). |
+| Live AI debug session | Invoke `/hl2-session` in Claude Code, Codex, or Gemini (see [Live AI debug session](#live-ai-debug-session-hl2-session)). |
+| Performance tracing | Invoke `/hl2-performance-trace` in Claude Code, Codex, or Gemini (see [Performance tracing](#performance-tracing-hl2-performance-trace)). |
 
 `background_force_default_blur 1` always selects the normal menu/loading blur
 texture, even on wide frames; `0` restores aspect-based selection (the default).
@@ -209,15 +217,132 @@ on wide frames. The background camera follows the same crop while enabled;
 `0` preserves the existing camera FOV behavior. It is saved independently of debug mode. While background debug is enabled, `-`
 toggles it and the overlay shows its state.
 
+### Objectives and scenarios
+
+The `hl2-debug` plugin (on by default) runs timed objective plans: a card at the top right
+lists the tasks you can do now, with live progress, keys and timers, and every transition
+is stamped into the run report. A **scenario** is a console script in `cfg/` that sets the
+game up (map, loadout, spawns) and loads a plan. Every command below works in the console,
+as a `+` launch argument and over RCON. Run the game from the repository root: plan and
+`exec` paths are relative to the working directory, and `exec` reads its `cfg/` first.
+
+**Run a scenario.** `objectives load cfg/manhack_trilogy.json` works from the main menu, on any
+map or after a run: the plan's `map` field loads `d1_trainstation_02` fresh, its `on_start`
+commands make the player mortal (`global_set gordon_invulnerable 0`), place and equip you,
+spawn the manhacks, and run three stages whose outcomes give rewards (including reserve SMG
+ammo) or punishments, stripping items and restoring invulnerability on completion. Load it again
+to start over.
+
+**Play the campaign.** `objectives load cfg/hl2_walkthrough.json` starts `d1_trainstation_01`
+fresh with one task per map, through `d3_breen_01`. Each task's target is a box just
+outside the map's level-change trigger, read from the trigger's brush. The box reaches 16
+units sideways, 64 above and 8 below for the player's hull, plus 24 for one frame of travel,
+so you reach it just before the trigger fires. The next task then loads its map with `map`,
+so you arrive at the map's spawn without your carried items or position. Six exits are fired
+by map scripts, not by touch. If one never fires, `objectives skip` moves on: the root's
+`continue_on_failure` keeps the run going.
+
+**Write a plan.** Try this JSON plan on `d1_trainstation_02` with the HEV suit
+equipped and the flashlight off. See also `test-inputs/objectives/smoke.json`.
+
+```json
+{
+  "title": "Flashlight tour",
+  "start_mode": "on_gameplay",
+  "on_finish": "keep_open",
+  "steps": [
+    {"id": "light", "label": "Turn on the flashlight %impulse 100%",
+     "condition": {"flashlight": {"on": true, "require_change": true}}},
+    {"id": "walk", "label": "Walk to the marker", "deadline_s": 60,
+     "condition": {"reach": {"pos": [-3728, -700, 128], "radius": 48}},
+     "on_complete": ["caption <clr:255,160,40>Found it."]}
+  ]
+}
+```
+
+- Steps run in order; `after: [ids]` unlocks a step by other steps instead, and a
+  `{"group": id, "tasks": [...]}` step runs its tasks together (`optional` members,
+  `min_completed`).
+- Conditions: `reach` (`pos` and `radius`, or a box `mins` and `maxs`), `hold`, `flashlight`, `weapon_equipped`, `loadout_owned`,
+  `shots_fired`, `projectile_spawned`, `gibs_created`, `launch_impact`, `entity_spawned`,
+  `entity_moved`, `kills`, `entities_alive`, `deliver`, combined with `all`, `any`, `not`;
+  `fail_if` fails a task.
+- Each task can run console lines `on_start`, `on_complete`, `on_failed`, `on_timed_out` and
+  `on_dropped`: `give`, `spawn_at`, `ent_fire`, `caption`, `exec`, or `objectives push` /
+  `load` to chain the next plan.
+- `start_mode`: `on_gameplay`, `after_profile_warmup` or `manual`. `on_finish`:
+  `keep_open`, `finish_trace` or `auto_exit`. `session_deadline_s` and `trace_budget_mb` bound
+  a capture.
+
+**Manage a plan.**
+
+| Command | Effect |
+| --- | --- |
+| `objectives load <path>` | Loads asynchronously. On success it replaces the current plan and progress. Reload to reset or apply edits. |
+| `objectives push "<json>"` | Arms an inline plan; write its quotes as `'` (the console strips `"`). |
+| `objectives start` | Starts any armed plan on the next live gameplay frame. Restarts a finished plan from the beginning. |
+| `objectives pause` / `resume` | Holds and resumes task timers. Menus, the console, loading and death pause them by themselves. |
+| `objectives skip [id]` | Closes every active task, or one task or group, as skipped. |
+| `objectives stop` | Finishes the plan now and runs its `on_finish` action. |
+| `objectives clear` | Drops the plan and its card. |
+| `objectives status` | Lists every step and task with its state and progress. |
+
+**Make a scenario.** Put a standalone `cfg/<name>.json` plan with `"map"` (on the root or any
+sequential subgroup or task, disallowed inside `parallel` groups) and `"on_start"` setup
+commands (`sv_cheats 1`, `setpos`/`setang`, `give`, `spawn_at`, `global_set`):
+`objectives load cfg/<name>.json` loads each declared map and waits to unlock that node (and run
+its `on_start`) until the map finishes loading, without cancelling the active session. Outcome
+lines can also call script aliases or `player_weaponstrip` (`ent_create` + `ent_fire`). Fields,
+conditions and the report format: [non-retail features](docs/non-retail-features.md)
+"Debug objectives" and docs/DESIGN.md "Debug objectives".
+
+### Live AI debug session (`/hl2-session`)
+
+HL2-RS ships an in-repo `/hl2-session` skill so you can talk to an AI coding assistant from the in-game developer console, run inspection commands, and rebuild-and-restart back to where you were.
+
+- **Prerequisites**: a packaged build that includes the default `debug-tools` plugin (`.\scripts\build-bevy.ps1` on Windows, `./scripts/build-bevy.sh` on macOS/Linux) and Python 3 on `PATH` (standard library only, no third-party Python packages).
+- **Start from your assistant**: open this repository in Claude Code (`.claude/skills/hl2-session/SKILL.md`), Codex, or Gemini (`.agents/skills/hl2-session/SKILL.md` — no symlinks required on Windows) and run `/hl2-session`.
+- **Attach while playing**: invoke `/hl2-session` while the game is open. The skill reuses local RCON or asks the debug plugin to enable it without opening the console, stealing focus, or restarting. Older builds that support `agent_rcon` can still be enabled from the developer console. If several games are open, select one with `session.py attach --enable --pid PID`. On POSIX the helper checks socket ownership using `lsof` or Linux `ss`. On Windows it uses PowerShell and the `NetTCPIP` module.
+- **Chat mode**: `/hl2-session` starts watching, then enables `chat_mode 1` just before its greeting on supported builds. Open the developer console, type a message and press Enter. Chat mode sends the entire line, so `say hello` reaches the assistant as those two words. The assistant can relay a clearly intended command through RCON while chat mode is active. Enter `chat_mode 0` by itself to run commands locally, or `chat_mode 1` to switch back. With chat mode off or on an older build, `say <message>` sends conversation. Ordinary launches default to 0.
+- **Replies and restart**: the console shows the assistant's status and responses. Replies and status can also appear in the gameplay caption panel while the console is closed. If the skill launched the game through `session.py launch`, `restart.py` can build while you keep playing and relaunch at the same map, position and view with your authorization.
+- **Security and platform notes**: `hl2-session` connects only over loopback. Skill-managed sessions use `127.0.0.1` and a per-session password. Late activation keeps credentials in the private per-process temp directory. Supervised startup supplies its password on the command line, where local process inspection can see it. Packaged attachment was tested headlessly on macOS. Windows and Linux runtime attachment are **not tested**.
+
+For manual network administration, start the game with `-usercon`, `+ip` set
+to the specific local interface address, `+hostport` set to the RCON port,
+`--rcon-peer` set to the one allowed client's IP as seen by the game, and
+`--rcon-password-file` pointing to a private file. Put a cryptographically
+generated 48-character lowercase hexadecimal password in that file and keep it
+in your user directory (`chmod 600` on Unix). A standard Source RCON client
+can connect from the allowed address. This listener's credential stays separate
+from `rcon_password` and the skill's discovery files. Restart to load a changed
+password. Source RCON sends passwords and commands in plaintext, so use an
+encrypted VPN for Internet access and bind to its interface. Only one RCON
+listener runs per game, so use a local launch for `hl2-session`.
+
+### Performance tracing (`/hl2-performance-trace`)
+
+HL2-RS ships an in-repo `/hl2-performance-trace` skill so AI assistants and contributors can orchestrate repeatable CPU, allocation, system-resource, and GPU/display-pacing captures across live `/hl2-session` and headless runs:
+
+- **Prerequisites**: Python 3 on `PATH` (standard library only). macOS Metal System Trace (`capture.py metal-record`) and CPU sampling (`capture.py sample-record`) additionally use Xcode `xcrun xctrace` and `sample` when installed.
+- **Start from your assistant**: open this repository in Claude Code (`.claude/skills/hl2-performance-trace/SKILL.md`), Codex, or Gemini (`.agents/skills/hl2-performance-trace/SKILL.md`) and run `/hl2-performance-trace`.
+- **Modes and workflow**: `scripts/capture.py` supports `stages` (`--profile` CPU stages on the everyday build), `pacing` (everyday build + `--profile` for uninflated Metal GPU and surface-pacing captures), `trace` (`trace-chrome` system/render/HL2-RS game/state spans), and `trace-alloc` (`state_frame` per-frame allocation counts/bytes). Live captures write into `artifacts/perf-traces/` through `/hl2-session` (`agent_resume` + `quit`, never `restart.py` during a trace run), `capture.py analyze --dir <dir> --delete-raw` writes summaries (`trace_summary.py`, `trace_waste.py`, `resource_sampler.py`, `metal_gpu.py`, `sample_summary.py`) and prunes multi-GB raw traces on success, and `capture.py restore` restores the everyday non-trace binary.
+- **Platform notes**: cross-platform unit tests run in CI and a macOS headless `stages` capture + analysis smoke test ran against `bin/hl2-bevy`; live `trace-alloc`/Metal workflows are macOS-tested and Windows runtime tracing is **not tested** yet.
+- **Long sessions**: for hours of play, such as a campaign walkthrough, use `perf_record <path> [budget_ms]` instead of `--profile` or a trace. It writes slow spots, per-map summaries and route waypoints as JSON lines, about 250 KB an hour, capped at 64 MB, with flat memory ([non-retail features](docs/non-retail-features.md#long-session-slow-spot-record-perf_record)). Keep Metal and chrome traces to short windows: 15 seconds of Metal trace is about 375 MB raw.
+
 ## Implemented so far
 
 In short: owned VPK/BSP/VMT/VTF/MDL/PHY/audio readers; world, displacement, prop and model rendering with baked lightmaps, Source model lighting, HDR auto exposure, bloom, skies and live monitors; fixed-step player movement and collision; entity I/O, doors, triggers and choreographed scenes with layered gestures, facial flexes and lip sync; the HL2 arsenal through the gravity gun, frag, crossbow, RPG and bug bait (crowbar, pistol, .357, SMG1, AR2, shotgun first) with their HUD; VPhysics-like props with breakables, gibs, explosive barrels (they ignite, burn with the installed burning_character particles and explode) and basic constraints; NPC AI ported from the SDK for metrocops, Combine soldiers (including shotgunner, elite and prison guard), citizens/rebels and the Barney/Alyx allies (senses, relationships, schedules, cover and reload, NPC weapons, grenades, kicks, speech and footsteps; few native comparisons), classic and poison zombies (chase, claws/bites, headcrab bodygroup, burning), squads (membership, shared enemies, squad speech), NPC death ragdolls from the models' .phy ragdolls (jointed bodies with authored limits; the player walks through them; shots, explosions and crossbow pins act on corpses; retired beyond eight by fading; death forces checked against native pistol/shotgun kills); friendly NPCs immune to the player (F4 debug option to allow it); runtime entity creation (F4 spawn overlay with NPC and physics-prop tabs, npc_create, ent_create, prop_physics_create, npc_template_maker copies); and map transitions. The full item-by-item list is in [docs/features.md](docs/features.md).
 
+Loose batteries, first-aid kits, ammo and supported world weapons have model-based
+physics. With cheats enabled, `ent_create item_battery`, `ent_create item_healthkit`,
+`ent_create item_ammo_ar2` and `ent_create weapon_ar2` place them at the aim point.
+The plaza prop scaling runner and its measurements are in [docs/performance.md](docs/performance.md#o44-loose-props-on-the-train-station-plaza-2026-11-25).
+
 ## Fidelity work remaining
 
-This is not a completed rewrite of Source. Major gaps include squad strategy slots, AI gesture layers (move-and-shoot recoil, flinches), most other NPC classes and native-verified NPC navigation/combat, arsenal and prop-physics leftovers (STATUS "Deferred physics/arsenal leftovers": ropes, fire, ragdoll gibs, several native comparisons), recoil/muzzle flashes/tracers/shell ejection, exact prediction spread and shotgun pellet hull traces, drowning and the rest of the player damage pipeline (knockback, punch angles, time-based damage), vehicles, save/load, campaign state transfer, complete choreography movement/loops/subscenes/dialogue/lip sync, non-sound animation events/blends/layered gestures/IK/flexes, ragdoll fidelity (death animation velocity, prop_ragdoll map bodies, headcrab release, burning ragdolls), dynamic/animated PHY collision, moving-platform behavior and blocked-door handling. Scripted movement and parenting/attachments are incomplete. History/aux-power panels, zoom/convar gates and additional VGUI animation commands remain unfinished. Projectile collision/material response, relationship and damage filters, water rejection, guided targeting, dissolve visuals and explosion particles do not reproduce the full native behavior.
+This is not a completed rewrite of Source. [Retail differences](docs/retail-differences.md) lists what retail does that HL2-RS does not, by area, with content counts. Major gaps include squad strategy slots, AI gesture layers (move-and-shoot recoil, flinches), most other NPC classes and native-verified NPC navigation/combat, arsenal and prop-physics leftovers (STATUS "Deferred physics/arsenal leftovers": ropes, fire, ragdoll gibs, several native comparisons), recoil/muzzle flashes/tracers/shell ejection, exact prediction spread and shotgun pellet hull traces, drowning and the rest of the player damage pipeline (knockback, punch angles, time-based damage), vehicles, save/load, campaign state transfer, complete choreography movement/loops/subscenes/dialogue/lip sync, non-sound animation events/blends/layered gestures/IK/flexes, ragdoll fidelity (death animation velocity, prop_ragdoll map bodies, headcrab release, burning ragdolls), dynamic/animated PHY collision, moving-platform behavior and blocked-door handling. Scripted movement and parenting/attachments are incomplete. History/aux-power panels, zoom/convar gates and additional VGUI animation commands remain unfinished. Projectile collision/material response, relationship and damage filters, water rejection, guided targeting, dissolve visuals and explosion particles do not reproduce the full native behavior.
 
-Water/ladders, surface movement modifiers, exact crouch transitions and prediction need further work. The renderer lacks Source's full lighting/material system: bumped diffuse lighting, envmaps on models/brush entities (world LightmappedGeneric `$envmap` reflections with masks and bump normals are implemented), light probes, complete shadow parity, sky polygon masking, sky fog, fog, water/refraction, dynamic lightstyles and many material proxies. Symbolic speech now uses the owned actor-model gender registry and registered wave alternatives. Audio has Source distance gain for ambient_generic loops and env_soundscape backgrounds (SDK selection and 3 s crossfades, tested on d1_trainstation_02), player footsteps (SDK step timing and surface sounds) and surface-dependent impact sounds for bullets and the crowbar, but still lacks streaming, stereo panning, DSP room effects and other compressed formats. Player damage follows the SDK order (skill 2 scale, integer armor/health, trigger_hurt for the player and NPCs, fall damage) and is refused while the map's `gordon_invulnerable` env_global is on (d1_trainstation_01-03); env_global states carry across level changes. Damage shows the owned HudDamageIndicator sequences, DamageEffect/env_fade screen fades and, with the suit only, HEV voice sentences (VOX words from sentences.txt, HEV_DEAD at death); without the suit only Player.Death / Player.FallGib play. The player respawns by restarting the map; drowning and saves are unfinished. Audio preparation runs on workers, with bounded content-verified sample reuse between maps. Content mounting follows each game's `gameinfo.txt` search path; arbitrary mod/engine search-path behavior remains unverified. Supported map loading does not prove that a map's gameplay works.
+Water surfaces use animated normals, cubemap reflections and scene refraction. Players can wade and swim in BSP liquid volumes. Planar reflections, underwater fog and overlays, water jumps and exact water audio still need work. Surface movement modifiers, exact crouch transitions and prediction also need work. Player ladders support authored ladder lines and brush contact, with mount and step sounds. Use-only ladder controls and their binding hint are available through `sv_ladder_useonly`. The renderer lacks Source's full lighting/material system: bumped diffuse lighting, envmaps on models/brush entities (world LightmappedGeneric `$envmap` reflections with masks and bump normals are implemented), light probes, complete shadow parity, sky polygon masking, sky fog, fog, generic material refraction, dynamic lightstyles and many material proxies. Symbolic speech now uses the owned actor-model gender registry and registered wave alternatives. Audio has Source distance gain for ambient_generic loops and env_soundscape backgrounds (SDK selection and 3 s crossfades, tested on d1_trainstation_02), player footsteps (SDK step timing and surface sounds) and surface-dependent impact sounds for bullets and the crowbar, but still lacks streaming, stereo panning, DSP room effects and other compressed formats. Player damage follows the SDK order (skill 2 scale, integer armor/health, trigger_hurt for the player and NPCs, fall damage) and is refused while the map's `gordon_invulnerable` env_global is on (d1_trainstation_01-03); env_global states carry across level changes. Damage shows the owned HudDamageIndicator sequences, DamageEffect/env_fade screen fades and, with the suit only, HEV voice sentences (VOX words from sentences.txt, HEV_DEAD at death); without the suit only Player.Death / Player.FallGib play. The player respawns by restarting the map; drowning and saves are unfinished. Audio preparation runs on workers, with bounded content-verified sample reuse between maps. Content mounting follows each game's `gameinfo.txt` search path; arbitrary mod/engine search-path behavior remains unverified. Supported map loading does not prove that a map's gameplay works.
 
 ## Rebuild and inspect
 

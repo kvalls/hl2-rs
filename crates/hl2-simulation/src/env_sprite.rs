@@ -9,22 +9,38 @@
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
 //! render modes, frame animation, the proxy size and the HDR color scale are not modeled.
 use crate::entities::number;
-use crate::projectile_visuals::{Quad, GLOW_SUFFIX};
+use crate::projectile_visuals::Quad;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 use std::collections::BTreeMap;
 
-/// Sprite materials of the installed maps' env_sprites that the effects load.
-pub const MATERIALS: &[&str] = &["sprites/flare1", "sprites/glow01", "sprites/glow06"];
 const STARTON: u32 = 1;
 const GLOW: u8 = 3;
 const ADD: u8 = 5;
 const WORLD_GLOW: u8 = 9;
 const NO_DISSIPATION: u8 = 14;
 
+/// The additive draw variants used by supported map sprites.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum DrawVariant {
+    DepthTested,
+    Glow,
+}
+
+impl DrawVariant {
+    /// Keys are separate from other effects that can use the same texture.
+    pub fn material_key(self, name: &str) -> String {
+        match self {
+            Self::DepthTested => format!("env_sprite:add:{name}"),
+            Self::Glow => format!("env_sprite:glow:{name}"),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Sprite {
     material: String,
+    draw_key: String,
     scale: f32,
     mode: u8,
     /// kRenderFxNoDissipation: no distance fade or growth.
@@ -47,17 +63,42 @@ pub fn material_name(model: &str) -> String {
         .to_owned()
 }
 
-fn spawn_one(e: &Entity) -> Option<Sprite> {
+fn sprite_material(e: &Entity) -> Option<(String, u8, DrawVariant)> {
     let mode = number(e, "rendermode", 0.) as u8;
-    if !matches!(mode, GLOW | ADD | WORLD_GLOW) {
-        return None;
-    }
+    let variant = match mode {
+        GLOW => DrawVariant::Glow,
+        ADD | WORLD_GLOW => DrawVariant::DepthTested,
+        _ => return None,
+    };
+    let name = material_name(e.get("model")?);
+    (!name.is_empty()).then_some((name, mode, variant))
+}
+
+/// Includes initially hidden sprites so ShowSprite needs no runtime asset load.
+pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant)> + '_ {
+    entities(world).filter_map(|(_, entity)| {
+        let (name, _, variant) = sprite_material(entity)?;
+        Some((name, variant))
+    })
+}
+
+fn entities(world: &World) -> impl Iterator<Item = (usize, &Entity)> {
+    world
+        .entities
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.class() == "env_sprite")
+}
+
+fn spawn_one(e: &Entity) -> Option<Sprite> {
+    let (material, mode, variant) = sprite_material(e)?;
     let rgb = modkit_core::parse_vec3(e.get("rendercolor").unwrap_or("255 255 255"))
         .unwrap_or(Vec3::splat(255.));
     let alpha = number(e, "renderamt", 255.).clamp(0., 255.) / 255.;
     let named = e.get("targetname").is_some_and(|n| !n.is_empty());
     Some(Sprite {
-        material: material_name(e.get("model").filter(|m| !m.is_empty())?),
+        draw_key: variant.material_key(&material),
+        material,
         scale: Some(number(e, "scale", 1.))
             .filter(|&s| s > 0.)
             .unwrap_or(1.),
@@ -71,8 +112,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
 impl EnvSprites {
     /// CSprite::Spawn of every env_sprite in a supported render mode.
     pub fn spawn(&mut self, world: &World) {
-        self.sprites = (world.entities.iter().enumerate())
-            .filter(|(_, e)| e.class() == "env_sprite")
+        self.sprites = entities(world)
             .filter_map(|(id, e)| Some((id, spawn_one(e)?)))
             .collect();
     }
@@ -128,13 +168,8 @@ impl EnvSprites {
                 continue;
             }
             let (r, u) = (right * width * 0.5 * scale, up * height * 0.5 * scale);
-            let material = if s.mode == GLOW {
-                format!("{}{GLOW_SUFFIX}", s.material)
-            } else {
-                s.material.clone()
-            };
             out.push(Quad {
-                material,
+                material: s.draw_key.clone(),
                 positions: [
                     center - r - u,
                     center - r + u,
@@ -182,6 +217,13 @@ mod tests {
             ],
             ..Default::default()
         };
+        assert_eq!(
+            map_materials(&world).collect::<Vec<_>>(),
+            vec![
+                ("sprites/flare1".into(), DrawVariant::Glow),
+                ("sprites/light_glow03".into(), DrawVariant::DepthTested),
+            ]
+        );
         let mut sprites = EnvSprites::default();
         sprites.spawn(&world);
         let view = (Vec3::ZERO, Vec3::Y, Vec3::Z);
@@ -191,7 +233,10 @@ mod tests {
         sprites.quads(view, at, size, |_| true, &mut out);
         // Only the unnamed additive one shows, half bright, 32 units across.
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].material, "sprites/light_glow03");
+        assert_eq!(
+            out[0].material,
+            DrawVariant::DepthTested.material_key("sprites/light_glow03")
+        );
         assert_eq!(out[0].color, [128, 128, 128, 255]);
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
         assert!(sprites.input(0, "showsprite"));
@@ -200,7 +245,7 @@ mod tests {
         // The glow at 400 units is twice its texture size, without depth test.
         let glow = out
             .iter()
-            .find(|q| q.material.ends_with(GLOW_SUFFIX))
+            .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 64.).abs() < 1e-3);
         out.clear();
@@ -212,7 +257,7 @@ mod tests {
         sprites.quads(view, at, size, |_| true, &mut out);
         let glow = out
             .iter()
-            .find(|q| q.material.ends_with(GLOW_SUFFIX))
+            .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 32.).abs() < 1e-3);
     }

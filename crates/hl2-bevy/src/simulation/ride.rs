@@ -11,6 +11,7 @@ use glam::Vec3;
 pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
     if let Some(teleport) = game.scene.trains.teleport.take() {
+        game.scene.trains.player_ladders.cancel();
         // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();

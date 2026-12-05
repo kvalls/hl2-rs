@@ -10,6 +10,7 @@ pub mod fire;
 pub mod lighting_origins;
 pub mod npc_probe;
 pub mod physics;
+pub mod profiling;
 
 pub mod actors;
 pub mod ai;
@@ -35,6 +36,7 @@ pub mod npc_makers;
 pub mod npc_weapons;
 pub mod phys_explosion;
 pub mod player_damage;
+pub mod player_ladders;
 pub mod player_pickup;
 pub mod projectiles;
 pub mod ragdolls;

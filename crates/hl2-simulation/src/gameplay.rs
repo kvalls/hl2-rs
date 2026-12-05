@@ -1,21 +1,30 @@
 //! Partial HL2 weapon behavior, reconstructed from installed scripts and the singleplayer SDK.
 //! Projectile attacks queue actual moving projectiles, independently of hitscan fire.
+mod pickups;
+mod weapon_script;
 use crate::{
     entities::{NpcDamage, Scene},
     physics::Physics,
     projectiles::{Attacker, ProjectileSpawn},
 };
 use anyhow::{Context, Result};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use modkit_core::World;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
+use weapon_script::fallback_duration;
 
 mod health;
 mod hits;
+mod precache;
+mod rebase;
+mod strip;
+mod viewmodel;
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
+pub use precache::{extra_sound_cues, projectile_models, required_weapons};
+pub(crate) use viewmodel::activity_sequence;
 
 #[derive(Clone, Default)]
 pub struct Weapon {
@@ -26,6 +35,7 @@ pub struct Weapon {
     pub slot_position: usize,
     pub icon: String,
     pub viewmodel: String,
+    pub world_model: String,
     pub magazine: i32,
     pub default_clip: i32,
     pub ammo_type: String,
@@ -45,7 +55,7 @@ pub struct Weapon {
     pub no_autoswitch_to: bool,
     pub no_autoswitch_from: bool,
 }
-const IMPLEMENTED: [&str; 11] = [
+pub const IMPLEMENTED: [&str; 11] = [
     "weapon_crowbar",
     "weapon_pistol",
     "weapon_357",
@@ -95,15 +105,7 @@ pub fn definitions(vfs: &Vfs) -> Result<BTreeMap<String, Weapon>> {
         let script = keyvalues::parse(&String::from_utf8_lossy(&data))?;
         let root = script.first().context("empty weapon script")?;
         let value = |key| root.get(key).and_then(|e| e.text());
-        let sounds = root
-            .get("SoundData")
-            .map(|e| {
-                e.children()
-                    .iter()
-                    .filter_map(|entry| entry.text().map(|sound| (entry.key.clone(), sound.into())))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let sounds = weapon_script::sounds(root);
         let magazine: i32 = value("clip_size").context("clip size absent")?.parse()?;
         let ammo_type = value("primary_ammo").unwrap_or("None");
         let secondary_ammo_type = value("secondary_ammo").unwrap_or("None");
@@ -144,6 +146,10 @@ pub fn definitions(vfs: &Vfs) -> Result<BTreeMap<String, Weapon>> {
                     .unwrap_or_default()
                     .into(),
                 viewmodel: value("viewmodel").context("viewmodel absent")?.into(),
+                world_model: value("playermodel")
+                    .unwrap_or_default()
+                    .replace('\\', "/")
+                    .to_ascii_lowercase(),
                 weight: value("weight").and_then(|s| s.parse().ok()).unwrap_or(0),
                 no_autoswitch_to: value("autoswitchto").is_some_and(|s| s.trim() == "0"),
                 no_autoswitch_from: value("autoswitchfrom").is_some_and(|s| s.trim() == "0"),
@@ -372,6 +378,10 @@ pub struct Inventory {
     pub suit: bool,
     pub active: String,
     pub owned: BTreeMap<String, i32>,
+    /// Player weapons whose assets the host has not loaded: touching one leaves it lying
+    /// (`takes_weapon`) until they are, so no weapon is held without its viewmodel.
+    #[serde(skip)]
+    pub pickup_blocked: std::collections::BTreeSet<String>,
     /// Existing reports/consumers retain this authoritative Pistol reserve.
     pub pistol_ammo: i32,
     pub reserve_ammo: BTreeMap<String, i32>,
@@ -379,6 +389,9 @@ pub struct Inventory {
     pub bullets: u64,
     pub hits: u64,
     pub kills: u64,
+    /// `(weapon class, victim class)` for each kill scored through [`Inventory::hit`].
+    #[serde(skip)]
+    pub kill_log: Vec<(String, String)>,
     #[serde(skip)]
     pub animation: String,
     #[serde(skip)]
@@ -447,10 +460,13 @@ pub struct Inventory {
     pub(crate) last_shot: f64,
     penalty: f32,
     rng: u64,
+    /// The viewmodel sequence stream (`viewmodel`), apart from the spread stream.
+    vm_rng: u64,
 }
 impl Default for Inventory {
     fn default() -> Self {
         Self {
+            pickup_blocked: Default::default(),
             tracer_requests: Vec::new(),
             ar2_impacts: Vec::new(),
             tracer_count: 0,
@@ -470,6 +486,7 @@ impl Default for Inventory {
             bullets: 0,
             hits: 0,
             kills: 0,
+            kill_log: Vec::new(),
             animation: "idle01".into(),
             animation_at: 0.,
             delayed_attack: false,
@@ -502,38 +519,11 @@ impl Default for Inventory {
             last_shot: -1e30,
             penalty: 0.,
             rng: 1,
+            vm_rng: 1,
         }
     }
 }
 impl Inventory {
-    /// Retain remaining weapon deadlines when the destination map resets scene time.
-    /// Transient hit/spawn queues and held input belong to the old world.
-    pub fn rebase_clock(&mut self, old: f64, new: f64) {
-        let delta = new - old;
-        self.animation_at += delta;
-        self.next_attack += delta;
-        self.owner_attack_until += delta;
-        self.soonest_attack += delta;
-        self.last_shot += delta;
-        for time in self.next_secondary.values_mut() {
-            *time += delta;
-        }
-        for empty in self.empty_fire.values_mut() {
-            empty.next_sound += delta;
-        }
-        if let Some(time) = &mut self.ar2_charge_until {
-            *time += delta;
-        }
-        if let Some(reload) = &mut self.reload {
-            reload.at += delta;
-        }
-        self.impacts.clear();
-        self.blood.clear();
-        self.projectile_spawns.clear();
-        self.attack_input = None;
-        self.holding_attack = false;
-    }
-
     pub fn reserve_for(&self, class: &str, weapons: &BTreeMap<String, Weapon>) -> i32 {
         weapons
             .get(class)
@@ -563,40 +553,6 @@ impl Inventory {
         } else if !ammo_type.eq_ignore_ascii_case("None") && !ammo_type.is_empty() {
             self.reserve_ammo.insert(ammo_type.into(), value.max(0));
         }
-    }
-    /// Returns rounds actually accepted, so full pickups remain in the map.
-    pub fn give_ammo(
-        &mut self,
-        ammo_type: &str,
-        amount: i32,
-        weapons: &BTreeMap<String, Weapon>,
-    ) -> i32 {
-        let Some((canonical, maximum)) = weapons.values().find_map(|w| {
-            if w.ammo_type.eq_ignore_ascii_case(ammo_type) && w.ammo_max > 0 {
-                Some((&w.ammo_type, w.ammo_max))
-            } else if w.secondary_ammo_type.eq_ignore_ascii_case(ammo_type)
-                && w.secondary_ammo_max > 0
-            {
-                Some((&w.secondary_ammo_type, w.secondary_ammo_max))
-            } else {
-                None
-            }
-        }) else {
-            return 0;
-        };
-        let old = self.ammo(canonical);
-        let added = amount.max(0).min((maximum - old).max(0));
-        self.set_ammo(canonical, old + added);
-        added
-    }
-    pub fn refill_ammo(&mut self, weapons: &BTreeMap<String, Weapon>) {
-        for w in weapons.values().filter(|w| w.ammo_max > 0) {
-            self.set_ammo(&w.ammo_type, w.ammo_max);
-        }
-        // Both developer loadouts use this path. Retail impulse101 grants these
-        // fixed quantities through GiveAmmo, which clamps them to skill.cfg carry limits.
-        self.give_ammo("SMG1_Grenade", 3, weapons);
-        self.give_ammo("AR2AltFire", 5, weapons);
     }
     pub fn is_reloading(&self) -> bool {
         self.reload.is_some()
@@ -671,26 +627,7 @@ impl Inventory {
         }
     }
     pub fn give(&mut self, class: &str, weapons: &BTreeMap<String, Weapon>, time: f64) {
-        if let Some(w) = weapons.get(class) {
-            if w.magazine < 0 && !self.owned.contains_key(class) && w.ammo_max > 0 {
-                // CBaseCombatWeapon::GiveDefaultAmmo: a clipless weapon's default clip
-                // is reserve ammunition.
-                self.owned.insert(class.into(), -1);
-                let ammo = w.ammo_type.clone();
-                self.give_ammo(&ammo, w.default_clip.max(0), weapons);
-            }
-            if !self.owned.contains_key(class) {
-                // CBaseCombatCharacter::Weapon_Equip: a default clip larger than the clip
-                // fills the clip and gives the rest as reserve (crossbow 5 = 1 + 4).
-                let clip = if w.magazine > 0 && w.default_clip > w.magazine {
-                    let ammo = w.ammo_type.clone();
-                    self.give_ammo(&ammo, w.default_clip - w.magazine, weapons);
-                    w.magazine
-                } else {
-                    w.default_clip
-                };
-                self.owned.insert(class.into(), clip);
-            }
+        if self.insert_owned(class, weapons) {
             if self.active == class {
                 return;
             }
@@ -840,27 +777,11 @@ impl Inventory {
             {
                 continue;
             }
-            let taken = if let Some((ammo, amount)) = ammo_pickup(e.class()) {
-                self.give_ammo(ammo, amount, weapons) > 0
+            let taken = if let Some(taken) = self.take_item(e.class(), weapons) {
+                taken
             } else {
                 match e.class() {
-                    "item_suit" if !self.suit => {
-                        self.suit = true;
-                        true
-                    }
-                    "item_healthkit" if self.health < 100. => {
-                        self.health = (self.health + 25.).min(100.);
-                        true
-                    }
-                    "item_healthvial" if self.health < 100. => {
-                        self.health = (self.health + 10.).min(100.);
-                        true
-                    }
-                    "item_battery" if self.suit && self.armor < 100. => {
-                        self.armor = (self.armor + 15.).min(100.);
-                        true
-                    }
-                    class if weapons.contains_key(class) => {
+                    class if self.takes_weapon(class, weapons) => {
                         let w = &weapons[class];
                         if !self.owned.contains_key(class) {
                             self.give(class, weapons, scene.time);
@@ -1144,10 +1065,7 @@ impl Inventory {
                     empty.next_sound = scene.time + 0.5;
                 }
             } else {
-                self.soonest_attack = scene.time + 0.2;
-                self.next_attack = scene.time + duration(world, w, "dryfire");
-                self.animate("dryfire", scene.time);
-                play_sound(scene, w, "empty", world, "dryfire");
+                self.empty_attack(world, w, scene);
             }
             return;
         }
@@ -1196,7 +1114,7 @@ impl Inventory {
         ) {
             self.muzzle_flash_count += 1;
         }
-        self.animate(fire_animation(&self.active, self.burst), scene.time);
+        self.send_fire_animation(world, w, scene.time);
         let spread_cone = match self.active.as_str() {
             "weapon_pistol" => {
                 let ramp = (self.penalty / 1.5).clamp(0., 1.);
@@ -1647,7 +1565,7 @@ impl Inventory {
                         self.kills += 1;
                         scene.fire(id, if npc { "OnDeath" } else { "OnBreak" }, usize::MAX);
                         if npc {
-                            scene.npc_deaths.push(id);
+                            scene.record_npc_death(id, damage.attacker);
                             hits::npc_death_force(scene, id, &damage);
                         }
                         // CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break
@@ -1761,6 +1679,10 @@ impl Inventory {
         melee: bool,
         eye: Vec3,
     ) {
+        // Swing sends ACT_VM_HITCENTER for any traced hit, a refusing friend included.
+        if melee {
+            self.send_activity(world, weapon, "ACT_VM_HITCENTER", scene.time);
+        }
         // m_fNoDamageDecal: a friend refusing the player's damage gets no impact.
         if player_damage_refused(world, scene, hit.entity) {
             self.hits += 1;
@@ -1795,9 +1717,6 @@ impl Inventory {
             self.ar2_impacts
                 .push((hit.position + hit.normal, hit.normal));
         }
-        if melee {
-            self.animate("hitcenter1", scene.time);
-        }
         self.hits += 1;
         let mut blood = std::mem::take(&mut self.blood);
         let killed = apply_hit(
@@ -1821,6 +1740,10 @@ impl Inventory {
         self.blood = blood;
         if killed {
             self.kills += 1;
+            if let Some(victim) = world.entities.get(hit.entity) {
+                self.kill_log
+                    .push((weapon.class.clone(), victim.class().to_owned()));
+            }
         }
     }
     /// CWeaponFrag::ItemPostFrame with the base attack dispatch: animation events
@@ -1989,7 +1912,7 @@ impl Inventory {
         {
             activity = "ACT_VM_DRAW".into();
         }
-        self.animation = activity_sequence(world, weapon, &activity);
+        self.animation = self.pick_sequence(world, weapon, &activity);
         if activity.contains("DRAW") {
             let end = self.animation_at + duration(world, weapon, &self.animation);
             self.next_attack = end;
@@ -2148,10 +2071,9 @@ pub fn apply_hit(
         }
         return false;
     }
-    // FireBullets accumulates every pellet's force in one multidamage before the NPC
-    // dies: pellets traced against it after an earlier pellet of the same shot killed
-    // it add their force to the death force.
-    if scene.states[id].killed {
+    // FireBullets: a pellet after the one that killed the NPC (or hit its corpse: a manhack,
+    // barnacle or scanner stays one, `remove_killed`) adds its force to the death force.
+    if scene.states[id].killed || scene.states[id].corpse {
         if let Some((death_force, _)) = scene.npc_death_forces.get_mut(&id) {
             *death_force += direction * force;
         }
@@ -2219,7 +2141,7 @@ pub fn apply_hit(
     hits::report_hit(scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
         scene.fire(id, "OnDeath", usize::MAX);
-        scene.npc_deaths.push(id);
+        scene.record_npc_death(id, attacker.attacker());
         scene
             .npc_death_forces
             .insert(id, (push, Some(hit.position)));
@@ -2267,27 +2189,21 @@ pub struct NpcHitReport {
 /// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
 /// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
 pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
-    for (id, key) in physics.studio_hitbox_entities() {
-        let Some(state) = scene.states.get(id) else {
-            continue;
-        };
-        let enabled = state.collides();
-        let skin = if enabled {
+    physics.pose_studio_hitboxes(
+        |id| {
+            let state = scene.states.get(id)?;
+            Some((
+                Mat4::from_rotation_translation(state.rotation, state.origin),
+                state.collides(),
+            ))
+        },
+        |id, key, bones| {
             world
                 .rigs
-                .get(&key)
-                .map(|rig| scene.actor_matrices(rig, id))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        physics.set_npc_hitboxes(
-            id,
-            glam::Mat4::from_rotation_translation(state.rotation, state.origin),
-            &skin,
-            enabled,
-        );
-    }
+                .get(key)
+                .map(|rig| scene.actor_matrices_of(rig, id, Some(bones)))
+        },
+    );
 }
 /// CBaseEntity::TraceBleed for a bullet/club hit on an NPC: 1/2/4 traces (damage
 /// < 10 / < 25 / more) continuing the shot direction with +/-0.1/0.2/0.3 noise per
@@ -2723,16 +2639,6 @@ fn fire_rate(class: &str) -> f64 {
         _ => 0.5,
     }
 }
-fn fire_animation(class: &str, burst: usize) -> &'static str {
-    match class {
-        "weapon_crowbar" => "misscenter1",
-        "weapon_shotgun" => "fire01",
-        "weapon_smg1" => ["fire01", "fire02", "fire03", "fire04"][burst.saturating_sub(1).min(3)],
-        "weapon_ar2" => ["ir_fire", "fire2", "fire3", "fire4"][burst.saturating_sub(1).min(3)],
-        "weapon_pistol" => ["fire", "fire1", "fire2", "fire3"][burst.min(3)],
-        _ => "fire",
-    }
-}
 fn cone(degrees: f32) -> f32 {
     // Source uses these rounded float32 vector constants. In particular retail
     // AR2/SMG1 GetBulletSpread return bit patterns 3cd67770 / 3d32aae3.
@@ -2744,18 +2650,6 @@ fn cone(degrees: f32) -> f32 {
         10. => 0.08716,
         _ => (degrees.to_radians() * 0.5).sin(),
     }
-}
-/// The viewmodel sequence for an activity (CBaseAnimating::SelectWeightedSequence with
-/// the first weighted choice), or the lowercase activity name when the rig is absent.
-pub(crate) fn activity_sequence(world: &World, weapon: &Weapon, activity: &str) -> String {
-    world
-        .rigs
-        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
-        .and_then(|rig| {
-            rig.lookup_sequence(activity, None, |_| 0)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| activity.to_lowercase())
 }
 pub(crate) fn duration(world: &World, weapon: &Weapon, animation: &str) -> f64 {
     world
@@ -2779,49 +2673,7 @@ fn weapon_class(weapon: &Weapon) -> &str {
         _ => "weapon_crowbar",
     }
 }
-// Measured installed MDL durations (frames - 1)/fps; loaded clips take precedence.
-fn fallback_duration(class: &str, animation: &str) -> f64 {
-    match (class, animation) {
-        ("weapon_smg1", "draw") | ("weapon_ar2", "ir_draw") => 25. / 30.,
-        ("weapon_357", "draw") => 1.,
-        ("weapon_pistol", "draw") => 24. / 30.,
-        ("weapon_pistol", "drawempty") => 29. / 30.,
-        ("weapon_crowbar", "draw") => 28. / 30.,
-        ("weapon_shotgun", "draw") => 22. / 30.,
-        ("weapon_smg1", "reload") => 1.5,
-        ("weapon_smg1", "altfire") => 16. / 30.,
-        ("weapon_ar2", "ir_fire2") => 21. / 30.,
-        ("weapon_ar2", "shake") => 1.,
-        ("weapon_ar2", "ir_reload") => 47. / 30.,
-        ("weapon_357", "reload") => 110. / 30.,
-        ("weapon_pistol", "reload") => 43. / 30.,
-        ("weapon_shotgun", "reload1") => 0.5,
-        ("weapon_shotgun", "reload2") => 0.4,
-        ("weapon_shotgun", "reload3") => 13. / 30.,
-        ("weapon_shotgun", "pump") => 16. / 30.,
-        ("weapon_shotgun", "fire01" | "dryfire") => 10. / 30.,
-        ("weapon_shotgun", "altfire") => 15. / 30.,
-        (_, "dryfire") => 0.2,
-        _ => 0.5,
-    }
-}
-// SDK items.h/item_ammo.cpp quantities/aliases; difficulty scaling and crates remain separate.
-fn ammo_pickup(class: &str) -> Option<(&'static str, i32)> {
-    Some(match class {
-        "item_ammo_pistol" | "item_box_srounds" => ("Pistol", 20),
-        "item_ammo_pistol_large" | "item_large_box_srounds" => ("Pistol", 100),
-        "item_ammo_smg1" | "item_box_mrounds" => ("SMG1", 45),
-        "item_ammo_smg1_large" | "item_large_box_mrounds" => ("SMG1", 225),
-        "item_ammo_ar2" | "item_box_lrounds" => ("AR2", 20),
-        "item_ammo_ar2_large" | "item_large_box_lrounds" => ("AR2", 100),
-        "item_ammo_357" => ("357", 6),
-        "item_ammo_357_large" => ("357", 20),
-        "item_box_buckshot" => ("Buckshot", 20),
-        "item_ammo_smg1_grenade" => ("SMG1_Grenade", 1),
-        "item_ammo_ar2_altfire" => ("AR2AltFire", 1),
-        _ => return None,
-    })
-}
-
+#[cfg(test)]
+mod kill_log_tests;
 #[cfg(test)]
 mod tests;

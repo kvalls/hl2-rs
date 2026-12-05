@@ -13,6 +13,12 @@
 !/.github/workflows/rust.yml
 !/.vscode/launch.json
 !/.vscode/tasks.json
+!/.agents/skills/hl2-session/SKILL.md
+!/.agents/skills/hl2-session/scripts/*.py
+!/.claude/skills/hl2-session/SKILL.md
+!/.agents/skills/hl2-performance-trace/SKILL.md
+!/.agents/skills/hl2-performance-trace/scripts/*.py
+!/.claude/skills/hl2-performance-trace/SKILL.md
 !/launch*.cmd
 !/launch*.sh
 !/scripts/build-bevy.ps1
@@ -21,8 +27,18 @@
 !/scripts/checks/*.sh
 !/scripts/checks/*.py
 !/scripts/checks/architecture-baseline.json
+!/scripts/checks/coverage-baseline.json
+!/scripts/checks/replay-coords.json
+!/profiles/*.json
+!/profiles/README.md
 !/test-inputs/*.json
 !/test-inputs/expected/*.json
+!/test-inputs/performance-research/*.json
+!/test-inputs/objectives/*.json
+!/cfg/
+!/cfg/manhack_trilogy.json
+!/cfg/3crowds_spawn.json
+!/cfg/hl2_walkthrough.json
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png
 !/plugins/*/Cargo.toml
@@ -34,6 +50,7 @@
 !/plugins/*/assets/display/*.json
 !/crates/**/Cargo.toml
 !/crates/**/src/**/*.rs
+!/crates/source-assets/tests/replay_coords.rs
 !/crates/hl2-bevy/assets/shaders/*.wgsl
 !/crates/hl2-bevy/assets/shaders/*.wesl
 !/crates/source-ui/assets/fonts/ProggyClean.ttf
@@ -53,5 +70,7 @@
 !apps/
 !apps/hl2rs/
 !apps/hl2rs/Cargo.toml
+!apps/hl2rs/build.rs
+!apps/hl2rs/Info.plist
 !apps/hl2rs/src/
 !apps/hl2rs/src/*.rs

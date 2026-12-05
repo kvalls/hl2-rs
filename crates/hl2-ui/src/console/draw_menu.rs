@@ -10,6 +10,21 @@ use source_ui::{canvas::Color, font::TextOutline, windows::Layer};
 /// at the scaled TitleN.Y and vgui Label adds no inset, so the source of the offset is unfound.
 const TITLE_TEXT_DROP: f32 = 4.;
 
+/// The retail main menu of a game without a subtitle (hl2_complete, hl2) draws its title on the
+/// subtitle row: the owner's 16:10 retail capture puts the title cell at Main.Title2.Y (172)
+/// within a pixel, while the in-game pause menu keeps Main.Title1.Y (145). Title2 follows the
+/// same scaling as Title1, so other aspect ratios keep their layout.
+fn title_geometry(geometry: MenuGeometry, main_menu: bool, title: &str) -> MenuGeometry {
+    if main_menu && title.lines().count() <= 1 {
+        MenuGeometry {
+            title: vec2(geometry.title.x, geometry.title2.y),
+            ..geometry
+        }
+    } else {
+        geometry
+    }
+}
+
 impl Console {
     pub(super) fn draw_menu_buttons(
         &self,
@@ -45,28 +60,15 @@ impl Console {
             } else {
                 self.style.menu
             };
-            let border_color = if !entry.enabled {
-                Color::new(0.0, 0.0, 0.0, 0.25)
-            } else if armed {
-                Color::new(0.0, 0.0, 0.0, 0.65)
-            } else {
-                Color::new(0.0, 0.0, 0.0, 0.45)
-            };
             let color = if alpha_mult >= 1.0 - 1e-4 {
                 color
             } else {
                 Color::new(color.r, color.g, color.b, color.a * alpha_mult)
             };
-            let border_alpha = if base_focus > 1e-4 {
-                border_color.a * base_focus
-            } else {
-                0.0
-            };
-            let button_outline = if border_alpha > 1e-4 {
-                TextOutline::new(Color::new(0.0, 0.0, 0.0, border_alpha), 1.0)
-            } else {
-                TextOutline::NONE
-            };
+            // Enabled rows, armed or not, share the 40% outward outline; disabled rows,
+            // drawn dimmer, take half of it.
+            let outline_amount = if entry.enabled { 1.0 } else { 0.5 };
+            let button_outline = TextOutline::DEFAULT.faded(base_focus * outline_amount);
             let offset = if is_pressed { vec2(1., 1.) } else { Vec2::ZERO };
             draw_cell_text_outlined(
                 &entry.label,
@@ -92,36 +94,9 @@ impl Console {
         } else {
             Color::new(1., 1., 1., (200.0 / 255.0) * alpha_mult)
         };
-        let title_outline = if base_focus >= 1.0 - 1e-4 {
-            TextOutline::DEFAULT
-        } else if base_focus > 1e-4 {
-            TextOutline::new(
-                Color::new(
-                    TextOutline::DEFAULT.color.r,
-                    TextOutline::DEFAULT.color.g,
-                    TextOutline::DEFAULT.color.b,
-                    TextOutline::DEFAULT.color.a * base_focus,
-                ),
-                1.0,
-            )
-        } else {
-            TextOutline::NONE
-        };
-        let sub_outline = if base_focus >= 1.0 - 1e-4 {
-            TextOutline::DEFAULT
-        } else if base_focus > 1e-4 {
-            TextOutline::new(
-                Color::new(
-                    TextOutline::DEFAULT.color.r,
-                    TextOutline::DEFAULT.color.g,
-                    TextOutline::DEFAULT.color.b,
-                    TextOutline::DEFAULT.color.a * base_focus,
-                ),
-                1.0,
-            )
-        } else {
-            TextOutline::NONE
-        };
+        let title_outline = TextOutline::DEFAULT.faded(base_focus);
+        let sub_outline = title_outline;
+        let geometry = title_geometry(geometry, self.base == Mode::MainMenu, self.current_title());
 
         if let Some(face) = &self.title_face {
             self.draw_face_menu_titles(
@@ -281,5 +256,37 @@ impl Console {
                 },
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_main_menu_without_subtitle_draws_its_title_on_the_subtitle_row() {
+        let geometry = MenuGeometry {
+            title: vec2(76., 145.),
+            title2: vec2(76., 172.),
+            menu: vec2(76., 240.),
+            title_tall: 32.,
+            font_tall: 16.,
+            item_tall: 21.,
+            row_wide: 200.,
+        };
+        assert_eq!(
+            title_geometry(geometry, true, "HALF-LIFE'").title,
+            vec2(76., 172.)
+        );
+        // A subtitle keeps both rows; the pause menu keeps Title1.
+        let episodic = "HALF-LIFE'\n== episode one==";
+        assert_eq!(
+            title_geometry(geometry, true, episodic).title,
+            vec2(76., 145.)
+        );
+        assert_eq!(
+            title_geometry(geometry, false, "HALF-LIFE'").title,
+            vec2(76., 145.)
+        );
     }
 }

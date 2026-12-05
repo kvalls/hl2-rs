@@ -16,13 +16,15 @@ mod embedded;
 mod exclusions;
 mod graph;
 mod hint_limits;
+mod local_steer;
 mod move_style;
 mod restrictions;
 mod simplify;
 mod steer;
 mod tracks;
 pub use restrictions::NavRestrictions;
-use tracks::checked_track;
+pub(crate) use tracks::DirectionalStride;
+use tracks::{checked_track, Strides};
 pub mod links;
 mod tactical;
 #[cfg(test)]
@@ -155,9 +157,8 @@ pub struct Locomotion {
     /// The sequence of each style when it is not the default walk_all/run_all (a
     /// weapon-translated ACT_WALK_RIFLE/ACT_RUN_RIFLE sequence, say).
     names: BTreeMap<MoveStyle, String>,
-    /// The aiming walk/run (Weapon_TranslateActivity of ACT_WALK_AIM/ACT_RUN_AIM) that
-    /// move and shoot plays over the same root-motion track.
-    aim_names: BTreeMap<MoveStyle, String>,
+    /// Aiming and plain walk/run strides (legs and ground speed); travel follows `tracks`.
+    aim: Strides,
     /// Why the custom move's sequence could not be used (it walks instead).
     pub custom_failure: Option<GoalBlockReason>,
 }
@@ -214,18 +215,13 @@ impl Locomotion {
             .map(|style| self.sequence_name(*style))
             .collect()
     }
-    /// The sequence a style plays.
-    /// Set the aiming sequences (both styles, or none).
-    pub fn set_aim(&mut self, walk: String, run: String) {
-        self.aim_names = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)].into();
-    }
     pub fn has_aim(&self) -> bool {
-        self.aim_names.len() == 2
+        self.aim.len() == 2
     }
     fn played_name(&self, style: MoveStyle, aiming: bool) -> String {
         let style = self.resolved(style);
-        match self.aim_names.get(&style).filter(|_| aiming) {
-            Some(name) => name.clone(),
+        match self.aim.get(&style).filter(|_| aiming) {
+            Some(aim) => aim.name.clone(),
             None => self.sequence_name(style),
         }
     }
@@ -312,8 +308,8 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
-    /// A moving goal's speed and the clock when it was cancelled (`blended::carry`).
-    carried: Option<(f32, f64)>,
+    /// Motor state preserved when a goal is cancelled and immediately replanned.
+    carried: Option<(blended::MotorState, f64)>,
 }
 struct Goal {
     request: MoveRequest,
@@ -334,10 +330,10 @@ struct Goal {
     paused: bool,
     /// A jump or climb in progress.
     link: links::GoalLink,
-    /// This tick's start hangs over an edge (STEP_ON_INVALID_GROUND).
     shaky: bool,
-    /// The motor's current speed (`blended`).
-    speed: f32,
+    motor: blended::MotorState,
+    /// The active steer commitment `(blocker, side)`.
+    steer: Option<(Option<usize>, f32)>,
 }
 impl Goal {
     fn destination(&self) -> Destination {
@@ -748,11 +744,12 @@ impl Controller {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: blended::starting_speed(
+            motor: blended::starting_motion(
                 self.goals.get(&key),
                 self.actors.get_mut(&key.actor),
                 self.clock,
             ),
+            steer: None,
         };
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
@@ -1050,21 +1047,19 @@ fn advance<W: NpcCollisionWorld>(
         let direction = delta / distance;
         // This tick's first step starts where `fits` and `stand` just passed.
         let validated = std::mem::take(&mut start_validated);
-        let step = steer::Step::new(goal.feet, direction, amount, consumed, validated);
-        let movement = match steer::walk(world, actor, goal, step, query, &mut triangulated) {
-            steer::Walk::Moved(movement) => movement,
-            steer::Walk::Steered(used) => {
-                remaining = (remaining - used).max(0.);
-                continue;
-            }
-        };
+        let step = steer::Step::new(goal.feet, direction, amount, validated);
+        let (movement, direction) =
+            match local_steer::step(world, actor, goal, &step, query, &mut triangulated) {
+                steer::Walk::Moved(movement, direction) => (movement, direction),
+                steer::Walk::Rerouted => continue,
+            };
         let actual = (movement.end - goal.feet).truncate().length();
         goal.feet = movement.end;
         goal.contact_normal = movement.normal;
         if actual > 0.0001 {
             goal.yaw = direction.y.atan2(direction.x).to_degrees();
-            // Partial travel can precede a blocked substep. Only consumed travel
-            // advances the animation; the obstruction immediately restores idle.
+            goal.motor.heading = direction.truncate();
+            // Only the travel completed before an obstruction advances the animation.
             goal.animation_time += consumed * (actual / amount).clamp(0., 1.);
         }
         if !movement.completed {
@@ -1130,6 +1125,11 @@ pub(crate) mod tests {
                 },
             ],
         }
+    }
+    /// Walls either side of the X axis, one unit clear of a human hull: no room to steer.
+    pub(super) fn corridor() -> Vec<Brush> {
+        let wall = |y0: f32, y1: f32| cube(Vec3::new(-50., y0, 0.), Vec3::new(400., y1, 100.));
+        vec![wall(14., 40.), wall(-40., -14.)]
     }
     pub(super) fn world(obstacles: Vec<Brush>) -> World {
         let mut brushes = vec![cube(
@@ -1259,7 +1259,8 @@ pub(crate) mod tests {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: 0.,
+            motor: blended::MotorState::default(),
+            steer: None,
         };
         // Every scan point lies beyond 12 ft: the first (forced) pass skips to the next
         // reachable waypoint.
@@ -1421,6 +1422,32 @@ pub(crate) mod tests {
         assert!(!controller.status(key(1)).unwrap().is_arrived());
     }
     #[test]
+    fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
+        let physics = Physics::new(&world(vec![]));
+        let travel = |yaw_degrees| {
+            let mut controller = make_controller(None);
+            controller.set_accel(7, Some(blended::Accel::PlusFifty));
+            let mut actor = pose(Vec3::ZERO);
+            actor.yaw_degrees = yaw_degrees;
+            let destination = request(Vec3::X * 400.);
+            controller.request(key(1), destination.clone(), actor, &physics, &[]);
+            for tick in 0..80 {
+                if tick == 40 {
+                    controller.cancel(key(1));
+                    controller.request(key(1), destination.clone(), actor, &physics, &[]);
+                }
+                let updates = controller.tick(&physics, &[actor], &[], 0.015, false);
+                actor.feet = updates.last().unwrap().feet;
+            }
+            actor.feet.x
+        };
+        let forward = travel(0.);
+        let sideways = travel(90.);
+        assert!(forward > 30., "{forward}");
+        assert!((sideways - forward).abs() < 0.01, "{sideways} vs {forward}");
+    }
+
+    #[test]
     fn playback_rate_scales_the_move_and_a_pause_holds_the_goal() {
         let physics = Physics::new(&world(vec![]));
         let distance = |rate: f32| {
@@ -1461,13 +1488,6 @@ pub(crate) mod tests {
         assert!((resumed.animation_time - 0.1).abs() < 1e-4);
         assert!(feet.x > moved.x);
     }
-    /// Walls 20 units either side of the X axis: a human hull fits, no detour does.
-    fn corridor() -> World {
-        world(vec![
-            cube(Vec3::new(-100., 20., 0.), Vec3::new(300., 40., 100.)),
-            cube(Vec3::new(-100., -40., 0.), Vec3::new(300., -20., 100.)),
-        ])
-    }
     #[test]
     fn a_standing_npc_on_the_route_is_walked_around() {
         // OnFailedSteer's PrependLocalAvoidance: d1_trainstation_01's luggage_citizen and
@@ -1496,8 +1516,8 @@ pub(crate) mod tests {
     #[test]
     fn headcrabs_move_through_each_other() {
         // HL2COLLISION_GROUP_HEADCRAB: a crab's move is blocked by another NPC's hull
-        // (entity 8) unless both are crabs (in a corridor too narrow to walk around it).
-        let physics = Physics::new(&corridor());
+        // (entity 8) unless both are crabs. The corridor leaves no room to steer around it.
+        let physics = Physics::new(&world(corridor()));
         let blocker = [ActorHull {
             entity: Some(8),
             feet: Vec3::X * 50.,
@@ -1525,8 +1545,8 @@ pub(crate) mod tests {
     }
     #[test]
     fn player_obstruction_holds_idle_then_retries_actual_ground_travel() {
-        // In a corridor too narrow to walk around the player.
-        let physics = Physics::new(&corridor());
+        // In the open the mover steers around the player (`steer`); the corridor prevents that.
+        let physics = Physics::new(&world(corridor()));
         let mut controller = make_controller(None);
         let mut feet = Vec3::ZERO;
         controller.request(key(1), request(Vec3::X * 200.), pose(feet), &physics, &[]);

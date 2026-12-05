@@ -1,13 +1,14 @@
 //! Off-thread map preparation and stage diagnostics.
-use super::{
-    FRAG_RIGID_BODY, LoadedMap, MAX_MATERIALS, MaterialData, add_static_decals, load_material,
-    names, normalize_bsp_render_winding,
-};
+use super::{LoadedMap, add_static_decals, normalize_bsp_render_winding};
 use anyhow::{Context, Result, bail};
 use modkit_core::World;
 use source_assets::{bsp::Bsp, models, vpk::Vfs};
 use std::time::Instant;
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
 struct Timings {
     started: Instant,
@@ -52,6 +53,10 @@ pub(crate) struct LoadMode {
     pub background: bool,
     pub cancel: super::work::Cancellation,
     pub audio_reuse: Arc<crate::audio::reuse::AudioReuse>,
+    pub allow_bc_textures: bool,
+    pub extra_npc_classes: std::collections::BTreeSet<String>,
+    pub extra_weapons: std::collections::BTreeSet<String>,
+    pub extra_npc_weapons: std::collections::BTreeSet<String>,
 }
 
 pub fn load_with_progress(
@@ -77,6 +82,32 @@ pub fn load_with_progress(
     )
 }
 
+#[cfg(test)]
+pub(super) fn load_with_extra_npcs(
+    root: &Path,
+    game: &str,
+    map: &str,
+    extra_npc_classes: std::collections::BTreeSet<String>,
+) -> Result<LoadedMap> {
+    let config = hl2_ui::config::Config::load_or_default();
+    let progress = hl2_ui::gameui::loading::ProgressReport::default();
+    load(
+        LoadInput {
+            root,
+            game,
+            map,
+            canvas: source_ui::canvas::Canvas::default(),
+            new_game: true,
+            config: &config,
+            progress: &progress,
+        },
+        LoadMode {
+            extra_npc_classes,
+            ..Default::default()
+        },
+    )
+}
+
 pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     let LoadInput {
         root,
@@ -90,79 +121,80 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     mode.cancel.check()?;
     let map = map.trim_end_matches(".bsp");
     let mut timing = Timings::new();
-    let root_lod = config.video.root_lod();
-    let picmip = config.video.picmip();
     let hdr = config.video.hdr.is_hdr();
-    let (vfs, bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
+    let (vfs, mut bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
     let vfs = Arc::new(vfs);
     progress.report(0.35, "LoadingProgress_PrecacheWorld");
     let PreparedWorld {
         world,
+        decal_layers,
         model_report,
         weapon_models,
         decal_errors,
     } = prepare_world(&bsp, &vfs, map, config, &mut timing, &mode)?;
     progress.report(0.50, "LoadingProgress_SignonDataLocal");
-    let mut gameplay = prepare_gameplay(world, &vfs, bsp.revision, new_game, config)?;
+    // The player weapons the map's NPCs carry load with the map, as retail creates (and
+    // precaches, viewmodel included) their weapon entities then: a dropped one can be picked
+    // up at once. `prepare_gameplay` keeps only player weapons of this set.
+    let mut player_weapons = mode.extra_weapons.clone();
+    player_weapons.extend(hl2_simulation::npc_weapons::equipped_npc_weapons(
+        &world,
+        &mode.extra_npc_weapons,
+    ));
+    let mut gameplay =
+        prepare_gameplay(world, &vfs, bsp.revision, new_game, config, &player_weapons)?;
     let world = gameplay.world.clone();
     timing.mark("gameplay");
     mode.cancel.check()?;
-    let (audio_work, aux_work) = parallel_resources(
-        vfs.clone(),
-        &gameplay,
-        canvas,
-        mode.audio_reuse.clone(),
-        hdr,
-        &mode.cancel,
-    )?;
-    timing.mark("parallel_plan");
-    let effects = crate::effects::PreparedEffects::load_with_lod(&vfs, &world, root_lod);
-    timing.mark("effects");
-    let (materials, mut texture_errors) = materials(
+    let (
+        (materials, mut texture_errors),
+        (cubemaps, cubemap_errors),
+        effects,
+        aux,
+        physics,
+        (audio, pending_audio),
+        shadow_receivers,
+    ) = load_map_resources(
         &vfs,
+        &mut gameplay,
         &world,
-        (&effects, &weapon_models, &gameplay),
-        decal_errors,
-        (picmip, hdr),
-        (progress, &mode.cancel),
+        (map, &bsp, decal_errors, &weapon_models),
+        (canvas.clone(), config, &mode),
+        progress,
+        &mut timing,
     )?;
-    mode.cancel.check()?;
-    timing.mark("materials");
-    let (cubemaps, cubemap_errors) = super::cubemaps::load(&vfs, map, &bsp, (picmip, hdr));
+    let details = crate::rendering::detail_props::PreparedDetails::load(
+        &vfs,
+        &mut bsp,
+        &world,
+        config.video.picmip(),
+    );
+    timing.mark("detail_props");
     texture_errors.extend(cubemap_errors);
-    timing.mark("cubemaps");
-    progress.report(0.90, "LoadingProgress_SignonLocal");
-    let super::loading_auxiliary::Auxiliary {
-        hud,
-        faces,
-        sky,
-        cookie: flashlight_cookie,
-        errors,
-        timings: aux_timings,
-    } = aux_work.wait()?;
-    texture_errors.extend(errors);
-    timing.mark("aux_wait");
-    let (audio, pending_audio) = complete_audio(audio_work, mode.background, &mut gameplay)?;
-    timing.mark("audio");
-    progress.report(1.0, "LoadingProgress_SignonLocal");
-    let shadow_receivers = Arc::new(crate::shadows::receivers(&world, &materials));
-    timing.mark("shadows_cookie");
-    mode.cancel.check()?;
+    texture_errors.extend(aux.errors);
+    let water =
+        super::water::PreparedWater::build(&world, &materials, config.video.advanced.water_detail);
+    timing.mark("water");
     let mut load_timings = timing.finish();
-    load_timings.extend(aux_timings);
+    load_timings.extend(aux.timings);
     Ok(LoadedMap {
+        decal_layers,
         load_timings,
         shadow_receivers,
-        flashlight_cookie,
+        flashlight_cookie: aux.cookie,
         game: game.to_owned(),
         effects,
-        eyes: faces.eyes,
-        gaze: faces.gaze,
-        flexes: faces.flexes,
-        sky,
+        water,
+        details,
+        eyes: aux.faces.eyes,
+        gaze: aux.faces.gaze,
+        flexes: aux.faces.flexes,
+        sky: aux.sky,
         audio,
         pending_audio,
-        hud,
+        hud: Some(aux.hud),
+        canvas,
+        physics: Some(physics),
         gameplay,
         revision: bsp.revision,
         bsp,
@@ -172,6 +204,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         texture_errors,
         models: serde_json::to_value(model_report)?,
         vfs,
+        geometry: None,
     })
 }
 
@@ -181,9 +214,15 @@ fn prepare_gameplay(
     revision: u32,
     new_game: bool,
     config: &hl2_ui::config::Config,
+    extra_weapons: &std::collections::BTreeSet<String>,
 ) -> Result<crate::gameplay::Gameplay> {
-    let mut gameplay =
-        crate::gameplay::Gameplay::load_with_campaign(world, vfs, revision, new_game)?;
+    let mut gameplay = crate::gameplay::Gameplay::load_with_campaign_weapons(
+        world,
+        vfs,
+        revision,
+        new_game,
+        extra_weapons,
+    )?;
     let world = gameplay.world.clone();
     hl2_simulation::commentary::CommentaryState::spawn_init(
         &mut gameplay.scene,
@@ -228,12 +267,22 @@ fn parallel_resources(
 ) -> Result<(
     super::work::Work<crate::audio::PreparedAudio>,
     super::work::Work<super::loading_auxiliary::Auxiliary>,
+    super::work::Work<hl2_simulation::physics::Physics>,
 )> {
     cancel.check()?;
     let world = gameplay.world.clone();
     let aux_vfs = vfs.clone();
     let aux_work = super::work::Work::spawn("hl2-visual-auxiliary", move |cancel| {
         super::loading_auxiliary::load(&aux_vfs, &world, canvas, hdr, &cancel)
+    })
+    .map_err(anyhow::Error::msg)?;
+    let physics_world = gameplay.world.clone();
+    let physics_work = super::work::Work::spawn("hl2-physics-build", move |cancel| {
+        crate::priority::set_current_thread(crate::priority::Priority::Background);
+        cancel.check()?;
+        let physics = hl2_simulation::physics::Physics::new(&physics_world);
+        cancel.check()?;
+        Ok(physics)
     })
     .map_err(anyhow::Error::msg)?;
     let plan = crate::audio::PreparedAudio::plan(&vfs, gameplay);
@@ -243,10 +292,11 @@ fn parallel_resources(
         plan.decode(&audio_vfs, &cancel, &audio_reuse)
     })
     .map_err(anyhow::Error::msg)?;
-    Ok((audio_work, aux_work))
+    Ok((audio_work, aux_work, physics_work))
 }
 
 struct PreparedWorld {
+    decal_layers: Vec<super::DecalLayer>,
     world: World,
     model_report: models::ModelReport,
     weapon_models: Vec<String>,
@@ -266,13 +316,15 @@ fn prepare_world(
     normalize_bsp_render_winding(&mut world);
     // Static infodecals land on world brush faces only, before static props are merged.
     let mut decal_errors = Vec::new();
-    add_static_decals(&mut world, vfs, &mut decal_errors);
-    // F4 / npc_create spawn pool: hidden NPCs every load-time system builds.
-    if !mode.background {
-        hl2_simulation::ai::spawn::append_pool(&mut world);
-    }
-    // CreateRagGib models (the zombie's legs), precached like the zombie's Precache.
-    hl2_simulation::ai::spawn::append_gib_pool(&mut world);
+    let layered = add_static_decals(&mut world, vfs, &mut decal_errors);
+    // F4 / npc_create spawn pool: hidden templates required by map entities or script commands.
+    let empty = std::collections::BTreeSet::new();
+    let extras = if mode.background {
+        &empty
+    } else {
+        &mode.extra_npc_classes
+    };
+    hl2_simulation::ai::spawn::append_required_pool(&mut world, extras);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
     let commentary_enabled = config.gameplay.commentary;
@@ -280,10 +332,19 @@ fn prepare_world(
         hl2_simulation::commentary::append_world_commentary(&mut world, vfs, map);
     }
     timing.mark("world");
-    let (model_report, weapon_models) = prepare_models(&mut world, vfs, config.video.root_lod());
+    let (model_report, weapon_models) =
+        prepare_models(&mut world, vfs, config.video.root_lod(), timing, mode);
     mode.cancel.check()?;
+    let decal_layers = layered
+        .into_iter()
+        .map(|(surface, layer)| {
+            world.surfaces.push(surface);
+            layer
+        })
+        .collect();
     timing.mark("models");
     Ok(PreparedWorld {
+        decal_layers,
         world,
         model_report,
         weapon_models,
@@ -334,104 +395,118 @@ fn prepare_models(
     world: &mut World,
     vfs: &Vfs,
     root_lod: usize,
+    timing: &mut Timings,
+    mode: &LoadMode,
 ) -> (models::ModelReport, Vec<String>) {
-    let model_report = models::append_models_lod(world, vfs, root_lod);
-    let _gibs_without_physics = models::append_break_physics(world, vfs);
-    // NPC weapon world models: their sequence events fire NPC weapons (DESIGN 14w).
-    let weapon_models: Vec<String> = hl2_simulation::npc_weapons::definitions(vfs)
-        .map(|defs| {
-            defs.into_values()
-                .map(|d| d.world_model)
-                .filter(|m| !m.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-    for failure in models::append_rigs(world, vfs, &weapon_models) {
-        world.warnings.push(failure);
-    }
+    let model_report = source_assets::models::append_models_lod(world, vfs, root_lod);
+    timing.mark("model_props");
+    let _gibs_without_physics = source_assets::models::append_break_physics(world, vfs);
+    timing.mark("model_gibs");
+    // NPC weapon world models: only those used by map/pooled NPCs or scripts (DESIGN 14w).
+    let needed_npc_weapons =
+        hl2_simulation::npc_weapons::required_npc_weapons(world, &mode.extra_npc_weapons);
+    let weapon_models = crate::runtime_weapons::load_world_weapon_models(
+        world,
+        vfs,
+        &needed_npc_weapons,
+        root_lod,
+        &BTreeSet::new(),
+    );
     // The player model's hitboxes take NPC bullets (CHL2_Player::Spawn).
-    for failure in models::append_rigs(
+    for failure in source_assets::models::append_rigs(
         world,
         vfs,
         &[hl2_simulation::gameplay::PLAYER_MODEL.to_owned()],
     ) {
         world.warnings.push(failure);
     }
-    // ... and drawn bone-merged in their owners' hands (CBaseCombatWeapon::Equip).
-    for model in &weapon_models {
-        let key = format!("{}#0", model.to_lowercase());
-        if world.model_assets.contains_key(&key) {
-            continue;
-        }
-        match models::read_model_lod(vfs, model, 0, root_lod) {
-            Ok(surfaces) => {
-                world.model_assets.insert(key, surfaces);
-            }
-            Err(error) => world.warnings.push(format!("{model}: {error:#}")),
-        }
-    }
-    // Dropped NPC weapons are VPhysics objects (CBaseCombatWeapon::FallInit): their
-    // world models' .phy (a model without one is not dropped).
-    for model in &weapon_models {
-        let _ = models::append_model_physics(world, vfs, model);
-    }
+    timing.mark("model_rigs");
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body
     // from w_grenade.phy (12-sided prism as a round cylinder, the .phy's IVP inertia) and
     // SDK spawn orientation. Session 13 replay against five native throws (lob, roll,
     // overhand, plaza, wall) fits as well as or better than the old fitted swept box.
-    if FRAG_RIGID_BODY.load(std::sync::atomic::Ordering::Relaxed)
-        && let Err(error) =
-            models::append_model_physics(world, vfs, hl2_simulation::projectiles::FRAG_MODEL)
-    {
-        world.warnings.push(format!(
-            "{}: {error:#}",
-            hl2_simulation::projectiles::FRAG_MODEL
-        ));
+    let frag_needed = mode.extra_weapons.contains("weapon_frag")
+        || world.entities.iter().any(|e| {
+            matches!(e.class(), "weapon_frag" | "npc_combine_s")
+                || (e.class().eq_ignore_ascii_case("game_player_equip")
+                    && e.get("weapon_frag").is_some_and(|v| v.trim() != "0"))
+        });
+    if frag_needed {
+        crate::runtime_weapons::load_frag_projectile_physics(world, vfs, &BTreeSet::new());
     }
     (model_report, weapon_models)
 }
 
-fn materials(
-    vfs: &Vfs,
+#[expect(clippy::type_complexity)]
+fn load_map_resources(
+    vfs: &Arc<Vfs>,
+    gameplay: &mut crate::gameplay::Gameplay,
     world: &World,
-    (effects, weapon_models, gameplay): (
-        &crate::effects::PreparedEffects,
-        &[String],
-        &crate::gameplay::Gameplay,
+    (map, bsp, decal_errors, weapon_models): (&str, &Bsp, Vec<String>, &[String]),
+    (canvas, config, mode): (
+        source_ui::canvas::Canvas,
+        &hl2_ui::config::Config,
+        &LoadMode,
     ),
-    decal_errors: Vec<String>,
-    (picmip, hdr): (i32, bool),
-    (progress, cancel): (
-        &hl2_ui::gameui::loading::ProgressReport,
-        &super::work::Cancellation,
-    ),
-) -> Result<(BTreeMap<String, MaterialData>, Vec<String>)> {
-    let names = names::map_material_names(world, effects, weapon_models, gameplay);
-    if names.len() > MAX_MATERIALS {
-        bail!("map exceeds {MAX_MATERIALS} unique material limit");
-    }
-    let mut materials = BTreeMap::new();
-    let mut texture_errors = decal_errors;
-    let mut decoded_bytes = 0usize;
-    let mut texture_cache = BTreeMap::new();
-    let mut frame_cache = BTreeMap::new();
-    let total_materials = names.len().max(1);
-    for (i, name) in names.into_iter().enumerate() {
-        cancel.check()?;
-        if i % 10 == 0 || i + 1 == total_materials {
-            let frac = 0.55 + 0.30 * (i as f32 / total_materials as f32);
-            progress.report(frac, "LoadingProgress_LoadResources");
-        }
-        let material = load_material(
-            vfs,
-            &name,
-            &mut texture_cache,
-            &mut frame_cache,
-            &mut decoded_bytes,
-            &mut texture_errors,
-            (picmip, hdr),
-        );
-        materials.insert(name, material);
-    }
-    Ok((materials, texture_errors))
+    progress: &hl2_ui::gameui::loading::ProgressReport,
+    timing: &mut Timings,
+) -> Result<(
+    (BTreeMap<String, super::MaterialData>, Vec<String>),
+    (Vec<super::cubemaps::Sample>, Vec<String>),
+    crate::effects::PreparedEffects,
+    super::loading_auxiliary::Auxiliary,
+    hl2_simulation::physics::Physics,
+    MapAudio,
+    Arc<hl2_simulation::shadows::receivers::Receivers>,
+)> {
+    let hdr = config.video.hdr.is_hdr();
+    let (picmip, root_lod) = (config.video.picmip(), config.video.root_lod());
+    let (audio_work, aux_work, physics_work) = parallel_resources(
+        vfs.clone(),
+        gameplay,
+        canvas,
+        mode.audio_reuse.clone(),
+        hdr,
+        &mode.cancel,
+    )?;
+    timing.mark("parallel_plan");
+    let effects = crate::effects::PreparedEffects::load_with_lod_for_weapons(
+        vfs,
+        world,
+        root_lod,
+        &gameplay.precached_weapons,
+    );
+    timing.mark("effects");
+    let materials = super::loading_materials::load(
+        vfs,
+        world,
+        (&effects, weapon_models, gameplay),
+        decal_errors,
+        (picmip, hdr, mode.allow_bc_textures),
+        (progress, &mode.cancel),
+    )?;
+    mode.cancel.check()?;
+    timing.mark("materials");
+    let cubemaps = super::cubemaps::load(vfs, map, bsp, (picmip, hdr));
+    timing.mark("cubemaps");
+    progress.report(0.90, "LoadingProgress_SignonLocal");
+    let aux = aux_work.wait()?;
+    timing.mark("aux_wait");
+    let physics = physics_work.wait()?;
+    timing.mark("physics");
+    let audio = complete_audio(audio_work, mode.background, gameplay)?;
+    timing.mark("audio");
+    progress.report(1.0, "LoadingProgress_SignonLocal");
+    let shadow_receivers = Arc::new(crate::shadows::receivers(world, &materials.0));
+    timing.mark("shadows_cookie");
+    mode.cancel.check()?;
+    Ok((
+        materials,
+        cubemaps,
+        effects,
+        aux,
+        physics,
+        audio,
+        shadow_receivers,
+    ))
 }

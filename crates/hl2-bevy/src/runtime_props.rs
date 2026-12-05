@@ -4,17 +4,43 @@
 //! native engine loads it synchronously and hitches; ours appears a few frames later)
 //! and is inserted when ready.
 use crate::{
-    assets::PreparedModel,
+    assets::MaterialData,
+    effects::{self, Effects},
     gameplay::Gameplay,
-    rendering::{ModelCache, SourceMaterial},
+    rendering::{
+        self, ModelCache, SourceMaterial,
+        runtime_prebuilt::{
+            BodyPrebuildContext, MaterialDefs, PrebuiltBodyDraw, install_prebuilt_prop_draws,
+            prebuild_body_draws,
+        },
+    },
     simulation::Simulation,
     ui_host::Console,
 };
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use hl2_simulation::npc_probe::{Hull, NpcCollisionWorld, Query};
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
 
-type Slot = Arc<Mutex<Option<Result<PreparedModel, String>>>>;
+struct PrebuiltProp {
+    world: modkit_core::World,
+    hull: (glam::Vec3, glam::Vec3),
+    prebuilt_images: Vec<(String, Image)>,
+    material_defs: BTreeMap<String, MaterialData>,
+    prebuilt_gibs: BTreeMap<String, Vec<(String, Mesh)>>,
+    draws: Option<Vec<PrebuiltBodyDraw>>,
+}
+
+type Slot = Arc<Mutex<Option<Result<PrebuiltProp, String>>>>;
+
+struct Known {
+    sizes: [usize; 2],
+    defs: BTreeMap<String, MaterialData>,
+    def_names: BTreeSet<String>,
+    textures: BTreeSet<String>,
+}
 
 /// The map's content for worker loads and the loads in flight (outcomes go to the
 /// gameplay spawn log).
@@ -22,11 +48,59 @@ type Slot = Arc<Mutex<Option<Result<PreparedModel, String>>>>;
 pub struct RuntimeProps {
     vfs: Arc<source_assets::vpk::Vfs>,
     jobs: Vec<Job>,
+    known: Option<Arc<Known>>,
 }
+pub(crate) struct Request {
+    pub model: String,
+    pub placement: ModelPlacement,
+    pub pickup: Option<modkit_core::Entity>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ModelPlacement {
+    Aim(glam::Vec3, glam::Vec3),
+    At(glam::Vec3),
+}
+
+impl Gameplay {
+    /// Queue a model entity from a supplied world position using the normal asset worker.
+    pub fn queue_model_at(
+        &mut self,
+        entity: modkit_core::Entity,
+        origin: glam::Vec3,
+    ) -> Result<(), String> {
+        self.queue_model(entity, ModelPlacement::At(origin))
+    }
+
+    pub(crate) fn queue_model(
+        &mut self,
+        entity: modkit_core::Entity,
+        placement: ModelPlacement,
+    ) -> Result<(), String> {
+        let class = entity.class();
+        let model = if class == "prop_physics" {
+            entity.get("model").map(model_path)
+        } else if source_assets::models::physical_pickup(class) {
+            source_assets::models::supply_model(class)
+                .map(str::to_owned)
+                .or_else(|| self.weapons.get(class).map(|w| w.world_model.clone()))
+                .filter(|model| !model.is_empty())
+                .or_else(|| self.ai.weapon_model(class))
+        } else {
+            None
+        };
+        let model = model.ok_or_else(|| format!("Can't create {class}: no supported model"))?;
+        self.pickup_requests.push(Request {
+            model,
+            placement,
+            pickup: Some(entity),
+        });
+        Ok(())
+    }
+}
+
 struct Job {
-    model: String,
-    eye: glam::Vec3,
-    forward: glam::Vec3,
+    request: Request,
     started: std::time::Instant,
     result: Slot,
 }
@@ -39,9 +113,99 @@ impl RuntimeProps {
         Self {
             vfs,
             jobs: Vec::new(),
+            known: None,
         }
     }
+    fn known(&mut self, cache: &ModelCache) -> Arc<Known> {
+        let sizes = [cache.definitions.len(), cache.textures.len()];
+        if let Some(known) = self.known.as_ref().filter(|k| k.sizes == sizes) {
+            return known.clone();
+        }
+        let known = Arc::new(Known {
+            sizes,
+            def_names: cache.definitions.keys().cloned().collect(),
+            defs: cache.definitions.clone(),
+            textures: cache.textures.keys().cloned().collect(),
+        });
+        self.known = Some(known.clone());
+        known
+    }
 }
+
+#[derive(SystemParam)]
+pub struct HostState<'w> {
+    game: ResMut<'w, Gameplay>,
+    sim: ResMut<'w, Simulation>,
+    console: ResMut<'w, Console>,
+    texture_caps: Option<Res<'w, crate::TextureCaps>>,
+}
+
+#[derive(SystemParam)]
+pub struct RenderAssets<'w> {
+    cache: ResMut<'w, ModelCache>,
+    effects: ResMut<'w, Effects>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<SourceMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
+    inverse_binds: ResMut<'w, Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+}
+
+fn prepare_prop_worker(
+    vfs: &source_assets::vpk::Vfs,
+    name: &str,
+    class: &str,
+    known: &Known,
+    config: &hl2_ui::config::Config,
+    allow_bc: bool,
+) -> Result<PrebuiltProp, String> {
+    let prepared = crate::assets::prepare_model_with_options(
+        vfs,
+        name,
+        class,
+        &known.def_names,
+        config,
+        allow_bc,
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    let filtering = config.video.texture_sampling().0;
+    let (prebuilt_images, material_defs) =
+        rendering::model_cache::prebuild_materials(prepared.materials, &known.textures, filtering);
+    let prebuilt_gibs = effects::prebuild_models(prepared.gibs, &material_defs, &known.defs);
+    let empty_faces = BTreeMap::new();
+    let empty_eyes = BTreeMap::new();
+    let draws = prepared.world.model_instances.first().map(|instance| {
+        let asset_key = instance.asset_key();
+        let rig_present = prepared
+            .world
+            .rigs
+            .get(&asset_key)
+            .is_some_and(|r| !r.bones.is_empty() && r.bones.len() < 256);
+        prebuild_body_draws(
+            &prepared.world,
+            instance,
+            0,
+            &BodyPrebuildContext {
+                defs: MaterialDefs {
+                    primary: &material_defs,
+                    secondary: Some(&known.defs),
+                },
+                faces: &empty_faces,
+                eyes: &empty_eyes,
+                cpu_skinning: false,
+                split_faces: !rig_present,
+            },
+        )
+    });
+    Ok(PrebuiltProp {
+        world: prepared.world,
+        hull: prepared.hull,
+        prebuilt_images,
+        material_defs,
+        prebuilt_gibs,
+        draws,
+    })
+}
+
 /// CC_Prop_Physics_Create's model name: "models/" + the argument, ".mdl" by default.
 pub fn model_path(argument: &str) -> String {
     let name = argument.trim().replace('\\', "/").to_lowercase();
@@ -54,60 +218,174 @@ pub fn model_path(argument: &str) -> String {
 }
 /// A prop request's load: on a worker, unless a map prop_physics already brought the model in.
 fn start_job(
-    props: &RuntimeProps,
-    game: &Gameplay,
+    props: &mut RuntimeProps,
+    host: &HostState<'_>,
     cache: &ModelCache,
-    (model, eye, forward): (String, glam::Vec3, glam::Vec3),
+    request: Request,
 ) -> Job {
     let slot: Slot = Arc::default();
-    if game.world.model_physics.contains_key(&format!("{model}#0")) {
+    let key = format!("{}#0", request.model);
+    if host.game.world.model_physics.contains_key(&key)
+        || request
+            .pickup
+            .as_ref()
+            .is_some_and(|e| e.class() != "prop_physics")
+            && host.game.world.model_assets.contains_key(&key)
+    {
         *slot.lock().expect("prop slot") = Some(Err(String::new()));
     } else {
         let vfs = props.vfs.clone();
-        let known = cache.definitions.keys().cloned().collect();
-        let name = model.clone();
+        let known = props.known(cache);
+        let config = host.console.source.config.clone();
+        let allow_bc = host.texture_caps.as_deref().is_some_and(|c| c.bc);
+        let name = request.model.clone();
+        let class = request
+            .pickup
+            .as_ref()
+            .map_or("prop_physics", |e| e.class())
+            .to_owned();
         let out = slot.clone();
-        std::thread::spawn(move || {
-            let result = crate::assets::prepare_model(&vfs, &name, "prop_physics", &known)
-                .map_err(|e| format!("{e:#}"));
+        if let Err(error) = crate::priority::spawn_background("hl2-prop-precache", move || {
+            let result = prepare_prop_worker(&vfs, &name, &class, &known, &config, allow_bc);
             *out.lock().expect("prop slot") = Some(result);
-        });
+        }) {
+            *slot.lock().expect("prop slot") =
+                Some(Err(format!("prop precache thread failed: {error}")));
+        }
     }
     Job {
-        model,
-        eye,
-        forward,
+        request,
         started: std::time::Instant::now(),
         result: slot,
     }
 }
-/// Queued requests start loading; finished loads are merged, placed and drawn.
-#[allow(clippy::too_many_arguments)]
+fn queue_jobs(props: &mut RuntimeProps, host: &mut HostState<'_>, cache: &ModelCache) {
+    let props_to_spawn = std::mem::take(&mut host.game.prop_requests)
+        .into_iter()
+        .map(|(model, eye, forward)| Request {
+            model,
+            placement: ModelPlacement::Aim(eye, forward),
+            pickup: None,
+        });
+    for request in props_to_spawn.chain(std::mem::take(&mut host.game.pickup_requests)) {
+        let job = start_job(props, host, cache, request);
+        props.jobs.push(job);
+    }
+}
+
+fn install_prop_job(
+    commands: &mut Commands,
+    host: &mut HostState<'_>,
+    render: &mut RenderAssets<'_>,
+    job: &Job,
+    result: Result<PrebuiltProp, String>,
+) {
+    let load_ms = job.started.elapsed().as_secs_f64() * 1000.;
+    let (hull, prebuilt_draws) = match result {
+        Ok(prepared) => {
+            render.cache.add_prebuilt_materials(
+                &mut render.images,
+                prepared.prebuilt_images,
+                prepared.material_defs,
+            );
+            render.effects.add_prebuilt_models(
+                prepared.prebuilt_gibs,
+                &render.cache,
+                &mut render.meshes,
+                &mut render.materials,
+            );
+            host.game.merge_model(prepared.world);
+            (Ok(Some(prepared.hull)), prepared.draws)
+        }
+        // Already loaded.
+        Err(e) if e.is_empty() => (Ok(None), None),
+        Err(e) => (
+            Err(format!("Can't create {}: {e}", job.request.model)),
+            None,
+        ),
+    };
+    let started = std::time::Instant::now();
+    let message = hull.and_then(|hull| create(&mut host.game, &mut host.sim, job, hull));
+    let install_ms = started.elapsed().as_secs_f64() * 1000.;
+    let message = match message {
+        Ok(id) => {
+            let world = host.game.world.clone();
+            let (origin, rotation) = (
+                host.game.scene.states[id].origin,
+                host.game.scene.states[id].rotation,
+            );
+            let transform = rendering::entity_transform(origin, rotation);
+            let draws = if let Some(prebuilt) = prebuilt_draws {
+                install_prebuilt_prop_draws(
+                    commands,
+                    (
+                        &mut render.meshes,
+                        &mut render.materials,
+                        &mut render.inverse_binds,
+                    ),
+                    &render.cache,
+                    &world,
+                    (id, transform),
+                    prebuilt,
+                )
+            } else {
+                rendering::build_model_draws(
+                    commands,
+                    (
+                        &mut render.meshes,
+                        &mut render.materials,
+                        &mut render.inverse_binds,
+                    ),
+                    &render.cache,
+                    &world,
+                    id,
+                    transform,
+                    None,
+                )
+            };
+            let class = world.entities[id].class();
+            let body = host.sim.physics.entity_mass(id);
+            let name = world.entities[id].get("targetname");
+            host.game.spawn_log.push(serde_json::json!({
+                "prop":job.request.model,"class":class,"name":name,"entity":id,"draws":draws,
+                "load_ms":load_ms,"install_ms":install_ms,"origin":origin.to_array(),"mass":body
+            }));
+            format!(
+                "Created {class} {} at {:.0} {:.0} {:.0} (entity {id}, {load_ms:.0} ms)",
+                job.request.model, origin.x, origin.y, origin.z
+            )
+        }
+        Err(e) => {
+            host.game
+                .spawn_log
+                .push(serde_json::json!({"prop":job.request.model,"error":e,"load_ms":load_ms}));
+            e
+        }
+    };
+    host.console.source.log(message);
+}
+
+/// Queued requests start loading; finished loads are merged, placed and drawn (at most one new
+/// model install per frame so burst spawns amortize smoothly).
 pub fn poll(
     mut commands: Commands,
     mut props: ResMut<RuntimeProps>,
-    mut game: ResMut<Gameplay>,
-    mut sim: ResMut<Simulation>,
-    mut cache: ResMut<ModelCache>,
-    mut console: ResMut<Console>,
-    mut effects: ResMut<crate::effects::Effects>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<SourceMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    mut inverse_binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+    mut host: HostState<'_>,
+    mut render: RenderAssets<'_>,
 ) {
-    for (model, eye, forward) in std::mem::take(&mut game.prop_requests) {
-        let job = start_job(&props, &game, &cache, (model, eye, forward));
-        props.jobs.push(job);
-    }
-    for id in std::mem::take(&mut game.model_draws) {
-        let world = game.world.clone();
-        let state = &game.scene.states[id];
-        let transform = crate::rendering::entity_transform(state.origin, state.rotation);
-        crate::rendering::build_model_draws(
+    queue_jobs(&mut props, &mut host, &render.cache);
+    for id in std::mem::take(&mut host.game.model_draws) {
+        let world = host.game.world.clone();
+        let state = &host.game.scene.states[id];
+        let transform = rendering::entity_transform(state.origin, state.rotation);
+        rendering::build_model_draws(
             &mut commands,
-            (&mut meshes, &mut materials, &mut inverse_binds),
-            &cache,
+            (
+                &mut render.meshes,
+                &mut render.materials,
+                &mut render.inverse_binds,
+            ),
+            &render.cache,
             &world,
             id,
             transform,
@@ -115,7 +393,12 @@ pub fn poll(
         );
     }
     let mut pending = Vec::new();
+    let mut installed_heavy = false;
     for job in std::mem::take(&mut props.jobs) {
+        if installed_heavy {
+            pending.push(job);
+            continue;
+        }
         let finished = match job.result.lock() {
             Ok(mut slot) => Ok(slot.take()),
             Err(_) => Err(()),
@@ -128,46 +411,8 @@ pub fn poll(
             }
             Err(_) => Err("model loader stopped".into()),
         };
-        let load_ms = job.started.elapsed().as_secs_f64() * 1000.;
-        let message = match result {
-            Ok(prepared) => {
-                cache.add_materials(&mut images, prepared.materials);
-                effects.add_models(prepared.gibs, &cache, &mut meshes, &mut materials);
-                game.merge_model(prepared.world);
-                create(&mut game, &mut sim, &job, Some(prepared.hull))
-            }
-            // Already loaded.
-            Err(e) if e.is_empty() => create(&mut game, &mut sim, &job, None),
-            Err(e) => Err(format!("Can't create {}: {e}", job.model)),
-        };
-        let message = match message {
-            Ok(id) => {
-                let world = game.world.clone();
-                let (origin, rotation) =
-                    (game.scene.states[id].origin, game.scene.states[id].rotation);
-                let transform = crate::rendering::entity_transform(origin, rotation);
-                let draws = crate::rendering::build_model_draws(
-                    &mut commands,
-                    (&mut meshes, &mut materials, &mut inverse_binds),
-                    &cache,
-                    &world,
-                    id,
-                    transform,
-                    None,
-                );
-                game.spawn_log.push(serde_json::json!({"prop":job.model,"entity":id,"draws":draws,"load_ms":load_ms,"origin":origin.to_array()}));
-                format!(
-                    "Created prop_physics {} at {:.0} {:.0} {:.0} (entity {id}, {load_ms:.0} ms)",
-                    job.model, origin.x, origin.y, origin.z
-                )
-            }
-            Err(e) => {
-                game.spawn_log
-                    .push(serde_json::json!({"prop":job.model,"error":e,"load_ms":load_ms}));
-                e
-            }
-        };
-        console.source.log(message);
+        installed_heavy = result.is_ok();
+        install_prop_job(&mut commands, &mut host, &mut render, &job, result);
     }
     props.jobs = pending;
 }
@@ -180,11 +425,25 @@ fn create(
     job: &Job,
     hull: Option<(glam::Vec3, glam::Vec3)>,
 ) -> Result<usize, String> {
-    let key = format!("{}#0", job.model);
+    if let Some(entity) = job.request.pickup.clone() {
+        if entity.class() == "prop_physics"
+            && !game
+                .world
+                .model_physics
+                .contains_key(&format!("{}#0", job.request.model))
+        {
+            return Err(format!(
+                "Can't create {}: the model has no physics (.phy)",
+                job.request.model
+            ));
+        }
+        return create_model_entity(game, &mut sim.physics, &job.request, entity);
+    }
+    let key = format!("{}#0", job.request.model);
     if !game.world.model_physics.contains_key(&key) {
         return Err(format!(
             "Can't create {}: the model has no physics (.phy)",
-            job.model
+            job.request.model
         ));
     }
     let (mins, maxs) = match hull {
@@ -201,17 +460,20 @@ fn create(
             })
             .ok_or("model missing")?,
     };
-    let end = job.eye + job.forward * hl2_simulation::ai::spawn::MAX_TRACE_LENGTH;
+    let ModelPlacement::Aim(eye, forward) = job.request.placement else {
+        return Err("Prop request has no aim placement".into());
+    };
+    let end = eye + forward * hl2_simulation::ai::spawn::MAX_TRACE_LENGTH;
     let trace = sim
         .physics
-        .npc_trace_hull(job.eye, end, Hull { mins, maxs }, Query::default());
+        .npc_trace_hull(eye, end, Hull { mins, maxs }, Query::default());
     if trace.trace.fraction >= 1. || trace.trace.all_solid {
         return Err(format!(
             "Can't create {}: no surface along the aim",
-            job.model
+            job.request.model
         ));
     }
-    let origin = job.eye + (end - job.eye) * trace.trace.fraction + trace.trace.normal;
+    let origin = eye + (end - eye) * trace.trace.fraction + trace.trace.normal;
     let id = game.world.entities.len();
     let entity = modkit_core::Entity {
         properties: [
@@ -221,7 +483,7 @@ fn create(
                 format!("{:.10} {:.10} {:.10}", origin.x, origin.y, origin.z),
             ),
             ("angles", "0 0 0".to_owned()),
-            ("model", job.model.clone()),
+            ("model", job.request.model.clone()),
             ("fademindist", "-1".to_owned()),
             ("fademaxdist", "0".to_owned()),
             ("fadescale", "1".to_owned()),
@@ -234,7 +496,7 @@ fn create(
     };
     let instance = modkit_core::ModelInstance {
         background: false,
-        model: job.model.clone(),
+        model: job.request.model.clone(),
         origin,
         angles: glam::Vec3::ZERO,
         skin: 0,
@@ -246,7 +508,53 @@ fn create(
         entity: Some(id),
     };
     game.insert_entity(entity, Some(instance), &mut sim.physics)
-        .map_err(|e| format!("Can't create {}: {e}", job.model))
+        .map_err(|e| format!("Can't create {}: {e}", job.request.model))
+}
+
+/// Install a loose model at its supplied origin or at the pickup aim ray's hit.
+fn create_model_entity(
+    game: &mut Gameplay,
+    physics: &mut hl2_simulation::physics::Physics,
+    request: &Request,
+    mut entity: modkit_core::Entity,
+) -> Result<usize, String> {
+    let origin = match request.placement {
+        ModelPlacement::At(origin) => origin,
+        ModelPlacement::Aim(eye, forward) => {
+            let hit = physics
+                .impact_ray(eye, forward, hl2_simulation::ai::spawn::MAX_TRACE_LENGTH)
+                .ok_or("No surface along the aim")?;
+            hit.position + glam::Vec3::Z * 12.
+        }
+    };
+    let angles = entity
+        .get("angles")
+        .and_then(modkit_core::parse_vec3)
+        .unwrap_or_default();
+    let instance = modkit_core::ModelInstance {
+        background: false,
+        model: request.model.clone(),
+        origin,
+        angles,
+        skin: 0,
+        body: 0,
+        scale: 1.,
+        kind: entity.class().into(),
+        solid: true,
+        solid_mode: None,
+        entity: Some(game.world.entities.len()),
+    };
+    entity.properties.retain(|(key, _)| {
+        !key.eq_ignore_ascii_case("origin") && !key.eq_ignore_ascii_case("model")
+    });
+    entity.properties.extend([
+        (
+            "origin".into(),
+            format!("{} {} {}", origin.x, origin.y, origin.z),
+        ),
+        ("model".into(), request.model.clone()),
+    ]);
+    game.insert_entity(entity, Some(instance), physics)
 }
 
 #[cfg(test)]

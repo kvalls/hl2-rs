@@ -25,26 +25,15 @@ pub(super) const FIXED: &[&str] = &[
     "ui/buttonrollover.wav",
     "ui/buttonclick.wav",
     "ui/buttonclickrelease.wav",
-    "Grenade.Blip",
-    "Grenade.ImpactHard",
     "HL2Player.BurnPain",
     // hl2_player.cpp FlashlightTurnOn / FlashlightTurnOff.
     hl2_simulation::flashlight::SOUND_ON,
     hl2_simulation::flashlight::SOUND_OFF,
+    hl2_simulation::flashlight::SPRINT_START,
+    hl2_simulation::flashlight::SPRINT_NO_POWER,
     "Player.PlasmaDamage",
     "Player.SonicDamage",
     "Flesh.BulletImpact",
-    // weapon_crossbow.cpp CCrossbowBolt::BoltTouch.
-    "Weapon_Crossbow.BoltHitWorld",
-    "Weapon_Crossbow.BoltHitBody",
-    "Weapon_Crossbow.BoltSkewer",
-    // weapon_rpg.cpp CMissile::IgniteThink.
-    "Missile.Ignite",
-    // weapon_physcannon.cpp GetMotorSound (a looping CSoundPatch).
-    hl2_simulation::weapon_physcannon::MOTOR_SOUND,
-    // weapon_bugbait.cpp squeeze, grenade_bugbait.cpp splat.
-    "Weapon_Bugbait.Splat",
-    "GrenadeBugBait.Splat",
     // Metrocop baton hits (weapon_stunstick.txt SoundData melee_hit/melee_miss).
     "Weapon_StunStick.Melee_Hit",
     "Weapon_StunStick.Melee_Miss",

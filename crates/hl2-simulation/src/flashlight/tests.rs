@@ -140,3 +140,53 @@ fn low_power_narrows_and_flickers() {
     let (_, fov) = flicker(1., 1.);
     assert!(fov < FOV - 10.);
 }
+
+#[test]
+fn sprint_drains_only_while_moving_and_needs_a_new_press_after_exhaustion() {
+    let mut light = Flashlight::new(true);
+    let mut context = Context {
+        suit: true,
+        ..Default::default()
+    };
+    assert!(light.sprint(true, true, false, 0.));
+    light.update(1., context);
+    assert_eq!(light.suit_power.power, 100.);
+    assert_eq!(light.sounds, [SPRINT_START]);
+
+    assert!(light.sprint(true, true, true, 0.));
+    context.now = 8.;
+    light.update(8., context);
+    assert_eq!(light.suit_power.power, 0.);
+    assert!(!light.sprint(true, true, true, 8.));
+    assert!(!light.sprint(false, true, false, 8.));
+    assert!(!light.sprint(true, true, true, 8.));
+    assert_eq!(light.sounds, [SPRINT_START, SPRINT_NO_POWER]);
+
+    context.now = 8.25;
+    light.update(0.25, context);
+    assert_eq!(light.suit_power.power, 0.);
+    context.now = 9.5;
+    light.update(1., context);
+    assert_eq!(light.suit_power.power, 12.5);
+    assert!(!light.sprint(true, true, true, 9.5));
+    assert!(!light.sprint(false, true, false, 9.5));
+    assert!(light.sprint(true, true, true, 9.5));
+}
+
+#[test]
+fn sprint_shares_legacy_power_but_episode_two_flashlight_has_its_own_battery() {
+    let context = Context {
+        suit: true,
+        ..Default::default()
+    };
+    for (legacy, expected_power) in [(true, 85.278), (false, 87.5)] {
+        let mut light = Flashlight::new(legacy);
+        light.turn_on(context);
+        assert!(light.sprint(true, true, true, 0.));
+        light.update(1., context);
+        assert!((light.suit_power.power - expected_power).abs() < 1e-3);
+        assert!(light.on);
+        assert!(!light.sprint(true, false, false, 1.));
+        assert!(!light.suit_power.sprinting());
+    }
+}

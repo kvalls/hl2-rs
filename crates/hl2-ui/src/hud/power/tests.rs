@@ -33,36 +33,36 @@ fn chunk_rounding_drives_low_power_at_chunk_boundaries() {
 fn charge_device_and_low_events_fire_once_per_transition() {
     let mut state = PowerState::default();
     assert_eq!(
-        state.transitions(100., false, false, false),
+        state.transitions(100., 0, false, false),
         [Some("SuitAuxPowerMax"), None, None]
     );
     assert_eq!(
-        state.transitions(99., true, false, false),
+        state.transitions(99., 1, false, false),
         [
             Some("SuitAuxPowerNotMax"),
             Some("SuitAuxPowerOneItemActive"),
             Some("SuitAuxPowerIncreasedAbove25")
         ]
     );
-    assert_eq!(state.transitions(90., true, false, false), [None; 3]);
+    assert_eq!(state.transitions(90., 1, false, false), [None; 3]);
     assert_eq!(
-        state.transitions(24., true, true, false)[2],
+        state.transitions(24., 1, true, false)[2],
         Some("SuitAuxPowerDecreasedBelow25")
     );
     assert_eq!(
-        state.transitions(23., false, true, false)[1],
+        state.transitions(23., 0, true, false)[1],
         Some("SuitAuxPowerNoItemsActive")
     );
     assert_eq!(
-        state.transitions(30., false, false, false)[2],
+        state.transitions(30., 0, false, false)[2],
         Some("SuitAuxPowerIncreasedAbove25")
     );
     assert_eq!(
-        state.transitions(100., false, false, false)[0],
+        state.transitions(100., 0, false, false)[0],
         Some("SuitAuxPowerMax")
     );
     assert_eq!(
-        state.transitions(100., false, false, true)[1],
+        state.transitions(100., 0, false, true)[1],
         Some("SuitAuxPowerNoItemsActive")
     );
 }
