@@ -36,6 +36,7 @@ pub mod npc_makers;
 pub mod npc_weapons;
 pub mod phys_explosion;
 pub mod player_damage;
+pub mod player_ladders;
 pub mod player_pickup;
 pub mod projectiles;
 pub mod ragdolls;

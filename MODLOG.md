@@ -41,6 +41,109 @@
 - Still broken or not tested — None of the three new gaps is tested in play. Whether the installed models carry IK chains is not checked. O53 is unmeasured.
 - Next — Measure O53 with its listed scenes. Then take stair smoothing, the smallest of the new retail gaps.
 
+## 2026-12-05 — Sprint stamina
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Sprint requires the HEV suit and 10% auxiliary power on a fresh press. Moving drains 12.5%
+  per second and exhaustion drops the player to normal running speed. Stillness avoids sprint
+  drain. Crouching, swimming, climbing, and carry speed limits block sprint.
+- Sprint shares the legacy flashlight pool. Episode Two retains a separate flashlight battery.
+  The auxiliary HUD uses the installed sprint label and the game plays the owned start and
+  insufficient-power cues.
+- Workspace validation and the packaged movement, footsteps and power HUD replays passed on
+  macOS. A plaza replay verified the unsuited speed, no idle drain, recharge while holding
+  Sprint after exhaustion, and 190 to 320 units/s on a new press after recovery.
+- Fixed 1080p plaza camera on M1 Pro Metal, 365 measured frames per run, averaged 21.76 ms
+  before and 19.45 ms after. This idle pair measures run-to-run variation as well as the code.
+  Native retail and Windows runtime were **not tested**.
+
+## 2026-12-05 — Water surfaces and basic swimming
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Decode Water VMTs and their DX90 overrides on the map worker. Render animated normals and
+  baked cubemap reflections, with a scene copy for refractive water. The opaque and transparent
+  draws still share a pass on views without transmissive work. Water Detail switches live.
+- Keep water and slime BSP brushes out of solid collision. Immersion selects swimming at
+  waist depth. Water adds drag, pitched movement, idle sinking and ascent on Jump. Shallow
+  steps use the owned water surface and swim strokes use the owned `Player.Swim` sound.
+- Packaged macOS captures covered the canal pool in `d1_canals_03` and the coast in
+  `d2_coast_03`. The canal replay confirmed swim motion and a started wade sample from
+  `Player.Swim`. Movement, footsteps and campaign replays passed.
+- One fixed 1080p run per package/settings combination, 372 measured frames each on M1 Pro
+  Metal. Canal pool averaged 19.79 ms before, 19.59 ms with Simple water and 19.56 ms with
+  refractive water. The dry plaza averaged 19.93 ms before and 19.73 ms after. These isolated
+  runs do not establish a performance gain.
+- Planar reflections, depth-aware shores, underwater fog/warp, water ledge jumps, drowning,
+  weapon restrictions and exact water sound cadence remain in the retail backlog. Native
+  retail and Windows runtime comparison were **not tested**.
+
+## 2026-12-05 — Complete player ladder sounds, hints and brush movement
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Added BSP contents ladders to the player’s climbing path and kept the volume query separate
+  from solid collision. Authored ladders play the installed mount cue. Both types use the
+  ladder surface, alternating steps at 60 units/s or faster with a 450 ms interval.
+- Added `sv_ladder_useonly` (default `0`). In Use-only mode, the nearby authored ladder hint
+  reads `#Valve_Hint_Ladder` and resolves the current Use binding. The hint has a 60 s cooldown.
+- Verified in packaged macOS builds: Nova Prospekt brush contact, climb, idle and jump-off,
+  the localized plaza hint, and mount and alternating ladder sample starts in the canals trace.
+  The first audio trace contained requests without sample starts. Map preparation now
+  precaches the mount and step cues on maps with ladder data.
+- Fixed 1080p Ravenholm camera at (4177, -2624, -3672) measured 19.75 → 19.71 ms/frame
+  over 305 samples per package. This is an idle pair and does not establish a speedup.
+- Native retail and Windows runtime comparison were **not tested**.
+
+## 2026-12-05 — Climb map-authored player ladders
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Added the authored ladder line, forced mount and dismount, climb direction, jump-off, and
+  `Enable` / `Disable` and mount/dismount outputs. The regular mover handles off-ladder steps.
+- Packaged macOS checks used the plaza ladder in `d1_trainstation_02` and the 624-unit shaft
+  ladder in `d1_canals_03`. The ladder test covers a disabled start, climbing, blocked exits,
+  departure from an entry end, and jumping off. Strict Clippy, formatting and architecture checks passed.
+- A full swept mount rejected the lower plaza approach. Using destination hull checks for the
+  forced paths restored it and the upper exit in the canals. The entry-end check keeps a player
+  who is moving toward the opposite end from immediately auto-dismounting.
+- One 425-frame packaged 1080p idle pair on the plaza landing measured 21.88 ms before and
+  21.88 ms after. This is an idle sample, with no estimate for the cost during live climbing.
+- Ladder audio, hints and collision on brush-only ladders remain open. Native retail and Windows
+  runtime were **not tested**.
+
+## 2026-12-05 — Render authored upright grass and detail sprites
+
+- Load BSP v4 detail records and their worldspawn atlas. The map worker builds static
+  per-leaf batches; the render view faces each upright sprite toward its own camera and
+  fades it from 800 to 1200 Source units. Whole batches outside that range are culled.
+  Unsupported shapes and malformed detail data are reported with the map metadata.
+- Parser checks passed for ordinary and compressed game lumps, malformed records and
+  installed plaza data. Renderer tests covered rectangle anchoring, atlas mirroring, baked
+  color and the squared-distance fade. Packaged Metal captures show grass in
+  `d1_trainstation_02` (3,622 sprites, 66 leaves) and `d2_coast_03` (24,437 sprites,
+  212 leaves). Campaign, map-console, menu backgrounds and movement replays passed.
+- Packaged 1920×1080 fixed-camera means (612 measured frames each) were 21.58 → 21.51 ms
+  at the in-bounds plaza park camera and 21.68 → 21.59 ms at the coast tunnel spawn
+  with no nearby foliage visible. Preparing the detail meshes and atlas took 1.53 ms
+  and 3.94 ms respectively. The separate outdoor coast capture verified visible grass
+  and weeds. The small frame-time differences do not establish a speedup.
+- Detail model and cross/tri records, fully aligned orientations, sway, controller inputs
+  and animated lightstyles remain open. Native retail and Windows runtime comparisons
+  and sustained outdoor coast timing were **not tested**.
+
+## 2026-12-05 — Map-authored glow and additive sprite materials
+
+- The map loader resolves the materials named by its supported `env_sprite` entities,
+  including sprites hidden until `ShowSprite`. Additive and glow variants use one texture
+  per material. Materials shared with weapon and scanner effects keep their existing draw variants.
+- The simulation test covers visibility, inputs and both draw modes. The host tests use assets
+  from `d1_eli_01`, `d2_coast_07` and `d2_prison_08`. Mac packaged checks passed for the
+  canals lamp, crossbow, frag, and ball, fire and smoke particles. The packaged 1080p
+  `d1_eli_01` capture shows the lamp halo that was missing before.
+- At the fixed lab camera (eye -1704, 1920, -2561, yaw 180), two 792-frame Metal samples
+  measured 19.67 and 21.15 ms/frame before, and 19.61 and 21.57 ms/frame after.
+  Run-to-run variation was larger than the change in the mean. The feature uses the effect pass.
+- Other sprite render modes, orientation, animation, exact occlusion and HDR color scale
+  remain open. Live retail comparison and Windows runtime were **not tested**.
+
 ## 2026-12-04 — HL2 walkthrough objectives plan and box reach targets
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (four read-only review subagents and their verifiers, same model). A first seven-map draft of the plan came from another assistant (model not recorded) and was replaced.

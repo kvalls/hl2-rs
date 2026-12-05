@@ -18,6 +18,9 @@ pub(super) fn before_gameplay_tick(
     game: &mut Gameplay,
     ui: Option<&mut Console>,
 ) {
+    if let Some(ui) = ui.as_deref() {
+        game.scene.trains.player_ladders.use_only = ui.source.ladder_use_only;
+    }
     if !game.scene.commentary.enabled {
         return;
     }

@@ -14,6 +14,7 @@ pub struct Bsp {
     lumps: Vec<Vec<u8>>,
     pub lump_versions: Vec<u32>,
     pub static_props: Vec<modkit_core::ModelInstance>,
+    details: Result<crate::details::DetailProps, String>,
     lightmaps: Vec<modkit_core::Lightmap>,
     face_lighting: Vec<Option<crate::lighting::FaceLight>>,
     lightmap_styles: Vec<modkit_core::StyledLightmap>,
@@ -34,7 +35,7 @@ impl SkyVisibility {
     }
 }
 /// A lump as stored: raw, or LZMA-compressed (`LZMA` header).
-fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
+pub(crate) fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
     if !raw.starts_with(b"LZMA") {
         return Ok(raw.to_vec());
     }
@@ -97,6 +98,7 @@ impl Bsp {
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             version: 20,
             revision: 0,
             lumps: vec![Vec::new(); 64],
@@ -134,12 +136,17 @@ impl Bsp {
             face_lighting,
             lightmap_styles,
             static_props: crate::models::static_props(data, &lumps[35])?,
+            details: crate::details::read(data, &lumps[35]).map_err(|error| format!("{error:#}")),
             version,
             revision: u32le(data, 1032)?,
             lumps,
             lump_versions,
             hdr,
         })
+    }
+    /// Moves the authored detail data into map preparation without retaining a second copy.
+    pub fn take_detail_props(&mut self) -> Result<crate::details::DetailProps, String> {
+        std::mem::replace(&mut self.details, Ok(Default::default()))
     }
     pub fn lump(&self, id: usize) -> &[u8] {
         &self.lumps[id]
@@ -330,13 +337,7 @@ impl Bsp {
             &mut world.overlays,
             &mut world.warnings,
         );
-        collect_model_brushes(
-            tables,
-            model,
-            model_index == 0,
-            &mut world.brushes,
-            &mut world.brush_side_materials,
-        )?;
+        collect_model_brushes(tables, model, model_index == 0, &mut world)?;
         if model_index == 0 {
             world.warnings.push(format!("{} displacement surfaces have triangle collision; neighbor seams still need validation", built.displacement_count));
             world.warnings.push(
@@ -822,8 +823,7 @@ fn collect_model_brushes(
     tables: &BspTables<'_>,
     model: &[u8],
     is_world_model: bool,
-    out_brushes: &mut Vec<Brush>,
-    out_side_materials: &mut Vec<Vec<String>>,
+    world: &mut World,
 ) -> Result<()> {
     let mut stack = vec![i32le(model, 36)?];
     let mut visited = BTreeSet::new();
@@ -858,7 +858,10 @@ fn collect_model_brushes(
         // World brushes that block anything (MASK_PLAYERSOLID / MASK_NPCSOLID /
         // MASK_SOLID): solid, window (0x2), grate (0x8: chain-link and scissor gates)
         // and player/monster clips; water, ladders and the like stay out.
-        if is_world_model && contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) == 0 {
+        let ladder = is_world_model && contents & modkit_core::CONTENTS_LADDER != 0;
+        let solid = !is_world_model || contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) != 0;
+        let liquid = is_world_model && contents & modkit_core::CONTENTS_LIQUID != 0;
+        if !solid && !ladder && !liquid {
             continue;
         }
         let start = usize::try_from(i32le(b, 0)?)?;
@@ -876,6 +879,9 @@ fn collect_model_brushes(
                     .get(u16le(side, 0)? as usize)
                     .context("brush plane index")?,
             );
+            if !solid {
+                continue;
+            }
             // dbrushside_t texinfo (offset 2); -1 (TEXINFO_NODE) has no material.
             let ti = i16::from_le_bytes([side[2], side[3]]);
             side_materials.push(if ti < 0 {
@@ -884,11 +890,25 @@ fn collect_model_brushes(
                 tables.texinfo_material(ti).unwrap_or_default()
             });
         }
-        out_side_materials.push(side_materials);
-        out_brushes.push(Brush {
-            planes: ps,
-            contents,
-        });
+        if ladder {
+            world.ladder_brushes.push(Brush {
+                planes: ps.clone(),
+                contents,
+            });
+        }
+        if liquid {
+            world.water_brushes.push(Brush {
+                planes: ps.clone(),
+                contents,
+            });
+        }
+        if solid {
+            world.brush_side_materials.push(side_materials);
+            world.brushes.push(Brush {
+                planes: ps,
+                contents,
+            });
+        }
     }
     Ok(())
 }
@@ -1014,6 +1034,7 @@ mod tests {
             lumps,
             lump_versions,
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             lightmaps: Vec::new(),
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),

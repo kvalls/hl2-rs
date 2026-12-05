@@ -20,6 +20,7 @@ mod animated;
 pub use animated::{AnimatedMesh, present_entities};
 mod cpu_skin;
 pub(crate) mod cubemaps;
+pub(crate) mod detail_props;
 pub(crate) mod drawing;
 pub(crate) mod face_flex;
 pub(crate) mod face_split;
@@ -46,6 +47,7 @@ pub(crate) mod runtime;
 pub(crate) mod runtime_prebuilt;
 pub(crate) mod simple_pass;
 pub mod variant_warmup;
+pub(crate) mod water;
 mod weapons;
 use map_draw::{MapDrawContext, insert_map_draw_components};
 pub(crate) use map_geometry::MapGeometry;
@@ -393,12 +395,15 @@ pub fn spawn_map_filtered(
     let pages = lightstyles::upload(&loaded.world, images);
     let lightmaps = pages.handles().to_vec();
     commands.insert_resource(pages);
-    commands.insert_resource(cubemaps::upload(
-        &loaded.cubemaps,
-        images,
-        &mut uploaded.handles,
-        filtering,
-    ));
+    let cubes = cubemaps::upload(&loaded.cubemaps, images, &mut uploaded.handles, filtering);
+    water::install(
+        std::mem::take(&mut loaded.water),
+        &uploaded,
+        &cubes,
+        &black_cube,
+        commands,
+    );
+    commands.insert_resource(cubes);
     let prepare_cx = mesh_build::PrepareContext {
         loaded,
         uploaded: &uploaded,

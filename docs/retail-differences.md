@@ -28,6 +28,42 @@ Done before this file existed (MODLOG 2026-11-30):
 - translucent surfaces (the plaza's additive light-shaft models) cast flashlight shadows;
 - static infodecals mirrored left to right on faces with mirrored texture axes.
 
+## Port order by implementation effort
+
+Ranked from the smallest changes to the largest integrations. This order accounts for
+what HL2-RS already has and how much of the reference implementation can be reused.
+The rows below still own feature status and verification. Ladders and sprint are already
+implemented. The water and grass entries here cover their remaining work.
+
+| Rank | Gap | First bounded change |
+|---|---|---|
+| 1 | HDR sky faces from `$hdrbasetexture` | Reuse the existing half-float VTF and HDR sky upload paths. Check the orange swirl in `ep1_background01`. |
+| 2 | `env_lightglow` and remaining `env_sprite` presentation | Feed authored halo distance and size into the existing glow quads. Follow with upright and oriented sprites, blend modes and frame animation. |
+| 3 | `trigger_push` and `trigger_teleport` | Add player handling to the existing brush-trigger path. Cover entities and physics bodies as a second slice. |
+| 4 | Overlays on displacements | Project and clip to the raised terrain triangles using the existing overlay builder. |
+| 5 | `$detail` textures | Wire a second tiled texture and the common blend modes into world materials, then cover model materials. |
+| 6 | Remaining grass and foliage modes | Extend the current detail-sprite batches with fixed and fully facing cards, cross/tri shapes and sway. Spawn detail models through the static-prop path without collision. Detail lightstyles need separate work. |
+| 7 | World fog, then 3D-sky fog | Share the authored range, density and directional blend across world materials. Add an independent sky-camera range and colour, then extend coverage to decals and effects. |
+| 8 | Water movement and HEV oxygen | Add the ledge-exit trace first. Follow with water weapon restrictions, drowning and oxygen using the existing immersion, damage and suit-power state. Entry and exit sounds need their own checks. |
+| 9 | Static-prop reflections and self-illumination masks | Reuse existing model cubemap selection for static props and add the separate emission mask. Check the Fresnel branch independently. |
+| 10 | Stereo panning | Adapt left/right gain to the existing spatial mixer and verify moving voices and ambient loops. |
+| 11 | Pickup history and wall chargers | Feed pickup events into the HUD history panel. Add charger use, transfer, sounds and gauge state using campaign rules. |
+| 12 | Sparks, shooter debris and fire | Add `env_spark` and `env_shooter` through existing effects and gib paths. Follow with visible `env_fire` and its source logic. |
+| 13 | Ropes and cables | Load linked anchors and render static sag first. Add wind sway and moving endpoints once that path is verified. |
+| 14 | Model lighting, `$phong`, rim light and lightwarp | Add the material inputs in separate passes. Keep each variant opt-in and check character and viewmodel lighting. |
+| 15 | Animated material proxies and terrain blends | Start with AnimatedTexture and TextureScroll. Follow with the other proxies and `$blendmodulatetexture` / `$bumpmap2`. |
+| 16 | Steam, dust and smoke | Start with `env_steam`, dust emitters and `env_smokestack`. Map-wide smoke volumes and precipitation need further work. |
+| 17 | Generic glass refraction, then breakable glass | Adapt scene-colour distortion from the water path. Handle material parameters, then add pane damage, collision changes and shards separately. |
+| 18 | Baked static-prop vertex lighting and bumped world lightmaps | Port the VHV decode and vertex association as one slice. Keep directional lightmap decode and shading in another. |
+| 19 | Underwater rendering and planar water reflections | Use the fog path for submerged views and the scene copy for the underwater overlay. Depth-aware shores and mirrored world/entity views need extra rendering and frame-time checks. |
+| 20 | Campaign set-piece spawners | Start with the available `env_headcrabcanister` and `env_entity_maker` patterns. Fit them to campaign NPC spawning and entity I/O. |
+
+`env_sun` needs its own disc, overlay and occlusion work. HDR bloom already runs, so any
+bloom changes should come from a native scene comparison. General DSP and sound-mixer
+behavior, full campaign vehicles, saves and entity transfer, squad AI, credits and
+achievements still belong to their own backlog rows. Small local fixes such as the HUD
+font scheme and existing command bindings are independent of this port order.
+
 ## HUD, GameUI and input (current scope)
 
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
@@ -40,7 +76,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | No outro credits | `env_credits` `RollOutroCredits` scrolls `scripts/credits.txt` in `HudCredits`. | Only intro credits and the logo (`entities/inputs/env.rs` notes "RollOutroCredits is not in"). | d3_breen_01, credits; code comment only | open |
 | No Geiger counter | `HudGeiger` clicks faster near radiation (`trigger_hurt` with DMG_RADIATION). | Radiation only reaches the damage indicator. | 8 maps; not tracked | open |
 | Load/Save Game and Achievements are placeholders | Working dialogs, autosaves, quick saves and unlock popups. | Disabled placeholders; no save system. | Tracked in docs/gameui.md and README | open |
-| No code-driven hint panel | `HudHintDisplay` shows hints sent by code (ladder, jeep, airboat keys). | Only `env_hudhint` key hints. | Not tracked | open |
+| Vehicle hints | `HudHintDisplay` shows code-driven jeep and airboat key hints. | Map-authored key hints and the code-driven ladder hint work. | Not tracked | open |
 | Common console commands missing | `bind`/`unbind`/`unbindall`, `god`, `buddha`, `kill`, `cvarlist`, `changelevel`, `save`/`load`, `cl_drawhud`, `incrementvar`. | None registered; bindings come only from the Keyboard page and config. | README: "the full Source command registry" | open |
 | `env_message` sound (**partial**) | `messagesound` plays with the message. | Not played. No installed HL2, Episode One or Episode Two map sets it, so normal play never shows it. | Code comment only | open |
 | Aim assist (**partial**) | On Easy and Normal, weapons fire along `GetAutoaimVector`; the reticle is not normally shown on PC. | `m_autoaim_*` / `sk_autoaim_*` are stored only; shots go straight. | Tracked in docs/gameui.md and STATUS | open |
@@ -48,23 +84,27 @@ Done before this file existed (MODLOG 2026-11-30):
 
 ## World rendering
 
+The [retail world fidelity plan](DESIGN.md#retail-world-fidelity-2026-12-05) gives the
+implementation order and scene checks for these rendering and traversal gaps.
+
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
-| Detail props (grass, weeds) | Camera-facing sprites from the `dprp` game lump with the worldspawn `detailmaterial`, distance-faded. The plaza's fenced park shows grass. | Only the `sprp` static-prop lump is read; no detail sprites. | 78 of 79 maps; d1_trainstation_02 has 3,622 records. DESIGN 11c, STATUS | open |
+| Detail props (grass, weeds) (**partial**) | Camera-facing sprites from the `dprp` game lump with the worldspawn `detailmaterial`, distance-faded. The plaza's fenced park shows grass. | Upright sprite records render from the authored atlas with baked lighting and per-view distance fading. Plaza and coast captures show grass and weeds. Model records, fixed and fully aligned sprites, cross/tri shapes, sway and lightstyles remain open. | 78 of 79 maps; d1_trainstation_02 has 3,622 upright records. MODLOG "Render authored upright grass and detail sprites" | partial (2026-12-05): remaining detail modes and native comparison |
 | Map fog | `env_fog_controller` fog on world and models; `sky_camera` fog on the 3D sky. d1_trainstation_02: colour 223 216 173, start 512, end 20000. | None; only monitor cameras read fog keys, for their far plane. | 69 of 79 maps; README. Episodic too: ep1_background01 `fog` 22 21 32, 500-6000, and `sky_camera` fog 222 169 69 / 72 80 98 (fogblend 1), 10000-100000 at scale 16 | open |
-| Water | `Water` shader: reflection and refraction targets, scrolling normal map, underwater fog, `water_lod_control`. | No water path. A water VMT without `$basetexture` or `$refracttinttexture` fails planning and draws the missing-texture image. | 42-43 VMTs, 29 maps (canals, coast); README | open |
+| Water (**partial**) | `Water` shader: reflection and refraction targets, scrolling normal map, underwater fog, `water_lod_control`. | World surfaces use animated normal maps, cubemap reflections, and opaque scene refraction on eligible materials. Water Detail switches between Simple and refractive tiers. Planar world/entity reflections, depth-aware shores, underwater fog and overlay remain open. | 42-43 VMTs, 29 maps (canals, coast) | partial (2026-12-05) |
+| Swimming and water contents (**partial**) | Entering water changes movement, breathing, water jumps and weapon behavior according to immersion. | BSP water and slime classify feet, waist and eye immersion. Waist-depth swimming uses drag, pitched movement, idle sinking and Jump to rise. Water jumps over ledges, drowning and weapon behavior remain open. | Canals and Highway 17 maps | partial (2026-12-05) |
 | Ropes and cables | `keyframe_rope` / `move_rope` draw sagging, wind-swayed `Cable` splines. | Not drawn. | 1,704 + 714 entities in 67 maps (46 on d1_trainstation_02); README as a physics leftover | open |
 | Bumped diffuse lighting | Bumped lightmaps (three basis directions) on world brushes; per-pixel bump on models. | `$bumpmap` only bends the world envmap; only the first of the four bumped lightmaps is used. | README | open |
 | `$detail` textures | A tiled detail layer at `$detailscale` over the base (`$detailblendmode`). | Ignored. | About 1,056 VMTs; not tracked. Episode One model materials use it too: `models/props_combine/combine_innerwall001` (`detail/metal_detail_01`) and `models/props_debris/concretefloor013a` (`detail/noise_detail_01`), both in the ep1_background01 menu view | open |
 | `$phong`, `$rimlight`, `$lightwarptexture` | Specular and rim light on characters and viewmodels. | Not implemented. | 76 VMTs; features.md "bump/specular ... absent" | open |
 | Material proxies | AnimatedTexture flipbooks, Sine, TextureScroll, GaussianNoise and TextureTransform on any material. | Only bounded cases: monitors, the PlayerProximity chain, sky TextureTransform, beam alpha. | README: "many material proxies" | open |
-| Refraction | `Refract` distorts the scene behind glass, the Combine shield and lenses. | No framebuffer copy; `$refracttinttexture` is drawn as a flat base, others get the missing texture. | README: "water/refraction" | open |
+| Refraction | `Refract` distorts the scene behind glass, the Combine shield and lenses. | Water can copy the opaque scene. Generic `Refract` still draws `$refracttinttexture` as a flat base or falls back to the missing texture. | README: "water/refraction" | open |
 | Overlays on displacements | `info_overlay` fragments are also built on displacements (road marks, dirt on terrain). | Brush faces only (`source-assets` overlays module). | features.md | open |
 | Model envmaps and lighting (**partial**) | VertexLitGeneric and brush-entity `$envmap`; the plaza's Combine wall reads darker and higher-contrast with a green door light. | Models use the ambient cube and up to four lights (implemented). Entity, weapon and NPC-weapon models reflect their nearest `env_cubemap`; static props never reflect, e.g. ep1_background01's `combine_innerwall001` walls. The plaza wall is lighter and flatter, and the green light's source was not found. | README | open |
 | Sun and light glows | `env_sun` sun disc and overlay; `env_lightglow` halos. | Neither class. d1_trainstation_02 has an `env_sun`. | Not tracked | open |
 | Smoke, steam, dust | `func_smokevolume`, `env_steam`, `env_smokestack`, `func_dustmotes`, `func_dustcloud`. | None. | env_steam 70 in 16 maps, env_smokestack 25 in 9, func_smokevolume 102 in 35; episodic func_smokevolume about 42 in 11 maps (entity text scan). ep1_background01's `smoke` volume (Color1 227 228 205, density .15, 800-unit particles) matches the grey haze around the Citadel in the owner's retail menu capture (attribution not tested); README lists fire only | open |
 | Sparks and splashes | `env_spark` showers with sound, `env_splash`, `env_shooter` debris. | None as map entities; weapon and NPC sparks exist. | env_spark 269 in 42 maps; not tracked | open |
-| `env_sprite` materials | Any sprite named by `model`. | A fixed preload list (flare1, glow01, glow06 plus effect lists); others such as glow02, light_glow01 and glow03 never appear. | env_sprite module header | open |
+| Map-authored env_sprite materials (**partial**) | Any sprite named by `model`. | Map loading resolves authored materials for modes 3, 5 and 9, including sprites initially hidden. Verified assets include glow02, glow03 and light_glow01. Opaque/blended modes, frame animation, glow proxy size and HDR scale remain open. | MODLOG "Map-authored glow and additive sprite materials" | partial (2026-12-05): remaining sprite modes and presentation |
 | Sprite orientation | `$spriteorientation`: vp_parallel, parallel_upright, oriented. | All sprites face the view. | Not tracked | open |
 | WorldVertexTransition extras (**partial**) | `$blendmodulatetexture`, `$bumpmap2`. | Two-base vertex-alpha blend works; these are missing. | STATUS | open |
 | `$selfillummask`, `$selfillumfresnel` (**partial**) | Separate mask texture and Fresnel ranges on VertexLitGeneric. | `$selfillum` with base-alpha mask works; these modes are unsupported. | 5 VMTs; code comment | open |
@@ -83,7 +123,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | Wall chargers | `item_suitcharger` / `item_healthcharger` give armor or health on use, with sounds and a gauge. | No model and no handler. | item_suitcharger 33 in 23 maps; not tracked | open |
 | Crates and resupply | `item_item_crate` breaks into its items; `item_ammo_crate` opens on use; `item_dynamic_resupply` tops up by need. | None. | item_dynamic_resupply 444 in 43 maps, item_ammo_crate 24 in 18; not tracked | open |
 | Vehicles | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README | open |
-| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | NPC ladder links exist; the player cannot climb. | README | open |
+| Player ladders | `func_useableladder` and `info_ladder_dismount`, brush contact ladders, ladder sounds and the Use-only hint. | Both ladder types support climbing and jump-off. Authored lines also support Use, dismount nodes and entity I/O. Mount and alternating step sounds use the installed sound scripts. `sv_ladder_useonly` gates the localized binding hint. | MODLOG "Complete player ladder sounds, hints and brush movement" | done (2026-12-05, MODLOG "Complete player ladder sounds, hints and brush movement") |
 | Saves | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README | open |
 | Level transitions | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory and global state carry; entities in the volume do not. | trigger_transition 119 in 51 maps; README, STATUS | open |
 | Breakable glass | `func_breakable_surf` cracks and shatters progressively. | Not handled. | Not tracked | open |
@@ -107,17 +147,17 @@ Done before this file existed (MODLOG 2026-11-30):
 | `ambient_generic` dynamics | Volume, Pitch, FadeIn and FadeOut inputs; spin-up/down, fade and LFO presets. | Only PlaySound, StopSound, ToggleSound. | DESIGN 12d | open |
 | HEV out-of-ammo voice | `HEV_AMO0` when any weapon runs dry. | Crossbow only. | Not tracked | open |
 | Physics scrape sounds | Per-material `scraperough` / `scrapesmooth` while sliding. | Impact and break sounds only. | STATUS (VPhysics) | open |
-| Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | None (no aux-power sprint model). | Not tracked | open |
+| Player sounds (**partial**) | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | Sprint plays the installed start and low-power cues. Use-denied audio remains open. | HUD and player audio | partial (2026-12-05) |
 | Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d | open |
-| Water and ladder steps | Wade, swim and ladder step sounds. | No water level or ladder state. | README | open |
+| Water steps (**partial**) | Wade and swim sounds depend on immersion. | Feet-depth steps use the water surface and waist-depth strokes play the owned `Player.Swim` cue. Exact wade cadence and entry/exit splashes remain open. | Canals | partial (2026-12-05) |
 | Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md | open |
 
 ## Player systems
 
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
-| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment | open |
 | Stair view smoothing | `CBasePlayer::SmoothViewOnStairs` (Source SDK `game/shared/baseplayer_shared.cpp`) eases the eye height over each step while the player walks on the ground; the client cvar `smoothstairs` turns it off. | No stair smoothing in the player or view code, so the view should rise with each step at once. **Not tested** in play. | Not tracked | open |
+| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | Sprint shares HEV power with the legacy flashlight. Movement drains 12.5% per second, and starting requires at least 10%. Exhaustion requires releasing and pressing Sprint again after recharge. | docs/gameui.md §23f | implemented (2026-12-05) |
 
 ## NPC animation
 

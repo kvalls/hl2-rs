@@ -24,7 +24,6 @@ pub(crate) use quads::QuadDraw;
 use quads::QuadLayer;
 pub use quads::install_quad_buffer;
 use source_assets::vpk::Vfs;
-use sprite_modes::{glows, shading};
 use std::collections::BTreeMap;
 
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
@@ -35,6 +34,7 @@ pub struct PreparedEffects {
     /// breakable-prop gibs) by model path.
     pub models: BTreeMap<String, Vec<Surface>>,
     model_errors: Vec<String>,
+    map_sprites: sprite_modes::MapSprites,
 }
 
 impl PreparedEffects {
@@ -45,6 +45,7 @@ impl PreparedEffects {
             sprites,
             models: BTreeMap::new(),
             model_errors: Vec::new(),
+            map_sprites: Default::default(),
         }
     }
 
@@ -98,10 +99,13 @@ impl PreparedEffects {
                 Err(e) => model_errors.push(format!("{key}: {e:#}")),
             }
         }
+        let mut sprites = ProjectileVisuals::new(vfs);
+        let map_sprites = sprite_modes::load_map_sprites(vfs, world, &mut sprites);
         Self {
-            sprites: ProjectileVisuals::new(vfs),
+            sprites,
             models: loaded,
             model_errors,
+            map_sprites,
         }
     }
 }
@@ -294,65 +298,6 @@ impl Effects {
             "limitations":"owned smoke/fire/ember/debris/electric emitters and shock rings; native RNG, ambient cubes, soft depth blending, beam tessellation, particle-manager scheduling, animated receivers and exact shading remain unfinished"})
     }
 }
-/// The sprite materials by name, with the names of those that blend by pure addition.
-fn sprite_materials(
-    loaded: &LoadedMap,
-    effects: &mut Assets<EffectMaterial>,
-    images: &mut Assets<Image>,
-) -> (
-    BTreeMap<String, Handle<EffectMaterial>>,
-    std::collections::BTreeSet<String>,
-) {
-    let mut handles = BTreeMap::new();
-    let mut additive = std::collections::BTreeSet::new();
-    for (name, sprite) in &loaded.effects.sprites.sprites {
-        let texture = images.add(rendering::image(
-            sprite.image.width,
-            sprite.image.height,
-            sprite.image.rgba.clone(),
-            false,
-        ));
-        handles.insert(
-            name.clone(),
-            effects.add(EffectMaterial {
-                texture,
-                parameters: Vec4::new(
-                    // kRenderTransAlphaAdd still adds the colour of zero-alpha texels.
-                    match sprite.kind {
-                        1 => 0.5,
-                        hl2_simulation::projectile_visuals::KIND_ALPHA_ADD => -1.,
-                        _ => 0.001,
-                    },
-                    f32::from(sprite.kind == 0),
-                    1.,
-                    shading(name),
-                ),
-                quad_rows: quads::QUAD_ROWS,
-                kind: sprite.kind,
-                ignore_z: false,
-            }),
-        );
-        if sprite.kind == material::ADDITIVE {
-            additive.insert(name.clone());
-        }
-        // These draw in kRenderGlow mode (no depth test).
-        if glows(name) {
-            let glow = EffectMaterial {
-                ignore_z: true,
-                ..effects
-                    .get(&handles[name])
-                    .cloned()
-                    .expect("material just added")
-            };
-            let glow_name = format!("{name}{}", hl2_simulation::projectile_visuals::GLOW_SUFFIX);
-            if sprite.kind == material::ADDITIVE {
-                additive.insert(glow_name.clone());
-            }
-            handles.insert(glow_name, effects.add(glow));
-        }
-    }
-    (handles, additive)
-}
 pub fn install(
     loaded: &LoadedMap,
     commands: &mut Commands,
@@ -361,7 +306,7 @@ pub fn install(
     effects: &mut Assets<EffectMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let (mut handles, additive) = sprite_materials(loaded, effects, images);
+    let (mut handles, additive) = sprite_modes::materials(&loaded.effects, effects, images);
     for (name, decal) in &loaded.gameplay.impacts.textures {
         let texture = images.add(rendering::image(
             decal.image.width,

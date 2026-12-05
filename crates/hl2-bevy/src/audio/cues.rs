@@ -29,6 +29,8 @@ pub(super) const FIXED: &[&str] = &[
     // hl2_player.cpp FlashlightTurnOn / FlashlightTurnOff.
     hl2_simulation::flashlight::SOUND_ON,
     hl2_simulation::flashlight::SOUND_OFF,
+    hl2_simulation::flashlight::SPRINT_START,
+    hl2_simulation::flashlight::SPRINT_NO_POWER,
     "Player.PlasmaDamage",
     "Player.SonicDamage",
     "Flesh.BulletImpact",

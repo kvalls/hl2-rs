@@ -11,6 +11,19 @@ sv_cheats
     value Some("0")
   1 1: error "sv_cheats [0|1]: query or enable local cheat commands"
     value Some("0")
+sv_ladder_useonly
+  query: no effect
+    | "sv_ladder_useonly" = "0"
+    value Some("0")
+  1: no effect
+    | sv_ladder_useonly 1
+    value Some("1")
+  x: error "sv_ladder_useonly [0|1]: require Use to mount an authored ladder"
+    value Some("0")
+  9: error "sv_ladder_useonly [0|1]: require Use to mount an authored ladder"
+    value Some("0")
+  1 1: error "sv_ladder_useonly [0|1]: require Use to mount an authored ladder"
+    value Some("0")
 volume
   query: no effect
     | "volume" = "1.00"

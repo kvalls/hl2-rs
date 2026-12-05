@@ -98,7 +98,13 @@ pub(super) fn collect_map_batches(
     let mut append =
         |surface: &Surface, transform, owner| append_layer(surface, transform, owner, None);
     for surface in ordinary {
-        append(surface, Mat4::IDENTITY, Owner::World);
+        if !loaded
+            .materials
+            .get(&surface.material)
+            .is_some_and(|m| m.water.is_some())
+        {
+            append(surface, Mat4::IDENTITY, Owner::World);
+        }
     }
     for surface in &world.overlays {
         append(surface, Mat4::IDENTITY, Owner::World);

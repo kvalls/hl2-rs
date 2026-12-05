@@ -30,6 +30,28 @@ pub(super) fn sv_cheats_value(console: &Console) -> Option<String> {
     Some(u8::from(console.cheats).to_string())
 }
 
+pub(super) fn ladder_use_only(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    match args {
+        [] => console.log(format!(
+            "\"sv_ladder_useonly\" = \"{}\"",
+            u8::from(console.ladder_use_only)
+        )),
+        [arg] => {
+            console.ladder_use_only = boolean(arg).ok_or_else(|| spec.usage())?;
+            console.log(format!(
+                "sv_ladder_useonly {}",
+                u8::from(console.ladder_use_only)
+            ));
+        }
+        _ => return Err(spec.usage()),
+    }
+    Ok(None)
+}
+
+pub(super) fn ladder_use_only_value(console: &Console) -> Option<String> {
+    Some(u8::from(console.ladder_use_only).to_string())
+}
+
 /// `impulse 100` toggles the flashlight (not a cheat); `impulse 101` grants the loadout (a cheat).
 pub(super) fn impulse(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     match args {

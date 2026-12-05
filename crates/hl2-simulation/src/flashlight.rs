@@ -11,6 +11,9 @@ use serde::Serialize;
 
 /// Suit power device bit of the flashlight (`bits_SUIT_DEVICE_FLASHLIGHT`).
 const FLASHLIGHT_DEVICE: u32 = 2;
+const SPRINT_DEVICE: u32 = 1;
+const SPRINT_DRAIN: f32 = 12.5;
+const SPRINT_MIN_POWER: f32 = 10.;
 /// Suit power drain of the flashlight, percent per second: HL2's, and with `hl2_episodic`.
 const DRAIN: f32 = 2.222;
 const EPISODIC_DRAIN: f32 = 1.111;
@@ -25,8 +28,10 @@ const BATTERY_CHARGE: f32 = 50.;
 
 pub const SOUND_ON: &str = "HL2Player.FlashLightOn";
 pub const SOUND_OFF: &str = "HL2Player.FlashLightOff";
+pub const SPRINT_START: &str = "HL2Player.SprintStart";
+pub const SPRINT_NO_POWER: &str = "HL2Player.SprintNoPower";
 
-/// The HEV suit's auxiliary power (`SuitPower_*`), with the devices the rewrite has (the flashlight).
+/// The HEV suit's auxiliary power shared by sprint and the legacy flashlight.
 #[derive(Clone, Debug, Serialize)]
 pub struct SuitPower {
     /// 0..100.
@@ -34,6 +39,8 @@ pub struct SuitPower {
     devices: u32,
     load: f32,
     all_off_at: f64,
+    #[serde(skip)]
+    sprint_moving: bool,
 }
 
 impl Default for SuitPower {
@@ -43,6 +50,7 @@ impl Default for SuitPower {
             devices: 0,
             load: 0.,
             all_off_at: 0.,
+            sprint_moving: false,
         }
     }
 }
@@ -90,7 +98,20 @@ impl SuitPower {
             }
             return true;
         }
-        self.drain(self.load * dt)
+        let load = if self.sprinting() && !self.sprint_moving {
+            (self.load - SPRINT_DRAIN).max(0.)
+        } else {
+            self.load
+        };
+        let powered = self.drain(load * dt);
+        if !powered {
+            self.remove(SPRINT_DEVICE, SPRINT_DRAIN, now);
+        }
+        powered
+    }
+
+    pub fn sprinting(&self) -> bool {
+        self.devices & SPRINT_DEVICE != 0
     }
 
     pub fn active(&self) -> bool {
@@ -118,6 +139,8 @@ pub struct Flashlight {
     /// Episode Two's own battery (0..100); `None`: the legacy suit power device.
     pub battery: Option<f32>,
     pub suit_power: SuitPower,
+    #[serde(skip)]
+    sprint_held: bool,
     /// Sounds to play (soundscript names), drained by the host.
     #[serde(skip)]
     pub sounds: Vec<&'static str>,
@@ -131,8 +154,28 @@ impl Flashlight {
             disabled: false,
             battery: (!legacy).then_some(100.),
             suit_power: SuitPower::default(),
+            sprint_held: false,
             sounds: Vec::new(),
         }
+    }
+
+    /// Update the sprint device from the raw speed button and movement restrictions.
+    /// Exhaustion or a denied press requires a fresh press after recovery.
+    pub fn sprint(&mut self, held: bool, allowed: bool, moving: bool, now: f64) -> bool {
+        let pressed = held && !self.sprint_held;
+        self.sprint_held = held;
+        self.suit_power.sprint_moving = moving;
+        if !held || !allowed {
+            self.suit_power.remove(SPRINT_DEVICE, SPRINT_DRAIN, now);
+        } else if pressed {
+            if self.suit_power.power >= SPRINT_MIN_POWER {
+                self.suit_power.add(SPRINT_DEVICE, SPRINT_DRAIN);
+                self.sounds.push(SPRINT_START);
+            } else {
+                self.sounds.push(SPRINT_NO_POWER);
+            }
+        }
+        self.suit_power.sprinting()
     }
 
     fn drain_rate(context: Context) -> f32 {

@@ -1967,21 +1967,23 @@ bump-normal flashlight shading and native side-by-side parity are **not tested**
 ### 23f. Flashlight power HUD (2026-10-25)
 
 `hud::power` reads `HudSuitPower` and `HudFlashlight` through the running game's VFS on the
-map worker. Labels resolve `#Valve_Hud_AUX_POWER` and `#Valve_Hud_FLASHLIGHT` at load time;
-font ranges, chunk geometry and colours come from the owned resources. Fixed text/icon
+map worker. Labels resolve `#Valve_Hud_AUX_POWER`, `#Valve_Hud_FLASHLIGHT` and `#Valve_Hud_SPRINT` at load time.
+Font ranges, chunk geometry and colours come from the owned resources. Fixed text/icon
 quads are prepared on that worker. Resizing selects an authored font range and scales the
 prepared glyphs; frame systems do no font rasterization or text lookup for this element.
 
 The auxiliary panel shares `NumericHudEffects` with the numeric HUD: `AuxPowerColor`,
 `BgColor`, position and size are animated from the installed `SuitAuxPower*` sequences.
-Chunk rounding sets the low-power threshold; the device line is present while the legacy
-flashlight is on. Full recharge fades the panel away. Episode Two instead uses glyphs
+Chunk rounding sets the low-power threshold. Active devices show their own labels, and full
+recharge fades the panel away. Episode Two's flashlight uses glyphs
 169/174 from its installed HUD icon font, normal/caution colours, a separate chunk bar,
 and the dim off state; it never draws the flashlight as a suit device. Both displays need
 a live suited player, draw inside the HUD aspect frame, and are hidden in background levels.
 The host presents the HUD after updating the flashlight.
 
-Scope: sprint and oxygen are not connected to auxiliary power yet. Flashlight lighting on
+Sprint drains 12.5% per second while moving and needs at least 10% to start. After
+exhaustion, release and press Sprint again once enough charge returns. Suit power starts
+recharging 0.5 seconds after the last device turns off. Oxygen remains open. Flashlight lighting on
 the viewmodel remains unfinished; High's depth shadows are covered in section 23e. A native side-by-side
 and Windows runtime capture are **not tested**. Packaged validation: `docs/validation.md`.
 

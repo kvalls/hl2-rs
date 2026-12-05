@@ -23,6 +23,9 @@ pub struct State {
     pub velocity: Vec3,
     pub grounded: bool,
     pub crouched: bool,
+    pub on_ladder: bool,
+    pub water_level: u8,
+    pub swim_stroke: bool,
     /// Noclip/fly: no steps.
     pub noclip: bool,
 }
@@ -55,19 +58,34 @@ impl Footsteps {
         if self.timer > 0. || state.noclip {
             return None;
         }
+        if !state.on_ladder && state.water_level >= 2 && state.swim_stroke {
+            self.timer = 1000.;
+            self.played += 1;
+            return Some(Step {
+                sound: "Player.Swim".into(),
+                volume: 1.,
+            });
+        }
         let speed = state.velocity.length();
         let ground_speed = state.velocity.truncate().length();
-        let (walk, run) = if state.crouched {
+        let (walk, run) = if state.crouched || state.on_ladder {
             (60., 80.)
         } else {
             (90., 220.)
         };
-        if speed < walk || !(state.grounded && ground_speed > 0.0001) {
+        if speed < walk || !(state.on_ladder || state.grounded && ground_speed > 0.0001) {
             return None;
         }
         let walking = speed < run;
-        // Water levels and ladders are not modeled yet; a surface is required.
         let surface = surface()?;
+        if state.on_ladder {
+            self.timer = 450.;
+            return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
+        }
+        if state.water_level >= 2 {
+            self.timer = 600.;
+            return self.play(&surface, if state.crouched { 0.65 * 0.65 } else { 0.65 });
+        }
         self.timer = if walking { 400. } else { 300. };
         if state.crouched {
             self.timer += 100.;
@@ -158,6 +176,9 @@ mod tests {
             velocity: Vec3::new(speed, 0., 0.),
             grounded: true,
             crouched: false,
+            on_ladder: false,
+            water_level: 0,
+            swim_stroke: false,
             noclip: false,
         }
     }
@@ -212,6 +233,27 @@ mod tests {
             vent.update(walking(190.), 0.015, surface).unwrap().volume,
             0.4
         );
+    }
+
+    #[test]
+    fn ladder_steps_use_vertical_speed_and_the_shared_alternation_timer() {
+        let mut f = Footsteps::default();
+        let state = State {
+            velocity: Vec3::Z * 200.,
+            grounded: false,
+            on_ladder: true,
+            ..walking(0.)
+        };
+        let ticks: Vec<_> = (0..61)
+            .filter_map(|tick| f.update(state, 0.015, concrete).map(|step| (tick, step)))
+            .collect();
+        assert_eq!(
+            ticks.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(),
+            [0, 30, 60]
+        );
+        assert_eq!(ticks[0].1.sound, "Concrete.StepRight");
+        assert_eq!(ticks[1].1.sound, "Concrete.StepLeft");
+        assert!(ticks.iter().all(|(_, step)| step.volume == 0.5));
     }
 
     #[test]

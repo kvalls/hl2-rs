@@ -220,15 +220,44 @@ impl Simulation {
     /// The player takes no input: a menu background level, or a point_viewcontrol with
     /// `SF_CAMERA_PLAYER_TAKECONTROL`.
     /// The player's own move, or the tongue that holds him.
-    fn move_player(&mut self, input: Input, mut game: Option<&mut crate::gameplay::Gameplay>) {
+    fn move_player(
+        &mut self,
+        input: Input,
+        water_level: u8,
+        mut game: Option<&mut crate::gameplay::Gameplay>,
+    ) {
         let _span = hl2_simulation::profile_span!("player_move");
         if let Some(game) = game.as_deref_mut() {
             ride::apply(self, game);
         }
-        match game.and_then(|game| game.ai.barnacle_hold()) {
-            Some(by) => self.player.carried(by, &self.physics, TICK),
-            None => self.player.step(input, &self.physics, TICK),
+        if let Some(game) = game {
+            if let Some(by) = game.ai.barnacle_hold() {
+                game.scene.trains.player_ladders.cancel();
+                self.player.carried(by, &self.physics, TICK);
+                return;
+            }
+            let ladders = &mut game.scene.trains.player_ladders;
+            if !self.frozen() && ladders.hint_due(&self.player, &self.physics, game.scene.time) {
+                game.scene.intro.key_hint = Some(("#Valve_Hint_Ladder".into(), game.scene.time));
+            }
+            let handled = ladders.step(&mut self.player, &self.physics, input, self.pitch);
+            if let Some((id, output)) = ladders.take_output() {
+                game.scene.fire(id, output, usize::MAX);
+                if output == "OnPlayerGotOnLadder" {
+                    game.scene
+                        .sounds
+                        .push(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+                }
+            }
+            if handled {
+                return;
+            }
+            if !self.player.dead && water_level >= 2 {
+                self.player.swim(input, self.pitch, &self.physics, TICK);
+                return;
+            }
         }
+        self.player.step(input, &self.physics, TICK);
     }
     pub fn loading_failed(&mut self) {
         self.loading = false;
@@ -722,6 +751,12 @@ impl Simulation {
 
     fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
         if self.fly {
+            if let Some(game) = game {
+                game.scene.trains.player_ladders.cancel();
+                game.scene
+                    .flashlight
+                    .sprint(false, false, false, game.scene.time);
+            }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
             let vertical = f32::from(self.input.jump) - f32::from(self.input.crouch);
@@ -731,10 +766,18 @@ impl Simulation {
             self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
             return;
         }
+        let water_level = game
+            .as_ref()
+            .map_or(0, |g| g.scene.trains.water_level(&self.player));
         let before = hl2_simulation::footsteps::State {
+            water_level,
+            swim_stroke: self.input.jump && !self.frozen() && !self.player.dead,
             velocity: self.player.velocity,
             grounded: self.player.grounded,
             crouched: self.player.crouched,
+            on_ladder: game
+                .as_ref()
+                .is_some_and(|g| g.scene.trains.player_ladders.climbing()),
             noclip: false,
         };
         let feet = self.player.feet;
@@ -752,7 +795,7 @@ impl Simulation {
             .map(|game| game.ground_surface(&self.physics, feet))
             .unwrap_or_default();
         // A scripted camera (point_viewcontrol) freezes the player in place.
-        let input = if self.frozen() {
+        let mut input = if self.frozen() {
             Input {
                 yaw: self.yaw,
                 ..Input::default()
@@ -760,7 +803,25 @@ impl Simulation {
         } else {
             self.input
         };
-        self.move_player(input, game.as_deref_mut());
+        if let Some(game) = game.as_deref_mut() {
+            let allowed = input.sprint
+                && game.inventory.suit
+                && input.max_speed.is_none()
+                && !self.player.dead
+                && !input.crouch
+                && !self.player.crouched
+                && water_level < 2
+                && !before.on_ladder
+                && game.ai.barnacle_hold().is_none()
+                && !game.scene.globals.is_on("suit_no_sprint");
+            input.sprint = game.scene.flashlight.sprint(
+                input.sprint,
+                allowed,
+                self.player.velocity.truncate().length_squared() > 0.01,
+                game.scene.time,
+            );
+        }
+        self.move_player(input, water_level, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.
         let held = game.as_deref().and_then(|game| {

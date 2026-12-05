@@ -1,4 +1,4 @@
-//! Fixed-tick, Z-up movement. SDK-derived rules; surface modifiers/water/ladders remain separate work.
+//! Fixed-tick, Z-up movement. SDK-derived rules; with separate walk and swim movement.
 use crate::{Trace, World};
 use glam::Vec3;
 use serde::Serialize;
@@ -204,6 +204,44 @@ impl Player {
         self.feet += moved;
         self.velocity = moved / dt;
         self.grounded = false;
+    }
+    /// WaterMove. The caller selects this at waist depth.
+    pub fn swim(&mut self, input: Input, pitch: f32, world: &impl CollisionWorld, dt: f32) {
+        self.ticks += 1;
+        self.jumped = false;
+        self.landed = None;
+        self.step_height = 0.;
+        self.grounded = false;
+        self.jump_held = input.jump;
+        self.surface_friction = 1.;
+        let mins = Vec3::new(-16., -16., 0.);
+        let maxs = Vec3::new(16., 16., if self.crouched { 36. } else { 72. });
+        self.stuck = self.check_stuck(world, mins, maxs, dt);
+        if self.stuck {
+            self.wish_velocity = Vec3::ZERO;
+            return;
+        }
+        let (sy, cy) = input.yaw.sin_cos();
+        let (sp, cp) = pitch.sin_cos();
+        let forward = Vec3::new(cy * cp, sy * cp, sp);
+        let side = Vec3::new(sy, -cy, 0.);
+        let max_speed = input.max_speed.unwrap_or(190.).min(190.);
+        let scale = max_speed / input.forward.hypot(input.side).max(1.);
+        let wish = (forward * input.forward + side * input.side) * scale;
+        let rise = if input.jump {
+            max_speed
+        } else if wish == Vec3::ZERO {
+            -60.
+        } else {
+            (2. * wish.z).clamp(0., max_speed)
+        };
+        self.wish_velocity = (wish + Vec3::Z * rise).clamp_length_max(max_speed) * 0.8;
+        self.velocity *= (1. - 4. * dt).max(0.);
+        let dir = self.wish_velocity.normalize_or_zero();
+        let speed = self.wish_velocity.length();
+        let add = (speed - self.velocity.dot(dir)).clamp(0., 10. * speed * dt);
+        self.velocity += dir * add;
+        (self.feet, self.velocity) = slide(world, self.feet, self.velocity, dt, mins, maxs, false);
     }
     pub fn step(&mut self, mut input: Input, world: &impl CollisionWorld, dt: f32) {
         self.ticks += 1;

@@ -69,6 +69,17 @@ impl Gameplay {
                 return;
             }
             Action::Use => {
+                if !fly
+                    && !player.dead
+                    && self.scene.trains.player_ladders.use_key(
+                        player,
+                        physics,
+                        direction,
+                        self.inventory.player_max_speed().unwrap_or(190.),
+                    )
+                {
+                    return;
+                }
                 // CPlayerPickupController first (drop while carrying, pick up a
                 // small prop), then the existing door/button use.
                 if self.inventory.player_use(

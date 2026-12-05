@@ -2,8 +2,8 @@
 //! Bevy's `Core3d` encodes `main_opaque_pass_3d` and `main_transparent_pass_3d` as two render
 //! passes, so every camera stores its multisampled colour and depth to memory after the opaque
 //! draws and loads them again for the transparent ones. At 4x MSAA in Retina that round trip cost
-//! about as much as the viewmodel camera's own drawing. The draws and their order are Bevy's; only
-//! the pass boundary between them goes. Order-independent transparency is not used by HL2-RS.
+//! about as much as the viewmodel camera's own drawing. Water refraction keeps a pass boundary so the scene copy
+//! contains the opaque draws.
 use bevy::{
     app::{App, Plugin},
     camera::{MainPassResolutionOverride, Viewport},
@@ -20,6 +20,7 @@ use bevy::{
         system::{Res, SystemParam},
     },
     log::error,
+    pbr::{Transmissive3d, main_transmissive_pass_3d},
     render::{
         RenderApp,
         camera::ExtractedCamera,
@@ -52,7 +53,14 @@ impl Plugin for MainPassPlugin {
         ] {
             debug_assert_eq!(removed.ok(), Some(1), "Bevy's main 3D pass systems");
         }
-        render_app.add_systems(Core3d, main_pass_3d.in_set(Core3dSystems::MainPass));
+        render_app.add_systems(
+            Core3d,
+            (
+                main_pass_3d.before(main_transmissive_pass_3d),
+                water_transparent_pass.after(main_transmissive_pass_3d),
+            )
+                .in_set(Core3dSystems::MainPass),
+        );
     }
 }
 
@@ -61,6 +69,7 @@ struct MainPhases<'w> {
     opaque: Res<'w, ViewBinnedRenderPhases<Opaque3d>>,
     alpha_mask: Res<'w, ViewBinnedRenderPhases<AlphaMask3d>>,
     transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
+    transmissive: Res<'w, ViewSortedRenderPhases<Transmissive3d>>,
     pipelines: Res<'w, PipelineCache>,
 }
 
@@ -79,7 +88,21 @@ type MainView<'w, 's> = ViewQuery<
     ),
 >;
 
-fn main_pass_3d(world: &World, view: MainView, phases: MainPhases, mut ctx: RenderContext) {
+fn main_pass_3d(world: &World, view: MainView, phases: MainPhases, ctx: RenderContext) {
+    draw_main(world, view, phases, ctx, false);
+}
+
+fn water_transparent_pass(world: &World, view: MainView, phases: MainPhases, ctx: RenderContext) {
+    draw_main(world, view, phases, ctx, true);
+}
+
+fn draw_main(
+    world: &World,
+    view: MainView,
+    phases: MainPhases,
+    mut ctx: RenderContext,
+    delayed_transparent: bool,
+) {
     let view_entity = view.entity();
     let (camera, extracted_view, target, depth, skybox, skybox_group, uniform, resolution) =
         view.into_inner();
@@ -88,7 +111,14 @@ fn main_pass_3d(world: &World, view: MainView, phases: MainPhases, mut ctx: Rend
     else {
         return;
     };
-    let transparent = phases.transparent.get(key);
+    let has_transmission = phases
+        .transmissive
+        .get(key)
+        .is_some_and(|p| !p.items.is_empty());
+    let transparent = phases.transparent.get(key).filter(|p| !p.items.is_empty());
+    if delayed_transparent && (!has_transmission || transparent.is_none()) {
+        return;
+    }
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let color_attachments = [Some(target.get_color_attachment())];
@@ -106,24 +136,28 @@ fn main_pass_3d(world: &World, view: MainView, phases: MainPhases, mut ctx: Rend
     {
         pass.set_camera_viewport(&viewport);
     }
-    if !opaque.is_empty()
+    if !delayed_transparent
+        && !opaque.is_empty()
         && let Err(err) = opaque.render(&mut pass, world, view_entity)
     {
         error!("Error encountered while rendering the opaque phase {err:?}");
     }
-    if !alpha_mask.is_empty()
+    if !delayed_transparent
+        && !alpha_mask.is_empty()
         && let Err(err) = alpha_mask.render(&mut pass, world, view_entity)
     {
         error!("Error encountered while rendering the alpha mask phase {err:?}");
     }
-    if let (Some(skybox), Some(SkyboxBindGroup(group))) = (skybox, skybox_group)
+    if !delayed_transparent
+        && let (Some(skybox), Some(SkyboxBindGroup(group))) = (skybox, skybox_group)
         && let Some(pipeline) = phases.pipelines.get_render_pipeline(skybox.0)
     {
         pass.set_render_pipeline(pipeline);
         pass.set_bind_group(0, &group.0, &[uniform.offset, group.1]);
         pass.draw(0..3, 0..1);
     }
-    if let Some(transparent) = transparent.filter(|phase| !phase.items.is_empty())
+    if (delayed_transparent || !has_transmission)
+        && let Some(transparent) = transparent
         && let Err(err) = transparent.render(&mut pass, world, view_entity)
     {
         error!("Error encountered while rendering the transparent phase {err:?}");

@@ -52,7 +52,9 @@ pub(super) fn envmap_candidates(
     definition: &Definition,
     hdr: bool,
 ) -> Result<Option<(String, String, String)>> {
-    if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric") {
+    if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
+        && !definition.shader.eq_ignore_ascii_case("water")
+    {
         return Ok(None);
     }
     let Some(name) = definition.properties.get("$envmap") else {
@@ -277,9 +279,14 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
     if def.shader.eq_ignore_ascii_case("UnlitTwoTexture") {
         return plan_two_texture(name, &def, material, jobs);
     }
+    material.water = super::water::Water::parse(&def);
     let base = def
         .properties
-        .get("$basetexture")
+        .get(if material.water.is_some() {
+            "$normalmap"
+        } else {
+            "$basetexture"
+        })
         .or_else(|| def.properties.get("$refracttinttexture"))
         .context("VMT has no supported base texture")
         .and_then(|b| asset_path(b, ".vtf"))
@@ -442,7 +449,7 @@ fn plan_reflection(
         Err(e) => return (Some(format!("{name}: envmap: {e:#}")), None, false, None),
     };
     let from_sample = reflects_sample(def);
-    let mask = if envmap_key.is_some() || from_sample {
+    let mask = if material.water.is_none() && (envmap_key.is_some() || from_sample) {
         envmap_mask(def).map(|(texture, kind)| {
             let res = asset_path(texture, ".vtf").map_err(|e| format!("{name}: envmap: {e:#}"));
             if let Ok(path) = &res {
@@ -783,9 +790,7 @@ fn assemble_normal(
     errors: &mut Vec<String>,
 ) -> MaterialData {
     let material = &mut plan.material;
-    if let Some(err) = plan.meta_err {
-        errors.push(err);
-    }
+    errors.extend(plan.meta_err);
     match plan.base.and_then(|path| {
         let img = cache
             .take_2d(decoded, &path, &format!("VTF absent: {path}"))
@@ -796,7 +801,8 @@ fn assemble_normal(
             material.base_path = Some(path);
             material.base = Some(img);
         }
-        Err(err) => errors.push(err),
+        Err(err) if material.water.is_none() => errors.push(err),
+        Err(_) => {}
     }
     if let Some(res) = plan.base2 {
         match res.and_then(|path| {
