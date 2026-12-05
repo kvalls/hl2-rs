@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-05 — Complete player ladder sounds, hints and brush movement
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Added BSP contents ladders to the player’s climbing path and kept the volume query separate
+  from solid collision. Authored ladders play the installed mount cue. Both types use the
+  ladder surface, alternating steps at 60 units/s or faster with a 450 ms interval.
+- Added `sv_ladder_useonly` (default `0`). In Use-only mode, the nearby authored ladder hint
+  reads `#Valve_Hint_Ladder` and resolves the current Use binding. The hint has a 60 s cooldown.
+- Verified in packaged macOS builds: Nova Prospekt brush contact, climb, idle and jump-off,
+  the localized plaza hint, and mount and alternating ladder sample starts in the canals trace.
+  The first audio trace contained requests without sample starts. Map preparation now
+  precaches the mount and step cues on maps with ladder data.
+- Fixed 1080p Ravenholm camera at (4177, -2624, -3672) measured 19.75 → 19.71 ms/frame
+  over 305 samples per package. This is an idle pair and does not establish a speedup.
+- Native retail and Windows runtime comparison were **not tested**.
+
 ## 2026-12-05 — Climb map-authored player ladders
 
 - Agent/model — Codex desktop, GPT-6 family.

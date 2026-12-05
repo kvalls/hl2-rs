@@ -324,7 +324,13 @@ impl Gameplay {
         };
         let mut steps = Vec::new();
         let mut footsteps = std::mem::take(&mut self.footsteps);
-        steps.extend(footsteps.update(before, TICK, || surface_at(self, feet)));
+        steps.extend(footsteps.update(before, TICK, || {
+            if before.on_ladder {
+                Some(self.impacts.step_surface("ladder"))
+            } else {
+                surface_at(self, feet)
+            }
+        }));
         if player.jumped {
             steps.extend(footsteps.jump(surface_at(self, feet)));
         }

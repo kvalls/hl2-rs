@@ -337,13 +337,7 @@ impl Bsp {
             &mut world.overlays,
             &mut world.warnings,
         );
-        collect_model_brushes(
-            tables,
-            model,
-            model_index == 0,
-            &mut world.brushes,
-            &mut world.brush_side_materials,
-        )?;
+        collect_model_brushes(tables, model, model_index == 0, &mut world)?;
         if model_index == 0 {
             world.warnings.push(format!("{} displacement surfaces have triangle collision; neighbor seams still need validation", built.displacement_count));
             world.warnings.push(
@@ -829,8 +823,7 @@ fn collect_model_brushes(
     tables: &BspTables<'_>,
     model: &[u8],
     is_world_model: bool,
-    out_brushes: &mut Vec<Brush>,
-    out_side_materials: &mut Vec<Vec<String>>,
+    world: &mut World,
 ) -> Result<()> {
     let mut stack = vec![i32le(model, 36)?];
     let mut visited = BTreeSet::new();
@@ -865,7 +858,9 @@ fn collect_model_brushes(
         // World brushes that block anything (MASK_PLAYERSOLID / MASK_NPCSOLID /
         // MASK_SOLID): solid, window (0x2), grate (0x8: chain-link and scissor gates)
         // and player/monster clips; water, ladders and the like stay out.
-        if is_world_model && contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) == 0 {
+        let ladder = is_world_model && contents & modkit_core::CONTENTS_LADDER != 0;
+        let solid = !is_world_model || contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) != 0;
+        if !solid && !ladder {
             continue;
         }
         let start = usize::try_from(i32le(b, 0)?)?;
@@ -883,6 +878,9 @@ fn collect_model_brushes(
                     .get(u16le(side, 0)? as usize)
                     .context("brush plane index")?,
             );
+            if !solid {
+                continue;
+            }
             // dbrushside_t texinfo (offset 2); -1 (TEXINFO_NODE) has no material.
             let ti = i16::from_le_bytes([side[2], side[3]]);
             side_materials.push(if ti < 0 {
@@ -891,11 +889,19 @@ fn collect_model_brushes(
                 tables.texinfo_material(ti).unwrap_or_default()
             });
         }
-        out_side_materials.push(side_materials);
-        out_brushes.push(Brush {
-            planes: ps,
-            contents,
-        });
+        if ladder {
+            world.ladder_brushes.push(Brush {
+                planes: ps.clone(),
+                contents,
+            });
+        }
+        if solid {
+            world.brush_side_materials.push(side_materials);
+            world.brushes.push(Brush {
+                planes: ps,
+                contents,
+            });
+        }
     }
     Ok(())
 }

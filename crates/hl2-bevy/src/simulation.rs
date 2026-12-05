@@ -232,9 +232,17 @@ impl Simulation {
                 return;
             }
             let ladders = &mut game.scene.trains.player_ladders;
+            if !self.frozen() && ladders.hint_due(&self.player, &self.physics, game.scene.time) {
+                game.scene.intro.key_hint = Some(("#Valve_Hint_Ladder".into(), game.scene.time));
+            }
             let handled = ladders.step(&mut self.player, &self.physics, input, self.pitch);
             if let Some((id, output)) = ladders.take_output() {
                 game.scene.fire(id, output, usize::MAX);
+                if output == "OnPlayerGotOnLadder" {
+                    game.scene
+                        .sounds
+                        .push(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+                }
             }
             if handled {
                 return;
@@ -750,6 +758,9 @@ impl Simulation {
             velocity: self.player.velocity,
             grounded: self.player.grounded,
             crouched: self.player.crouched,
+            on_ladder: game
+                .as_ref()
+                .is_some_and(|g| g.scene.trains.player_ladders.climbing()),
             noclip: false,
         };
         let feet = self.player.feet;

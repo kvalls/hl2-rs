@@ -40,7 +40,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | No outro credits | `env_credits` `RollOutroCredits` scrolls `scripts/credits.txt` in `HudCredits`. | Only intro credits and the logo (`entities/inputs/env.rs` notes "RollOutroCredits is not in"). | d3_breen_01, credits; code comment only | open |
 | No Geiger counter | `HudGeiger` clicks faster near radiation (`trigger_hurt` with DMG_RADIATION). | Radiation only reaches the damage indicator. | 8 maps; not tracked | open |
 | Load/Save Game and Achievements are placeholders | Working dialogs, autosaves, quick saves and unlock popups. | Disabled placeholders; no save system. | Tracked in docs/gameui.md and README | open |
-| No code-driven hint panel | `HudHintDisplay` shows hints sent by code (ladder, jeep, airboat keys). | Only `env_hudhint` key hints. | Not tracked | open |
+| Vehicle hints | `HudHintDisplay` shows code-driven jeep and airboat key hints. | Map-authored key hints and the code-driven ladder hint work. | Not tracked | open |
 | Common console commands missing | `bind`/`unbind`/`unbindall`, `god`, `buddha`, `kill`, `cvarlist`, `changelevel`, `save`/`load`, `cl_drawhud`, `incrementvar`. | None registered; bindings come only from the Keyboard page and config. | README: "the full Source command registry" | open |
 | `env_message` sound (**partial**) | `messagesound` plays with the message. | Not played. No installed HL2, Episode One or Episode Two map sets it, so normal play never shows it. | Code comment only | open |
 | Aim assist (**partial**) | On Easy and Normal, weapons fire along `GetAutoaimVector`; the reticle is not normally shown on PC. | `m_autoaim_*` / `sk_autoaim_*` are stored only; shots go straight. | Tracked in docs/gameui.md and STATUS | open |
@@ -86,7 +86,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | Wall chargers | `item_suitcharger` / `item_healthcharger` give armor or health on use, with sounds and a gauge. | No model and no handler. | item_suitcharger 33 in 23 maps; not tracked | open |
 | Crates and resupply | `item_item_crate` breaks into its items; `item_ammo_crate` opens on use; `item_dynamic_resupply` tops up by need. | None. | item_dynamic_resupply 444 in 43 maps, item_ammo_crate 24 in 18; not tracked | open |
 | Vehicles | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README | open |
-| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | Player mounts authored lines by walking into them or pressing Use, climbs in either direction, and leaves by jumping or using an authored dismount. Ladder inputs and player outputs are wired. | MODLOG "Climb map-authored player ladders" | partial (2026-12-05): ladder audio, hints and native comparison |
+| Player ladders | `func_useableladder` and `info_ladder_dismount`, brush contact ladders, ladder sounds and the Use-only hint. | Both ladder types support climbing and jump-off. Authored lines also support Use, dismount nodes and entity I/O. Mount and alternating step sounds use the installed sound scripts. `sv_ladder_useonly` gates the localized binding hint. | MODLOG "Complete player ladder sounds, hints and brush movement" | done (2026-12-05, MODLOG "Complete player ladder sounds, hints and brush movement") |
 | Saves | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README | open |
 | Level transitions | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory and global state carry; entities in the volume do not. | trigger_transition 119 in 51 maps; README, STATUS | open |
 | Breakable glass | `func_breakable_surf` cracks and shatters progressively. | Not handled. | Not tracked | open |
@@ -112,7 +112,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | Physics scrape sounds | Per-material `scraperough` / `scrapesmooth` while sliding. | Impact and break sounds only. | STATUS (VPhysics) | open |
 | Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | None (no aux-power sprint model). | Not tracked | open |
 | Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d | open |
-| Water and ladder steps | Wade, swim and ladder step sounds. | No water level or ladder state. | README | open |
+| Water steps | Wade and swim sounds depend on immersion. | Player water level is unavailable. | README | open |
 | Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md | open |
 
 ## Player systems

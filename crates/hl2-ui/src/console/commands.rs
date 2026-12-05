@@ -172,8 +172,16 @@ pub const COMMANDS: &[Spec] = &[
         cheats::sv_cheats,
         cheats::sv_cheats_value,
     ),
+    cvar(
+        "sv_ladder_useonly",
+        "sv_ladder_useonly [0|1]: require Use to mount an authored ladder",
+        BOOLEAN,
+        cheats::ladder_use_only,
+        cheats::ladder_use_only_value,
+    ),
     command(
         "impulse",
+
         "impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",
         &[Arg::Values(&["101"])],
         cheats::impulse,

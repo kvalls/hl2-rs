@@ -21,6 +21,8 @@
 //! LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 //! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
+mod brush;
+
 use glam::Vec3;
 use modkit_core::{
     movement::{CollisionWorld, Input, Player, TICK},
@@ -53,6 +55,8 @@ const ALTERNATE_DIST: f32 = 60.0;
 const AXIS_DOT: f32 = 0.4;
 const ALONG_END: f32 = 0.9;
 const MINS: Vec3 = Vec3::new(-16., -16., 0.);
+pub const MOUNT_SOUND: &str = "Ladder.StepRight";
+
 const ON: &str = "OnPlayerGotOnLadder";
 const OFF: &str = "OnPlayerGotOffLadder";
 
@@ -117,6 +121,9 @@ struct ForcedMove {
 #[derive(Clone, Debug, Default)]
 pub struct PlayerLadders {
     ladders: Vec<UseableLadder>,
+    brushes: brush::BrushLadders,
+    pub use_only: bool,
+    next_hint: f64,
     current: Option<usize>,
     forced: Option<ForcedMove>,
     use_pressed: bool,
@@ -125,7 +132,13 @@ pub struct PlayerLadders {
 }
 
 impl PlayerLadders {
-    pub(crate) fn spawn(&mut self, entities: &[Entity]) {
+    pub(crate) fn spawn(&mut self, world: &modkit_core::World) {
+        self.brushes.brushes = modkit_core::BrushSet::new(world.ladder_brushes.clone());
+        self.next_hint = 0.;
+        self.spawn_lines(&world.entities);
+    }
+
+    fn spawn_lines(&mut self, entities: &[Entity]) {
         let nodes: Vec<_> = entities
             .iter()
             .filter(|e| e.class() == "info_ladder_dismount")
@@ -193,6 +206,7 @@ impl PlayerLadders {
 
     pub fn cancel(&mut self) {
         self.current = None;
+        self.brushes.normal = None;
         self.forced = None;
         self.use_pressed = false;
         self.output = None;
@@ -232,6 +246,31 @@ impl PlayerLadders {
         self.try_mount(player, world, forward, Input::default(), cap, true)
     }
 
+    pub fn has_ladders(&self) -> bool {
+        !self.ladders.is_empty() || !self.brushes.brushes.brushes().is_empty()
+    }
+
+    pub fn climbing(&self) -> bool {
+        self.current.is_some() || self.brushes.normal.is_some()
+    }
+
+    pub fn hint_due(&mut self, player: &Player, world: &impl CollisionWorld, time: f64) -> bool {
+        if !self.use_only
+            || player.dead
+            || self.climbing()
+            || self.forced.is_some()
+            || time < self.next_hint
+        {
+            return false;
+        }
+        self.fix_ends(world);
+        if self.nearest(player, world).is_none() {
+            return false;
+        }
+        self.next_hint = time + 60.;
+        true
+    }
+
     pub fn step(
         &mut self,
         player: &mut Player,
@@ -239,11 +278,25 @@ impl PlayerLadders {
         input: Input,
         pitch: f32,
     ) -> bool {
-        if self.ladders.is_empty() {
-            return false;
-        }
         if player.dead {
             self.cancel();
+            return false;
+        }
+        if self.step_authored(player, world, input, pitch) {
+            self.brushes.normal = None;
+            return true;
+        }
+        self.brushes.step(player, world, input, pitch)
+    }
+
+    fn step_authored(
+        &mut self,
+        player: &mut Player,
+        world: &impl CollisionWorld,
+        input: Input,
+        pitch: f32,
+    ) -> bool {
+        if self.ladders.is_empty() {
             return false;
         }
         self.fix_ends(world);
@@ -261,7 +314,7 @@ impl PlayerLadders {
             self.advance_forced(m, player, world);
             return true;
         }
-        if self.current.is_none() && (input.forward <= 0. || input.jump) {
+        if self.current.is_none() && (self.use_only || input.forward <= 0. || input.jump) {
             return false;
         }
         let (sin, cos) = input.yaw.sin_cos();
@@ -299,15 +352,7 @@ impl PlayerLadders {
         true
     }
 
-    fn try_mount(
-        &mut self,
-        player: &Player,
-        world: &impl CollisionWorld,
-        forward: Vec3,
-        input: Input,
-        cap: f32,
-        fresh_use: bool,
-    ) -> bool {
+    fn nearest(&self, player: &Player, world: &impl CollisionWorld) -> Option<(usize, Vec3, f32)> {
         let origin = player.feet;
         let mut best = None;
         for (i, l) in self.ladders.iter().enumerate() {
@@ -324,6 +369,20 @@ impl PlayerLadders {
                 best = Some((i, c, d));
             }
         }
+        best
+    }
+
+    fn try_mount(
+        &mut self,
+        player: &Player,
+        world: &impl CollisionWorld,
+        forward: Vec3,
+        input: Input,
+        cap: f32,
+        fresh_use: bool,
+    ) -> bool {
+        let origin = player.feet;
+        let best = self.nearest(player, world);
         let Some((i, c, d)) = best else { return false };
         let l = &self.ladders[i];
         let g = forward.with_z(0.);
@@ -333,7 +392,7 @@ impl PlayerLadders {
                 .with_z(0.)
                 .normalize_or_zero()
                 .dot(g.normalize_or_zero())
-                >= 0.
+                >= if self.use_only { -0.99 } else { 0. }
         } else {
             let flat_to = (c - origin).with_z(0.);
             let cos_phi = flat_to.normalize_or_zero().dot(g.normalize_or_zero());
@@ -571,9 +630,56 @@ mod tests {
     }
 
     #[test]
+    fn brush_contact_climbs_waits_and_jumps_without_a_line_entity() {
+        use modkit_core::{Brush, Plane, World, CONTENTS_LADDER};
+
+        let mut ladders = PlayerLadders::default();
+        let mut planes = Vec::new();
+        for (axis, low, high) in [(Vec3::X, 0., 4.), (Vec3::Y, -40., 40.), (Vec3::Z, 0., 100.)] {
+            planes.push(Plane {
+                normal: axis,
+                distance: high,
+            });
+            planes.push(Plane {
+                normal: -axis,
+                distance: -low,
+            });
+        }
+        ladders.spawn(&World {
+            ladder_brushes: vec![Brush {
+                contents: CONTENTS_LADDER,
+                planes,
+            }],
+            ..Default::default()
+        });
+        let mut player = Player::new(Vec3::new(-17., 0., 64.));
+        let hall = Hall { block_exit: false };
+        let input = Input {
+            forward: 1.,
+            ..Default::default()
+        };
+        assert!(ladders.step(&mut player, &hall, input, 0.));
+        assert!(ladders.climbing());
+        assert_eq!(player.feet.z, 3.);
+        assert!(ladders.step(&mut player, &hall, Input::default(), 0.));
+        assert_eq!(player.feet.z, 3.);
+        assert!(!ladders.step(
+            &mut player,
+            &hall,
+            Input {
+                jump: true,
+                ..Default::default()
+            },
+            0.
+        ));
+        assert_eq!(player.velocity, Vec3::new(-270., 0., 0.));
+        assert!(!ladders.climbing());
+    }
+
+    #[test]
     fn climbs_then_uses_only_a_clear_dismount_or_jumps_off() {
         let mut ladders = PlayerLadders::default();
-        ladders.spawn(&[
+        ladders.spawn_lines(&[
             entity(&[
                 ("classname", "func_useableladder"),
                 ("point0", "0 0 0"),
