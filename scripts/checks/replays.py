@@ -1212,6 +1212,10 @@ MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suc
 # defines: the female citizen and Alyx `shoot_shotgun` AE_CL_PLAYSOUND names an Episode One
 # script. Every map preloads it through the F4 citizen spawn pool (one template per head).
 MISSING_MODEL_SOUNDS = {"Weapon_Alyx_Shotgun.Cock"}
+# Sprite materials the installed maps name but the installation does not have: the hidden
+# env_sprite `revjet2` in d1_trainstation_01 names `sprites/XSsmke1.spr`, which no installed VPK,
+# loose folder or map pakfile holds.
+MISSING_SPRITES = {"d1_trainstation_01": {"sprites/xssmke1"}}
 
 
 # Sound errors that main shows too, by fixture: (wave prefix, reason).
@@ -1279,8 +1283,10 @@ def check_report(run: Run, steps: list, map_: str, fixture: str = "") -> None:
     holds("no texture budget failure", not any("budget" in e.lower() or "exceeds" in e.lower()
                                                for e in map(str, report["texture_errors"])))
     effects = presentation["effects"]
-    holds("effect sprites and models load", not effects["sprite_errors"] and not effects["model_errors"],
-          effects["sprite_errors"] or effects["model_errors"])
+    sprite_errors = {k: v for k, v in effects["sprite_errors"].items()
+                     if k not in MISSING_SPRITES.get(map_, set())}
+    holds("effect sprites and models load", not sprite_errors and not effects["model_errors"],
+          sprite_errors or effects["model_errors"])
     audio = set(presentation["audio"]["errors"]) - MISSING_SOUNDS.get(map_, set()) - MISSING_MODEL_SOUNDS
     if fixture in KNOWN_SOUND_GAPS:
         prefix, why = KNOWN_SOUND_GAPS[fixture]
