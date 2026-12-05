@@ -343,6 +343,7 @@ pub struct MaterialKey {
     translucent: bool,
     modulate: bool,
     refract: bool,
+    refract_depth: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -359,6 +360,7 @@ impl From<&SourceMaterial> for MaterialKey {
             ),
             modulate: matches!(material.alpha, AlphaMode::Multiply),
             refract: refract::refracts(material),
+            refract_depth: refract::writes_depth(material),
         }
     }
 }
@@ -402,6 +404,11 @@ impl bevy::pbr::Material for SourceMaterial {
                 depth.depth_compare = Some(bevy::render::render_resource::CompareFunction::Never);
             }
             return Ok(());
+        }
+        if key.bind_group_data.refract_depth
+            && let Some(depth) = &mut descriptor.depth_stencil
+        {
+            depth.depth_write_enabled = Some(true);
         }
         if let Some(fragment) = &mut descriptor.fragment {
             if key.bind_group_data.may_discard {

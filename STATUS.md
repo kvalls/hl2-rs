@@ -1,5 +1,13 @@
 # STATUS
 
+## Canals ladder and Station 03 reports (2026-12-05)
+
+The Canals boxcar ladder now mounts and climbs from its authored lower landing. In Station 03
+the frosted doors sample the rear door and wall paint, the wood occludes projected shadows and
+graffiti, and the flashlight lights the bath and toilet. The TV screen follows its body and is
+removed with it. Packaged captures and frame times are recorded in MODLOG. Windows runtime
+and native-game visual comparisons are **not tested**.
+
 ## Vocabulary crosswalk and new retail gaps (2026-12-05)
 
 [docs/vocabulary-crosswalk.md](docs/vocabulary-crosswalk.md) maps common game-development terms

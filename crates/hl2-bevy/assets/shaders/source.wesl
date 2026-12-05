@@ -421,13 +421,13 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
         if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
             rgb += linear_base * viewmodel_flashlight_color(lslot, mesh.world_position.xyz, mesh.world_normal);
-        } else if lparams.w < 0.5 && has_spot_lights() {
-            rgb += linear_base * flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
         }
     }
-    @if(!SOURCE_MODEL_LIT) {
-        if lparams.w < 0.5 && has_spot_lights() {
-            rgb += linear_base * flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
+    if lparams.w < 0.5 && has_spot_lights() {
+        let beam = flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
+        if any(beam > vec3(0.0)) {
+            // The flashlight adds light to albedo. Baked vertex light only affects the base pass.
+            rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam;
         }
     }
     // SDK $selfillum: diffuse = lerp(diffuse, material.tint * albedo, base alpha), before specular.

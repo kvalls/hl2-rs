@@ -15,30 +15,55 @@ use bevy::{
         skybox::{SkyboxBindGroup, SkyboxPipelineId},
     },
     ecs::{
-        prelude::World,
+        prelude::{Component, Query, Resource, World},
         schedule::{IntoScheduleConfigs, ScheduleCleanupPolicy},
-        system::{Res, SystemParam},
+        system::{Local, Res, ResMut, SystemParam},
     },
     log::error,
     pbr::{Transmissive3d, main_transmissive_pass_3d},
     render::{
-        RenderApp,
+        Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         diagnostic::RecordDiagnostics,
-        render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases},
+        extract_component::{ExtractComponent, ExtractComponentPlugin},
+        render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases, sort_phase_system},
         render_resource::{PipelineCache, RenderPassDescriptor, StoreOp},
         renderer::{RenderContext, ViewQuery},
-        view::{ExtractedView, ViewDepthStencilTexture, ViewTarget, ViewUniformOffset},
+        sync_world::MainEntity,
+        view::{
+            ExtractedView, RetainedViewEntity, ViewDepthStencilTexture, ViewTarget,
+            ViewUniformOffset,
+        },
     },
 };
+
+/// How a draw contributes to the refraction copy.
+#[derive(Component, Clone, Copy, ExtractComponent)]
+#[extract_app(RenderApp)]
+pub(crate) enum RefractionOrder {
+    SurfaceOverlay,
+    BlendedSurface,
+    Glass,
+}
+
+#[derive(Resource, Default)]
+struct RefractionSplits(std::collections::HashMap<RetainedViewEntity, usize>);
 
 pub struct MainPassPlugin;
 
 impl Plugin for MainPassPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(ExtractComponentPlugin::<RefractionOrder>::default());
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
+        render_app.init_resource::<RefractionSplits>().add_systems(
+            Render,
+            sort_refraction_background
+                .after(sort_phase_system::<Transparent3d>)
+                .after(sort_phase_system::<Transmissive3d>)
+                .in_set(RenderSystems::PhaseSort),
+        );
         for removed in [
             render_app.remove_systems_in_set(
                 Core3d,
@@ -71,6 +96,59 @@ struct MainPhases<'w> {
     transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
     transmissive: Res<'w, ViewSortedRenderPhases<Transmissive3d>>,
     pipelines: Res<'w, PipelineCache>,
+    splits: Res<'w, RefractionSplits>,
+}
+
+fn sort_refraction_background(
+    transmissive: Res<ViewSortedRenderPhases<Transmissive3d>>,
+    mut transparent: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+    order: Query<(&MainEntity, &RefractionOrder)>,
+    mut order_by_entity: Local<bevy::platform::collections::HashMap<MainEntity, RefractionOrder>>,
+    mut splits: ResMut<RefractionSplits>,
+) {
+    splits.0.clear();
+    let active = || {
+        transmissive
+            .0
+            .iter()
+            .filter(|(_, phase)| !phase.items.is_empty())
+    };
+    if active().next().is_none() {
+        return;
+    }
+    // Material phase items identify their mesh by its main-world entity.
+    order_by_entity.clear();
+    order_by_entity.extend(order.iter().map(|(&entity, &order)| (entity, order)));
+    for (view, phase) in active() {
+        if let Some(transparent) = transparent.get_mut(view) {
+            let glass_depth = phase.items.values().find_map(|item| {
+                matches!(
+                    order_by_entity.get(&item.entity.1),
+                    Some(RefractionOrder::Glass)
+                )
+                .then_some(item.distance)
+            });
+            let early = |item: &Transparent3d| match order_by_entity.get(&item.entity.1) {
+                Some(RefractionOrder::SurfaceOverlay) => true,
+                Some(RefractionOrder::BlendedSurface) => {
+                    glass_depth.is_some_and(|z| item.distance < z)
+                }
+                _ => false,
+            };
+            let count = transparent
+                .items
+                .values()
+                .filter(|item| early(item))
+                .count();
+            if count != 0 && count != transparent.items.len() {
+                // Keep the back-to-front order within each half, including coplanar decals.
+                transparent
+                    .items
+                    .sort_by(|_, a, _, b| early(b).cmp(&early(a)));
+            }
+            splits.0.insert(*view, count);
+        }
+    }
 }
 
 type MainView<'w, 's> = ViewQuery<
@@ -116,7 +194,10 @@ fn draw_main(
         .get(key)
         .is_some_and(|p| !p.items.is_empty());
     let transparent = phases.transparent.get(key).filter(|p| !p.items.is_empty());
-    if delayed_transparent && (!has_transmission || transparent.is_none()) {
+    let overlay_count = phases.splits.0.get(key).copied().unwrap_or(0);
+    if delayed_transparent
+        && (!has_transmission || transparent.is_none_or(|p| p.items.len() == overlay_count))
+    {
         return;
     }
     let diagnostics = ctx.diagnostic_recorder();
@@ -156,11 +237,19 @@ fn draw_main(
         pass.set_bind_group(0, &group.0, &[uniform.offset, group.1]);
         pass.draw(0..3, 0..1);
     }
-    if (delayed_transparent || !has_transmission)
-        && let Some(transparent) = transparent
-        && let Err(err) = transparent.render(&mut pass, world, view_entity)
-    {
-        error!("Error encountered while rendering the transparent phase {err:?}");
+    if let Some(transparent) = transparent {
+        let range = if delayed_transparent {
+            overlay_count..transparent.items.len()
+        } else if has_transmission {
+            0..overlay_count
+        } else {
+            0..transparent.items.len()
+        };
+        if !range.is_empty()
+            && let Err(err) = transparent.render_range(&mut pass, world, view_entity, range)
+        {
+            error!("Error encountered while rendering the transparent phase {err:?}");
+        }
     }
     span.end(&mut pass);
 }

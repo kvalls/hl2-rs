@@ -309,8 +309,7 @@ pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
     if matches!(e.class(), "npc_barnacle" | "npc_cscanner" | "npc_manhack") {
         scene.states[id].corpse = true;
     } else {
-        scene.states[id].killed = true;
-        scene.states[id].visible = false;
+        scene.remove_entity(id);
     }
 }
 /// A killed entity's flame ends; an NPC's passes to its corpse.

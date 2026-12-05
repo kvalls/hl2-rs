@@ -138,7 +138,7 @@
  },
  "functions": {
   "crates/hl2-bevy/src/assets.rs::load_material": [
-   138
+   135
   ],
   "crates/hl2-bevy/src/audio.rs::queue": [
    259
@@ -189,7 +189,7 @@
    366
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
-   150
+   146
   ],
   "crates/hl2-simulation/src/explosion_particles.rs::draw": [
    114

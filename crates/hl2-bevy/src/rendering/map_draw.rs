@@ -81,6 +81,18 @@ pub(crate) fn insert_map_draw_components(
     animation: Option<&AnimatedMesh>,
     meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
 ) {
+    use super::main_pass::RefractionOrder;
+    if cx.definition.refract.is_some() {
+        draw.insert(RefractionOrder::Glass);
+    } else if cx.name.starts_with("decals/") || cx.definition.modulate {
+        draw.insert(RefractionOrder::SurfaceOverlay);
+    } else if cx.definition.translucent && !cx.definition.additive && !cx.definition.unlit {
+        // Instances of this material can fall on opposite sides of the transmission copy.
+        draw.insert((
+            RefractionOrder::BlendedSurface,
+            bevy::render::batching::NoAutomaticBatching,
+        ));
+    }
     if matches!(cx.owner, Owner::SkyWorld)
         || cx
             .owner

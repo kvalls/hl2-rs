@@ -28,6 +28,7 @@ use modkit_core::{
     movement::{CollisionWorld, Input, Player, TICK},
     parse_vec3, Entity,
 };
+use std::collections::BTreeSet;
 
 /// Search radius for a ladder, units.
 const FIND: f32 = 64.0;
@@ -144,13 +145,34 @@ impl PlayerLadders {
             .filter(|e| e.class() == "info_ladder_dismount")
             .map(|e| (e.origin(), e.get("target").filter(|s| !s.is_empty())))
             .collect();
+        let mut consumed = BTreeSet::new();
         self.ladders = entities
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.class() == "func_useableladder")
             .filter_map(|(map_index, e)| {
-                let a = parse_vec3(e.get("point0")?)?;
-                let b = parse_vec3(e.get("point1")?)?;
+                let (a, b) = match e.class() {
+                    "func_useableladder" => {
+                        (parse_vec3(e.get("point0")?)?, parse_vec3(e.get("point1")?)?)
+                    }
+                    "func_ladderendpoint" if !consumed.contains(&map_index) => {
+                        let target = e.get("target").filter(|name| !name.is_empty())?;
+                        let (other_index, other) =
+                            entities.iter().enumerate().find(|(_, other)| {
+                                other
+                                    .get("targetname")
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(target))
+                            })?;
+                        if other_index == map_index
+                            || consumed.contains(&other_index)
+                            || other.class() != "func_ladderendpoint"
+                        {
+                            return None;
+                        }
+                        consumed.extend([map_index, other_index]);
+                        (e.origin(), other.origin())
+                    }
+                    _ => return None,
+                };
                 if !a.is_finite() || !b.is_finite() || a.distance_squared(b) < 1. {
                     return None;
                 }
@@ -627,6 +649,28 @@ mod tests {
         Entity {
             properties: keys.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
         }
+    }
+
+    #[test]
+    fn legacy_reciprocal_endpoints_spawn_one_climbable_line() {
+        let endpoint = |name, target, origin| {
+            entity(&[
+                ("classname", "func_ladderendpoint"),
+                ("targetname", name),
+                ("target", target),
+                ("origin", origin),
+            ])
+        };
+        let mut ladders = PlayerLadders::default();
+        ladders.spawn_lines(&[
+            endpoint("top", "base", "30 0 100"),
+            endpoint("base", "top", "30 0 0"),
+            endpoint("unpaired", "missing", "0 0 0"),
+        ]);
+        assert_eq!(ladders.ladders.len(), 1);
+        let player = Player::new(Vec3::new(10., 0., 65.));
+        let hall = Hall { block_exit: false };
+        assert!(ladders.use_key(&player, &hall, Vec3::X, 190.));
     }
 
     #[test]

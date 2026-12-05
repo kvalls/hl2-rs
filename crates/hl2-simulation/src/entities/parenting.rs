@@ -7,6 +7,20 @@ use glam::Vec3;
 use modkit_core::{ModelInstance, World};
 
 impl Scene {
+    /// Removing a Source entity also removes any children still attached to it.
+    pub(crate) fn remove_entity(&mut self, id: usize) {
+        let state = &mut self.states[id];
+        state.killed = true;
+        state.visible = false;
+        state.enabled = false;
+        for child in 0..self.states.len() {
+            let state = &self.states[child];
+            if !state.killed && state.parent.as_ref().is_some_and(|p| p.entity == id) {
+                self.remove_entity(child);
+            }
+        }
+    }
+
     /// Skinning matrices for an actor: current base clip plus scene gesture layers.
     /// Both hosts use this so presentation, eyes and impacts see one pose.
     /// World frame an attached child follows: the parent's origin/rotation, or the

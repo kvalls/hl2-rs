@@ -363,6 +363,7 @@ fn apply_slot(
             aabb,
             tag,
             ShadowDraw,
+            crate::rendering::main_pass::RefractionOrder::SurfaceOverlay,
             bevy::light::NotShadowCaster,
             NoAutoAabb,
             MapOwned,

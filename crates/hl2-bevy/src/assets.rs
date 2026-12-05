@@ -773,10 +773,7 @@ pub(crate) fn load_material(
         Ok((path, image))
     })();
     match image {
-        Ok((path, image)) => {
-            material.base_path = Some(path);
-            material.base = Some(image);
-        }
+        Ok((path, image)) => refract::apply_base(&mut material, path, image),
         Err(error) => errors.push(format!("{name}: {error:#}")),
     }
     let textures = (&mut *cache, &mut *decoded_bytes);

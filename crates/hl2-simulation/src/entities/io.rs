@@ -289,11 +289,7 @@ impl Scene {
             "setlightingorigin" | "setlightingoriginhack" => {
                 crate::lighting_origins::input(self, world, id, &input, &p.parameter);
             }
-            "kill" => {
-                self.states[id].killed = true;
-                self.states[id].visible = false;
-                self.states[id].enabled = false;
-            }
+            "kill" => self.remove_entity(id),
             "enable" => {
                 self.states[id].enabled = true;
                 if matches!(class, "func_brush" | "func_monitor") {

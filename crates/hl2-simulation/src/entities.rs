@@ -304,7 +304,7 @@ pub struct Parent {
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
     // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    class != "func_brush"
+    !matches!(class, "func_brush" | "func_monitor")
         && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()

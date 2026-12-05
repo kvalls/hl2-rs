@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-05 — Fix the Canals boxcar ladder and Station 03 reports
+
+- Agent/model — Codex desktop, gpt-6.2-sol; finished (validation fixes, commit) by Claude Code desktop, claude-sonnet-5-5.
+- Changed — Convert `func_ladderendpoint` pairs to climb lines. Let `func_monitor` inherit its parent's pose, and remove attached descendants with the parent. Draw depth-writing model cutouts, projected decals and shadows, and blended map surfaces behind glass before refraction samples the scene. Respect `$nowritez`. Light static props with the flashlight using their albedo before baked vertex lighting.
+- Why — In-play reports showed an unusable Canals ladder, graffiti and floor shadows over Station 03 doors, dark bathroom fixtures in the flashlight beam, and a detached TV image.
+- Tested how — macOS Metal release package with the installed maps. Mounted from the boxcar's lower landing and climbed from feet Z −74.16 to 77.97. Captured the two closed door views and bathroom at 3456×2234, plus the entrance on Low texture detail. Compared the TV after a physics punt and explicit parent removal. Simulation and material tests cover endpoint pairing, parent movement and removal, and cutout classification. Full validation (architecture check, tests, strict Clippy, fmt) passes; the base-texture assignment shared by both material loaders moved into one helper, so `load_material` shrinks below its recorded size (as does `entities::io::deliver`).
+- Result — The rear door, wall and graffiti are sampled through the frosted glass, and the wood frames occlude the graffiti and projected shadows. The tub and toilet respond visibly to the flashlight. The camera image follows the TV body and disappears when it is removed. One fixed-view frame-time pair per scene, baseline to fixed, measured 6.69 → 6.29 ms at the entrance, 6.42 → 6.40 ms at the French doors, and 5.95 → 5.76 ms in the bathroom. These single pairs show no mean slowdown in those scenes.
+- Still broken or not tested — The TV body has zero breakable health in the installed prop data. A lethal crowbar hit on that body was **not tested**. Refraction still uses one scene copy and draw-level depth ordering for blended surfaces. Native-game visual comparisons and Windows runtime are **not tested**.
+
 ## 2026-12-05 — Refract tint textures and scrolling: Combine shields
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

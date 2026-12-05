@@ -771,10 +771,7 @@ fn assemble_normal(
             .map_err(|e| format!("{name}: {e}"))?;
         Ok((path, img))
     }) {
-        Ok((path, img)) => {
-            material.base_path = Some(path);
-            material.base = Some(img);
-        }
+        Ok((path, img)) => super::refract::apply_base(material, path, img),
         Err(err) if material.water.is_none() && !material.window_imposter => errors.push(err),
         Err(_) => {}
     }

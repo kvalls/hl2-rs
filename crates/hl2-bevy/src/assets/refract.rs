@@ -6,6 +6,50 @@
 //! map's alpha and bent by its normals. The normal map is the material's base texture, the
 //! tint texture its second slot, and both scroll with a `TextureScroll` on `$bumptransform`.
 use super::{Definition, EnvmapMask, MaterialData, scalar, vector3};
+use source_assets::vtf::GpuImage;
+use std::sync::Arc;
+
+pub(super) fn apply_base(material: &mut MaterialData, path: String, image: Arc<GpuImage>) {
+    model_coverage(material, &path, &image);
+    material.base_path = Some(path);
+    material.base = Some(image);
+}
+
+/// Some model frames use translucent blending for a coverage mask. Draw the solid
+/// part in the depth-writing phase so it occludes decals and enters the refraction copy.
+fn model_coverage(material: &mut MaterialData, path: &str, image: &GpuImage) {
+    if material.translucent
+        && !material.additive
+        && material.alpha_cutoff.is_none()
+        && material.opacity == 1.
+        && material.refract.is_none()
+        && image.translucent
+        && path.starts_with("materials/models/")
+    {
+        let rgba = image.to_rgba8();
+        let mut has_holes = false;
+        let mut has_solid = false;
+        // Lower mips can have a handful of filtered texels along a cutout edge.
+        let mut intermediate = 0;
+        let allowance = rgba.len() / (4 * 256);
+        for pixel in rgba.as_chunks::<4>().0 {
+            match pixel[3] {
+                0..=15 => has_holes = true,
+                240..=255 => has_solid = true,
+                _ => {
+                    intermediate += 1;
+                    if intermediate > allowance {
+                        return;
+                    }
+                }
+            }
+        }
+        if has_holes && has_solid {
+            material.alpha_cutoff = Some(0.5);
+            material.translucent = false;
+        }
+    }
+}
 
 /// The per-material values the shader reads (`self_illum` of a Refract `SourceMaterial`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +60,8 @@ pub struct Refract {
     pub blur: bool,
     /// A `$refracttinttexture` is bound in the second slot.
     pub tinted: bool,
+    /// `$nowritez` disables depth writes for this material.
+    pub write_depth: bool,
     /// `$bumptransform` scroll, texture units a second.
     pub scroll: [f32; 2],
 }
@@ -41,6 +87,7 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
         amount: scalar(p, "$refractamount", 2.).unwrap_or(2.),
         blur: scalar(p, "$bluramount", 0.).unwrap_or(0.) > 0.,
         tinted: p.contains_key("$refracttinttexture"),
+        write_depth: scalar(p, "$nowritez", 0.).unwrap_or(0.) == 0.,
         scroll: super::water::bump_scroll(def).to_array(),
     })
 }
@@ -107,6 +154,27 @@ mod tests {
     }
 
     #[test]
+    fn model_coverage_keeps_holes_but_preserves_real_translucency() {
+        use source_assets::vtf::{GpuFormat, GpuImage};
+        let image = |middle| GpuImage {
+            width: 3,
+            height: 1,
+            data: vec![0, 0, 0, 0, 0, 0, 0, middle, 0, 0, 0, 255],
+            pixel_format: GpuFormat::Rgba8,
+            vtf_format: 0,
+            translucent: true,
+        };
+        for (alpha, expected) in [(245, Some(0.5)), (128, None)] {
+            let mut material = MaterialData {
+                translucent: true,
+                ..Default::default()
+            };
+            model_coverage(&mut material, "materials/models/frame.vtf", &image(alpha));
+            assert_eq!(material.alpha_cutoff, expected);
+        }
+    }
+
+    #[test]
     fn frosted_door_glass_refracts_and_tinted_shields_keep_their_texture() {
         // models/props_c17/frostedglass_01a (hl2 VPK), the d1_trainstation_03 door glass.
         let frosted = definition(&[
@@ -120,6 +188,7 @@ mod tests {
         let refract = parse(&frosted, &mut material).unwrap();
         assert_eq!(refract.amount, 0.065);
         assert!(refract.blur);
+        assert!(refract.write_depth);
         assert!(material.translucent);
         assert!((material.tint[0] - (214f32 / 255.).powf(2.2)).abs() < 1e-5);
         assert_eq!(
@@ -138,6 +207,7 @@ mod tests {
             ("$normalmap", "models/effects/com_shield001a_normal"),
             ("$refracttinttexture", "models/effects/com_shield001a"),
             ("$refractamount", ".05"),
+            ("$nowritez", "1"),
         ]);
         let proxies = source_assets::keyvalues::parse(
             r#""Proxies" { "TextureScroll" { "texturescrollvar" "$bumptransform"
@@ -148,6 +218,7 @@ mod tests {
         let mut material = MaterialData::default();
         let refract = parse(&shield, &mut material).unwrap();
         assert!(refract.tinted && !refract.blur);
+        assert!(!refract.write_depth);
         assert!(refract.scroll[0].abs() < 1e-6 && (refract.scroll[1] - 0.2).abs() < 1e-6);
         material.refract = Some(refract);
         assert_eq!(second_key(&shield, &material), Some("$refracttinttexture"));

@@ -1,5 +1,19 @@
 # Design
 
+## Canals ladder and Station 03 fixes (2026-12-05)
+
+Reuse the climb controller for BSP endpoint pairs. Test a mount from the lower Canals boxcar
+landing and a climb to the top. Register `func_monitor` with existing map parenting and remove
+attached descendants through the same path for entity I/O and lethal damage. Compare the Station
+TV before and after a punt and explicit removal because its authored body has zero breakable health.
+
+Keep one transmission copy. Treat alpha coverage on model frames as depth-writing cutout geometry.
+Draw surface overlays and blended map surfaces behind the glass before the copy. Preserve the
+ordinary transparent order within each draw range, and apply the material's `$nowritez` in the
+glass draw. Verify both Station doors and record a fixed-view frame-time comparison. Sample
+flashlight illumination from the albedo before multiplying by baked vertex light and verify the
+bathroom fixtures with the beam on.
+
 ## Sprint stamina (2026-12-05)
 
 Use the existing HEV auxiliary power model for sprint. Gate the movement speed before
