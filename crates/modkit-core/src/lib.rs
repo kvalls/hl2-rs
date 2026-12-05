@@ -116,6 +116,7 @@ pub struct Plane {
     pub distance: f32,
 }
 /// Source BSP brush contents used for contact-based climbing.
+pub const CONTENTS_LIQUID: u32 = 0x10 | 0x20;
 pub const CONTENTS_LADDER: u32 = 0x2000_0000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -142,6 +143,8 @@ pub struct World {
     pub brushes: Vec<Brush>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ladder_brushes: Vec<Brush>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub water_brushes: Vec<Brush>,
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,

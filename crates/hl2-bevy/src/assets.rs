@@ -16,6 +16,7 @@ use names::rendered_material_names;
 pub(crate) use names::visible_entity;
 use static_decals::add_static_decals;
 mod vmt_vars;
+pub(crate) mod water;
 use anyhow::{Context, Result, bail};
 use modkit_core::World;
 use source_assets::{
@@ -59,6 +60,7 @@ pub struct LoadedMap {
     pub(crate) pending_audio: Option<work::Work<crate::audio::PreparedAudio>>,
     pub sky: Option<source_assets::sky::Skybox>,
     pub effects: crate::effects::PreparedEffects,
+    pub(crate) water: water::PreparedWater,
     pub(crate) details: crate::rendering::detail_props::PreparedDetails,
     pub gaze: BTreeMap<String, source_assets::eyes::Gaze>,
     /// Facial flex data per NPC model asset key, read at setup.
@@ -101,6 +103,7 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
 
 #[derive(Clone, Debug)]
 pub struct MaterialData {
+    pub water: Option<water::Water>,
     pub base: Option<Arc<GpuImage>>,
     /// Normalized VTF key shared by both decoded textures and GPU image handles.
     pub base_path: Option<String>,
@@ -155,6 +158,7 @@ pub struct MaterialData {
 impl Default for MaterialData {
     fn default() -> Self {
         Self {
+            water: None,
             base: None,
             base_path: None,
             iris: None,
@@ -400,9 +404,15 @@ pub(super) fn definition(vfs: &Vfs, name: &str, depth: usize, hdr: bool) -> Resu
         });
     }
     if !root.key.eq_ignore_ascii_case("patch") {
+        let mut properties = material_properties(root.children(), hdr);
+        if root.key.eq_ignore_ascii_case("water")
+            && let Some(dx9) = root.get("Water_DX90")
+        {
+            properties.extend(direct_properties(dx9.children(), hdr));
+        }
         return Ok(Definition {
             shader: root.key.clone(),
-            properties: material_properties(root.children(), hdr),
+            properties,
             proxies: root
                 .get("Proxies")
                 .map_or(vec![], |p| p.children().to_vec()),
@@ -581,7 +591,8 @@ pub(super) fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)>
 
 /// Whether a material reflects the cubemap sample near its model.
 pub(super) fn reflects_sample(definition: &Definition) -> bool {
-    definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
+    (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
+        || definition.shader.eq_ignore_ascii_case("water"))
         && definition
             .properties
             .get("$envmap")

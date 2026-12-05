@@ -254,6 +254,7 @@ fn add_runtime_plugins(app: &mut App) {
             ),
         )
         .add_plugins(priority::RenderThreadPriorityPlugin)
+        .add_plugins(rendering::water::WaterPlugin)
         .add_plugins(MaterialPlugin::<rendering::detail_props::DetailMaterial>::default())
         .add_plugins((
             MaterialPlugin::<rendering::SourceMaterial>::default(),

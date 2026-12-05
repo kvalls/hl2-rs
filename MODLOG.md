@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-05 — Water surfaces and basic swimming
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Decode Water VMTs and their DX90 overrides on the map worker. Render animated normals and
+  baked cubemap reflections, with a scene copy for refractive water. The opaque and transparent
+  draws still share a pass on views without transmissive work. Water Detail switches live.
+- Keep water and slime BSP brushes out of solid collision. Immersion selects swimming at
+  waist depth. Water adds drag, pitched movement, idle sinking and ascent on Jump. Shallow
+  steps use the owned water surface and swim strokes use the owned `Player.Swim` sound.
+- Packaged macOS captures covered the canal pool in `d1_canals_03` and the coast in
+  `d2_coast_03`. The canal replay confirmed swim motion and a started wade sample from
+  `Player.Swim`. Movement, footsteps and campaign replays passed.
+- One fixed 1080p run per package/settings combination, 372 measured frames each on M1 Pro
+  Metal. Canal pool averaged 19.79 ms before, 19.59 ms with Simple water and 19.56 ms with
+  refractive water. The dry plaza averaged 19.93 ms before and 19.73 ms after. These isolated
+  runs do not establish a performance gain.
+- Planar reflections, depth-aware shores, underwater fog/warp, water ledge jumps, drowning,
+  weapon restrictions and exact water sound cadence remain in the retail backlog. Native
+  retail and Windows runtime comparison were **not tested**.
+
 ## 2026-12-05 — Complete player ladder sounds, hints and brush movement
 
 - Agent/model — Codex desktop, GPT-6 family.

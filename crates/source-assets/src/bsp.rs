@@ -860,7 +860,8 @@ fn collect_model_brushes(
         // and player/monster clips; water, ladders and the like stay out.
         let ladder = is_world_model && contents & modkit_core::CONTENTS_LADDER != 0;
         let solid = !is_world_model || contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) != 0;
-        if !solid && !ladder {
+        let liquid = is_world_model && contents & modkit_core::CONTENTS_LIQUID != 0;
+        if !solid && !ladder && !liquid {
             continue;
         }
         let start = usize::try_from(i32le(b, 0)?)?;
@@ -891,6 +892,12 @@ fn collect_model_brushes(
         }
         if ladder {
             world.ladder_brushes.push(Brush {
+                planes: ps.clone(),
+                contents,
+            });
+        }
+        if liquid {
+            world.water_brushes.push(Brush {
                 planes: ps.clone(),
                 contents,
             });

@@ -327,6 +327,12 @@ impl Gameplay {
         steps.extend(footsteps.update(before, TICK, || {
             if before.on_ladder {
                 Some(self.impacts.step_surface("ladder"))
+            } else if before.water_level != 0 {
+                Some(self.impacts.step_surface(if before.water_level == 1 {
+                    "water"
+                } else {
+                    "wade"
+                }))
             } else {
                 surface_at(self, feet)
             }

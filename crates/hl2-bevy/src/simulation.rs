@@ -220,7 +220,12 @@ impl Simulation {
     /// The player takes no input: a menu background level, or a point_viewcontrol with
     /// `SF_CAMERA_PLAYER_TAKECONTROL`.
     /// The player's own move, or the tongue that holds him.
-    fn move_player(&mut self, input: Input, mut game: Option<&mut crate::gameplay::Gameplay>) {
+    fn move_player(
+        &mut self,
+        input: Input,
+        water_level: u8,
+        mut game: Option<&mut crate::gameplay::Gameplay>,
+    ) {
         let _span = hl2_simulation::profile_span!("player_move");
         if let Some(game) = game.as_deref_mut() {
             ride::apply(self, game);
@@ -245,6 +250,10 @@ impl Simulation {
                 }
             }
             if handled {
+                return;
+            }
+            if !self.player.dead && water_level >= 2 {
+                self.player.swim(input, self.pitch, &self.physics, TICK);
                 return;
             }
         }
@@ -754,7 +763,12 @@ impl Simulation {
             self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
             return;
         }
+        let water_level = game
+            .as_ref()
+            .map_or(0, |g| g.scene.trains.water_level(&self.player));
         let before = hl2_simulation::footsteps::State {
+            water_level,
+            swim_stroke: self.input.jump && !self.frozen() && !self.player.dead,
             velocity: self.player.velocity,
             grounded: self.player.grounded,
             crouched: self.player.crouched,
@@ -786,7 +800,7 @@ impl Simulation {
         } else {
             self.input
         };
-        self.move_player(input, game.as_deref_mut());
+        self.move_player(input, water_level, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.
         let held = game.as_deref().and_then(|game| {

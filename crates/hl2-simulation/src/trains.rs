@@ -136,6 +136,7 @@ impl Links {
 /// The trains of a map and the player moves of this tick.
 #[derive(Clone, Debug, Default)]
 pub struct Trains {
+    pub water: modkit_core::BrushSet,
     pub player_ladders: crate::player_ladders::PlayerLadders,
     pub trains: BTreeMap<usize, Train>,
     /// path_track links, built when a train first needs them.
@@ -159,6 +160,28 @@ pub struct Ahead {
 }
 
 impl Trains {
+    /// Source water levels: dry, feet, waist and eyes.
+    pub fn water_level(&self, player: &modkit_core::movement::Player) -> u8 {
+        if self.water.brushes().is_empty() {
+            return 0;
+        }
+        let submerged = |p| {
+            self.water
+                .trace(p, p, Vec3::ZERO, Vec3::ZERO, modkit_core::CONTENTS_LIQUID)
+                .start_solid
+        };
+        let waist = if player.crouched { 18. } else { 36. };
+        if !submerged(player.feet + Vec3::Z) {
+            0
+        } else if !submerged(player.feet + Vec3::Z * waist) {
+            1
+        } else if !submerged(player.eye()) {
+            2
+        } else {
+            3
+        }
+    }
+
     /// CPathTrack::ValidPath: a node, and with `test` an enabled one.
     fn valid(&self, world: &World, node: Option<usize>, test: bool) -> Option<usize> {
         let node = node?;

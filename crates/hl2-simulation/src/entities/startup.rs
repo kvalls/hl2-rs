@@ -147,6 +147,7 @@ impl Scene {
         self.beams.spawn(world, self.time);
         self.sprites.spawn(world);
         self.trains.player_ladders.spawn(world);
+        self.trains.water = modkit_core::BrushSet::new(world.water_brushes.clone());
         self.dynamic_lights.spawn(world, self.time);
         for (id, origin) in self.func_trains.spawn(world, self.time) {
             self.states[id].origin = origin;

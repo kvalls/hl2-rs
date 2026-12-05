@@ -24,6 +24,8 @@ pub struct State {
     pub grounded: bool,
     pub crouched: bool,
     pub on_ladder: bool,
+    pub water_level: u8,
+    pub swim_stroke: bool,
     /// Noclip/fly: no steps.
     pub noclip: bool,
 }
@@ -56,6 +58,14 @@ impl Footsteps {
         if self.timer > 0. || state.noclip {
             return None;
         }
+        if !state.on_ladder && state.water_level >= 2 && state.swim_stroke {
+            self.timer = 1000.;
+            self.played += 1;
+            return Some(Step {
+                sound: "Player.Swim".into(),
+                volume: 1.,
+            });
+        }
         let speed = state.velocity.length();
         let ground_speed = state.velocity.truncate().length();
         let (walk, run) = if state.crouched || state.on_ladder {
@@ -71,6 +81,10 @@ impl Footsteps {
         if state.on_ladder {
             self.timer = 450.;
             return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
+        }
+        if state.water_level >= 2 {
+            self.timer = 600.;
+            return self.play(&surface, if state.crouched { 0.65 * 0.65 } else { 0.65 });
         }
         self.timer = if walking { 400. } else { 300. };
         if state.crouched {
@@ -163,6 +177,8 @@ mod tests {
             grounded: true,
             crouched: false,
             on_ladder: false,
+            water_level: 0,
+            swim_stroke: false,
             noclip: false,
         }
     }

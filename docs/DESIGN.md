@@ -35,6 +35,9 @@ matched baseline and changed run for frame time. Record any missing evidence in 
    LOD, shore occlusion, underwater fog and screen warp. Check graphics settings and maps
    with no visible water. Handle swimming, emerging, drowning and water sounds independently
    in simulation and audio; the render surface cannot classify player contents.
+   For the first water pass, keep cubemap reflection and use the opaque scene copy for
+   eligible refraction. Split the main pass only for views that draw transmissive water.
+   Classify immersion independently from convex BSP water and slime brushes.
 6. Use the scene-color work from water to evaluate glass refraction. Cover ordinary
    cubemap reflections on static props separately. Keep local cubemap selection, refractive
    compositing, and breakable pane state as distinct checks. Test an intact window against a

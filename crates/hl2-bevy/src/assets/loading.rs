@@ -172,6 +172,9 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     timing.mark("detail_props");
     texture_errors.extend(cubemap_errors);
     texture_errors.extend(aux.errors);
+    let water =
+        super::water::PreparedWater::build(&world, &materials, config.video.advanced.water_detail);
+    timing.mark("water");
     let mut load_timings = timing.finish();
     load_timings.extend(aux.timings);
     Ok(LoadedMap {
@@ -181,6 +184,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         flashlight_cookie: aux.cookie,
         game: game.to_owned(),
         effects,
+        water,
         details,
         eyes: aux.faces.eyes,
         gaze: aux.faces.gaze,
