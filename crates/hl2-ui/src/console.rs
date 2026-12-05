@@ -100,6 +100,8 @@ pub struct Console {
     pub shell: Shell<Window>,
     pub cheats: bool,
     pub ladder_use_only: bool,
+    /// `smoothstairs`: ease the drawn view height over steps (retail default on).
+    pub smooth_stairs: bool,
     /// `fps_max` and `engine_no_focus_sleep`, which the host paces frames from.
     pub frame_rate: frame_rate::FrameRate,
     /// What outside readers of the console use (log file).
@@ -309,6 +311,7 @@ impl Default for Console {
             ),
             cheats: false,
             ladder_use_only: false,
+            smooth_stairs: true,
             frame_rate: frame_rate::FrameRate::default(),
             remote: remote::Remote::default(),
             startup_commands: Vec::new(),

@@ -438,7 +438,7 @@ pub fn free_slot(
         .find_map(|(id, e)| (e.get(POOL_KEY) == Some(label) && !used.contains(&id)).then_some(id))
 }
 /// Flying classes (bits_CAP_MOVE_FLY) are placed 36 units back along the aim.
-fn flies(class: &str) -> bool {
+pub fn flies(class: &str) -> bool {
     matches!(
         class,
         "npc_manhack"

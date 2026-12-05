@@ -910,7 +910,7 @@ impl Plugin for MovementPlugin {
     }
 }
 
-fn fixed_step(
+pub(crate) fn fixed_step(
     mut sim: ResMut<Simulation>,
     mut game: Option<ResMut<crate::gameplay::Gameplay>>,
     mut ui: Option<ResMut<crate::ui_host::Console>>,

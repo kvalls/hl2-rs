@@ -24,6 +24,19 @@ sv_ladder_useonly
     value Some("0")
   1 1: error "sv_ladder_useonly [0|1]: require Use to mount an authored ladder"
     value Some("0")
+smoothstairs
+  query: no effect
+    | "smoothstairs" = "1"
+    value Some("1")
+  0: no effect
+    | smoothstairs 0
+    value Some("0")
+  x: error "smoothstairs [0|1]: smooth the player's view height when traversing stairs"
+    value Some("1")
+  9: error "smoothstairs [0|1]: smooth the player's view height when traversing stairs"
+    value Some("1")
+  1 1: error "smoothstairs [0|1]: smooth the player's view height when traversing stairs"
+    value Some("1")
 volume
   query: no effect
     | "volume" = "1.00"

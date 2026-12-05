@@ -35,17 +35,33 @@ pub struct TickBlend {
     previous_view: Option<Vec3>,
     previous_time: Option<f64>,
     punch: Option<glam::Vec3>,
+    /// Ground NPCs' eased step heights by entity id (see [`track_npc_steps`]).
+    steps: Vec<NpcStep>,
     /// `Time<Fixed>::overstep_fraction`: 0 at the previous tick, toward 1 at the current one.
     alpha: f32,
+}
+
+/// One ground NPC's step smoothing: its root at the last tick and how far its drawn height
+/// sat from its real one after the previous tick and after the current one.
+#[derive(Clone, Copy, Debug, Default)]
+struct NpcStep {
+    smoothing: modkit_core::step_smoothing::StepSmoothing,
+    last: Option<glam::Vec3>,
+    previous: f32,
+    current: f32,
 }
 
 impl TickBlend {
     /// Entity `id` as drawn this frame, given its pose at the current tick.
     pub fn pose(&self, id: usize, current: Pose) -> Pose {
-        match self.previous.get(id).copied().flatten() {
+        let mut pose = match self.previous.get(id).copied().flatten() {
             Some(previous) => blend_pose(previous, current, self.alpha),
             None => current,
+        };
+        if let Some(step) = self.steps.get(id) {
+            pose.0.z += step.previous + (step.current - step.previous) * self.alpha;
         }
+        pose
     }
     /// The view origin as drawn this frame, given its value at the current tick.
     pub fn view(&self, current: Vec3) -> Vec3 {
@@ -188,6 +204,51 @@ fn record(
     }
 }
 
+/// After every tick: eases each ground NPC's drawn height over the steps it just took
+/// (`modkit_core::step_smoothing`, one step per 0.1 s think), the stand-in for retail step
+/// simulation spreading a think's move over the ticks to the next think. Flying NPCs, ragdolls,
+/// killed NPCs and moves larger than a step (falls, teleports) are drawn at their real height.
+fn track_npc_steps(
+    mut blend: ResMut<TickBlend>,
+    sim: Res<Simulation>,
+    game: Option<Res<Gameplay>>,
+    performance: Option<Res<crate::performance::Performance>>,
+) {
+    use modkit_core::step_smoothing::{NPC_SPEED, STEP_SIZE};
+    let Some(game) = game else {
+        blend.steps.clear();
+        return;
+    };
+    let _timing = crate::performance::scope(performance.as_deref(), "npc_steps");
+    let steps = &mut blend.steps;
+    steps.resize(game.scene.states.len(), NpcStep::default());
+    for (id, step) in steps.iter_mut().enumerate() {
+        let tracked = game.ai.actors.contains_key(&id)
+            && game.scene.states[id].visible
+            && !game.scene.states[id].killed
+            && !game.scene.ragdoll_matrices.contains_key(&id)
+            && !game
+                .world
+                .entities
+                .get(id)
+                .is_some_and(|e| hl2_simulation::ai::spawn::flies(e.class()));
+        let origin = tracked.then(|| tick_pose(&game, &sim, id)).flatten();
+        let Some(origin) = origin.map(|(origin, _)| origin) else {
+            *step = NpcStep::default();
+            continue;
+        };
+        let walked = step.last.is_some_and(|last| {
+            (origin.z - last.z).abs() <= STEP_SIZE + 0.5 && last.distance(origin) <= SNAP
+        });
+        let drawn =
+            step.smoothing
+                .update(origin.z, 0., walked, NPC_SPEED, modkit_core::movement::TICK);
+        step.previous = step.current;
+        step.current = drawn - origin.z;
+        step.last = Some(origin);
+    }
+}
+
 /// How far this frame is into the tick; a newly installed map drops the old map's values.
 fn advance(mut blend: ResMut<TickBlend>, fixed: Res<Time<Fixed>>, game: Option<Res<Gameplay>>) {
     if game.is_some_and(|g| g.is_added()) {
@@ -196,6 +257,7 @@ fn advance(mut blend: ResMut<TickBlend>, fixed: Res<Time<Fixed>>, game: Option<R
         blend.previous_view = None;
         blend.previous_time = None;
         blend.punch = None;
+        blend.steps.clear();
     }
     blend.alpha = fixed.overstep_fraction().clamp(0., 1.);
 }
@@ -205,6 +267,10 @@ impl Plugin for TickBlendPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TickBlend>()
             .add_systems(FixedUpdate, record.before(crate::io_trace::flush))
+            .add_systems(
+                FixedUpdate,
+                track_npc_steps.after(crate::simulation::fixed_step),
+            )
             .add_systems(
                 RunFixedMainLoop,
                 advance
@@ -232,6 +298,27 @@ mod tests {
         let half = blend_pose(from, to, 0.5);
         assert_eq!(half.0.x, 5.);
         assert!((half.1.angle_between(from.1) - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_ground_npc_is_drawn_at_its_eased_step_height() {
+        let mut blend = TickBlend {
+            alpha: 0.5,
+            ..Default::default()
+        };
+        blend.steps = vec![
+            NpcStep::default(),
+            NpcStep {
+                previous: -10.,
+                current: -5.,
+                ..Default::default()
+            },
+        ];
+        // An entity without step smoothing is drawn at its pose.
+        assert_eq!(blend.pose(0, at(3., 0.)).0, at(3., 0.).0);
+        // Halfway through the tick, halfway between the two eased offsets.
+        let drawn = blend.pose(1, (glam::Vec3::new(0., 0., 18.), glam::Quat::IDENTITY));
+        assert_eq!(drawn.0.z, 18. - 7.5);
     }
 
     #[test]

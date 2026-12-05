@@ -8,6 +8,7 @@ pub use brush_set::BrushSet;
 pub mod decals;
 pub mod lighting;
 pub mod movement;
+pub mod step_smoothing;
 pub mod studio_decals;
 pub mod viewmodel;
 

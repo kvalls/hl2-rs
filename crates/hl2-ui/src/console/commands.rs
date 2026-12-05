@@ -179,6 +179,13 @@ pub const COMMANDS: &[Spec] = &[
         cheats::ladder_use_only,
         cheats::ladder_use_only_value,
     ),
+    cvar(
+        "smoothstairs",
+        "smoothstairs [0|1]: smooth the player's view height when traversing stairs",
+        BOOLEAN,
+        cheats::smooth_stairs,
+        cheats::smooth_stairs_value,
+    ),
     command(
         "impulse",
 

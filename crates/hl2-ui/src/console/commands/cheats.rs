@@ -30,26 +30,43 @@ pub(super) fn sv_cheats_value(console: &Console) -> Option<String> {
     Some(u8::from(console.cheats).to_string())
 }
 
-pub(super) fn ladder_use_only(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+/// A 0/1 console flag: prints it without an argument, otherwise sets and echoes it.
+fn bool_cvar(
+    console: &mut Console,
+    spec: &Spec,
+    args: &[String],
+    flag: fn(&mut Console) -> &mut bool,
+) -> Outcome {
     match args {
-        [] => console.log(format!(
-            "\"sv_ladder_useonly\" = \"{}\"",
-            u8::from(console.ladder_use_only)
-        )),
+        [] => {
+            let value = u8::from(*flag(console));
+            console.log(format!("\"{}\" = \"{value}\"", spec.name));
+        }
         [arg] => {
-            console.ladder_use_only = boolean(arg).ok_or_else(|| spec.usage())?;
-            console.log(format!(
-                "sv_ladder_useonly {}",
-                u8::from(console.ladder_use_only)
-            ));
+            let value = boolean(arg).ok_or_else(|| spec.usage())?;
+            *flag(console) = value;
+            console.log(format!("{} {}", spec.name, u8::from(value)));
         }
         _ => return Err(spec.usage()),
     }
     Ok(None)
 }
 
+pub(super) fn ladder_use_only(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    bool_cvar(console, spec, args, |c| &mut c.ladder_use_only)
+}
+
 pub(super) fn ladder_use_only_value(console: &Console) -> Option<String> {
     Some(u8::from(console.ladder_use_only).to_string())
+}
+
+/// `smoothstairs` (retail default 1): ease the view height over steps.
+pub(super) fn smooth_stairs(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    bool_cvar(console, spec, args, |c| &mut c.smooth_stairs)
+}
+
+pub(super) fn smooth_stairs_value(console: &Console) -> Option<String> {
+    Some(u8::from(console.smooth_stairs).to_string())
 }
 
 /// `impulse 100` toggles the flashlight (not a cheat); `impulse 101` grants the loadout (a cheat).

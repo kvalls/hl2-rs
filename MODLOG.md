@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-05 — Stair smoothing for the player's view and NPC step-ups
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - New `modkit_core::step_smoothing::StepSmoothing`: a drawn height that moves toward the real one at a set speed, at most one 18-unit step behind, and snaps when smoothing is off or the view offset changes. It follows `CBasePlayer::SmoothViewOnStairs`.
+  - Player: `camera.rs` eases the drawn eye at 150 units a second. This applies only while grounded on world brushes or static props (the ground ray's world id), not in flight, and only with the new `smoothstairs` cvar on (default 1).
+  - The camera's world part moved into `place_world_camera` to keep the system short.
+  - NPCs: `tick_blend::track_npc_steps` runs after every tick for living, visible ground AI actors and eases their drawn root height at 180 units a second (one step per 0.1 s think). Drawn poses add the blended offset. Flying classes (`ai::spawn::flies`, now public), ragdolls and moves larger than a step are left alone.
+  - `sv_ladder_useonly` and `smoothstairs` share a boolean cvar helper.
+- Why — Owner: the player and NPCs snap upward when stepping onto a curb, stair or prop.
+  - Retail eases the player's view over steps (`smoothstairs`, Source SDK `game/shared/baseplayer_shared.cpp`).
+  - Retail NPCs move per 0.1 s think, and step simulation spreads that move over the ticks (`game/server/physics_main.cpp`, `game/server/baseentity.cpp`).
+  - HL2-RS moved NPCs every tick, and a step landed in one tick.
+  - Retail does not ease the view on physics props (moving ground), and neither does this.
+- Tested how:
+  - Unit tests: step-up rate and cap, step-down, moving ground and offset snaps, slopes followed exactly, blended NPC offset. The `cvars.golden` transcript was regenerated; `sv_ladder_useonly` output is unchanged.
+  - Strict Clippy, architecture check, and the full replay suite (114 of 114).
+  - Headless `mixed-crowd` with `--profile`: `npc_steps` 0.021 ms per tick on average, p99 0.030 ms, with 153 AI actors.
+- Result — Steps and curbs no longer jump the view or NPCs by a whole step in one frame.
+- Still broken or not tested:
+  - Neither effect has been checked by eye in play: **not tested**.
+  - Stepping onto physics props still snaps, as in retail.
+  - A falling ground NPC slower than one step per tick is also eased (at most 18 units behind).
+- Next — The owner checks stairs and curbs in play.
+
 ## 2026-12-05 — `perf_record`: bounded slow-spot record for long sessions
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (advisor reviewer, model not recorded).
