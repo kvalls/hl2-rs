@@ -1,7 +1,7 @@
 import package::shaders::source_uniforms::material;
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_functions;
-import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
+import bevy_pbr::render::mesh_view_bindings::{view, globals, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
 import bevy_render::maths::orthonormalize;
 import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
@@ -137,18 +137,28 @@ fn refraction_frame(uv: vec2<f32>) -> vec3<f32> {
 }
 @if(SOURCE_REFRACT)
 fn refract(mesh: VertexOutput) -> vec4<f32> {
-    let normal = textureSample(base_texture, base_sampler, mesh.uv);
+    let flags = u32(material.self_illum.y + 0.5);
+    // TextureScroll on $bumptransform moves the normal and tint textures together.
+    let uv = mesh.uv + fract(material.self_illum.zw * globals.time);
+    let normal = textureSample(base_texture, base_sampler, uv);
     let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
     let warp = screen + (normal.xy * 2.0 - 1.0) * (normal.a * material.self_illum.x);
+    var tint = material_tint().rgb;
+    if (flags & 2u) != 0u {
+        // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB). The second slot clamps,
+        // so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.
+        let tinted = textureSampleGrad(iris_texture, iris_sampler, fract(uv), dpdx(uv), dpdy(uv));
+        tint *= 2.0 * srgb_to_linear(tinted.rgb);
+    }
     var rgb = refraction_frame(warp);
-    if material.self_illum.y > 0.5 {
+    if (flags & 1u) != 0u {
         let f = 1.0 / 512.0;
         rgb = 0.4444 * refraction_frame(warp + vec2(-0.5 * f, -0.5 * f))
             + 0.2222 * refraction_frame(warp + vec2(f, -0.5 * f))
             + 0.2222 * refraction_frame(warp + vec2(-0.5 * f, f))
             + 0.1111 * refraction_frame(warp + vec2(f, f));
     }
-    rgb *= material_tint().rgb;
+    rgb *= tint;
     var alpha = normal.a;
     @if(SOURCE_ENVMAP) {
         if material.envmap_tint.w > 0.5 {

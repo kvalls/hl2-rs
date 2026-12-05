@@ -1,6 +1,7 @@
 //! A `Refract` material's uniforms (`assets::refract`): `parameters.z` marks it, which also puts
-//! its draws in Bevy's transmissive phase (they read the frame copied behind them), and
-//! `self_illum.xy` carry `$refractamount` and the blur switch (Refract has no self-illumination).
+//! its draws in Bevy's transmissive phase (they read the frame copied behind them). Refract has
+//! no self-illumination, so `self_illum` carries its values: x `$refractamount`, y flags (1 blur,
+//! 2 a `$refracttinttexture` in the second slot), zw the `$bumptransform` scroll a second.
 use super::super::{MaterialData, SourceMaterial};
 use bevy::math::Vec4;
 
@@ -10,8 +11,16 @@ pub(crate) const REFRACT_OUTPUT: f32 = 3.;
 /// Marks `material` as Refract when `definition` is one.
 pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
     if let Some(refract) = definition.refract {
+        let flags = u8::from(refract.blur) + 2 * u8::from(refract.tinted);
         material.parameters.z = REFRACT_OUTPUT;
-        material.self_illum = Vec4::new(refract.amount, f32::from(u8::from(refract.blur)), 0., 0.);
+        // The second slot holds the tint texture, not an iris: no eye lighting.
+        material.parameters.w = 0.;
+        material.self_illum = Vec4::new(
+            refract.amount,
+            f32::from(flags),
+            refract.scroll[0],
+            refract.scroll[1],
+        );
     }
 }
 

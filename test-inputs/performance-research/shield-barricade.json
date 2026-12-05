@@ -1,0 +1,14 @@
+[
+  {
+    "tick": 1,
+    "label": "start",
+    "fly": true,
+    "eye": [-1856.0, -760.0, 220.0],
+    "yaw": 90.0,
+    "pitch": -8.0
+  },
+  {
+    "tick": 900,
+    "label": "finish"
+  }
+]

@@ -277,11 +277,11 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
     });
     let (envmap_err, envmap_key, from_sample, mask) =
         plan_reflection(name, &def, &mut material, hdr, jobs);
-    let iris = (def.shader.eq_ignore_ascii_case("eyes") || material.eye_fallback).then(|| {
+    let iris = super::refract::second_key(&def, &material).map(|key| {
         let res = def
             .properties
-            .get("$iris")
-            .context("Eyes VMT missing $iris")
+            .get(key)
+            .with_context(|| format!("VMT missing {key}"))
             .and_then(|v| asset_path(v, ".vtf"))
             .map_err(|e| format!("{name}: iris: {e:#}"));
         if let Ok(path) = &res {

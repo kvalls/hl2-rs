@@ -15,6 +15,9 @@ looking at the `door02_double` frosted glass).
 |---|---|---|---|
 | Door glass in view (4 runs each) | frame mean 3.00 ms, p95 3.75, p99 4.38 | 4.48 ms, p95 4.82, p99 4.99 | +1.48 ms, almost all in `render_graph` (1.04 to 2.60 ms) |
 | Same spot, turned away (2 runs each) | 2.80 ms | 2.87 ms | noise |
+| `shield-barricade` (d1_trainstation_02 Combine barricade shields, tint texture and scroll; 4 runs each) | frame mean 3.51 ms, p95 3.89, p99 4.15 (shields drew their tint texture flat) | 4.19 ms, p95 4.61, p99 4.82 | +0.68 ms (`render_graph` 1.40 to 2.07 ms) |
+
+Backlog item O55 tracks cutting this copy.
 
 The cost is the full-frame copy of the 4x MSAA HDR target, plus deferring transparent draws
 to a pass after it (`main_pass.rs`). It is paid only while a refracting draw is visible.

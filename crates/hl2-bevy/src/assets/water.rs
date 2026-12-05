@@ -19,6 +19,32 @@ pub struct Water {
     pub lod_proxy: bool,
 }
 
+/// The `TextureScroll` proxy driving `$bumptransform`: texture units a second along its angle
+/// (zero without one). Water and Refract scroll their normal maps by it.
+pub(super) fn bump_scroll(def: &Definition) -> Vec2 {
+    def.proxies
+        .iter()
+        .find(|proxy| {
+            proxy.key.eq_ignore_ascii_case("TextureScroll")
+                && proxy
+                    .get("texturescrollvar")
+                    .and_then(|e| e.text())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("$bumptransform"))
+        })
+        .map_or(Vec2::ZERO, |proxy| {
+            let value = |key| {
+                proxy
+                    .get(key)
+                    .and_then(|e| e.text())
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .filter(|v| v.is_finite())
+                    .unwrap_or_default()
+            };
+            let angle = value("texturescrollangle").to_radians();
+            value("texturescrollrate") * Vec2::from_angle(angle)
+        })
+}
+
 impl Water {
     pub(super) fn parse(def: &Definition) -> Option<Self> {
         if !def.shader.eq_ignore_ascii_case("water") {
@@ -27,28 +53,7 @@ impl Water {
         let p = &def.properties;
         let number = |key, default| scalar(p, key, default).unwrap_or(default);
         let color = |key, fallback| p.get(key).and_then(|v| vector3(v).ok()).unwrap_or(fallback);
-        let scroll = def
-            .proxies
-            .iter()
-            .find(|proxy| {
-                proxy.key.eq_ignore_ascii_case("TextureScroll")
-                    && proxy
-                        .get("texturescrollvar")
-                        .and_then(|e| e.text())
-                        .is_some_and(|s| s.eq_ignore_ascii_case("$bumptransform"))
-            })
-            .map_or(Vec2::ZERO, |proxy| {
-                let value = |key| {
-                    proxy
-                        .get(key)
-                        .and_then(|e| e.text())
-                        .and_then(|s| s.parse::<f32>().ok())
-                        .filter(|v| v.is_finite())
-                        .unwrap_or_default()
-                };
-                let angle = value("texturescrollangle").to_radians();
-                value("texturescrollrate") * Vec2::from_angle(angle)
-            });
+        let scroll = bump_scroll(def);
         let fog_end = number("$fogend", 256.).max(1.);
         Some(Self {
             fog: color("$fogcolor", [0.18, 0.23, 0.24]),

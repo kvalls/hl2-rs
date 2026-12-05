@@ -804,13 +804,13 @@ pub(crate) fn load_material(
         // Without its mask an envmap would be far too strong, so it is dropped entirely.
         errors.push(format!("{name}: envmap: {error:#}"));
     }
-    if definition.shader.eq_ignore_ascii_case("eyes") || material.eye_fallback {
+    if let Some(key) = refract::second_key(&definition, &material) {
         let textures = (&mut *cache, &mut *decoded_bytes);
-        match blend::named_texture(vfs, &definition, "$iris", textures, (picmip, allow_bc)) {
+        match blend::named_texture(vfs, &definition, key, textures, (picmip, allow_bc)) {
             Ok(Some((path, image))) => {
                 (material.iris_path, material.iris) = (Some(path), Some(image))
             }
-            Ok(None) => errors.push(format!("{name}: iris: Eyes VMT missing $iris")),
+            Ok(None) => errors.push(format!("{name}: iris: VMT missing {key}")),
             Err(e) => errors.push(format!("{name}: iris: {e:#}")),
         }
     }

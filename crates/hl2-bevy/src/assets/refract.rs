@@ -1,31 +1,30 @@
 //! Source's `Refract` shader (Source SDK `materialsystem/stdshaders/refract.cpp`,
 //! `refract_dx9_helper.cpp`, `refract_ps2x.fxc`): the frame behind the surface, read at an
 //! offset from the `$normalmap` (scaled by its alpha and `$refractamount`), optionally blurred
-//! (`$bluramount`), tinted by `$refracttint`; plus an `$envmap` reflection masked by the normal
-//! map's alpha and bent by its normals. The normal map is the material's base texture.
-//!
-//! Materials with a `$refracttinttexture` (Combine shields, stasis fields) keep drawing that
-//! texture flat until a second texture slot carries it: refracting them untinted would lose
-//! their pattern.
+//! (`$bluramount`), tinted by `$refracttint` (times twice the `$refracttinttexture` when one is
+//! named: Combine shields, stasis fields); plus an `$envmap` reflection masked by the normal
+//! map's alpha and bent by its normals. The normal map is the material's base texture, the
+//! tint texture its second slot, and both scroll with a `TextureScroll` on `$bumptransform`.
 use super::{Definition, EnvmapMask, MaterialData, scalar, vector3};
 
-/// The per-material values the shader reads (`self_illum.xy` of a Refract `SourceMaterial`).
+/// The per-material values the shader reads (`self_illum` of a Refract `SourceMaterial`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refract {
     /// `$refractamount` (retail default 2).
     pub amount: f32,
     /// `$bluramount` above 0: the 4-tap 3x3 box at 1/512 of the frame (retail clamps to 1).
     pub blur: bool,
+    /// A `$refracttinttexture` is bound in the second slot.
+    pub tinted: bool,
+    /// `$bumptransform` scroll, texture units a second.
+    pub scroll: [f32; 2],
 }
 
-/// The Refract parameters of a material this module draws, setting its tint, translucency and
-/// envmap fresnel the way the shader expects.
+/// The Refract parameters of a material, setting its tint, translucency and envmap fresnel the
+/// way the shader expects. `None` without a `$normalmap` (drawn by its tint texture, flat).
 pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Refract> {
     let p = &def.properties;
-    if !def.shader.eq_ignore_ascii_case("refract")
-        || !p.contains_key("$normalmap")
-        || p.contains_key("$refracttinttexture")
-    {
+    if !def.shader.eq_ignore_ascii_case("refract") || !p.contains_key("$normalmap") {
         return None;
     }
     // $refracttint is gamma space (the helper converts it to linear for the shader).
@@ -41,7 +40,21 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
     Some(Refract {
         amount: scalar(p, "$refractamount", 2.).unwrap_or(2.),
         blur: scalar(p, "$bluramount", 0.).unwrap_or(0.) > 0.,
+        tinted: p.contains_key("$refracttinttexture"),
+        scroll: super::water::bump_scroll(def).to_array(),
     })
+}
+
+/// The VMT key of a material's second texture: an Eyes `$iris`, or a Refract material's
+/// `$refracttinttexture`.
+pub(super) fn second_key(def: &Definition, material: &MaterialData) -> Option<&'static str> {
+    if def.shader.eq_ignore_ascii_case("eyes") || material.eye_fallback {
+        Some("$iris")
+    } else if material.refract.is_some_and(|r| r.tinted) {
+        Some("$refracttinttexture")
+    } else {
+        None
+    }
 }
 
 /// Sets `material.refract` and returns the VMT key of its base texture.
@@ -63,7 +76,8 @@ pub(super) fn base_key(normal_map: bool) -> &'static str {
 /// normals bending it (`refract_ps2x.fxc` CUBEMAP: `texCUBE(reflect) * normal.a`).
 pub(super) fn envmap_mask(def: &Definition) -> Option<(&str, EnvmapMask)> {
     let p = &def.properties;
-    (def.shader.eq_ignore_ascii_case("refract") && !p.contains_key("$refracttinttexture"))
+    def.shader
+        .eq_ignore_ascii_case("refract")
         .then(|| p.get("$normalmap"))
         .flatten()
         .map(|normal| {
@@ -118,13 +132,29 @@ mod tests {
                 }
             ))
         );
-        // A Combine shield names a tint texture: not drawn here yet.
-        let shield = definition(&[
+        // A Combine shield (models/props_combine/com_shield001a): its tint texture is the
+        // second texture, and a TextureScroll on $bumptransform scrolls both.
+        let mut shield = definition(&[
             ("$normalmap", "models/effects/com_shield001a_normal"),
             ("$refracttinttexture", "models/effects/com_shield001a"),
+            ("$refractamount", ".05"),
         ]);
-        assert!(parse(&shield, &mut MaterialData::default()).is_none());
-        assert!(envmap_mask(&shield).is_none());
+        let proxies = source_assets::keyvalues::parse(
+            r#""Proxies" { "TextureScroll" { "texturescrollvar" "$bumptransform"
+                "texturescrollrate" ".2" "texturescrollangle" "90" } }"#,
+        )
+        .unwrap();
+        shield.proxies = proxies[0].children().to_vec();
+        let mut material = MaterialData::default();
+        let refract = parse(&shield, &mut material).unwrap();
+        assert!(refract.tinted && !refract.blur);
+        assert!(refract.scroll[0].abs() < 1e-6 && (refract.scroll[1] - 0.2).abs() < 1e-6);
+        material.refract = Some(refract);
+        assert_eq!(second_key(&shield, &material), Some("$refracttinttexture"));
+        assert!(envmap_mask(&shield).is_some());
+        // Refract without a normal map keeps drawing its tint texture flat.
+        let flat = definition(&[("$refracttinttexture", "t")]);
+        assert!(parse(&flat, &mut MaterialData::default()).is_none());
         // Retail defaults: amount 2, no blur.
         let plain = definition(&[("$normalmap", "n")]);
         let refract = parse(&plain, &mut MaterialData::default()).unwrap();

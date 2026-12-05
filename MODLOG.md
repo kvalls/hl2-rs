@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-05 — Refract tint textures and scrolling: Combine shields
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - `Refract` materials with a `$refracttinttexture` (Combine barricade shields, stasis fields, the teleporter globe, the generator tube) now refract instead of drawing the tint texture flat. The tint texture rides in the second texture slot. Eyes `$iris` planning generalised to `refract::second_key` in both loaders. The shader takes 2 x `$refracttint` x the texture, as retail's REFRACTTINTTEXTURE does, and wraps the scrolled coordinate itself, because that slot clamps.
+  - The `$bumptransform` TextureScroll (parser shared with water, `water::bump_scroll`) scrolls the normal and tint textures with the frame clock.
+  - `self_illum` of a Refract material now holds the amount, flags (blur, tint texture) and scroll.
+  - New scene `test-inputs/performance-research/shield-barricade.json`.
+  - Backlog O55 records the transmission copy's cost for later optimisation.
+- Why — Owner: do the Combine shields next, after the frosted door glass.
+- Tested how:
+  - Unit test: shield parameters, tint flag, scroll from the proxy, second texture key, flat fallback without a normal map.
+  - `cargo test -p hl2-bevy` (355 passed), strict Clippy, the architecture check, the full validation script, and packaged replays (114 of 114).
+  - Headless captures of the d1_trainstation_02 barricades before and after.
+  - A-B-B-A at maxed Retina on `shield-barricade`: +0.68 ms a frame (docs/performance.md).
+- Result — Combine shields show the distorted, tinted scene behind them.
+- Still broken or not tested:
+  - Animated normal-map frames (`$bumpframe` from AnimatedTexture, 19 fps on the shields) are not played; frame 0 scrolls.
+  - The envmap mask does not scroll.
+  - Shields have not been compared against retail captures; a live look by the owner is **not tested**.
+- Next — O55: a cheaper transmission copy. Animated bump frames if the shields look static next to retail.
+
 ## 2026-12-05 — Refract glass through the transmission copy
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (three mapping subagents, same model).
