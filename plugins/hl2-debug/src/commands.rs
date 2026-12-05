@@ -36,6 +36,7 @@ pub enum Request {
     OnMapLoaded(Option<String>),
     Caption { line: String, objective: bool },
     Objectives(crate::objectives::command::Command),
+    PerfRecord(crate::perf_record::Command),
 }
 /// Most positions one `spawn_at` takes.
 pub const MAX_SPAWN_BATCH: usize = 32;

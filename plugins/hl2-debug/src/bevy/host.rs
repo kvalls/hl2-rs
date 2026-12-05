@@ -45,6 +45,8 @@ pub struct State {
     loading_status: Option<(usize, String)>,
     /// `objectives` plans: the timed objectives runner and its card.
     objectives: crate::bevy::objectives::Objectives,
+    /// `perf_record`: the streaming record of slow spots and waypoints.
+    perf_record: crate::bevy::perf_record::PerfRecord,
     /// The bottom of the developer overlays drawn across the top of the canvas.
     overlay_bottom: f32,
     /// `on_map_loaded`: the console line run once the next gameplay map has loaded.
@@ -130,6 +132,7 @@ impl RuntimeExtension for State {
     fn shutdown(&mut self) {
         self.agent_bootstrap = None;
         self.agent_session = None;
+        self.perf_record.finish();
     }
     fn remote_console_chat(&mut self, line: &str) {
         self.subtitles.push_chat(line);
@@ -146,6 +149,7 @@ impl RuntimeExtension for State {
         self.adopt_finished_usable();
         self.adopt_finished_props();
         self.objectives.input(context);
+        self.perf_record.input(context);
         input::debug_keys(context, input);
         let sim = &mut *context.simulation;
         if input.focused && input.keys.just_pressed(crate::bevy::input::OVERLAY_KEY) {
@@ -220,6 +224,7 @@ impl RuntimeExtension for State {
                 ui,
                 command,
             ),
+            crate::commands::Request::PerfRecord(command) => self.perf_record.command(ui, command),
             crate::commands::Request::AgentCaption(line) => self.subtitles.push_status(&line),
             crate::commands::Request::Caption { line, objective } => {
                 ui.source.log(format!("caption: {line}"));

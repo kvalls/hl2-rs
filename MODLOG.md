@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-05 — `perf_record`: bounded slow-spot record for long sessions
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (advisor reviewer, model not recorded).
+- Changed:
+  - New `hl2-debug` command `perf_record <path> [budget_ms] | stop | status` (`perf_record.rs`, Bevy adapter `bevy/perf_record.rs`).
+  - It times frames itself and counts only live play (the objectives `live` check, now crate-visible).
+  - It writes JSON lines: `start`; `map` summaries per visit (histogram, slow and hitch seconds, five worst seconds with pose); `episode` lines that collapse consecutive slow seconds near one spot; `waypoint` every 256 units; `capped` at 64 MB (map summaries continue); `stop`.
+  - Output is buffered and flushed every 10 s, on stop and at host shutdown.
+- Why — Owner: profiling a long walkthrough must not produce gigabytes and should record only what matters. `--profile` turned out bounded. What breaks over hours:
+  - the one-hour ring of per-second windows;
+  - the exit-only report;
+  - whole-run stage totals with no location;
+  - Metal and chrome traces, which grow without bound.
+- Tested how:
+  - Five unit tests: a synthetic 10-hour session under 4 MB (2.54 MB), the byte cap, episode collapsing across pauses, moving episodes, and command parsing.
+  - `cargo test -p hl2-debug` (107 passed), strict Clippy, architecture check, and the workspace `validate.sh`.
+  - Packaged headless `mixed-crowd` stretched to 178 s with `+perf_record`: 5.8 KB; the whole crowd fight was one 176-second episode; RSS was flat apart from the game's own shift.
+- Result — A walkthrough can be recorded for hours in a few MB, giving where play was slow, the route, and per-map frame-time histograms. The RCON position poller is no longer needed.
+- Still broken or not tested:
+  - A live windowed session and runs over 3 minutes are **not tested**.
+  - Episodes carry no stage breakdown; re-probe their positions headless with `--profile`.
+  - The objectives tracker's `spawned` and `kills` lists still grow for a whole objectives session (one entry per runtime entity or kill), and are not bounded.
+- Next — Run the walkthrough with `+perf_record` after the ladder work lands. Probe the worst episodes headless.
+
 ## 2026-12-05 — Vocabulary crosswalk, retail gap rows and backlog corrections
 
 - Agent/model — Claude Code desktop: claude-haiku-5-5 for commit 2ad0a8aa and the first triage (eleven read-only subagents on the same session model); claude-opus-5-5 for 8ea69b97 and this review.

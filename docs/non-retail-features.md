@@ -349,6 +349,35 @@ resource samples) and `stage_sample` (to slice `pipeline_compiles` and `cpu_stag
 `test-inputs/objectives/smoke.json` is an example; `docs/DESIGN.md` (Debug objectives)
 describes every field.
 
+## Long-session slow-spot record (`perf_record`)
+
+`perf_record <path> [budget_ms]` (console, `+` launch argument or RCON) records live play to a
+JSON-lines file for as long as a session runs, without `--profile` and without growing memory.
+Loading, pauses, menus and deaths are left out. The default budget, 8.33 ms, is one refresh at
+120 Hz. A second is slow when its mean frame time is over budget and a hitch when its slowest
+frame is over twice the budget.
+
+What the file gets:
+
+- **`start`**: the settings.
+- **`map`** for each map visit: frames, mean frame time, a fixed histogram (bounds 4.17, 8.33,
+  11.1, 16.7, 25, 33.3, 50 and 100 ms), the slow and hitch second counts, and the five worst
+  seconds with the player's position and view.
+- **`episode`**: a run of slow seconds within 512 units of where it began, as one line with
+  its worst second. Up to three normal live seconds may fall inside it, so standing in a slow
+  place adds one line, not one a second.
+- **`waypoint`**: the position and view every 256 units of travel. This is the route for later
+  scripted replays of the same places.
+- **`capped`**: written once the file reaches 64 MB. Episodes and waypoints then stop, and their
+  count is reported, while map summaries continue.
+- **`stop`**: totals.
+
+Output is buffered and flushed every 10 s and when recording stops or the game shuts down. A
+crash loses at most the last 10 s. `perf_record stop` ends the record; `perf_record` or
+`perf_record status` reports the bytes written. A synthetic ten-hour session (unit test) writes
+2.5 MB. To find bottlenecks, re-run an episode's position headless with `--profile` for full
+stage tables.
+
 ## Performance tracing (`/hl2-performance-trace`)
 
 The `/hl2-performance-trace` skill and its cross-platform Python 3 scripts

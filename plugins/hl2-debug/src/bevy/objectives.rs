@@ -2,7 +2,7 @@
 //! a HUD) samples the world and advances the runner; `present()` caches the profiler status
 //! (only reachable there) and draws the card. While no plan is loaded every hook returns at once.
 mod card;
-mod snapshot;
+pub(crate) mod snapshot;
 #[cfg(test)]
 mod tests;
 

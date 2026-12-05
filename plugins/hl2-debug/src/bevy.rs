@@ -5,6 +5,7 @@ pub mod host;
 pub mod input;
 mod map_dump;
 pub mod objectives;
+pub mod perf_record;
 pub mod repeat;
 
 pub fn install(app: &mut bevy::prelude::App) {

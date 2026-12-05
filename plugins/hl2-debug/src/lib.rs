@@ -7,6 +7,7 @@ pub mod commands;
 pub mod console_editing;
 pub mod objectives;
 pub mod overlay;
+pub mod perf_record;
 pub mod spawn;
 pub mod spawn_panel;
 pub mod standard_background;
@@ -32,7 +33,10 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         .localization
         .extend(objectives::hud_text::PLACEHOLDERS.iter().copied());
     extensions.commands(&commands::specs::<hl2_ui::console::Console>())?;
-    extensions.commands(&[objectives::command::spec::<hl2_ui::console::Console>()])?;
+    extensions.commands(&[
+        objectives::command::spec::<hl2_ui::console::Console>(),
+        perf_record::spec::<hl2_ui::console::Console>(),
+    ])?;
     extensions.select_standard_background(standard_background::forced)?;
     extensions.select_console_input(
         "hl2-debug",

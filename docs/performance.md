@@ -1,5 +1,34 @@
 # Performance measurements - 2026-10-05
 
+## Recording output for hours-long sessions (2026-12-05)
+
+Owner question: will a long walkthrough's profiling write gigabytes? Measured on Apple M1 Pro:
+
+- **`--profile` is bounded.** Each stage keeps 4,096 exact samples, then a fixed histogram;
+  pipeline compile events are capped. A 25-minute live Canals capture (2026-12-01) wrote a
+  0.7 MB report and 0.45 MB of resource samples.
+- **Metal System Trace is not bounded.** That capture's 15 s Metal trace was 375 MB raw and
+  95 MB after export. Chrome traces grow the same way. Keep both to short windows.
+- **What fails over hours:**
+  - The per-second frame windows keep only the last 3,600 seconds.
+  - The report is written only at exit, so a crash loses all of it.
+  - Stage timings are whole-run totals, with no location.
+  - `--profile`'s GPU timestamp diagnostics have failed in long live runs ("Cannot allocate
+    sample buffer").
+
+`perf_record` (hl2-debug, see docs/non-retail-features.md) addresses these for live sessions:
+
+| Run | Length | Output | Lines |
+|---|---|---|---|
+| Unit test: synthetic play across three maps, walking at 200 u/s, a 30 s slow stretch every 10 min and a lone hitch every 97 s | 10 h | 2.54 MB | 10 map summaries, 60 stretch episodes plus about 370 hitch episodes, about 27,000 waypoints |
+| Packaged headless `mixed-crowd`, stretched to 12,000 ticks, default budget 8.33 ms | 178 s | 5.8 KB | 37 waypoints (the script's camera setup), 1 map summary, 3 episodes (the whole crowd fight at a 20.7 ms mean is one 176-second episode) |
+
+In the packaged run the process RSS stayed between 1.55 and 1.92 GB, sampled every 12 s. The
+level shift was the game's own: the recorder holds only the open episode and five worst
+seconds per map. While no record runs, its per-frame hook returns at once.
+
+A live windowed session and a session over 3 minutes are **not tested**.
+
 ## Weapon and viewmodel cost per action and graphics tier (2026-12-04)
 
 Benchmark run A: what each weapon action costs a frame in a quiet scene, and how it scales

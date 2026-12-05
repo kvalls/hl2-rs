@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// Play runs for the player: not loading, paused, a menu background, in a UI or map transition,
 /// dead, held by a freezing camera or waiting for the map's spawn logic, with no menu or
 /// console open.
-pub(super) fn live(
+pub(crate) fn live(
     sim: &Simulation,
     game: &Gameplay,
     ui: Option<&hl2_bevy::ui_host::Console>,
