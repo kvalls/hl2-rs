@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-05 — Window imposters and back-face-culled water
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (diagnosis by two investigation subagents, each checked by two verifiers, same model).
+- Changed:
+  - Water: `WaterMaterial` no longer turns culling off. vbsp writes each water surface twice on one plane: up-facing with the top material, and down-facing with `$bottommaterial`, which has no envmap and different fog. With culling off, both drew and z-fought. Retail's Water shader culls back faces outside the editor (Source SDK `materialsystem/stdshaders/water.cpp`).
+  - `WindowImposter` (`dev/dev_windowportal`, behind apartment glass): the faces load their map-patched `$envmap` cube and draw that cube along the eye-to-vertex ray, alpha 1 (`windowimposter_ps2x.fxc`). Before, they drew the filtered 2x2 missing texture, which showed as magenta gradients.
+  - Envmap selection (`envmap_candidates`, `reflects_sample`, the shader flag bits) moved into `assets/envmap_select.rs`, so the over-limit `assets.rs`, `loading_materials.rs` and `material.rs` shrink.
+- Why — Owner screenshots: magenta glass on d1_trainstation_03, and a jagged bright/dark staircase on the d1_canals_01 water surface.
+- Tested how:
+  - Unit test for the imposter cube paths and flag.
+  - Strict Clippy and the architecture check (no large file grew).
+  - Packaged replay suite, 114 of 114. The campaign report no longer lists the `dev_windowportal` texture errors.
+  - Headless captures at the owner's views: the d1_trainstation_03 windows show the baked rooms; the d1_canals_01 surface draws one copy; from underwater the bottom face still draws.
+- Result — The apartment windows look into rooms, and the canal water no longer z-fights.
+- Still broken or not tested:
+  - The door's frosted glass (`models/props_c17/frostedglass_01a`, `Refract`) still draws the missing texture. Generic `Refract` is the open Refraction gap.
+  - Imposter vertex modulation and fog are not applied.
+  - Not checked live by the owner.
+- Next — Refract for model and brush glass, if the owner wants it now.
+
 ## 2026-12-05 — Stair smoothing for the player's view and NPC step-ups
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

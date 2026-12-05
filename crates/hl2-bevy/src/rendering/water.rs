@@ -77,7 +77,11 @@ impl Material for WaterMaterial {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
+        // Back faces stay culled, as retail's Water shader culls them outside the editor
+        // (Source SDK `materialsystem/stdshaders/water.cpp`): vbsp writes each water surface
+        // twice on one plane, up-facing with the top material and down-facing with
+        // `$bottommaterial`, and drawing both made them z-fight.
+        descriptor.primitive.front_face = bevy::render::render_resource::FrontFace::Ccw;
         if key.bind_group_data.0
             && let Some(fragment) = &mut descriptor.fragment
         {

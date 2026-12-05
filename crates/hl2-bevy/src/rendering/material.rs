@@ -282,19 +282,8 @@ pub(crate) fn make_material(
         envmap_tint: Vec3::from_array(definition.envmap_tint).extend(0.),
         envmap_contrast: Vec3::from_array(definition.envmap_contrast)
             .extend(definition.fresnel_reflection),
-        envmap_saturation: Vec3::from_array(definition.envmap_saturation).extend(
-            f32::from(u8::from(definition.base_alpha_envmap_mask))
-                + if definition.envmap_mask.is_none() && definition.envmap_mask_path.is_none() {
-                    0.
-                } else {
-                    match (definition.envmap_mask_alpha, definition.envmap_bump) {
-                        (true, true) => 12.,
-                        (true, false) => 4.,
-                        (false, true) => 8.,
-                        (false, false) => 2.,
-                    }
-                },
-        ),
+        envmap_saturation: Vec3::from_array(definition.envmap_saturation)
+            .extend(crate::assets::envmap_select::shader_flags(definition)),
         envmap_mask: white.clone(),
         self_illum: definition
             .self_illum

@@ -274,6 +274,15 @@ fn has_spot_lights() -> bool {
 }
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+    // WindowImposter (Source SDK windowimposter_ps2x.fxc): the cubemap along the eye-to-vertex
+    // ray, scaled like the other cubemap samples, alpha 1. No base, lighting or reflection.
+    @if(SOURCE_ENVMAP) {
+        if material.envmap_tint.w > 0.5 && (u32(material.envmap_saturation.w + 0.5) & 16u) != 0u {
+            let d = mesh.world_position.xyz - view.world_position;
+            let room = min(textureSample(envmap_texture, envmap_sampler, vec3(d.x, -d.z, d.y)).rgb, vec3(16.0));
+            return vec4(room * view.exposure, 1.0);
+        }
+    }
     var base = textureSample(base_texture, base_sampler, mesh.uv);
     // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
     // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure

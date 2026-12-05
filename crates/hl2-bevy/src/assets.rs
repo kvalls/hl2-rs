@@ -2,6 +2,7 @@
 mod blend;
 pub(crate) mod cubemaps;
 mod decal_order;
+pub(crate) mod envmap_select;
 pub(crate) mod faces;
 pub(crate) mod loading;
 mod loading_auxiliary;
@@ -104,6 +105,8 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
 #[derive(Clone, Debug)]
 pub struct MaterialData {
     pub water: Option<water::Water>,
+    /// `WindowImposter`: drawn as its cubemap along the view ray, with no base texture.
+    pub window_imposter: bool,
     pub base: Option<Arc<GpuImage>>,
     /// Normalized VTF key shared by both decoded textures and GPU image handles.
     pub base_path: Option<String>,
@@ -159,6 +162,7 @@ impl Default for MaterialData {
     fn default() -> Self {
         Self {
             water: None,
+            window_imposter: false,
             base: None,
             base_path: None,
             iris: None,
@@ -589,16 +593,6 @@ pub(super) fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)>
     }
 }
 
-/// Whether a material reflects the cubemap sample near its model.
-pub(super) fn reflects_sample(definition: &Definition) -> bool {
-    (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
-        || definition.shader.eq_ignore_ascii_case("water"))
-        && definition
-            .properties
-            .get("$envmap")
-            .is_some_and(|name| name.eq_ignore_ascii_case("env_cubemap"))
-}
-
 /// The $envmap cubemap of a LightmappedGeneric material. `env_cubemap` (resolved by the
 /// engine at runtime for entities) is not supported yet; map compiles bake world faces into
 /// patch VMTs naming a sample. HDR mode loads the .hdr.vtf variant when present.
@@ -608,7 +602,7 @@ fn load_envmap(
     decoded_bytes: &mut usize,
     (picmip, hdr): (i32, bool),
 ) -> Result<Option<(String, source_assets::vtf::Cube)>> {
-    let Some((plain, preferred, fallback)) = loading_materials::envmap_candidates(definition, hdr)?
+    let Some((plain, preferred, fallback)) = envmap_select::envmap_candidates(definition, hdr)?
     else {
         return Ok(None);
     };
@@ -635,7 +629,7 @@ fn reflection(
 ) -> Result<()> {
     let envmap = envmap_parameters(definition, material)
         .and_then(|()| load_envmap(vfs, definition, decoded_bytes, (picmip, hdr)));
-    let from_sample = reflects_sample(definition);
+    let from_sample = envmap_select::reflects_sample(definition);
     let envmap = envmap.and_then(|cube| {
         if cube.is_none() && !from_sample {
             return Ok(None);

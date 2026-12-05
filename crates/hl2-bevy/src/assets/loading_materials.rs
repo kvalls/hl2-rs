@@ -2,7 +2,7 @@
 use super::{
     Definition, EnvmapMask, MAX_DECODED_BYTES, MAX_MATERIALS, MAX_TEXTURE_BYTES,
     MAX_TEXTURE_DIMENSION, MaterialData, TextureFrames, TwoTexture, asset_path, definition,
-    envmap_mask, envmap_parameters, metadata, names, reflects_sample, scalar, self_illum,
+    envmap_mask, envmap_parameters, envmap_select, metadata, names, scalar, self_illum,
 };
 use anyhow::{Context, Result, bail};
 use modkit_core::World;
@@ -46,31 +46,6 @@ pub(super) fn decode_2d_vtf(
     }
     vtf::decode_gpu_picmip(data, MAX_TEXTURE_DIMENSION, picmip, allow_bc)
         .with_context(|| format!("decode {path}"))
-}
-
-pub(super) fn envmap_candidates(
-    definition: &Definition,
-    hdr: bool,
-) -> Result<Option<(String, String, String)>> {
-    if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
-        && !definition.shader.eq_ignore_ascii_case("water")
-    {
-        return Ok(None);
-    }
-    let Some(name) = definition.properties.get("$envmap") else {
-        return Ok(None);
-    };
-    if name.eq_ignore_ascii_case("env_cubemap") {
-        return Ok(None);
-    }
-    let plain = asset_path(name, ".vtf")?;
-    let hdr_path = format!("{}.hdr.vtf", plain.trim_end_matches(".vtf"));
-    let (preferred, fallback) = if hdr {
-        (hdr_path, plain.clone())
-    } else {
-        (plain.clone(), hdr_path)
-    };
-    Ok(Some((plain, preferred, fallback)))
 }
 
 pub(super) fn decode_envmap_cube(
@@ -280,6 +255,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         return plan_two_texture(name, &def, material, jobs);
     }
     material.water = super::water::Water::parse(&def);
+    material.window_imposter = envmap_select::window_imposter(&def);
     let base = def
         .properties
         .get(if material.water.is_some() {
@@ -437,7 +413,7 @@ fn plan_reflection(
     if let Err(e) = envmap_parameters(def, material) {
         return (Some(format!("{name}: envmap: {e:#}")), None, false, None);
     }
-    let envmap_key = match envmap_candidates(def, hdr) {
+    let envmap_key = match envmap_select::envmap_candidates(def, hdr) {
         Ok(Some((plain, preferred, fallback))) => {
             let key = format!("{preferred}|{fallback}");
             jobs.envmaps
@@ -448,7 +424,7 @@ fn plan_reflection(
         Ok(None) => None,
         Err(e) => return (Some(format!("{name}: envmap: {e:#}")), None, false, None),
     };
-    let from_sample = reflects_sample(def);
+    let from_sample = envmap_select::reflects_sample(def);
     let mask = if material.water.is_none() && (envmap_key.is_some() || from_sample) {
         envmap_mask(def).map(|(texture, kind)| {
             let res = asset_path(texture, ".vtf").map_err(|e| format!("{name}: envmap: {e:#}"));
@@ -801,7 +777,7 @@ fn assemble_normal(
             material.base_path = Some(path);
             material.base = Some(img);
         }
-        Err(err) if material.water.is_none() => errors.push(err),
+        Err(err) if material.water.is_none() && !material.window_imposter => errors.push(err),
         Err(_) => {}
     }
     if let Some(res) = plan.base2 {
