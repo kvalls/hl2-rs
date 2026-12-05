@@ -1,10 +1,8 @@
 //! Textures and Source materials for draws: fallback images, filtered samplers, VTF mip chains and the
 //! `SourceMaterial` a material definition makes.
 use super::{MaterialData, ModelLighting, SourceMaterial};
-use bevy::pbr::MeshPipelineKey;
-use bevy::render::render_resource::{
-    BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
-};
+mod pipeline_state;
+pub(crate) mod refract;
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -14,6 +12,7 @@ use bevy::{
         Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
     },
 };
+use pipeline_state::{casts_depth, faces_culled, mod2x_blend};
 
 /// Fallback for materials without an envmap (never sampled; envmap_tint.w is 0). Held by a
 /// strong handle like the white fallback: a UUID handle does not keep the image alive, and
@@ -230,7 +229,7 @@ pub(crate) fn make_material(
         || definition.camera
         || definition.two_texture.is_some()
         || matches!(alpha, AlphaMode::Add | AlphaMode::Multiply);
-    SourceMaterial {
+    let mut material = SourceMaterial {
         tint: Vec4::new(
             definition.tint[0],
             definition.tint[1],
@@ -297,7 +296,9 @@ pub(crate) fn make_material(
         alpha,
         decal_order: 0,
         two_sided: definition.two_sided,
-    }
+    };
+    refract::apply(&mut material, definition);
+    material
 }
 
 pub(crate) fn alpha_mode(material: &MaterialData) -> AlphaMode {
@@ -341,6 +342,7 @@ pub struct MaterialKey {
     envmap: bool,
     translucent: bool,
     modulate: bool,
+    refract: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -356,6 +358,7 @@ impl From<&SourceMaterial> for MaterialKey {
                 AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply
             ),
             modulate: matches!(material.alpha, AlphaMode::Multiply),
+            refract: refract::refracts(material),
         }
     }
 }
@@ -369,6 +372,9 @@ impl bevy::pbr::Material for SourceMaterial {
     }
     fn depth_bias(&self) -> f32 {
         self.decal_order as f32 * 0.125
+    }
+    fn reads_view_transmission_texture(&self) -> bool {
+        refract::refracts(self)
     }
     fn alpha_mode(&self) -> AlphaMode {
         self.alpha
@@ -407,6 +413,9 @@ impl bevy::pbr::Material for SourceMaterial {
             if key.bind_group_data.envmap {
                 fragment.shader_defs.push("SOURCE_ENVMAP".into());
             }
+            if key.bind_group_data.refract {
+                fragment.shader_defs.push("SOURCE_REFRACT".into());
+            }
             if key.bind_group_data.modulate
                 && let Some(Some(target)) = fragment.targets.first_mut()
             {
@@ -414,45 +423,6 @@ impl bevy::pbr::Material for SourceMaterial {
             }
         }
         Ok(())
-    }
-}
-
-/// Source renders only opaque and alpha-tested surfaces into the flashlight's depth view
-/// (translucent renderables are drawn after it), so a light shaft or a fading ragdoll casts
-/// no flashlight shadow. Translucent materials reach a pipeline without a blend state only
-/// as shadow casters: the camera prepasses take opaque and alpha-masked meshes alone.
-fn casts_depth(translucent: bool, mesh_key: MeshPipelineKey) -> bool {
-    !translucent
-        || mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS)
-            != MeshPipelineKey::BLEND_OPAQUE
-}
-
-/// DecalModulate (SDK DecalModulate_dx9.cpp): BlendFunc(DST_COLOR, SRC_COLOR), so the frame
-/// becomes src x dst + dst x src = 2 x src x dst. The scene renders into an 8-bit target, which
-/// clamps the fragment output to 0..1 before blending: Bevy's Multiply (Dst x Src) could only
-/// darken, and the train's glass cracks (grey with brighter lines) changed no pixel. With both
-/// terms the shader returns half the multiplier and keeps brightening up to 2 (linear).
-fn mod2x_blend(current: Option<BlendState>) -> BlendState {
-    BlendState {
-        color: BlendComponent {
-            src_factor: BlendFactor::Dst,
-            dst_factor: BlendFactor::Src,
-            operation: BlendOperation::Add,
-        },
-        alpha: current.map_or(BlendComponent::OVER, |blend| blend.alpha),
-    }
-}
-
-/// Bevy's prepass culls nothing unless the material says so. A motion prepass must match the
-/// colour pass: back-face depth it alone writes hides the colour behind it and exposes the sky
-/// through one-sided cutouts. Shadow casters share that pipeline, depth-only, and keep both faces.
-fn faces_culled(current: Option<Face>, two_sided: bool, mesh_key: MeshPipelineKey) -> Option<Face> {
-    if two_sided {
-        None
-    } else if mesh_key.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS) {
-        Some(Face::Back)
-    } else {
-        current
     }
 }
 
@@ -681,6 +651,10 @@ fn upload_envmaps(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::pbr::MeshPipelineKey;
+    use bevy::render::render_resource::{
+        BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
+    };
 
     #[test]
     fn decal_modulate_multiplies_the_frame_unlit() {

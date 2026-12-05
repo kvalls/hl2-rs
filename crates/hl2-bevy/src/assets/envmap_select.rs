@@ -18,6 +18,7 @@ pub(super) fn envmap_candidates(
 ) -> Result<Option<(String, String, String)>> {
     if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
         && !definition.shader.eq_ignore_ascii_case("water")
+        && !definition.shader.eq_ignore_ascii_case("refract")
         && !window_imposter(definition)
     {
         return Ok(None);
@@ -60,7 +61,8 @@ pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
 /// Whether a material reflects the cubemap sample near its model.
 pub(super) fn reflects_sample(definition: &Definition) -> bool {
     (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
-        || definition.shader.eq_ignore_ascii_case("water"))
+        || definition.shader.eq_ignore_ascii_case("water")
+        || definition.shader.eq_ignore_ascii_case("refract"))
         && definition
             .properties
             .get("$envmap")

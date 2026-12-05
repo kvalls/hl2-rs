@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-05 — Refract glass through the transmission copy
+
+- Agent/model — Claude Code desktop, claude-opus-5-5 (three mapping subagents, same model).
+- Changed:
+  - New `assets/refract.rs` parses `Refract` materials without `$refracttinttexture`. The `$normalmap` is the base texture. `$refracttint` is converted from gamma to linear. `$refractamount` and `$bluramount` are kept. The normal map doubles as the envmap mask: its alpha masks the reflection and its normals bend it. `env_cubemap` takes the nearest sample as for models.
+  - `SourceMaterial` marks Refract with output mode `parameters.z = 3`. That returns true from `reads_view_transmission_texture` (Bevy's transmissive phase) and adds the `SOURCE_REFRACT` shader def. `self_illum.xy` carries the amount and the blur switch.
+  - The `source.wesl` `refract()` branch reads the transmission copy at the screen position plus normal.xy x normal.a x amount, with retail's 4-tap 3x3 blur at 1/512 and the tint, and adds the masked envmap. It returns alpha 1 with an envmap, else the normal alpha.
+  - `envmap_candidates` and `reflects_sample` admit Refract.
+  - `material.rs`'s pipeline-state helpers moved into `material/pipeline_state.rs`, and the Refract uniforms into `material/refract.rs` (the file is back under 1,000 lines).
+  - New scene `test-inputs/performance-research/door-glass.json`.
+- Why — Owner: the d1_trainstation_03 door glass drew magenta (`models/props_c17/frostedglass_01a`, `Refract`, the missing texture). The owner asked for a port from the reference renderer if it has one. It has none for surface Refract, only a full-screen warp, so its screen-offset, blur and tint pattern was followed with retail's math (Source SDK `refract_ps2x.fxc`, `refract_dx9_helper.cpp`).
+- Tested how:
+  - Unit test: frosted glass parameters and mask, shields excluded, retail defaults.
+  - `cargo test -p hl2-bevy` (355 passed), strict Clippy, the architecture check, and packaged replays (114 of 114; no `frostedglass_01a` texture error).
+  - A headless capture of the door shows rippled, tinted glass refracting the room behind it.
+  - A-B-B-A at maxed Retina on `door-glass`: +1.48 ms per frame with the glass in view, noise when it is out of view (docs/performance.md).
+- Result — The frosted door glass refracts and reflects instead of drawing magenta.
+- Still broken or not tested:
+  - `$refracttinttexture` materials (Combine shields and others) still draw their tint texture flat.
+  - `$bumptransform` scrolling, `$normalmap2`, vertex colour modulation, `$masked`, silhouette fade and depth writes are missing.
+  - The copy holds only opaque geometry.
+  - GPU pass times and a live look by the owner are **not tested**.
+- Next — A tint-texture slot for Combine shields, and their scrolling bump transform.
+
 ## 2026-12-05 — Window imposters and back-face-culled water
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (diagnosis by two investigation subagents, each checked by two verifiers, same model).

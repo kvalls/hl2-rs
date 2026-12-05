@@ -1,5 +1,27 @@
 # Performance measurements - 2026-10-05
 
+## Refract glass: the transmission copy (2026-12-05)
+
+New render pass: a `Refract` draw puts its view through Bevy's screen-space transmission copy
+of the opaque frame, the same path refractive water uses. Measured on Apple M1 Pro / Metal,
+packaged release builds before and after the change, alternating A-B-B-A with one discarded
+warm-up per side.
+
+Settings and scene: maxed Retina (3456x2168, 4x MSAA, full HDR, motion blur, anisotropic 8x),
+uncapped, `--profile`, `test-inputs/performance-research/door-glass.json` (d1_trainstation_03,
+looking at the `door02_double` frosted glass).
+
+| View | Before (glass drew the missing texture) | After | Delta |
+|---|---|---|---|
+| Door glass in view (4 runs each) | frame mean 3.00 ms, p95 3.75, p99 4.38 | 4.48 ms, p95 4.82, p99 4.99 | +1.48 ms, almost all in `render_graph` (1.04 to 2.60 ms) |
+| Same spot, turned away (2 runs each) | 2.80 ms | 2.87 ms | noise |
+
+The cost is the full-frame copy of the 4x MSAA HDR target, plus deferring transparent draws
+to a pass after it (`main_pass.rs`). It is paid only while a refracting draw is visible.
+Retail also copies the frame for refraction (`_rt_FullFrameFB`). Narrowing the copy to the
+glass's screen rectangle would need Bevy's transmission node changed: **not tested**. A
+headless Metal System Trace recorded no GPU intervals, so GPU pass times are **not tested**.
+
 ## Recording output for hours-long sessions (2026-12-05)
 
 Owner question: will a long walkthrough's profiling write gigabytes? Measured on Apple M1 Pro:

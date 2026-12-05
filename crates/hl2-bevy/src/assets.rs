@@ -8,6 +8,7 @@ pub(crate) mod loading;
 mod loading_auxiliary;
 mod loading_materials;
 pub(crate) mod names;
+pub(crate) mod refract;
 pub(crate) mod reuse;
 pub(crate) use decal_order::DecalLayer;
 mod static_decals;
@@ -107,6 +108,8 @@ pub struct MaterialData {
     pub water: Option<water::Water>,
     /// `WindowImposter`: drawn as its cubemap along the view ray, with no base texture.
     pub window_imposter: bool,
+    /// `Refract` without a tint texture: drawn from the frame behind it.
+    pub refract: Option<refract::Refract>,
     pub base: Option<Arc<GpuImage>>,
     /// Normalized VTF key shared by both decoded textures and GPU image handles.
     pub base_path: Option<String>,
@@ -163,6 +166,7 @@ impl Default for MaterialData {
         Self {
             water: None,
             window_imposter: false,
+            refract: None,
             base: None,
             base_path: None,
             iris: None,
@@ -571,6 +575,9 @@ pub(super) struct EnvmapMask {
 /// A $bumpmap undefines $envmapmask; its normals then shape the reflection (except $ssbump,
 /// whose encoding is not decoded yet) and only $normalmapalphaenvmapmask masks by its alpha.
 pub(super) fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)> {
+    if let Some(mask) = refract::envmap_mask(definition) {
+        return Some(mask);
+    }
     let p = &definition.properties;
     let flag = |key: &str| scalar(p, key, 0.).is_ok_and(|v| v.trunc() != 0.);
     match p.get("$bumpmap") {
@@ -755,7 +762,7 @@ pub(crate) fn load_material(
     let image = (|| -> Result<(String, Arc<GpuImage>)> {
         let base = definition
             .properties
-            .get("$basetexture")
+            .get(refract::base_for(&definition, &mut material))
             .or_else(|| definition.properties.get("$refracttinttexture"))
             .context("VMT has no supported base texture")?;
         let path = asset_path(base, ".vtf")?;

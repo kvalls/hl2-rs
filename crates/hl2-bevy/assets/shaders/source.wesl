@@ -1,7 +1,7 @@
 import package::shaders::source_uniforms::material;
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_functions;
-import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler};
+import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
 import bevy_render::maths::orthonormalize;
 import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
@@ -123,6 +123,40 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32) -> vec3<f32> {
     spec = mix(vec3(dot(spec, vec3(0.299, 0.587, 0.114))), spec, material.envmap_saturation.xyz);
     let fresnel = pow(1.0 - dot(n, normalize(to_eye)), 5.0);
     return spec * (fresnel * (1.0 - material.envmap_contrast.w) + material.envmap_contrast.w);
+}
+// Refract (Source SDK refract_ps2x.fxc): the frame behind the surface (Bevy's transmission copy,
+// already exposed) read at the screen position moved by the normal map's xy times its alpha and
+// $refractamount (self_illum.x), blurred by the 4-tap 3x3 box at 1/512 of the frame when
+// $bluramount is set (self_illum.y), times $refracttint; plus the $envmap reflection masked by
+// the normal alpha and bent by its normals, which makes the draw cover what is behind it.
+// Without an envmap it blends by the normal alpha.
+@if(SOURCE_REFRACT)
+fn refraction_frame(uv: vec2<f32>) -> vec3<f32> {
+    let at = clamp(uv, vec2(0.001), vec2(0.999));
+    return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0).rgb;
+}
+@if(SOURCE_REFRACT)
+fn refract(mesh: VertexOutput) -> vec4<f32> {
+    let normal = textureSample(base_texture, base_sampler, mesh.uv);
+    let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
+    let warp = screen + (normal.xy * 2.0 - 1.0) * (normal.a * material.self_illum.x);
+    var rgb = refraction_frame(warp);
+    if material.self_illum.y > 0.5 {
+        let f = 1.0 / 512.0;
+        rgb = 0.4444 * refraction_frame(warp + vec2(-0.5 * f, -0.5 * f))
+            + 0.2222 * refraction_frame(warp + vec2(f, -0.5 * f))
+            + 0.2222 * refraction_frame(warp + vec2(-0.5 * f, f))
+            + 0.1111 * refraction_frame(warp + vec2(f, f));
+    }
+    rgb *= material_tint().rgb;
+    var alpha = normal.a;
+    @if(SOURCE_ENVMAP) {
+        if material.envmap_tint.w > 0.5 {
+            rgb += envmap_specular(mesh, 1.0) * view.exposure;
+            alpha = 1.0;
+        }
+    }
+    return vec4(rgb, alpha);
 }
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + vec3(0.055)) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
@@ -282,6 +316,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let room = min(textureSample(envmap_texture, envmap_sampler, vec3(d.x, -d.z, d.y)).rgb, vec3(16.0));
             return vec4(room * view.exposure, 1.0);
         }
+    }
+    @if(SOURCE_REFRACT) {
+        return refract(mesh);
     }
     var base = textureSample(base_texture, base_sampler, mesh.uv);
     // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
