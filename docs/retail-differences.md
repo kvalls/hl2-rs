@@ -86,7 +86,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | Wall chargers | `item_suitcharger` / `item_healthcharger` give armor or health on use, with sounds and a gauge. | No model and no handler. | item_suitcharger 33 in 23 maps; not tracked | open |
 | Crates and resupply | `item_item_crate` breaks into its items; `item_ammo_crate` opens on use; `item_dynamic_resupply` tops up by need. | None. | item_dynamic_resupply 444 in 43 maps, item_ammo_crate 24 in 18; not tracked | open |
 | Vehicles | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README | open |
-| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | NPC ladder links exist; the player cannot climb. | README | open |
+| Player ladders (**partial**) | `func_useableladder` climbing and `info_ladder_dismount`. | Player mounts authored lines by walking into them or pressing Use, climbs in either direction, and leaves by jumping or using an authored dismount. Ladder inputs and player outputs are wired. | MODLOG "Climb map-authored player ladders" | partial (2026-12-05): ladder audio, hints and native comparison |
 | Saves | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README | open |
 | Level transitions | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory and global state carry; entities in the volume do not. | trigger_transition 119 in 51 maps; README, STATUS | open |
 | Breakable glass | `func_breakable_surf` cracks and shatters progressively. | Not handled. | Not tracked | open |

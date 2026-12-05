@@ -225,10 +225,22 @@ impl Simulation {
         if let Some(game) = game.as_deref_mut() {
             ride::apply(self, game);
         }
-        match game.and_then(|game| game.ai.barnacle_hold()) {
-            Some(by) => self.player.carried(by, &self.physics, TICK),
-            None => self.player.step(input, &self.physics, TICK),
+        if let Some(game) = game {
+            if let Some(by) = game.ai.barnacle_hold() {
+                game.scene.trains.player_ladders.cancel();
+                self.player.carried(by, &self.physics, TICK);
+                return;
+            }
+            let ladders = &mut game.scene.trains.player_ladders;
+            let handled = ladders.step(&mut self.player, &self.physics, input, self.pitch);
+            if let Some((id, output)) = ladders.take_output() {
+                game.scene.fire(id, output, usize::MAX);
+            }
+            if handled {
+                return;
+            }
         }
+        self.player.step(input, &self.physics, TICK);
     }
     pub fn loading_failed(&mut self) {
         self.loading = false;
@@ -722,6 +734,9 @@ impl Simulation {
 
     fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
         if self.fly {
+            if let Some(game) = game {
+                game.scene.trains.player_ladders.cancel();
+            }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
             let vertical = f32::from(self.input.jump) - f32::from(self.input.crouch);

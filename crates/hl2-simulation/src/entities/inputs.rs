@@ -80,6 +80,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_dynamic", lights::dynamic),
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
+    ("func_useableladder", |scene, d| {
+        scene.trains.player_ladders.input(d.id, d.input)
+    }),
 ];
 
 pub(super) use lights::spawn_lights;

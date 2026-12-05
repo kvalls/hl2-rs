@@ -136,6 +136,7 @@ impl Links {
 /// The trains of a map and the player moves of this tick.
 #[derive(Clone, Debug, Default)]
 pub struct Trains {
+    pub player_ladders: crate::player_ladders::PlayerLadders,
     pub trains: BTreeMap<usize, Train>,
     /// path_track links, built when a train first needs them.
     pub links: Option<Links>,

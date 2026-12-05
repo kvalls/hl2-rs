@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-05 — Climb map-authored player ladders
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Added the authored ladder line, forced mount and dismount, climb direction, jump-off, and
+  `Enable` / `Disable` and mount/dismount outputs. The regular mover handles off-ladder steps.
+- Packaged macOS checks used the plaza ladder in `d1_trainstation_02` and the 624-unit shaft
+  ladder in `d1_canals_03`. The ladder test covers a disabled start, climbing, blocked exits,
+  departure from an entry end, and jumping off. Strict Clippy, formatting and architecture checks passed.
+- A full swept mount rejected the lower plaza approach. Using destination hull checks for the
+  forced paths restored it and the upper exit in the canals. The entry-end check keeps a player
+  who is moving toward the opposite end from immediately auto-dismounting.
+- One 425-frame packaged 1080p idle pair on the plaza landing measured 21.88 ms before and
+  21.88 ms after. This is an idle sample, with no estimate for the cost during live climbing.
+- Ladder audio, hints and collision on brush-only ladders remain open. Native retail and Windows
+  runtime were **not tested**.
+
 ## 2026-12-05 — Render authored upright grass and detail sprites
 
 - Load BSP v4 detail records and their worldspawn atlas. The map worker builds static
