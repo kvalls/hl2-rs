@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-05 — Sprint stamina
+
+- Agent/model — Codex desktop, GPT-6 family.
+- Sprint requires the HEV suit and 10% auxiliary power on a fresh press. Moving drains 12.5%
+  per second and exhaustion drops the player to normal running speed. Stillness avoids sprint
+  drain. Crouching, swimming, climbing, and carry speed limits block sprint.
+- Sprint shares the legacy flashlight pool. Episode Two retains a separate flashlight battery.
+  The auxiliary HUD uses the installed sprint label and the game plays the owned start and
+  insufficient-power cues.
+- Workspace validation and the packaged movement, footsteps and power HUD replays passed on
+  macOS. A plaza replay verified the unsuited speed, no idle drain, recharge while holding
+  Sprint after exhaustion, and 190 to 320 units/s on a new press after recovery.
+- Fixed 1080p plaza camera on M1 Pro Metal, 365 measured frames per run, averaged 21.76 ms
+  before and 19.45 ms after. This idle pair measures run-to-run variation as well as the code.
+  Native retail and Windows runtime were **not tested**.
+
 ## 2026-12-05 — Water surfaces and basic swimming
 
 - Agent/model — Codex desktop, GPT-6 family.

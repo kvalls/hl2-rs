@@ -88,13 +88,14 @@ pub(super) struct PowerHud {
     text: PreparedText,
     icons: PreparedText,
     device_pos: Vec2,
+    device_gap: f32,
     icon_pos: Vec2,
     disabled_alpha: f32,
     state: MutexCell<PowerState>,
 }
 struct PowerState {
     power: f32,
-    device: bool,
+    devices: u32,
     low: Option<bool>,
     viewport: Vec2,
     time: f64,
@@ -104,7 +105,7 @@ impl Default for PowerState {
     fn default() -> Self {
         Self {
             power: -1.,
-            device: false,
+            devices: 0,
             low: None,
             viewport: Vec2::ZERO,
             time: 0.,
@@ -143,6 +144,7 @@ impl PowerHud {
                 &[
                     &loc.text("#Valve_Hud_AUX_POWER"),
                     &loc.text("#Valve_Hud_FLASHLIGHT"),
+                    &loc.text("#Valve_Hud_SPRINT"),
                 ],
             ),
             icons: PreparedText::new(
@@ -161,6 +163,7 @@ impl PowerHud {
                 number(aux, "text2_xpos", 8.),
                 number(aux, "text2_ypos", 22.),
             ),
+            device_gap: number(aux, "text2_gap", 10.),
             icon_pos: vec2(
                 number(battery, "icon_xpos", 4.),
                 number(battery, "icon_ypos", 4.),
@@ -205,10 +208,11 @@ impl PowerState {
             self.battery_initialized = true;
         }
         let power = light.suit_power.power;
-        let device = light.battery.is_none() && light.on;
+        let devices = u32::from(light.battery.is_none() && light.on)
+            + u32::from(light.suit_power.sprinting());
         let (count, enabled) = hud.power.bar.chunks(power);
         for event in self
-            .transitions(power, device, enabled <= count / 4, resized)
+            .transitions(power, devices, enabled <= count / 4, resized)
             .into_iter()
             .flatten()
         {
@@ -219,7 +223,7 @@ impl PowerState {
     fn transitions(
         &mut self,
         power: f32,
-        device: bool,
+        devices: u32,
         low: bool,
         resized: bool,
     ) -> [Option<&'static str>; 3] {
@@ -232,12 +236,13 @@ impl PowerState {
         } else {
             None
         };
-        let items = (device != self.device || (resized && self.power >= 0.)).then_some(if device {
-            "SuitAuxPowerOneItemActive"
-        } else {
-            "SuitAuxPowerNoItemsActive"
-        });
-        let colour = if self.low != Some(low) && (device || power < 100.) {
+        let items =
+            (devices != self.devices || (resized && self.power >= 0.)).then_some(match devices {
+                0 => "SuitAuxPowerNoItemsActive",
+                1 => "SuitAuxPowerOneItemActive",
+                _ => "SuitAuxPowerTwoItemsActive",
+            });
+        let colour = if self.low != Some(low) && (devices > 0 || power < 100.) {
             self.low = Some(low);
             Some(if low {
                 "SuitAuxPowerDecreasedBelow25"
@@ -248,7 +253,7 @@ impl PowerState {
             None
         };
         self.power = power;
-        self.device = device;
+        self.devices = devices;
         [charge, items, colour]
     }
 }
@@ -271,9 +276,8 @@ impl WeaponHud {
                 light.on,
                 effects.panels[NumericPanel::Flashlight as usize],
             );
-        } else {
-            self.draw_auxiliary(light, effects.panels[NumericPanel::SuitPower as usize]);
         }
+        self.draw_auxiliary(light, effects.panels[NumericPanel::SuitPower as usize]);
     }
     fn draw_auxiliary(&self, light: &Flashlight, panel: PanelEffects) {
         let tint = panel.color(NumericProperty::AuxPowerColor);
@@ -302,15 +306,17 @@ impl WeaponHud {
             ),
             tint,
         );
-        if light.on {
-            self.power.text.draw(
-                1,
-                vec2(
-                    rect.x + self.power.device_pos.x * scale,
-                    rect.y + self.power.device_pos.y * scale,
-                ),
-                tint,
-            );
+        let flashlight = light.battery.is_none() && light.on;
+        let label = vec2(
+            rect.x + self.power.device_pos.x * scale,
+            rect.y + self.power.device_pos.y * scale,
+        );
+        if flashlight {
+            self.power.text.draw(1, label, tint);
+        }
+        if light.suit_power.sprinting() {
+            let offset = f32::from(u8::from(flashlight)) * self.power.device_gap * scale;
+            self.power.text.draw(2, label + vec2(0., offset), tint);
         }
     }
 
@@ -350,7 +356,7 @@ impl WeaponHud {
         let state = self.power.state.borrow();
         let effects = self.numeric_effects.borrow();
         let panel = effects.panels[NumericPanel::SuitPower as usize];
-        serde_json::json!({"suit_power":state.power,"device":state.device,"low":state.low,
+        serde_json::json!({"suit_power":state.power,"device":state.devices > 0,"low":state.low,
             "color":panel.color(NumericProperty::AuxPowerColor).to_array(),
             "rect":panel.rect().map(|r| [r.x,r.y,r.w,r.h]),"battery_initialized":state.battery_initialized})
     }

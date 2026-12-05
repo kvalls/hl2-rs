@@ -753,6 +753,9 @@ impl Simulation {
         if self.fly {
             if let Some(game) = game {
                 game.scene.trains.player_ladders.cancel();
+                game.scene
+                    .flashlight
+                    .sprint(false, false, false, game.scene.time);
             }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
@@ -792,7 +795,7 @@ impl Simulation {
             .map(|game| game.ground_surface(&self.physics, feet))
             .unwrap_or_default();
         // A scripted camera (point_viewcontrol) freezes the player in place.
-        let input = if self.frozen() {
+        let mut input = if self.frozen() {
             Input {
                 yaw: self.yaw,
                 ..Input::default()
@@ -800,6 +803,24 @@ impl Simulation {
         } else {
             self.input
         };
+        if let Some(game) = game.as_deref_mut() {
+            let allowed = input.sprint
+                && game.inventory.suit
+                && input.max_speed.is_none()
+                && !self.player.dead
+                && !input.crouch
+                && !self.player.crouched
+                && water_level < 2
+                && !before.on_ladder
+                && game.ai.barnacle_hold().is_none()
+                && !game.scene.globals.is_on("suit_no_sprint");
+            input.sprint = game.scene.flashlight.sprint(
+                input.sprint,
+                allowed,
+                self.player.velocity.truncate().length_squared() > 0.01,
+                game.scene.time,
+            );
+        }
         self.move_player(input, water_level, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.

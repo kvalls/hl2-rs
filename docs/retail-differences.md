@@ -110,7 +110,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | `ambient_generic` dynamics | Volume, Pitch, FadeIn and FadeOut inputs; spin-up/down, fade and LFO presets. | Only PlaySound, StopSound, ToggleSound. | DESIGN 12d | open |
 | HEV out-of-ammo voice | `HEV_AMO0` when any weapon runs dry. | Crossbow only. | Not tracked | open |
 | Physics scrape sounds | Per-material `scraperough` / `scrapesmooth` while sliding. | Impact and break sounds only. | STATUS (VPhysics) | open |
-| Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | None (no aux-power sprint model). | Not tracked | open |
+| Player sounds (**partial**) | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | Sprint plays the installed start and low-power cues. Use-denied audio remains open. | HUD and player audio | partial (2026-12-05) |
 | Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d | open |
 | Water steps (**partial**) | Wade and swim sounds depend on immersion. | Feet-depth steps use the water surface and waist-depth strokes play the owned `Player.Swim` cue. Exact wade cadence and entry/exit splashes remain open. | Canals | partial (2026-12-05) |
 | Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md | open |
@@ -119,7 +119,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
-| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment | open |
+| Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | Sprint shares HEV power with the legacy flashlight. Movement drains 12.5% per second, and starting requires at least 10%. Exhaustion requires releasing and pressing Sprint again after recharge. | docs/gameui.md §23f | implemented (2026-12-05) |
 
 ## NPC animation
 

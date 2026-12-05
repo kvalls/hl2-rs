@@ -1,5 +1,12 @@
 # Design
 
+## Sprint stamina (2026-12-05)
+
+Use the existing HEV auxiliary power model for sprint. Gate the movement speed before
+the player move, reuse the installed HUD and sounds, and retain the independent Episode
+Two flashlight battery. Check exhaustion, fresh-press recovery and shared use with the
+legacy flashlight, with a packaged movement replay and timings.
+
 ## Retail world fidelity (2026-12-05)
 
 [Retail differences](retail-differences.md) owns the status of each gap. Use the same owned
