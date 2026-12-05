@@ -40,10 +40,25 @@ backlog row point to it.
   and menus stay clear of the notch and the menu bar. Not tested.
 - **Property-based tests and fuzzing** for the console parser and the resource readers. No check
   covers them yet.
-- **Colour grading.** Retail colour correction needs a fidelity check before any LUT-style work.
 - **Specular aliasing and occlusion.** Waiting on $phong and envmap-mask specular support.
 - **Temporal anti-aliasing.** An alternative to the current multisample writeback (O1). It changes
   the native-resolution image, so it needs the owner's decision first.
+
+## Retail gap candidates
+
+Found while mapping the terms (2026-12-05). Evidence is a Source SDK path, a cvar the installed
+binaries expose, and a search of this repository's code. None is in
+[retail-differences.md](retail-differences.md) yet; move each there before work starts, after
+checking that file and open branches for a claim. Retail behaviour of each is **not tested** in
+play.
+
+| Term | Retail evidence | HL2-RS today |
+| --- | --- | --- |
+| Camera smoothing on stairs | Source SDK `game/shared/baseplayer_shared.cpp` `CBasePlayer::SmoothViewOnStairs`; client cvar `smoothstairs` | No stair view smoothing: the eye follows each step |
+| Sound obscuring | Engine cvar `snd_obscured_gain_dB` | No obscured-sound attenuation |
+| Gamepad rumble | Client cvar `cl_rumblescale` | None; `hl2-simulation` `screen_shake.rs` lists rumble as not in |
+| Foot IK | Source SDK `game/client/c_baseanimating.cpp` (`CIKContext`) | No IK code. Whether installed models carry IK chains is not checked |
+| Colour correction | Source SDK `game/client/colorcorrectionmgr.cpp`; which installed maps use it is not checked | Only the Color Correction option row; no rendering. May fall under effects work already in progress |
 
 ## Not in scope now
 
