@@ -59,6 +59,7 @@ pub struct LoadedMap {
     pub(crate) pending_audio: Option<work::Work<crate::audio::PreparedAudio>>,
     pub sky: Option<source_assets::sky::Skybox>,
     pub effects: crate::effects::PreparedEffects,
+    pub(crate) details: crate::rendering::detail_props::PreparedDetails,
     pub gaze: BTreeMap<String, source_assets::eyes::Gaze>,
     /// Facial flex data per NPC model asset key, read at setup.
     pub flexes: BTreeMap<String, Arc<source_assets::flexes::FaceModel>>,
@@ -92,7 +93,7 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
                 .map(|(k, i)| (k.clone(), i.data.len()))
         })
         .collect();
-    serde_json::json!({"loading_ms":loaded.load_timings,"decal_index":loaded.gameplay.impacts.decal_index_report(),"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
+    serde_json::json!({"loading_ms":loaded.load_timings,"detail_props":loaded.details.report(),"decal_index":loaded.gameplay.impacts.decal_index_report(),"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
         "spawn_sky_visibility":format!("{:?}",loaded.bsp.sky_visibility(loaded.world.spawn().0)),
         "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":512*1024*1024,
             "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(n,_)|n).collect::<Vec<_>>()}})

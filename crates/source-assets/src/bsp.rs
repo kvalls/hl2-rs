@@ -14,6 +14,7 @@ pub struct Bsp {
     lumps: Vec<Vec<u8>>,
     pub lump_versions: Vec<u32>,
     pub static_props: Vec<modkit_core::ModelInstance>,
+    details: Result<crate::details::DetailProps, String>,
     lightmaps: Vec<modkit_core::Lightmap>,
     face_lighting: Vec<Option<crate::lighting::FaceLight>>,
     lightmap_styles: Vec<modkit_core::StyledLightmap>,
@@ -34,7 +35,7 @@ impl SkyVisibility {
     }
 }
 /// A lump as stored: raw, or LZMA-compressed (`LZMA` header).
-fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
+pub(crate) fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
     if !raw.starts_with(b"LZMA") {
         return Ok(raw.to_vec());
     }
@@ -97,6 +98,7 @@ impl Bsp {
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             version: 20,
             revision: 0,
             lumps: vec![Vec::new(); 64],
@@ -134,12 +136,17 @@ impl Bsp {
             face_lighting,
             lightmap_styles,
             static_props: crate::models::static_props(data, &lumps[35])?,
+            details: crate::details::read(data, &lumps[35]).map_err(|error| format!("{error:#}")),
             version,
             revision: u32le(data, 1032)?,
             lumps,
             lump_versions,
             hdr,
         })
+    }
+    /// Moves the authored detail data into map preparation without retaining a second copy.
+    pub fn take_detail_props(&mut self) -> Result<crate::details::DetailProps, String> {
+        std::mem::replace(&mut self.details, Ok(Default::default()))
     }
     pub fn lump(&self, id: usize) -> &[u8] {
         &self.lumps[id]
@@ -1014,6 +1021,7 @@ mod tests {
             lumps,
             lump_versions,
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             lightmaps: Vec::new(),
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),

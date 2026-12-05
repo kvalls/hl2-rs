@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-05 — Render authored upright grass and detail sprites
+
+- Load BSP v4 detail records and their worldspawn atlas. The map worker builds static
+  per-leaf batches; the render view faces each upright sprite toward its own camera and
+  fades it from 800 to 1200 Source units. Whole batches outside that range are culled.
+  Unsupported shapes and malformed detail data are reported with the map metadata.
+- Parser checks passed for ordinary and compressed game lumps, malformed records and
+  installed plaza data. Renderer tests covered rectangle anchoring, atlas mirroring, baked
+  color and the squared-distance fade. Packaged Metal captures show grass in
+  `d1_trainstation_02` (3,622 sprites, 66 leaves) and `d2_coast_03` (24,437 sprites,
+  212 leaves). Campaign, map-console, menu backgrounds and movement replays passed.
+- Packaged 1920×1080 fixed-camera means (612 measured frames each) were 21.58 → 21.51 ms
+  at the in-bounds plaza park camera and 21.68 → 21.59 ms at the coast tunnel spawn
+  with no nearby foliage visible. Preparing the detail meshes and atlas took 1.53 ms
+  and 3.94 ms respectively. The separate outdoor coast capture verified visible grass
+  and weeds. The small frame-time differences do not establish a speedup.
+- Detail model and cross/tri records, fully aligned orientations, sway, controller inputs
+  and animated lightstyles remain open. Native retail and Windows runtime comparisons
+  and sustained outdoor coast timing were **not tested**.
+
 ## 2026-12-05 — Map-authored glow and additive sprite materials
 
 - The map loader resolves the materials named by its supported `env_sprite` entities,

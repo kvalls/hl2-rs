@@ -154,6 +154,8 @@ pub(crate) fn install_map(
     commands.insert_resource(console_host::MapEntityNames::of(&loaded.world.entities));
     sky::install(&loaded, commands, meshes, materials, images, target);
     laps.mark("sky");
+    rendering::detail_props::install(loaded.details, filtering.0, commands);
+    laps.mark("detail_props");
     drop_elsewhere::<sky::Sky>(commands);
     commands.insert_resource(sky::Sky::new(
         loaded.bsp,

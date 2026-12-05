@@ -122,7 +122,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     let map = map.trim_end_matches(".bsp");
     let mut timing = Timings::new();
     let hdr = config.video.hdr.is_hdr();
-    let (vfs, bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
+    let (vfs, mut bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
     let vfs = Arc::new(vfs);
     progress.report(0.35, "LoadingProgress_PrecacheWorld");
     let PreparedWorld {
@@ -163,6 +163,13 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         progress,
         &mut timing,
     )?;
+    let details = crate::rendering::detail_props::PreparedDetails::load(
+        &vfs,
+        &mut bsp,
+        &world,
+        config.video.picmip(),
+    );
+    timing.mark("detail_props");
     texture_errors.extend(cubemap_errors);
     texture_errors.extend(aux.errors);
     let mut load_timings = timing.finish();
@@ -174,6 +181,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         flashlight_cookie: aux.cookie,
         game: game.to_owned(),
         effects,
+        details,
         eyes: aux.faces.eyes,
         gaze: aux.faces.gaze,
         flexes: aux.faces.flexes,

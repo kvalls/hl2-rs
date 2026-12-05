@@ -20,6 +20,7 @@ mod animated;
 pub use animated::{AnimatedMesh, present_entities};
 mod cpu_skin;
 pub(crate) mod cubemaps;
+pub(crate) mod detail_props;
 pub(crate) mod drawing;
 pub(crate) mod face_flex;
 pub(crate) mod face_split;
