@@ -1,5 +1,12 @@
 # STATUS
 
+## Vocabulary crosswalk and new retail gaps (2026-12-05)
+
+[docs/vocabulary-crosswalk.md](docs/vocabulary-crosswalk.md) maps common game-development terms
+to existing items. docs/retail-differences.md has three new open rows: gamepad input and rumble,
+stair view smoothing, and foot IK. O53 (render state switches) is open. O54 was rejected because
+its audio-thread evidence predated the mixer. None of the new gaps is tested in play.
+
 ## NPC gun aim pose (2026-12-04)
 
 NPCs with bits_CAP_AIM_GUN write `aim_pitch`/`aim_yaw` after each think (SetAim/RelaxAim) and

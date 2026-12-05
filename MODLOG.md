@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-05 — Vocabulary crosswalk, retail gap rows and backlog corrections
+
+- Agent/model — Claude Code desktop: claude-haiku-5-5 for commit 2ad0a8aa and the first triage (eleven read-only subagents on the same session model); claude-opus-5-5 for 8ea69b97 and this review.
+- Changed — Documentation only.
+  - `docs/vocabulary-crosswalk.md`: maps a list of about 300 game-development terms to where HL2-RS tracks them, for the current focus (retail gaps and performance gains, owner 2026-12-05).
+  - `docs/retail-differences.md`: three new rows, all `open`: Gamepad input and rumble, Stair view smoothing, Foot IK.
+  - `docs/optimization-backlog.md`: O53 (count render state switches) added, open. O54 (audio voice limiting) added and then rejected: its premise was stale.
+- Why — Owner: research the vocabulary, keep what matters for HL2-RS, and update the docs and backlogs without repeating the retail-gap work already in progress.
+- Tested how — Each retail gap was checked three ways: against the Source SDK, against cvars in the installed binaries (`smoothstairs`, `cl_rumblescale`), and by searching this repository's code. Every doc path and backlog id cited was checked to exist. Isolation check passed.
+- Result — Review corrections to the first two commits:
+  - Colour correction was listed as a gap, but it has been implemented since 2026-10-24 (docs/gameui.md 23b). The first search missed the British spelling.
+  - Sound occlusion was listed as new, but it already had an Audio row.
+  - The audio-thread figure behind O54 predates the HL2RS mixer, which cut that thread from 77% to 1.6%.
+  - The settings-debounce and macOS safe-area candidates had no evidence and were dropped.
+- Still broken or not tested — None of the three new gaps is tested in play. Whether the installed models carry IK chains is not checked. O53 is unmeasured.
+- Next — Measure O53 with its listed scenes. Then take stair smoothing, the smallest of the new retail gaps.
+
 ## 2026-12-04 — HL2 walkthrough objectives plan and box reach targets
 
 - Agent/model — Claude Code desktop, claude-opus-5-5 (four read-only review subagents and their verifiers, same model). A first seven-map draft of the plan came from another assistant (model not recorded) and was replaced.

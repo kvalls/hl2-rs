@@ -44,6 +44,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | Common console commands missing | `bind`/`unbind`/`unbindall`, `god`, `buddha`, `kill`, `cvarlist`, `changelevel`, `save`/`load`, `cl_drawhud`, `incrementvar`. | None registered; bindings come only from the Keyboard page and config. | README: "the full Source command registry" | open |
 | `env_message` sound (**partial**) | `messagesound` plays with the message. | Not played. No installed HL2, Episode One or Episode Two map sets it, so normal play never shows it. | Code comment only | open |
 | Aim assist (**partial**) | On Easy and Normal, weapons fire along `GetAutoaimVector`; the reticle is not normally shown on PC. | `m_autoaim_*` / `sk_autoaim_*` are stored only; shots go straight. | Tracked in docs/gameui.md and STATUS | open |
+| Gamepad input and rumble | The Gamepad options page (`optionssubgamepad.res`) sets `sc_sensitivity_scale`, `sc_autoaim_mode` and `hud_weaponui_gamepad`, and play works with a gamepad. Weapons, vehicles and screen shakes rumble the controller (Source SDK `game/shared/rumble_shared.h`, `RumbleEffect` calls in `game/server/hl2/`), scaled by the client cvar `cl_rumblescale`. | No gamepad input: the Gamepad page stores its settings with no effect, and shakes do not rumble (`screen_shake.rs` module header). | docs/gameui.md Gamepad page; not tracked as a difference | open |
 
 ## World rendering
 
@@ -116,6 +117,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | Difference | Retail | HL2-RS today | Content / tracked | Status |
 |---|---|---|---|---|
 | Sprint and aux power | Sprint needs the suit, drains aux power and is blocked underwater or crouched. | A flat 320 speed on `+speed`; aux power has only the flashlight device. | docs/gameui.md; movement.rs comment | open |
+| Stair view smoothing | `CBasePlayer::SmoothViewOnStairs` (Source SDK `game/shared/baseplayer_shared.cpp`) eases the eye height over each step while the player walks on the ground; the client cvar `smoothstairs` turns it off. | No stair smoothing in the player or view code, so the view should rise with each step at once. **Not tested** in play. | Not tracked | open |
 
 ## NPC animation
 
@@ -128,6 +130,7 @@ Done before this file existed (MODLOG 2026-11-30):
 | Blended-motor playback easing | `SetMoveScriptAnim` eases the playback rate and an idle layer's weight with speed. | Not modeled. | Not tracked | open |
 | Standing turn toward a new enemy | `CAI_Motor::UpdateYaw` turns at `MaxYawSpeed` x 10 degrees a second, a step per think (0.1 s); the client draws NPCs `cl_interp` (0.1 s) back, so each step is spread over 0.1 s (Source SDK `game/server/ai_motor.cpp`, `game/client/c_baseentity.cpp`). | The think sets the turn (`Scene::ai_turn`) and the body turns every tick at the same rate. NPCs are drawn one tick back, blended with their sequence time. | Every standing NPC that faces an enemy | done (2026-12-05, MODLOG "NPC standing turns every tick") |
 | Gun aim pose (`aim_yaw`, `aim_pitch`) | `CAI_BaseNPC::SetAim` / `RelaxAim` (`bits_CAP_AIM_GUN`): `aim_pitch` approaches the enemy 20 degrees and 0.8 of the rest per think, `aim_yaw` jumps to the enemy, both relax 3 and 2 degrees a think without one; the arms point the gun inside the body's turn (Source SDK `game/server/ai_basenpc.cpp`). | `Scene::aim_gun` after each think of `npc_combine_s` and non-efficient companions and cops: SetAim against the enemy's last known position and body target from the gun (55 above the feet), RelaxAim without one, clamped to the model's ranges; the yaw is taken against the body after this think's turn step. Each think's value is drawn over 0.1 s, linearly per tick, in place of client interpolation, at tick time while bodies are drawn a tick back. Base sequences now add their autolayers (the aim delta `aim_stand_delta_all`). Left: `CNPC_PlayerCompanion::AimGun` without an enemy (aim targets, agitated aim-down; companions only relax), `m_flInteractionYaw`. | Combine, metropolice, citizens; `entities/gun_aim.rs` | partial (2026-12-04): companion aim targets and agitated aim-down, `m_flInteractionYaw`; not checked by eye in a fight |
+| Foot IK | The client runs inverse kinematics (`CIKContext`, Source SDK `game/client/c_baseanimating.cpp`) from a model's IK chains and sequence IK rules, planting feet on slopes and stairs. | No IK. Whether the installed models carry IK chains or rules is not checked. | Not tracked | open |
 
 ## Viewmodel animation
 
