@@ -445,6 +445,8 @@ pub struct Scene {
     pub intro: crate::script_intro::Intro,
     /// Developer commentary state and `point_commentary_node` nodes.
     pub commentary: crate::commentary::CommentaryState,
+    /// `player_speedmod` time scale and disabled buttons; `point_clientcommand` lines.
+    pub player_mods: crate::player_mods::PlayerMods,
     /// point_template children that do not exist until ForceSpawn, with their authored
     /// visible/enabled state.
     templates: BTreeMap<usize, Vec<(usize, bool, bool)>>,

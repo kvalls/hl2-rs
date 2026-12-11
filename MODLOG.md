@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-11 — `player_speedmod` and `point_clientcommand`
+
+- **Agent/model**: Claude Code desktop, Claude Sonnet 5.5 (`claude-sonnet-5-5`).
+- **Changed** (`crates/hl2-simulation/src/player_mods.rs`, `entities/inputs/client.rs`, `crates/hl2-bevy/src/simulation.rs`, `simulation/commentary.rs`):
+  - `player_speedmod` `ModifySpeed` sets the lagged movement value (Source SDK `game/server/player.cpp`); the host multiplies the movement step's time by it (`game/shared/gamemovement.cpp`), so speed, friction and gravity slow together while the scene clock stays unscaled. A value other than 1 disables the flashlight and the jump, duck and sprint spawnflag buttons; 1 restores them.
+  - `point_clientcommand` `Command` queues its line, and the host runs it through the console beside commentary commands. `give` is not cheat-gated, so the `give item_suit` and `give weapon_physcannon` lines in `d3_breen_01` and `d1_eli_02` run.
+- **Why**: the backlog row "Speed and client commands" (2 and 4 installed entities: the `d1_trainstation_05` teleport slow-down, the `d3_breen_01` G-Man slow-down, and the four map commands).
+- **Tested how**: unit tests in `player_mods.rs` and `inputs/client.rs`. `validate.sh` result is in the commit.
+- **Still broken or not tested**: spawnflags 1 (holster), 2 (hide HUD), 16 (use), 64 (attack) and 128 (zoom) are not applied; no installed map sets any spawnflag. `startupmenu force` (credits and `d3_breen_01` end flow) is not a registered console command, so it logs as unknown. The slow-down was **not tested** in a live map.
+- **Next**: `env_spark` / `env_shooter`.
+
 ## 2026-12-07 — `$detail` textures on world and model materials
 
 - **`$detail` parsing & material rules** (`crates/hl2-bevy/src/assets/detail.rs`, `assets.rs`, `loading_materials.rs`):

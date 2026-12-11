@@ -153,7 +153,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | Combine effects | `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner`, `point_hurt`. | None. | Not tracked | open |
 | Ally and AI coordinators | `ai_goal_follow`, `ai_goal_lead`, `ai_goal_standoff`, `ai_battle_line`, `ai_ally_manager`, `ai_speechfilter`, `ai_sound`, `logic_compare`. | Inputs dropped; actbusy, assault and police goals exist. | README "most other NPC classes" | open |
 | Achievements | `logic_achievement` and code events. | None. | 83 in 50 maps; docs/gameui.md placeholders | open |
-| Speed and client commands | `player_speedmod`, `point_clientcommand`. | None. | 2 and 4 entities; not tracked | open |
+| Speed and client commands | `player_speedmod`, `point_clientcommand`. | `ModifySpeed` scales the movement step time and toggles the flashlight and the jump, duck and sprint buttons; `Command` runs through the console. Spawnflags holster (1), hide HUD (2), use (16), attack (64) and zoom (128) are not applied (no installed map sets any); `startupmenu force` is not a console command. | 2 and 4 entities; not tracked | partial (2026-12-11, MODLOG "`player_speedmod` and `point_clientcommand`"): flags above, live-map check **not tested** |
 
 ## Audio
 

@@ -71,6 +71,7 @@ pub mod commentary;
 pub mod explosion_particles;
 pub mod impacts;
 pub mod pcf_runtime;
+pub mod player_mods;
 pub mod point_spotlight;
 pub mod projectile_visuals;
 

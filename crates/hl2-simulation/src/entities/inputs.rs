@@ -7,6 +7,7 @@ use glam::Vec3;
 use modkit_core::{Entity, World};
 
 mod beams;
+mod client;
 mod doors;
 mod env;
 mod lights;
@@ -38,6 +39,8 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
     ("player_weaponstrip", player::weaponstrip),
+    ("player_speedmod", client::speedmod),
+    ("point_clientcommand", client::client_command),
     ("func_door", doors::door),
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),

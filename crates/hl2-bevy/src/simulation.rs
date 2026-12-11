@@ -227,13 +227,18 @@ impl Simulation {
         mut game: Option<&mut crate::gameplay::Gameplay>,
     ) {
         let _span = hl2_simulation::profile_span!("player_move");
+        // player_speedmod: CGameMovement scales the frame time by the lagged movement value.
+        let dt = TICK
+            * game
+                .as_deref()
+                .map_or(1., |g| g.scene.player_mods.time_scale());
         if let Some(game) = game.as_deref_mut() {
             ride::apply(self, game);
         }
         if let Some(game) = game {
             if let Some(by) = game.ai.barnacle_hold() {
                 game.scene.trains.player_ladders.cancel();
-                self.player.carried(by, &self.physics, TICK);
+                self.player.carried(by, &self.physics, dt);
                 return;
             }
             let ladders = &mut game.scene.trains.player_ladders;
@@ -253,11 +258,11 @@ impl Simulation {
                 return;
             }
             if !self.player.dead && water_level >= 2 {
-                self.player.swim(input, self.pitch, &self.physics, TICK);
+                self.player.swim(input, self.pitch, &self.physics, dt);
                 return;
             }
         }
-        self.player.step(input, &self.physics, TICK);
+        self.player.step(input, &self.physics, dt);
     }
     pub fn loading_failed(&mut self) {
         self.loading = false;
@@ -820,6 +825,9 @@ impl Simulation {
                 self.player.velocity.truncate().length_squared() > 0.01,
                 game.scene.time,
             );
+        }
+        if let Some(game) = game.as_deref() {
+            game.scene.player_mods.mask(&mut input);
         }
         self.move_player(input, water_level, game.as_deref_mut());
         self.eye = self.player.eye();
