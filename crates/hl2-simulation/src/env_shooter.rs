@@ -7,8 +7,11 @@
 //! Physics gibs (Simulation 1) take `gibangles`, `skin` and `gibgravityscale`, are debris,
 //! and spin at `gibanglevelocity` × RandomFloat(0.1, 1) about x and y. Only with
 //! SF_SHOOTER_STRICT_REMOVE (4) do they fade, after `m_flGibLife` × 0.95-1.05 s (0 is 25);
-//! otherwise CGib never thinks again and they stay. Not modeled: point (0) and ragdoll (2)
-//! simulation, sprite (`.vmt`) gibs, flaming gibs (2), body groups, `shootsounds` materials.
+//! otherwise CGib never thinks again and they stay. Point gibs (Simulation 0, InitPointGib)
+//! fly with gravity, bounce and also stay; here they are the same debris bodies spinning at
+//! RandomFloat(100, 200), RandomFloat(100, 300), 0 degrees/s (a deviation: VPhysics rather
+//! than MOVETYPE_FLYGRAVITY bounces). Not modeled: ragdoll (2) simulation, sprite (`.vmt`)
+//! gibs, flaming gibs (2), body groups, `shootsounds` materials.
 use crate::entities::number;
 use glam::{Quat, Vec3};
 use modkit_core::World;
@@ -16,6 +19,7 @@ use std::collections::BTreeMap;
 
 const REPEATABLE: u32 = 1;
 const STRICT_REMOVE: u32 = 4;
+const SIMULATE_POINT: i32 = 0;
 const SIMULATE_PHYSICS: i32 = 1;
 
 #[derive(Clone, Debug)]
@@ -28,6 +32,7 @@ struct Shooter {
     life: f32,
     delay: f32,
     flags: u32,
+    /// Point (`false`) or physics (`true`); ragdoll shooters are not kept.
     physics: bool,
     angles: Vec3,
     angular: f32,
@@ -76,6 +81,10 @@ impl EnvShooters {
             if e.class() != "env_shooter" {
                 continue;
             }
+            let simulation = number(e, "Simulation", 0.) as i32;
+            if simulation != SIMULATE_POINT && simulation != SIMULATE_PHYSICS {
+                continue;
+            }
             let gibs = number(e, "m_iGibs", 0.) as i32;
             let life = number(e, "m_flGibLife", 0.);
             let shooter = Shooter {
@@ -87,7 +96,7 @@ impl EnvShooters {
                 life: if life == 0. { 25. } else { life },
                 delay: number(e, "delay", 0.).max(0.),
                 flags: number(e, "spawnflags", 0.) as u32,
-                physics: number(e, "Simulation", 0.) as i32 == SIMULATE_PHYSICS,
+                physics: simulation == SIMULATE_PHYSICS,
                 angles: modkit_core::parse_vec3(e.get("gibangles").unwrap_or("0 0 0"))
                     .unwrap_or(Vec3::ZERO),
                 angular: number(e, "gibanglevelocity", 0.),
@@ -142,11 +151,19 @@ impl EnvShooters {
             + forward * self.random(-1., 1.) * variance
             + up * self.random(-1., 1.) * variance)
             .normalize_or_zero();
-        let spin = (self.random(0.1, 1.), self.random(0.1, 1.));
+        let physics = self.shooters[&id].physics;
+        let angular = self.shooters[&id].angular;
+        let spin = if physics {
+            Vec3::new(self.random(0.1, 1.), self.random(0.1, 1.), 0.) * angular
+        } else {
+            Vec3::new(self.random(100., 200.), self.random(100., 300.), 0.)
+        };
         let life = self.random(0.95, 1.05);
-        let shooter = self.shooters.get_mut(&id).expect("due shooter");
+        let Some(shooter) = self.shooters.get_mut(&id) else {
+            return false;
+        };
         shooter.next_think = Some(time + f64::from(shooter.delay));
-        if shooter.physics && !shooter.model.is_empty() {
+        if !shooter.model.is_empty() {
             self.shots.push(GibShot {
                 shooter: id,
                 model: shooter.model.clone(),
@@ -154,7 +171,7 @@ impl EnvShooters {
                 origin,
                 angles: shooter.angles,
                 velocity: dir * shooter.velocity,
-                angular_degrees: Vec3::new(spin.0, spin.1, 0.) * shooter.angular,
+                angular_degrees: spin,
                 gravity_scale: shooter.gravity,
                 fade_time: if shooter.flags & STRICT_REMOVE != 0 {
                     shooter.life * life
@@ -242,6 +259,29 @@ mod tests {
         assert!((shot.velocity.length() - 200.).abs() < 0.01);
         assert!(shot.velocity.x > 0., "along the shooter's forward");
         assert!(!shooters.shoot(0, 3.), "removed");
+    }
+
+    #[test]
+    fn point_gibs_spin_like_init_point_gib_and_ragdoll_shooters_are_skipped() {
+        let mut point = world("0", "1");
+        point.entities[0]
+            .properties
+            .retain(|(k, _)| k != "Simulation");
+        let mut shooters = EnvShooters::default();
+        shooters.spawn(&point);
+        shooters.shoot(0, 0.);
+        shooters.think(0., pose);
+        let spin = shooters.shots[0].angular_degrees;
+        assert!((100. ..=200.).contains(&spin.x) && (100. ..=300.).contains(&spin.y));
+        let mut ragdoll = world("0", "1");
+        ragdoll.entities[0]
+            .properties
+            .push(("simulation".into(), "2".into()));
+        ragdoll.entities[0]
+            .properties
+            .retain(|(k, _)| k != "Simulation");
+        shooters.spawn(&ragdoll);
+        assert!(!shooters.shoot(0, 0.));
     }
 
     #[test]

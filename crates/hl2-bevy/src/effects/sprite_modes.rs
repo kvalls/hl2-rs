@@ -47,7 +47,8 @@ pub(super) fn load_map_sprites(
     visuals: &mut ProjectileVisuals,
 ) -> MapSprites {
     let mut variants = MapSprites::new();
-    for (name, variant) in env_sprite::map_materials(world) {
+    let glows = hl2_simulation::env_lightglow::map_materials(world);
+    for (name, variant) in env_sprite::map_materials(world).chain(glows) {
         variants.entry(name).or_default().variants.insert(variant);
     }
     for (name, sprite) in &mut variants {

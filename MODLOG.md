@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-12 — `env_lightglow` and point gibs
+
+- **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- **Changed**:
+  - `crates/hl2-simulation/src/env_lightglow.rs` (new): CLightGlow (Source SDK `game/server/lightglow.cpp`) drawn as C_LightGlowOverlay (`game/client/c_lightglow.cpp`, `glow_overlay.cpp`). One additive no-Z `sprites/light_glow02_add_noz` quad sits 100 units along the eye's line to the glow with half extents `HorizontalGlowSize` × `VerticalGlowSize`, so it keeps its screen size. Its colour is rendercolor / 255 × the fade: 0 at `MinDist` rising to 1 at `MaxDist` (RemapValClamped, so MinDist > MaxDist glows only show up close), falling back to 0 at `OuterMaxDist` when that is beyond `MaxDist`. SF_LIGHTGLOW_DIRECTIONAL (1) darkens it behind its forward. `Color` input through `HANDLERS`.
+  - `crates/hl2-bevy/src/effects/frame_quads.rs`: `env_lightglows` with the env_sprite brush-ray visibility; `sprite_modes.rs` loads the glow material at map load when the map has an env_lightglow.
+  - `crates/hl2-simulation/src/env_shooter.rs`: point gibs (Simulation 0, 53 of the 136 installed shooters) now shoot as the same debris bodies, spinning at InitPointGib's RandomFloat(100, 200), RandomFloat(100, 300), 0 degrees/s. Ragdoll shooters (Simulation 2, 6 installed) are skipped at spawn, and `source-assets` no longer preloads their models.
+- **Why**: backlog row "Sun and light glows" and port-order rank 2 (env_lightglow 117 entities in 23 maps); the point-gib half of row "Sparks and splashes".
+- **Tested how**: unit tests for the fade (Min to Max, OuterMax fade-out), one-sided glows, quad size and placement, `Color`, blocked lines and the map material list; shooter tests for point-gib spin and the ragdoll skip. Packaged capture at d1_trainstation_05 (eye -6640 -1400 120, yaw 180, pitch 15) with glows on and off: the halo around the lab's ceiling lamp appears only with them on (5 quads drawn of 8 glows; the 3 far ones are blocked by the world). `validate.sh` passed; replay suite 114/114 (on the commit before, `test_manhacks` failed once on "both rebels leave the map" and passed on rerun: NPC timing).
+- **Frame time**: `effects` CPU stage at that view, 900 profiled frames, two runs each: 0.061 / 0.060 ms mean off, 0.066 / 0.067 ms on (eight glows, one brush ray each for the ones in fade range).
+- **Still broken or not tested**: the obstruction is one brush ray, not the pixel-visibility fraction of a `GlowProxySize` sphere, so models do not hide glows and they pop rather than fade; `HDRColorScale` and the client's PVS activation think are not applied. Point gibs bounce as VPhysics bodies rather than FLYGRAVITY. A native comparison is **not tested**.
+- **Next**: `env_steam` and `env_smokestack`.
+
 ## 2026-12-12 — `env_spark` and `env_shooter`
 
 - **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); five read-only scouting subagents (same session) wrote the implementation briefs.
@@ -21,7 +34,7 @@
   - `player_speedmod` `ModifySpeed` sets the lagged movement value (Source SDK `game/server/player.cpp`); the host multiplies the movement step's time by it (`game/shared/gamemovement.cpp`), so speed, friction and gravity slow together while the scene clock stays unscaled. A value other than 1 disables the flashlight and the jump, duck and sprint spawnflag buttons; 1 restores them.
   - `point_clientcommand` `Command` queues its line, and the host runs it through the console beside commentary commands. `give` is not cheat-gated, so the `give item_suit` and `give weapon_physcannon` lines in `d3_breen_01` and `d1_eli_02` run.
 - **Why**: the backlog row "Speed and client commands" (2 and 4 installed entities: the `d1_trainstation_05` teleport slow-down, the `d3_breen_01` G-Man slow-down, and the four map commands).
-- **Tested how**: unit tests in `player_mods.rs` and `inputs/client.rs`. `validate.sh` result is in the commit.
+- **Tested how**: unit tests in `player_mods.rs` and `inputs/client.rs`. `validate.sh` passed.
 - **Still broken or not tested**: spawnflags 1 (holster), 2 (hide HUD), 16 (use), 64 (attack) and 128 (zoom) are not applied; no installed map sets any spawnflag. `startupmenu force` (credits and `d3_breen_01` end flow) is not a registered console command, so it logs as unknown. The slow-down was **not tested** in a live map.
 - **Next**: `env_spark` / `env_shooter`.
 

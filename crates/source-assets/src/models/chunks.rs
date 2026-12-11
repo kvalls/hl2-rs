@@ -35,12 +35,14 @@ pub fn shoot_model(e: &modkit_core::Entity) -> Option<String> {
     model.ends_with(".mdl").then_some(model)
 }
 
-/// The `.mdl` gibs env_shooters shoot, with their skin (CEnvShooter::Precache).
+/// The `.mdl` gibs env_shooters shoot as point or physics gibs, with their skin
+/// (CEnvShooter::Precache); ragdoll shooters (Simulation 2) are not loaded.
 pub fn shooter_models(world: &World) -> Vec<(String, i32)> {
     world
         .entities
         .iter()
         .filter(|e| e.class() == "env_shooter")
+        .filter(|e| e.get("Simulation").is_none_or(|s| s.trim() != "2"))
         .filter_map(|e| {
             let skin = e
                 .get("skin")

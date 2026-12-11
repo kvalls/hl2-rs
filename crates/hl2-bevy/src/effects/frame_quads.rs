@@ -56,6 +56,29 @@ pub(super) fn env_sprites(
         .quads((eye, right, up), position, size, visible, &mut source.quads);
 }
 
+/// env_lightglow halos this frame, hidden where the world blocks the line to them.
+pub(super) fn env_lightglows(
+    game: &Gameplay,
+    effects: &mut Effects,
+    physics: &hl2_simulation::physics::Physics,
+    view: ([f32; 3], glam::Vec3),
+) {
+    let (eye, _) = effect_view(game, view);
+    let states = &game.scene.states;
+    let pose = |id: usize| {
+        let s = states.get(id).filter(|s| !s.killed)?;
+        Some((s.origin, s.rotation * glam::Vec3::X))
+    };
+    let visible = |p: glam::Vec3| {
+        physics
+            .brush_ray(eye, p)
+            .is_none_or(|hit| hit.distance(p) < 8.)
+    };
+    game.scene
+        .lightglows
+        .quads(eye, pose, visible, &mut effects.source.quads);
+}
+
 /// env_beam segments this frame, facing [`effect_view`].
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
