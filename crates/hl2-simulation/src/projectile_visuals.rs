@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use glam::Vec3;
 use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
+mod electric_spark;
 mod eyes;
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
@@ -33,8 +34,9 @@ pub const SPRITES: &[&str] = &[
     // weapon_rpg (RocketTrail puffs; the dot uses redglow1; RPG_BEAM_SPRITE).
     "particle/particle_smokegrenade",
     "effects/laser1_noz",
-    // FX_ElectricSpark (crossbow bolt sparks).
+    // FX_ElectricSpark (crossbow bolt sparks, env_spark) and env_spark's glow.
     "effects/spark",
+    "sprites/glow01",
     "effects/spark_noz",
     "effects/yellowflare_noz",
     // weapon_physcannon PHYSCANNON_* sprites and beam.
@@ -84,6 +86,9 @@ pub struct ProjectileVisuals {
     /// FX_ElectricSpark trail particles and glows, and the Sparks effects already spawned.
     sparks: Vec<Spark>,
     spark_glows: Vec<(f64, Vec3, f32, f32)>,
+    /// env_spark glow temp sprites (time, position) and the last burst drawn.
+    env_spark_glows: Vec<(f64, Vec3)>,
+    env_spark_serial: u64,
     sparks_seen: std::collections::HashSet<u64>,
     spark_frame: f64,
     /// Viewmodel-space sprite/beam quads for the viewmodel camera (viewmodel_effects.rs).
@@ -254,6 +259,8 @@ impl ProjectileVisuals {
             last_frame: 0.,
             sparks: Vec::new(),
             spark_glows: Vec::new(),
+            env_spark_glows: Vec::new(),
+            env_spark_serial: 0,
             sparks_seen: std::collections::HashSet::new(),
             spark_frame: 0.,
             viewmodel_quads: Vec::new(),
@@ -338,52 +345,7 @@ impl ProjectileVisuals {
         self.spawn_sparks(position, time);
     }
     pub fn spawn_sparks(&mut self, position: Vec3, time: f64) {
-        let big = self.range(2., 4.) as usize;
-        for _ in 0..big {
-            let direction = Vec3::new(
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-                self.range(0.5, 1.),
-            );
-            let speed = self.range(64., 300.);
-            let spark = Spark {
-                position,
-                velocity: direction * speed,
-                life: 0.,
-                die: self.range(1., 2.),
-                width: self.range(2., 5.),
-                length: self.range(0.02, 0.05),
-                gravity: 800.,
-                dampen: 0.3,
-            };
-            self.sparks.push(spark);
-        }
-        let little = 16 + (self.random() * 17.) as usize;
-        for _ in 0..little.min(32) {
-            let direction = Vec3::new(
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-            );
-            let speed = self.range(128., 256.);
-            let spark = Spark {
-                position,
-                velocity: direction * speed,
-                life: 0.,
-                die: self.range(0.1, 0.2),
-                width: self.range(2., 4.),
-                length: self.range(0.02, 0.03),
-                gravity: 400.,
-                // The second emitter's m_flVelocityDampen is never Setup (0).
-                dampen: 0.,
-            };
-            self.sparks.push(spark);
-        }
-        let inner = (4 + (self.random() * 5.) as u32).min(8) as f32;
-        let outer = (32 + (self.random() * 33.) as u32).min(64) as f32;
-        let shade = (32 + (self.random() * 33.) as u32).min(64) as f32 / 255.;
-        self.spark_glows.push((time, position, inner, 1.));
-        self.spark_glows.push((time, position, outer, shade));
+        self.electric_spark(position, (1, 1), None, time);
     }
     /// Simulate (when not paused) and draw sparks as camera-facing tracers.
     /// The sparks and env_starfield's tracers (`starfield`: its density while on).
@@ -438,6 +400,7 @@ impl ProjectileVisuals {
                 shade * if shade < 1. { 1. - t } else { 1. },
             );
         }
+        self.draw_env_spark_glows(axes, time);
     }
     pub fn new(vfs: &Vfs) -> Self {
         let mut result = Self::empty();

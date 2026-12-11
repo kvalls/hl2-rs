@@ -83,6 +83,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_glspot", lights::light),
     ("light_dynamic", lights::dynamic),
     ("env_beam", beams::beam),
+    ("env_spark", beams::spark),
+    ("env_shooter", |scene, d| {
+        d.input == "shoot" && scene.env_shooters.shoot(d.id, scene.time)
+    }),
     ("env_sprite", beams::sprite),
     ("func_useableladder", |scene, d| {
         scene.trains.player_ladders.input(d.id, d.input)

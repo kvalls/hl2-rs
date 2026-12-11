@@ -23,3 +23,30 @@ pub fn used_chunk_models(world: &World) -> Vec<String> {
     }
     models
 }
+
+/// The `.mdl` an env_shooter shoots (`shootmodel`; a `.vmt` shoots sprites), normalized
+/// like map model paths.
+pub fn shoot_model(e: &modkit_core::Entity) -> Option<String> {
+    let model = e
+        .get("shootmodel")?
+        .trim()
+        .replace('\\', "/")
+        .to_lowercase();
+    model.ends_with(".mdl").then_some(model)
+}
+
+/// The `.mdl` gibs env_shooters shoot, with their skin (CEnvShooter::Precache).
+pub fn shooter_models(world: &World) -> Vec<(String, i32)> {
+    world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "env_shooter")
+        .filter_map(|e| {
+            let skin = e
+                .get("skin")
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            Some((shoot_model(e)?, skin))
+        })
+        .collect()
+}

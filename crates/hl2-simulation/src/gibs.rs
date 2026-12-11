@@ -14,6 +14,8 @@
 //! prop_data chunk set instead (PropBreakableCreateAll's else-branch: `breakable_count`
 //! random chunk models).
 use crate::physics::Physics;
+
+mod shots;
 use glam::{Quat, Vec3};
 use modkit_core::World;
 use rapier3d::prelude::RigidBodyHandle;

@@ -21,6 +21,8 @@ pub mod citizens;
 pub mod crates;
 pub mod entities;
 pub mod env_beam;
+pub mod env_shooter;
+pub mod env_spark;
 pub mod env_sprite;
 pub mod flashlight;
 pub mod fog;

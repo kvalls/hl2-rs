@@ -158,6 +158,8 @@ impl crate::entities::Scene {
     /// children moved.
     pub(crate) fn think_effects(&mut self) {
         self.beams.think(self.time);
+        self.think_sparks();
+        self.think_shooters();
         self.lightstyles.animate(self.time);
         let states = &self.states;
         self.dynamic_lights

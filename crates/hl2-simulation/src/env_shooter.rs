@@ -1,0 +1,264 @@
+//! env_shooter (Source SDK `game/server/effects.cpp` CEnvShooter / CGibShooter): `Shoot`
+//! starts ShootThink, which shoots one gib now and then one every `delay` s along the
+//! entity's forward, bent by RandomFloat(-1, 1) × `m_flVariance` along right, forward and up,
+//! at `m_flVelocity`. After `m_iGibs` gibs a repeatable shooter (spawnflag 1) refills and
+//! stops; any other is removed.
+//!
+//! Physics gibs (Simulation 1) take `gibangles`, `skin` and `gibgravityscale`, are debris,
+//! and spin at `gibanglevelocity` × RandomFloat(0.1, 1) about x and y. Only with
+//! SF_SHOOTER_STRICT_REMOVE (4) do they fade, after `m_flGibLife` × 0.95-1.05 s (0 is 25);
+//! otherwise CGib never thinks again and they stay. Not modeled: point (0) and ragdoll (2)
+//! simulation, sprite (`.vmt`) gibs, flaming gibs (2), body groups, `shootsounds` materials.
+use crate::entities::number;
+use glam::{Quat, Vec3};
+use modkit_core::World;
+use std::collections::BTreeMap;
+
+const REPEATABLE: u32 = 1;
+const STRICT_REMOVE: u32 = 4;
+const SIMULATE_PHYSICS: i32 = 1;
+
+#[derive(Clone, Debug)]
+struct Shooter {
+    model: String,
+    gibs: i32,
+    capacity: i32,
+    velocity: f32,
+    variance: f32,
+    life: f32,
+    delay: f32,
+    flags: u32,
+    physics: bool,
+    angles: Vec3,
+    angular: f32,
+    skin: i32,
+    gravity: f32,
+    next_think: Option<f64>,
+}
+
+/// One gib a shooter shot this tick, for [`crate::gibs::Gibs::spawn_shots`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct GibShot {
+    pub shooter: usize,
+    pub model: String,
+    pub skin: i32,
+    pub origin: Vec3,
+    /// SetAbsAngles(gibangles) (pitch, yaw, roll degrees).
+    pub angles: Vec3,
+    pub velocity: Vec3,
+    /// Degrees/s about the gib's x and y (z 0).
+    pub angular_degrees: Vec3,
+    pub gravity_scale: f32,
+    /// Seconds until SUB_FadeOut with SF_SHOOTER_STRICT_REMOVE; 0 never fades.
+    pub fade_time: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EnvShooters {
+    shooters: BTreeMap<usize, Shooter>,
+    seed: u64,
+    pub shots: Vec<GibShot>,
+}
+
+impl EnvShooters {
+    fn random(&mut self, low: f32, high: f32) -> f32 {
+        self.seed = self
+            .seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        low + (self.seed >> 40) as f32 / (1u64 << 24) as f32 * (high - low)
+    }
+
+    pub fn spawn(&mut self, world: &World) {
+        self.shooters.clear();
+        self.shots.clear();
+        for (id, e) in world.entities.iter().enumerate() {
+            if e.class() != "env_shooter" {
+                continue;
+            }
+            let gibs = number(e, "m_iGibs", 0.) as i32;
+            let life = number(e, "m_flGibLife", 0.);
+            let shooter = Shooter {
+                model: source_assets::models::shoot_model(e).unwrap_or_default(),
+                gibs,
+                capacity: gibs,
+                velocity: number(e, "m_flVelocity", 0.),
+                variance: number(e, "m_flVariance", 0.),
+                life: if life == 0. { 25. } else { life },
+                delay: number(e, "delay", 0.).max(0.),
+                flags: number(e, "spawnflags", 0.) as u32,
+                physics: number(e, "Simulation", 0.) as i32 == SIMULATE_PHYSICS,
+                angles: modkit_core::parse_vec3(e.get("gibangles").unwrap_or("0 0 0"))
+                    .unwrap_or(Vec3::ZERO),
+                angular: number(e, "gibanglevelocity", 0.),
+                skin: number(e, "skin", 0.) as i32,
+                gravity: number(e, "gibgravityscale", 1.),
+                next_think: None,
+            };
+            self.shooters.insert(id, shooter);
+        }
+    }
+
+    /// `Shoot`: ShootThink now.
+    pub fn shoot(&mut self, id: usize, time: f64) -> bool {
+        let Some(shooter) = self.shooters.get_mut(&id) else {
+            return false;
+        };
+        shooter.next_think = Some(time);
+        true
+    }
+
+    /// Due ShootThinks at `pose(id)` (origin, rotation); returns the shooters to remove.
+    pub fn think(&mut self, time: f64, pose: impl Fn(usize) -> Option<(Vec3, Quat)>) -> Vec<usize> {
+        let mut removed = Vec::new();
+        let ids: Vec<usize> = self
+            .shooters
+            .iter()
+            .filter(|(_, s)| s.next_think.is_some_and(|at| at <= time))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in ids {
+            let Some((origin, rotation)) = pose(id) else {
+                self.shooters.remove(&id);
+                continue;
+            };
+            if self.shoot_one(id, time, origin, rotation) {
+                removed.push(id);
+            }
+        }
+        removed
+    }
+
+    /// One ShootThink; `true` when the shooter is used up and removed.
+    fn shoot_one(&mut self, id: usize, time: f64, origin: Vec3, rotation: Quat) -> bool {
+        let (forward, right, up) = (
+            rotation * Vec3::X,
+            rotation * Vec3::NEG_Y,
+            rotation * Vec3::Z,
+        );
+        let variance = self.shooters[&id].variance;
+        let dir = (forward
+            + right * self.random(-1., 1.) * variance
+            + forward * self.random(-1., 1.) * variance
+            + up * self.random(-1., 1.) * variance)
+            .normalize_or_zero();
+        let spin = (self.random(0.1, 1.), self.random(0.1, 1.));
+        let life = self.random(0.95, 1.05);
+        let shooter = self.shooters.get_mut(&id).expect("due shooter");
+        shooter.next_think = Some(time + f64::from(shooter.delay));
+        if shooter.physics && !shooter.model.is_empty() {
+            self.shots.push(GibShot {
+                shooter: id,
+                model: shooter.model.clone(),
+                skin: shooter.skin,
+                origin,
+                angles: shooter.angles,
+                velocity: dir * shooter.velocity,
+                angular_degrees: Vec3::new(spin.0, spin.1, 0.) * shooter.angular,
+                gravity_scale: shooter.gravity,
+                fade_time: if shooter.flags & STRICT_REMOVE != 0 {
+                    shooter.life * life
+                } else {
+                    0.
+                },
+            });
+        }
+        shooter.gibs -= 1;
+        if shooter.gibs > 0 {
+            return false;
+        }
+        if shooter.flags & REPEATABLE != 0 {
+            shooter.gibs = shooter.capacity;
+            shooter.next_think = None;
+            return false;
+        }
+        self.shooters.remove(&id);
+        true
+    }
+}
+
+impl crate::entities::Scene {
+    /// env_shooter ShootThinks; a used-up shooter is removed (SUB_Remove).
+    pub(crate) fn think_shooters(&mut self) {
+        let states = &self.states;
+        let removed = self.env_shooters.think(self.time, |id| {
+            states
+                .get(id)
+                .filter(|s| !s.killed)
+                .map(|s| (s.origin, s.rotation))
+        });
+        for id in removed {
+            self.remove_entity(id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::Entity;
+
+    fn world(flags: &str, gibs: &str) -> World {
+        World {
+            entities: vec![Entity {
+                properties: [
+                    ("classname", "env_shooter"),
+                    ("shootmodel", "Models\\Gibs\\Metal_Gib1.mdl"),
+                    ("spawnflags", flags),
+                    ("m_iGibs", gibs),
+                    ("delay", "0.5"),
+                    ("m_flVelocity", "200"),
+                    ("m_flVariance", "0.3"),
+                    ("Simulation", "1"),
+                    ("gibanglevelocity", "100"),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn pose(_: usize) -> Option<(Vec3, Quat)> {
+        Some((Vec3::Z * 10., Quat::IDENTITY))
+    }
+
+    #[test]
+    fn shoots_one_gib_per_delay_then_removes_itself() {
+        let mut shooters = EnvShooters::default();
+        shooters.spawn(&world("0", "3"));
+        assert!(shooters.think(0., pose).is_empty(), "idle until Shoot");
+        assert!(shooters.shoot(0, 1.));
+        assert!(shooters.think(1., pose).is_empty());
+        assert!(shooters.think(1.2, pose).is_empty());
+        assert_eq!(shooters.shots.len(), 1);
+        assert!(shooters.think(1.5, pose).is_empty());
+        assert_eq!(shooters.think(2., pose), vec![0]);
+        assert_eq!(shooters.shots.len(), 3);
+        let shot = &shooters.shots[0];
+        assert_eq!(shot.model, "models/gibs/metal_gib1.mdl");
+        assert_eq!((shot.fade_time, shot.angular_degrees.z), (0., 0.));
+        assert!((shot.velocity.length() - 200.).abs() < 0.01);
+        assert!(shot.velocity.x > 0., "along the shooter's forward");
+        assert!(!shooters.shoot(0, 3.), "removed");
+    }
+
+    #[test]
+    fn repeatable_shooters_refill_and_strict_remove_fades() {
+        let mut shooters = EnvShooters::default();
+        shooters.spawn(&world("5", "1"));
+        shooters.shoot(0, 0.);
+        assert!(shooters.think(0., pose).is_empty());
+        assert!(
+            shooters.think(5., pose).is_empty(),
+            "stopped until shot again"
+        );
+        assert_eq!(shooters.shots.len(), 1);
+        let fade = shooters.shots[0].fade_time;
+        assert!((23.75..=26.25).contains(&fade), "25 s ± 5%: {fade}");
+        assert!(shooters.shoot(0, 6.));
+        shooters.think(6., pose);
+        assert_eq!(shooters.shots.len(), 2);
+    }
+}

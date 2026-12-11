@@ -35,6 +35,7 @@ pub fn gib_models(world: &modkit_core::World) -> std::collections::BTreeSet<(Str
             }
         }
     }
+    gibs.extend(source_assets::models::shooter_models(world));
     gibs
 }
 

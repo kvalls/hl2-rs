@@ -734,6 +734,7 @@ pub fn present(
         .elights
         .decay(game.scene.time, frametime);
     shots::shot_effects(&game, &sim.physics, &mut effects);
+    effects.source.env_sparks(&game.scene.env_sparks.bursts);
     effects.source.frame(
         &game.projectiles,
         glam::Vec3::from_array(sim.view_origin().to_array()),

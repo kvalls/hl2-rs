@@ -295,7 +295,7 @@ mod collision;
 pub use bodygroups::{
     body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
 };
-pub use chunks::used_chunk_models;
+pub use chunks::{shoot_model, shooter_models, used_chunk_models};
 use collision::static_collision;
 pub mod ai_activities;
 mod entity_rigs;
@@ -737,6 +737,7 @@ pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
         .flatten()
         .map(|gib| gib.model.clone())
         .chain(used_chunk_models(world))
+        .chain(shooter_models(world).into_iter().map(|(model, _)| model))
         .collect();
     for model in models {
         if world.model_physics.contains_key(&format!("{model}#0")) {

@@ -9,6 +9,17 @@ pub(super) fn beam(scene: &mut Scene, d: &Delivery) -> bool {
     scene.beams.input(d.id, d.input, time)
 }
 
+/// StartSpark, StopSpark, ToggleSpark, SparkOnce (EnvSpark.cpp).
+pub(super) fn spark(scene: &mut Scene, d: &Delivery) -> bool {
+    let time = scene.time;
+    match scene.env_sparks.input(d.id, d.input, time) {
+        Some(true) => scene.spark_now(d.id),
+        Some(false) => {}
+        None => return false,
+    }
+    true
+}
+
 /// ShowSprite, HideSprite, ToggleSprite.
 pub(super) fn sprite(scene: &mut Scene, d: &Delivery) -> bool {
     scene.sprites.input(d.id, d.input)

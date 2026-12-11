@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-12 — `env_spark` and `env_shooter`
+
+- **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); five read-only scouting subagents (same session) wrote the implementation briefs.
+- **Changed**:
+  - `crates/hl2-simulation/src/env_spark.rs` (new): CEnvSpark (Source SDK `game/server/EnvSpark.cpp`). Spawn schedules a think 0.1-1.6 s ahead, and sparking repeats every 0.1 + RandomFloat(0, `MaxDelay`) s. StartSpark, StopSpark, ToggleSpark (a cleared think still runs out, so Toggle right after Stop stops again) and SparkOnce. `DoSpark` plays unless Silent (256), and OnSpark fires. Directional (512) uses the entity's forward, and Glow (128) adds the te GlowSprite (`sprites/glow01`, 0.2 s, scale 1.5, brightness 25). Bursts carry a serial so the host draws each one once.
+  - `crates/hl2-simulation/src/projectile_visuals/electric_spark.rs` (new): FX_ElectricSpark (`game/client/fx_sparks.cpp`) at any magnitude and trail length, with the direction bend. `spawn_sparks` (magnitude 1) now calls it unchanged.
+  - `crates/hl2-simulation/src/env_shooter.rs`, `gibs/shots.rs` (new): CEnvShooter / CGibShooter (`game/server/effects.cpp`) ShootThink. Covers `delay`, the variance cone, physics gibs with `gibangles`, `skin`, `gibgravityscale` and `gibanglevelocity` spin, the repeatable refill, removal when used up, and the `m_flGibLife` fade only with strict remove (4). Shooter models are precached with the map's gib physics and render meshes (`models::shooter_models`).
+  - `HANDLERS` rows for `env_spark` and `env_shooter`.
+- **Why**: backlog row "Sparks and splashes" and port-order rank 12 (env_spark 269 entities in 42 maps, env_shooter 136 in 22).
+- **Tested how**: unit tests for spark timing, toggling, SparkOnce, bursts, a scene-level SparkOnce→`DoSpark`+OnSpark test, FX_ElectricSpark counts and direction, shooter timing, refill, removal and fade, and gib spawn from shots. `validate.sh` passed. `DoSpark` exists in the installed `hl2/scripts/game_sounds_ambient_generic.txt`.
+- **Frame time**: sparks and shooters do work only while a think is due; idle maps cost a filter over the entity table per tick and no allocation. Not measured in a running map.
+- **Still broken or not tested**: `env_splash`, point and ragdoll shooter simulation, sprite gibs, flaming gibs, gib body groups, `shootsounds` materials, spark collision. The angular impulse is applied as the angular velocity in degrees/s (mass and inertia ignored). A live-map check is **not tested**.
+- **Next**: material proxies (AnimatedTexture, TextureScroll).
+
 ## 2026-12-11 — `player_speedmod` and `point_clientcommand`
 
 - **Agent/model**: Claude Code desktop, Claude Sonnet 5.5 (`claude-sonnet-5-5`).
