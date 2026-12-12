@@ -15,6 +15,29 @@
   process-attributed Metal trace, and a matched quiet/busy A/B are **not tested**.
 - **Next** Use the paired host check and A/A noise control with the next timing comparison.
 
+## 2026-12-12 — External engine and toolchain research
+
+- **Agent/model** Codex desktop, GPT-6 family. Exact model id not recorded.
+- **Changed** Added [the research note](docs/external-engine-research.md) on animated
+  crowd impostors, Jolt, Big Brain, stochastic texture mapping, Forge and Frame Warp.
+- **Why** Identify work that fits HL2-RS's authored materials, fixed-step simulation
+  and rendering performance goals. A global Voronoi setting would change material mapping.
+- **Tested how** Used locked Apple Silicon release builds with Rust 1.99.1 and separate
+  targets. Compared cold builds, three no-ops per compiler, one warm edit, six headless
+  Metal replays and three measured runtime pairs in each of two Station 02 scenes.
+- **Result** Forge took 145.20 s cold and 34.43 s on the warm edit. Cargo took
+  344.23 s and 3.27 s. Both packages passed all six selected replays. Forge's mixed-crowd
+  median CPU frame mean was 10.20 ms versus 9.31 ms with Cargo. The quiet pairs varied.
+  The owner reported concurrent retail-gap work on the host. Resource contention
+  was unmeasured, so the runtime difference cannot be attributed to the compiler.
+  An alternate Bevy release linked in 199.99 s versus 332.97 s with Cargo and both
+  compilers passed four selected logic tests.
+- **Still broken or not tested** Both compilers encountered the same arm64 native
+  C++ build error in a separate Bevy workload. Shared-store gains, Windows, foreground
+  latency and the four engine prototypes are **not tested**.
+- **Next** Keep Cargo for HL2-RS. Use O53 actor render counts and O51 input and
+  presentation markers before selecting a renderer change.
+
 ## 2026-12-07 — `$detail` textures on world and model materials
 
 - **`$detail` parsing & material rules** (`crates/hl2-bevy/src/assets/detail.rs`, `assets.rs`, `loading_materials.rs`):

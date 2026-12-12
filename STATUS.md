@@ -9,6 +9,24 @@ Metal smoke run wrote 28 aligned samples and flagged high background CPU,
 build/browser activity and page-outs. This was a telemetry check.
 [Benchmark commands and interpretation](docs/performance.md#benchmark-host-availability).
 
+## External engine and toolchain research (2026-12-12)
+
+[Research notes](docs/external-engine-research.md) cover animated crowd impostors, Jolt,
+Big Brain, Voronoi texture patches, Forge and late camera reprojection. Use the O53 trace
+to decide whether distant actors justify new presentation work. O51 can measure render
+handoff and distinguish camera motion from shot feedback. Global stochastic texturing
+would change authored materials, so the advanced options do not add it.
+
+On macOS arm64, Forge v0.2.0 built the cold HL2-RS release in 145.20 s versus
+344.23 s for Cargo with LLVM. The single warm application edit took 34.43 s versus
+3.27 s. Both builds passed six selected headless Metal replays. In three measured
+mixed-crowd pairs, the median CPU frame mean was 10.20 ms with Forge and 9.31 ms
+with Cargo. A concurrent retail-gap session was active on the same host,
+and its resource use was unmeasured. The runtime difference needs an
+idle-host repeat before attribution. Keep Cargo as the project build
+tool pending that repeat. Physics, AI, texture and latency prototypes
+are **not tested**.
+
 ## Canals ladder and Station 03 reports (2026-12-05)
 
 The Canals boxcar ladder now mounts and climbs from its authored lower landing. In Station 03
