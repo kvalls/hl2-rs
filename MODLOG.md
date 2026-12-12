@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — HEV ammunition warning
+
+- Agent/model — Codex desktop, GPT-6 family, completion on gpt-6.3-astra.
+- Changed — Centralized clip consumption and the HEV_AMO0 suit request for pistol, .357, SMG1, AR2, shotgun (both attacks) and crossbow.
+- Why — The installed sentence announces the last primary round when reserve is empty.
+- Tested how — On macOS arm64, `cargo test --locked -p hl2-simulation` passed 1,035 tests with 46 ignored. Strict all-target Clippy passed. Release build on 01bc768e, muted d1_trainstation_02 with suit and six .357 rounds, followed by an empty click.
+- Result — One !HEV_AMO0 request at 6.495 s. Unit checks cover reserves, empty clicks and the shotgun's one-shell fallback.
+- Still broken or not tested — Rejected two d2_prison_03 controls. Flight skips the ground outcome stage and the normal spawn granted a different loadout. Audible playback, native comparison and Windows are **not tested**.
+- Next — Compare suit speech timing by ear in normal play.
+
 ## 2026-12-12 — env_fire: heat model and fire particles
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (claude-opus-5-5); review subagents the same model.

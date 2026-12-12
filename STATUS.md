@@ -1,5 +1,9 @@
 # STATUS
 
+## HEV ammunition warning (2026-12-12)
+
+On 01bc768e with the clip changes, the muted Station 02 trace requested !HEV_AMO0 once after the sixth .357 shot. Use walking mode with a suit and zero reserve. The prison flight and automatic-loadout controls did not exercise the intended path. Reproduce the unit cases with `cargo test -p hl2-simulation gameplay::ammunition`. Audible playback is **not tested**.
+
 ## Static-prop light probes (2026-12-12)
 
 The prison map's second static prop samples its authored point at (-2896, 5448, 9).

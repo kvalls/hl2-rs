@@ -1,5 +1,6 @@
 //! Partial HL2 weapon behavior, reconstructed from installed scripts and the singleplayer SDK.
 //! Projectile attacks queue actual moving projectiles, independently of hitscan fire.
+mod ammunition;
 mod pickups;
 mod weapon_script;
 use crate::{
@@ -541,24 +542,7 @@ impl Inventory {
             .map(|w| self.ammo(&w.secondary_ammo_type))
             .unwrap_or(0)
     }
-    pub(crate) fn ammo(&self, ammo_type: &str) -> i32 {
-        if ammo_type.eq_ignore_ascii_case("Pistol") {
-            self.pistol_ammo.max(0)
-        } else {
-            self.reserve_ammo
-                .get(ammo_type)
-                .copied()
-                .unwrap_or(0)
-                .max(0)
-        }
-    }
-    pub(crate) fn set_ammo(&mut self, ammo_type: &str, value: i32) {
-        if ammo_type.eq_ignore_ascii_case("Pistol") {
-            self.pistol_ammo = value.max(0);
-        } else if !ammo_type.eq_ignore_ascii_case("None") && !ammo_type.is_empty() {
-            self.reserve_ammo.insert(ammo_type.into(), value.max(0));
-        }
-    }
+
     pub fn is_reloading(&self) -> bool {
         self.reload.is_some()
     }
@@ -1083,11 +1067,7 @@ impl Inventory {
                 };
             1
         };
-        if let Some(clip) = self.owned.get_mut(&self.active) {
-            if *clip >= 0 {
-                *clip -= rounds as i32;
-            }
-        }
+        self.spend_clip_rounds(w, rounds as i32);
         let melee = self.active == "weapon_crowbar";
         let shotgun = self.active == "weapon_shotgun";
         if self.active == "weapon_pistol" {
@@ -1224,7 +1204,7 @@ impl Inventory {
             return;
         }
         play_sound(scene, w, "double_shot", world, "");
-        self.owned.insert(self.active.clone(), shells - 2);
+        self.spend_clip_rounds(w, 2);
         self.next_attack = scene.time + duration(world, w, "altfire");
         self.last_shot = scene.time;
         self.shots += 1;

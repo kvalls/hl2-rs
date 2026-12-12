@@ -325,9 +325,7 @@ impl Inventory {
     ) {
         let time = scene.time;
         let aim = direction.normalize_or_zero();
-        if let Some(clip) = self.owned.get_mut("weapon_crossbow") {
-            *clip -= 1;
-        }
+        self.spend_clip_rounds(weapon, 1);
         self.shots += 1;
         self.last_shot = time;
         // Weapon_ShootPosition is the eye; the player is never at water level 3 here
@@ -350,10 +348,7 @@ impl Inventory {
         play_sound(scene, weapon, "special2", world, "");
         let animation = activity_sequence(world, weapon, "ACT_VM_PRIMARYATTACK");
         self.animate(&animation, time);
-        if self.owned.get("weapon_crossbow") == Some(&0) && self.ammo(&weapon.ammo_type) <= 0 {
-            // SetSuitUpdate("!HEV_AMO0", FALSE, 0): out of ammo.
-            self.suit_updates.push(("HEV_AMO0".into(), 0.));
-        }
+
         self.next_attack = time + FIRE_INTERVAL;
         self.next_secondary
             .insert("weapon_crossbow".into(), time + FIRE_INTERVAL);
