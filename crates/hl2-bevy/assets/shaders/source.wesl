@@ -399,7 +399,19 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, vec3(0.5), mesh.world_position.xyz); }
         return vec4(mod_rgb, 1.0);
     }
-    if material.parameters.w > 1.5 {
+    var vertex_color = mesh.color;
+    if material.parameters.w > 2.5 {
+        // The glass mesh keeps both original UV sets. RG orients the edge
+        // inside the atlas tile selected by B. Solid strips have B = 255.
+        let tile = round(mesh.color.b * 255.0);
+        let row = floor(tile * 0.25);
+        let atlas_grid = vec2(4.0, 3.0);
+        let inset = 0.5 * atlas_grid / vec2<f32>(textureDimensions(iris_texture));
+        let local_uv = mix(inset, vec2(1.0) - inset, mesh.color.rg);
+        let mask_uv = (vec2(tile - row * 4.0, row) + local_uv) / atlas_grid;
+        let mask = textureSample(iris_texture, iris_sampler, mask_uv).a;
+        vertex_color = vec4(1.0, 1.0, 1.0, select(mask, 1.0, tile > 11.5));
+    } else if material.parameters.w > 1.5 {
         // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h): the second base, at the
         // same coordinates, by the vertex alpha a displacement vertex carries; alpha too.
         base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), mesh.color.a);
@@ -435,9 +447,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         base.a = combined.a;
     }
     base.a = select(base.a, 1.0, material.parameters.y > 0.5);
-    var vertex_color = mesh.color;
     // Vertex alpha is a blend weight there, never opacity (camera materials use it below).
-    if material.parameters.w > -0.5 { vertex_color.a = 1.0; }
+    if material.parameters.w > -0.5 && material.parameters.w < 2.5 { vertex_color.a = 1.0; }
     var lparams = material.lighting.params;
     var lslot = -1;
     var lit = false;

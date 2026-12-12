@@ -10,6 +10,7 @@
 //! neighbour and the panes above go even through a hole). Damage aimed at a window is taken
 //! out of the entity damage list ([`Scene::breakable_surf_damage`]); the host passes the
 //! boxes that touch cracked windows ([`Scene::touch_breakable_surfs`]).
+pub mod falling;
 pub mod grid;
 #[cfg(test)]
 mod tests;
@@ -64,6 +65,7 @@ pub struct Summary {
 
 #[derive(Default)]
 pub struct BreakableSurfs {
+    pub pieces: Vec<falling::Piece>,
     windows: BTreeMap<usize, Window>,
     events: Vec<Event>,
     /// Keep bursts across fixed ticks until the next presentation can consume them.
@@ -184,6 +186,9 @@ impl BreakableSurfs {
         }
         removed
     }
+    pub fn has_glass(&self) -> bool {
+        self.windows.values().any(|w| !w.tile)
+    }
     pub fn sound_cues(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.windows.values().flat_map(|w| {
             [w.damage_sound(), w.break_input_sound()]
@@ -293,6 +298,9 @@ impl Scene {
                 Event::Shatter { .. } | Event::Drop { .. } => {
                     let windows = &mut self.breakable_surfs;
                     windows.serial += 1;
+                    if let Event::Drop { id, pane, position } = event {
+                        windows.drop_piece(id, pane, position, self.time);
+                    }
                     windows.breaks.push((windows.serial, self.time, event));
                 }
             }

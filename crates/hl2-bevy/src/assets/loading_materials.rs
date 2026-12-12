@@ -86,17 +86,33 @@ pub(super) fn load(
     ),
 ) -> Result<(BTreeMap<String, MaterialData>, Vec<String>)> {
     let names = names::map_material_names(world, effects, weapon_models, gameplay);
-    if names.len() > MAX_MATERIALS {
+    let mut errors = decal_errors;
+    let atlas = if gameplay.scene.breakable_surfs.has_glass() {
+        super::glass_edges::load(vfs, quality.1, quality.0)
+            .map_err(|e| errors.push(format!("glass edge masks: {e:#}")))
+            .ok()
+    } else {
+        None
+    };
+    if names.len() + usize::from(atlas.is_some()) > MAX_MATERIALS {
         bail!("map exceeds {MAX_MATERIALS} unique material limit");
     }
-    load_names(
+    let reserved = atlas
+        .as_ref()
+        .and_then(|m| m.base.as_ref())
+        .map_or(0, |i| i.data.len());
+    let (mut loaded, errors) = load_names(
         vfs,
         &names,
-        decal_errors,
+        errors,
         quality,
-        MAX_DECODED_BYTES,
+        MAX_DECODED_BYTES - reserved,
         (progress, cancel),
-    )
+    )?;
+    if let Some(atlas) = atlas {
+        loaded.insert(super::glass_edges::ATLAS.into(), atlas);
+    }
+    Ok((loaded, errors))
 }
 
 fn load_names(

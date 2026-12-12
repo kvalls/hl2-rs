@@ -3697,3 +3697,7 @@ Retail (Source SDK `game/server/func_breakablesurf.cpp`, `game/client/c_func_bre
 3. **Effects and sounds.** Glass fleck bursts (`effects/fleck_glass1/2`, 2–5 s, gravity 500), `Breakable.MatGlass` per pane, the first-break material sound, falling `brokenglass_piece` gibs that shatter on contact.
 
 Verification: d1_trainstation_04 and d1_town_01a (first windows), d1_canals_01 (blocked while whole, walk-through breaks panes), d3_c17_10a (grenade clears a window, 21 windows for frame time), a scripted `Shatter` target from the census, a replay asserting broken pane counts. Not planned: tile, the BreakableSurface material proxy unless edges need it, decals after the break (retail draws none), save/restore of pane masks.
+
+### Glass follow-up and message sound (2026-12-12)
+
+Use the installed twelve glass edge materials in shared map handles. Rebuild oriented edge quads only when pane counts change. Keep unsupported pieces in fixed-step simulation with a swept contact check, map-prepared model bodies and shared gib presentation. Check edges against neighbour masks, drop and impact against synthetic collision and bolt continuation against a second solid. Repeat the four captures and City 17 timing. Then route env_message through the existing cue preparation and scene sound queue with tests for volume, attenuation and output order.

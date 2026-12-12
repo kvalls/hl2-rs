@@ -111,6 +111,13 @@ impl PreparedEffects {
                 Err(e) => model_errors.push(format!("{key}: {e:#}")),
             }
         }
+        if world
+            .entities
+            .iter()
+            .any(|e| e.class() == "func_breakable_surf")
+        {
+            model_reading::load_panes(vfs, root_lod, &mut loaded, &mut model_errors);
+        }
         let mut sprites = ProjectileVisuals::new(vfs);
         let map_sprites = sprite_modes::load_map_sprites(vfs, world, &mut sprites);
         Self {

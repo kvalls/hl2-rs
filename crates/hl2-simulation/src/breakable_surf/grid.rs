@@ -105,6 +105,26 @@ impl Grid {
     pub fn is_broken(&self, w: i32, h: i32) -> bool {
         self.index(w, h).is_none_or(|i| self.support[i] == BROKEN)
     }
+    /// Top, right, bottom, left. The frame supports glass along the outer border.
+    /// The atlas columns are isolated, continuous, left continuation, right continuation.
+    pub fn edge_columns(&self, x: i32, y: i32) -> [Option<usize>; 4] {
+        let hole = |dx, dy| self.index(x + dx, y + dy).is_some() && self.is_broken(x + dx, y + dy);
+        if !hole(0, 0) {
+            return [None; 4];
+        }
+        [(0, 1), (1, 0), (0, -1), (-1, 0)].map(|(dx, dy)| {
+            if hole(dx, dy) {
+                return None;
+            }
+            let continues = |u, v| hole(u, v) && !hole(dx + u, dy + v);
+            Some(match (continues(-dy, dx), continues(dy, -dx)) {
+                (false, false) => 0,
+                (true, true) => 1,
+                (true, false) => 2,
+                (false, true) => 3,
+            })
+        })
+    }
     pub fn broken_count(&self) -> usize {
         self.broken
     }

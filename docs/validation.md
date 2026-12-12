@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## Glass edges and falling panes (2026-12-12)
+
+Use the four camera setups below. In Canals, substitute `give weapon_crossbow` for the .357, then fire at tick 100. At tick 125 the muted report recorded BoltFly, Glass.Break, two Breakable.MatGlass requests and BoltHitWorld. The window lost 2/70 panes. The .357 control lost 3/70. Ravenholm showed jagged remnants along the cleared attic frame. City 17 lost 150 panes across 15 windows.
+
+On macOS `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 18 checks. `cargo test --locked -p hl2-simulation bolt_opens_glass` checked continuation with a simulated collider refresh. `cargo test --locked -p hl2-bevy glass_edges -- --include-ignored` verified all twelve installed alpha masks. Floor impact is a synthetic sweep test. Audible sound and Windows are **not tested**.
+
 ## Progressive glass (2026-12-12)
 
 On macOS, `cargo test --locked -p hl2-simulation` passed 1,050 tests with 47 ignored. `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 16 including grid checks on 32 installed windows. Strict Clippy passed for hl2-simulation and hl2-bevy with all targets. After a release build, `NO_BUILD=1 ONLY='glass coverage crossbow player-hurt pistol-level' python3 scripts/checks/replays.py` passed all five checks. The first glass run failed on missing preload of glass_cup_break1/2. The fix prepares both damage and Break sounds at load.

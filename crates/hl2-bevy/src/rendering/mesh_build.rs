@@ -300,22 +300,40 @@ fn prepare_glass(
         .ok()?;
     let brush = world.brush_models.iter().find(|b| b.id == model)?;
     let face = brush.surfaces.iter().find(|s| s.material == request.name)?;
-    let cracked = definition.crack_material.as_ref().and_then(|name| {
-        let def = cx.loaded.materials.get(name)?;
-        cx.uploaded.bases.get(name)?;
-        let mut material = build_draw_material(
-            cx,
-            name,
-            def,
-            request.lightmap,
-            entity_modulation(world, id),
-            (false, false, false),
-            reflections,
-        );
-        material.two_sided = true;
-        Some(materials.add(material))
-    });
-    super::breakable_surf::Glass::new(face, cracked)
+    let edge = cx
+        .loaded
+        .gameplay
+        .scene
+        .breakable_surfs
+        .get(id)
+        .filter(|w| !w.tile)
+        .and_then(|_| cx.uploaded.bases.get(crate::assets::glass_edges::ATLAS));
+    let cracked = definition
+        .crack_material
+        .as_ref()
+        .filter(|n| cx.uploaded.bases.contains_key(*n))
+        .or(Some(&request.name))
+        .and_then(|name| {
+            let def = cx.loaded.materials.get(name)?;
+            cx.uploaded.bases.get(name)?;
+            let mut material = build_draw_material(
+                cx,
+                name,
+                def,
+                request.lightmap,
+                entity_modulation(world, id),
+                (false, false, false),
+                reflections,
+            );
+            material.two_sided = true;
+            if let Some(mask) = edge {
+                material.iris = mask.clone();
+                material.parameters.w = 3.;
+                material.parameters.x = material.parameters.x.max(0.001);
+            }
+            Some(materials.add(material))
+        });
+    super::breakable_surf::Glass::new(face, cracked, edge.is_some())
 }
 
 type MaterialKey = (String, Option<usize>, bool, [u32; 4], Option<Owner>, usize);

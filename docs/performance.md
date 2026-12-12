@@ -1,5 +1,18 @@
 # Performance measurements - 2026-10-05
 
+## Glass edge and piece follow-up (2026-12-12)
+
+Same M1 Pro CPU/GPU, 16 GB, macOS Metal and muted City 17 setup as below. Both builds broke 150 panes. C is the previous glass package (a06f647a source), D adds edges and loose pieces.
+
+| Run | frame_total samples | Mean ms | p95 ms |
+|---|---:|---:|---:|
+| C1 | 311 | 4.188 | 5.003 |
+| D1 | 315 | 4.137 | 4.878 |
+| D2 | 319 | 4.116 | 4.914 |
+| C2 | 320 | 4.099 | 4.812 |
+
+Mean changes of −0.050 and +0.017 ms (−1.2%, +0.4%) give no consistent direction. Edge masks share the cracked brush draw. This direct Shatter case does not measure a sustained cascade of loose pieces.
+
 ## Breakable windows (2026-12-12)
 
 Apple M1 Pro CPU/GPU, 16 GB, macOS Metal. Sequential muted release runs at 1280×800 with `--uncapped --profile --frames 600`, ending at the script's final label. See docs/validation.md for the d3_c17_10a camera. A is 00f1067f (Shatter unhandled), B adds progressive glass, clearing 15 windows at tick 100. The measurements include the intact interval and the burst through tick 125.

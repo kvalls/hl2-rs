@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Glass edges and falling panes
+
+- Agent/model — Codex desktop, GPT-6 family, exact model not recorded.
+- Changed — Mask the cracked material with twelve installed edge shapes in a single atlas. Unsupported panes drop one of three spinning model bodies and burst again on contact. A bolt continues after breaking glass.
+- Why — Straight cuts, loose flecks alone and bolts stopping at the first window all differed from the observed glass mechanics.
+- Tested how — Grid, swept contact and continuation tests, installed mask test, muted captures of four maps, timed City 17 runs on M1 Pro CPU/GPU.
+- Result — Canals recorded Glass.Break then BoltHitWorld. Mean frame time 4.14 → 4.13 ms across two pairs. See docs/performance.md.
+- Still broken or not tested — Edge variants are deterministic. Piece collision uses a small swept box and impact flecks use window axes. Exact shader, spin and debris timing against native play are **not tested**.
+- Next — Check piece contact against moving bodies in ordinary play.
+
 ## 2026-12-12 — Progressive window damage
 
 - Agent/model — Codex desktop, GPT-6 family, exact model not recorded. Claude Code simulation work, model not recorded.

@@ -453,3 +453,42 @@ fn owned_windows_build_grids_of_one_to_sixteen_panes_per_axis() {
     }
     assert!(total > 0);
 }
+
+#[test]
+fn falling_piece_spins_then_shatters_once_on_the_floor() {
+    use rapier3d::prelude::ColliderBuilder;
+    let (world, mut scene) = scene(vec![surf(&[])]);
+    scene.breakable_surf_input(0, "shatter", "0 0 0", usize::MAX);
+    let windows = &mut scene.breakable_surfs;
+    windows.drop_piece(0, (0, 1), Vec3::Z * 12., 0.);
+    let first = windows.pieces[0].rotation;
+    let mut physics = Physics::new(&world);
+    physics
+        .colliders
+        .insert(ColliderBuilder::cuboid(1., 1., 0.01));
+    physics.tick(0.015);
+    windows.tick_pieces(&physics, 0.015, 0.015);
+    assert!(windows.pieces[0].position.z < 12.);
+    assert_ne!(windows.pieces[0].rotation, first);
+    let serial = windows.serial;
+    for step in 2..30 {
+        windows.tick_pieces(&physics, step as f64 * 0.015, 0.015);
+    }
+    assert!(windows.pieces.is_empty());
+    assert_eq!(windows.serial, serial + 1);
+    assert!(matches!(windows.breaks.last().unwrap().2,Event::Shatter{force,..} if force.z < -100.));
+}
+
+#[test]
+fn edges_follow_holes_and_continue_at_the_frame() {
+    let mut grid = upright(36., 36.).frame();
+    assert_eq!(grid.edge_columns(1, 1), [None; 4]);
+    grid.break_pane(0, 0);
+    assert_eq!(grid.edge_columns(0, 0), [Some(0); 4]);
+    grid.break_pane(1, 0);
+    assert_eq!(grid.edge_columns(0, 0), [Some(3), None, Some(2), Some(0)]);
+    grid.break_pane(2, 0);
+    assert_eq!(grid.edge_columns(1, 0), [Some(1), None, Some(1), None]);
+    grid.break_pane(2, 1);
+    assert_eq!(grid.edge_columns(1, 0)[0], Some(2));
+}

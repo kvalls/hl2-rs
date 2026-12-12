@@ -6,6 +6,7 @@ pub(crate) mod detail;
 pub(crate) mod envmap_select;
 pub(crate) mod faces;
 pub mod flipbook;
+pub(crate) mod glass_edges;
 pub(crate) mod loading;
 mod loading_auxiliary;
 mod loading_materials;

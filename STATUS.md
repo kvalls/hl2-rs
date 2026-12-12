@@ -1,5 +1,9 @@
 # STATUS
 
+## Glass follow-up (2026-12-12)
+
+On a06f647a plus the glass changes, the Canals bolt opened 2/70 panes and hit the wall. All twelve edge masks contained transparent and opaque pixels. See docs/validation.md for reproduction. Whole pieces now spin until swept contact. Exact collision hulls, randomized edge style distribution and native side-by-side captures remain unverified.
+
 ## Breakable glass (2026-12-12)
 
 Based on 00f1067f. The Station 04 replay now passes with four missing panes. The first run found two unprepared glass cup waves. Map preparation now includes the window material cues. Reproduce with `NO_BUILD=1 ONLY=glass python3 scripts/checks/replays.py` after building. See docs/validation.md for the four captures. Next check crossbow continuation, unsupported pane gibs and crack edges. Native comparison and ordinary play are **not tested**.

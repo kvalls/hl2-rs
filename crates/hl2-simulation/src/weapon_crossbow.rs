@@ -403,6 +403,19 @@ fn blocklos_filter(world: &World, entity: usize) -> bool {
         })
 }
 
+fn flying(bolt: &mut Projectile, scene: &Scene, gravity: f32, dt: f32) -> BoltOutcome {
+    bolt.velocity.z -= 0.5 * gravity * dt;
+    // BubbleThink every 0.1 s: angles follow the velocity.
+    if scene.time + 1e-6 >= bolt.next_think {
+        bolt.next_think = scene.time + 0.1;
+        bolt.angles = velocity_angles(bolt.velocity);
+    }
+    BoltOutcome {
+        alive: true,
+        ..Default::default()
+    }
+}
+
 /// One tick of MOVETYPE_FLYGRAVITY (half gravity before and after the move) with
 /// MOVECOLLIDE_FLY_CUSTOM touch handling, plus BubbleThink's 0.1 s angle update.
 pub(crate) fn bolt_tick(
@@ -423,16 +436,7 @@ pub(crate) fn bolt_tick(
         &[],
     ) else {
         bolt.position = end;
-        bolt.velocity.z -= 0.5 * gravity * dt;
-        // BubbleThink every 0.1 s: angles follow the velocity.
-        if scene.time + 1e-6 >= bolt.next_think {
-            bolt.next_think = scene.time + 0.1;
-            bolt.angles = velocity_angles(bolt.velocity);
-        }
-        return BoltOutcome {
-            alive: true,
-            ..Default::default()
-        };
+        return flying(bolt, scene, gravity, dt);
     };
     let normal = hit.normal.normalize_or_zero();
     bolt.position = hit.position + normal * 0.03125;
@@ -463,6 +467,11 @@ pub(crate) fn bolt_tick(
             origin: bolt.position,
             attacker: bolt.owner,
         });
+        // BoltTouch returns after damage for breakable glass. Resume from contact
+        // once the cracked brush leaves the collision query on the next tick.
+        if scene.breakable_surfs.get(hit.entity).is_some() {
+            return flying(bolt, scene, gravity, dt);
+        }
         // CalculateMeleeDamageForce(0.7): damage x ImpulseScale(75, 4) x 0.7 kg in/s, also
         // the death force of an NPC the bolt kills (on the struck solid).
         physics.impulse(hit.entity, direction, bolt.damage * 300. * 0.7 / 39.37);
@@ -745,12 +754,7 @@ mod tests {
         (world, scene, physics)
     }
 
-    fn fly(
-        world: &World,
-        scene: &mut Scene,
-        physics: &mut Physics,
-        velocity: Vec3,
-    ) -> (Projectiles, Vec<Damage>) {
+    fn launch_bolt(scene: &mut Scene, velocity: Vec3) -> Projectiles {
         let mut projectiles = Projectiles::default();
         projectiles.spawn(
             ProjectileSpawn {
@@ -767,6 +771,16 @@ mod tests {
             },
             scene,
         );
+        projectiles
+    }
+
+    fn fly(
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+        velocity: Vec3,
+    ) -> (Projectiles, Vec<Damage>) {
+        let mut projectiles = launch_bolt(scene, velocity);
         let mut damage = vec![];
         for t in 1..40 {
             scene.time = f64::from(t) * 0.015;
@@ -783,24 +797,53 @@ mod tests {
     }
 
     #[test]
+    fn bolt_opens_glass_then_stops_at_the_wall() {
+        let (mut world, _, mut physics) = bolt_world(Some((0, "func_breakable_surf")));
+        for (key, value) in [
+            ("lowerleft", "199 -24 -24"),
+            ("lowerright", "199 24 -24"),
+            ("upperleft", "199 -24 24"),
+            ("upperright", "199 24 24"),
+        ] {
+            world.entities[0]
+                .properties
+                .push((key.into(), value.into()));
+        }
+        let mut scene = Scene::new(&world);
+        let mut shots = launch_bolt(&mut scene, Vec3::X * 2500.);
+        for t in 1..15 {
+            scene.time = f64::from(t) * 0.015;
+            let mut damage = shots.tick(
+                &world,
+                &mut scene,
+                &mut physics,
+                Vec3::splat(9999.),
+                false,
+                0.015,
+            );
+            if !damage.is_empty() {
+                assert_eq!(t, 6);
+                assert_eq!(shots.active.len(), 1);
+                scene.breakable_surf_damage(&mut damage);
+                assert!(scene.states[0].not_solid);
+                assert!(damage.is_empty());
+                // The test wall is an explicit collider, so simulate the host's brush removal.
+                physics = bolt_world(None).2;
+            }
+        }
+        assert!(scene.breakable_surfs.summaries()[0].broken > 0);
+        assert_eq!(shots.stuck_bolts.len(), 1);
+        assert!(shots.stuck_bolts[0].position.x > 380.);
+        assert!(!scene
+            .sounds
+            .iter()
+            .any(|s| s.name == "Weapon_Crossbow.BoltHitBody"));
+    }
+
+    #[test]
     fn bolt_flies_at_2500_with_five_percent_gravity_and_sticks_in_the_world() {
         let (world, mut scene, mut physics) = bolt_world(None);
-        let mut projectiles = Projectiles::default();
-        projectiles.spawn(
-            ProjectileSpawn {
-                angles: None,
-                kind: ProjectileKind::CrossbowBolt,
-                position: Vec3::ZERO,
-                velocity: Vec3::X * 2500.,
-                angular_velocity: Vec3::ZERO,
-                at: 0.,
-                damage: 100.,
-                radius: 0.,
-                mass: 0.,
-                lifetime: 0.,
-            },
-            &mut scene,
-        );
+        let mut projectiles = launch_bolt(&mut scene, Vec3::X * 2500.);
         scene.time = 0.015;
         projectiles.tick(
             &world,
