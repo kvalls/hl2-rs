@@ -24,3 +24,8 @@ pub(super) fn spark(scene: &mut Scene, d: &Delivery) -> bool {
 pub(super) fn sprite(scene: &mut Scene, d: &Delivery) -> bool {
     scene.sprites.input(d.id, d.input)
 }
+
+/// env_steam, env_steamjet and env_smokestack: TurnOn, TurnOff, Toggle and the value inputs.
+pub(super) fn steam_jet(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.steam_jets.input(d.id, d.input, &d.pending.parameter)
+}

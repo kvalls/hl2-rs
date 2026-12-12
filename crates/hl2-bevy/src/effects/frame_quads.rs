@@ -79,6 +79,46 @@ pub(super) fn env_lightglows(
         .quads(eye, pose, visible, &mut effects.source.quads);
 }
 
+/// env_steam and env_smokestack puffs this frame. A jet counts as seen when its bounds are
+/// within 70 degrees of the view direction (the client's WasDrawnPrevFrame, without PVS).
+pub(super) fn steam_jets(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+    let scene = &game.scene;
+    if scene.steam_jets.jets.is_empty() {
+        return;
+    }
+    let (eye, direction) = effect_view(game, view);
+    let states = &scene.states;
+    let pose = |id: usize| {
+        let s = states.get(id).filter(|s| !s.killed)?;
+        Some((s.origin, s.rotation))
+    };
+    let visible = |center: glam::Vec3, radius: f32| {
+        let to = center - eye;
+        let distance = to.length();
+        distance <= radius || to.dot(direction) >= distance * 0.34 - radius
+    };
+    let lighting = game.world.lighting.as_deref();
+    let light = |point: glam::Vec3| {
+        lighting.map_or(glam::Vec3::ONE, |data| {
+            let state = data.state_at(point);
+            let ambient = state.ambient.iter().sum::<glam::Vec3>() / 6.;
+            state.lights.iter().fold(ambient, |sum, light| {
+                sum + light.color * light.attenuation_at(point)
+            })
+        })
+    };
+    let frame = hl2_simulation::steam_jets::particles::View {
+        time: scene.time,
+        eye,
+        direction,
+        pose: &pose,
+        visible: &visible,
+        light: &light,
+    };
+    let Effects { source, jets, .. } = effects;
+    jets.frame(&scene.steam_jets, &frame, &mut source.quads);
+}
+
 /// env_beam segments this frame, facing [`effect_view`].
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;

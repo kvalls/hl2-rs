@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-12 — `env_steam` and `env_smokestack`
+
+- **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); three review subagents and their verifiers (same model) checked the change against the SDK; their confirmed findings (steam roll units, per-puff life, episodic wind and start angle, a stable sort's allocation) are fixed.
+- **Changed**:
+  - `crates/hl2-simulation/src/steam_jets.rs` (new): CSteamJet / CSmokeStack settings (Source SDK `game/server/steamjet.cpp`, `smokestack.cpp`) with the server's defaults for missing keys, the smoke stack's black rendercolor default, `SmokeMaterial`, wind from `WindAngle` / `WindSpeed`. TurnOn, TurnOff, Toggle and the JetLength, SpreadSpeed, Speed and Rate value inputs through `HANDLERS`. Type 1 (heatwave) steam is skipped.
+  - `crates/hl2-simulation/src/steam_jets/particles.rs` (new): the client effects (`game/client/c_steamjet.cpp`, `c_smokestack.cpp`, `timedevent.h`). Emission through TimedEvent at the rate the effect started with; steam puffs leave along forward (env_steamjet: -right) with ±SpreadSpeed, live JetLength / Speed, roll, fade as sin(π t) × renderamt, keep the life they left with (so Speed and JetLength inputs change new puffs only), roll in radians as the client draws them, lerp their byte sizes by age in seconds, and take a five-point world-light ramp × rendercolor (or + rendercolor with Emissive). Smoke stack puffs start on the BaseSpread circle, start at a random angle, rise and drift with the wind (the episodic client's integration, which retail ships) and Twist, fade with the cosine curve (squared past half life) × renderamt, coloured by rendercolor. A jet emits only while seen (a 70° view cone standing in for WasDrawnPrevFrame) and its puffs freeze out of view while it emits; a smoke stack builds up unseen for its first 5 s. Puffs are drawn back to front through the shared quad list with no per-frame allocation once warm (a reused sort buffer).
+  - `crates/hl2-bevy/src/effects/frame_quads.rs` `steam_jets` (skipped when the map has none), `effects/sprite_modes.rs` loads the jets' materials with the map.
+- **Why**: backlog row "Smoke, steam, dust" and port-order rank 16 (env_steam 70 in 16 maps, env_smokestack 25 in 9).
+- **Tested how**: 9 unit tests (keys and defaults, inputs, TimedEvent, rate and life, a Speed input giving new puffs a new life, unseen and off behavior, the 5 s build-up, the smoke alpha curve, env_steamjet axes and map reset). Packaged captures: d1_canals_03 pipes (eye -620 -150 -870, yaw 180) with steam on and off, and the d1_town_03 chimney plume (eye -516 -702 -3050, yaw 180, pitch 10). `validate.sh` passed.
+- **Frame time**: d1_canals_03 view, 900 profiled frames, two runs each: `effects` CPU stage 0.124 / 0.122 ms off, 0.148 / 0.152 ms on (about 78 puffs); frame total 3.91 / 3.80 off, 3.87 / 3.80 on (noise).
+- **Still broken or not tested**: heatwave steam (refraction), env_particlelight lighting (no installed map has one), the ramp's direct light ignores surface orientation and is not resampled when a parented jet moves, each puff clones its material name into the shared quad list (one small allocation per puff per frame, shared with the other effects), the view-cone test is not the client's frustum and PVS test, steam's Use. A native comparison is **not tested**.
+- **Also**: point gibs (env_shooter Simulation 0) now spin about Y and Z for InitPointGib's pitch and yaw rates instead of X and Y (review finding on the previous entry). A point-gib model without a `.phy` still shoots nothing, where retail moves it as a bouncing point.
+- **Next**: material proxies (AnimatedTexture, TextureScroll on `$basetexturetransform`).
+
 ## 2026-12-12 — `env_lightglow` and point gibs
 
 - **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -51,6 +51,18 @@ pub(super) fn load_map_sprites(
     for (name, variant) in env_sprite::map_materials(world).chain(glows) {
         variants.entry(name).or_default().variants.insert(variant);
     }
+    for name in hl2_simulation::steam_jets::SteamJets::map_materials(world) {
+        if !visuals.sprites.contains_key(&name) && !visuals.errors.contains_key(&name) {
+            match load_sprite(vfs, &name) {
+                Ok(sprite) => {
+                    visuals.sprites.insert(name, sprite);
+                }
+                Err(error) => {
+                    visuals.errors.insert(name, format!("{error:#}"));
+                }
+            }
+        }
+    }
     for (name, sprite) in &mut variants {
         if visuals.sprites.contains_key(name) {
             sprite.needs_base_material = true;

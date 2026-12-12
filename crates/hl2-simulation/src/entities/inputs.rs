@@ -88,6 +88,9 @@ const HANDLERS: &[(&str, Handler)] = &[
         d.input == "shoot" && scene.env_shooters.shoot(d.id, scene.time)
     }),
     ("env_sprite", beams::sprite),
+    ("env_steam", beams::steam_jet),
+    ("env_steamjet", beams::steam_jet),
+    ("env_smokestack", beams::steam_jet),
     ("env_lightglow", |scene, d| {
         scene.lightglows.input(d.id, d.input, &d.pending.parameter)
     }),

@@ -291,6 +291,8 @@ pub struct Effects {
     player_muzzle_lights: u64,
     /// Scene time of the last elight decay (CL_DecayLights runs once per frame).
     elight_time: f64,
+    /// env_steam and env_smokestack puffs.
+    jets: hl2_simulation::steam_jets::particles::JetParticles,
     model_errors: Vec<String>,
     draws: usize,
     grenade_draws: usize,
@@ -747,6 +749,7 @@ pub fn present(
     frame_quads::env_beams(&game, &mut effects, view);
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
     frame_quads::env_lightglows(&game, &mut effects, &sim.physics, view);
+    frame_quads::steam_jets(&game, &mut effects, view);
     // C_EntityFlame's burning_character on burning props (control points: the prop's
     // center and world bounds).
     {

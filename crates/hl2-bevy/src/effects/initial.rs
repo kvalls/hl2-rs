@@ -34,6 +34,7 @@ impl Effects {
             player_flash: f64::NEG_INFINITY,
             player_muzzle_lights: 0,
             elight_time: 0.,
+            jets: Default::default(),
             model_errors,
             draws: 0,
             grenade_draws: 0,

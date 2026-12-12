@@ -156,7 +156,8 @@ impl EnvShooters {
         let spin = if physics {
             Vec3::new(self.random(0.1, 1.), self.random(0.1, 1.), 0.) * angular
         } else {
-            Vec3::new(self.random(100., 200.), self.random(100., 300.), 0.)
+            // InitPointGib's QAngle(pitch, yaw, 0) rates: pitch turns about Y, yaw about Z.
+            Vec3::new(0., self.random(100., 200.), self.random(100., 300.))
         };
         let life = self.random(0.95, 1.05);
         let Some(shooter) = self.shooters.get_mut(&id) else {
@@ -272,7 +273,8 @@ mod tests {
         shooters.shoot(0, 0.);
         shooters.think(0., pose);
         let spin = shooters.shots[0].angular_degrees;
-        assert!((100. ..=200.).contains(&spin.x) && (100. ..=300.).contains(&spin.y));
+        assert_eq!(spin.x, 0., "no roll");
+        assert!((100. ..=200.).contains(&spin.y) && (100. ..=300.).contains(&spin.z));
         let mut ragdoll = world("0", "1");
         ragdoll.entities[0]
             .properties
