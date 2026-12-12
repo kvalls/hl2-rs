@@ -66,6 +66,7 @@ pub mod trains;
 pub mod view_punch;
 pub mod viewmodel_effects;
 pub mod viewmodel_sway;
+pub mod water_splash;
 pub mod weapon_bugbait;
 pub mod weapon_crossbow;
 pub mod weapon_physcannon;

@@ -91,6 +91,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_dynamic", lights::dynamic),
     ("env_beam", beams::beam),
     ("env_spark", beams::spark),
+    ("env_splash", beams::splash),
     ("env_shooter", |scene, d| {
         d.input == "shoot" && scene.env_shooters.shoot(d.id, scene.time)
     }),

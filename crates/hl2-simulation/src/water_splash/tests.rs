@@ -1,0 +1,129 @@
+use super::particles::{splash_lighting, SplashParticles, View};
+use super::*;
+use modkit_core::Entity;
+
+/// Water from z -1000 up to 0 (slime when `slime`), a floor at z = -60.
+struct Pool {
+    slime: bool,
+}
+
+impl SplashWorld for Pool {
+    fn in_water(&self, point: Vec3) -> bool {
+        point.z < 0. && point.z > -60.
+    }
+    fn water_hit(&self, from: Vec3, to: Vec3) -> Option<(Vec3, bool)> {
+        (from.z >= 0. && to.z < 0.).then_some((Vec3::new(from.x, from.y, 0.), self.slime))
+    }
+    fn brush_hit(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        (from.z >= -60. && to.z < -60.).then_some(Vec3::new(from.x, from.y, -60.))
+    }
+}
+
+fn splashes(flags: &str, scale: &str) -> EnvSplashes {
+    let world = World {
+        entities: vec![Entity {
+            properties: [
+                ("classname", "env_splash"),
+                ("spawnflags", flags),
+                ("scale", scale),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
+        }],
+        ..Default::default()
+    };
+    let mut splashes = EnvSplashes::default();
+    splashes.spawn(&world);
+    splashes
+}
+
+fn splash_at(splashes: &mut EnvSplashes, at: Vec3, slime: bool) -> Vec<Splash> {
+    assert!(splashes.input(0, "splash"));
+    splashes.resolve(1., &|_| Some(at), &Pool { slime })
+}
+
+#[test]
+fn finds_the_water_surface_below_and_diminishes_with_depth() {
+    // Flags 3, scale 8 (the canal splashes): the surface 60 units above the floor.
+    let mut s = splashes("3", "8");
+    let out = splash_at(&mut s, Vec3::new(5., 6., 40.), false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].position, Vec3::new(5., 6., 0.));
+    assert!((out[0].scale - 8. * 0.5).abs() < 1e-4, "{}", out[0].scale);
+    assert_eq!(out[0].ripple, Some(Vec3::new(5., 6., 0.)));
+    assert_eq!(s.splashes.len(), 1);
+    // In the water itself: no splash.
+    assert!(splash_at(&mut s, Vec3::new(0., 0., -10.), false).is_empty());
+}
+
+#[test]
+fn plain_splashes_stay_at_the_entity_and_deep_water_drops_them() {
+    let mut s = splashes("0", "5");
+    let out = splash_at(&mut s, Vec3::new(0., 0., 30.), false);
+    assert_eq!(
+        (out[0].position, out[0].scale),
+        (Vec3::new(0., 0., 30.), 5.)
+    );
+    assert!(!out[0].slime);
+    // Diminish over 4096 units of nothing: factor below 0.1, no splash.
+    let mut deep = splashes("2", "5");
+    assert!(splash_at(&mut deep, Vec3::new(0., 0., -100.), false).is_empty());
+    // Slime is flagged; other inputs and entities are not splashes.
+    let mut slime = splashes("1", "5");
+    assert!(splash_at(&mut slime, Vec3::new(0., 0., 30.), true)[0].slime);
+    assert!(!slime.input(0, "kill"));
+    assert!(!slime.input(1, "splash"));
+}
+
+#[test]
+fn splash_lighting_whitens_the_tint_and_keeps_some_alpha() {
+    let (color, luminosity) = splash_lighting(Vec3::ZERO);
+    assert_eq!((color, luminosity), (Vec3::splat(0.75), 0.25));
+    let (color, luminosity) = splash_lighting(Vec3::new(1., 0.5, 0.));
+    assert_eq!(color, Vec3::new(1., 0.875, 0.75));
+    assert_eq!(luminosity, 1.);
+}
+
+#[test]
+fn particles_spawn_once_fall_below_the_line_and_expire() {
+    let splash = Splash {
+        serial: 1,
+        time: 0.,
+        position: Vec3::ZERO,
+        scale: 8.,
+        slime: false,
+        ripple: Some(Vec3::ZERO),
+    };
+    let light = |_| Vec3::ONE;
+    let view = |time| View {
+        time,
+        eye: Vec3::new(-200., 0., 50.),
+        direction: Vec3::X,
+        light: &light,
+    };
+    let mut particles = SplashParticles::default();
+    let mut quads = Vec::new();
+    particles.frame(&[splash], &view(0.), &mut quads);
+    assert_eq!(particles.live(), 16 + 8 + 1);
+    assert!(quads.iter().any(|q| q.material == RIPPLE_MATERIAL));
+    quads.clear();
+    particles.frame(&[splash], &view(0.1), &mut quads);
+    assert_eq!(particles.live(), 16 + 8 + 1, "the same splash starts once");
+    // Drops last at most 0.5 s and the ripple 1.5 s; gouts fall back under the line.
+    let mut time = 0.1;
+    while time < 2.1 {
+        time += 0.1;
+        quads.clear();
+        particles.frame(&[], &view(time), &mut quads);
+    }
+    assert_eq!(particles.live(), 0);
+    // A slime splash draws nothing here.
+    let slime = Splash {
+        serial: 2,
+        slime: true,
+        ..splash
+    };
+    particles.frame(&[slime], &view(time + 0.1), &mut quads);
+    assert_eq!(particles.live(), 0);
+}

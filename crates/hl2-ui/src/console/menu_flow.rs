@@ -312,6 +312,19 @@ impl Console {
 
     /// The background to show when leaving a map for the main menu: the running map's chapter
     /// background (already saved when the map loaded), else the saved one.
+    /// Leaves the game for the main menu over the background map (the accepted "return to
+    /// main menu" box, and `startupmenu`).
+    pub(super) fn return_to_main_menu(&mut self) -> Option<Effect> {
+        self.set_mode(Mode::MainMenu);
+        self.clear_menu_hover();
+        let background = self.menu_background_after_game();
+        if background.is_none() {
+            self.log("No main-menu background map is installed; keeping the current map frozen behind the menu.");
+            self.level_loaded(true);
+        }
+        background.map(Effect::MainMenuMap)
+    }
+
     fn menu_background_after_game(&mut self) -> Option<GameMap> {
         self.remember_chapter_background()
             .or_else(|| self.background())
@@ -420,15 +433,7 @@ impl Console {
                             return effects;
                         }
                         ConfirmKind::ReturnToMainMenu => {
-                            self.set_mode(Mode::MainMenu);
-                            self.clear_menu_hover();
-                            match self.menu_background_after_game() {
-                                Some(background) => effects.push(Effect::MainMenuMap(background)),
-                                None => {
-                                    self.log("No main-menu background map is installed; keeping the current map frozen behind the menu.");
-                                    self.level_loaded(true);
-                                }
-                            }
+                            effects.extend(self.return_to_main_menu());
                             return effects;
                         }
                     }

@@ -149,6 +149,7 @@ impl Scene {
         super::inputs::spawn_lights(self, world);
         self.beams.spawn(world, self.time);
         self.env_sparks.spawn(world, self.time);
+        self.env_splashes.spawn(world);
         self.env_shooters.spawn(world);
         self.lightglows.spawn(world);
         self.steam_jets.spawn(world);

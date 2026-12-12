@@ -48,6 +48,9 @@ impl PreparedAudio {
                 .filter_map(|m| m.break_sound.clone()),
         );
         cues.extend(game.scene.breakable_surfs.sound_cues().map(String::from));
+        if !game.world.water_brushes.is_empty() {
+            cues.insert(hl2_simulation::water_splash::SOUND.into());
+        }
         collect_weapon_cues(game, &mut cues);
         // Player-ally speech (talker response rules: scene speak sounds, die sounds).
         cues.extend(game.ai.speech_cues());

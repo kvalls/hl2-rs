@@ -92,6 +92,24 @@ pub(super) fn gamemenucommand(console: &mut Console, spec: &Spec, args: &[String
     Ok(None)
 }
 
+/// `startupmenu [force]`: the engine's initial-menu command, which maps send through
+/// `point_clientcommand` when the game ends (`d3_breen_01`, the credits map). Unless a level
+/// is loading it disconnects and opens the main menu over the background map. `force` only
+/// skips the developer-mode check, which this console has no cvar for.
+pub(super) fn startupmenu(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if args.len() > 1
+        || args
+            .first()
+            .is_some_and(|a| !a.eq_ignore_ascii_case("force"))
+    {
+        return Err(spec.usage());
+    }
+    if console.is_loading() {
+        return Ok(None);
+    }
+    Ok(console.return_to_main_menu())
+}
+
 /// `gameui_activate`: shows the pause menu over a game (the main menu is already shown).
 pub(super) fn gameui_activate(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     if !args.is_empty() {
@@ -117,6 +135,18 @@ pub(super) fn gameui_hide(console: &mut Console, spec: &Spec, args: &[String]) -
 #[cfg(test)]
 mod game_ui_tests {
     use crate::console::{Console, Mode};
+
+    #[test]
+    fn startupmenu_leaves_the_game_for_the_main_menu() {
+        // d3_breen_01 and the credits map end the game with `startupmenu force`.
+        let mut console = Console::default();
+        assert_eq!(console.mode(), Mode::Gameplay);
+        console.submit("startupmenu force");
+        assert_eq!(console.mode(), Mode::MainMenu);
+        console.set_mode(Mode::Gameplay);
+        console.submit("startupmenu now");
+        assert_eq!(console.mode(), Mode::Gameplay, "usage error");
+    }
 
     #[test]
     fn showconsole_and_hideconsole_open_and_close_without_toggling() {

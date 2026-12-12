@@ -21,6 +21,11 @@ pub(super) fn spark(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// env_splash's Splash (effects.cpp CEnvSplash), resolved with the world later in the tick.
+pub(super) fn splash(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.env_splashes.input(d.id, d.input)
+}
+
 /// ShowSprite, HideSprite, ToggleSprite.
 pub(super) fn sprite(scene: &mut Scene, d: &Delivery) -> bool {
     scene.sprites.input(d.id, d.input)

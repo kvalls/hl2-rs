@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — env_splash water splashes and startupmenu
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `water_splash` (hl2-simulation): env_splash's Splash input queues; the tick resolves it against the water brushes and the solid-brush trace (SF_ENVSPLASH_FINDWATERSURFACE, SF_ENVSPLASH_DIMINISH, slime flag) and plays `Physics.WaterSplash`. `water_splash::particles` draws FX_GunshotSplash: 16 trail drops (gravity 800, dampen 2), 8 CSplashParticle gouts (3 s velocity decay, clipped and faded at the water line) and the FX_WaterRipple quad (bias 0.7 scale, 0.25 alpha), tinted by FX_GetSplashLighting from the map light at the point. The CTrailParticles tracer quad is shared with the electric sparks. Maps with water preload the splash materials and sound. The console gains `startupmenu [force]`, the end-of-game command `point_clientcommand` sends in `d3_breen_01` and the credits map; it shares the accepted "return to main menu" path.
+- Why — 25 env_splash entities (91 Splash inputs) drew and sounded nothing, and finishing the game left the player in the map. Open notes of this branch were triaged: sentence time compression is unused by installed sentences, the scroll pause note was already fixed by the scene clock, and the rest are either unused by installed maps or verification-only.
+- Tested how — Validation passed; replays 116/116. 4 water_splash unit tests (surface find, diminish, in-water and deep cancels, slime flag, lighting, particle lifetimes) and a console test for `startupmenu force`. Packaged macOS release runs in d1_canals_03 firing `matt_splash` (flags 2, scale 8): captures 0.17 s and 0.9 s after a splash show the gout plume and the ripple ring on the water; the report lists the `Physics.WaterSplash` requests and the `[Water Splash]` caption.
+- Result — Water splashes show and sound. Their cost is a few dozen quads for at most 1.5 s per splash; nothing runs on maps without splashes.
+- Still broken or not tested — Slime splashes (d3_c17_06a, canal zombie splashes) draw nothing. Bullet and prop water splashes (`gunshotsplash`, PhysicsSplash) are not implemented. Native comparison, the end-of-game return in a live playthrough and Windows **not tested**.
+- Next — The slime splash particle systems, then bullet and prop water splashes through the same effect.
+
 ## 2026-12-12 — Sentence captions
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

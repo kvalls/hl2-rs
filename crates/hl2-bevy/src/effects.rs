@@ -301,6 +301,8 @@ pub struct Effects {
     elight_time: f64,
     /// env_steam and env_smokestack puffs.
     jets: hl2_simulation::steam_jets::particles::JetParticles,
+    /// FX_GunshotSplash drops, gouts and ripples.
+    splashes: hl2_simulation::water_splash::particles::SplashParticles,
     model_errors: Vec<String>,
     draws: usize,
     grenade_draws: usize,
@@ -762,6 +764,7 @@ pub fn present(
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
     frame_quads::env_lightglows(&game, &mut effects, &sim.physics, view);
     frame_quads::steam_jets(&game, &mut effects, view);
+    frame_quads::water_splashes(&game, &mut effects, view);
     fires::present(&game, &sim, &mut effects, direction);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);

@@ -128,6 +128,21 @@ struct Puff {
     roll_delta: f32,
     material: usize,
 }
+/// A CTrailParticles tracer's texture coordinates (tail to head).
+pub const TRACER_UV: [[f32; 2]; 4] = [[0., 0.], [0., 1.], [1., 1.], [1., 0.]];
+
+/// A CTrailParticles tracer: from `position` along `delta`, as wide as `width` but never wider
+/// than it is long, turned to face `eye`; None when it has no visible side.
+pub fn tracer(position: Vec3, delta: Vec3, eye: Vec3, width: f32) -> Option<[Vec3; 4]> {
+    let width = delta.length().min(width);
+    let side = delta.cross(position - eye).normalize_or_zero() * width * 0.5;
+    if side == Vec3::ZERO {
+        return None;
+    }
+    let (a, b) = (position, position + delta);
+    Some([a - side, b - side, b + side, a + side])
+}
+
 pub fn load_sprite(vfs: &Vfs, material: &str) -> Result<Sprite> {
     load_sprite_sized(vfs, material, 512)
 }
@@ -366,20 +381,15 @@ impl ProjectileVisuals {
         let drawable = self.sprites.contains_key("effects/spark");
         for spark in sparks.iter().filter(|_| drawable) {
             let life = 1. - spark.life / spark.die;
-            let scale = (spark.length * life).max(0.01);
-            let delta = spark.velocity * scale;
-            let length = delta.length();
-            let width = length.min(spark.width);
-            let side = delta.cross(spark.position - eye).normalize_or_zero() * width * 0.5;
-            if side == Vec3::ZERO {
+            let delta = spark.velocity * (spark.length * life).max(0.01);
+            let Some(positions) = tracer(spark.position, delta, eye, spark.width) else {
                 continue;
-            }
-            let (a, b) = (spark.position, spark.position + delta);
+            };
             self.quads.push(Quad {
                 material: "effects/spark".into(),
-                positions: [a - side, b - side, b + side, a + side],
+                positions,
                 color: [255; 4],
-                uv: [[0., 0.], [0., 1.], [1., 1.], [1., 0.]],
+                uv: TRACER_UV,
             });
         }
         self.sparks = sparks;

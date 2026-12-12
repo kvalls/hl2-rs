@@ -501,6 +501,8 @@ impl Gameplay {
         damage.extend(self.burning_props_damage(physics, player));
         // env_fire heat, starts and burn damage (fire.cpp).
         damage.extend(self.env_fires_damage(physics, player));
+        // env_splash inputs from this tick, traced against the world's brushes.
+        self.scene.resolve_splashes(&|a, b| physics.brush_ray(a, b));
         // trigger_hurt touchers from this tick's scene logic share the entity path.
         damage.append(&mut self.scene.entity_damage);
         // What touches cracked func_breakable_surf windows (their damage is in the entity path).

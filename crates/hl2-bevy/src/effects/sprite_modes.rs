@@ -59,7 +59,16 @@ pub(super) fn load_map_sprites(
         .into_iter()
         .flatten()
         .map(str::to_owned);
-    for name in hl2_simulation::steam_jets::SteamJets::map_materials(world).chain(glass) {
+    // FX_GunshotSplash's materials on maps with water.
+    let splash = (!world.water_brushes.is_empty())
+        .then_some(hl2_simulation::water_splash::MATERIALS)
+        .into_iter()
+        .flatten()
+        .map(str::to_owned);
+    for name in hl2_simulation::steam_jets::SteamJets::map_materials(world)
+        .chain(glass)
+        .chain(splash)
+    {
         if !visuals.sprites.contains_key(&name) && !visuals.errors.contains_key(&name) {
             match load_sprite(vfs, &name) {
                 Ok(sprite) => {

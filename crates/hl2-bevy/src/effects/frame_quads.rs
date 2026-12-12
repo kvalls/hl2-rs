@@ -97,16 +97,7 @@ pub(super) fn steam_jets(game: &Gameplay, effects: &mut Effects, view: ([f32; 3]
         let distance = to.length();
         distance <= radius || to.dot(direction) >= distance * 0.34 - radius
     };
-    let lighting = game.world.lighting.as_deref();
-    let light = |point: glam::Vec3| {
-        lighting.map_or(glam::Vec3::ONE, |data| {
-            let state = data.state_at(point);
-            let ambient = state.ambient.iter().sum::<glam::Vec3>() / 6.;
-            state.lights.iter().fold(ambient, |sum, light| {
-                sum + light.color * light.attenuation_at(point)
-            })
-        })
-    };
+    let light = |point: glam::Vec3| point_light(game, point);
     let frame = hl2_simulation::steam_jets::particles::View {
         time: scene.time,
         eye,
@@ -117,6 +108,43 @@ pub(super) fn steam_jets(game: &Gameplay, effects: &mut Effects, view: ([f32; 3]
     };
     let Effects { source, jets, .. } = effects;
     jets.frame(&scene.steam_jets, &frame, &mut source.quads);
+}
+
+/// WorldGetLightForPoint: the map's ambient light at `point` plus its lights reaching it
+/// (white without baked lighting).
+fn point_light(game: &Gameplay, point: glam::Vec3) -> glam::Vec3 {
+    game.world
+        .lighting
+        .as_deref()
+        .map_or(glam::Vec3::ONE, |data| {
+            let state = data.state_at(point);
+            let ambient = state.ambient.iter().sum::<glam::Vec3>() / 6.;
+            state.lights.iter().fold(ambient, |sum, light| {
+                sum + light.color * light.attenuation_at(point)
+            })
+        })
+}
+
+/// Water splashes (env_splash's `watersplash`) this frame.
+pub(super) fn water_splashes(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+    let splashes = &game.scene.env_splashes.splashes;
+    if splashes.is_empty() && effects.splashes.live() == 0 {
+        return;
+    }
+    let (eye, direction) = effect_view(game, view);
+    let light = |point: glam::Vec3| point_light(game, point);
+    let frame = hl2_simulation::water_splash::particles::View {
+        time: game.scene.time,
+        eye,
+        direction,
+        light: &light,
+    };
+    let Effects {
+        source,
+        splashes: particles,
+        ..
+    } = effects;
+    particles.frame(splashes, &frame, &mut source.quads);
 }
 
 /// env_beam segments this frame, facing [`effect_view`].

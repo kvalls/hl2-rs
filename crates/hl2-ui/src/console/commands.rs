@@ -693,6 +693,12 @@ pub const COMMANDS: &[Spec] = &[
         map::gamemenucommand,
     ),
     command(
+        "startupmenu",
+        "startupmenu [force]: leave the game for the main menu and its background map, unless a level is loading",
+        &[Arg::Values(&["force"])],
+        map::startupmenu,
+    ),
+    command(
         "gameui_activate",
         "gameui_activate: show the pause menu over the game",
         &[],
