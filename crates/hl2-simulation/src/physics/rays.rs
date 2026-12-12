@@ -176,6 +176,16 @@ impl Physics {
     ) -> Option<RayHit> {
         self.masked_ray_in(QUERY_GROUPS, start, end, mask, keep)
     }
+    /// `masked_ray` through NPCs (`SIGHT_GROUPS`): a mask without CONTENTS_MONSTER.
+    pub fn masked_sight_ray(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        keep: &dyn Fn(usize) -> bool,
+    ) -> Option<RayHit> {
+        self.masked_ray_in(SIGHT_GROUPS, start, end, mask, keep)
+    }
     /// `masked_ray` restricted to `SIGHT_GROUPS` (`NPC_GROUP` excluded in the bitmask).
     pub fn filtered_sight_ray(
         &self,

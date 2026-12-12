@@ -67,6 +67,9 @@ pub struct Fires {
     pub extinguished: u32,
     #[serde(skip)]
     pub sounds: Vec<crate::sounds::SoundRequest>,
+    /// FlameThink's FireSystem_AddHeatInRadius(origin, size / 2, 2): for env_fire.
+    #[serde(skip)]
+    pub heat: Vec<(Vec3, f32, f32)>,
 }
 fn emitter(entity: usize) -> u64 {
     (5 << 40) | entity as u64
@@ -275,6 +278,7 @@ impl Fires {
                 continue;
             }
             let radius = flame.size / 2.;
+            self.heat.push((at, radius, 2.));
             let falloff = |p: Vec3| {
                 let d = p.distance(at);
                 (d < radius).then(|| RADIUS_DAMAGE * (1. - d / radius))

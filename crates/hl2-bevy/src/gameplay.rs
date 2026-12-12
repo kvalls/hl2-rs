@@ -1,6 +1,7 @@
 //! Bevy resource bridge for retained gameplay. Owned file reads occur before App::run.
 mod ai_results;
 mod empty;
+mod env_fires;
 mod npc_death;
 mod npc_spawn;
 mod player_outcome;

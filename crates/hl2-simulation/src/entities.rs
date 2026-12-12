@@ -442,6 +442,7 @@ pub struct Scene {
     pub env_sparks: crate::env_spark::EnvSparks,
     pub lightglows: crate::env_lightglow::EnvLightGlows,
     pub steam_jets: crate::steam_jets::SteamJets,
+    pub env_fires: crate::env_fire::EnvFires,
     pub env_shooters: crate::env_shooter::EnvShooters,
     pub sprites: crate::env_sprite::EnvSprites,
     pub func_trains: crate::func_train::FuncTrains,

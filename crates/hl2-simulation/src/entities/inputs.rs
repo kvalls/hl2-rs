@@ -38,6 +38,9 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 /// Class name -> the handler of the inputs only that class takes.
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
+    ("env_fire", beams::fire),
+    ("env_firesource", beams::fire),
+    ("env_firesensor", beams::fire),
     ("player_weaponstrip", player::weaponstrip),
     ("player_speedmod", client::speedmod),
     ("point_clientcommand", client::client_command),

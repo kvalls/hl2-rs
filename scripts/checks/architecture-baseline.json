@@ -234,7 +234,7 @@
    221
   ],
   "crates/hl2-simulation/src/pcf_runtime.rs::simulate_instance": [
-   235
+   210
   ],
   "crates/hl2-simulation/src/physics.rs::add_constraints": [
    170
@@ -334,10 +334,10 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 378,
   "hl2-debug": 147,
-  "hl2-simulation": 1015,
+  "hl2-simulation": 1030,
   "hl2-ui": 374,
   "modkit-core": 85,
-  "source-assets": 154,
+  "source-assets": 157,
   "source-ui": 168
  },
  "test_files": {

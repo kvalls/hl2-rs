@@ -1,5 +1,41 @@
 # MODLOG
 
+## 2026-12-12 — env_fire: heat model and fire particles
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (claude-opus-5-5); review subagents the same model.
+- Changed — New `hl2-simulation::env_fire` (and `env_fire/sensors.rs`) after Source SDK `game/server/fire.cpp`:
+  - Keyvalues as read (absent keys are 0, `health` is fuel), spawnflags, the start-on at the first think, and StartFire's 1024-unit floor drop under MASK_FIRE_SOLID (NPCs block neither the drop nor the burn line).
+  - The 0.1 s burn think: growth over `fireattack`, absorb, heat spread to up to 16 neighbours (×0.1 when already burning), fuel, the −20 relight debt.
+  - The 1 s DMG_BURN clock `int(1 + heat²/64 · 0.1 · damagescale)`: the player in the 2× box, entities touching the 1× box, with a clear line from the fire's centre. A cold fire burns what holds its origin for 1, as retail's zero box does.
+  - Inputs StartFire, Extinguish, ExtinguishTemporary, Enable and Disable; a later input on the start tick still wins. Outputs OnIgnited and OnExtinguished, removal with spawnflag 128.
+  - `env_firesource`, `env_firesensor`, and burning props' heat (2 per flame think within size/2).
+  - Host stage `gameplay/env_fires.rs` resolves the floor and line traces with physics. Damage targets are cached by class until the entity list grows; their bounds are gathered only when a damage clock runs.
+  - `pcf_runtime` loads `particles/fire_01.pcf`, pruned to the systems reachable from the burning and fire roots. New operators in `pcf_runtime/fire_ops.rs`: Oscillate Scalar, Alpha Fade and Decay, Rotation Spin Roll, Cull Random, Lifetime Pre-Age Noise, Sequence Two Random, twist around axis.
+  - SpriteCard's `$startfadesize` / `$endfadesize` (radius against eye distance, as `spritecard_vsxx.fxc`).
+  - Systems sleep only after `time to sleep when not drawn` out of the player's view, as `CParticleMgr::BuildParticleSimList`. A new or restarted system gets one such interval first (0.1 s for the env_fire roots, so a fire lit unseen stays small until seen, as retail). Drawing is not culled, so monitors still see the flames.
+  - `effects/fires.rs` draws one system per ignition by `floor(firesize / 36)` at the dropped origin, from the active camera, beside the moved burning-prop and corpse flames.
+  - The report gains `presentation.env_fires`.
+- Why — retail-differences row 12 and the Fire row: hl2 has 450 env_fires on 35 maps, none of them drawn or simulated before.
+- Tested how — On macOS arm64 (Apple M1 Pro):
+  - `cargo test -p hl2-simulation env_fire`: 13 passed. `cargo test -p hl2-simulation pcf_runtime -- --include-ignored`: 8 passed, including the owned-install run of all eight env_fire systems (no unsupported operators, close fade, drain, large > tiny).
+  - Packaged runs, no ERROR lines:
+    - d1_canals_01a: two fires, large and medium, with captures.
+    - d3_c17_03: 7 burning, flames and smoke captured.
+    - d1_canals_12: `+ent_fire fire_starter1 StartFire` spreads to 35 fires.
+    - d1_town_01: enabling the zombie pyre's fires and sources lights 40 more, each dropped to the ground.
+  - `validate.sh` passed. `scripts/checks/replays.py`: 114 of 114 in 314 s, as before the change.
+  - An adversarial review (3 reviewers, 3 verifiers) confirmed 13 findings (10 distinct), fixed before commit except the monitor half noted below: lost first damage pulse, NPCs blocking fire traces, same-tick StartFire then Extinguish/Disable, the cold fire's 1 damage, per-tick candidate scans, the size fade's fov term, the player eye under a point_viewcontrol, sleeping effects with no particles, monitor culling, and npc_makers taking burn damage.
+- Result — Frame time on M1 Pro, 1280×720, 2400 frames, two runs each:
+  - d1_canals_12: 0 fires 3.16/3.11 ms, 35 fires 3.22/3.24 ms. Effects stage 0.064 → 0.25 ms; fixed simulation 1.056 → 1.10 ms.
+  - d1_town_01: 1 fire 5.04/4.97 ms, 41 fires 4.74/4.77 ms after the fixes (noise). Effects 0.21 → 0.43 ms.
+  - Particle runtime alone (35 systems, 1216 particles): simulate 0.17 → 0.11 ms after hoisting the twist lookup; draw 0.10 ms.
+  - `simulate_instance` shrank from 235 to 210 lines (baseline tightened).
+- Still broken or not tested:
+  - Native side-by-side comparison, Windows runtime and the replay of a full playthrough near fires are **not tested**.
+  - Code-made fires (molotovs, `FireSystem_StartFire`), extinguishers, plasma fires, companions' fire avoidance and `vistasmokev1`'s second SpriteCard sequence are missing.
+  - The view gate sleeps systems by the player's view only: a fire seen only through a monitor freezes.
+- Next — func_breakable_surf, env_entity_maker or func_tank from retail-differences.
+
 ## 2026-12-12 — Honor static-prop lighting origins
 
 - Agent/model — Codex desktop, GPT-6 family (exact ID not recorded).

@@ -491,6 +491,8 @@ impl Gameplay {
             .apply_impacts(&self.world, &mut self.scene, physics);
         // CEntityFlame::FlameThink: burning props hurt themselves and what is near them.
         damage.extend(self.burning_props_damage(physics, player));
+        // env_fire heat, starts and burn damage (fire.cpp).
+        damage.extend(self.env_fires_damage(physics, player));
         // trigger_hurt touchers from this tick's scene logic share the entity path.
         damage.append(&mut self.scene.entity_damage);
         self.inventory

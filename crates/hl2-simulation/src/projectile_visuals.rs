@@ -271,30 +271,25 @@ impl ProjectileVisuals {
             halos: Default::default(),
         }
     }
-    /// C_EntityFlame for each burning entity (owner, control points): "burning_character"
-    /// starts on a new flame and stops (live particles finish) when its flame ends;
+    /// C_EntityFlame's "burning_character" and C_FireSmoke's env_fire systems, one per owner
+    /// key (owner, system, control points): a system starts on a new key and stops (live
+    /// particles finish) when its key is gone;
     /// then every effect advances by the scene time since the last frame (0 while
     /// paused) and its sprites join this frame's quads. Call after `frame`.
     pub fn burning(
         &mut self,
-        flames: &[(usize, crate::pcf_runtime::ControlPoints)],
-        eye: Vec3,
-        direction: Vec3,
+        flames: &[(usize, &str, crate::pcf_runtime::ControlPoints)],
+        view: &crate::pcf_runtime::View,
         time: f64,
         paused: bool,
     ) {
         for owner in self.pcf.owners() {
-            if !flames.iter().any(|(id, _)| *id == owner) {
+            if !flames.iter().any(|(id, _, _)| *id == owner) {
                 self.pcf.stop(owner);
             }
         }
-        for (owner, points) in flames {
-            self.pcf.start(
-                *owner,
-                crate::pcf_runtime::BURNING_CHARACTER,
-                *points,
-                &self.pcf_library,
-            );
+        for (owner, system, points) in flames {
+            self.pcf.start(*owner, system, *points, &self.pcf_library);
         }
         let dt = if paused {
             0.
@@ -303,9 +298,9 @@ impl ProjectileVisuals {
         };
         self.pcf_time = time;
         if dt > 0. {
-            self.pcf.simulate(dt, &self.pcf_library);
+            self.pcf.simulate(dt, &self.pcf_library, Some(view));
         }
-        let mut quads = self.pcf.draw(eye, direction, &self.pcf_library);
+        let mut quads = self.pcf.draw(view, &self.pcf_library);
         quads.retain(|q| self.sprites.contains_key(&q.material));
         self.quads.extend(quads);
     }

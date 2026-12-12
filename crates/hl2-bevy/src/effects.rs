@@ -1,4 +1,5 @@
 //! Depth-tested host adapter for shared owned projectile sprites and impact marks.
+mod fires;
 mod frame_quads;
 mod gibs;
 mod initial;
@@ -750,37 +751,10 @@ pub fn present(
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
     frame_quads::env_lightglows(&game, &mut effects, &sim.physics, view);
     frame_quads::steam_jets(&game, &mut effects, view);
-    // C_EntityFlame's burning_character on burning props (control points: the prop's
-    // center and world bounds).
-    {
-        let eye = glam::Vec3::from_array(sim.eye().to_array());
-        let points =
-            |(min, max): (glam::Vec3, glam::Vec3)| hl2_simulation::pcf_runtime::ControlPoints {
-                origin: (min + max) * 0.5,
-                model_min: min,
-                model_max: max,
-            };
-        let fires = &game.scene.fires;
-        let bodies = fires.flames.keys().filter_map(|&id| {
-            let state = game.scene.states.get(id).filter(|s| !s.killed)?;
-            let bounds = sim.physics.entity_world_bounds(id).unwrap_or((
-                state.origin - glam::Vec3::splat(16.),
-                state.origin + glam::Vec3::splat(16.),
-            ));
-            Some((id, points(bounds)))
-        });
-        // The corpse keeps the NPC's id, so its flames carry on from the body.
-        let corpses = fires
-            .burning_corpses(game.scene.time)
-            .filter_map(|id| Some((id, points(game.ragdolls.bounds(id, &sim.physics)?))));
-        let flames: Vec<_> = bodies.chain(corpses).collect();
-        effects
-            .source
-            .burning(&flames, eye, direction, game.scene.time, sim.paused());
-    }
+    fires::present(&game, &sim, &mut effects, direction);
+    let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
-    let aspect = crate::video::frame_aspect(frame.as_deref());
     let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
     let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);
     effects.viewmodel_draws = viewmodel.len();

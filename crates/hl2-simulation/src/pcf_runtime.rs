@@ -5,21 +5,44 @@
 //! meaning and the SDK's particle attributes (public/particles/particles.h: 3 radius,
 //! 4 rotation, 7 alpha, 8 creation time, ...); retail behavior was not decompiled and
 //! nothing here is native-verified. Movement Lock to Bone follows the model's center
-//! (no bones yet). Unsupported operators are counted, not guessed: Movement Lock to
-//! Control Point, Position Modify Warp Random, Lifetime
-//! Pre-Age Noise, Sequence Two Random's second sequence, and the SpriteCard dual
-//! sequence / frame blending. Noise operators draw uniform randoms (no Perlin field).
+//! (no bones yet). env_fire's systems (particles/fire_01.pcf) add the operators in
+//! [`fire_ops`]. Unsupported operators are counted, not guessed: Movement Lock to
+//! Control Point, Position Modify Warp Random, Sequence Two Random's second sequence, and
+//! the SpriteCard dual sequence / frame blending. Noise operators draw uniform randoms (no
+//! Perlin field). SpriteCard `$STARTFADESIZE` / `$ENDFADESIZE` fade a sprite out as its
+//! height grows from that fraction of the screen height to the other.
+mod fire_ops;
+
 use crate::projectile_visuals::Quad;
 use glam::Vec3;
 use serde::Serialize;
-use source_assets::pcf::{Operator, ParticleSystem};
+use source_assets::pcf::{Operator, ParticleSystem, Value};
 use source_assets::vtf::SheetSequence;
 use std::collections::BTreeMap;
 
 /// The installed systems this runtime plays and where they come from.
-pub const FILES: &[&str] = &["particles/burning_fx.pcf"];
+pub const FILES: &[&str] = &["particles/burning_fx.pcf", "particles/fire_01.pcf"];
 /// C_EntityFlame's system.
 pub const BURNING_CHARACTER: &str = "burning_character";
+/// The systems played (with their children): C_EntityFlame's and C_FireSmoke's.
+const ROOTS: &[&str] = &[
+    BURNING_CHARACTER,
+    "env_fire_tiny",
+    "env_fire_small",
+    "env_fire_medium",
+    "env_fire_large",
+    "env_fire_tiny_smoke",
+    "env_fire_small_smoke",
+    "env_fire_medium_smoke",
+    "env_fire_large_smoke",
+];
+
+/// Where sprites are seen from: the eye and its forward.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    pub eye: Vec3,
+    pub direction: Vec3,
+}
 
 /// A material path from a PCF ("particle\\x\\y.vmt" -> "particle/x/y").
 pub fn material_name(path: &str) -> String {
@@ -35,8 +58,16 @@ pub struct Library {
     pub sheets: BTreeMap<String, Vec<SheetSequence>>,
     /// SpriteCard $OVERBRIGHTFACTOR per material.
     pub overbright: BTreeMap<String, f32>,
+    /// SpriteCard $STARTFADESIZE and $ENDFADESIZE per material (fractions of the screen).
+    pub fade_size: BTreeMap<String, (f32, f32)>,
+    /// `time to sleep when not drawn` per system that sets it.
+    pub sleep: BTreeMap<String, f32>,
 }
 impl Library {
+    /// A system's `time to sleep when not drawn` (CParticleSystemDefinition default 8 s).
+    pub fn sleep_time(&self, system: &str) -> f32 {
+        self.sleep.get(system).copied().unwrap_or(8.)
+    }
     pub fn overbright(&self, material: &str) -> f32 {
         self.overbright.get(material).copied().unwrap_or(1.)
     }
@@ -99,6 +130,8 @@ struct Effect {
     stopped: bool,
     /// How far the model moved since the last simulation step.
     moved: Vec3,
+    /// Seconds left before the effect sleeps unseen (`time to sleep when not drawn`).
+    awake: f32,
 }
 
 #[derive(Default, Serialize)]
@@ -154,6 +187,10 @@ impl Runtime {
             let center = |p: &ControlPoints| (p.model_min + p.model_max) * 0.5;
             effect.moved += center(&points) - center(&effect.points);
             effect.points = points;
+            if effect.stopped {
+                // Starting emission again grants a fresh sleep interval, as at creation.
+                effect.awake = library.sleep_time(system);
+            }
             effect.stopped = false;
             return;
         }
@@ -165,6 +202,8 @@ impl Runtime {
                     points,
                     stopped: false,
                     moved: Vec3::ZERO,
+                    // Init's grace: one sleep interval before an unseen system may sleep.
+                    awake: library.sleep_time(system),
                 },
             );
         }
@@ -196,10 +235,19 @@ impl Runtime {
     pub fn owners(&self) -> Vec<usize> {
         self.effects.keys().copied().collect()
     }
-    /// Advance every effect by `dt` seconds.
-    pub fn simulate(&mut self, dt: f32, library: &Library) {
+    /// Advance every effect by `dt` seconds. As CParticleMgr::BuildParticleSimList, an
+    /// effect with live particles sleeps once `view` (None: always seen) has not seen it for
+    /// its system's `time to sleep when not drawn`; stopped effects run on to drain.
+    pub fn simulate(&mut self, dt: f32, library: &Library, view: Option<&View>) {
         let mut effects = std::mem::take(&mut self.effects);
         for effect in effects.values_mut() {
+            if view.is_none_or(|v| in_view(v, &effect.points)) {
+                effect.awake = library.sleep_time(&effect.instance.system);
+            } else if effect.awake > 0. {
+                effect.awake -= dt;
+            } else if !effect.stopped && !Self::empty(&effect.instance) {
+                continue;
+            }
             let points = effect.points;
             let stopped = effect.stopped;
             let moved = std::mem::take(&mut effect.moved);
@@ -244,38 +292,13 @@ impl Runtime {
             return;
         }
         // Operators on the live particles.
-        let forces: Vec<Vec3> = def
-            .forces
-            .iter()
-            .filter(|f| f.function == "random force")
-            .map(|f| {
-                let (min, max) = (
-                    f.vector("min force").unwrap_or_default(),
-                    f.vector("max force").unwrap_or_default(),
-                );
-                Vec3::new(
-                    lerp(min.x, max.x, self.random()),
-                    lerp(min.y, max.y, self.random()),
-                    lerp(min.z, max.z, self.random()),
-                )
-            })
-            .collect();
+        let forces = fire_ops::random_forces(self, def);
         let mut particles = std::mem::take(&mut instance.particles);
         for (op_index, op) in def.operators.iter().enumerate() {
             match op.function.as_str() {
                 "Movement Basic" => {
-                    let gravity = op.vector("gravity").unwrap_or_default()
-                        + forces.iter().copied().sum::<Vec3>();
-                    // Retail C_OP_BasicMovement: drag normalized to 30 steps a second,
-                    // exp(log(1 - drag) x 30 x dt), times dt / previous dt (1 here: fixed
-                    // ticks).
-                    let drag = op.float("drag").unwrap_or(0.).clamp(0., 1.);
-                    let keep = (1. - drag).powf(30. * dt);
-                    for p in &mut particles {
-                        let velocity = (p.position - p.previous) * keep;
-                        p.previous = p.position;
-                        p.position += velocity + gravity * dt * dt;
-                    }
+                    let origin = points.origin;
+                    fire_ops::movement(&mut particles, op, &def.forces, forces, origin, dt);
                 }
                 "Lifespan Decay" => particles.retain(|p| t - p.created < p.life),
                 "Radius Scale" => {
@@ -421,7 +444,7 @@ impl Runtime {
                         }
                     }
                 }
-                other => self.unsupported(other),
+                _ => self.operate(op, op_index, &mut particles, t, dt),
             }
         }
         // Emitters.
@@ -670,7 +693,7 @@ impl Runtime {
                     };
                     *field = if scale { *field * v } else { v };
                 }
-                other => self.unsupported(other),
+                _ => self.initialize_more(op, r, &mut p),
             }
         }
         p.previous = p.position - velocity * dt;
@@ -681,26 +704,26 @@ impl Runtime {
     }
     /// Camera-facing sprites (render_animated_sprites, orientation 0) for every live
     /// particle: sheet frame by age, rotated about the view axis.
-    pub fn draw(&self, eye: Vec3, direction: Vec3, library: &Library) -> Vec<Quad> {
-        let right = direction.cross(Vec3::Z).normalize_or(Vec3::Y);
-        let up = right.cross(direction).normalize_or(Vec3::Z);
+    pub fn draw(&self, view: &View, library: &Library) -> Vec<Quad> {
+        let right = view.direction.cross(Vec3::Z).normalize_or(Vec3::Y);
+        let up = right.cross(view.direction).normalize_or(Vec3::Z);
         let mut quads = Vec::new();
         for effect in self.effects.values() {
-            Self::draw_instance(&effect.instance, eye, right, up, library, &mut quads);
+            Self::draw_instance(&effect.instance, view, (right, up), library, &mut quads);
         }
         quads
     }
     fn draw_instance(
         instance: &Instance,
-        eye: Vec3,
-        right: Vec3,
-        up: Vec3,
+        view: &View,
+        (right, up): (Vec3, Vec3),
         library: &Library,
         quads: &mut Vec<Quad>,
     ) {
         for child in &instance.children {
-            Self::draw_instance(child, eye, right, up, library, quads);
+            Self::draw_instance(child, view, (right, up), library, quads);
         }
+        let eye = view.eye;
         let Some(def) = library.systems.get(&instance.system) else {
             return;
         };
@@ -719,6 +742,10 @@ impl Runtime {
             .unwrap_or(0)
             != 0;
         let sheet = library.sheets.get(&material);
+        let (fade, overbright) = (
+            library.fade_size.get(&material).copied(),
+            library.overbright(&material),
+        );
         let t = instance.time - instance.delay;
         // Far particles first (alpha blending).
         let mut order: Vec<&Particle> = instance.particles.iter().collect();
@@ -756,8 +783,7 @@ impl Runtime {
             }
             // SpriteCard $OVERBRIGHTFACTOR scales the colour (clamped to the vertex
             // colour's range).
-            let color =
-                (p.color * library.overbright(&material)).clamp(Vec3::ZERO, Vec3::ONE) * 255.;
+            let color = (p.color * overbright).clamp(Vec3::ZERO, Vec3::ONE) * 255.;
             let color = color.round();
             quads.push(Quad {
                 material: material.clone(),
@@ -771,12 +797,43 @@ impl Runtime {
                     color.x as u8,
                     color.y as u8,
                     color.z as u8,
-                    (p.alpha.clamp(0., 1.) * 255.).round() as u8,
+                    (p.alpha.clamp(0., 1.) * screen_fade(view, p, fade) * 255.).round() as u8,
                 ],
                 uv: [[u0, v1], [u0, v0], [u1, v0], [u1, v1]],
             });
         }
     }
+}
+
+/// Whether an effect may be seen by the player: within about 70° of the view (as
+/// env_steam's emission gate), with a 256-unit margin for rising flames and smoke. Only
+/// puts effects to sleep, never culls drawing, so monitor views still see them.
+fn in_view(view: &View, points: &ControlPoints) -> bool {
+    let to = (points.model_min + points.model_max) * 0.5 - view.eye;
+    to.dot(view.direction) >= to.length() * 0.34 - 256.
+}
+
+/// SpriteCard's size fade (Source SDK `materialsystem/stdshaders/spritecard_vsxx.fxc`): 1
+/// while the radius is under `start` times the eye distance, 0 past `end`, linear between.
+fn screen_fade(view: &View, p: &Particle, fade: Option<(f32, f32)>) -> f32 {
+    let Some((start, end)) = fade else {
+        return 1.;
+    };
+    let size = p.radius / p.position.distance(view.eye).max(1.);
+    1. - ((size - start) / (end - start).max(1e-3)).clamp(0., 1.)
+}
+
+/// The systems reachable from [`ROOTS`] through their children.
+fn reachable(systems: &BTreeMap<String, ParticleSystem>) -> std::collections::BTreeSet<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack: Vec<String> = ROOTS.iter().map(|r| r.to_string()).collect();
+    while let Some(name) = stack.pop() {
+        if let Some(def) = systems.get(&name).filter(|_| !seen.contains(&name)) {
+            stack.extend(def.children.iter().map(|(child, _)| child.clone()));
+            seen.insert(name);
+        }
+    }
+    seen
 }
 
 /// Load the runtime's systems and their materials' sheets from the installation.
@@ -788,6 +845,13 @@ pub fn load(vfs: &source_assets::vpk::Vfs) -> (Library, Vec<String>) {
             Ok(Some(data)) => match source_assets::pcf::particle_systems(&data) {
                 Ok(systems) => {
                     for s in systems {
+                        let sleep = s.properties.iter().find_map(|(k, v)| match v {
+                            Value::Float(t) if k == "time to sleep when not drawn" => Some(*t),
+                            _ => None,
+                        });
+                        if let Some(t) = sleep {
+                            library.sleep.insert(s.name.clone(), t);
+                        }
                         library.systems.insert(s.name.clone(), s);
                     }
                 }
@@ -796,7 +860,18 @@ pub fn load(vfs: &source_assets::vpk::Vfs) -> (Library, Vec<String>) {
             _ => errors.push(format!("{file}: missing")),
         }
     }
+    let keep = reachable(&library.systems);
+    library.systems.retain(|name, _| keep.contains(name));
     for material in library.materials() {
+        let value = |key: &str| {
+            vfs.material_value(&material, key)
+                .ok()
+                .flatten()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+        };
+        if let (Some(start), Some(end)) = (value("$startfadesize"), value("$endfadesize")) {
+            library.fade_size.insert(material.clone(), (start, end));
+        }
         if let Some(v) = vfs
             .material_value(&material, "$overbrightfactor")
             .ok()
@@ -868,9 +943,9 @@ mod tests {
         };
         runtime.start(7, BURNING_CHARACTER, points, &library);
         for _ in 0..200 {
-            runtime.simulate(0.015, &library);
+            runtime.simulate(0.015, &library, None);
         }
-        let quads = runtime.draw(Vec3::new(-200., 0., 30.), Vec3::X, &library);
+        let quads = runtime.draw(&far_view(), &library);
         // Four systems emit (13.5 + 7 + 30 + 150 per second, capped by max_particles).
         assert!(
             runtime.diagnostics.particles > 50,
@@ -887,8 +962,82 @@ mod tests {
         // Stopped effects drain and disappear.
         runtime.stop(7);
         for _ in 0..600 {
-            runtime.simulate(0.015, &library);
+            runtime.simulate(0.015, &library, None);
         }
         assert!(runtime.owners().is_empty());
+    }
+
+    fn far_view() -> View {
+        View {
+            eye: Vec3::new(-200., 0., 30.),
+            direction: Vec3::X,
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn env_fire_systems_run_with_every_operator_and_fade_up_close() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+        let (library, errors) = load(&vfs);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            library
+                .fade_size
+                .get("particle/fire_burning_character/fire_env_fire"),
+            Some(&(0.425, 0.525))
+        );
+        assert!(!library.systems.contains_key("env_fire_medium_spread"));
+        let mut counts = Vec::new();
+        for (i, system) in ROOTS[1..].iter().enumerate() {
+            let mut runtime = Runtime::default();
+            runtime.start(i, system, ControlPoints::default(), &library);
+            for _ in 0..400 {
+                runtime.simulate(0.015, &library, None);
+            }
+            assert!(
+                runtime.diagnostics.unsupported.is_empty(),
+                "{system}: {:?}",
+                runtime.diagnostics.unsupported
+            );
+            let quads = runtime.draw(&far_view(), &library);
+            assert!(!quads.is_empty(), "{system}");
+            counts.push(quads.len());
+            // Standing in the fire fades the flames out.
+            let inside = View {
+                eye: Vec3::new(0., 0., 20.),
+                ..far_view()
+            };
+            let near_alpha: u32 = runtime
+                .draw(&inside, &library)
+                .iter()
+                .map(|q| u32::from(q.color[3]))
+                .sum();
+            let far_alpha: u32 = quads.iter().map(|q| u32::from(q.color[3])).sum();
+            assert!(near_alpha < far_alpha, "{system}: {near_alpha} {far_alpha}");
+            runtime.stop(i);
+            for _ in 0..600 {
+                runtime.simulate(0.015, &library, None);
+            }
+            assert!(runtime.owners().is_empty(), "{system} drains");
+        }
+        // Large fires draw more sprites than tiny ones.
+        assert!(counts[3] > counts[0], "{counts:?}");
+        // Lit behind the camera, a fire runs only its 0.1 s grace, then sleeps until seen.
+        let mut runtime = Runtime::default();
+        let behind = View {
+            eye: Vec3::new(200., 0., 30.),
+            ..far_view()
+        };
+        runtime.start(1, "env_fire_large", ControlPoints::default(), &library);
+        for _ in 0..140 {
+            runtime.simulate(0.015, &library, Some(&behind));
+        }
+        let asleep = runtime.diagnostics.particles;
+        assert!(asleep > 0 && asleep < counts[3] / 2, "{asleep} {counts:?}");
+        for _ in 0..140 {
+            runtime.simulate(0.015, &library, Some(&far_view()));
+        }
+        assert!(runtime.diagnostics.particles > asleep);
     }
 }

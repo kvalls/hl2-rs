@@ -136,6 +136,7 @@ pub(super) fn monitor(
         );
         report.presentation["flipbook_materials"] =
             material_proxies::flipbook_report(flipbooks.iter(), &source_materials, game.scene.time);
+        report.presentation["env_fires"] = env_fire_report(&game.scene.env_fires);
         report.presentation["render_candidates"] = performance::render_candidates(geometry.iter());
         if let Some(performance) = performance.as_deref() {
             performance.write_report(&mut report.presentation, render_diagnostics.as_deref());
@@ -292,4 +293,13 @@ fn advance_capture(
             exit.write(AppExit::error());
         }
     }
+}
+
+/// Burning env_fires and the system each draws.
+fn env_fire_report(fires: &hl2_simulation::env_fire::EnvFires) -> serde_json::Value {
+    let effects: Vec<_> = fires
+        .effects()
+        .map(|e| serde_json::json!({"id": e.id, "ignition": e.ignition, "system": e.system, "position": e.position.to_array()}))
+        .collect();
+    serde_json::json!({"burning": fires.burning(), "effects": effects})
 }
