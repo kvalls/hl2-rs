@@ -18,6 +18,16 @@ pub const SOUND: &str = "Physics.WaterSplash";
 pub const SPLASH_MATERIAL: &str = "effects/splash2";
 pub const RIPPLE_MATERIAL: &str = "effects/splashwake1";
 pub const MATERIALS: [&str; 2] = [SPLASH_MATERIAL, RIPPLE_MATERIAL];
+/// FX_GunshotSlimeSplash's particle system (particles/water_impact.pcf) for a scale.
+pub fn slime_system(scale: f32) -> &'static str {
+    if scale < 2. {
+        "slime_splash_01"
+    } else if scale < 4. {
+        "slime_splash_02"
+    } else {
+        "slime_splash_03"
+    }
+}
 /// SF_ENVSPLASH_FINDWATERSURFACE, SF_ENVSPLASH_DIMINISH.
 const FIND_WATER_SURFACE: u32 = 1;
 const DIMINISH: u32 = 2;

@@ -11,17 +11,22 @@
 //! the SpriteCard dual sequence / frame blending. Noise operators draw uniform randoms (no
 //! Perlin field). SpriteCard `$STARTFADESIZE` / `$ENDFADESIZE` fade a sprite out as its
 //! height grows from that fraction of the screen height to the other.
+mod draw;
 mod fire_ops;
+mod splash_ops;
 
-use crate::projectile_visuals::Quad;
 use glam::Vec3;
 use serde::Serialize;
-use source_assets::pcf::{Operator, ParticleSystem, Value};
+use source_assets::pcf::{ParticleSystem, Value};
 use source_assets::vtf::SheetSequence;
 use std::collections::BTreeMap;
 
 /// The installed systems this runtime plays and where they come from.
-pub const FILES: &[&str] = &["particles/burning_fx.pcf", "particles/fire_01.pcf"];
+pub const FILES: &[&str] = &[
+    "particles/burning_fx.pcf",
+    "particles/fire_01.pcf",
+    "particles/water_impact.pcf",
+];
 /// C_EntityFlame's system.
 pub const BURNING_CHARACTER: &str = "burning_character";
 /// The systems played (with their children): C_EntityFlame's and C_FireSmoke's.
@@ -35,6 +40,9 @@ const ROOTS: &[&str] = &[
     "env_fire_small_smoke",
     "env_fire_medium_smoke",
     "env_fire_large_smoke",
+    "slime_splash_01",
+    "slime_splash_02",
+    "slime_splash_03",
 ];
 
 /// Where sprites are seen from: the eye and its forward.
@@ -101,6 +109,8 @@ struct Particle {
     flip: bool,
     /// The particle's random-table index (per-particle randoms of operators).
     seed: u32,
+    /// Degrees about world Z (SpriteCard orientation 1).
+    yaw: f32,
 }
 
 /// One running system and its children.
@@ -110,6 +120,10 @@ struct Instance {
     time: f32,
     delay: f32,
     emitted: f32,
+    /// Instantaneous emitters already fired, by emitter index.
+    bursts: u32,
+    /// The previous step's seconds (0 before the first).
+    step: f32,
     particles: Vec<Particle>,
     children: Vec<Instance>,
 }
@@ -145,6 +159,8 @@ pub struct Diagnostics {
 #[derive(Default)]
 pub struct Runtime {
     effects: BTreeMap<usize, Effect>,
+    /// DispatchParticleEffect's ownerless effects, removed once spent.
+    one_shots: Vec<Effect>,
     rng: u64,
     pub diagnostics: Diagnostics,
 }
@@ -215,6 +231,8 @@ impl Runtime {
             time: 0.,
             delay,
             emitted: 0.,
+            bursts: 0,
+            step: 0.,
             particles: Vec::new(),
             children: def
                 .children
@@ -241,22 +259,27 @@ impl Runtime {
     pub fn simulate(&mut self, dt: f32, library: &Library, view: Option<&View>) {
         let mut effects = std::mem::take(&mut self.effects);
         for effect in effects.values_mut() {
-            if view.is_none_or(|v| in_view(v, &effect.points)) {
-                effect.awake = library.sleep_time(&effect.instance.system);
-            } else if effect.awake > 0. {
-                effect.awake -= dt;
-            } else if !effect.stopped && !Self::empty(&effect.instance) {
-                continue;
-            }
-            let points = effect.points;
-            let stopped = effect.stopped;
-            let moved = std::mem::take(&mut effect.moved);
-            self.simulate_instance(&mut effect.instance, &points, moved, stopped, dt, library);
+            self.step(effect, dt, library, view);
         }
         effects.retain(|_, e| !(e.stopped && Self::empty(&e.instance)));
-        self.diagnostics.effects = effects.len();
-        self.diagnostics.particles = effects.values().map(|e| Self::count(&e.instance)).sum();
         self.effects = effects;
+        self.simulate_one_shots(dt, library, view);
+        let all = self.effects.values().chain(&self.one_shots);
+        self.diagnostics.effects = all.clone().count();
+        self.diagnostics.particles = all.map(|e| Self::count(&e.instance)).sum();
+    }
+    fn step(&mut self, effect: &mut Effect, dt: f32, library: &Library, view: Option<&View>) {
+        if view.is_none_or(|v| in_view(v, &effect.points)) {
+            effect.awake = library.sleep_time(&effect.instance.system);
+        } else if effect.awake > 0. {
+            effect.awake -= dt;
+        } else if !effect.stopped && !Self::empty(&effect.instance) {
+            return;
+        }
+        let points = effect.points;
+        let stopped = effect.stopped;
+        let moved = std::mem::take(&mut effect.moved);
+        self.simulate_instance(&mut effect.instance, &points, moved, stopped, dt, library);
     }
     fn empty(instance: &Instance) -> bool {
         instance.particles.is_empty() && instance.children.iter().all(Self::empty)
@@ -287,6 +310,8 @@ impl Runtime {
             return;
         };
         instance.time += dt;
+        let previous = std::mem::replace(&mut instance.step, dt);
+        let ratio = if previous > 0. { dt / previous } else { 1. };
         let t = instance.time - instance.delay;
         if t < 0. {
             return;
@@ -298,7 +323,14 @@ impl Runtime {
             match op.function.as_str() {
                 "Movement Basic" => {
                     let origin = points.origin;
-                    fire_ops::movement(&mut particles, op, &def.forces, forces, origin, dt);
+                    fire_ops::movement(
+                        &mut particles,
+                        op,
+                        &def.forces,
+                        forces,
+                        origin,
+                        (dt, ratio),
+                    );
                 }
                 "Lifespan Decay" => particles.retain(|p| t - p.created < p.life),
                 "Radius Scale" => {
@@ -444,30 +476,17 @@ impl Runtime {
                         }
                     }
                 }
+                "Cull when crossing plane" => splash_ops::cull_plane(op, points, &mut particles),
                 _ => self.operate(op, op_index, &mut particles, t, dt),
             }
         }
         // Emitters.
         let max = def.max_particles.unwrap_or(1000).max(0) as usize;
-        let mut new = 0usize;
-        if !stopped {
-            for emitter in &def.emitters {
-                if emitter.function != "emit_continuously" {
-                    self.unsupported(&emitter.function);
-                    continue;
-                }
-                let start = emitter.float("emission_start_time").unwrap_or(0.);
-                let duration = emitter.float("emission_duration").unwrap_or(0.);
-                let rate = emitter.float("emission_rate").unwrap_or(0.);
-                if t < start || duration > 0. && t > start + duration {
-                    continue;
-                }
-                instance.emitted += rate * dt;
-                let whole = instance.emitted.floor();
-                instance.emitted -= whole;
-                new += whole as usize;
-            }
-        }
+        let new = if stopped {
+            0
+        } else {
+            self.emit(def, instance, t, dt)
+        };
         let sheet = def
             .material
             .as_deref()
@@ -505,6 +524,7 @@ impl Runtime {
             sequence: 0,
             flip: false,
             seed: 0,
+            yaw: 0.,
         };
         p.seed = (self.random() * u32::MAX as f32) as u32;
         let mut velocity = Vec3::ZERO;
@@ -611,13 +631,7 @@ impl Runtime {
                     p.position = best.1;
                 }
                 "Position Within Sphere Random" => {
-                    let (dmin, dmax) = (
-                        op.float("distance_min").unwrap_or(0.),
-                        op.float("distance_max").unwrap_or(0.),
-                    );
-                    let dir = Vec3::new(r, self.random(), self.random()) * 2. - Vec3::ONE;
-                    let dir = dir.normalize_or(Vec3::Z);
-                    p.position = points.origin + dir * lerp(dmin, dmax, self.random());
+                    p.position = self.in_sphere(op, r, points.origin)
                 }
                 "Position Modify Offset Random" => {
                     let (min, max) = (
@@ -702,107 +716,6 @@ impl Runtime {
         p.initial_alpha = p.alpha;
         p
     }
-    /// Camera-facing sprites (render_animated_sprites, orientation 0) for every live
-    /// particle: sheet frame by age, rotated about the view axis.
-    pub fn draw(&self, view: &View, library: &Library) -> Vec<Quad> {
-        let right = view.direction.cross(Vec3::Z).normalize_or(Vec3::Y);
-        let up = right.cross(view.direction).normalize_or(Vec3::Z);
-        let mut quads = Vec::new();
-        for effect in self.effects.values() {
-            Self::draw_instance(&effect.instance, view, (right, up), library, &mut quads);
-        }
-        quads
-    }
-    fn draw_instance(
-        instance: &Instance,
-        view: &View,
-        (right, up): (Vec3, Vec3),
-        library: &Library,
-        quads: &mut Vec<Quad>,
-    ) {
-        for child in &instance.children {
-            Self::draw_instance(child, view, (right, up), library, quads);
-        }
-        let eye = view.eye;
-        let Some(def) = library.systems.get(&instance.system) else {
-            return;
-        };
-        let Some(material) = def.material.as_deref().map(material_name) else {
-            return;
-        };
-        let renderer: Option<&Operator> = def
-            .renderers
-            .iter()
-            .find(|r| r.function == "render_animated_sprites");
-        let rate = renderer
-            .and_then(|r| r.float("animation rate"))
-            .unwrap_or(1.);
-        let fps = renderer
-            .and_then(|r| r.int("use animation rate as FPS"))
-            .unwrap_or(0)
-            != 0;
-        let sheet = library.sheets.get(&material);
-        let (fade, overbright) = (
-            library.fade_size.get(&material).copied(),
-            library.overbright(&material),
-        );
-        let t = instance.time - instance.delay;
-        // Far particles first (alpha blending).
-        let mut order: Vec<&Particle> = instance.particles.iter().collect();
-        order.sort_by(|a, b| {
-            b.position
-                .distance_squared(eye)
-                .total_cmp(&a.position.distance_squared(eye))
-        });
-        for p in order {
-            let age = (t - p.created).max(0.);
-            let mut rect = [0., 0., 1., 1.];
-            if let Some(seq) = sheet.and_then(|s| s.get(p.sequence % s.len().max(1))) {
-                let n = seq.frames.len().max(1);
-                let cycle = if fps {
-                    age * rate / n as f32
-                } else {
-                    age / p.life.max(1e-3) * rate
-                };
-                let frac = if seq.clamp {
-                    cycle.min(0.999)
-                } else {
-                    cycle.fract()
-                };
-                let frame = ((frac * n as f32) as usize).min(n - 1);
-                if let Some(image) = seq.frames.get(frame).and_then(|f| f.images.first()) {
-                    rect = *image;
-                }
-            }
-            let (s, c) = p.rotation.to_radians().sin_cos();
-            let r = (right * c + up * s) * p.radius;
-            let u = (up * c - right * s) * p.radius;
-            let (mut u0, v0, mut u1, v1) = (rect[0], rect[1], rect[2], rect[3]);
-            if p.flip {
-                std::mem::swap(&mut u0, &mut u1);
-            }
-            // SpriteCard $OVERBRIGHTFACTOR scales the colour (clamped to the vertex
-            // colour's range).
-            let color = (p.color * overbright).clamp(Vec3::ZERO, Vec3::ONE) * 255.;
-            let color = color.round();
-            quads.push(Quad {
-                material: material.clone(),
-                positions: [
-                    p.position - r - u,
-                    p.position - r + u,
-                    p.position + r + u,
-                    p.position + r - u,
-                ],
-                color: [
-                    color.x as u8,
-                    color.y as u8,
-                    color.z as u8,
-                    (p.alpha.clamp(0., 1.) * screen_fade(view, p, fade) * 255.).round() as u8,
-                ],
-                uv: [[u0, v1], [u0, v0], [u1, v0], [u1, v1]],
-            });
-        }
-    }
 }
 
 /// Whether an effect may be seen by the player: within about 70° of the view (as
@@ -811,16 +724,6 @@ impl Runtime {
 fn in_view(view: &View, points: &ControlPoints) -> bool {
     let to = (points.model_min + points.model_max) * 0.5 - view.eye;
     to.dot(view.direction) >= to.length() * 0.34 - 256.
-}
-
-/// SpriteCard's size fade (Source SDK `materialsystem/stdshaders/spritecard_vsxx.fxc`): 1
-/// while the radius is under `start` times the eye distance, 0 past `end`, linear between.
-fn screen_fade(view: &View, p: &Particle, fade: Option<(f32, f32)>) -> f32 {
-    let Some((start, end)) = fade else {
-        return 1.;
-    };
-    let size = p.radius / p.position.distance(view.eye).max(1.);
-    1. - ((size - start) / (end - start).max(1e-3)).clamp(0., 1.)
 }
 
 /// The systems reachable from [`ROOTS`] through their children.
@@ -989,7 +892,8 @@ mod tests {
         );
         assert!(!library.systems.contains_key("env_fire_medium_spread"));
         let mut counts = Vec::new();
-        for (i, system) in ROOTS[1..].iter().enumerate() {
+        let fires = ROOTS.iter().filter(|s| s.starts_with("env_fire"));
+        for (i, system) in fires.enumerate() {
             let mut runtime = Runtime::default();
             runtime.start(i, system, ControlPoints::default(), &library);
             for _ in 0..400 {

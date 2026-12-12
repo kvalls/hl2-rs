@@ -84,9 +84,10 @@ fn byte(value: f32) -> u8 {
     value.clamp(0., 255.) as u8
 }
 
-/// RemapValClamped(i, 7, 0, high, low) for the gout index.
-fn by_index(i: usize, high: f32, low: f32) -> f32 {
-    high + (low - high) * (i as f32 / 7.)
+/// RemapValClamped(i, 7, 0, high, low) for the gout index: the last, slowest gout gets
+/// `high`, the first and fastest `low`.
+pub(super) fn by_index(i: usize, high: f32, low: f32) -> f32 {
+    low + (high - low) * (i.min(7) as f32 / 7.)
 }
 
 impl SplashParticles {
@@ -107,7 +108,9 @@ impl SplashParticles {
 
     /// Starts new splashes, advances the particles by the scene time since the last frame
     /// (none while paused) and draws them back to front.
-    pub fn frame(&mut self, splashes: &[Splash], view: &View, out: &mut Vec<Quad>) {
+    /// Returns the slime splashes that started this frame: FX_GunshotSlimeSplash plays
+    /// them as particle systems ([`super::slime_system`]).
+    pub fn frame(&mut self, splashes: &[Splash], view: &View, out: &mut Vec<Quad>) -> Vec<Splash> {
         if splashes.iter().all(|s| s.serial < self.serial) && !splashes.is_empty() {
             self.serial = 0; // A new map's splashes number from 1 again.
         }
@@ -117,8 +120,13 @@ impl SplashParticles {
         self.time = Some(view.time);
         self.advance(dt);
         let last = self.serial;
-        for splash in splashes.iter().filter(|s| s.serial > last && !s.slime) {
-            self.start(splash, view.light);
+        let mut slime = Vec::new();
+        for splash in splashes.iter().filter(|s| s.serial > last) {
+            if splash.slime {
+                slime.push(*splash);
+            } else {
+                self.start(splash, view.light);
+            }
         }
         self.serial = splashes
             .iter()
@@ -127,6 +135,7 @@ impl SplashParticles {
             .unwrap_or(last)
             .max(last);
         self.draw(view, out);
+        slime
     }
 
     /// Live particles, for tests and reports.

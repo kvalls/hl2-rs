@@ -286,6 +286,10 @@ impl ProjectileVisuals {
             halos: Default::default(),
         }
     }
+    /// DispatchParticleEffect: a one-shot particle system at `origin`; `burning` runs it.
+    pub fn dispatch(&mut self, system: &str, origin: Vec3) {
+        self.pcf.dispatch(system, origin, &self.pcf_library);
+    }
     /// C_EntityFlame's "burning_character" and C_FireSmoke's env_fire systems, one per owner
     /// key (owner, system, control points): a system starts on a new key and stops (live
     /// particles finish) when its key is gone;

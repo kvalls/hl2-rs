@@ -75,13 +75,14 @@ pub(super) fn movement(
     forces: &[Operator],
     random: Vec3,
     origin: Vec3,
-    dt: f32,
+    (dt, ratio): (f32, f32),
 ) {
     let gravity = op.vector("gravity").unwrap_or_default() + random;
     // Retail C_OP_BasicMovement: drag normalized to 30 steps a second,
-    // exp(log(1 - drag) x 30 x dt), times dt / previous dt (1 here: fixed ticks).
+    // exp(log(1 - drag) x 30 x dt), times dt / previous dt (`ratio`, 1 on the first step):
+    // the Verlet step keeps the speed when the frame time changes.
     let drag = op.float("drag").unwrap_or(0.).clamp(0., 1.);
-    let keep = (1. - drag).powf(30. * dt);
+    let keep = (1. - drag).powf(30. * dt) * ratio;
     let twist_force = twists(forces);
     for p in particles {
         let swirl = twist_force.map_or(Vec3::ZERO, |t| twist(t, p.position, origin));
@@ -191,7 +192,7 @@ impl Runtime {
             // one UV rect here, so only the first sequence (Sequence Random) is drawn and
             // this initializer changes nothing.
             "Sequence Two Random" => {}
-            other => self.unsupported(other),
+            _ => self.initialize_splash(op, r, p),
         }
     }
 }

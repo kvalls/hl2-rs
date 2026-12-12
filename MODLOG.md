@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-12 — Slime splashes and particle runtime fixes
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - `env_splash` into slime dispatches FX_GunshotSlimeSplash's particle systems from `particles/water_impact.pcf` (`slime_splash_01` under scale 2, `02` under 4, else `03`).
+  - The particle runtime gains:
+    - ownerless one-shot effects (`Runtime::dispatch`, removed once every emitter has fired and every particle died);
+    - `emit_instantaneously`;
+    - `Rotation Yaw Random`;
+    - `Cull when crossing plane`;
+    - `distance_bias` in `Position Within Sphere Random`;
+    - `Trail Length Random` as a no-op (it feeds only trail renderers);
+    - SpriteCard orientations 1 (upright about world Z, yawed, fading within twice its radius of the eye) and 2 (flat on the ground), in the new `pcf_runtime::draw` module, which moves the drawing out of `pcf_runtime.rs`.
+  - Movement Basic now scales each Verlet step by this step's time over the previous one, as retail does. Before, a frame-time change altered particle speeds; droplets flew about 1.4 times too high.
+  - Fixed in the water splash of the previous entry: the gout index mapping was reversed, so the fastest gout was the largest and most opaque. Retail's RemapValClamped(i, 7, 0, ...) gives that to the slowest, which stays at the water.
+- Why — 13 of the 25 env_splash entities splash into slime: d3_c17_06a's zombie splashes and the canal zombie splashes. They drew nothing.
+- Tested how:
+  - Validation passed; replays 116/116.
+  - 4 new runtime unit tests: a one-shot that bursts once, is culled at its plane and is removed; the orientation axes and near fade; speed kept across uneven steps; the gout mapping.
+  - An owned-install test: the three slime systems run with no unsupported operator and end within 3 s.
+  - The env_fire owned-install test still passes.
+  - Packaged macOS captures firing `slime_zombie0_splash` in d3_c17_06a show the yellow-green plume, droplets rising about 60 units and falling back, and the dark ring. They show the sound and the `[Water Splash]` caption. d1_canals_03 `matt_splash` at 0.5 s shows the white plume and the ripple ring.
+  - Frame time (M1 Pro / Metal, 1280x720, `--uncapped --profile`, 900 frames, 3 interleaved rounds, a splash every 0.25 s, about 8 in the 2.9 s run):
+    - the effects stage went from 0.102 to 0.108 ms (water) and from 0.190 to 0.236 ms (slime);
+    - the frame total (3.0–3.5 ms) did not change beyond run-to-run noise.
+- Result — Slime splashes show and sound. Particles keep their speed when the frame time changes, env_fire included.
+- Still broken or not tested — `Color Random`'s `tint_perc` (lighting tint) is not applied, so slime splashes in dark places are brighter than retail. The first 0.2 s of a water splash is a bright white burst that no native comparison has checked. Bullet and prop water splashes, native comparison and Windows are **not tested**.
+- Next — Bullet and prop water splashes through the same effects.
+
 ## 2026-12-12 — env_splash water splashes and startupmenu
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

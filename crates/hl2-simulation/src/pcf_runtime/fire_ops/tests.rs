@@ -27,6 +27,7 @@ fn particle(seed: u32) -> Particle {
         sequence: 0,
         flip: false,
         seed,
+        yaw: 0.,
     }
 }
 

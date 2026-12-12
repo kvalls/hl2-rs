@@ -144,7 +144,10 @@ pub(super) fn water_splashes(game: &Gameplay, effects: &mut Effects, view: ([f32
         splashes: particles,
         ..
     } = effects;
-    particles.frame(splashes, &frame, &mut source.quads);
+    for slime in particles.frame(splashes, &frame, &mut source.quads) {
+        let system = hl2_simulation::water_splash::slime_system(slime.scale);
+        source.dispatch(system, slime.position);
+    }
 }
 
 /// env_beam segments this frame, facing [`effect_view`].

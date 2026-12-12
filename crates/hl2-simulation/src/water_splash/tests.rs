@@ -1,4 +1,4 @@
-use super::particles::{splash_lighting, SplashParticles, View};
+use super::particles::{by_index, splash_lighting, SplashParticles, View};
 use super::*;
 use modkit_core::Entity;
 
@@ -126,4 +126,12 @@ fn particles_spawn_once_fall_below_the_line_and_expire() {
     };
     particles.frame(&[slime], &view(time + 0.1), &mut quads);
     assert_eq!(particles.live(), 0);
+}
+
+#[test]
+fn the_slowest_gout_is_the_largest_and_most_opaque() {
+    // FX_GunshotSplash: gout i moves at 50 x (8 - i); RemapValClamped(i, 7, 0, 255, 32).
+    assert_eq!(by_index(7, 255., 32.), 255.);
+    assert_eq!(by_index(0, 255., 32.), 32.);
+    assert_eq!(by_index(7, 1., 0.5), 1.);
 }
