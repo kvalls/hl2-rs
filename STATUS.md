@@ -1,5 +1,9 @@
 # STATUS
 
+## Message and Use sounds (2026-12-12)
+
+Based on 6b9f9b92. The first check caught a sound module over the line limit. Moved attenuation conversion to the spatial module. Fixed the NPC door caller after adding a handled result to Use. Checks now pass. Reproduce with `NO_BUILD=1 ONLY='use-deny use-carry door-swing' python3 scripts/checks/replays.py`. The synthetic message test exercises all four attenuation cases. Audible playback is **not tested**.
+
 ## Glass follow-up (2026-12-12)
 
 On a06f647a plus the glass changes, the Canals bolt opened 2/70 panes and hit the wall. All twelve edge masks contained transparent and opaque pixels. See docs/validation.md for reproduction. Whole pieces now spin until swept contact. Exact collision hulls, randomized edge style distribution and native side-by-side captures remain unverified.

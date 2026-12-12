@@ -1185,7 +1185,7 @@ STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-car
               "bevy-studio-decal-bugbait-citizen", "bevy-studio-decal-bugbait-cop",
               "bevy-studio-decal-cop", "bevy-tictactoe-use-spins-block", "bevy-trace-bleed-cop-wall",
               "bevy-use-carry")
-STATION_04 = ("bevy-glass", "bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
+STATION_04 = ("bevy-use-deny", "bevy-glass", "bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
 GAMEPLAY_MAPS = {**{f: "d1_trainstation_01" for f in STATION_01},
                  **{f: "d1_trainstation_02" for f in STATION_02},
                  **{f: "d1_trainstation_04" for f in STATION_04}}
@@ -1898,6 +1898,13 @@ def check_outcomes(fixture: str, run: Run) -> None:
     holds("outcomes as expected", not differences, f"{len(differences)} differences: {differences[:3]}")
 
 
+def check_use_deny(run: Run) -> None:
+    """A failed Use requests one denial per press, with no repeats in between."""
+    for label, count in (("before", 0), ("denied", 1), ("quiet", 1), ("again", 2)):
+        cues = run.sample(label)["gameplay"]["recent_sound_cues"]
+        expect(f"denials at {label}", cues.count("HL2Player.UseDeny"), count)
+
+
 def check_glass(run: Run) -> None:
     """A scripted Shatter opens the middle four panes of Station 04's scanner window."""
     windows = run.report["render"]["presentation"]["breakable_surfs"]
@@ -1910,6 +1917,7 @@ def check_glass(run: Run) -> None:
 
 GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-glass": check_glass,
+    "bevy-use-deny": check_use_deny,
     "bevy-pallet-gibs-fade": check_pallet_gibs_fade,
     "bevy-movement": check_movement,
     "bevy-entities-weapons": check_entities_weapons,

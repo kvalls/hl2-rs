@@ -250,12 +250,15 @@ impl Audio {
         (volume, pitch, spatial): (f32, f32, Option<(glam::Vec3, f32)>),
         (paused, ambient, soundscape): (bool, Option<usize>, Option<u64>),
     ) -> Option<String> {
+        let spatial = spatial.map(|(at, level)| (at, request.soundlevel.unwrap_or(level)));
         let (path, dry_mix, pcm, trace_key) = self.resolve_wave_pcm(request, spatial)?;
         // Positioned channels use their own soundlevel; others the script's.
         let soundlevel =
             spatial.map_or_else(|| self.library.params(&request.name).soundlevel, |s| s.1);
         let music = hl2_simulation::sounds::is_music(dry_mix, soundlevel);
-        let channel = self.library.params(&request.name).channel;
+        let channel = request
+            .channel
+            .unwrap_or_else(|| self.library.params(&request.name).channel);
         let statics = ambient.is_some() || soundscape.is_some() || channel == channels::CHAN_STATIC;
         let claim = self.claim(commands, request, statics, channel)?;
         let mix_class = if request.actor.is_some() {

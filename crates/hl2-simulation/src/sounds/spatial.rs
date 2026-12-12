@@ -1,6 +1,15 @@
 //! Source stereo-speaker panning law (near/far ear levels + overhead blend + near-head centering).
 use glam::Vec3;
 
+/// SDK ATTN_TO_SNDLVL applied to the entity or script attenuation.
+pub(crate) fn level_from_attenuation(attenuation: f32) -> f32 {
+    if attenuation == 0. {
+        0.
+    } else {
+        (50. + 20. / attenuation).trunc()
+    }
+}
+
 const PAN_RATIOS: &[(f32, f32)] = &[
     (0.0, 1.0),
     (3.0, 1.05),

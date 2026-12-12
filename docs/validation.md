@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## Message and Use sounds (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation -p hl2-bevy` passed 1,054 and 379 tests. `cargo test --locked -p hl2-bevy message_wave_is_prepared -- --ignored` verified an installed wave in a synthetic env_message plan. Simulation tests cover default volume, attenuation levels 50/66/75/0, once removal, output delivery, held Use and death.
+
+After a release build, `NO_BUILD=1 ONLY='coverage use-deny use-carry glass crossbow door-swing door-inputs player-hurt pistol-level movement' python3 scripts/checks/replays.py` passed all ten checks. At Station 04 spawn looking up, the cumulative denial counts at ticks 10, 22, 32 and 46 were 0, 1, 1, 2. The carry and door-swing controls requested no denial. Muted runs verify requests and loading. Listening, multiplayer and Windows are **not tested**.
+
 ## Glass edges and falling panes (2026-12-12)
 
 Use the four camera setups below. In Canals, substitute `give weapon_crossbow` for the .357, then fire at tick 100. At tick 125 the muted report recorded BoltFly, Glass.Break, two Breakable.MatGlass requests and BoltHitWorld. The window lost 2/70 panes. The .357 control lost 3/70. Ravenholm showed jagged remnants along the cleared attic frame. City 17 lost 150 panes across 15 windows.

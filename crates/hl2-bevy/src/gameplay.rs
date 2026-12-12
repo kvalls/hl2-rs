@@ -940,6 +940,28 @@ mod tests {
         game.tick(physics, player, player.eye(), Vec3::X, false);
     }
     #[test]
+    fn empty_use_denies_once_per_press_and_never_while_dead() {
+        let (mut game, mut physics, mut player) = armed();
+        game.use_held = true;
+        for press in [true, false, false, true] {
+            if press {
+                game.actions.push(Action::Use);
+            }
+            game.tick_actions(&mut physics, &player, player.eye(), Vec3::X, false);
+        }
+        player.dead = true;
+        game.actions.push(Action::Use);
+        game.tick_actions(&mut physics, &player, player.eye(), Vec3::X, false);
+        assert_eq!(
+            game.scene
+                .sounds
+                .iter()
+                .filter(|s| s.name == hl2_simulation::player_pickup::USE_DENY)
+                .count(),
+            2
+        );
+    }
+    #[test]
     fn fast_press_and_release_between_fixed_steps_fires_once() {
         let (mut game, mut physics, player) = armed();
         game.buttons(true, false);

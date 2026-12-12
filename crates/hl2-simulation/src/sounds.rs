@@ -44,7 +44,10 @@ pub struct SoundRequest {
     pub ambient: Option<AmbientControl>,
     /// Emit volume (EmitSound_t m_flVolume); None uses the script volume.
     pub volume: Option<f32>,
-    /// World position for distance gain with the script soundlevel; None is unspatialized.
+    /// Explicit EmitSound channel and sound level override the script defaults.
+    pub channel: Option<i32>,
+    pub soundlevel: Option<f32>,
+    /// World position for distance gain. None is unspatialized.
     pub origin: Option<glam::Vec3>,
     /// UI sounds bypass simulation pausing so menu events play while paused.
     pub ui: bool,
@@ -199,6 +202,16 @@ pub fn weapon_emitter(class: &str) -> u64 {
     (2 << 40) | (hash & 0xff_ffff_ffff)
 }
 
+pub fn message_cue(entity: &modkit_core::Entity) -> Option<&str> {
+    if entity.class() != "env_message" {
+        return None;
+    }
+    entity
+        .get("messagesound")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 impl SoundRequest {
     /// A UI cue (menus, dialogs): plays while the simulation is paused.
     pub fn ui(name: impl Into<String>) -> Self {
@@ -232,6 +245,8 @@ impl From<String> for SoundRequest {
             actor: None,
             ambient: None,
             volume: None,
+            channel: None,
+            soundlevel: None,
             origin: None,
             ui: false,
             emitter: None,
@@ -418,11 +433,7 @@ fn attenuation_soundlevel(text: &str) -> Option<f32> {
         "ATTN_GUNFIRE" => 0.27,
         other => interval(other)?,
     };
-    Some(if attenuation == 0. {
-        0.
-    } else {
-        (50. + 20. / attenuation).trunc()
-    })
+    Some(spatial::level_from_attenuation(attenuation))
 }
 fn script_params(entry: &source_assets::keyvalues::Entry) -> ScriptParams {
     let mut params = ScriptParams::default();

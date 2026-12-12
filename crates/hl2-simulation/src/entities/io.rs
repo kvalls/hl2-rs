@@ -114,7 +114,9 @@ impl Scene {
             return;
         }
         match self.ent(world, id).class() {
-            "prop_door_rotating" => self.use_with_opener(world, id, Some(opener)),
+            "prop_door_rotating" => {
+                self.use_with_opener(world, id, Some(opener));
+            }
             "func_door" | "func_door_rotating" => self.send(id, "Open", ""),
             _ => {}
         }
@@ -124,22 +126,23 @@ impl Scene {
         self.use_with_opener(world, id, None);
     }
 
-    pub fn use_entity_at(&mut self, world: &World, id: usize, player_origin: Vec3) {
-        self.use_with_opener(world, id, Some(player_origin));
+    /// True for a usable target, even if a lock or an ongoing move prevents a change.
+    pub fn use_entity_at(&mut self, world: &World, id: usize, player_origin: Vec3) -> bool {
+        self.use_with_opener(world, id, Some(player_origin))
     }
 
-    fn use_with_opener(&mut self, world: &World, id: usize, opener: Option<Vec3>) {
+    fn use_with_opener(&mut self, world: &World, id: usize, opener: Option<Vec3>) -> bool {
         let Some(entity) = world.entities.get(id) else {
-            return;
+            return false;
         };
         if entity.class() == "prop_door_rotating" {
             let opening = self.states[id].target == 0.;
             if opening && self.states[id].locked {
                 self.send(id, "Open", "");
-                return;
+                return true;
             }
             if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
-                return;
+                return true;
             }
             let group = entity
                 .get("slavename")
@@ -166,7 +169,10 @@ impl Scene {
             self.fire(id, "OnPressed", usize::MAX);
         } else {
             self.prop_player_used(world, id);
+            return entity.class().starts_with("prop_physics")
+                || entity.class().starts_with("npc_");
         }
+        true
     }
 
     /// CPhysicsProp::Use by the player: OnPlayerUse with SF_PHYSPROP_ENABLE_PICKUP_OUTPUT

@@ -89,7 +89,7 @@ pub(super) fn credits(scene: &mut Scene, d: &Delivery) -> bool {
 }
 
 /// CMessage::InputShowMessage: the HUD shows the `message` from titles.txt (UTIL_ShowMessage);
-/// SF_MESSAGE_ONCE (1) removes the entity. The `messagesound` is not played yet.
+/// SF_MESSAGE_ONCE (1) removes the entity.
 pub(super) fn message(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "showmessage" {
         return false;
@@ -97,10 +97,29 @@ pub(super) fn message(scene: &mut Scene, d: &Delivery) -> bool {
     let name = d.entity.get("message").unwrap_or("").to_owned();
     let title = crate::script_intro::HudText::Title(name);
     scene.intro.messages.push((title, scene.time));
+    if let Some(cue) = crate::sounds::message_cue(d.entity) {
+        let volume = number(d.entity, "messagevolume", 0.) * 0.1;
+        let attenuation = match number(d.entity, "messageattenuation", 0.) as i32 {
+            1 => 1.25,
+            2 => 0.8,
+            3 => 0.,
+            // CMessage::Spawn uses SNDLVL_IDLE (60) as an attenuation.
+            _ => 60.,
+        };
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(scene.states[d.id].origin),
+            emitter: Some(crate::sounds::entity_emitter(d.id)),
+            channel: Some(4), // CHAN_BODY
+            volume: Some(if volume > 0. { volume } else { 1. }),
+            soundlevel: Some(crate::sounds::spatial::level_from_attenuation(attenuation)),
+            ..cue.into()
+        });
+    }
     if number(d.entity, "spawnflags", 0.) as u32 & 1 != 0 {
         let state = &mut scene.states[d.id];
         (state.killed, state.visible, state.enabled) = (true, false, false);
     }
+    scene.fire(d.id, "OnShowMessage", d.pending.activator);
     true
 }
 

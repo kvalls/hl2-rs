@@ -11,6 +11,8 @@ use crate::{
 use glam::Vec3;
 use modkit_core::World;
 
+pub const USE_DENY: &str = "HL2Player.UseDeny";
+
 fn vector(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
 }

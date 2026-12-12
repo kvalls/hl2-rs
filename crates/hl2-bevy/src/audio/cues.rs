@@ -28,6 +28,7 @@ pub(super) const FIXED: &[&str] = &[
     "AmmoCrate.Open",
     "AmmoCrate.Close",
     "HL2Player.Use",
+    hl2_simulation::player_pickup::USE_DENY,
     "BaseCombatCharacter.AmmoPickup",
     "Player.FallDamage",
     "Player.FallGib",

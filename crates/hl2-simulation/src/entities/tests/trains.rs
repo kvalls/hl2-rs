@@ -139,12 +139,53 @@ fn env_message_shows_its_titles_message_once() {
     let mut scene = Scene::new(&world);
     scene.send(0, "ShowMessage", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(scene.sounds.is_empty());
     assert_eq!(scene.intro.messages.len(), 1);
     assert_eq!(
         scene.intro.messages[0].0,
         crate::script_intro::HudText::Title("CHAPTER1_TITLE".into())
     );
     assert!(scene.states[0].killed);
+}
+
+#[test]
+fn env_message_uses_body_channel_and_fires_output_even_when_removed() {
+    for (radius, level, volume, gain) in [
+        ("0", 50., "0", 1.),
+        ("1", 66., "5", 0.5),
+        ("2", 75., "10", 1.),
+        ("3", 0., "-1", 1.),
+    ] {
+        let world = World {
+            entities: vec![
+                entity(
+                    "env_message",
+                    "text",
+                    &[
+                        ("messagesound", "buttons/button3.wav"),
+                        ("messageattenuation", radius),
+                        ("messagevolume", volume),
+                        ("origin", "10 20 30"),
+                        ("spawnflags", "1"),
+                        ("OnShowMessage", "marker,Kill,,0,-1"),
+                    ],
+                ),
+                entity("info_target", "marker", &[]),
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        scene.send(0, "ShowMessage", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert!(scene.states[0].killed && scene.states[1].killed);
+        assert_eq!(scene.sounds.len(), 1);
+        let sound = &scene.sounds[0];
+        assert_eq!(sound.name, "buttons/button3.wav");
+        assert_eq!(sound.origin, Some(Vec3::new(10., 20., 30.)));
+        assert_eq!(sound.channel, Some(4));
+        assert_eq!(sound.soundlevel, Some(level));
+        assert_eq!(sound.volume, Some(gain));
+    }
 }
 
 #[test]

@@ -326,9 +326,9 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 378,
+  "hl2-bevy": 379,
   "hl2-debug": 147,
-  "hl2-simulation": 1050,
+  "hl2-simulation": 1054,
   "hl2-ui": 374,
   "modkit-core": 85,
   "source-assets": 157,

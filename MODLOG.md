@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Message and Use sounds
+
+- Agent/model — Codex desktop, GPT-6 family, exact model not recorded.
+- Changed — Prepare env_message cues on map load, apply the body channel, volume and attenuation on ShowMessage and fire OnShowMessage. Emit HL2Player.UseDeny on an unhandled press after ladder, pickup and entity use.
+- Why — The message sound and output were absent. Failed Use gave no feedback.
+- Tested how — Two crate suites, owned wave preparation, strict Clippy, architecture, formatting and ten muted replays on macOS (docs/validation.md).
+- Result — 1,433 ordinary tests passed. Two presses gave two requests. Holding Use and successful carry did not repeat the cue.
+- Still broken or not tested — No campaign example of messagesound. Listening and Windows **not tested**. Use eligibility still follows the implemented interaction traces.
+- Next — Verify sentence captions from the installed dictionaries.
+
 ## 2026-12-12 — Glass edges and falling panes
 
 - Agent/model — Codex desktop, GPT-6 family, exact model not recorded.

@@ -117,12 +117,20 @@ impl Gameplay {
                         return;
                     }
                     let state = self.ai_player_state(player, fly, direction);
-                    if !self
+                    if self
                         .ai
                         .player_used(id, &self.world, &mut self.scene, physics, state)
+                        || self.scene.use_entity_at(&self.world, id, player.feet)
                     {
-                        self.scene.use_entity_at(&self.world, id, player.feet);
+                        return;
                     }
+                }
+                // Action::Use is a press edge. Ladder use and held charger ticks
+                // have their own paths and never enter this fallback.
+                if !player.dead {
+                    self.scene
+                        .sounds
+                        .push(hl2_simulation::player_pickup::USE_DENY.into());
                 }
                 return;
             }

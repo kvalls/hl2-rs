@@ -65,6 +65,9 @@ impl PreparedAudio {
                 .map(str::to_owned),
         );
         for entity in &game.world.entities {
+            if let Some(name) = hl2_simulation::sounds::message_cue(entity) {
+                cues.insert(name.to_owned());
+            }
             cues.extend(
                 super::late::class_sound_cues(entity.class())
                     .into_iter()
@@ -321,6 +324,28 @@ fn ambient(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+
+    #[test]
+    #[ignore = "requires installed sound files"]
+    fn message_wave_is_prepared_before_show_message() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let cue = "buttons/button3.wav";
+        assert!(vfs.read(&format!("sound/{cue}")).unwrap().is_some());
+        let mut world = modkit_core::World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "env_message".into()),
+                ("messagesound".into(), cue.into()),
+            ],
+        });
+        let mut game = crate::gameplay::Gameplay::synthetic(world);
+        let plan = super::PreparedAudio::plan(&vfs, &game);
+        game.scene.send(0, "ShowMessage", "");
+        game.scene.tick(&game.world, glam::Vec3::ZERO, 0.015);
+        let request = game.scene.sounds.iter().find(|r| r.name == cue).unwrap();
+        assert!(plan.paths.contains(&request.name));
+    }
 
     #[test]
     fn npc_weapon_sounds_load_on_a_map_where_the_player_has_no_weapons() {
