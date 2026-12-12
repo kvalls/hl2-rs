@@ -752,7 +752,8 @@ impl Gameplay {
         let physcannon_held = self.inventory.physcannon.held;
         let carry_held = self.inventory.carry.as_ref().map(|c| c.entity);
         let held = |id: usize| physcannon_held == Some(id) || carry_held == Some(id);
-        // Gib poses and SUB_FadeOut (not while seen or held).
+        // Point gibs move, then gib poses and SUB_FadeOut (not while seen or held).
+        self.gibs.move_points(&self.world, physics, TICK);
         self.gibs
             .tick(physics, self.scene.time, TICK, eye, direction, held);
         // The ragdoll LRU retires the oldest beyond g_ragdoll_maxcount by fading them.

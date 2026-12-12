@@ -15,6 +15,7 @@
 //! random chunk models).
 use crate::physics::Physics;
 
+mod point;
 mod shots;
 use glam::{Quat, Vec3};
 use modkit_core::World;
@@ -68,6 +69,9 @@ pub struct Gib {
     /// Local center of the gib's collision bounds (WorldSpaceCenter).
     #[serde(skip)]
     center: Vec3,
+    /// A point gib's MOVETYPE_FLYGRAVITY state (no VPhysics body).
+    #[serde(skip)]
+    point: Option<point::PointMotion>,
 }
 impl Gib {
     /// The host's mesh key: the model path, with "#skin" for other skins.
@@ -217,6 +221,7 @@ impl Gibs {
             fade_at,
             next_think: fade_at,
             center,
+            point: None,
         });
         self.spawned += 1;
     }

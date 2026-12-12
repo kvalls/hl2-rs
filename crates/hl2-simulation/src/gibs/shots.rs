@@ -1,6 +1,7 @@
 //! env_shooter's physics gibs (CGibShooter::SpawnGib GIB_SIMULATE_PHYSICS): the shot model's
 //! .phy as a debris body at the shooter, turned to `gibangles`, moving at the shot velocity
-//! and spin, with the shooter's skin and gravity scale.
+//! and spin, with the shooter's skin and gravity scale. Point gibs (GIB_SIMULATE_POINT) need
+//! no .phy: they move as MOVETYPE_FLYGRAVITY boxes (`point`).
 use super::{local_center, Gibs};
 use crate::env_shooter::GibShot;
 use crate::physics::Physics;
@@ -16,6 +17,10 @@ impl Gibs {
     ) {
         for shot in shots {
             let key = format!("{}#0", shot.model);
+            if shot.point {
+                self.spawn_point(&shot, world, time, physics);
+                continue;
+            }
             if !world.model_physics.contains_key(&key) {
                 if !self.skipped.contains(&shot.model) {
                     self.skipped.push(shot.model.clone());
@@ -68,6 +73,7 @@ mod tests {
             angular_degrees: Vec3::ZERO,
             gravity_scale: 0.5,
             fade_time,
+            point: false,
         }
     }
 

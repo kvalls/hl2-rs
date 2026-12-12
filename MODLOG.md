@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-12 — env_shooter point gibs fly and bounce as retail
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - Simulation 0 shots (`GibShot::point`) become point gibs without a VPhysics body. New `gibs::point` follows CGib::Spawn's MOVETYPE_FLYGRAVITY / MOVECOLLIDE_FLY_BOUNCE:
+    - Each tick runs PhysicsToss: PhysicsAddGravityMove, SimulateAngles at InitPointGib's spin, and a sweep of the model's collision-bounds box against the world and brush entities (debris).
+    - A hit runs ResolveFlyCollisionBounce: the velocity reflects × clamp(gib 1 × surface elasticity, 0.9). On a floor, a bounce that leaves the gib under 30 u/s stops it and clears its spin where it lies. allsolid stops it.
+  - Point gibs no longer need a .phy; a model without collision pieces gets a 2-unit box.
+  - Two-texture flipbooks on map models already worked. The report shows `security_screens2` stepping its frames in d1_trainstation_05, so the retail-differences row now names late-loaded models only.
+- Why — The 2026-12-12 deviation tumbled point gibs as rigid bodies that rolled and settled. Retail gibs stop dead after a small bounce. About 150 point shooters use them (24 in d2_prison_05, plus d3_c17_02, d2_coast_04 and the episodes).
+- Tested how:
+  - Unit tests: a fall onto a floor slab bounces once, rests with zero spin, is carried forward and no longer moves; the bounce reflects with the 0.9 cap; a wall stop is not rest.
+  - Validation passed; replays 116/116.
+  - Packaged d2_prison_05, firing `wallcrash_impact1_shooters` and `_shooters3`: 18 gibs spawned, none skipped, all on the rubble at z 475-485. Their positions were the same at frames 272 and 420.
+  - The work is one sweep per moving gib per tick and none at rest; frame time was not measured.
+- Result — Point gibs fly and come to rest as retail does.
+- Still broken or not tested — Per-side surface elasticity, BounceGibTouch's impact sounds and blood decals; one shooters3 gib starts inside the rubble and stays (allsolid, as retail). Native comparison and Windows are **not tested**.
+- Next — Glass crack edges.
+
 ## 2026-12-12 — Refract normal-map flipbooks
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

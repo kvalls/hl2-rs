@@ -310,11 +310,12 @@ pub(super) fn grenade_scorch(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use modkit_core::{Brush, Entity, PhysicsSolid, Plane};
 
-    fn box_brush(min: Vec3, max: Vec3) -> Brush {
+    /// An axis-aligned solid box brush (test worlds).
+    pub(crate) fn box_brush(min: Vec3, max: Vec3) -> Brush {
         Brush {
             planes: vec![
                 Plane {

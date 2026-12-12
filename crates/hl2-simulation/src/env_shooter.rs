@@ -8,9 +8,8 @@
 //! and spin at `gibanglevelocity` × RandomFloat(0.1, 1) about x and y. Only with
 //! SF_SHOOTER_STRICT_REMOVE (4) do they fade, after `m_flGibLife` × 0.95-1.05 s (0 is 25);
 //! otherwise CGib never thinks again and they stay. Point gibs (Simulation 0, InitPointGib)
-//! fly with gravity, bounce and also stay; here they are the same debris bodies spinning at
-//! RandomFloat(100, 200), RandomFloat(100, 300), 0 degrees/s (a deviation: VPhysics rather
-//! than MOVETYPE_FLYGRAVITY bounces). Ragdoll shooters (Simulation 2) CreateRagGib: the
+//! spin at RandomFloat(100, 200), RandomFloat(100, 300), 0 degrees/s, fly with gravity,
+//! bounce and also stay (`gibs::point`). Ragdoll shooters (Simulation 2) CreateRagGib: the
 //! model becomes a client ragdoll at the shooter's origin and angles, pushed by the shot
 //! direction × speed × 200 ("assume a mass of 200"); its model is precached as a raggib
 //! template ([`ragdoll_models`]). Not modeled: sprite (`.vmt`) gibs, flaming gibs (2),
@@ -62,6 +61,8 @@ pub struct GibShot {
     pub gravity_scale: f32,
     /// Seconds until SUB_FadeOut with SF_SHOOTER_STRICT_REMOVE; 0 never fades.
     pub fade_time: f32,
+    /// A point gib (Simulation 0, InitPointGib) rather than a VPhysics one.
+    pub point: bool,
 }
 
 /// One ragdoll a Simulation 2 shooter shot this tick (CreateRagGib), for the host.
@@ -224,6 +225,7 @@ impl EnvShooters {
                 } else {
                     0.
                 },
+                point: !physics,
             });
         }
         shooter.gibs -= 1;
