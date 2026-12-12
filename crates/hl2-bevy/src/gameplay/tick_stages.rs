@@ -502,6 +502,8 @@ impl Gameplay {
         damage.extend(self.burning_props_damage(physics, player));
         // env_fire heat, starts and burn damage (fire.cpp).
         damage.extend(self.env_fires_damage(physics, player));
+        // Buoyancy and water drag for the bodies in water after the last step.
+        physics.apply_fluids(&self.scene.env_splashes.fluid.immersed, TICK);
         // env_splash inputs from this tick, traced against the world's brushes.
         self.scene.resolve_splashes(&|a, b| physics.brush_ray(a, b));
         // trigger_hurt touchers from this tick's scene logic share the entity path.

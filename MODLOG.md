@@ -1,5 +1,44 @@
 # MODLOG
 
+## 2026-12-12 — Bodies float in water
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — New `physics::fluid` gives bodies in water buoyancy and water drag before each rigid step.
+  - Every installed HL2 fluid block is the same: surfaceprop `water`, density 1000, damping 0.01, no current. An owned-install census of the world PHYSCOLLIDE text found 121 blocks over 79 maps. So the map's water brushes and that density describe all of them.
+  - Buoyancy follows Archimedes: the hull volume (collider volumes) spread over a 3×3×3 grid of the body's own box. Each cell pushes `ρ · V · submerged · g · dt` at its submerged centre, so a tilted body rights itself and floats at `mass / (ρ · area)`.
+  - Drag uses the drag controller's query. Vertical motion meets the full water density, because a floating body's bottom is wholly wet. Sideways motion and spin meet density × the submerged fraction. Water uses the hull's projected areas, because brush solids store zero drag fractions.
+  - FluidStartTouch's entry damping (Source SDK `game/server/physics.cpp`) is applied to entries that pass the 0.5 s guard, with the retail drag bases.
+  - Ragdoll parts now take part, keyed per ragdoll in the guard, but still never splash.
+  - The touch pass keeps one record per body: inside, the last traced centre (a body that has not moved a unit keeps its answer), the flat surface height traced on entry, and its cached shape (local bounds, volume, water drag geometry).
+  - `drag_geometry` and `apply_drag` moved to `physics/drag_step.rs`, so physics.rs shrinks by 79 lines (baseline tightened).
+- Why — Props sank through the canals; HL2's crates, drums and boxes float.
+- Tested how — Unit tests:
+  - a 30 kg, 32-unit cube settles at the Archimedes draft (1.8 units) and sleeps;
+  - a 1,200 kg cube sinks below 400 u/s;
+  - a cube tilted 30° rights itself to within 8° of a face;
+  - entry damping slows a falling body and its spin but not a rising one;
+  - the touch pass lists a body in water with its surface and hull volume.
+
+  Packaged macOS run in d1_canals_03:
+  - The crate made with `prop_physics_create props_junk/wood_crate001a.mdl` from (-900 2894 -600), yaw 0, splashes in and floats upright about 1 unit deep. The capture from (-1010 2894 -800), angles 20 0 0, shows it on the surface at frame 400.
+  - The 5 kg cardboard box floats.
+  - `stinky_stirrer`, a metalgrate func_physbox of 3,737 kg in a 14.1 m³ stored solid (density 265), floats up and settles within about 6 s, then sleeps.
+
+  Cost per tick, timed around each call over 600 uncapped frames (M1 Pro):
+
+  | Map | Buoyancy | Touch pass | Touch pass before this change |
+  |---|---|---|---|
+  | d1_canals_03 | 1.1 µs | 15.7 µs | 14.8 µs |
+  | d1_canals_01 | 4.8 µs | 6.6 µs | 7.9 µs |
+  | d1_trainstation_02 | 0.3 µs | 0.2 µs | — |
+
+  The touch pass has a one-off tick of about 0.8 ms when it first sees every body. Before the per-body record it cost 30.6 µs in d1_canals_03, because of six hash lookups per body.
+
+  Validation passed; replays 116/116.
+- Result — Light props float and bob to rest, dense ones sink slowly, and objects tossed in are slowed as they enter.
+- Still broken or not tested — The fluid controller's own float model (vphysics.dll) is not traced. Rest heights, bob decay and sinking speeds are **not compared** with native play. Hull volumes come from the colliders, not the solid's stored `volume` (stinky_stirrer: 16.8 m³ against 14.1 m³). The surface under a floating body is traced once on entry.
+- Next — A native capture of the d1_canals_03 crate, drum and a dense prop to tune the drag split.
+
 ## 2026-12-12 — Physics objects splash into and out of water
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

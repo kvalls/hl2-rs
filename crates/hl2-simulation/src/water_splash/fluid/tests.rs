@@ -18,18 +18,48 @@ fn crate_body(velocity_z: f32, half: f32) -> FluidBody {
 fn the_guard_remembers_the_first_touch_for_two_seconds_without_refreshing_it() {
     let mut touches = FluidTouches::default();
     let body = RigidBodyHandle::from_raw_parts(1, 0);
-    assert_eq!(touches.touch(body, false, 0.), None, "first sight: dry");
-    assert_eq!(touches.touch(body, true, 0.), Some(true), "first entry");
-    assert_eq!(touches.touch(body, true, 0.1), None, "still inside");
-    assert_eq!(touches.touch(body, false, 0.2), None, "out within 0.5 s");
-    assert_eq!(touches.touch(body, true, 0.3), None, "back within 0.5 s");
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), false, 0.),
+        None,
+        "first sight: dry"
+    );
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), true, 0.),
+        Some(true),
+        "first entry"
+    );
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), true, 0.1),
+        None,
+        "still inside"
+    );
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), false, 0.2),
+        None,
+        "out within 0.5 s"
+    );
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), true, 0.3),
+        None,
+        "back within 0.5 s"
+    );
     // The first touch's time stays: 1 s after it the exit splashes.
-    assert_eq!(touches.touch(body, false, 1.), Some(false));
-    assert_eq!(touches.touch(body, true, 1.2), Some(true));
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), false, 1.),
+        Some(false)
+    );
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), true, 1.2),
+        Some(true)
+    );
     touches.update(2.5);
     assert!(touches.events.is_empty(), "forgotten after FLUID_TIME_MAX");
-    assert_eq!(touches.touch(body, false, 2.5), Some(false), "a new memory");
-    assert_eq!(touches.touch(body, true, 2.6), None);
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), false, 2.5),
+        Some(false),
+        "a new memory"
+    );
+    assert_eq!(touches.touch(body, FluidKey::Body(body), true, 2.6), None);
 }
 
 #[test]
@@ -95,9 +125,13 @@ fn move_down(physics: &mut Physics, handle: RigidBodyHandle, z: f32) {
 fn objects_first_seen_in_water_do_not_splash() {
     let mut touches = FluidTouches::default();
     let body = RigidBodyHandle::from_raw_parts(2, 0);
-    assert_eq!(touches.touch(body, true, 0.), None);
-    assert_eq!(touches.touch(body, true, 1.), None);
-    assert_eq!(touches.touch(body, false, 1.), Some(false), "lifted out");
+    assert_eq!(touches.touch(body, FluidKey::Body(body), true, 0.), None);
+    assert_eq!(touches.touch(body, FluidKey::Body(body), true, 1.), None);
+    assert_eq!(
+        touches.touch(body, FluidKey::Body(body), false, 1.),
+        Some(false),
+        "lifted out"
+    );
 }
 
 #[test]
@@ -105,11 +139,11 @@ fn a_falling_box_splashes_once_at_the_surface_and_ragdoll_parts_never() {
     let mut scene = pool_scene();
     let mut physics = Physics::default();
     let handle = falling_box(&mut physics);
-    scene.fluid_splashes(&physics);
+    scene.fluid_splashes(&mut physics);
     assert!(scene.env_splashes.splashes.is_empty(), "dry above the pool");
     move_down(&mut physics, handle, 10.);
     scene.time = 0.015;
-    scene.fluid_splashes(&physics);
+    scene.fluid_splashes(&mut physics);
     let splash = scene
         .env_splashes
         .splashes
@@ -124,10 +158,17 @@ fn a_falling_box_splashes_once_at_the_surface_and_ragdoll_parts_never() {
     );
     assert!(!splash.ripple_only && !splash.slime);
     assert_eq!(scene.env_splashes.fluid.splashes, 1);
+    let immersed = &scene.env_splashes.fluid.immersed;
+    assert!(matches!(immersed[..], [i] if i.body == handle && i.surface.abs() < 0.1));
+    assert!(
+        (immersed[0].shape.volume - 0.537).abs() < 0.01,
+        "hull volume {}",
+        immersed[0].shape.volume
+    );
     assert_eq!(scene.sounds.len(), 1);
     move_down(&mut physics, handle, -40.);
     scene.time = 0.03;
-    scene.fluid_splashes(&physics);
+    scene.fluid_splashes(&mut physics);
     assert_eq!(scene.env_splashes.fluid.splashes, 1, "once while inside");
 
     let mut scene = pool_scene();
@@ -138,7 +179,7 @@ fn a_falling_box_splashes_once_at_the_surface_and_ragdoll_parts_never() {
         .ragdoll_bodies
         .insert(handle, (1, false));
     move_down(&mut physics, handle, 10.);
-    scene.fluid_splashes(&physics);
+    scene.fluid_splashes(&mut physics);
     assert!(
         scene.env_splashes.splashes.is_empty(),
         "ragdoll parts make none"

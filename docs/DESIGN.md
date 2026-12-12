@@ -3701,3 +3701,17 @@ Verification: d1_trainstation_04 and d1_town_01a (first windows), d1_canals_01 (
 ### Glass follow-up and message sound (2026-12-12)
 
 Use the installed twelve glass edge materials in shared map handles. Rebuild oriented edge quads only when pane counts change. Keep unsupported pieces in fixed-step simulation with a swept contact check, map-prepared model bodies and shared gib presentation. Check edges against neighbour masks, drop and impact against synthetic collision and bolt continuation against a second solid. Repeat the four captures and City 17 timing. Then route env_message through the existing cue preparation and scene sound queue with tests for volume, attenuation and output order.
+
+## Water buoyancy and drag (done 2026-12-12, MODLOG "Bodies float")
+
+Retail (Source SDK `game/shared/physics_shared.cpp`, `game/server/physics.cpp`, `utils/vbsp/ivp.cpp`): each world `fluid` block becomes a fluid controller. FluidStartTouch damps entries by the drag query times the fluid's density. Every installed HL2 fluid is surfaceprop `water` (density 1000), damping 0.01, with no current (121 blocks, 79 maps). The controller's float model lives in vphysics.dll and is not traced.
+
+Plan:
+1. The after-step touch pass (`water_splash::fluid`) lists awake bodies in water, ragdoll parts included, with the flat surface height traced on entry. It keeps one record per body: inside, last traced centre, surface and cached shape.
+2. `physics::fluid` runs before the next step:
+   - buoyancy `ρ · V_cell · submerged · g · dt` at each cell of a 3×3×3 grid of the body's box, over the hull volume;
+   - vertical drag with the full water density;
+   - the drag controller with density × submerged fraction, using the hull's projected areas, because brush solids store zero drag fractions.
+3. Entries that pass the 0.5 s guard get FluidStartTouch's damping, using the retail drag bases.
+
+Verification: unit tests for the Archimedes draft, sinking under drag, righting and entry damping; a packaged crate drop in d1_canals_03; timing on d1_canals_03, d1_canals_01 and a dry map. Native comparison of rest heights and bob decay is not planned in this step.

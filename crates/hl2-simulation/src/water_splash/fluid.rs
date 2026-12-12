@@ -7,12 +7,16 @@
 //! weak one does nothing. An object's first touch is remembered for FLUID_TIME_MAX and any
 //! touch within FLUID_GUARD of it stays silent. An object's state when first seen awake
 //! is only recorded, so objects that start in water make no splash. Ragdoll parts never splash (PhysicsSplash
-//! returns for FVPHYSICS_PART_OF_RAGDOLL). Touching is the body's world bounds overlapping
-//! a water brush (the body's own box placed at its pose). The entry drag FluidStartTouch also applies is not modelled: bodies do
-//! not float.
+//! returns for FVPHYSICS_PART_OF_RAGDOLL; their guard is kept per ragdoll, as retail keeps
+//! it per entity). Touching is the body's world bounds overlapping a water brush (the
+//! body's own box placed at its pose). An entry that passes the guard also gets
+//! FluidStartTouch's damping, and the bodies touching water feed the next step's
+//! buoyancy (`physics::fluid`).
 use super::{Splash, SplashWorld, Water, SOUND};
-use crate::physics::{body_bounds, Physics, SCALE};
+use crate::physics::fluid::{BodyShape, Immersed};
+use crate::physics::{Physics, SCALE};
 use glam::{Mat3, Vec3};
+use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
 use std::collections::HashMap;
 
@@ -26,24 +30,50 @@ const SURFACE_REACH: f32 = 64.;
 /// The touch state of physics objects with water.
 #[derive(Clone, Debug, Default)]
 pub struct FluidTouches {
-    /// Whether each awake object seen so far touches water. The first sight only records
-    /// it: objects that start in water (spawned there, or woken there) do not splash.
-    touching: HashMap<RigidBodyHandle, bool>,
+    /// Every awake object seen so far.
+    bodies: HashMap<RigidBodyHandle, Tracked>,
     /// m_fluidEvents: each object's first remembered touch time.
-    events: HashMap<RigidBodyHandle, f64>,
+    events: HashMap<FluidKey, f64>,
+    /// The bodies touching water after the last step, for the next step's buoyancy.
+    pub immersed: Vec<Immersed>,
+    /// Entries this step that FluidStartTouch damps.
+    entering: Vec<RigidBodyHandle>,
     /// `watersplash` and `waterripple` effects dispatched, for reports.
     pub splashes: usize,
     pub ripples: usize,
 }
 
+/// What is known of one awake object.
+#[derive(Clone, Copy, Debug, Default)]
+struct Tracked {
+    /// Whether it touches water; the first sight only records it, so objects that start
+    /// in water (spawned there, or woken there) do not splash.
+    inside: Option<bool>,
+    /// Where its bounds were centred when last traced against the water: an awake body
+    /// that has not moved a unit since keeps its answer.
+    tested: Option<Vec3>,
+    /// The water surface height (and whether slime) under it while in water, traced when
+    /// it enters: a water volume's surface is flat.
+    surface: Option<(f32, bool)>,
+    /// Its shape, worked out once.
+    shape: Option<Option<BodyShape>>,
+}
+
+/// What the guard remembers a touch by: the entity, so one key for a whole ragdoll.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FluidKey {
+    Body(RigidBodyHandle),
+    Ragdoll(u64),
+}
+
 impl FluidTouches {
     /// DeltaTimeSinceLastFluid: the time since the remembered touch, remembering this one
     /// (and answering FLUID_TIME_MAX) when there is none. The time is never refreshed.
-    fn delta(&mut self, body: RigidBodyHandle, time: f64) -> f64 {
-        match self.events.get(&body) {
+    fn delta(&mut self, key: FluidKey, time: f64) -> f64 {
+        match self.events.get(&key) {
             Some(first) => time - first,
             None => {
-                self.events.insert(body, time);
+                self.events.insert(key, time);
                 FLUID_TIME_MAX
             }
         }
@@ -55,13 +85,24 @@ impl FluidTouches {
     }
     /// Records whether `body` touches water now; Some(entering) when that changed and the
     /// change splashes.
-    fn touch(&mut self, body: RigidBodyHandle, inside: bool, time: f64) -> Option<bool> {
-        let was = self.touching.insert(body, inside)?;
+    fn touch(
+        &mut self,
+        body: RigidBodyHandle,
+        key: FluidKey,
+        inside: bool,
+        time: f64,
+    ) -> Option<bool> {
+        let was = self
+            .bodies
+            .entry(body)
+            .or_default()
+            .inside
+            .replace(inside)?;
         if was == inside {
             return None;
         }
         // Start: silent under the guard; end: splashes past it (the same test).
-        (self.delta(body, time) >= FLUID_GUARD).then_some(inside)
+        (self.delta(key, time) >= FLUID_GUARD).then_some(inside)
     }
 }
 
@@ -81,8 +122,7 @@ impl FluidBody {
     /// The body's world bounds, velocity, mass and the box BestAxisMatchingNormal picks:
     /// the local axis nearest the surface normal is dropped, the next one projected
     /// onto the surface becomes the tangent.
-    pub fn of(body: &RigidBody, colliders: &ColliderSet) -> Option<Self> {
-        let local = body_bounds::local_bounds(body, colliders)?;
+    pub fn of(body: &RigidBody, local: &Aabb) -> Self {
         let world = local.transform_by(body.position());
         let rotation = Mat3::from_quat(*body.rotation());
         let best = (0..3)
@@ -95,14 +135,14 @@ impl FluidBody {
         let binormal = Vec3::Z.cross(rotation.col(next)).normalize_or(Vec3::Y);
         let tangent = binormal.cross(Vec3::Z).normalize_or(Vec3::X);
         let half = local.half_extents() / SCALE;
-        Some(Self {
+        Self {
             min: world.mins / SCALE,
             max: world.maxs / SCALE,
             velocity: body.linvel() / SCALE,
             mass: body.mass(),
             axes: [tangent, binormal],
             extents: [half[next], half[(next + 1) % 3]],
-        })
+        }
     }
 }
 
@@ -148,63 +188,111 @@ impl super::EnvSplashes {
 
 impl crate::entities::Scene {
     /// FluidStartTouch and FluidEndTouch for this step's awake physics objects, after the
-    /// rigid step. Nothing runs on maps without water.
-    pub fn fluid_splashes(&mut self, physics: &Physics) {
+    /// rigid step, and the bodies in water for the next step's buoyancy. Nothing runs on
+    /// maps without water.
+    pub fn fluid_splashes(&mut self, physics: &mut Physics) {
+        let touches = &mut self.env_splashes.fluid;
+        touches.immersed.clear();
         if self.trains.water.brushes().is_empty() {
             return;
         }
         let time = self.time;
+        touches.update(time);
+        touches.bodies.retain(|h, _| physics.bodies.contains(*h));
+        for (handle, body) in physics.bodies.iter() {
+            if !body.is_dynamic() || body.is_sleeping() || body.gravity_scale() <= 0. {
+                continue;
+            }
+            let ragdoll = physics.world_sides.ragdoll_bodies.get(&handle).map(|r| r.0);
+            self.fluid_touch(handle, body, &physics.colliders, ragdoll);
+        }
+        for handle in std::mem::take(&mut self.env_splashes.fluid.entering) {
+            physics.fluid_entry_damping(handle, modkit_core::movement::TICK);
+        }
+    }
+
+    /// One body's touch test: records it in water, and splashes on a guarded change.
+    fn fluid_touch(
+        &mut self,
+        handle: RigidBodyHandle,
+        body: &RigidBody,
+        colliders: &ColliderSet,
+        ragdoll: Option<u64>,
+    ) {
+        let touches = &mut self.env_splashes.fluid;
+        let tracked = touches.bodies.entry(handle).or_default();
+        let Some(shape) = *tracked
+            .shape
+            .get_or_insert_with(|| BodyShape::of(body, colliders))
+        else {
+            return;
+        };
+        let fluid = FluidBody::of(body, &shape.local);
         let water = Water {
             water: &self.trains.water,
             brush_hit: &|_, _| None,
         };
-        let touches = &mut self.env_splashes.fluid;
-        touches.update(time);
-        touches.touching.retain(|h, _| physics.bodies.contains(*h));
-        for (handle, body) in physics.bodies.iter() {
-            let splashing = body.is_dynamic() && !body.is_sleeping() && body.gravity_scale() > 0.;
-            if !splashing || physics.world_sides.ragdoll_bodies.contains_key(&handle) {
+        let center = (fluid.min + fluid.max) * 0.5;
+        let still = tracked
+            .tested
+            .is_some_and(|c| c.distance_squared(center) < 1.);
+        let inside = match tracked.inside {
+            Some(inside) if still => inside,
+            _ => {
+                tracked.tested = Some(center);
+                water.in_box(center, fluid.min - center, fluid.max - center)
+            }
+        };
+        let top = Vec3::new(center.x, center.y, fluid.max.z + SURFACE_REACH);
+        let bottom = Vec3::new(center.x, center.y, fluid.min.z - SURFACE_REACH);
+        let traced = || water.water_hit(top, bottom).map(|(s, slime)| (s.z, slime));
+        tracked.surface = if inside {
+            tracked.surface.or_else(traced)
+        } else {
+            None
+        };
+        // The height kept, the point moved with the body.
+        let hit = tracked
+            .surface
+            .map(|(z, slime)| (Vec3::new(center.x, center.y, z), slime));
+        if let Some((surface, _)) = hit {
+            touches.immersed.push(Immersed {
+                body: handle,
+                surface: surface.z,
+                shape,
+            });
+        }
+        let key = ragdoll.map_or(FluidKey::Body(handle), FluidKey::Ragdoll);
+        let time = self.time;
+        let Some(entering) = touches.touch(handle, key, inside, time) else {
+            return;
+        };
+        if entering {
+            touches.entering.push(handle);
+        }
+        let surface = hit.or_else(|| water.water_hit(top, bottom));
+        let (Some((surface, slime)), None) = (surface, ragdoll) else {
+            return;
+        };
+        for (position, scale, ripple_only) in self.env_splashes.physics_splash(&fluid, surface) {
+            let splash = self.env_splashes.add(Splash {
+                serial: 0,
+                time,
+                position,
+                scale,
+                slime: slime && !ripple_only,
+                ripple: Some(position),
+                ripple_only,
+            });
+            if splash.ripple_only {
+                self.env_splashes.fluid.ripples += 1;
                 continue;
             }
-            let Some(fluid) = FluidBody::of(body, &physics.colliders) else {
-                continue;
-            };
-            let center = (fluid.min + fluid.max) * 0.5;
-            let inside = water.in_box(center, fluid.min - center, fluid.max - center);
-            if self
-                .env_splashes
-                .fluid
-                .touch(handle, inside, time)
-                .is_none()
-            {
-                continue;
-            }
-            let top = Vec3::new(center.x, center.y, fluid.max.z + SURFACE_REACH);
-            let bottom = Vec3::new(center.x, center.y, fluid.min.z - SURFACE_REACH);
-            let Some((surface, slime)) = water.water_hit(top, bottom) else {
-                continue;
-            };
-            for (position, scale, ripple_only) in self.env_splashes.physics_splash(&fluid, surface)
-            {
-                let splash = self.env_splashes.add(Splash {
-                    serial: 0,
-                    time,
-                    position,
-                    scale,
-                    slime: slime && !ripple_only,
-                    ripple: Some(position),
-                    ripple_only,
-                });
-                if splash.ripple_only {
-                    self.env_splashes.fluid.ripples += 1;
-                    continue;
-                }
-                self.env_splashes.fluid.splashes += 1;
-                self.sounds.push(crate::sounds::SoundRequest {
-                    origin: Some(position),
-                    ..SOUND.into()
-                });
-            }
+            self.env_splashes.fluid.splashes += 1;
+            self.sounds.push(crate::sounds::SoundRequest {
+                origin: Some(position),
+                ..SOUND.into()
+            });
         }
     }
 }
