@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Bring the retail port order up to date
+
+- Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).
+- Changed — Updated the rope and refraction summaries in the retail backlog's port order.
+- Why — The work already in this branch had reached the detailed status rows, while the port order still listed the initial implementations as pending.
+- Tested how — Cross-checked the detailed rows and the rope and refraction MODLOG entries. Ran `git diff --check` and `python3 scripts/checks/architecture.py`.
+- Result — The port order now records both features as partial and identifies the outstanding work.
+- Still broken or not tested — Rope motion, remaining refraction features and breakable panes retain their existing status. Gameplay was **not tested** for this documentation edit.
+- Next — Use the detailed rows for the remaining work.
+
 ## 2026-12-12 — Flipbooks on the generic shaders
 
 - **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); two mapping subagents (same model) traced the base-texture path and listed the installed flipbooks.
