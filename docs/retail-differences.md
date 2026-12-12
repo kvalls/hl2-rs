@@ -169,7 +169,7 @@ implementation order and scene checks for these rendering and traversal gaps.
 | Player sounds | `HL2Player.UseDeny`, `SprintStart`, `SprintNoPower`. | Sprint plays the installed start and low-power cues. Failed Use plays the denial once on press. | Station 04 replay, carry and door controls | done (2026-12-12, MODLOG "Message and Use sounds") |
 | Occlusion | Sounds behind walls are attenuated. | Distance gain only. | DESIGN 12d | open |
 | Water steps (**partial**) | Wade and swim sounds depend on immersion. | Feet-depth steps use the water surface and waist-depth strokes play the owned `Player.Swim` cue. Exact wade cadence and entry/exit splashes remain open. | Canals | partial (2026-12-05) |
-| Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Sentences are never captioned; word time compression plays uncompressed. | features.md | open |
+| Sentence captions | HEV and NPC sentences are captioned (about 160 keys in `closecaption_english.txt`). | Done 2026-12-12: a played sentence shows its `closecaption` token for its `Len`; word time compression still plays uncompressed. | features.md | partial |
 
 ## Player systems
 

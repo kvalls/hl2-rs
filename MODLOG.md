@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Sentence captions
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `source_assets::vox::caption` reads a sentence's `{Len <s> closecaption <token>}` block. The host keeps it per loaded sentence and, when a `!NAME`/`#GROUP` sentence starts, queues that token's caption for `Len` seconds (not from the player, no caption radius: the engine captions every sentence channel it starts).
+- Why — HEV and NPC sentences played without captions.
+- Tested how — Unit test for the block parser. Owned-install test: HEV_AMO0 gives `hev.ammo_depleted` for 2.16 s, METROPOLICE_IDLE0 `npc_combine.radiochatter` for 1.5 s, HEV_AAx none; 352 loaded tokens, all in the installed dictionary except `NPC_MetroPolice.MoveAlong`, which retail cannot show either. Packaged macOS release run of the `bevy-pallet-kills-cop-physdamagescale1` replay with `+closecaption 1`: the dying cop's `*death*` (red) and the distant partner's `[Combine Radio: Requesting Backup]` both show; report `hud.captions.processed` 2. Validation passed; replays 115/116 in the full suite (`test_manhacks`, the rebels' seat walk, failed once under suite load and passed twice alone).
+- Result — Sentences are captioned. No per-frame cost: the token is looked up once per started sentence.
+- Still broken or not tested — Word time compression; a sentence whose block has `closecaption` without a token (none installed) would caption its word stream in retail and shows nothing here. Retail comparison and Windows **not tested**.
+- Next — Continue the retail-differences backlog.
+
 ## 2026-12-12 — Message and Use sounds
 
 - Agent/model — Codex desktop, GPT-6 family, exact model not recorded.

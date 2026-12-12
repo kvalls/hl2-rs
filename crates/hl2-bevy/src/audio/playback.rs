@@ -321,12 +321,16 @@ impl Audio {
         Some(path)
     }
 
-    /// A VOX sentence request ("!NAME" or "#GROUP"), rendered from preloaded words.
+    /// A VOX sentence request ("!NAME" or "#GROUP"), rendered from preloaded words. The
+    /// engine captions a sentence when its channel starts (VOX_LoadSound's `closecaption`,
+    /// through the client's EmitCloseCaption): no script caption flag and no caption radius,
+    /// only the server's audibility for who hears it.
     pub(super) fn emit_sentence(
         &mut self,
         commands: &mut Commands,
         request: &SoundRequest,
         paused: bool,
+        captions: &mut Vec<hl2_ui::closecaption::Request>,
     ) -> Option<String> {
         let Some((path, pcm)) = self.vox.render(&request.name) else {
             self.library
@@ -335,6 +339,9 @@ impl Audio {
             self.failed += 1;
             return None;
         };
+        let caption = self
+            .vox
+            .caption(&path, pcm.len() as f32 / super::wav::BACKEND_RATE as f32);
         let wav = match wav_bytes(&pcm, 1) {
             Ok(wav) => wav,
             Err(error) => {
@@ -408,6 +415,14 @@ impl Audio {
             .id();
         self.record(claim, player);
         self.requested += 1;
+        if let Some((token, duration)) = caption {
+            captions.push(hl2_ui::closecaption::Request {
+                token,
+                duration,
+                from_player: false,
+                gender: None,
+            });
+        }
         Some(path)
     }
 

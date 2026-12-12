@@ -556,7 +556,7 @@ pub fn queue(
         }
         if request.name.starts_with('!') || request.name.starts_with('#') {
             if audio
-                .emit_sentence(&mut commands, &request, paused)
+                .emit_sentence(&mut commands, &request, paused, &mut captions)
                 .is_none()
             {
                 game.unplayed_sounds += 1;
@@ -759,6 +759,35 @@ mod tests {
         }
         None
     }
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn installed_sentences_caption_their_closecaption_tokens() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let vox = Vox::load(&vfs, &Default::default(), &Default::default()).unwrap();
+        assert_eq!(
+            vox.caption("!HEV_AMO0", 0.),
+            Some(("hev.ammo_depleted".into(), 2.16))
+        );
+        assert_eq!(
+            vox.caption("!METROPOLICE_IDLE0", 0.),
+            Some(("npc_combine.radiochatter".into(), 1.5))
+        );
+        // HEV_AAx (the bell) has no caption block.
+        assert_eq!(vox.caption("!HEV_AAx", 0.), None);
+        // The loaded caption tokens and the installed dictionary.
+        let dictionary = source_assets::captions::Captions::load(&vfs, "english").unwrap();
+        let missing: Vec<_> = (vox.captions.values())
+            .filter(|(token, _)| dictionary.get(&token.to_ascii_lowercase()).is_none())
+            .collect();
+        assert!(vox.captions.len() >= 300, "{}", vox.captions.len());
+        // One installed sentence names a token the dictionary lacks: it shows nothing.
+        assert_eq!(
+            missing,
+            [&("NPC_MetroPolice.MoveAlong".to_owned(), Some(1.5))]
+        );
+    }
+
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn installed_hev_sentences_match_their_authored_lengths() {
