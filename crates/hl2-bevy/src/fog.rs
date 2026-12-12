@@ -63,7 +63,7 @@ fn to_distance_fog(resolved: Option<&ResolvedFog>) -> DistanceFog {
     }
 }
 
-fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
+pub(crate) fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
     a.color == b.color
         && a.directional_light_exponent == b.directional_light_exponent
         && match (&a.falloff, &b.falloff) {

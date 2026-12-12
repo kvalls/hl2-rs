@@ -18,10 +18,19 @@ pub struct Water {
     pub scroll: Vec2,
     pub layers: [Vec2; 2],
     pub distortion: f32,
+    /// `$reflectamount`: how far the normal map shifts the planar reflection lookup.
     pub reflect: f32,
     pub density: f32,
     pub cheap: [f32; 2],
     pub refract: bool,
+    /// `$forcecheap`: no refraction or reflection, opaque cubemap water.
+    pub force_cheap: bool,
+    /// `$forceexpensive`: the planar reflection at every Water detail setting.
+    pub force_expensive: bool,
+    /// `$reflecttexture` names a reflection target.
+    pub reflect_texture: bool,
+    /// `$reflectentities`: the reflection shows entities at Reflect world too.
+    pub reflect_entities: bool,
     pub lod_proxy: bool,
     pub above_water: bool,
     pub has_envmap: bool,
@@ -87,13 +96,17 @@ impl Water {
                 Vec2::new(x, y)
             }),
             distortion: number("$refractamount", 0.05).clamp(0., 0.2),
-            reflect: number("$reflectamount", 0.8).clamp(0., 1.),
+            reflect: number("$reflectamount", 0.8).clamp(0., 8.),
             density: 64. / (fog_end - number("$fogstart", 0.)).max(16.),
             cheap: [
                 number("$cheapwaterstartdistance", 1000.),
                 number("$cheapwaterenddistance", 2000.),
             ],
             refract: number("$forcecheap", 0.) == 0. && p.contains_key("$refracttexture"),
+            force_cheap: number("$forcecheap", 0.) != 0.,
+            force_expensive: number("$forceexpensive", 0.) != 0.,
+            reflect_texture: p.contains_key("$reflecttexture"),
+            reflect_entities: number("$reflectentities", 0.) != 0.,
             lod_proxy: def
                 .proxies
                 .iter()
@@ -105,26 +118,20 @@ impl Water {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct PreparedWater {
     pub draws: Vec<WaterDraw>,
-    pub detail: hl2_ui::config::WaterDetail,
     pub frames: NormalFrames,
-}
-
-impl Default for PreparedWater {
-    fn default() -> Self {
-        Self {
-            draws: Vec::new(),
-            detail: hl2_ui::config::WaterDetail::Simple,
-            frames: NormalFrames::new(),
-        }
-    }
+    /// Texture picmip, which shrinks the reflection target as it does `_rt_WaterReflection`.
+    pub picmip: i32,
 }
 
 pub(crate) struct WaterDraw {
     pub has_normal: bool,
     pub name: String,
     pub centre: glam::Vec3,
+    /// The surface's bounds (Source units).
+    pub bounds: (glam::Vec3, glam::Vec3),
     pub mesh: Mesh,
     pub spec: Water,
     pub background: bool,
@@ -136,7 +143,6 @@ impl PreparedWater {
     pub fn build(
         world: &World,
         materials: &BTreeMap<String, MaterialData>,
-        detail: hl2_ui::config::WaterDetail,
         (vfs, picmip): (&Vfs, i32),
     ) -> Self {
         let mut decoded = BTreeMap::<String, Option<Frames>>::new();
@@ -182,6 +188,7 @@ impl PreparedWater {
                     name: surface.material.clone(),
                     has_normal: material.base.is_some(),
                     centre: (lo + hi) * 0.5,
+                    bounds: (lo, hi),
                     mesh: crate::rendering::mesh_from_surface(surface, material),
                     spec,
                     background: surface.background,
@@ -195,8 +202,8 @@ impl PreparedWater {
             .collect();
         Self {
             draws,
-            detail,
             frames,
+            picmip,
         }
     }
 }

@@ -3715,3 +3715,42 @@ Plan:
 3. Entries that pass the 0.5 s guard get FluidStartTouch's damping, using the retail drag bases.
 
 Verification: unit tests for the Archimedes draft, sinking under drag, righting and entry damping; a packaged crate drop in d1_canals_03; timing on d1_canals_03, d1_canals_01 and a dry map. Native comparison of rest heights and bob decay is not planned in this step.
+
+## Water reflections and the Water detail setting (bounded plan, 2026-12-12)
+
+Retail (Source SDK `game/client/viewrender.cpp` DetermineWaterRenderInfo and the reflection view, `materialsystem/stdshaders/water.cpp`, `water_ps2x_helper.h`, `WaterCheap_ps2x.fxc`):
+- **Planar reflection** needs all three:
+  - the setting is Reflect world or Reflect all (`r_waterforceexpensive`), or the material sets `$forceexpensive 1`;
+  - the material has `$reflecttexture`;
+  - the material does not set `$forcecheap`.
+- **Entities in the reflection:** Reflect all (`r_waterforcereflectentities`) or `$reflectentities 1`. Otherwise the reflection draws world brushes only, plus the 2D skybox; never the 3D skybox.
+- **Refraction ignores the setting.** Simple reflections still refract.
+- **The cubemap pass** draws only without a planar reflection. It blends over refraction by `saturate(fresnel + cheap-distance ramp)`.
+- **`$reflectamount` is a distortion scale** for the reflection lookup, not a blend weight. A planar reflection mixes with refraction by Fresnel.
+- **The reflection target** is `_rt_WaterReflection`, 1024² shrunk by picmip, drawn from the eye mirrored across the surface and clipped 2 units below it.
+- **Installed materials:** 69 Water VMTs, of which 42 set `$forceexpensive 1` (canals, coast, wasteland, riverbed). 35 have `$reflecttexture`, and 7 set `$reflectentities 1`. So most campaign water reflects even at Simple.
+
+Plan:
+1. `rendering/water/reflection.rs` holds:
+   - a pure mode decision with table tests;
+   - one reflection camera and one 2D-sky camera into a 1024² (picmip) image;
+   - per frame, the nearest reflecting top surface below the eye that lies in the frustum and the PVS. Both cameras are off when there is none, so nothing is paid.
+2. **Layers.**
+   - Water moves to its own layer, which the reflection never sees; the main and monitor views add it.
+   - World brush draws add a reflect-world layer. Reflect all uses the main view's layers without water.
+3. **PVS.** The reflection's PVS comes from a point just above the surface, as retail uses the water leaf, not the mirrored eye (often in solid, which would turn culling off).
+4. **Shader.**
+   - The planar sample at the mirrored screen position, offset by bump × `$reflectamount`, mixed by Fresnel.
+   - The cubemap pass by Fresnel plus the cheap ramp.
+   - `$forcecheap` water is opaque, mixing fog and cubemap by Fresnel.
+   - The setting no longer turns refraction off.
+5. **Settings.** The decision reads the Water detail setting every frame (the console cvars write the same field). The development status hint is then removed.
+
+Verification:
+- unit tests for the decision and the mirror;
+- packaged captures at the three settings on a `$forceexpensive` canal, a non-forced reflecting material and a `$reflectentities` material;
+- frame time at each setting on two water maps and a dry map;
+- PVS counts with the reflection active;
+- replays.
+
+Not in this step: the intersection view, the underwater overlay and depth-faded shores. Monitor views of reflecting water sample the main view's reflection.

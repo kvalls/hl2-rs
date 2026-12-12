@@ -33,6 +33,11 @@ pub struct Sky {
     error: Option<String>,
 }
 impl Sky {
+    /// Whether the eye sees any sky and the map has 2D sky faces: a water reflection then
+    /// draws the 2D skybox (the SDK's reflection view never draws the 3D one).
+    pub fn draws_2d(&self) -> bool {
+        self.visible.background_visible() && !self.faces.is_null()
+    }
     pub fn new(
         bsp: Bsp,
         background: Option<modkit_core::BackgroundCamera>,

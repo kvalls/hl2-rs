@@ -152,7 +152,7 @@ fn spawn_intro_camera(
             ..default()
         },
         RenderTarget::Image(image.into()),
-        RenderLayers::layer(0).with(5),
+        RenderLayers::from_layers(&[0, 5, crate::rendering::water::WATER_LAYER]),
         (
             crate::tonemap::PASSTHROUGH,
             bevy::camera::Exposure::default(),

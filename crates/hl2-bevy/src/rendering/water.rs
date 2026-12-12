@@ -1,10 +1,11 @@
-//! Water surface material using the opaque scene and the map's cubemap samples.
+//! Water surface material: the opaque scene behind it, the planar reflection ([`reflection`])
+//! or the map's cubemap.
 use crate::assets::water::PreparedWater;
 use bevy::{
     app::{App, Plugin, Update},
     asset::{Asset, Assets, Handle},
     camera::visibility::RenderLayers,
-    ecs::system::{Commands, Local, Res, ResMut},
+    ecs::system::Commands,
     image::Image,
     light::NotShadowCaster,
     material::AlphaMode,
@@ -21,7 +22,9 @@ use bevy::{
     },
     shader::ShaderRef,
 };
-use hl2_ui::config::WaterDetail;
+
+mod reflection;
+pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection};
 
 #[derive(Clone, Debug, ShaderType)]
 struct Params {
@@ -30,7 +33,8 @@ struct Params {
     reflect: Vec4,
     scroll: Vec4,
     range: Vec4,
-    /// An AnimatedTexture on `$normalmap`: x frames a second, y frame count (1: none).
+    /// An AnimatedTexture on `$normalmap`: x frames a second, y frame count (1: none); z 1 with
+    /// a cubemap; w 1 while this surface shows the planar reflection.
     anim: Vec4,
 }
 
@@ -52,15 +56,21 @@ struct WaterMaterial {
     /// The shared material rows, for their scene clock ([`crate::material_slots`]).
     #[storage(7, read_only, visibility(fragment))]
     rows: Handle<bevy::render::storage::ShaderBuffer>,
+    /// The planar reflection target (a placeholder on maps without reflecting water).
+    #[texture(8)]
+    #[sampler(9)]
+    reflection: Handle<Image>,
+    /// `$refracttexture` without `$forcecheap`: refraction at every Water detail setting.
     refractive: bool,
-    can_refract: bool,
+    /// `$forcecheap`: opaque, fog colour and cubemap mixed by Fresnel.
+    force_cheap: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct WaterKey(bool);
+struct WaterKey(bool, bool);
 impl From<&WaterMaterial> for WaterKey {
     fn from(material: &WaterMaterial) -> Self {
-        Self(material.refractive)
+        Self(material.refractive, material.force_cheap)
     }
 }
 
@@ -74,7 +84,7 @@ impl Material for WaterMaterial {
     }
 
     fn alpha_mode(&self) -> AlphaMode {
-        if self.refractive {
+        if self.refractive || self.force_cheap {
             AlphaMode::Opaque
         } else {
             AlphaMode::Blend
@@ -100,10 +110,13 @@ impl Material for WaterMaterial {
         // twice on one plane, up-facing with the top material and down-facing with
         // `$bottommaterial`, and drawing both made them z-fight.
         descriptor.primitive.front_face = bevy::render::render_resource::FrontFace::Ccw;
-        if key.bind_group_data.0
-            && let Some(fragment) = &mut descriptor.fragment
-        {
-            fragment.shader_defs.push("SOURCE_WATER_REFRACT".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            if key.bind_group_data.0 {
+                fragment.shader_defs.push("SOURCE_WATER_REFRACT".into());
+            }
+            if key.bind_group_data.1 {
+                fragment.shader_defs.push("SOURCE_WATER_FORCE_CHEAP".into());
+            }
         }
         Ok(())
     }
@@ -113,26 +126,17 @@ pub(crate) struct WaterPlugin;
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
         let _ = app.try_register_required_components::<Camera3d, ScreenSpaceTransmission>();
+        use bevy::ecs::schedule::IntoScheduleConfigs;
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
-            .add_systems(Update, sync_water_detail);
-    }
-}
-
-fn sync_water_detail(
-    console: Option<Res<crate::ui_host::Console>>,
-    mut materials: ResMut<Assets<WaterMaterial>>,
-    mut previous: Local<Option<WaterDetail>>,
-) {
-    let Some(console) = console else { return };
-    let detail = console.source.config.video.advanced.water_detail;
-    let expensive = detail != WaterDetail::Simple;
-    if previous
-        .replace(detail)
-        .is_none_or(|p| (p != WaterDetail::Simple) != expensive)
-    {
-        for (_, material) in materials.iter_mut() {
-            material.refractive = material.can_refract && expensive;
-        }
+            .add_systems(
+                Update,
+                reflection::present
+                    .after(crate::fog::present)
+                    .after(crate::sky::present)
+                    .run_if(
+                        bevy::ecs::schedule::common_conditions::resource_exists::<crate::sky::Sky>,
+                    ),
+            );
     }
 }
 
@@ -144,11 +148,7 @@ fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
             -spec.density
         }),
         refract: Vec3::from_array(spec.refract_tint).extend(spec.distortion),
-        reflect: Vec3::from_array(spec.reflect_tint).extend(if has_cube {
-            spec.reflect
-        } else {
-            0.
-        }),
+        reflect: Vec3::from_array(spec.reflect_tint).extend(spec.reflect),
         scroll: Vec4::new(
             spec.scroll.x,
             spec.scroll.y,
@@ -161,7 +161,7 @@ fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
             spec.layers[1].x,
             spec.layers[1].y,
         ),
-        anim: Vec4::new(spec.frame_rate, 1., 0., 0.),
+        anim: Vec4::new(spec.frame_rate, 1., f32::from(u8::from(has_cube)), 0.),
     }
 }
 
@@ -270,11 +270,13 @@ pub(super) fn install(
         })
         .collect();
     commands.queue(move |world: &mut bevy::ecs::world::World| {
-        let detail = world
-            .get_resource::<crate::ui_host::Console>()
-            .map_or(prepared.detail, |c| {
-                c.source.config.video.advanced.water_detail
-            });
+        let reflection = if draws.iter().any(|(draw, ..)| reflects_ever(draw)) {
+            reflection::spawn(world, prepared.picmip)
+        } else {
+            world
+                .resource_mut::<Assets<Image>>()
+                .add(super::image(1, 1, vec![0; 4], true))
+        };
         let mut fallback = None;
         let (arrays, placeholder) = frame_arrays(world, &prepared.frames);
         for (draw, normal, reflected, mut params) in draws {
@@ -297,7 +299,6 @@ pub(super) fn install(
                     })
                     .clone()
             });
-            let can_refract = draw.spec.refract && !draw.background;
             let material = world
                 .resource_mut::<Assets<WaterMaterial>>()
                 .add(WaterMaterial {
@@ -306,22 +307,46 @@ pub(super) fn install(
                     reflected,
                     frames,
                     rows: crate::material_slots::MATERIAL_ROWS,
-                    refractive: can_refract && detail != WaterDetail::Simple,
-                    can_refract,
+                    reflection: reflection.clone(),
+                    refractive: draw.spec.refract && !draw.background,
+                    force_cheap: draw.spec.force_cheap,
                 });
-            let mesh = world.resource_mut::<Assets<Mesh>>().add(draw.mesh);
-            let mut entity = world.spawn((
-                crate::campaign::MapOwned,
-                Mesh3d(mesh),
-                MeshMaterial3d(material),
-                NotShadowCaster,
-                RenderLayers::layer(if draw.background { 4 } else { 0 }),
-            ));
-            if draw.background {
-                entity.insert(crate::sky::SkyDraw);
-            }
+            spawn_draw(world, draw, material);
         }
     });
+}
+
+/// Whether a surface can ever show the planar reflection (at Reflect all).
+fn reflects_ever(draw: &crate::assets::water::WaterDraw) -> bool {
+    !draw.background && reflection::mode(&draw.spec, hl2_ui::config::WaterDetail::All).reflect
+}
+
+/// One water surface: the 3D skybox's on the miniature-sky layer, the rest on the water layer
+/// with their spec and bounds for the reflection.
+fn spawn_draw(
+    world: &mut bevy::ecs::world::World,
+    draw: crate::assets::water::WaterDraw,
+    material: Handle<WaterMaterial>,
+) {
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(draw.mesh);
+    let mut entity = world.spawn((
+        crate::campaign::MapOwned,
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        NotShadowCaster,
+    ));
+    if draw.background {
+        entity.insert((RenderLayers::layer(4), crate::sky::SkyDraw));
+    } else {
+        entity.insert((
+            RenderLayers::layer(WATER_LAYER),
+            reflection::WaterSurface {
+                spec: draw.spec,
+                min: draw.bounds.0,
+                max: draw.bounds.1,
+            },
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -330,7 +355,7 @@ mod tests {
     use crate::assets::water::Water;
     use bevy::math::Vec2;
 
-    fn sample_spec(above_water: bool) -> Water {
+    pub(super) fn sample_spec(above_water: bool) -> Water {
         Water {
             fog: [0.02, 0.015, 0.008],
             refract_tint: [1.; 3],
@@ -342,6 +367,10 @@ mod tests {
             density: 0.25,
             cheap: [1000., 2000.],
             refract: true,
+            force_cheap: false,
+            force_expensive: false,
+            reflect_texture: true,
+            reflect_entities: false,
             lod_proxy: false,
             above_water,
             has_envmap: above_water,
@@ -370,35 +399,43 @@ mod tests {
     }
 
     #[test]
-    fn simple_water_alpha_blends_and_beneath_encodes_no_cube_and_negative_density() {
+    fn blend_modes_and_params_follow_the_material_not_the_setting() {
         let top = water_params(sample_spec(true), true);
         assert!(top.fog.w > 0.);
-        assert_eq!(top.reflect.w, 0.4);
-
-        assert_eq!(
-            top.anim,
-            Vec4::new(0., 1., 0., 0.),
-            "no animation: one frame"
-        );
+        assert_eq!(top.reflect.w, 0.4, "$reflectamount is the lookup shift");
+        assert_eq!(top.anim, Vec4::new(0., 1., 1., 0.), "one frame, a cubemap");
         let bottom = water_params(sample_spec(false), false);
         assert!(bottom.fog.w < 0.);
-        assert_eq!(bottom.reflect.w, 0.);
+        assert_eq!(bottom.anim.z, 0., "no cubemap");
 
-        let simple = WaterMaterial {
+        let refractive = WaterMaterial {
             params: top,
             normal: Handle::default(),
             reflected: Handle::default(),
             frames: Handle::default(),
             rows: Handle::default(),
-            refractive: false,
-            can_refract: true,
-        };
-        assert_eq!(simple.alpha_mode(), AlphaMode::Blend);
-
-        let world = WaterMaterial {
+            reflection: Handle::default(),
             refractive: true,
-            ..simple
+            force_cheap: false,
         };
-        assert_eq!(world.alpha_mode(), AlphaMode::Opaque);
+        assert_eq!(refractive.alpha_mode(), AlphaMode::Opaque);
+        let cheap = WaterMaterial {
+            refractive: false,
+            ..refractive.clone()
+        };
+        assert_eq!(
+            cheap.alpha_mode(),
+            AlphaMode::Blend,
+            "cubemap blended by alpha"
+        );
+        let forced = WaterMaterial {
+            force_cheap: true,
+            ..cheap
+        };
+        assert_eq!(
+            forced.alpha_mode(),
+            AlphaMode::Opaque,
+            "$forcecheap is opaque"
+        );
     }
 }

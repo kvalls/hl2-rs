@@ -149,7 +149,7 @@ fn development_only_and_stacked_hints_reuse_cached_text_and_keep_completed_contr
 fn disabled_subdialog_controls_show_status_and_popups_occlude_it() {
     let mut h = Harness::new();
     let mut res = (*resources()).clone();
-    let added = Layout::parse(br#"Root { WaterDetail { ControlName ComboBox xpos 20 ypos 50 wide 150 tall 24 enabled 0 } }"#).unwrap();
+    let added = Layout::parse(br#"Root { ShaderDetail { ControlName ComboBox xpos 20 ypos 50 wide 150 tall 24 enabled 0 } }"#).unwrap();
     res.layouts
         .get_mut("optionssubvideoadvanceddlg")
         .unwrap()

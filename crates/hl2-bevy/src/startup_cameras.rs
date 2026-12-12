@@ -88,6 +88,10 @@ pub(super) fn spawn(
         crate::fog::disabled_fog(),
         bevy::camera::Exposure::default(),
         tonemap::ToneMapped,
-        bevy::camera::visibility::RenderLayers::layer(0).with(5),
+        bevy::camera::visibility::RenderLayers::from_layers(&[
+            0,
+            5,
+            crate::rendering::water::WATER_LAYER,
+        ]),
     ));
 }

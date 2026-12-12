@@ -20,8 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Water uses the authored normal layers and cheap cubemap on every tier.
-// The transmissive tier also samples the opaque view behind the surface.
+// Water (Source SDK `materialsystem/stdshaders/water.cpp`, `water_ps2x_helper.h`,
+// `WaterCheap_ps2x.fxc`): the authored normal layers distort the opaque view behind the surface
+// (refraction at every Water detail setting) and, on the surface the reflection camera mirrors,
+// the planar reflection, mixed by Fresnel. Other surfaces take the cheap pass instead: the
+// cubemap blended by Fresnel plus the cheap-water distance ramp. `$forcecheap` water is opaque,
+// fog colour and cubemap mixed by Fresnel.
 import package::shaders::source_fog as scene_fog;
 import bevy_pbr::render::{
     forward_io::VertexOutput,
@@ -30,10 +34,12 @@ import bevy_pbr::render::{
 struct Params {
     fog: vec4<f32>,
     refract: vec4<f32>,
+    // rgb $reflecttint, w $reflectamount (the planar lookup's shift).
     reflect: vec4<f32>,
     scroll: vec4<f32>,
     range: vec4<f32>,
-    // AnimatedTexture on $normalmap: x frames a second, y frame count (1: none).
+    // AnimatedTexture on $normalmap: x frames a second, y frame count (1: none); z 1 with a
+    // cubemap; w 1 while this surface shows the planar reflection.
     anim: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
@@ -45,6 +51,9 @@ struct Params {
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var frame_sampler: sampler;
 // The shared material rows; the last holds the scene clock in seconds (it pauses with the game).
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var<storage, read> material_rows: array<vec4<f32>>;
+// The planar reflection: the scene mirrored across this surface, already exposed.
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var reflection_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var reflection_sampler: sampler;
 
 // The normal map, or the frame trunc(rate * time) mod count of an animated one.
 fn normal_texel(uv: vec2<f32>, time: f32) -> vec3<f32> {
@@ -87,10 +96,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let above_water = params.fog.w >= 0.0;
     let density = abs(params.fog.w);
     let fog = params.fog.rgb * vb::view.exposure;
+    let has_cube = params.anim.z > 0.5;
     let reflected = cube * params.reflect.rgb * vb::view.exposure;
     let far_weight = smoothstep(params.range.x, params.range.y, dist);
+    // The cheap pass's alpha: Fresnel plus the linear cheap-water distance ramp.
+    let ramp = clamp((dist - params.range.x) / max(params.range.y - params.range.x, 1.0), 0.0, 1.0);
+    let cheap_alpha = clamp(f + ramp, 0.0, 1.0);
+    let screen = (in.position.xy - vb::view.viewport.xy) / vb::view.viewport.zw;
+    // The planar reflection at the mirrored screen position, shifted by the normal map.
+    let planar_uv = clamp(
+        vec2(screen.x, 1.0 - screen.y) + bump.xy * min(params.reflect.w, 0.2),
+        vec2(0.001),
+        vec2(0.999),
+    );
+    let planar = textureSampleLevel(reflection_texture, reflection_sampler, planar_uv, 0.0).rgb
+        * params.reflect.rgb;
+    let mirrored = params.anim.w > 0.5;
     @if(SOURCE_WATER_REFRACT) {
-        let screen = (in.position.xy - vb::view.viewport.xy) / vb::view.viewport.zw;
         let uv = clamp(screen + bump.xy * params.refract.w, vec2(0.001), vec2(0.999));
         let scene = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, uv, 0.0).rgb;
         let fog_mix = select(
@@ -99,22 +121,26 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             above_water,
         );
         let color = mix(scene * params.refract.rgb, fog, fog_mix);
-        let lit = mix(color, reflected, params.reflect.w * (0.08 + 0.92 * f));
+        var lit = color;
+        if mirrored {
+            lit = mix(color, planar, f);
+        } else if has_cube {
+            lit = mix(color, reflected, cheap_alpha);
+        }
         return vec4(scene_fog::apply_fog_exposed(lit, p), 1.0);
     }
-    @if(!SOURCE_WATER_REFRACT) {
-        // Simple / Potato water: alpha-blend without a transmission copy so both top and
-        // bottom surfaces remain see-through at zero copy cost.
-        let ripple = 0.85 + 0.3 * clamp(dot(n, normalize(vec3(0.3, 1.0, 0.25))), 0.0, 1.0);
-        let surface = select(
-            mix(fog, reflected, params.reflect.w * (0.15 + 0.85 * f)),
-            fog * ripple,
-            params.reflect.w <= 0.0,
-        );
-        let top_base = clamp(density * 0.45 + 0.35, 0.35, 0.75);
-        let top_alpha = clamp(top_base + far_weight * (1.0 - top_base) + f * 0.35, 0.0, 0.96);
-        let bottom_alpha = clamp(0.22 + f * 0.45 + far_weight * 0.35, 0.22, 0.85);
-        let alpha = select(bottom_alpha, top_alpha, above_water);
+    @if(!SOURCE_WATER_REFRACT && SOURCE_WATER_FORCE_CHEAP) {
+        let surface = select(fog, mix(fog, reflected, f), has_cube);
+        return vec4(scene_fog::apply_fog_exposed(surface, p), 1.0);
+    }
+    @if(!SOURCE_WATER_REFRACT && !SOURCE_WATER_FORCE_CHEAP) {
+        // Water without refraction: the planar reflection, or the cubemap blended over what
+        // lies behind by the cheap pass's alpha.
+        if mirrored {
+            return vec4(scene_fog::apply_fog_exposed(planar, p), 1.0);
+        }
+        let surface = select(fog, reflected, has_cube);
+        let alpha = select(clamp(0.35 + far_weight * 0.65, 0.0, 1.0), cheap_alpha, has_cube);
         return vec4(scene_fog::apply_fog_exposed(surface, p), alpha);
     }
 }

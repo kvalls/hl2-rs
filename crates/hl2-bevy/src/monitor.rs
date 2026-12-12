@@ -72,6 +72,7 @@ type RenderResources<'w> = (
     Res<'w, Assets<rendering::SourceMaterial>>,
     Res<'w, crate::material_slots::MaterialSlots>,
     crate::tick_blend::Blend<'w>,
+    Option<Res<'w, rendering::water::WaterReflection>>,
 );
 /// Exit writer and optional diagnostics read by `monitor`.
 type ExitResources<'w> = (
@@ -100,7 +101,7 @@ pub(super) fn monitor(
     ): HostResources,
     mut control: ResMut<CaptureControl>,
     status: Res<Status>,
-    (adapter, pvs, tonemap, source_materials, material_slots, blend): RenderResources,
+    (adapter, pvs, tonemap, source_materials, material_slots, blend, water): RenderResources,
     (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures, flipbooks): DiagnosticQueries,
     (mut exit, performance, render_diagnostics, studio, frame): ExitResources,
 ) {
@@ -127,7 +128,7 @@ pub(super) fn monitor(
         report.simulation["gameplay"] = simulation.gameplay_report(&game);
         let (mismatches, owned_meshes, doors) =
             draw_consistency(&draws, &simulation, &game, blend.as_deref());
-        report.presentation = serde_json::json!({"source_visibility":pvs.report(),"owned_meshes":owned_meshes,"pose_or_visibility_mismatches":mismatches,"station_entrance_draws":doors,"hud":simulation.hud_report(&hud),"audio":audio.report(),"sky":sky.report(),"monitors":monitors.report(&game),"eyes":eyes.report(),"effects":effects.report(),"studio_decals":studio.report(),"console":console.report(),"campaign":campaign.report(),"tonemap":tonemap.report(),"shadows":shadows.as_deref().map(shadows::MapShadows::report),"flashlight":flashlight.report(game.scene.flashlight.state()),
+        report.presentation = serde_json::json!({"source_visibility":pvs.report(),"owned_meshes":owned_meshes,"pose_or_visibility_mismatches":mismatches,"station_entrance_draws":doors,"hud":simulation.hud_report(&hud),"audio":audio.report(),"sky":sky.report(),"monitors":monitors.report(&game),"eyes":eyes.report(),"effects":effects.report(),"studio_decals":studio.report(),"console":console.report(),"campaign":campaign.report(),"tonemap":tonemap.report(),"shadows":shadows.as_deref().map(shadows::MapShadows::report),"flashlight":flashlight.report(game.scene.flashlight.state()),"water_reflection":water.as_deref().map(rendering::water::WaterReflection::report),
         "lifecycle":{"map_entities":map_entities.iter().count(),"cameras":all_cameras.iter().count(),"live_mesh_assets":meshes.len(),"live_image_assets":images.len(),"material_slots":material_slots.len()}});
         report.presentation["two_texture_materials"] = material_proxies::report(
             two_textures.iter(),

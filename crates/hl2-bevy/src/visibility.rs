@@ -18,6 +18,10 @@ struct Tested {
     listed: bool,
     clusters: Vec<i16>,
 }
+/// A view whose PVS comes from this point (Source units) instead of its camera: a water
+/// reflection uses the water's, as its mirrored eye often lies in solid.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct PvsEye(pub glam::Vec3);
 #[derive(Component, Default)]
 pub struct PvsDraw {
     pub culled: bool,
@@ -204,7 +208,12 @@ type DrawItem = (
 pub fn present(
     mut visibility: ResMut<SourceVisibility>,
     game: Res<crate::gameplay::Gameplay>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
+    cameras: Query<(
+        &Camera,
+        &GlobalTransform,
+        Option<&RenderLayers>,
+        Option<&PvsEye>,
+    )>,
     mut draws: Query<DrawItem>,
     (performance, warmup): (
         Option<Res<crate::performance::Performance>>,
@@ -227,17 +236,11 @@ pub fn present(
     let mut unrestricted =
         visibility.disabled || visibility.index.is_none() || warmup.is_some_and(|w| w.active());
     if !unrestricted {
-        for (camera, transform, layers) in &cameras {
-            if !camera.is_active
-                || !layers
-                    .unwrap_or(&RenderLayers::default())
-                    .intersects(&world_layers)
-            {
+        for (camera, transform, layers, eye) in &cameras {
+            let Some(at) = view_point(camera, transform, layers, eye, &world_layers) else {
                 continue;
-            }
-            match visibility.row(glam::Vec3::from_array(
-                crate::bevy_to_source(transform.translation()).to_array(),
-            )) {
+            };
+            match visibility.row(at) {
                 Ok(Some(row)) => rows.push(row),
                 Ok(None) => unrestricted = true,
                 Err(error) => {
@@ -297,6 +300,27 @@ pub fn present(
         }
     }
     state.views = rows;
+}
+
+/// The point (Source units) whose PVS an active world view sees: its `PvsEye`, else its camera
+/// when it draws world layers; `None` for other views.
+fn view_point(
+    camera: &Camera,
+    transform: &GlobalTransform,
+    layers: Option<&RenderLayers>,
+    eye: Option<&PvsEye>,
+    world_layers: &RenderLayers,
+) -> Option<glam::Vec3> {
+    if !camera.is_active {
+        return None;
+    }
+    if let Some(eye) = eye {
+        return Some(eye.0);
+    }
+    layers
+        .unwrap_or(&RenderLayers::default())
+        .intersects(world_layers)
+        .then(|| glam::Vec3::from_array(crate::bevy_to_source(transform.translation()).to_array()))
 }
 
 /// World-space bounds of a draw's current `Aabb`, as a Source-space center and half extent.

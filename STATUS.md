@@ -3006,7 +3006,7 @@ Current private handoff: work/publishing/research-native-exit-continuation-20261
     - Model LOD: Retail decimation uses `.dx90.vtx` and StudioModel body part root LOD levels. In `hl2-bevy`, models render at base LOD 0 without mesh decimation.
     - Texture Picmip: Retail drops top-level mipmaps during VTF decompression/uploading (`mip_level = max(0, picmip)`). In `source-assets::vtf`, textures load full mip chains without bias.
     - Shader Detail: In retail Source, `mat_reducefillrate 1` disables specular highlights, lightmap bicubic filtering, and simplifies fragment programs. Bevy uses StandardMaterial PBR.
-    - Water Reflections: Retail executes separate planar mirror render passes with frustum clipping for world brushes (`r_waterforceexpensive 1`) and entities (`r_waterforcereflectentities 1`). Bevy does not run secondary planar water cameras.
+    - Water Reflections (implemented 2026-12-13): a mirrored camera renders world brushes (`r_waterforceexpensive 1` or `$forceexpensive`) and entities (`r_waterforcereflectentities 1` or `$reflectentities`) into a 1024² target for the nearest reflecting surface below the eye. See MODLOG "Planar water reflections".
     - Shadows: Retail renders dynamic depth map buffers for flashlight projection and character shadow textures. Bevy uses cascaded shadow maps for directional sunlight only.
 
 - **Video Advanced presentation options cvar parity & runtime status (`crates/hl2-ui`, `crates/hl2-bevy`):**

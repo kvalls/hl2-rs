@@ -78,6 +78,21 @@ fn insert_entity_draw(
     }
 }
 
+/// Monitor screens draw on layer 5, which the monitor camera skips; world brushes also on the
+/// layer a Reflect world water reflection draws.
+fn insert_layers(draw: &mut EntityCommands, cx: &MapDrawContext) {
+    use bevy::camera::visibility::RenderLayers;
+    let base = if cx.definition.camera { 5 } else { 0 };
+    if matches!(cx.owner, Owner::World) {
+        draw.insert(RenderLayers::from_layers(&[
+            base,
+            super::water::REFLECT_WORLD_LAYER,
+        ]));
+    } else if cx.definition.camera {
+        draw.insert(RenderLayers::layer(5));
+    }
+}
+
 pub(crate) fn insert_map_draw_components(
     draw: &mut EntityCommands,
     cx: &MapDrawContext,
@@ -128,8 +143,8 @@ pub(crate) fn insert_map_draw_components(
             color: cx.definition.tint,
             color2: cx.definition.camera_color2,
         });
-        draw.insert(bevy::camera::visibility::RenderLayers::layer(5));
     }
+    insert_layers(draw, cx);
     let two_texture = cx
         .definition
         .two_texture

@@ -25,7 +25,6 @@ pub const STATUS_SOUND_QUALITY: &str = "#HL2RS_StatusSoundQuality";
 pub const STATUS_LANGUAGE: &str = "#HL2RS_StatusLanguage";
 pub const STATUS_GAMEPAD: &str = "#HL2RS_StatusGamepad";
 pub const STATUS_SHADERS: &str = "#HL2RS_StatusShaders";
-pub const STATUS_WATER: &str = "#HL2RS_StatusWater";
 pub const STATUS_MULTICORE: &str = "#HL2RS_StatusMulticore";
 pub const STATUS_CLASSIC_EFFECTS: &str = "#HL2RS_StatusClassicEffects";
 pub const STATUS_AERO: &str = "#HL2RS_StatusAero";
@@ -44,7 +43,6 @@ pub const PLACEHOLDER_STRINGS: &[(&str, &str)] = &[
     ("HL2RS_StatusLanguage", "Not implemented: changing the spoken language does not switch voice audio yet."),
     ("HL2RS_StatusGamepad", "Not implemented: controller input and these controller settings are not connected yet."),
     ("HL2RS_StatusShaders", "Not implemented: shader quality does not change with this setting yet."),
-    ("HL2RS_StatusWater", "Partially implemented: Simple disables refraction; Reflect world and Reflect all both use refraction and cubemaps (no planar reflections yet)."),
     ("HL2RS_StatusMulticore", "Not implemented: this setting does not change how rendering work is shared across CPU cores."),
     ("HL2RS_StatusClassicEffects", "Not implemented: this setting does not switch between classic and updated effects yet."),
     ("HL2RS_StatusAero", "Not implemented: this setting does not change Windows desktop effects."),

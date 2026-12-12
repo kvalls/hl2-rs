@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-13 — Planar water reflections
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — Water reflects the scene, and the Water detail setting now follows retail (Source SDK `game/client/viewrender.cpp` DetermineWaterRenderInfo and CReflectionView, `materialsystem/stdshaders/water.cpp`, `WaterCheap_ps2x.fxc`).
+  - New `rendering::water::reflection`: a mirrored camera (eye mirrored across the water, pitch and roll flipped, an oblique near plane 2 units under the water) renders the 2D sky and world brushes into a 1024² target shrunk by texture picmip (`_rt_WaterReflection`). Entities and props join it on `Reflect all` or with `$reflectentities 1`. Only the nearest qualifying surface below the eye in view and in the PVS reflects; both cameras stay off otherwise.
+  - Planar reflection needs (`Reflect world`/`Reflect all` or `$forceexpensive`) and `$reflecttexture` and no `$forcecheap`, so canal and coast water (all `$forceexpensive`) reflect even on Simple.
+  - Refraction now runs at every setting, as in retail; before, Simple turned it off and blended the water. Other surfaces use the cheap pass: cubemap blended by Fresnel plus the cheap-water distance ramp. `$forcecheap` water is opaque.
+  - `$reflectamount` is the reflection lookup's shift by the normal map (it was misread as the cubemap weight). The shift is capped at 0.2 of the screen: that cap is ours, not retail's.
+  - Water draws move to their own layer (7), which the main, monitor and intro cameras draw and the reflection does not; world brushes also carry the reflection's layer (6). `visibility::PvsEye` gives the reflection the PVS of a point just above the water, since the mirrored eye is often in solid.
+  - The run report gains `water_reflection` (plane height, entities, frames with a reflection).
+  - The cyan development status on the Water detail option is removed.
+- Why — Owner request: water reflections, with the advanced Water detail setting wired as retail.
+- Tested how — Unit tests: the setting × material-key table, the mirrored eye and its clip plane, the surface pick. An owned-install census of the 69 Water VMTs (35 `$reflecttexture`, 42 `$forceexpensive`, 7 `$reflectentities`, 7 `$forcecheap`). Packaged macOS runs with `+r_waterforceexpensive` and `+r_waterforcereflectentities`:
+  - d1_canals_01 (`$forceexpensive` canal), eye (704 -600 -30), yaw 90, pitch -20: the report shows a reflection at z -96 on every frame at all three settings, with entities only on `Reflect all`. Captures show the walls and gate bars mirrored; the crates appear in the reflection only on `Reflect all`.
+  - d1_canals_11 spawn (`water_canals_water_murky`, not forced): Simple draws no planar reflection after warm-up, `Reflect world` reflects at z -960 on every frame. The capture shows the tunnel arch mirrored on `Reflect world` and the cubemap on Simple.
+
+  Frame time, mean of 2 rounds of 900 uncapped frames at 3456×2168, other settings Low, M1 Pro (before = e3914762):
+
+  | Scene | Simple | Reflect world | Reflect all |
+  |---|---|---|---|
+  | d1_canals_01 water view | 3.47 → 4.01 ms | 3.54 → 4.07 ms | 3.76 → 4.05 ms |
+  | d2_coast_01 spawn | 4.43 → 4.77 ms | 4.28 → 4.65 ms | 4.25 → 4.89 ms |
+  | d1_trainstation_02 (dry) | 2.95 → 3.04 ms | 2.95 → 3.01 ms | 3.03 → 3.01 ms |
+
+  The reflection view costs about 0.3–0.6 ms on a water map and nothing on a dry one. CPU time summed over threads rises about 2.3 ms per frame on water maps (13.3 → 15.6 ms), from the second view's culling and extraction. Simple on `$forceexpensive` water now pays for the reflection and refraction, as retail does.
+
+  Validation passed; replays 116/116.
+- Result — Water reflects the scene at the settings and on the materials retail uses, and the option is wired end to end (menu, config, `r_waterforceexpensive`, `r_waterforcereflectentities`).
+- Still broken or not tested — Not compared with a native capture. The 3D skybox is missing from reflections. Monitor and intro views sample the main view's reflection. Underwater fog and overlay, and depth-aware shores, remain open. Windows **not tested**.
+- Next — A native capture of d1_canals_01 at each setting.
+
 ## 2026-12-12 — Bodies float in water
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

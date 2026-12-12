@@ -88,7 +88,7 @@ pub fn install(
             ..default()
         },
         RenderTarget::Image(image.clone().into()),
-        RenderLayers::layer(0),
+        RenderLayers::layer(0).with(crate::rendering::water::WATER_LAYER),
         crate::tonemap::PASSTHROUGH,
         // Integer HDR draws monitor views before TurnOnToneMapping, after the previous main
         // view reset the scale to 1 (SDK viewrender.cpp 2080/2090/2214).

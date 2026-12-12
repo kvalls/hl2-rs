@@ -101,6 +101,7 @@ fn completed_features_have_no_development_status() {
         Binding::Slider(Value::Fov),
         Binding::Toggle(Toggle::Acceleration),
         Binding::Toggle(Toggle::ReverseMouse),
+        Binding::Choice(Choice::Advanced(AdvancedChoice::WaterDetail)),
     ] {
         assert_eq!(development(binding), None, "{binding:?}");
     }
@@ -110,7 +111,7 @@ fn completed_features_have_no_development_status() {
 fn unfinished_features_have_specific_localizable_status() {
     let localization = crate::gameui::localize::Localization::default();
     for binding in [
-        Binding::Choice(Choice::Advanced(AdvancedChoice::WaterDetail)),
+        Binding::Toggle(Toggle::MuteLoseFocus),
         Binding::Choice(Choice::Advanced(AdvancedChoice::ShaderDetail)),
         Binding::Choice(Choice::Speakers),
         Binding::Choice(Choice::AimAssist),
@@ -121,12 +122,7 @@ fn unfinished_features_have_specific_localizable_status() {
         assert_ne!(localization.text(token), token);
     }
     assert!(localization
-        .text(
-            development(Binding::Choice(Choice::Advanced(
-                AdvancedChoice::WaterDetail
-            )))
-            .unwrap(),
-        )
+        .text(development(Binding::Toggle(Toggle::MuteLoseFocus)).unwrap(),)
         .starts_with("Partially implemented:"));
     assert!(localization
         .text(
