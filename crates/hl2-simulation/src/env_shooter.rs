@@ -10,8 +10,11 @@
 //! otherwise CGib never thinks again and they stay. Point gibs (Simulation 0, InitPointGib)
 //! fly with gravity, bounce and also stay; here they are the same debris bodies spinning at
 //! RandomFloat(100, 200), RandomFloat(100, 300), 0 degrees/s (a deviation: VPhysics rather
-//! than MOVETYPE_FLYGRAVITY bounces). Not modeled: ragdoll (2) simulation, sprite (`.vmt`)
-//! gibs, flaming gibs (2), body groups, `shootsounds` materials.
+//! than MOVETYPE_FLYGRAVITY bounces). Ragdoll shooters (Simulation 2) CreateRagGib: the
+//! model becomes a client ragdoll at the shooter's origin and angles, pushed by the shot
+//! direction × speed × 200 ("assume a mass of 200"); its model is precached as a raggib
+//! template ([`ragdoll_models`]). Not modeled: sprite (`.vmt`) gibs, flaming gibs (2),
+//! body groups, `shootsounds` materials.
 use crate::entities::number;
 use glam::{Quat, Vec3};
 use modkit_core::World;
@@ -21,6 +24,9 @@ const REPEATABLE: u32 = 1;
 const STRICT_REMOVE: u32 = 4;
 const SIMULATE_POINT: i32 = 0;
 const SIMULATE_PHYSICS: i32 = 1;
+const SIMULATE_RAGDOLL: i32 = 2;
+/// CGibShooter::SpawnGib's assumed ragdoll mass.
+const RAGDOLL_MASS: f32 = 200.;
 
 #[derive(Clone, Debug)]
 struct Shooter {
@@ -32,8 +38,8 @@ struct Shooter {
     life: f32,
     delay: f32,
     flags: u32,
-    /// Point (`false`) or physics (`true`); ragdoll shooters are not kept.
-    physics: bool,
+    /// GIB_SIMULATE_POINT, _PHYSICS or _RAGDOLL.
+    simulation: i32,
     angles: Vec3,
     angular: f32,
     skin: i32,
@@ -58,11 +64,37 @@ pub struct GibShot {
     pub fade_time: f32,
 }
 
+/// One ragdoll a Simulation 2 shooter shot this tick (CreateRagGib), for the host.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RagdollShot {
+    pub shooter: usize,
+    pub model: String,
+    pub origin: Vec3,
+    /// The shooter's Source angles (pitch, yaw, roll degrees).
+    pub angles: Vec3,
+    pub force: Vec3,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct EnvShooters {
     shooters: BTreeMap<usize, Shooter>,
     seed: u64,
     pub shots: Vec<GibShot>,
+    pub ragdolls: Vec<RagdollShot>,
+}
+
+/// The models of the map's ragdoll shooters (CGibShooter::Precache of `shootmodel`).
+pub fn ragdoll_models(world: &World) -> Vec<String> {
+    let mut models: Vec<String> = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "env_shooter")
+        .filter(|e| number(e, "Simulation", 0.) as i32 == SIMULATE_RAGDOLL)
+        .filter_map(source_assets::models::shoot_model)
+        .collect();
+    models.sort();
+    models.dedup();
+    models
 }
 
 impl EnvShooters {
@@ -77,12 +109,16 @@ impl EnvShooters {
     pub fn spawn(&mut self, world: &World) {
         self.shooters.clear();
         self.shots.clear();
+        self.ragdolls.clear();
         for (id, e) in world.entities.iter().enumerate() {
             if e.class() != "env_shooter" {
                 continue;
             }
             let simulation = number(e, "Simulation", 0.) as i32;
-            if simulation != SIMULATE_POINT && simulation != SIMULATE_PHYSICS {
+            if !matches!(
+                simulation,
+                SIMULATE_POINT | SIMULATE_PHYSICS | SIMULATE_RAGDOLL
+            ) {
                 continue;
             }
             let gibs = number(e, "m_iGibs", 0.) as i32;
@@ -96,7 +132,7 @@ impl EnvShooters {
                 life: if life == 0. { 25. } else { life },
                 delay: number(e, "delay", 0.).max(0.),
                 flags: number(e, "spawnflags", 0.) as u32,
-                physics: simulation == SIMULATE_PHYSICS,
+                simulation,
                 angles: modkit_core::parse_vec3(e.get("gibangles").unwrap_or("0 0 0"))
                     .unwrap_or(Vec3::ZERO),
                 angular: number(e, "gibanglevelocity", 0.),
@@ -151,7 +187,8 @@ impl EnvShooters {
             + forward * self.random(-1., 1.) * variance
             + up * self.random(-1., 1.) * variance)
             .normalize_or_zero();
-        let physics = self.shooters[&id].physics;
+        let simulation = self.shooters[&id].simulation;
+        let physics = simulation == SIMULATE_PHYSICS;
         let angular = self.shooters[&id].angular;
         let spin = if physics {
             Vec3::new(self.random(0.1, 1.), self.random(0.1, 1.), 0.) * angular
@@ -164,7 +201,15 @@ impl EnvShooters {
             return false;
         };
         shooter.next_think = Some(time + f64::from(shooter.delay));
-        if !shooter.model.is_empty() {
+        if !shooter.model.is_empty() && simulation == SIMULATE_RAGDOLL {
+            self.ragdolls.push(RagdollShot {
+                shooter: id,
+                model: shooter.model.clone(),
+                origin,
+                angles: crate::projectiles::quat_angles(rotation),
+                force: dir * shooter.velocity * RAGDOLL_MASS,
+            });
+        } else if !shooter.model.is_empty() {
             self.shots.push(GibShot {
                 shooter: id,
                 model: shooter.model.clone(),
@@ -263,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn point_gibs_spin_like_init_point_gib_and_ragdoll_shooters_are_skipped() {
+    fn point_gibs_spin_like_init_point_gib_and_ragdoll_shooters_shoot_raggibs() {
         let mut point = world("0", "1");
         point.entities[0]
             .properties
@@ -282,8 +327,30 @@ mod tests {
         ragdoll.entities[0]
             .properties
             .retain(|(k, _)| k != "Simulation");
+        assert_eq!(ragdoll_models(&ragdoll), ["models/gibs/metal_gib1.mdl"]);
         shooters.spawn(&ragdoll);
-        assert!(!shooters.shoot(0, 0.));
+        assert!(shooters.shoot(0, 0.));
+        let turned = |_: usize| {
+            Some((
+                Vec3::Z * 10.,
+                crate::physics::angles(Vec3::new(0., 90., 0.)),
+            ))
+        };
+        assert_eq!(shooters.think(0., turned), vec![0], "one ragdoll, used up");
+        assert!(shooters.shots.is_empty(), "no gib");
+        let shot = &shooters.ragdolls[0];
+        assert_eq!(
+            (shot.origin, shot.model.as_str()),
+            (Vec3::Z * 10., "models/gibs/metal_gib1.mdl")
+        );
+        assert!(
+            (shot.angles - Vec3::new(0., 90., 0.)).length() < 1e-3,
+            "{:?}",
+            shot.angles
+        );
+        // CreateRagGib's force: direction x speed x the assumed mass of 200.
+        assert!((shot.force.length() - 200. * 200.).abs() < 1.);
+        assert!(shot.force.y > 0., "along the turned shooter's forward");
     }
 
     #[test]

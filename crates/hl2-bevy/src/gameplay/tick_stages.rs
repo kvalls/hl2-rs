@@ -553,6 +553,11 @@ impl Gameplay {
             physics,
             self.scene.time,
         );
+        // CGibShooter's ragdoll shots (CreateRagGib).
+        for shot in std::mem::take(&mut self.scene.env_shooters.ragdolls) {
+            let (model, origin, angles) = (&shot.model, shot.origin, shot.angles);
+            self.spawn_raggib(model, origin, angles, shot.force, None, physics);
+        }
         self.ragdolls
             .spawn_props(&self.world, &mut self.scene, physics);
     }

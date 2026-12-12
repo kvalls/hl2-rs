@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-12 — env_shooter ragdoll shooters
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - env_shooter keeps Simulation 2 shooters. Their shots follow CGibShooter::SpawnGib GIB_SIMULATE_RAGDOLL: `CreateRagGib(shootmodel, origin, angles, direction × m_flVelocity × 200)` (the SDK's "assume a mass of 200").
+  - The host turns each shot into a raggib through the existing `spawn_raggib` / `Ragdolls::spawn_gib` path. It is a client ragdoll in the LRU, posed by sequence 0, with the force on the root solid as in RagdollCreate.
+  - Map load adds a hidden raggib template for each ragdoll shooter's model (`env_shooter::ragdoll_models`, from `append_required_pool`), like the zombie gib models (CGibShooter::Precache).
+- Why — 22 ragdoll shooters (6 in hl2: d1_canals_01a, d1_town_01, 01a and 05, d3_c17_13; the rest in the episodes) threw nothing during their scripted scenes.
+- Tested how:
+  - Validation passed; replays 116/116.
+  - The env_shooter unit test now checks the ragdoll shot: model, origin, the turned shooter's angles, force 40,000 along its forward, no physics gib, the shooter used up and the precached model list.
+  - Packaged macOS runs:
+    - d1_town_01a: firing `window_break_2_shooter_1` (speed 50) spawns one ragdoll; the capture shows the zombie slumped on the floor inside the window.
+    - d3_c17_13: `shoot_combinesoldier` (2 gibs, speed 400, variance 0.3) spawns 2 ragdolls. Its force of 80,000 flings them far, about 1,700 units and up to z 963. That is consistent with RagdollCreate's full force on the root plus a mass share on every other solid under the 2,000 units/s cap, but it has not been compared with native.
+  - No new render path, so no frame-time change is expected; not measured.
+- Result — Ragdoll shooters throw their bodies.
+- Still broken or not tested — m_flGibLife fades a raggib only when it cannot become a ragdoll; the LRU fade applies otherwise, as in retail. The `shootsounds` impact materials, native comparison of the d3_c17_13 flight and Windows are **not tested**.
+- Next — The small items: point gib bounce, glass crack variants, refract and two-texture flipbooks, the variable-rate scrolls.
+
 ## 2026-12-12 — Bullet water splashes
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

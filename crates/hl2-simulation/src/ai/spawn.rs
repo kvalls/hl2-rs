@@ -369,9 +369,11 @@ pub fn append_required_pool(
             }
         }
     }
-    for gib in dep_gibs {
-        if templates(world, &gib_label(gib)).is_empty() {
-            world.entities.push(gib_template_entity(gib));
+    let shooters = crate::env_shooter::ragdoll_models(world);
+    let gibs = dep_gibs.into_iter().map(str::to_owned).chain(shooters);
+    for gib in gibs {
+        if templates(world, &gib_label(&gib)).is_empty() {
+            world.entities.push(gib_template_entity(&gib));
         }
     }
 }
