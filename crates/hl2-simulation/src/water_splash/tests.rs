@@ -135,3 +135,22 @@ fn the_slowest_gout_is_the_largest_and_most_opaque() {
     assert_eq!(by_index(0, 255., 32.), 32.);
     assert_eq!(by_index(7, 1., 0.5), 1.);
 }
+
+#[test]
+fn shots_into_water_splash_at_the_surface_they_crossed() {
+    let down = Vec3::new(0.2, 0., -1.);
+    let pool = Pool { slime: true };
+    let hit = shot_surface(&pool, Vec3::new(5., 5., -59.), down);
+    assert_eq!(hit.map(|(p, slime)| (p.z, slime)), Some((0., true)));
+    assert_eq!(
+        shot_surface(&pool, Vec3::new(5., 5., 10.), down),
+        None,
+        "dry"
+    );
+    let under = shot_surface(&pool, Vec3::new(0., 0., -50.), Vec3::X);
+    assert_eq!(under, None, "fired under water");
+    let mut splashes = EnvSplashes::default();
+    let scales: Vec<f32> = (0..32).map(|_| splashes.shot_scale()).collect();
+    assert!(scales.iter().all(|s| (4. ..8.).contains(s)), "{scales:?}");
+    assert!(scales.windows(2).any(|w| w[0] != w[1]));
+}

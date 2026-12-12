@@ -35,6 +35,11 @@ const DIMINISH: u32 = 2;
 const MAX_DEPTH: f32 = 120.;
 /// How far the input's traces reach down.
 const TRACE_DOWN: f32 = 4096.;
+/// HandleShotImpactingWater's `gunshotsplash` scale range: every HL2 ammo type keeps the
+/// AmmoDef default splash sizes (Source SDK `game/shared/ammodef.h`).
+const SHOT_SCALE: (f32, f32) = (4., 8.);
+/// How far back along a shot its water surface is searched.
+const SHOT_REACH: f32 = 8192.;
 /// How long a dispatched splash stays listed for the host (it draws each once).
 const KEEP: f64 = 1.;
 
@@ -73,6 +78,8 @@ pub struct EnvSplashes {
     /// Splash inputs waiting for this tick's traces.
     pending: Vec<usize>,
     serial: u64,
+    /// The shot splashes' scale draws (xorshift; replays stay deterministic).
+    rng: u32,
     pub splashes: Vec<Splash>,
 }
 
@@ -126,22 +133,40 @@ impl EnvSplashes {
             let Some((position, scale, slime)) = splash_point(settings, at, world) else {
                 continue;
             };
-            self.serial += 1;
             let ripple = world
                 .water_hit(position + Vec3::Z * 8., position - Vec3::Z * 64.)
                 .map(|(surface, _)| surface);
-            let splash = Splash {
-                serial: self.serial,
-                time,
-                position,
-                scale,
-                slime,
-                ripple,
-            };
-            self.splashes.push(splash);
-            dispatched.push(splash);
+            dispatched.push(self.add(time, (position, scale, slime), ripple));
         }
         dispatched
+    }
+    fn add(
+        &mut self,
+        time: f64,
+        (position, scale, slime): (Vec3, f32, bool),
+        ripple: Option<Vec3>,
+    ) -> Splash {
+        self.serial += 1;
+        let splash = Splash {
+            serial: self.serial,
+            time,
+            position,
+            scale,
+            slime,
+            ripple,
+        };
+        self.splashes.push(splash);
+        splash
+    }
+    /// RandomFloat(min splash size, max splash size).
+    fn shot_scale(&mut self) -> f32 {
+        let mut x = self.rng.max(1);
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        let f = (x >> 8) as f32 / (1u32 << 24) as f32;
+        SHOT_SCALE.0 + (SHOT_SCALE.1 - SHOT_SCALE.0) * f
     }
 }
 
@@ -205,6 +230,41 @@ impl crate::entities::Scene {
             });
         }
     }
+}
+
+impl crate::entities::Scene {
+    /// CBaseEntity::HandleShotImpactingWater: a bullet whose trace ended in water or slime
+    /// splashes (`gunshotsplash`) where it crossed the surface, unless it started under
+    /// water. `end` is where the shot stopped and `direction` its travel.
+    pub fn shot_splash(&mut self, end: Vec3, direction: Vec3) {
+        let world = Water {
+            water: &self.trains.water,
+            brush_hit: &|_, _| None,
+        };
+        let Some((surface, slime)) = shot_surface(&world, end, direction) else {
+            return;
+        };
+        let scale = self.env_splashes.shot_scale();
+        let splash = (surface, scale, slime);
+        self.env_splashes.add(self.time, splash, Some(surface));
+        self.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(surface),
+            ..SOUND.into()
+        });
+    }
+}
+
+/// Where a shot that stopped at `end` entered water or slime (and whether slime): None
+/// when it stopped dry or started under water.
+fn shot_surface(world: &dyn SplashWorld, end: Vec3, direction: Vec3) -> Option<(Vec3, bool)> {
+    if !world.in_water(end) {
+        return None;
+    }
+    let back = end - direction.normalize_or_zero() * SHOT_REACH;
+    if world.in_water(back) {
+        return None;
+    }
+    world.water_hit(back, end)
 }
 
 /// The map's water brushes and solid brush trace.

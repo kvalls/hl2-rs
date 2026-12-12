@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Bullet water splashes
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `Scene::shot_splash` follows CBaseEntity::HandleShotImpactingWater. A player or NPC bullet whose impact lies in water or slime traces back along the shot to the surface it crossed. It dispatches `gunshotsplash` there: the water or slime splash with a ripple, and `Physics.WaterSplash`. The scale is a deterministic draw in [4, 8), the AmmoDef default every HL2 ammo type keeps. Shots fired from under water and melee hits do not splash.
+- Why — Shooting into the canals left no splash, only a decal at the bottom.
+- Tested how — Validation passed; replays 116/116. A unit test covers the surface found, a dry shot, a shot fired under water and the scale range. A packaged macOS run in d1_canals_03 fires one shot down into the water from the loadout: the capture shows the splash and ripple, and the report has the sound and its caption. The cost uses the splash path measured in the previous entry.
+- Result — Bullets splash in water and slime.
+- Still broken or not tested — Physics props entering water (PhysicsSplash) still make no splash; it needs a water-entry event from the physics. Native comparison and Windows **not tested**.
+- Next — env_shooter ragdoll simulation (22 entities), then prop water entry.
+
 ## 2026-12-12 — Slime splashes and particle runtime fixes
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

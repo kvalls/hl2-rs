@@ -368,6 +368,7 @@ impl Gameplay {
                 });
         }
         for (hit, direction) in bullets.impacts {
+            self.scene.shot_splash(hit.position, direction);
             self.impacts
                 .add_shot(hit, direction, &self.world, physics, &mut self.scene);
         }
@@ -723,6 +724,20 @@ impl Gameplay {
         }
     }
 
+    /// The player's bullet and melee hits: ammo crates opened by melee, water splashes,
+    /// impact effects and decals.
+    fn player_impacts(&mut self, physics: &Physics) {
+        for (hit, melee, direction) in self.inventory.impacts.drain(..) {
+            if melee && self.scene.is_ammo_crate(hit.entity) {
+                self.scene.sounds.push("HL2Player.Use".into());
+                self.scene.use_ammo_crate(&self.world, hit.entity);
+            } else if !melee {
+                self.scene.shot_splash(hit.position, direction);
+            }
+            self.impacts
+                .add_shot(hit, direction, &self.world, physics, &mut self.scene);
+        }
+    }
     pub(super) fn tick_sounds_and_decals(
         &mut self,
         physics: &mut Physics,
@@ -786,14 +801,7 @@ impl Gameplay {
                 }
             }
         }
-        for (hit, melee, direction) in self.inventory.impacts.drain(..) {
-            if melee && self.scene.is_ammo_crate(hit.entity) {
-                self.scene.sounds.push("HL2Player.Use".into());
-                self.scene.use_ammo_crate(&self.world, hit.entity);
-            }
-            self.impacts
-                .add_shot(hit, direction, &self.world, physics, &mut self.scene);
-        }
+        self.player_impacts(physics);
         // TraceBleed: blood on the world behind shot NPCs.
         for (hit, color) in self.inventory.blood.drain(..) {
             self.impacts
