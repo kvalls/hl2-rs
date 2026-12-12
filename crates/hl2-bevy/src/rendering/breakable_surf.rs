@@ -93,7 +93,7 @@ fn append_edges(surface: &mut Surface, grid: &Grid, face: &[Vertex; 3], origin: 
             let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
             for (side, column) in grid.edge_columns(x, y).into_iter().enumerate() {
                 let Some(column) = column else { continue };
-                let row = (x as usize * 7 + y as usize * 5 + side) % 3;
+                let row = edge_style(grid.pane_origin(x, y), side);
                 let base = surface.vertices.len() as u32;
                 for (i, (w, h)) in corners.into_iter().enumerate() {
                     let mut v = vertex(face, grid.pane_origin(w, h) - origin);
@@ -105,6 +105,19 @@ fn append_edges(surface: &mut Surface, grid: &Grid, face: &[Vertex; 3], origin: 
             }
         }
     }
+}
+
+/// The edge's style row (C_BreakableSurface::AddToRenderList: RandomInt(0, NUM_EDGE_STYLES - 1)
+/// per pane side, kept while the side keeps an edge): a hash of the pane's world position
+/// and side, so windows differ from each other and a rebuild keeps every style.
+fn edge_style(pane: glam::Vec3, side: usize) -> usize {
+    let [x, y, z] = pane.round().as_ivec3().to_array().map(|c| c as u32);
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    h ^= z.wrapping_mul(0xC2B2_AE3D) ^ (side as u32).wrapping_mul(0x27D4_EB2F);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h % 3) as usize
 }
 
 pub(crate) fn present(
@@ -155,5 +168,35 @@ pub(crate) fn present(
         let mut batch = Batch::default();
         batch.append(&surface, Mat4::IDENTITY, None);
         mesh.0 = meshes.add(batch.mesh());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edge_styles_vary_between_panes_and_windows_and_stay_put() {
+        let styles = |offset: glam::Vec3| -> Vec<usize> {
+            (0..6)
+                .flat_map(|x| (0..6).map(move |y| (x, y)))
+                .flat_map(|(x, y)| (0..4).map(move |side| (x, y, side)))
+                .map(|(x, y, side)| {
+                    let pane = offset + glam::Vec3::new(x as f32 * 12., 0., y as f32 * 12.);
+                    edge_style(pane, side)
+                })
+                .collect()
+        };
+        let window = styles(glam::Vec3::new(-512., 300., 64.));
+        for style in 0..3 {
+            let share = window.iter().filter(|s| **s == style).count();
+            assert!(share > 30, "style {style}: {share} of {}", window.len());
+        }
+        assert_eq!(window, styles(glam::Vec3::new(-512., 300., 64.)), "stable");
+        assert_ne!(
+            window,
+            styles(glam::Vec3::new(-512., 364., 64.)),
+            "another window"
+        );
     }
 }

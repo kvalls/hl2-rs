@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Glass edge styles vary per pane side
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — A broken pane's edge style row (one of the three installed `glassbroken_01..03` variants) came from `(x·7 + y·5 + side) mod 3`. That is a diagonal pattern, the same in every window. It now comes from a hash of the pane's world position and side. Retail's C_BreakableSurface::AddToRenderList picks RandomInt(0, 2) per pane side and keeps it while the side has an edge; the hash looks as random, differs per window and stays stable across mesh rebuilds without stored state.
+- Why — The "Edge variants are deterministic" note of the glass edges entry. This is a cosmetic fix.
+- Tested how — Unit test: all three styles are used over a 6×6 window, the result is stable, and another window differs. Validation passed; replays 116/116. The d3_c17_10a Shatter capture clears whole windows and shows no edge styles, so there is no visual capture. The cost is computed only when a window's mesh is rebuilt; nothing per frame.
+- Result — Broken windows no longer share one edge pattern.
+- Still broken or not tested — Native comparison **not tested**.
+- Next — Late-loaded two-texture models, refract tint flipbooks and per-side gib elasticity remain recorded gaps.
+
 ## 2026-12-12 — env_shooter point gibs fly and bounce as retail
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.
