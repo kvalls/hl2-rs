@@ -41,27 +41,42 @@ impl Flipbook {
     }
 }
 
-/// Shaders whose `$basetexture` flipbook this module animates; UnlitTwoTexture has its own
-/// (`material_proxies`), Water animates its normal map.
-const SHADERS: [&str; 3] = ["lightmappedgeneric", "unlitgeneric", "vertexlitgeneric"];
+/// Shaders whose base flipbook this module animates, with the texture and frame variables
+/// their AnimatedTexture drives: `$basetexture` / `$frame` on the generic shaders, and the
+/// `$normalmap` / `$bumpframe` that is Refract's base (refract_dx9_helper.cpp binds the normal
+/// map at `$bumpframe`). UnlitTwoTexture has its own (`material_proxies`), Water animates its
+/// normal map in an array texture.
+const SHADERS: [(&str, &str, &str); 4] = [
+    ("lightmappedgeneric", "$basetexture", "$frame"),
+    ("unlitgeneric", "$basetexture", "$frame"),
+    ("vertexlitgeneric", "$basetexture", "$frame"),
+    ("refract", "$normalmap", "$bumpframe"),
+];
 
-/// The flipbook a material asks for: an AnimatedTexture on `$basetexture` writing `$frame`.
+/// The flipbook a material asks for: an AnimatedTexture on its base writing the frame variable
+/// its shader reads.
 /// MaterialModify proxies can also set `$frame` from a control entity, and MaterialModifyAnimated
 /// runs its own clock from the entity's spawn time; those materials keep frame 0 (not a pure
 /// time flipbook).
 pub(super) fn candidate(definition: &Definition) -> Option<Flipbook> {
-    if !SHADERS
+    let (_, target, frame_var) = SHADERS
         .iter()
-        .any(|shader| definition.shader.eq_ignore_ascii_case(shader))
-        || definition
-            .proxies
-            .iter()
-            .any(|proxy| proxy.key.to_ascii_lowercase().starts_with("materialmodify"))
+        .find(|(shader, ..)| definition.shader.eq_ignore_ascii_case(shader))?;
+    if definition
+        .proxies
+        .iter()
+        .any(|proxy| proxy.key.to_ascii_lowercase().starts_with("materialmodify"))
     {
         return None;
     }
-    let proxy = AnimatedTexture::find(&definition.proxies, "$basetexture")?;
-    (proxy.frame_var == "$frame").then_some(Flipbook {
+    // tank_glass001 animates its normal map twice: at `$dudvframe` (DX8) and `$bumpframe`.
+    let proxy = definition
+        .proxies
+        .iter()
+        .filter_map(AnimatedTexture::parse)
+        .filter_map(Result::ok)
+        .find(|proxy| proxy.target == *target && proxy.frame_var == *frame_var)?;
+    Some(Flipbook {
         rate: proxy.rate,
         ..Flipbook::default()
     })
@@ -193,6 +208,27 @@ mod tests {
         let bump = r#"AnimatedTexture { animatedtexturevar "$bumpmap"
             animatedtextureframenumvar "$bumpframe" }"#;
         assert!(candidate(&definition("LightmappedGeneric", bump)).is_none());
+        let refract = r#"AnimatedTexture { animatedtexturevar "$NormalMap"
+            animatedtextureframenumvar "$BumpFrame" animatedtextureframerate 29 }"#;
+        let flipbook = candidate(&definition("Refract", refract)).expect("refract flipbook");
+        assert_eq!(flipbook.rate, 29.);
+        let tint = r#"AnimatedTexture { animatedtexturevar "$refracttinttexture"
+            animatedtextureframenumvar "$refracttinttextureframe" }"#;
+        assert!(
+            candidate(&definition("Refract", tint)).is_none(),
+            "tint slot not animated"
+        );
+        let dudv = r#"AnimatedTexture { animatedtexturevar "$normalmap"
+            animatedtextureframenumvar "$dudvframe" }"#;
+        assert!(
+            candidate(&definition("Refract", dudv)).is_none(),
+            "DX8 dudv frame"
+        );
+        let both = format!("{dudv} {refract}");
+        assert_eq!(
+            candidate(&definition("Refract", &both)).map(|f| f.rate),
+            Some(29.)
+        );
     }
 
     #[test]

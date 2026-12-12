@@ -100,6 +100,8 @@ pub fn report<'a>(
 pub struct FlipbookDraw {
     pub rate: f32,
     pub frames: Vec<Handle<Image>>,
+    /// The envmap mask is the base itself (Refract's normal map) and steps with it.
+    pub mask: bool,
 }
 
 /// Tags new draws of flipbook materials. Every draw is named after its material, so one system
@@ -133,6 +135,7 @@ pub fn tag_flipbooks(
             commands.entity(entity).insert(FlipbookDraw {
                 rate: flipbook.rate,
                 frames,
+                mask: definition.envmap_mask_path.as_deref() == Some(path),
             });
         }
     }
@@ -157,12 +160,27 @@ pub fn present_flipbooks(
             time,
             draw.frames.len(),
         );
-        let frame = &draw.frames[frame];
         if visibility.get()
-            && materials.get(&handle.0).is_some_and(|m| &m.base != frame)
+            && materials
+                .get(&handle.0)
+                .is_some_and(|m| draw.changes(m, frame))
             && let Some(mut m) = materials.get_mut(&handle.0)
         {
-            m.base = frame.clone();
+            draw.show(&mut m, frame);
+        }
+    }
+}
+
+impl FlipbookDraw {
+    /// Whether showing `frame` changes `material` (only a change rebuilds its bind group).
+    fn changes(&self, material: &SourceMaterial, frame: usize) -> bool {
+        material.base != self.frames[frame]
+    }
+    /// Binds `frame` as the base, and as the envmap mask when that is the base.
+    fn show(&self, material: &mut SourceMaterial, frame: usize) {
+        material.base = self.frames[frame].clone();
+        if self.mask {
+            material.envmap_mask = self.frames[frame].clone();
         }
     }
 }
@@ -188,4 +206,39 @@ pub fn flipbook_report<'a>(
         })
         .collect();
     serde_json::json!(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refract_flipbook_steps_its_envmap_mask_with_the_normal_map() {
+        let mut images = Assets::<Image>::default();
+        let frames: Vec<_> = (0..3).map(|_| images.add(Image::default())).collect();
+        let mut material = SourceMaterial {
+            base: frames[0].clone(),
+            envmap_mask: frames[0].clone(),
+            ..Default::default()
+        };
+        let mut draw = FlipbookDraw {
+            rate: 29.,
+            frames: frames.clone(),
+            mask: true,
+        };
+        assert!(!draw.changes(&material, 0));
+        assert!(draw.changes(&material, 2));
+        draw.show(&mut material, 2);
+        assert_eq!(
+            (&material.base, &material.envmap_mask),
+            (&frames[2], &frames[2])
+        );
+        draw.mask = false;
+        let plain_mask = material.envmap_mask.clone();
+        draw.show(&mut material, 1);
+        assert_eq!(
+            (&material.base, &material.envmap_mask),
+            (&frames[1], &plain_mask)
+        );
+    }
 }

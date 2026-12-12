@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-12 — Refract normal-map flipbooks
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed:
+  - Refract's base is its `$normalmap`. An AnimatedTexture on it that writes `$bumpframe` now runs through the generic base flipbook (`assets::flipbook`): frames decode once on the load worker and swap on a frame change.
+  - A Refract envmap mask is that same normal map. `FlipbookDraw::mask` swaps it with the base, so the reflection's mask and bend follow the frame.
+  - The DX8 `$dudvframe` proxy is ignored; tank_glass001 has both, so the proxy is matched on target and frame variable together.
+- Why — `dev/water_normal` (29 frames) and `portalrift_normal` (30 frames) stood still on the generator tubes (d1_trainstation_05), Breen's teleporter globe and the portal rift (d3_breen_01), and the episodes' teleport refractions.
+- Tested how:
+  - Unit tests: candidate selection (case, tint and dudv frames, two proxies on one map) and the mask swap.
+  - Validation passed; replays 116/116.
+  - Packaged d1_trainstation_05, camera at -6960 -1232 60 facing the tube: the report shows `tank_glass001` at frame 5 at 4.065 s (30 × 4.065 mod 29). The captures at frames 200 and 212 show the distortion pattern changing.
+  - d3_breen_01's report lists `tprings_globe` (29 frames) and `portalrift_sheet` (30 frames); they were not captured, because the globe rides the lift.
+- Frame time (M1 Pro, 1280×720, uncapped, 900 frames facing the tube, frame_total mean): same binary with the refract entry disabled 4.38 / 4.54 ms; with it 4.42 / 4.39 ms. That is within noise, so a bind-group rebuild 30 times a second does not register.
+- Result — Animated refraction on those materials.
+- Still broken or not tested — Tint-texture flipbooks (`$refracttinttextureframe`, episodes), native comparison and Windows are **not tested**.
+- Next — UnlitTwoTexture on models, point gib bounce, glass crack edges.
+
 ## 2026-12-12 — env_shooter ragdoll shooters
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.
