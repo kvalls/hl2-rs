@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Drop zero-area brush overlay contacts
+
+- Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).
+- Changed — Overlay clipping adds intersections only for edges that cross a clip line. A vertex already on the line is kept once.
+- Why — Edge-only and corner-only contacts must not generate overlay triangles. Duplicate vertices at clip boundaries could make an edge-only contact look like a polygon.
+- Tested how — On macOS arm64, the new test reproduced the edge-only failure before the fix. Afterward, `cargo test --locked --offline -p source-assets` passed all 155 active tests. `cargo test --locked --offline -p source-assets owned_trainstation_overlays -- --ignored` passed both owned-install overlay tests, including lightmapped fragment generation. Strict Clippy for all targets in the crate and `cargo fmt -p source-assets -- --check` passed.
+- Result — Edge-only and corner-only contacts emit no fragments. Existing positive-area overlay coverage and UV tests pass.
+- Still broken or not tested — Displacement overlays remain open. Packaged visual captures, frame timing and Windows runtime are **not tested**. Clipping runs during map construction.
+- Next — Reuse the drawn terrain triangles and their lightmap coordinates when the BSP loader is clear for displacement overlay work.
+
 ## 2026-12-12 — Bring the retail port order up to date
 
 - Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).

@@ -157,7 +157,8 @@ fn clip_to_triangle(polygon: &[Vec2], tri: [Vec2; 3]) -> Vec<Vec2> {
             if dp >= 0. {
                 out.push(p);
             }
-            if (dp >= 0.) != (dq >= 0.) {
+            // Endpoints on the clip line are already kept as vertices.
+            if (dp < 0. && dq > 0.) || (dp > 0. && dq < 0.) {
                 out.push(p.lerp(q, dp / (dp - dq)));
             }
         }
@@ -298,6 +299,18 @@ mod tests {
         // Tiny or edge-on faces produce nothing.
         assert!(o.fragments(&square(0.5, 0.), Vec3::Z).is_empty());
         assert!(o.fragments(&square(100., 0.), Vec3::X).is_empty());
+    }
+    #[test]
+    fn touching_a_face_edge_or_corner_produces_no_fragment() {
+        let overlay = flat_overlay([0., 1.], [0., 1.], false);
+        let face = square(8., 0.);
+        for offset in [Vec3::new(16., 0., 0.), Vec3::new(16., 12., 0.)] {
+            let touching_face: Vec<_> = face.iter().map(|p| p + offset).collect();
+            assert!(
+                overlay.fragments(&touching_face, Vec3::Z).is_empty(),
+                "zero-area contact at {offset:?} produced geometry"
+            );
+        }
     }
     #[test]
     fn flipped_basis_negates_v_and_quads_map_bilinearly() {
