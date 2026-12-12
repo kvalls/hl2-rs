@@ -1,3 +1,4 @@
+pub mod animated_texture;
 pub mod animation;
 pub mod bink;
 pub mod bsp;

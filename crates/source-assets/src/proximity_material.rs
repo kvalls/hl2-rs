@@ -112,12 +112,11 @@ impl Frames {
                     let source = read(&vars, "srcVar1")?;
                     (text(e, "resultVar")?, Op::Clamp { source, min, max })
                 }
-                "animatedtexture" => (
-                    text(e, "animatedTextureFrameNumVar")?,
-                    Op::Animated {
-                        rate: number(e, "animatedTextureFrameRate", 15.)?,
-                    },
-                ),
+                "animatedtexture" => {
+                    let proxy = crate::animated_texture::AnimatedTexture::parse(e)
+                        .context("AnimatedTexture proxy")??;
+                    (proxy.frame_var, Op::Animated { rate: proxy.rate })
+                }
                 _ => continue, // Other outputs do not participate in the frame expression.
             };
             vars.insert(result, Source::Result(out.ops.len()));

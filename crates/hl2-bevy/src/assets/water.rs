@@ -31,26 +31,10 @@ pub struct Water {
 
 /// The `TextureScroll` proxy driving `$bumptransform`: texture units a second along its angle
 /// (zero without one). Water and Refract scroll their normal maps by it.
-/// The AnimatedTexture proxy on `$normalmap` (Source SDK `materialsystem` CBaseAnimatedTextureProxy:
-/// frame trunc(rate · curtime) mod frames, `animatedtextureframerate` default 15); 0 without one
-/// or with a non-literal rate.
+/// The AnimatedTexture proxy on `$normalmap`: its frames a second (0 without one).
 fn normal_frame_rate(def: &Definition) -> f32 {
-    def.proxies
-        .iter()
-        .find(|proxy| {
-            proxy.key.eq_ignore_ascii_case("AnimatedTexture")
-                && proxy
-                    .get("animatedtexturevar")
-                    .and_then(|e| e.text())
-                    .is_some_and(|s| s.eq_ignore_ascii_case("$normalmap"))
-        })
-        .and_then(
-            |proxy| match proxy.get("animatedtextureframerate").and_then(|e| e.text()) {
-                None => Some(15.),
-                Some(text) => text.trim().parse::<f32>().ok().filter(|v| v.is_finite()),
-            },
-        )
-        .unwrap_or(0.)
+    source_assets::animated_texture::AnimatedTexture::find(&def.proxies, "$normalmap")
+        .map_or(0., |proxy| proxy.rate)
 }
 
 /// Every frame of an animated normal map, decoded once on the map worker (none for a
@@ -237,7 +221,8 @@ mod tests {
         let animated = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$normalmap"
             "animatedtextureframenumvar" "$bumpframe" "animatedtextureframerate" 30.00 } }"#;
         assert_eq!(rate(animated), 30.);
-        let default = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$NormalMap" } }"#;
+        let default = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$NormalMap"
+            "animatedtextureframenumvar" "$bumpframe" } }"#;
         assert_eq!(rate(default), 15., "the SDK's default rate");
         let base = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$basetexture" } }"#;
         assert_eq!(rate(base), 0., "only the normal map animates water");

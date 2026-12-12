@@ -65,6 +65,9 @@ impl ModelCache {
             if let Some(p) = material.base_path.as_deref() {
                 upload(material.base.take(), p, true, false);
             }
+            for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(&mut material) {
+                upload(Some(frame), &key, true, false);
+            }
             if let Some(p) = material.iris_path.as_deref() {
                 upload(material.iris.take(), p, false, false);
             }
@@ -157,6 +160,9 @@ pub(crate) fn prebuild_materials(
             true,
             false,
         );
+        for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(&mut material) {
+            convert(Some(frame), Some(&key), true, false);
+        }
         convert(
             material.iris.take(),
             material.iris_path.as_deref(),
@@ -188,6 +194,9 @@ pub(super) fn strip_pixels(material: &mut MaterialData) {
     material.envmap = None;
     material.envmap_mask = None;
     material.two_texture = None;
+    if let Some(flipbook) = &mut material.flipbook {
+        flipbook.frames = None;
+    }
     if let Some(d) = &mut material.detail {
         d.texture = None;
     }

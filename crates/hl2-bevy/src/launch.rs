@@ -201,7 +201,11 @@ pub(super) fn add_presentation_systems(app: &mut App) {
                 .after(sky::present)
                 .after(monitors::present),
             eyes::attention_pvs,
-            material_proxies::present,
+            (
+                material_proxies::present,
+                material_proxies::tag_flipbooks,
+                material_proxies::present_flipbooks.after(material_proxies::tag_flipbooks),
+            ),
             canvas_renderer::present
                 .after(flashlight::update)
                 .run_if(crate::isolation::run_hud),

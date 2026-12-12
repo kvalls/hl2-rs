@@ -93,3 +93,99 @@ pub fn report<'a>(
         .collect();
     serde_json::json!(entries)
 }
+
+/// A draw whose generic material steps through its `$basetexture` flipbook
+/// ([`crate::assets::flipbook`]): every frame's texture, frame 0 first.
+#[derive(Component)]
+pub struct FlipbookDraw {
+    pub rate: f32,
+    pub frames: Vec<Handle<Image>>,
+}
+
+/// Tags new draws of flipbook materials. Every draw is named after its material, so one system
+/// covers map, late-loaded and template draws alike.
+pub fn tag_flipbooks(
+    mut commands: Commands,
+    cache: Option<Res<crate::rendering::model_cache::ModelCache>>,
+    draws: Query<(Entity, &Name), Added<MeshMaterial3d<SourceMaterial>>>,
+) {
+    let Some(cache) = cache else { return };
+    for (entity, name) in &draws {
+        let Some(definition) = cache.definitions.get(name.as_str()) else {
+            continue;
+        };
+        let (Some(flipbook), Some(path)) = (
+            definition.flipbook.as_ref().filter(|f| f.count > 1),
+            definition.base_path.as_deref(),
+        ) else {
+            continue;
+        };
+        let frames = (0..flipbook.count)
+            .map(|i| match i {
+                0 => cache.textures.get(path).cloned(),
+                i => cache
+                    .textures
+                    .get(&crate::assets::flipbook::Flipbook::key(path, i))
+                    .cloned(),
+            })
+            .collect::<Option<Vec<_>>>();
+        if let Some(frames) = frames {
+            commands.entity(entity).insert(FlipbookDraw {
+                rate: flipbook.rate,
+                frames,
+            });
+        }
+    }
+}
+
+/// Shows each visible flipbook draw's frame trunc(rate · time) mod frames on the scene clock. A
+/// frame change rebuilds the material's bind group, so draws out of view keep their frame (one
+/// frame late when they come into view).
+pub fn present_flipbooks(
+    game: Res<Gameplay>,
+    draws: Query<(
+        &FlipbookDraw,
+        &MeshMaterial3d<SourceMaterial>,
+        &bevy::camera::visibility::ViewVisibility,
+    )>,
+    mut materials: ResMut<Assets<SourceMaterial>>,
+) {
+    let time = game.scene.time as f32;
+    for (draw, handle, visibility) in &draws {
+        let frame = source_assets::animated_texture::AnimatedTexture::frame(
+            draw.rate,
+            time,
+            draw.frames.len(),
+        );
+        let frame = &draw.frames[frame];
+        if visibility.get()
+            && materials.get(&handle.0).is_some_and(|m| &m.base != frame)
+            && let Some(mut m) = materials.get_mut(&handle.0)
+        {
+            m.base = frame.clone();
+        }
+    }
+}
+
+/// Each flipbook draw's frame (run reports).
+pub fn flipbook_report<'a>(
+    draws: impl Iterator<
+        Item = (
+            &'a bevy::ecs::name::Name,
+            &'a FlipbookDraw,
+            &'a MeshMaterial3d<SourceMaterial>,
+        ),
+    >,
+    materials: &Assets<SourceMaterial>,
+    time: f64,
+) -> serde_json::Value {
+    let entries: Vec<_> = draws
+        .filter_map(|(name, draw, handle)| {
+            let material = materials.get(&handle.0)?;
+            Some(serde_json::json!({"name":name.as_str(),"rate":draw.rate,
+                "frames":draw.frames.len(),
+                "frame":draw.frames.iter().position(|h|h==&material.base),"time":time}))
+        })
+        .collect();
+    serde_json::json!(entries)
+}

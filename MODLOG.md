@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-12 — Flipbooks on the generic shaders
+
+- **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); two mapping subagents (same model) traced the base-texture path and listed the installed flipbooks.
+- **Changed**:
+  - `source_assets::animated_texture::AnimatedTexture`: one parser for the AnimatedTexture proxy (target, frame variable, rate default 15) and its frame trunc(rate · t) mod frames. The water normal map and the proximity frame proxies now use it.
+  - `vtf::decode_gpu_frames_picmip`: every frame of a 2D texture in the format frame 0 has (block-compressed when allowed), within a byte budget.
+  - `assets/flipbook.rs`: a LightmappedGeneric, UnlitGeneric or VertexLitGeneric material whose AnimatedTexture writes `$frame` for `$basetexture` decodes all its base frames on the load worker (map materials and late-loaded models), charged to the map's decoded-texture budget. Materials with a MaterialModify or MaterialModifyAnimated proxy keep frame 0: a control entity can set their frame, or their clock starts at the entity's spawn.
+  - Frames 1.. upload beside the base under `<path>#flipbook<i>` on the map, late-model and prebuilt paths, so frame 0 stays the base's own handle and format.
+  - `material_proxies::tag_flipbooks` gives every new draw of such a material a `FlipbookDraw` (draws are named after their material, so map, late and template draws are covered by one system); `present_flipbooks` swaps the visible draws' base on a frame change on the scene clock. Run reports list them under `flipbook_materials`.
+- **Why**: backlog rank 15. Installed: Kleiner's server rack displays (`models/props_lab/servers_disp`, d1_trainstation_05 and d1_eli_01), Breen's screen static, the prison map display, the advisor blast and teleport eye effects, `monitor_lost`, scanner dots, the citadel lightning; all showed frame 0.
+- **Tested how**: 3 unit tests (parser and frame wrap, candidate shaders and exclusions, frame keys and single upload) and 1 owned-install test (`breenscreen_static01_` BC1 25 frames, `servers_disp` BC3 4 frames: format kept, frame 0 equals the static decode, frames differ, budget enforced). Packaged d1_trainstation_05 at the server rack (eye -6700 -1290 50, yaw 92): the run report gives frame 1 at 6.91 s and frame 2 at 7.14 s (trunc(6 t) mod 4), and the captures differ on the rack's third display with the same brightness. d1_eli_01 and d1_canals_06 tag their flipbooks. An adversarial review (two reviewers, one verifier each) found frame 0 charged twice to the decoded-texture budget, the budget pre-check sizing block-compressed frames as RGBA, frames copied per material over a shared texture and the map loader's budget argument ignored; all fixed (frames 1.. decoded once per texture and shared, charged once, checked in their kept format). Not fixed: two late-loaded materials over one animated texture in the same batch decode its frames twice (the upload keeps one). `validate.sh`; replay suite 114/114 before the review fixes and 114/114 (314 s) after.
+- **Frame time** (Apple M1 Pro, the server-rack view, 900 profiled frames, two alternating runs): 2.65 / 2.65 ms with the flipbook against 2.66 / 2.64 ms with a temporary build holding frame 0 (noise). The slice-3 upper bound (15 material rebuilds a second, +0.015 ms) bounds the swap cost, far under the plan's 0.3 ms threshold for array textures. The plan named d1_canals_06; its Breen screen is a scripted brush hidden at spawn, so it was not measured in view.
+- **Still broken or not tested**: MaterialModifyAnimated flipbooks (8 materials: silo countdowns, Episode One Combine displays, power box bars) stay on frame 0; Modulate and Sprite flipbooks are left to the sprite item; native comparison **not tested**.
+- **Next**: the next open rows of docs/retail-differences.md.
+
 ## 2026-12-12 — UnlitTwoTexture flipbooks and a scene clock for shader proxies
 
 - **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

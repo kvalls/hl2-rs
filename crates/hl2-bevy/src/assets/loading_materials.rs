@@ -118,7 +118,15 @@ fn load_names(
     cancel.check()?;
     progress.report(0.80, "LoadingProgress_LoadResources");
     let mut texture_errors = decal_errors;
-    let materials = assemble_materials(planned, &mut decoded, budget, &mut texture_errors, cancel)?;
+    let (mut materials, mut decoded_bytes) =
+        assemble_materials(planned, &mut decoded, budget, &mut texture_errors, cancel)?;
+    super::flipbook::attach_all(
+        vfs,
+        &mut materials,
+        (picmip, allow_bc),
+        (&mut decoded_bytes, budget),
+        &mut texture_errors,
+    );
     progress.report(0.85, "LoadingProgress_LoadResources");
     Ok((materials, texture_errors))
 }
@@ -743,7 +751,7 @@ fn assemble_materials(
     budget: usize,
     errors: &mut Vec<String>,
     cancel: &super::work::Cancellation,
-) -> Result<BTreeMap<String, MaterialData>> {
+) -> Result<(BTreeMap<String, MaterialData>, usize)> {
     let mut cache = AssemblyCache {
         budget,
         ..Default::default()
@@ -771,7 +779,7 @@ fn assemble_materials(
         };
         materials.insert(name, material);
     }
-    Ok(materials)
+    Ok((materials, cache.decoded_bytes))
 }
 
 fn assemble_normal(

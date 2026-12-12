@@ -595,6 +595,10 @@ fn drain_material_gpu_images(
         {
             queue(path, arc, true, false);
             base_keys.push((name.clone(), path.clone()));
+            // Flipbook frames upload as the base does, beside it.
+            for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(material) {
+                queue(&key, frame, true, false);
+            }
         } else {
             bases.insert(name.clone(), missing.clone());
         }

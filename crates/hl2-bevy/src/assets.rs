@@ -5,6 +5,7 @@ mod decal_order;
 pub(crate) mod detail;
 pub(crate) mod envmap_select;
 pub(crate) mod faces;
+pub mod flipbook;
 pub(crate) mod loading;
 mod loading_auxiliary;
 mod loading_materials;
@@ -142,6 +143,8 @@ pub struct MaterialData {
     pub uv_transform: [[f32; 3]; 2],
     /// A TextureScroll on `$basetexturetransform`: texture units a second the shader adds.
     pub base_scroll: [f32; 2],
+    /// An AnimatedTexture on `$basetexture` of a generic shader (`flipbook`).
+    pub flipbook: Option<flipbook::Flipbook>,
     /// LightmappedGeneric $envmap cubemap (HDR mode prefers the .hdr.vtf variant).
     pub envmap: Option<Arc<source_assets::vtf::Cube>>,
     pub envmap_path: Option<String>,
@@ -198,6 +201,7 @@ impl Default for MaterialData {
             half_lambert: false,
             uv_transform: UvTransform::default().rows(),
             base_scroll: [0.; 2],
+            flipbook: None,
             envmap: None,
             envmap_path: None,
             envmap_tint: [1.; 3],
@@ -504,6 +508,7 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
         material.uv_transform = UvTransform::parse(transform)?.rows();
     }
     texture_scroll::apply_base_scroll(definition, &mut material);
+    material.flipbook = flipbook::candidate(definition);
     Ok(material)
 }
 
@@ -806,10 +811,8 @@ pub(crate) fn load_material(
         })?;
         Ok((path, image))
     })();
-    match image {
-        Ok((path, image)) => refract::apply_base(&mut material, path, image),
-        Err(error) => errors.push(format!("{name}: {error:#}")),
-    }
+    let (quality, sink) = ((picmip, allow_bc), (&mut *decoded_bytes, &mut *errors));
+    flipbook::apply_base(vfs, (name, &mut material), image, quality, sink);
     load_extra_maps(
         vfs,
         &definition,

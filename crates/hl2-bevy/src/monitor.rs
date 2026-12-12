@@ -55,6 +55,15 @@ type DiagnosticQueries<'w, 's> = (
             &'static MeshMaterial3d<rendering::SourceMaterial>,
         ),
     >,
+    Query<
+        'w,
+        's,
+        (
+            &'static Name,
+            &'static material_proxies::FlipbookDraw,
+            &'static MeshMaterial3d<rendering::SourceMaterial>,
+        ),
+    >,
 );
 type RenderResources<'w> = (
     Option<Res<'w, RenderAdapterInfo>>,
@@ -92,7 +101,7 @@ pub(super) fn monitor(
     mut control: ResMut<CaptureControl>,
     status: Res<Status>,
     (adapter, pvs, tonemap, source_materials, material_slots, blend): RenderResources,
-    (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures): DiagnosticQueries,
+    (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures, flipbooks): DiagnosticQueries,
     (mut exit, performance, render_diagnostics, studio, frame): ExitResources,
 ) {
     let _timing = performance::scope(performance.as_deref(), "diagnostics");
@@ -125,6 +134,8 @@ pub(super) fn monitor(
             (&source_materials, &material_slots),
             game.scene.time,
         );
+        report.presentation["flipbook_materials"] =
+            material_proxies::flipbook_report(flipbooks.iter(), &source_materials, game.scene.time);
         report.presentation["render_candidates"] = performance::render_candidates(geometry.iter());
         if let Some(performance) = performance.as_deref() {
             performance.write_report(&mut report.presentation, render_diagnostics.as_deref());

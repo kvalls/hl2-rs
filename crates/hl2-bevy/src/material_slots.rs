@@ -186,6 +186,7 @@ pub fn plugin(app: &mut bevy::app::App) {
             upload
                 .after(crate::monitors::present_materials)
                 .after(crate::material_proxies::present)
+                .after(crate::material_proxies::present_flipbooks)
                 .after(crate::rendering::present_lighting)
                 .before(TransformSystems::Propagate),
         );

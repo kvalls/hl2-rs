@@ -280,32 +280,78 @@ pub fn decode_gpu_picmip(
     allow_bc: bool,
 ) -> Result<GpuImage> {
     let l = layout_picmip(data, max_dimension, picmip)?;
-    let bc_format = match l.format {
+    gpu_frame(data, &l, allow_bc, 0)
+}
+/// Every frame of a 2D texture as [`decode_gpu_picmip`] gives frame 0 (block-compressed data
+/// kept when allowed), checked against `byte_budget` before any frame is decoded.
+pub fn decode_gpu_frames_picmip(
+    data: &[u8],
+    max_dimension: usize,
+    picmip: i32,
+    allow_bc: bool,
+    byte_budget: usize,
+) -> Result<Vec<GpuImage>> {
+    let l = animation_layout(data, (max_dimension, picmip), byte_budget, allow_bc)?;
+    (0..l.frames)
+        .map(|frame| gpu_frame(data, &l, allow_bc, frame))
+        .collect()
+}
+/// The chosen mip of a 2D (not cube) texture whose decoded frames fit `byte_budget`: as stored
+/// when block-compressed data is kept (`allow_bc`), else as RGBA8.
+fn animation_layout(
+    data: &[u8],
+    (max_dimension, picmip): (usize, i32),
+    byte_budget: usize,
+    allow_bc: bool,
+) -> Result<Layout> {
+    let l = layout_picmip(data, max_dimension, picmip)?;
+    if l.faces != 1 {
+        bail!("animated 2D texture cannot be a cubemap");
+    }
+    let frame = match kept_bc(&l, allow_bc) {
+        Some(_) => size(l.format, l.width, l.height)?,
+        None => l
+            .width
+            .checked_mul(l.height)
+            .and_then(|n| n.checked_mul(4))
+            .context("VTF animation size overflow")?,
+    };
+    let decoded = frame
+        .checked_mul(l.frames)
+        .context("VTF animation size overflow")?;
+    if decoded > byte_budget {
+        bail!("VTF animation exceeds decoded byte budget");
+    }
+    Ok(l)
+}
+/// The block-compressed format the GPU keeps for this mip: when allowed, aligned and DXT.
+fn kept_bc(l: &Layout, allow_bc: bool) -> Option<GpuFormat> {
+    let aligned =
+        l.width >= 4 && l.height >= 4 && l.width.is_multiple_of(4) && l.height.is_multiple_of(4);
+    match l.format {
+        _ if !allow_bc || !aligned => None,
         13 | 20 => Some(GpuFormat::Bc1),
         14 => Some(GpuFormat::Bc2),
         15 => Some(GpuFormat::Bc3),
         _ => None,
-    };
-    if allow_bc
-        && l.width >= 4
-        && l.height >= 4
-        && l.width.is_multiple_of(4)
-        && l.height.is_multiple_of(4)
-    {
-        if let Some(pixel_format) = bc_format {
-            let byte_len = size(l.format, l.width, l.height)?;
-            let raw = bytes(data, l.offset, byte_len)?;
-            return Ok(GpuImage {
-                width: u16::try_from(l.width)?,
-                height: u16::try_from(l.height)?,
-                data: raw.to_vec(),
-                pixel_format,
-                vtf_format: l.format,
-                translucent: l.flags & (0x1000 | 0x2000) != 0,
-            });
-        }
     }
-    decode_face(data, &l, 0).map(GpuImage::from)
+}
+/// Frame `frame` of the chosen mip (face 0), block-compressed when [`kept_bc`] says so.
+fn gpu_frame(data: &[u8], l: &Layout, allow_bc: bool, frame: usize) -> Result<GpuImage> {
+    if let Some(pixel_format) = kept_bc(l, allow_bc) {
+        let byte_len = size(l.format, l.width, l.height)?;
+        let offset = l.offset + frame * l.faces * byte_len;
+        let raw = bytes(data, offset, byte_len)?;
+        return Ok(GpuImage {
+            width: u16::try_from(l.width)?,
+            height: u16::try_from(l.height)?,
+            data: raw.to_vec(),
+            pixel_format,
+            vtf_format: l.format,
+            translucent: l.flags & (0x1000 | 0x2000) != 0,
+        });
+    }
+    decode_face(data, l, frame * l.faces).map(GpuImage::from)
 }
 /// All frames of a 2D texture at one mip, checked against the caller's decoded budget
 /// before allocating. VTF storage orders each mip by frame, then cube face.
@@ -318,19 +364,7 @@ pub fn decode_frames_picmip(
     picmip: i32,
     byte_budget: usize,
 ) -> Result<Vec<Image>> {
-    let l = layout_picmip(data, max_dimension, picmip)?;
-    if l.faces != 1 {
-        bail!("animated 2D texture cannot be a cubemap");
-    }
-    let decoded = l
-        .width
-        .checked_mul(l.height)
-        .and_then(|n| n.checked_mul(4))
-        .and_then(|n| n.checked_mul(l.frames))
-        .context("VTF animation size overflow")?;
-    if decoded > byte_budget {
-        bail!("VTF animation exceeds decoded byte budget");
-    }
+    let l = animation_layout(data, (max_dimension, picmip), byte_budget, false)?;
     // Validate the entire chosen mip before any frame allocations.
     bytes(
         data,
@@ -893,6 +927,43 @@ mod tests {
             vec![9, 10, 11, 12]
         );
     }
+    #[test]
+    #[ignore = "requires owned HL2 installation"]
+    fn owned_flipbook_frames_keep_their_block_compression_and_differ() {
+        let vfs = crate::vpk::Vfs::mount(&crate::install::discover().unwrap()).unwrap();
+        for (path, format, count) in [
+            (
+                "materials/effects/breenscreen_static01_.vtf",
+                GpuFormat::Bc1,
+                25,
+            ),
+            (
+                "materials/models/props_lab/servers_disp.vtf",
+                GpuFormat::Bc3,
+                4,
+            ),
+        ] {
+            let data = vfs.read(path).unwrap().unwrap();
+            let frames = decode_gpu_frames_picmip(&data, 2048, 0, true, 64 << 20).unwrap();
+            assert_eq!(frames.len(), count, "{path}");
+            assert!(frames.iter().all(|f| f.pixel_format == format), "{path}");
+            assert_eq!(
+                frames[0].data,
+                decode_gpu_picmip(&data, 2048, 0, true).unwrap().data
+            );
+            assert_ne!(frames[0].data, frames[1].data, "{path}: frames differ");
+            let rgba = decode_gpu_frames_picmip(&data, 2048, 0, false, 64 << 20).unwrap();
+            assert!(
+                rgba.iter().all(|f| f.pixel_format == GpuFormat::Rgba8),
+                "{path}"
+            );
+            assert!(
+                decode_gpu_frames_picmip(&data, 2048, 0, true, 1024).is_err(),
+                "budget"
+            );
+        }
+    }
+
     #[test]
     #[ignore = "requires owned HL2 installation"]
     fn owned_combine_barrier_frames_fade_to_black() {
