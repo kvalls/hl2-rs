@@ -217,8 +217,18 @@ mod eye_position_tests {
 }
 
 pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
+    Ok(read_static_props(bsp, lump)?.instances)
+}
+
+#[derive(Default)]
+pub(crate) struct StaticPropTable {
+    pub instances: Vec<ModelInstance>,
+    pub lighting_origins: BTreeMap<usize, Vec3>,
+}
+
+pub(crate) fn read_static_props(bsp: &[u8], lump: &[u8]) -> Result<StaticPropTable> {
     if lump.is_empty() {
-        return Ok(Vec::new());
+        return Ok(StaticPropTable::default());
     }
     let count = u32le(lump, 0)? as usize;
     bytes(
@@ -238,9 +248,9 @@ pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
         let data = bytes(bsp, u32le(record, 8)? as usize, u32le(record, 12)? as usize)?;
         return parse_static(data, version);
     }
-    Ok(Vec::new())
+    Ok(StaticPropTable::default())
 }
-fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
+fn parse_static(data: &[u8], version: u16) -> Result<StaticPropTable> {
     let stride = match version {
         4 => 56,
         5 => 60,
@@ -270,7 +280,12 @@ fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
         count.checked_mul(stride).context("prop count overflow")?,
     )?;
     let mut props = Vec::with_capacity(count);
-    for record in records.chunks_exact(stride) {
+    let mut lighting_origins = BTreeMap::new();
+    for (index, record) in records.chunks_exact(stride).enumerate() {
+        // StaticPropLump_t stores m_LightingOrigin in world coordinates.
+        if record[31] & 0x02 != 0 {
+            lighting_origins.insert(index, vec3(record, 44)?);
+        }
         let name = bytes(dictionary, u16le(record, 24)? as usize * 128, 128)?;
         let name = std::str::from_utf8(&name[..name.iter().position(|&b| b == 0).unwrap_or(128)])?;
         props.push(ModelInstance {
@@ -287,7 +302,10 @@ fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
             entity: None,
         });
     }
-    Ok(props)
+    Ok(StaticPropTable {
+        instances: props,
+        lighting_origins,
+    })
 }
 mod bodygroups;
 mod chunks;
@@ -656,7 +674,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         // Static props without baked vertex lighting use the light cache at their
         // illumination origin; evaluate it once per vertex here.
         let light = world.lighting.as_deref().map(|data| {
-            let origin = instance.origin + rotate * (illumination.position * instance.scale);
+            let origin = prop_probe_origin(world, index, rotate, illumination.position);
             let mut state = data.state_at(origin);
             if illumination.ambient_boost() {
                 data.boost(&mut state, origin);
@@ -701,6 +719,17 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     report.collision_warnings.extend(physics_report.1);
     report
 }
+fn prop_probe_origin(world: &World, index: usize, rotate: Mat3, illumination: Vec3) -> Vec3 {
+    world
+        .static_prop_lighting_origins
+        .get(&index)
+        .copied()
+        .unwrap_or_else(|| {
+            let prop = &world.model_instances[index];
+            prop.origin + rotate * (illumination * prop.scale)
+        })
+}
+
 /// Linear vertex lighting as a gamma-encoded byte color (the world shader
 /// multiplies gamma-space texels, then linearizes).
 pub fn lit_color(
@@ -1388,6 +1417,31 @@ mod tests {
             .contains_key("idle_subtle"));
     }
     #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn owned_prison_static_prop_probe_origin() {
+        let install = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&install, "hl2").unwrap();
+        let map = vfs.read("maps/d2_prison_03.bsp").unwrap().unwrap();
+        let world = crate::bsp::Bsp::parse(&map)
+            .unwrap()
+            .world("d2_prison_03")
+            .unwrap();
+        for index in [0, 1] {
+            let prop = &world.model_instances[index];
+            let rotate = rotation(prop.angles);
+            let illumination = read_illumination(&vfs, &prop.model).unwrap();
+            let probe = prop_probe_origin(&world, index, rotate, illumination.position);
+            let model_point = prop.origin + rotate * (illumination.position * prop.scale);
+            if index == 1 {
+                assert_ne!(model_point, probe);
+                assert_eq!(probe, Vec3::new(-2896., 5448., 9.));
+            } else {
+                assert_eq!(probe, model_point);
+            }
+        }
+    }
+
+    #[test]
     fn truncated_static_dictionary_is_rejected() {
         assert!(parse_static(&[1, 0, 0, 0], 6).is_err());
     }
@@ -1399,13 +1453,13 @@ mod tests {
         d[136] = 1;
         d[140..144].copy_from_slice(&42f32.to_le_bytes());
         d[172] = 2;
-        let props = parse_static(&d, 6).unwrap();
+        let props = parse_static(&d, 6).unwrap().instances;
         assert_eq!(props[0].model, "models/test.mdl");
         assert_eq!(props[0].origin.x, 42.);
         assert_eq!(props[0].skin, 2);
     }
     #[test]
-    fn static_prop_solid_modes_are_preserved_in_every_supported_version() {
+    fn static_prop_flags_and_solid_modes_in_every_supported_version() {
         for (version, stride) in [(4, 56), (5, 60), (6, 64)] {
             let mut data = vec![0u8; 140 + 3 * stride];
             data[0] = 1;
@@ -1414,7 +1468,17 @@ mod tests {
             for (i, mode) in [0, 2, 6].into_iter().enumerate() {
                 data[140 + i * stride + 30] = mode;
             }
-            let props = parse_static(&data, version).unwrap();
+            // An unflagged record can contain stale coordinates. A flagged zero is valid.
+            data[140 + 44..140 + 48].copy_from_slice(&59f32.to_le_bytes());
+            data[140 + stride + 31] = 2;
+            data[140 + 2 * stride + 31] = 0x42;
+            let z = 140 + 2 * stride + 52;
+            data[z..z + 4].copy_from_slice(&(-17f32).to_le_bytes());
+            let table = parse_static(&data, version).unwrap();
+            assert_eq!(table.lighting_origins.len(), 2);
+            assert_eq!(table.lighting_origins[&1], Vec3::ZERO);
+            assert_eq!(table.lighting_origins[&2], Vec3::new(0., 0., -17.));
+            let props = table.instances;
             assert_eq!(
                 props.iter().map(|p| p.solid_mode).collect::<Vec<_>>(),
                 vec![Some(0), Some(2), Some(6)]

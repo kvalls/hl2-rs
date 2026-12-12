@@ -1,5 +1,12 @@
 # STATUS
 
+## Static-prop light probes (2026-12-12)
+
+The prison map's second static prop samples its authored point at (-2896, 5448, 9).
+The first uses the transformed studio illumination point. Reproduce with
+`cargo test -p source-assets owned_prison_static_prop_probe_origin -- --ignored`.
+Baked VHV colors still await vertex association. Packaged visual comparison is **not tested**.
+
 ## Canals ladder and Station 03 reports (2026-12-05)
 
 The Canals boxcar ladder now mounts and climbs from its authored lower landing. In Station 03

@@ -14,6 +14,7 @@ pub struct Bsp {
     lumps: Vec<Vec<u8>>,
     pub lump_versions: Vec<u32>,
     pub static_props: Vec<modkit_core::ModelInstance>,
+    static_prop_lighting_origins: BTreeMap<usize, Vec3>,
     details: Result<crate::details::DetailProps, String>,
     lightmaps: Vec<modkit_core::Lightmap>,
     face_lighting: Vec<Option<crate::lighting::FaceLight>>,
@@ -98,6 +99,7 @@ impl Bsp {
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),
             static_props: Vec::new(),
+            static_prop_lighting_origins: BTreeMap::new(),
             details: Ok(Default::default()),
             version: 20,
             revision: 0,
@@ -131,11 +133,13 @@ impl Bsp {
         }
         let (lightmaps, face_lighting) = crate::lighting::build(&lumps, hdr)?;
         let lightmap_styles = crate::lighting::styled_faces(&lumps, hdr, &face_lighting)?;
+        let props = crate::models::read_static_props(data, &lumps[35])?;
         Ok(Self {
             lightmaps,
             face_lighting,
             lightmap_styles,
-            static_props: crate::models::static_props(data, &lumps[35])?,
+            static_props: props.instances,
+            static_prop_lighting_origins: props.lighting_origins,
             details: crate::details::read(data, &lumps[35]).map_err(|error| format!("{error:#}")),
             version,
             revision: u32le(data, 1032)?,
@@ -220,6 +224,7 @@ impl Bsp {
                     .unwrap_or(16.),
             });
         }
+        world.static_prop_lighting_origins = self.static_prop_lighting_origins.clone();
         for instance in &mut world.model_instances {
             instance.background = clusters.contains(&crate::visibility::cluster(
                 &self.lumps,
@@ -1034,6 +1039,7 @@ mod tests {
             lumps,
             lump_versions,
             static_props: Vec::new(),
+            static_prop_lighting_origins: BTreeMap::new(),
             details: Ok(Default::default()),
             lightmaps: Vec::new(),
             face_lighting: Vec::new(),

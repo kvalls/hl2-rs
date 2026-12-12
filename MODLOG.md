@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Honor static-prop lighting origins
+
+- Agent/model — Codex desktop, GPT-6 family (exact ID not recorded).
+- Changed — Read flagged lighting coordinates from v4–v6 static-prop records and select the probe during map batching. Ambient boost uses the same point.
+- Why — A mapper can place the lighting sample away from the geometry.
+- Tested how — On macOS arm64, both `cargo test --locked --offline -p modkit-core -p source-assets` and strict all-target Clippy for those crates passed. `cargo test -p source-assets static_prop -- --include-ignored` passed four checks. Architecture and formatting passed.
+- Result — The owned d2_prison_03 map supplies (-2896, 5448, 9) for prop 1. Prop 0 uses its model illumination point. Fixtures cover all supported versions and a flagged zero vector.
+- Still broken or not tested — Per-vertex baked lighting remains open. Packaged captures, native comparison and Windows runtime are **not tested**.
+- Next — Match VHV mesh colors to VTX strip-group vertices.
+
 ## 2026-12-12 — Decode baked static-prop vertex colors
 
 - Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).

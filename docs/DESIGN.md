@@ -3667,6 +3667,11 @@ Clock: `globals.time` keeps running while paused, as the water and refract scrol
 
 ## Baked static-prop lighting (bounded plan, 2026-12-12)
 
+For the probe fallback, retain flagged world-space lighting origins by static-prop ordinal
+when reading the BSP. Apply them during model batching, including ambient boost, and keep
+the transformed MDL illumination point for other instances. Verify flag handling for static
+prop versions 4–6 and the map-to-world transfer using owned maps.
+
 1. Read the documented VHV v2 color layout in source-assets using the shared little-endian reader. Preserve the model checksum and ordered mesh/LOD records. Reject unknown encodings, truncated tables and invalid color spans. Verify synthetic malformed inputs and the 35 files in the owned Episode One menu map. This slice adds no renderer or loader work.
 2. Match the VHV checksum to the MDL and associate each mesh's colors with its VTX strip-group vertex order. Handle missing files or mismatches with the existing probe lighting. Integrate on the map loader worker after the shared loader and renderer scope is clear. Verify color association before testing the render path.
 3. Check the visible result in a packaged HDR and LDR capture, including a map with no VHV files. Capture map-load and frame timing before marking the rendering gap done.

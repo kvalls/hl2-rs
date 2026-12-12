@@ -149,6 +149,10 @@ pub struct World {
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,
+    /// World-space probe overrides keyed by the BSP static-prop ordinal. Static props
+    /// occupy the initial slots of model_instances when the loader batches geometry.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub static_prop_lighting_origins: std::collections::BTreeMap<usize, Vec3>,
     pub warnings: Vec<String>,
     #[serde(default)]
     pub brush_models: Vec<BrushModel>,
