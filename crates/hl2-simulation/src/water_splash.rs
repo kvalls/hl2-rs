@@ -10,6 +10,7 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 
+pub mod fluid;
 pub mod particles;
 
 /// The sound FX_GunshotSplash plays.
@@ -54,6 +55,8 @@ pub struct Splash {
     pub slime: bool,
     /// FX_WaterRipple's water surface under the splash (MASK_WATER from 8 above to 64 below).
     pub ripple: Option<Vec3>,
+    /// The `waterripple` effect: the ripple alone, without drops, sound or slime.
+    pub ripple_only: bool,
 }
 
 /// What resolving a splash needs of the world.
@@ -78,9 +81,11 @@ pub struct EnvSplashes {
     /// Splash inputs waiting for this tick's traces.
     pending: Vec<usize>,
     serial: u64,
-    /// The shot splashes' scale draws (xorshift; replays stay deterministic).
+    /// The shot and fluid splashes' random draws.
     rng: u32,
     pub splashes: Vec<Splash>,
+    /// Physics objects touching water and their splash guard.
+    pub fluid: fluid::FluidTouches,
 }
 
 impl EnvSplashes {
@@ -89,6 +94,7 @@ impl EnvSplashes {
         self.pending.clear();
         self.splashes.clear();
         self.serial = 0;
+        self.fluid = fluid::FluidTouches::default();
         for (id, e) in world.entities.iter().enumerate() {
             if e.class() != "env_splash" {
                 continue;
@@ -136,37 +142,37 @@ impl EnvSplashes {
             let ripple = world
                 .water_hit(position + Vec3::Z * 8., position - Vec3::Z * 64.)
                 .map(|(surface, _)| surface);
-            dispatched.push(self.add(time, (position, scale, slime), ripple));
+            dispatched.push(self.add(Splash {
+                serial: 0,
+                time,
+                position,
+                scale,
+                slime,
+                ripple,
+                ripple_only: false,
+            }));
         }
         dispatched
     }
-    fn add(
-        &mut self,
-        time: f64,
-        (position, scale, slime): (Vec3, f32, bool),
-        ripple: Option<Vec3>,
-    ) -> Splash {
+    /// Lists `splash` under the next serial.
+    fn add(&mut self, splash: Splash) -> Splash {
         self.serial += 1;
         let splash = Splash {
             serial: self.serial,
-            time,
-            position,
-            scale,
-            slime,
-            ripple,
+            ..splash
         };
         self.splashes.push(splash);
         splash
     }
-    /// RandomFloat(min splash size, max splash size).
-    fn shot_scale(&mut self) -> f32 {
+    /// RandomFloat(lo, hi) (xorshift; replays stay deterministic).
+    fn random(&mut self, lo: f32, hi: f32) -> f32 {
         let mut x = self.rng.max(1);
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
         self.rng = x;
         let f = (x >> 8) as f32 / (1u32 << 24) as f32;
-        SHOT_SCALE.0 + (SHOT_SCALE.1 - SHOT_SCALE.0) * f
+        lo + (hi - lo) * f
     }
 }
 
@@ -244,9 +250,16 @@ impl crate::entities::Scene {
         let Some((surface, slime)) = shot_surface(&world, end, direction) else {
             return;
         };
-        let scale = self.env_splashes.shot_scale();
-        let splash = (surface, scale, slime);
-        self.env_splashes.add(self.time, splash, Some(surface));
+        let scale = self.env_splashes.random(SHOT_SCALE.0, SHOT_SCALE.1);
+        self.env_splashes.add(Splash {
+            serial: 0,
+            time: self.time,
+            position: surface,
+            scale,
+            slime,
+            ripple: Some(surface),
+            ripple_only: false,
+        });
         self.sounds.push(crate::sounds::SoundRequest {
             origin: Some(surface),
             ..SOUND.into()
@@ -277,17 +290,19 @@ struct Water<'a> {
 const CONTENTS_SLIME: u32 = 0x10;
 const CONTENTS_WATER: u32 = 0x20;
 
+impl Water<'_> {
+    /// Whether the box `mins..maxs` around `center` overlaps water or slime.
+    fn in_box(&self, center: Vec3, mins: Vec3, maxs: Vec3) -> bool {
+        let liquid = modkit_core::CONTENTS_LIQUID;
+        self.water
+            .trace(center, center, mins, maxs, liquid)
+            .start_solid
+    }
+}
+
 impl SplashWorld for Water<'_> {
     fn in_water(&self, point: Vec3) -> bool {
-        self.water
-            .trace(
-                point,
-                point,
-                Vec3::ZERO,
-                Vec3::ZERO,
-                modkit_core::CONTENTS_LIQUID,
-            )
-            .start_solid
+        self.in_box(point, Vec3::ZERO, Vec3::ZERO)
     }
     fn water_hit(&self, from: Vec3, to: Vec3) -> Option<(Vec3, bool)> {
         let hit = |mask| {

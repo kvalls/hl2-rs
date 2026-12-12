@@ -94,6 +94,7 @@ fn particles_spawn_once_fall_below_the_line_and_expire() {
         scale: 8.,
         slime: false,
         ripple: Some(Vec3::ZERO),
+        ripple_only: false,
     };
     let light = |_| Vec3::ONE;
     let view = |time| View {
@@ -150,7 +151,9 @@ fn shots_into_water_splash_at_the_surface_they_crossed() {
     let under = shot_surface(&pool, Vec3::new(0., 0., -50.), Vec3::X);
     assert_eq!(under, None, "fired under water");
     let mut splashes = EnvSplashes::default();
-    let scales: Vec<f32> = (0..32).map(|_| splashes.shot_scale()).collect();
+    let scales: Vec<f32> = (0..32)
+        .map(|_| splashes.random(SHOT_SCALE.0, SHOT_SCALE.1))
+        .collect();
     assert!(scales.iter().all(|s| (4. ..8.).contains(s)), "{scales:?}");
     assert!(scales.windows(2).any(|w| w[0] != w[1]));
 }

@@ -8,6 +8,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
+pub mod body_bounds;
 mod brush_entities;
 mod diagnostics;
 mod hitboxes;
@@ -45,7 +46,7 @@ pub struct ProjectileHit {
     pub normal: Vec3,
     pub fraction: f32,
 }
-const SCALE: f32 = 1. / 39.37;
+pub const SCALE: f32 = 1. / 39.37;
 /// k_flMaxVelocity / k_flMaxAngularVelocity (SDK public/vphysics/performance.h).
 pub(crate) const MAX_VELOCITY: f32 = 2000.;
 const MAX_ANGULAR_VELOCITY: f32 = 360. * 10.;
@@ -209,16 +210,7 @@ const EMBEDDED_DEPTH: f32 = 1.;
 pub const PLAYER_PUSH_SPEED_LIMIT: f32 = 50.;
 /// The smallest extent of a body's pieces together, in its own frame (meters).
 fn body_thickness(body: &RigidBody, colliders: &ColliderSet) -> f32 {
-    let mut bounds: Option<rapier3d::parry::bounding_volume::Aabb> = None;
-    for c in body.colliders().iter().filter_map(|c| colliders.get(*c)) {
-        let local = c
-            .position_wrt_parent()
-            .copied()
-            .unwrap_or_else(Pose::identity);
-        let aabb = c.shape().compute_aabb(&local);
-        bounds = Some(bounds.map_or(aabb, |b| b.merged(&aabb)));
-    }
-    bounds.map_or(f32::INFINITY, |b| b.extents().min_element())
+    body_bounds::local_bounds(body, colliders).map_or(f32::INFINITY, |b| b.extents().min_element())
 }
 fn groups_filter(groups: InteractionGroups) -> QueryFilter<'static> {
     static ENABLED: fn(ColliderHandle, &Collider) -> bool = |_, c| c.is_enabled();

@@ -122,7 +122,7 @@ impl SplashParticles {
         let last = self.serial;
         let mut slime = Vec::new();
         for splash in splashes.iter().filter(|s| s.serial > last) {
-            if splash.slime {
+            if splash.slime && !splash.ripple_only {
                 slime.push(*splash);
             } else {
                 self.start(splash, view.light);
@@ -143,11 +143,31 @@ impl SplashParticles {
         self.drops.len() + self.gouts.len() + self.ripples.len()
     }
 
-    /// FX_GunshotSplash(origin, up, scale).
+    /// FX_GunshotSplash(origin, up, scale), or RippleCallback's FX_WaterRipple alone.
     fn start(&mut self, splash: &Splash, light: &dyn Fn(Vec3) -> Vec3) {
         let origin = splash.position;
         let (color, luminosity) = splash_lighting(light(origin + Vec3::Z * splash.scale));
         let scale = (splash.scale / 8.).min(4.);
+        if !splash.ripple_only {
+            self.start_spray(origin, scale, color, luminosity);
+        }
+        if let Some(surface) = splash.ripple {
+            let tint = color * 255.;
+            let ripple = Ripple {
+                position: surface + Vec3::Z * 0.5,
+                life: 0.,
+                scale,
+                alpha: luminosity,
+                yaw: self.random(0., 360.),
+                yaw_delta: self.random(-16., 16.),
+                color: [byte(tint.x), byte(tint.y), byte(tint.z)],
+            };
+            self.ripples.push(ripple);
+        }
+    }
+
+    /// FX_GunshotSplash's drops and gouts.
+    fn start_spray(&mut self, origin: Vec3, scale: f32, color: Vec3, luminosity: f32) {
         for _ in 0..16 {
             let offset = Vec3::new(
                 self.random(-8., 8.) * scale,
@@ -195,19 +215,6 @@ impl SplashParticles {
                 clip: origin.z,
             };
             self.gouts.push(gout);
-        }
-        if let Some(surface) = splash.ripple {
-            let tint = color * 255.;
-            let ripple = Ripple {
-                position: surface + Vec3::Z * 0.5,
-                life: 0.,
-                scale,
-                alpha: luminosity,
-                yaw: self.random(0., 360.),
-                yaw_delta: self.random(-16., 16.),
-                color: [byte(tint.x), byte(tint.y), byte(tint.z)],
-            };
-            self.ripples.push(ripple);
         }
     }
 

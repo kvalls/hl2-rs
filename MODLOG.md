@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-12 — Physics objects splash into and out of water
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — New `water_splash::fluid` (hl2-simulation) follows Source SDK `game/server/physics.cpp` FluidStartTouch / FluidEndTouch and `game/server/physics_fx.cpp` PhysicsSplash.
+  - After each rigid step, every awake dynamic body with gravity is checked: its own box placed at its pose against the water brushes. Ragdoll parts are excluded, as PhysicsSplash returns for them.
+  - Crossing in or out dispatches effects at the bounds' center on the surface. The speed is `v² · e₀ · e₁ / 2.5e6 · mass · 0.01`, clamped to 0–50; the extents come from the box axes BestAxisMatchingNormal picks. At most 0.1 it does nothing; up to 0.35 it is a `waterripple` (ripple only, no sound, never slime). Above that it is a `watersplash` sized 8–18 plus 0–2, with `Physics.WaterSplash`. Above 500 square units, one to four corner splashes are added.
+  - DeltaTimeSinceLastFluid is kept: the first touch is remembered for 2 s and never refreshed, and touches within 0.5 s of it are silent.
+  - A body's state when first seen awake is only recorded. A 3,737 kg body that starts in the d1_canals_03 water otherwise "entered" after one tick of gravity and made a large splash at load.
+  - `Splash` gains `ripple_only`; the particles draw only the ripple for it. Shot and fluid splashes share one xorshift draw.
+  - `physics::body_bounds::local_bounds` is shared with `body_thickness`.
+  - The report counts `gibs.fluid_splashes` and `gibs.fluid_ripples`; they sit in the gibs object because the report's `json!` macro is at its recursion limit.
+- Why — Props, crates and gibs fell into the canals without a splash.
+- Tested how — Unit tests cover:
+  - the guard (first entry, silence within 0.5 s, the unrefreshed time, the purge after 2 s, first sight inside water);
+  - the three pressure bands, exit speeds and corner splashes;
+  - a box dropped into a water brush splashing once with its sound;
+  - a ragdoll part making none.
+
+  Packaged macOS run in d1_canals_03: a `prop_physics_create props_junk/wood_crate001a.mdl` from (-900 2894 -600), yaw 0, falls into the water at 1.2 s at 360 u/s (speed 6.1). The capture from (-1010 2894 -800), angles 20 0 0, shows the spray, the ripple and the `[Water Splash]` caption. A 35 kg map prop falling at 94 u/s also splashes at 1.35 s; slow slides only ripple or stay silent.
+
+  Cost per tick, timed around the call over 600 uncapped frames (M1 Pro): d1_canals_03 14.8 µs mean, 331 µs max; d1_canals_01 7.9 µs mean; d1_trainstation_02 0.2 µs. Validation passed; replays 116/116.
+- Result — Objects that drop into or are pulled out of water splash as in retail.
+- Still broken or not tested — Bodies neither float nor slow on entry (no fluid controller drag or buoyancy), so exit splashes need the gravity gun. Corners use the body's own box rather than the hull's support points. Native comparison **not tested**.
+- Next — Fluid drag and buoyancy, if the owner wants floating props.
+
 ## 2026-12-12 — Glass edge styles vary per pane side
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

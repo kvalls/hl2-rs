@@ -596,6 +596,8 @@ impl Gameplay {
 
     pub(super) fn post_physics_impacts(&mut self, physics: &mut Physics) {
         self.ragdolls.update(&mut self.scene, physics);
+        // FluidStartTouch / FluidEndTouch: physics objects crossing water splash.
+        self.scene.fluid_splashes(physics);
         // VPhysicsShadowCollision impact damage to NPCs (queued for the next tick).
         let physcannon_held = self.inventory.physcannon.held;
         let carry_held = self.inventory.carry.as_ref().map(|c| c.entity);
