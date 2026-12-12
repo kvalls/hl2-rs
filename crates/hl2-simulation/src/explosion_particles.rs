@@ -10,6 +10,8 @@ use glam::Vec3;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod glass;
+
 pub const MATERIALS: &[&str] = &[
     "particle/particle_noisesphere",
     "effects/fire_cloud2",
@@ -100,6 +102,7 @@ pub struct Diagnostics {
 }
 #[derive(Default)]
 pub struct Particles {
+    glass_serial: u64,
     particles: Vec<Particle>,
     rings: Vec<Ring>,
     seen: BTreeSet<u64>,
@@ -126,13 +129,26 @@ impl Random {
 }
 impl Particle {
     fn new(kind: Kind, material: &'static str, effect: &Effect, life: f32) -> Self {
+        Self::at(
+            kind,
+            material,
+            (effect.id, effect.at, effect.position),
+            life,
+        )
+    }
+    fn at(
+        kind: Kind,
+        material: &'static str,
+        (id, at, position): (u64, f64, Vec3),
+        life: f32,
+    ) -> Self {
         Self {
             kind,
             material,
-            position: effect.position,
+            position,
             velocity: Vec3::ZERO,
-            born: effect.at,
-            updated: effect.at,
+            born: at,
+            updated: at,
             life,
             sizes: [1.; 2],
             alpha: [1., 0.],
@@ -143,8 +159,8 @@ impl Particle {
             trail: 0.,
             near_clip: false,
             sine: false,
-            effect: effect.id,
-            origin: effect.position,
+            effect: id,
+            origin: position,
         }
     }
     fn update(&mut self, dt: f32, physics: &Physics) -> bool {

@@ -47,6 +47,7 @@ impl PreparedAudio {
                 .values()
                 .filter_map(|m| m.break_sound.clone()),
         );
+        cues.extend(game.scene.breakable_surfs.sound_cues().map(String::from));
         collect_weapon_cues(game, &mut cues);
         // Player-ally speech (talker response rules: scene speak sounds, die sounds).
         cues.extend(game.ai.speech_cues());

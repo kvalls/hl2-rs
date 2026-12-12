@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 pub(crate) mod actor_poses;
 mod animated;
 pub use animated::{AnimatedMesh, present_entities};
+pub(crate) mod breakable_surf;
 mod cpu_skin;
 pub(crate) mod cubemaps;
 pub(crate) mod detail_props;
@@ -579,6 +580,9 @@ fn spawn_prepared_draws(
             MeshMaterial3d(item.material),
             transform,
         ));
+        if let Some(glass) = item.glass {
+            draw.insert(*glass);
+        }
         let cx = MapDrawContext {
             owner: &item.owner,
             name: &item.name,

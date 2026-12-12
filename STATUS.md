@@ -1,5 +1,9 @@
 # STATUS
 
+## Breakable glass (2026-12-12)
+
+Based on 00f1067f. The Station 04 replay now passes with four missing panes. The first run found two unprepared glass cup waves. Map preparation now includes the window material cues. Reproduce with `NO_BUILD=1 ONLY=glass python3 scripts/checks/replays.py` after building. See docs/validation.md for the four captures. Next check crossbow continuation, unsupported pane gibs and crack edges. Native comparison and ordinary play are **not tested**.
+
 ## HEV ammunition warning (2026-12-12)
 
 On 01bc768e with the clip changes, the muted Station 02 trace requested !HEV_AMO0 once after the sixth .357 shot. Use walking mode with a suit and zero reserve. The prison flight and automatic-loadout controls did not exercise the intended path. Reproduce the unit cases with `cargo test -p hl2-simulation gameplay::ammunition`. Audible playback is **not tested**.

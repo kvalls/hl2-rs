@@ -493,20 +493,20 @@ fn melee_hull_reaches_offset_target_and_rejects_side_origin() {
     let (physics, mut scene) = melee_target(Vec3::new(40., 20., 0.));
     assert!(physics.impact_ray(Vec3::ZERO, Vec3::X, 75.).is_none());
     assert_eq!(
-        melee_trace(&physics, &scene, Vec3::ZERO, Vec3::X)
+        melee_trace(&physics, &mut scene, Vec3::ZERO, Vec3::X)
             .unwrap()
             .entity,
         0
     );
     scene.states[0].origin = Vec3::Y * 40.;
-    assert!(melee_trace(&physics, &scene, Vec3::ZERO, Vec3::X).is_none());
+    assert!(melee_trace(&physics, &mut scene, Vec3::ZERO, Vec3::X).is_none());
 }
 #[test]
 fn melee_full_range_ray_precedes_hull_facing_filter() {
     let (physics, mut scene) = melee_target(Vec3::X * 70.);
     scene.states[0].origin = -Vec3::X * 70.;
     assert_eq!(
-        melee_trace(&physics, &scene, Vec3::ZERO, Vec3::X)
+        melee_trace(&physics, &mut scene, Vec3::ZERO, Vec3::X)
             .unwrap()
             .entity,
         0
@@ -521,7 +521,7 @@ fn melee_facing_uses_live_rigid_body_origin() {
         .bodies
         .insert(RigidBodyBuilder::fixed().translation(Vec3::new(40. / 39.37, 20. / 39.37, 0.)));
     physics.dynamic.insert(0, body);
-    assert!(melee_trace(&physics, &scene, Vec3::ZERO, Vec3::X).is_some());
+    assert!(melee_trace(&physics, &mut scene, Vec3::ZERO, Vec3::X).is_some());
 }
 pub(super) fn definitions() -> BTreeMap<String, Weapon> {
     [

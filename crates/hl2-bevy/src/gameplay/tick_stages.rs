@@ -495,6 +495,8 @@ impl Gameplay {
         damage.extend(self.env_fires_damage(physics, player));
         // trigger_hurt touchers from this tick's scene logic share the entity path.
         damage.append(&mut self.scene.entity_damage);
+        // What touches cracked func_breakable_surf windows (their damage is in the entity path).
+        self.touch_breakable_surfs(physics, player);
         self.inventory
             .apply_projectile_damage(damage, &self.world, &mut self.scene, physics);
         // Explosive props broken by that damage explode before their gibs spawn; chains

@@ -600,7 +600,7 @@ impl Inventory {
             self.punt_npc(scene, npc, forward, hit.position);
         } else {
             let class = world.entities.get(id).map_or("", |e| e.class());
-            if !matches!(class, "func_breakable" | "func_physbox") && !class.starts_with("prop_") {
+            if !crate::brush_solidity::takes_damage(class) && !class.starts_with("prop_") {
                 // Non-VPhysics without damage, or NPCs (headcrab/antlion ragdoll punts
                 // are out of scope): dry fire.
                 self.dry_fire(scene, weapon, world, time);

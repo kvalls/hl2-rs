@@ -109,6 +109,7 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
 
 #[derive(Clone, Debug)]
 pub struct MaterialData {
+    pub crack_material: Option<String>,
     pub water: Option<water::Water>,
     /// `WindowImposter`: drawn as its cubemap along the view ray, with no base texture.
     pub window_imposter: bool,
@@ -176,6 +177,7 @@ impl Default for MaterialData {
     fn default() -> Self {
         Self {
             water: None,
+            crack_material: None,
             window_imposter: false,
             refract: None,
             base: None,
@@ -475,6 +477,7 @@ pub(super) fn scalar(
 pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
     let p = &definition.properties;
     let mut material = MaterialData {
+        crack_material: p.get("$crackmaterial").map(|s| s.to_ascii_lowercase()),
         translucent: scalar(p, "$translucent", 0.)?.trunc() != 0.,
         additive: scalar(p, "$additive", 0.)?.trunc() != 0.,
         two_sided: scalar(p, "$nocull", 0.)?.trunc() != 0.,

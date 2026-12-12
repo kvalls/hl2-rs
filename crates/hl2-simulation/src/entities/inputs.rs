@@ -41,6 +41,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_fire", beams::fire),
     ("env_firesource", beams::fire),
     ("env_firesensor", beams::fire),
+    ("func_breakable_surf", |scene, d| {
+        let (parameter, activator) = (&d.pending.parameter, d.pending.activator);
+        scene.breakable_surf_input(d.id, d.input, parameter, activator)
+    }),
     ("player_weaponstrip", player::weaponstrip),
     ("player_speedmod", client::speedmod),
     ("point_clientcommand", client::client_command),

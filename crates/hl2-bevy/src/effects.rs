@@ -737,6 +737,10 @@ pub fn present(
         .elights
         .decay(game.scene.time, frametime);
     shots::shot_effects(&game, &sim.physics, &mut effects);
+    effects
+        .source
+        .particles
+        .glass_bursts(&game.scene.breakable_surfs);
     effects.source.env_sparks(&game.scene.env_sparks.bursts);
     effects.source.frame(
         &game.projectiles,

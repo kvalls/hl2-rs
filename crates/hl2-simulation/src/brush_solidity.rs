@@ -26,6 +26,7 @@ pub fn solid(e: &Entity) -> bool {
             | "func_movelinear"
             | "func_rotating"
             | "func_breakable"
+            | "func_breakable_surf"
             | "func_physbox"
             | "func_detail"
             | "func_tracktrain"
@@ -37,6 +38,15 @@ pub fn solid(e: &Entity) -> bool {
             & crate::trains::PASSABLE
             != 0;
     class && !passable_train && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
+}
+
+/// The brush classes damage reaches (CBreakable and its subclasses: func_breakable,
+/// func_breakable_surf, func_physbox).
+pub fn takes_damage(class: &str) -> bool {
+    matches!(
+        class,
+        "func_breakable" | "func_breakable_surf" | "func_physbox"
+    )
 }
 
 #[cfg(test)]

@@ -153,6 +153,7 @@ impl Scene {
         self.lightglows.spawn(world);
         self.steam_jets.spawn(world);
         self.env_fires.spawn(world);
+        self.spawn_breakable_surfs(world);
         self.sprites.spawn(world);
         self.trains.player_ladders.spawn(world);
         self.trains.water = modkit_core::BrushSet::new(world.water_brushes.clone());
@@ -322,6 +323,7 @@ impl Scene {
             outputs,
             parent: None,
             corpse: false,
+            not_solid: false,
         };
         s.origin = s.base_origin + s.translation * s.fraction;
         s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);

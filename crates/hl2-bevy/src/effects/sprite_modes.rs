@@ -51,7 +51,15 @@ pub(super) fn load_map_sprites(
     for (name, variant) in env_sprite::map_materials(world).chain(glows) {
         variants.entry(name).or_default().variants.insert(variant);
     }
-    for name in hl2_simulation::steam_jets::SteamJets::map_materials(world) {
+    let glass = world
+        .entities
+        .iter()
+        .any(|e| e.class() == "func_breakable_surf")
+        .then_some(hl2_simulation::explosion_particles::glass::MATERIALS)
+        .into_iter()
+        .flatten()
+        .map(str::to_owned);
+    for name in hl2_simulation::steam_jets::SteamJets::map_materials(world).chain(glass) {
         if !visuals.sprites.contains_key(&name) && !visuals.errors.contains_key(&name) {
             match load_sprite(vfs, &name) {
                 Ok(sprite) => {

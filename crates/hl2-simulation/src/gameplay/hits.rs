@@ -424,3 +424,21 @@ pub(super) fn ensure_health(scene: &mut Scene, e: &Entity, id: usize) {
         scene.states[id].value = npc_spawn_health(scene, e);
     }
 }
+
+/// CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break cue from the world at the
+/// prop (it is about to be removed).
+pub(super) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
+    let Some(name) = (physics.prop_materials.get(&id))
+        .and_then(|prop| world.surface_materials.get(prop))
+        .and_then(|m| m.break_sound.clone())
+    else {
+        return;
+    };
+    let origin = physics
+        .entity_pose(id)
+        .map_or(scene.states[id].origin, |(p, _)| p);
+    scene.sounds.push(crate::sounds::SoundRequest {
+        origin: Some(origin),
+        ..name.as_str().into()
+    });
+}

@@ -265,6 +265,8 @@ pub struct State {
     /// Dead but still in the world, playing its own death (a barnacle on its ceiling): drawn,
     /// not solid and no target.
     pub corpse: bool,
+    /// FSOLID_NOT_SOLID set by the entity itself (a cracked func_breakable_surf): drawn, no collider.
+    pub not_solid: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -288,6 +290,7 @@ impl State {
     pub fn collides(&self) -> bool {
         !self.killed
             && !self.corpse
+            && !self.not_solid
             && self.visible
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
@@ -443,6 +446,8 @@ pub struct Scene {
     pub lightglows: crate::env_lightglow::EnvLightGlows,
     pub steam_jets: crate::steam_jets::SteamJets,
     pub env_fires: crate::env_fire::EnvFires,
+    /// func_breakable_surf windows (breakable glass).
+    pub breakable_surfs: crate::breakable_surf::BreakableSurfs,
     pub env_shooters: crate::env_shooter::EnvShooters,
     pub sprites: crate::env_sprite::EnvSprites,
     pub func_trains: crate::func_train::FuncTrains,

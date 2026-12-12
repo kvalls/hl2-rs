@@ -220,6 +220,28 @@ fn plan_materials(
         cancel.check()?;
         planned.push(plan_one(vfs, name, hdr, &mut job_plan));
     }
+    // A window can break on its first tick. Decode its alternate material on this worker.
+    let cracks: BTreeSet<_> = planned
+        .iter()
+        .filter_map(|plan| {
+            let PlannedKind::Normal(normal) = &plan.kind else {
+                return None;
+            };
+            normal
+                .material
+                .crack_material
+                .as_ref()
+                .filter(|name| !names.contains(*name))
+                .cloned()
+        })
+        .collect();
+    if planned.len() + cracks.len() > MAX_MATERIALS {
+        bail!("map exceeds {MAX_MATERIALS} unique material limit");
+    }
+    for name in cracks {
+        cancel.check()?;
+        planned.push(plan_one(vfs, &name, hdr, &mut job_plan));
+    }
     let mut jobs =
         Vec::with_capacity(job_plan.vtf_2d.len() + job_plan.frames.len() + job_plan.envmaps.len());
     for path in job_plan.vtf_2d {

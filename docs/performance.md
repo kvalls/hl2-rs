@@ -1,5 +1,18 @@
 # Performance measurements - 2026-10-05
 
+## Breakable windows (2026-12-12)
+
+Apple M1 Pro CPU/GPU, 16 GB, macOS Metal. Sequential muted release runs at 1280×800 with `--uncapped --profile --frames 600`, ending at the script's final label. See docs/validation.md for the d3_c17_10a camera. A is 00f1067f (Shatter unhandled), B adds progressive glass, clearing 15 windows at tick 100. The measurements include the intact interval and the burst through tick 125.
+
+| Run | frame_total samples | Mean ms | p95 ms |
+|---|---:|---:|---:|
+| A1 | 306 | 4.093 | 4.723 |
+| B1 | 296 | 4.303 | 5.150 |
+| B2 | 297 | 4.330 | 5.209 |
+| A2 | 316 | 4.083 | 4.745 |
+
+The two pairs cost 0.210 and 0.247 ms per frame (5.1% and 6.1%). This includes active shard simulation and drawing. Steady-state cost after the particles expire is **not tested**. Mesh updates use the monotonic broken count, and bursts share the limited debris pool.
+
 ## Refract glass: the transmission copy (2026-12-05)
 
 New render pass: a `Refract` draw puts its view through Bevy's screen-space transmission copy

@@ -849,19 +849,15 @@ impl Projectiles {
             // prop_physics health comes from prop_data or the health keyvalue; the
             // entity damage dispatch resolves both and skips unbreakable props.
             let damageable = entity.class().starts_with("npc_")
-                || matches!(entity.class(), "func_breakable" | "func_physbox")
+                || crate::brush_solidity::takes_damage(entity.class())
                 || entity.class().starts_with("prop_physics");
             // BodyTarget, damage filters, water partition and blocked fraction
             // differ among native classes; supported collision shapes supply a
             // real closest point rather than an arbitrary origin-only radius.
-            let target = physics.entity_closest_point(id, origin).unwrap_or(
-                state.origin
-                    + if entity.class().starts_with("npc_") {
-                        Vec3::Z * 36.
-                    } else {
-                        Vec3::ZERO
-                    },
-            );
+            let fallback = || scene.blast_target(entity, id);
+            let target = physics
+                .entity_closest_point(id, origin)
+                .unwrap_or_else(fallback);
             let delta = target - origin;
             let mut amount = magnitude * (1. - delta.length() / radius);
             if amount <= 0. {

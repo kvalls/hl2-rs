@@ -313,6 +313,11 @@ fn add_runtime_entity_systems(app: &mut App) {
     )
     .add_systems(
         PostUpdate,
+        rendering::breakable_surf::present
+            .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
+    )
+    .add_systems(
+        PostUpdate,
         rendering::present_portal_windows
             .after(visibility::present)
             .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),

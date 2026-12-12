@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Progressive window damage
+
+- Agent/model — Codex desktop, GPT-6 family, exact model not recorded. Claude Code simulation work, model not recorded.
+- Changed — Implemented func_breakable_surf grids, damage, touch, I/O, collision changes, mesh updates, sounds and glass flecks. Preload the pane and Break cues for the materials on the map.
+- Why — A hit should open part of a window and allow subsequent traces through it.
+- Tested how — Simulation tests including the installed windows, muted packaged captures on four maps and five replay checks (docs/validation.md).
+- Result — Station 04 lost 4 of 32 panes. City 17 mean frame time went from 4.09 to 4.32 ms in the 15-window burst on M1 Pro CPU/GPU (docs/performance.md).
+- Still broken or not tested — Dropped panes emit flecks immediately. Native edge rendering, bolt continuation, audible playback and Windows are **not tested**.
+- Next — Check bolt continuation through a fresh window and model whole falling panes.
+
 ## 2026-12-12 — HEV ammunition warning
 
 - Agent/model — Codex desktop, GPT-6 family, completion on gpt-6.3-astra.

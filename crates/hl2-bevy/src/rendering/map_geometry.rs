@@ -110,6 +110,7 @@ impl MapGeometry {
                 triangles: index_count / 3,
                 index_count,
                 material: Handle::default(),
+                glass: None,
                 animation,
                 lit,
                 reflects: false,

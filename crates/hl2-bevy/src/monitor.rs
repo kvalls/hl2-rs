@@ -137,6 +137,8 @@ pub(super) fn monitor(
         report.presentation["flipbook_materials"] =
             material_proxies::flipbook_report(flipbooks.iter(), &source_materials, game.scene.time);
         report.presentation["env_fires"] = env_fire_report(&game.scene.env_fires);
+        report.presentation["breakable_surfs"] =
+            serde_json::json!(game.scene.breakable_surfs.summaries());
         report.presentation["render_candidates"] = performance::render_candidates(geometry.iter());
         if let Some(performance) = performance.as_deref() {
             performance.write_report(&mut report.presentation, render_diagnostics.as_deref());

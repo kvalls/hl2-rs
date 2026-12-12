@@ -24,6 +24,7 @@ pub(super) type BatchEntry = ((Owner, String, Option<usize>, usize), Batch);
 pub(super) type WeaponSkins = BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>;
 
 pub(super) struct PreparedDraw {
+    pub glass: Option<Box<super::breakable_surf::Glass>>,
     pub owner: Owner,
     pub name: String,
     pub triangles: usize,
@@ -252,6 +253,12 @@ pub(super) fn resolve_draws(
         };
         let draw = &mut geometry.draws[index];
         draw.material = material;
+        if let Owner::Entity(id) = request.owner
+            && cx.loaded.gameplay.scene.breakable_surfs.get(id).is_some()
+        {
+            draw.glass =
+                prepare_glass(cx, id, request, definition, &reflections, materials).map(Box::new);
+        }
         draw.reflects = reflects;
         draw.shared_lit_key = shared_lit_key;
         let planned = joint_count(draw.animation.as_ref());
@@ -275,6 +282,40 @@ pub(super) fn resolve_draws(
     stats.skin_joints = skeletons.values().map(|s| s.joints.len()).sum();
     stats.materials = material_handles.len();
     skeletons
+}
+
+fn prepare_glass(
+    cx: &PrepareContext<'_>,
+    id: usize,
+    request: &super::map_geometry::MaterialRequest,
+    definition: &MaterialData,
+    reflections: &super::cubemaps::Envmaps<'_>,
+    materials: &mut Assets<SourceMaterial>,
+) -> Option<super::breakable_surf::Glass> {
+    let world = &cx.loaded.world;
+    let model = world.entities[id]
+        .get("model")?
+        .strip_prefix('*')?
+        .parse::<usize>()
+        .ok()?;
+    let brush = world.brush_models.iter().find(|b| b.id == model)?;
+    let face = brush.surfaces.iter().find(|s| s.material == request.name)?;
+    let cracked = definition.crack_material.as_ref().and_then(|name| {
+        let def = cx.loaded.materials.get(name)?;
+        cx.uploaded.bases.get(name)?;
+        let mut material = build_draw_material(
+            cx,
+            name,
+            def,
+            request.lightmap,
+            entity_modulation(world, id),
+            (false, false, false),
+            reflections,
+        );
+        material.two_sided = true;
+        Some(materials.add(material))
+    });
+    super::breakable_surf::Glass::new(face, cracked)
 }
 
 type MaterialKey = (String, Option<usize>, bool, [u32; 4], Option<Owner>, usize);

@@ -18,6 +18,8 @@ use weapon_script::fallback_duration;
 
 mod health;
 mod hits;
+mod melee;
+use melee::melee_trace;
 mod precache;
 mod rebase;
 mod strip;
@@ -1121,7 +1123,7 @@ impl Inventory {
                 let hit = if melee {
                     melee_trace(physics, scene, eye, aim)
                 } else {
-                    physics.bullet_ray(eye, aim, f32::from_bits(0x475db3d7), &[])
+                    scene.player_bullet_ray(physics, eye, aim, f32::from_bits(0x475db3d7))
                 };
                 if !melee
                     && matches!(
@@ -1217,7 +1219,7 @@ impl Inventory {
         for _ in 0..12 {
             let aim = self.spread(direction, cone(10.));
             self.bullets += 1;
-            let hit = physics.bullet_ray(eye, aim, f32::from_bits(0x475db3d7), &[]);
+            let hit = scene.player_bullet_ray(physics, eye, aim, f32::from_bits(0x475db3d7));
             scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
                 start: eye,
                 end: hit
@@ -1357,12 +1359,14 @@ impl Inventory {
     }
     pub fn apply_projectile_damage(
         &mut self,
-        events: Vec<crate::projectiles::Damage>,
+        mut events: Vec<crate::projectiles::Damage>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
     ) {
         use crate::projectiles::DamageTarget;
+        // func_breakable_surf windows take theirs first (breakable_surf).
+        scene.breakable_surf_damage(&mut events);
         for damage in events {
             if !damage.amount.is_finite() || damage.amount < 0. {
                 continue;
@@ -1542,21 +1546,8 @@ impl Inventory {
                             scene.record_npc_death(id, damage.attacker);
                             hits::npc_death_force(scene, id, &damage);
                         }
-                        // CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break
-                        // cue from the world at the prop (it is about to be removed).
-                        if let Some(name) = (!npc)
-                            .then(|| physics.prop_materials.get(&id))
-                            .flatten()
-                            .and_then(|prop| world.surface_materials.get(prop))
-                            .and_then(|m| m.break_sound.clone())
-                        {
-                            let origin = physics
-                                .entity_pose(id)
-                                .map_or(scene.states[id].origin, |(p, _)| p);
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(origin),
-                                ..name.as_str().into()
-                            });
+                        if !npc {
+                            hits::break_sound(world, scene, physics, id);
                         }
                         // CBreakableProp::Break: an explosive prop (prop_data
                         // explosive_damage/radius over the ExplodeDamage/ExplodeRadius
@@ -2035,9 +2026,7 @@ pub fn apply_hit(
         // damage source (CBreakableProp::OnTakeDamage: prop_data health,
         // GetBreakableDamage modifiers, break sound, gibs); that path decides whether
         // the entity can break.
-        if matches!(e.class(), "func_breakable" | "func_physbox")
-            || e.class().starts_with("prop_physics")
-        {
+        if crate::brush_solidity::takes_damage(e.class()) || e.class().starts_with("prop_physics") {
             let kind = hits::bullet_kind(ammo_type, melee);
             let at = (direction, hit.position);
             let event = hits::entity_damage(id, damage, kind, at, attacker.attacker());
@@ -2359,11 +2348,14 @@ pub fn npc_fire_bullets(
             }
         });
         let player_hit = player_distance.filter(|t| *t < world_distance);
-        // The impact (or RagdollImpact) strikes client ragdolls along the shot.
+        // The impact (or RagdollImpact) strikes client ragdolls along the shot, which also
+        // crosses cracked windows up to what it hit (TraceAttackToTriggers).
+        let end = shot.origin + direction * player_hit.unwrap_or(world_distance);
         scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
             start: shot.origin,
-            end: shot.origin + direction * player_hit.unwrap_or(world_distance),
+            end,
         });
+        scene.shot_breakable_surfs((shot.origin, end), shot.attacker);
         if let Some(t) = player_hit {
             out.player_hits.push((shot.origin, shot.damage));
             // CBasePlayer::TraceAttack bleeds before OnTakeDamage (which refuses the damage
@@ -2384,24 +2376,14 @@ pub fn npc_fire_bullets(
                 uniform,
                 &mut out.blood,
             );
-            if shot.tracer {
-                out.tracers.push((
-                    shot.attacker,
-                    shot.origin,
-                    shot.origin + direction * t,
-                    shot.weapon == "weapon_ar2",
-                ));
-            }
+            npc_tracer(out, shot, shot.origin + direction * t);
             continue;
         }
-        if shot.tracer {
-            out.tracers.push((
-                shot.attacker,
-                shot.origin,
-                shot.origin + direction * world_distance.min(8192.),
-                shot.weapon == "weapon_ar2",
-            ));
-        }
+        npc_tracer(
+            out,
+            shot,
+            shot.origin + direction * world_distance.min(8192.),
+        );
         if let Some(hit) = hit {
             if world
                 .entities
@@ -2435,6 +2417,13 @@ pub fn npc_fire_bullets(
         }
     }
 }
+/// The tracer of an NPC shot that draws one: (shooter, start, end, AR2 beam).
+fn npc_tracer(out: &mut NpcBullets, shot: &crate::npc_weapons::NpcShot, end: Vec3) {
+    if shot.tracer {
+        let ar2 = shot.weapon == "weapon_ar2";
+        out.tracers.push((shot.attacker, shot.origin, end, ar2));
+    }
+}
 /// Ray (unit direction) against an axis-aligned box: the entry distance.
 fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
     let (mut near, mut far) = (0f32, f32::MAX);
@@ -2459,51 +2448,6 @@ fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
         }
     }
     Some(near)
-}
-fn melee_trace(
-    physics: &Physics,
-    scene: &Scene,
-    eye: Vec3,
-    forward: Vec3,
-) -> Option<crate::physics::RayHit> {
-    // CBaseHLBludgeonWeapon::Swing first tries the full-range ray, then a +/-16 hull
-    // shortened by its diagonal radius. The target-origin dot rejects side/back hits.
-    if let Some(hit) = physics.impact_ray(eye, forward, 75.) {
-        return Some(hit);
-    }
-    let hit = physics.impact_hull(eye, forward, 75. - 1.732 * 16., Vec3::splat(16.))?;
-    let target = physics
-        .entity_pose(hit.entity)
-        .map(|(origin, _)| origin)
-        .or_else(|| scene.states.get(hit.entity).map(|state| state.origin))
-        .unwrap_or(Vec3::ZERO);
-    if (target - eye).normalize_or_zero().dot(forward) < 0.70721 {
-        return None;
-    }
-    let extended = (hit.position - eye) * 2.;
-    if let Some(ray) = physics.impact_ray(eye, extended.normalize_or_zero(), extended.length()) {
-        return Some(ray);
-    }
-    // ChooseIntersectionPointAndActivity tries the eight hull corners and keeps the closest ray.
-    let mut closest = None;
-    let mut distance = f32::INFINITY;
-    for x in [-16., 16.] {
-        for y in [-16., 16.] {
-            for z in [-16., 16.] {
-                let delta = extended + Vec3::new(x, y, z);
-                if let Some(ray) =
-                    physics.impact_ray(eye, delta.normalize_or_zero(), delta.length())
-                {
-                    let length = eye.distance_squared(ray.position);
-                    if length < distance {
-                        closest = Some(ray);
-                        distance = length;
-                    }
-                }
-            }
-        }
-    }
-    closest.or(Some(hit))
 }
 pub(crate) fn play_sound(
     scene: &mut Scene,

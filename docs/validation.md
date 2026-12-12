@@ -1,5 +1,20 @@
 # Local validation — 2026-10-05
 
+## Progressive glass (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation` passed 1,050 tests with 47 ignored. `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 16 including grid checks on 32 installed windows. Strict Clippy passed for hl2-simulation and hl2-bevy with all targets. After a release build, `NO_BUILD=1 ONLY='glass coverage crossbow player-hurt pistol-level' python3 scripts/checks/replays.py` passed all five checks. The first glass run failed on missing preload of glass_cup_break1/2. The fix prepares both damage and Break sounds at load.
+
+Muted 1280×800 captures used fixed flying eyes, pitch 0, notarget, an action at tick 100 and a final label at tick 125. Shatter values are normalized centre (0.5, 0.5) and radius.
+
+| Map | Eye and yaw | Action | Result |
+|---|---|---|---|
+| d1_trainstation_04 | −3584 −3820 670, −90° | scanner_window Shatter 14 | 4/32 panes gone, intact control 0 |
+| d1_canals_01 | 327 −2641 447, 0° | .357 shot | 3/70 gone |
+| d1_town_01a | −2 −316 −3210, 180° | attic_window Shatter 12 | 10/10 gone |
+| d3_c17_10a | −2496 6688 580, 0° | firstmortar1_window_glass Shatter 1000 | 15 of 21 windows cracked |
+
+The City 17 control and changed build both reported unrelated Alyx shotgun and vehicle sound errors. No glass cue errors remained. Player walk-through and grenade damage were covered only by simulation touch and blast tests. Crossbow replay checks existing behavior only. Audible playback, native visual comparison, Windows and ordinary campaign play are **not tested**.
+
 Pending UI, input, timing, plugin, tooling, and Rust/Bevy inspection items are tracked in [qa-backlog.md](qa-backlog.md).
 
 ## Replay positions in bounds (2026-11-28)
