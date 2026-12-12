@@ -384,7 +384,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if no_fog { return refracted; }
         return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
     }
-    var base = textureSample(base_texture, base_sampler, mesh.uv);
+    var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * globals.time));
     // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
     // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
     // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the

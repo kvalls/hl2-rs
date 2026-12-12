@@ -218,8 +218,12 @@ fn load_world_decor(
     timing.mark("detail_props");
     let ropes = crate::rendering::ropes::PreparedRopes::load(vfs, world, picmip);
     timing.mark("ropes");
-    let water =
-        super::water::PreparedWater::build(world, materials, config.video.advanced.water_detail);
+    let water = super::water::PreparedWater::build(
+        world,
+        materials,
+        config.video.advanced.water_detail,
+        (vfs, picmip),
+    );
     timing.mark("water");
     (details, ropes, water)
 }

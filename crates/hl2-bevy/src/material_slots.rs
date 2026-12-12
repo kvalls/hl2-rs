@@ -270,6 +270,7 @@ pub(crate) fn test_material() -> SourceMaterial {
         dynamic: Vec4::new(-1., 0., -1., 0.),
         detail_params: Vec4::ZERO,
         detail_tint: Vec4::ONE,
+        base_scroll: Vec4::ZERO,
         decal_order: 0,
         alpha: AlphaMode::Opaque,
         two_sided: false,

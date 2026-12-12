@@ -128,6 +128,9 @@ pub struct SourceMaterial {
     /// `$detailtint`: xyz = multiplier (linear on models, raw on world), w = unused.
     #[uniform(0)]
     pub(crate) detail_tint: Vec4,
+    /// xy = a TextureScroll on `$basetexturetransform`, texture units a second; zw unused.
+    #[uniform(0)]
+    pub(crate) base_scroll: Vec4,
     // The source fragment shader owns these buffers. Reserving them in the vertex stage
     // consumes Metal slots needed by skinned morph prepasses.
     /// Every eye's iris projection rows ([`crate::eyes::EYE_ROWS`]).
@@ -200,6 +203,7 @@ impl Default for SourceMaterial {
             dynamic: Vec4::new(-1., 0., -1., 0.),
             detail_params: Vec4::ZERO,
             detail_tint: Vec4::ONE,
+            base_scroll: Vec4::ZERO,
             eye_rows: crate::eyes::EYE_ROWS,
             material_rows: crate::material_slots::MATERIAL_ROWS,
             light_rows: crate::material_slots::LIGHT_ROWS,

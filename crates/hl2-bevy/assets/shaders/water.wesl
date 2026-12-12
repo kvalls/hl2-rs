@@ -33,12 +33,25 @@ struct Params {
     reflect: vec4<f32>,
     scroll: vec4<f32>,
     range: vec4<f32>,
+    // AnimatedTexture on $normalmap: x frames a second, y frame count (1: none).
+    anim: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var normal_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var normal_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var cube_texture: texture_cube<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var cube_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var frame_textures: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var frame_sampler: sampler;
+
+// The normal map, or the frame trunc(rate * time) mod count of an animated one.
+fn normal_texel(uv: vec2<f32>, time: f32) -> vec3<f32> {
+    if params.anim.y < 1.5 {
+        return textureSample(normal_texture, normal_sampler, uv).rgb;
+    }
+    let layer = i32(floor(max(time * params.anim.x, 0.0)) % params.anim.y);
+    return textureSample(frame_textures, frame_sampler, uv, layer).rgb;
+}
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -57,12 +70,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = normalize(c1 * d1.x + c2 * d2.x + vec3(1e-8, 0.0, 0.0));
     let b = normalize(c1 * d1.y + c2 * d2.y + vec3(0.0, 0.0, 1e-8));
     let time = vb::globals.time;
-    var texel = textureSample(normal_texture, normal_sampler, in.uv + time * params.scroll.xy).rgb;
+    var texel = normal_texel(in.uv + time * params.scroll.xy, time);
     if any(params.scroll.zw != vec2(0.0)) || any(params.range.zw != vec2(0.0)) {
         let uv1 = 0.1 * vec2(in.uv.x + in.uv.y, in.uv.y - in.uv.x) + time * params.scroll.zw;
         let uv2 = 0.45 * in.uv.yx + time * params.range.zw;
-        texel = (texel + textureSample(normal_texture, normal_sampler, uv1).rgb
-            + textureSample(normal_texture, normal_sampler, uv2).rgb) / 3.0;
+        texel = (texel + normal_texel(uv1, time) + normal_texel(uv2, time)) / 3.0;
     }
     let bump = texel * 2.0 - 1.0;
     let side = select(-1.0, 1.0, dot(g, e) >= 0.0);

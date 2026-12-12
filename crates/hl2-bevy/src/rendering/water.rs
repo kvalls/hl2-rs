@@ -30,6 +30,8 @@ struct Params {
     reflect: Vec4,
     scroll: Vec4,
     range: Vec4,
+    /// An AnimatedTexture on `$normalmap`: x frames a second, y frame count (1: none).
+    anim: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -43,6 +45,10 @@ struct WaterMaterial {
     #[texture(3, dimension = "cube")]
     #[sampler(4)]
     reflected: Handle<Image>,
+    /// The animated normal map's frames as array layers, else a one-layer placeholder.
+    #[texture(5, dimension = "2d_array")]
+    #[sampler(6)]
+    frames: Handle<Image>,
     refractive: bool,
     can_refract: bool,
 }
@@ -152,7 +158,71 @@ fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
             spec.layers[1].x,
             spec.layers[1].y,
         ),
+        anim: Vec4::new(spec.frame_rate, 1., 0., 0.),
     }
+}
+
+/// Equal-sized frames as one array texture (linear, repeating, one level as the static normal
+/// map is uploaded).
+fn frames_image(frames: &[source_assets::vtf::Image]) -> Option<Image> {
+    use bevy::render::render_resource::{
+        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+    };
+    let first = frames.first()?;
+    if frames
+        .iter()
+        .any(|f| (f.width, f.height) != (first.width, first.height))
+    {
+        return None;
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: first.width.into(),
+            height: first.height.into(),
+            depth_or_array_layers: u32::try_from(frames.len()).ok()?,
+        },
+        TextureDimension::D2,
+        frames.iter().flat_map(|f| f.rgba.iter().copied()).collect(),
+        TextureFormat::Rgba8Unorm,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    image.sampler = bevy::image::ImageSampler::Descriptor(super::material::sampler_descriptor(
+        true,
+        hl2_ui::config::Filtering::Trilinear,
+    ));
+    Some(image)
+}
+
+/// Each animated normal map's array texture and frame count, by texture path.
+type FrameArrays = std::collections::BTreeMap<String, (Handle<Image>, u32)>;
+
+/// Each animated normal map's array texture and frame count, and the placeholder the other
+/// water binds.
+fn frame_arrays(
+    world: &mut bevy::ecs::world::World,
+    frames: &crate::assets::water::NormalFrames,
+) -> (FrameArrays, Handle<Image>) {
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let arrays = frames
+        .iter()
+        .filter_map(|(path, frames)| {
+            let image = frames_image(frames)?;
+            Some((path.clone(), (images.add(image), frames.len() as u32)))
+        })
+        .collect();
+    let flat = source_assets::vtf::Image {
+        width: 1,
+        height: 1,
+        rgba: vec![128, 128, 255, 255],
+        format: 0,
+        translucent: false,
+    };
+    let placeholder = frames_image(std::slice::from_ref(&flat)).map(|image| images.add(image));
+    (arrays, placeholder.unwrap_or_default())
 }
 
 pub(super) fn install(
@@ -203,7 +273,15 @@ pub(super) fn install(
                 c.source.config.video.advanced.water_detail
             });
         let mut fallback = None;
-        for (draw, normal, reflected, params) in draws {
+        let (arrays, placeholder) = frame_arrays(world, &prepared.frames);
+        for (draw, normal, reflected, mut params) in draws {
+            let (frames, count) = draw
+                .frames
+                .as_ref()
+                .and_then(|path| arrays.get(path))
+                .cloned()
+                .unwrap_or_else(|| (placeholder.clone(), 1));
+            params.anim.y = count as f32;
             let normal = normal.unwrap_or_else(|| {
                 fallback
                     .get_or_insert_with(|| {
@@ -223,6 +301,7 @@ pub(super) fn install(
                     params,
                     normal,
                     reflected,
+                    frames,
                     refractive: can_refract && detail != WaterDetail::Simple,
                     can_refract,
                 });
@@ -262,7 +341,28 @@ mod tests {
             lod_proxy: false,
             above_water,
             has_envmap: above_water,
+            frame_rate: 0.,
         }
+    }
+
+    #[test]
+    fn frames_stack_into_one_array_texture() {
+        let frame = |v: u8| source_assets::vtf::Image {
+            width: 2,
+            height: 2,
+            rgba: vec![v; 16],
+            format: 0,
+            translucent: false,
+        };
+        let image = frames_image(&[frame(1), frame(2), frame(3)]).expect("array");
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 3);
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(48));
+        let mut odd = frame(4);
+        odd.width = 4;
+        assert!(
+            frames_image(&[frame(1), odd]).is_none(),
+            "frames must share a size"
+        );
     }
 
     #[test]
@@ -271,6 +371,11 @@ mod tests {
         assert!(top.fog.w > 0.);
         assert_eq!(top.reflect.w, 0.4);
 
+        assert_eq!(
+            top.anim,
+            Vec4::new(0., 1., 0., 0.),
+            "no animation: one frame"
+        );
         let bottom = water_params(sample_spec(false), false);
         assert!(bottom.fog.w < 0.);
         assert_eq!(bottom.reflect.w, 0.);
@@ -279,6 +384,7 @@ mod tests {
             params: top,
             normal: Handle::default(),
             reflected: Handle::default(),
+            frames: Handle::default(),
             refractive: false,
             can_refract: true,
         };

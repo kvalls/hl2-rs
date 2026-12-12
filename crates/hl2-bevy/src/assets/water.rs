@@ -2,7 +2,13 @@
 use super::{Definition, MaterialData, scalar, vector3};
 use bevy::{math::Vec2, mesh::Mesh};
 use modkit_core::World;
-use std::collections::BTreeMap;
+use source_assets::vpk::Vfs;
+use std::{collections::BTreeMap, sync::Arc};
+
+/// Each animated water normal map's frames, by texture path.
+pub(crate) type NormalFrames = BTreeMap<String, Frames>;
+/// One normal map's frames.
+pub(crate) type Frames = Arc<Vec<source_assets::vtf::Image>>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Water {
@@ -19,32 +25,57 @@ pub struct Water {
     pub lod_proxy: bool,
     pub above_water: bool,
     pub has_envmap: bool,
+    /// An AnimatedTexture on `$normalmap`: frames a second (0 without one).
+    pub frame_rate: f32,
 }
 
 /// The `TextureScroll` proxy driving `$bumptransform`: texture units a second along its angle
 /// (zero without one). Water and Refract scroll their normal maps by it.
-pub(super) fn bump_scroll(def: &Definition) -> Vec2 {
+/// The AnimatedTexture proxy on `$normalmap` (Source SDK `materialsystem` CBaseAnimatedTextureProxy:
+/// frame trunc(rate · curtime) mod frames, `animatedtextureframerate` default 15); 0 without one
+/// or with a non-literal rate.
+fn normal_frame_rate(def: &Definition) -> f32 {
     def.proxies
         .iter()
         .find(|proxy| {
-            proxy.key.eq_ignore_ascii_case("TextureScroll")
+            proxy.key.eq_ignore_ascii_case("AnimatedTexture")
                 && proxy
-                    .get("texturescrollvar")
+                    .get("animatedtexturevar")
                     .and_then(|e| e.text())
-                    .is_some_and(|s| s.eq_ignore_ascii_case("$bumptransform"))
+                    .is_some_and(|s| s.eq_ignore_ascii_case("$normalmap"))
         })
-        .map_or(Vec2::ZERO, |proxy| {
-            let value = |key| {
-                proxy
-                    .get(key)
-                    .and_then(|e| e.text())
-                    .and_then(|s| s.parse::<f32>().ok())
-                    .filter(|v| v.is_finite())
-                    .unwrap_or_default()
-            };
-            let angle = value("texturescrollangle").to_radians();
-            value("texturescrollrate") * Vec2::from_angle(angle)
-        })
+        .and_then(
+            |proxy| match proxy.get("animatedtextureframerate").and_then(|e| e.text()) {
+                None => Some(15.),
+                Some(text) => text.trim().parse::<f32>().ok().filter(|v| v.is_finite()),
+            },
+        )
+        .unwrap_or(0.)
+}
+
+/// Every frame of an animated normal map, decoded once on the map worker (none for a
+/// single-frame texture or a failed read).
+fn decode_normal_frames(vfs: &Vfs, path: &str, picmip: i32) -> Option<Frames> {
+    let data = vfs.read(path).ok()??;
+    if data.len() > super::MAX_TEXTURE_BYTES {
+        return None;
+    }
+    match source_assets::vtf::decode_frames_picmip(
+        &data,
+        super::MAX_TEXTURE_DIMENSION,
+        picmip,
+        super::MAX_DECODED_BYTES,
+    ) {
+        Ok(frames) => (frames.len() > 1).then(|| Arc::new(frames)),
+        Err(error) => {
+            bevy::log::warn!("water normal frames {path}: {error:#}");
+            None
+        }
+    }
+}
+
+pub(super) fn bump_scroll(def: &Definition) -> Vec2 {
+    super::texture_scroll::texture_scroll(def, "$bumptransform").map_or(Vec2::ZERO, |s| s.velocity)
 }
 
 impl Water {
@@ -85,6 +116,7 @@ impl Water {
                 .any(|proxy| proxy.key.eq_ignore_ascii_case("WaterLOD")),
             above_water: number("$abovewater", 1.) != 0.,
             has_envmap: p.contains_key("$envmap") || p.contains_key("$reflecttexture"),
+            frame_rate: normal_frame_rate(def),
         })
     }
 }
@@ -92,6 +124,7 @@ impl Water {
 pub(crate) struct PreparedWater {
     pub draws: Vec<WaterDraw>,
     pub detail: hl2_ui::config::WaterDetail,
+    pub frames: NormalFrames,
 }
 
 impl Default for PreparedWater {
@@ -99,6 +132,7 @@ impl Default for PreparedWater {
         Self {
             draws: Vec::new(),
             detail: hl2_ui::config::WaterDetail::Simple,
+            frames: NormalFrames::new(),
         }
     }
 }
@@ -110,6 +144,8 @@ pub(crate) struct WaterDraw {
     pub mesh: Mesh,
     pub spec: Water,
     pub background: bool,
+    /// The animated normal map's path in `PreparedWater::frames`.
+    pub frames: Option<String>,
 }
 
 impl PreparedWater {
@@ -117,7 +153,9 @@ impl PreparedWater {
         world: &World,
         materials: &BTreeMap<String, MaterialData>,
         detail: hl2_ui::config::WaterDetail,
+        (vfs, picmip): (&Vfs, i32),
     ) -> Self {
+        let mut decoded = BTreeMap::<String, Option<Frames>>::new();
         let lod = world
             .entities
             .iter()
@@ -139,6 +177,17 @@ impl PreparedWater {
                     spec.cheap[1] = distance("CheapWaterEndDistance").unwrap_or(spec.cheap[1]);
                 }
                 spec.cheap[1] = spec.cheap[1].max(spec.cheap[0] + 1.);
+                let frames = material
+                    .base_path
+                    .as_ref()
+                    .filter(|_| spec.frame_rate > 0.)
+                    .filter(|path| {
+                        decoded
+                            .entry((*path).clone())
+                            .or_insert_with(|| decode_normal_frames(vfs, path, picmip))
+                            .is_some()
+                    })
+                    .cloned();
                 let mut lo = vertex.position;
                 let mut hi = lo;
                 for v in &surface.vertices {
@@ -152,16 +201,47 @@ impl PreparedWater {
                     mesh: crate::rendering::mesh_from_surface(surface, material),
                     spec,
                     background: surface.background,
+                    frames,
                 })
             })
             .collect();
-        Self { draws, detail }
+        let frames = decoded
+            .into_iter()
+            .filter_map(|(path, frames)| Some((path, frames?)))
+            .collect();
+        Self {
+            draws,
+            detail,
+            frames,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normal_map_frame_rate_follows_the_animated_texture_proxy() {
+        let rate = |proxies: &str| {
+            normal_frame_rate(&Definition {
+                shader: "Water".into(),
+                properties: Default::default(),
+                proxies: source_assets::keyvalues::parse(proxies)
+                    .expect("proxies")
+                    .into_iter()
+                    .flat_map(|entry| entry.children().to_vec())
+                    .collect(),
+            })
+        };
+        let animated = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$normalmap"
+            "animatedtextureframenumvar" "$bumpframe" "animatedtextureframerate" 30.00 } }"#;
+        assert_eq!(rate(animated), 30.);
+        let default = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$NormalMap" } }"#;
+        assert_eq!(rate(default), 15., "the SDK's default rate");
+        let base = r#""Proxies" { "AnimatedTexture" { "animatedtexturevar" "$basetexture" } }"#;
+        assert_eq!(rate(base), 0., "only the normal map animates water");
+    }
 
     #[test]
     fn parses_abovewater_envmap_and_linearizes_fog_color() {

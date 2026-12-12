@@ -28,5 +28,7 @@ struct SourceUniforms {
     dynamic: vec4<f32>,
     detail_params: vec4<f32>,
     detail_tint: vec4<f32>,
+    // xy = TextureScroll on $basetexturetransform, texture units a second.
+    base_scroll: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> material: SourceUniforms;

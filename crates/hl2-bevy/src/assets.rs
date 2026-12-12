@@ -13,6 +13,7 @@ pub(crate) mod refract;
 pub(crate) mod reuse;
 pub(crate) use decal_order::DecalLayer;
 mod static_decals;
+pub(crate) mod texture_scroll;
 pub(crate) mod work;
 #[cfg(test)]
 use names::rendered_material_names;
@@ -139,6 +140,8 @@ pub struct MaterialData {
     pub half_lambert: bool,
     /// Affine rows applied to the BSP/model base UVs before repeat sampling.
     pub uv_transform: [[f32; 3]; 2],
+    /// A TextureScroll on `$basetexturetransform`: texture units a second the shader adds.
+    pub base_scroll: [f32; 2],
     /// LightmappedGeneric $envmap cubemap (HDR mode prefers the .hdr.vtf variant).
     pub envmap: Option<Arc<source_assets::vtf::Cube>>,
     pub envmap_path: Option<String>,
@@ -194,6 +197,7 @@ impl Default for MaterialData {
             camera_color2: [1.; 3],
             half_lambert: false,
             uv_transform: UvTransform::default().rows(),
+            base_scroll: [0.; 2],
             envmap: None,
             envmap_path: None,
             envmap_tint: [1.; 3],
@@ -499,6 +503,7 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
     if let Some(transform) = p.get("$basetexturetransform") {
         material.uv_transform = UvTransform::parse(transform)?.rows();
     }
+    texture_scroll::apply_base_scroll(definition, &mut material);
     Ok(material)
 }
 

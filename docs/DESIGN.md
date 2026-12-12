@@ -3645,3 +3645,22 @@ same measurements for drawing and mouse hit tests. Measure the fitting suffix
 in one pass so a long paste does not repeatedly remeasure its full text.
 Check long pasted lines with left, right and selection arrows. Options uses a
 separate short numeric editor with no arrow traversal.
+
+## Material proxies: scrolls and flipbooks (bounded plan, 2026-12-12)
+
+Backlog rank 15 and the "Material proxies" row of docs/retail-differences.md. Installed census of the hl2 VMTs: 160 AnimatedTexture and 157 TextureScroll proxies. TextureScroll targets `$texture2transform` (UnlitTwoTexture, monitors: done), `$bumptransform` (water and refract: done), and `$basetexturetransform` on about 25 materials (combine shields, manhack wires, combine balls, volumetric light cones, stasis fields), almost all at a literal rate. AnimatedTexture targets water `$normalmap` (33 materials, about 31 maps: the most visible), `$basetexture` on about 100 materials (flipbook screens, effects), and UnlitTwoTexture `$basetexture` (screens).
+
+Source semantics (Source SDK `materialsystem` and `game/client` proxies): TextureScroll writes the matrix [[s, 0, oₛ], [0, s, oₜ]] with o = fract(rate · curtime · (cos a, sin a)) and s = `texturescrollscale` (default 1), replacing any static `$basetexturetransform`; AnimatedTexture shows frame trunc(rate · curtime) mod N (rate default 15).
+
+Slices, each one commit with tests, captures, frame time and a MODLOG entry, in the order a player notices them:
+
+1. **Base-texture scroll in the shader.** A literal TextureScroll on `$basetexturetransform` becomes a scroll velocity in a new `base_scroll` uniform, and the mesh bakes only its scale (identity by default) in place of the static transform. The fragment shader samples the base at `uv + fract(base_scroll.xy · globals.time)`, as refract already does for its `$bumptransform` (the depth and shadow shader has no view globals and keeps the static base; no scrolling material is alpha-tested). **Done 2026-12-12.** No per-frame CPU work, no slot, no new pipeline variant. A rate or angle from a material variable keeps the static look (recorded).
+2. **Water normal-map flipbooks (done 2026-12-12).** The water normal map's frames become one array texture, and `WaterMaterial` gets the AnimatedTexture rate and frame count; the water shader picks the layer from the same clock as its scroll. Decoded once on the map worker, no per-frame CPU work.
+3. **UnlitTwoTexture `$basetexture` flipbooks.** Their frames already decode and upload; an AnimatedTexture rate becomes the base frame source of `TwoTextureDraw` when no proximity proxy drives `$frame`. The handle swap happens only on a frame change.
+4. **Flipbooks on the generic shaders.** Every frame decoded in the base's own format, handles keyed per frame, one registry per animation that swaps the base handle of its materials only on a frame change. Measure the swap's bind-group cost on d1_canals_06; above 0.3 ms per change, move to an array texture with the layer in the material slot.
+
+Small fixes alongside: Proxies inside DX-level blocks (`nature/toxicslime002a`), LinearRamp-driven UnlitTwoTexture scrolls (properties passed to the parser), and the per-frame allocations of the existing proxy samplers.
+
+Not planned (recorded in the backlog row): GaussianNoise, Equals, ToggleTexture, AnimatedEntityTexture and AnimatedOffsetTexture spawn-time starts, `$bumptransform` on LightmappedGeneric and `$bumptransform2`, sprite flipbooks on the effects path, the one-frame hold of `animationNoWrap`.
+
+Clock: `globals.time` keeps running while paused, as the water and refract scrolls already do; retail's curtime stops. Open question for the owner: bake every static `$basetexturetransform` into the shader instead of the mesh (fixes `$texture2transform` seeing the baked base transform, at the cost of a per-material uniform path for every material).

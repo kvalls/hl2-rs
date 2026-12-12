@@ -295,6 +295,9 @@ pub(crate) fn make_material(
         dynamic: bevy::math::Vec4::new(-1., 0., -1., 0.),
         detail_params: Vec4::ZERO,
         detail_tint: Vec4::ONE,
+        base_scroll: bevy::math::Vec2::from_array(definition.base_scroll)
+            .extend(0.)
+            .extend(0.),
         envmap: black_cube.clone(),
         envmap_tint: Vec3::from_array(definition.envmap_tint).extend(0.),
         envmap_contrast: Vec3::from_array(definition.envmap_contrast)
