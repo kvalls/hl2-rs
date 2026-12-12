@@ -3664,3 +3664,9 @@ Small fixes alongside: Proxies inside DX-level blocks (`nature/toxicslime002a`),
 Not planned (recorded in the backlog row): GaussianNoise, Equals, ToggleTexture, AnimatedEntityTexture and AnimatedOffsetTexture spawn-time starts, `$bumptransform` on LightmappedGeneric and `$bumptransform2`, sprite flipbooks on the effects path, the one-frame hold of `animationNoWrap`.
 
 Clock: `globals.time` keeps running while paused, as the water and refract scrolls already do; retail's curtime stops. Open question for the owner: bake every static `$basetexturetransform` into the shader instead of the mesh (fixes `$texture2transform` seeing the baked base transform, at the cost of a per-material uniform path for every material).
+
+## Baked static-prop lighting (bounded plan, 2026-12-12)
+
+1. Read the documented VHV v2 color layout in source-assets using the shared little-endian reader. Preserve the model checksum and ordered mesh/LOD records. Reject unknown encodings, truncated tables and invalid color spans. Verify synthetic malformed inputs and the 35 files in the owned Episode One menu map. This slice adds no renderer or loader work.
+2. Match the VHV checksum to the MDL and associate each mesh's colors with its VTX strip-group vertex order. Handle missing files or mismatches with the existing probe lighting. Integrate on the map loader worker after the shared loader and renderer scope is clear. Verify color association before testing the render path.
+3. Check the visible result in a packaged HDR and LDR capture, including a map with no VHV files. Capture map-load and frame timing before marking the rendering gap done.

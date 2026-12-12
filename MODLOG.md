@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-12 — Decode baked static-prop vertex colors
+
+- Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).
+- Changed — Added the color-only VHV v2 decoder to source-assets. It borrows the color bytes, exposes RGB in the file's mesh and LOD order, and keeps the studio model checksum.
+- Why — Baked static-prop lighting needs the stored colors and the correct model and vertex association. This checkpoint validates the file and model identity independently.
+- Tested how — On macOS arm64, `cargo test --locked --offline -p source-assets` passed 157 active tests. `cargo test --locked --offline -p source-assets owned_background_static_prop_vertex_lighting -- --ignored` checked all 35 files and model checksums. Strict crate Clippy, rustfmt and the architecture check passed.
+- Result — The owned menu map's color-only VHV v2 files decode and match the expected models. Synthetic tests cover byte order, LOD order and malformed counts and ranges.
+- Still broken or not tested — VTX vertex association, lighting origins and drawing baked colors are pending. Packaged captures, frame timing and Windows runtime are **not tested**. The decoder is exercised in asset tests.
+- Next — Bind the validated mesh colors to the corresponding VTX vertex order when the map-loader and renderer scope is clear.
+
 ## 2026-12-12 — Drop zero-area brush overlay contacts
 
 - Agent/model — Codex desktop, GPT-6 family (exact model ID not recorded).
