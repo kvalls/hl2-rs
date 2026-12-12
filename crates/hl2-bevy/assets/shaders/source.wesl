@@ -2,7 +2,7 @@ import package::shaders::source_fog as fog;
 import package::shaders::source_uniforms::material;
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_functions;
-import bevy_pbr::render::mesh_view_bindings::{view, globals, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
+import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
 import bevy_render::maths::orthonormalize;
 import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
@@ -26,6 +26,8 @@ import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(21) var<storage, read> material_rows: array<vec4<f32>>;
 // Model lighting rows (material_slots::lighting, 31 rows per slot).
 @group(constants::MATERIAL_BIND_GROUP) @binding(22) var<storage, read> light_rows: array<vec4<f32>>;
+// The scene clock in seconds: material_rows' last row (it pauses with the game).
+fn scene_time() -> f32 { return material_rows[arrayLength(&material_rows) - 1u].x; }
 fn material_tint() -> vec4<f32> {
     if material.dynamic.x < 0.0 || material.dynamic.y < 0.5 { return material.tint; }
     return vec4(material_rows[u32(material.dynamic.x) * 4u].rgb, material.tint.a);
@@ -142,7 +144,7 @@ fn refraction_frame(uv: vec2<f32>) -> vec3<f32> {
 fn refract(mesh: VertexOutput) -> vec4<f32> {
     let flags = u32(material.self_illum.y + 0.5);
     // TextureScroll on $bumptransform moves the normal and tint textures together.
-    let uv = mesh.uv + fract(material.self_illum.zw * globals.time);
+    let uv = mesh.uv + fract(material.self_illum.zw * scene_time());
     let normal = textureSample(base_texture, base_sampler, uv);
     let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
     let warp = screen + (normal.xy * 2.0 - 1.0) * (normal.a * material.self_illum.x);
@@ -384,7 +386,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if no_fog { return refracted; }
         return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
     }
-    var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * globals.time));
+    var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * scene_time()));
     // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
     // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
     // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the

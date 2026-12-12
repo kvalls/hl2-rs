@@ -904,7 +904,10 @@ fn load_two_texture_material(
         };
         let (base_path, base_frames) = load("$basetexture")?;
         let (second_path, second_frames) = load("$texture2")?;
-        let scroll = source_assets::monitor_material::Animation::parse(&definition.proxies);
+        let scroll = source_assets::monitor_material::Animation::parse_with_properties(
+            &definition.proxies,
+            &definition.properties,
+        );
         Ok((
             base_path,
             TwoTexture {

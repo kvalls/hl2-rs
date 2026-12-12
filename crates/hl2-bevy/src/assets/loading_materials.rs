@@ -392,7 +392,10 @@ fn plan_two_texture(
         };
         let (base_path, base_key) = queue("$basetexture")?;
         let (second_path, second_key) = queue("$texture2")?;
-        let scroll = source_assets::monitor_material::Animation::parse(&def.proxies);
+        let scroll = source_assets::monitor_material::Animation::parse_with_properties(
+            &def.proxies,
+            &def.properties,
+        );
         Ok(PlannedTwoTexture {
             base_path,
             base_key,

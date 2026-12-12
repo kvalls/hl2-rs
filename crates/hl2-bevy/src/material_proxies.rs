@@ -14,20 +14,26 @@ pub struct TwoTextureDraw {
 pub fn present(
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    draws: Query<(&TwoTextureDraw, &MeshMaterial3d<SourceMaterial>)>,
+    draws: Query<(
+        &TwoTextureDraw,
+        &MeshMaterial3d<SourceMaterial>,
+        &bevy::camera::visibility::ViewVisibility,
+    )>,
     mut materials: ResMut<Assets<SourceMaterial>>,
     mut slots: ResMut<crate::material_slots::MaterialSlots>,
 ) {
+    slots.set_clock(game.scene.time);
     let eye = glam::Vec3::from_array(sim.eye().to_array());
     let player_center = eye - glam::Vec3::Z * sim.player.eye_height
         + glam::Vec3::Z * if sim.player.crouched { 18. } else { 36. };
-    for (draw, handle) in &draws {
+    for (draw, handle, visibility) in &draws {
         let center = draw
             .entity
             .and_then(|id| game.scene.states.get(id))
             .map_or(draw.center, |s| s.origin + s.rotation * draw.center);
         let frames = draw.frames.sample(
             center.distance(player_center),
+            game.scene.time as f32,
             [draw.base.len(), draw.second.len()],
         );
         let (_, uv) = draw.scroll.sample([1.; 3], game.scene.time as f32);
@@ -38,9 +44,12 @@ pub fn present(
         );
         // Texture frames are bind-group resources and change the material; the scroll runs
         // every frame and goes through the material's slot.
-        if materials
-            .get(&handle.0)
-            .is_some_and(|m| m.base != draw.base[frames[0]] || m.iris != draw.second[frames[1]])
+        // A frame change rebuilds the material's bind group: only for a draw seen last frame
+        // (one frame late when it comes into view).
+        if visibility.get()
+            && materials
+                .get(&handle.0)
+                .is_some_and(|m| m.base != draw.base[frames[0]] || m.iris != draw.second[frames[1]])
             && let Some(mut m) = materials.get_mut(&handle.0)
         {
             m.base = draw.base[frames[0]].clone();

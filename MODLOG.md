@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-12 — UnlitTwoTexture flipbooks and a scene clock for shader proxies
+
+- **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- **Changed**:
+  - `source_assets::proximity_material::Frames` reads AnimatedTexture (Source SDK `materialsystem` CBaseAnimatedTextureProxy): `animatedtextureframerate` (default 15) frames a second into `animatedtextureframenumvar`, trunc(rate · time); `sample` takes the game clock. A two-texture material with the proxy now decodes all its frames, and `material_proxies::present` swaps the base handle when the frame changes, as it already did for the proximity proxies.
+  - Two-texture scroll proxies are seeded from the material's own variables on both load paths (`Animation::parse_with_properties`), as the monitor path already was.
+  - `Frames` resolves variable names once at parse time (each input is a material value or an earlier proxy's result), so `sample` allocates nothing; before, every sample cloned a map of the material's variables.
+  - A frame change rebuilds the material's bind group, so `present` swaps frames only for a draw seen last frame (one frame late when it comes into view).
+  - Scene clock for shader proxies: the shared material-rows buffer gains a last row holding `scene.time`, written by `material_proxies::present`. The base scroll, the refract `$bumptransform` scroll and the water scroll and flipbook read it in place of the render clock, which kept running while paused, wrapped every hour and disagreed with the `$texture2` scroll of the same material. `WaterMaterial` binds the buffer (binding 7).
+- **Why**: backlog rank 15; 12 installed UnlitTwoTexture materials animate `$basetexture` (the lab security screens, Alyx's monitor feeds, the G-Man scene shots), and all showed frame 0.
+- **Tested how**: 1 new unit test (rate, default 15, wrap, missing frame variable rejected) and the updated proximity test. Packaged d1_trainstation_05 runs at the `models/props_lab/security_screens2` wall (eye -6092 -1230 128, yaw -90): the run report gives base frame 1 of 3 at 6.58 s and frame 0 at 32.59 s, trunc(0.3 · t) mod 3, and the captures show different camera feeds. After the clock change: d3_breen_01 shield captures at frames 600 and 900 differ (the scroll moves on the scene clock), d1_canals_01 water renders, no render errors. An adversarial review (three reviewers, one verifier each) found the clock mismatch, the material rebuild on frame changes and the per-sample allocation, all fixed here, and that the water normal frames are not charged to the map's decoded-texture budget (about 7.6 MB per distinct flipbook; recorded, not changed). `validate.sh`; replay suite 114/114 before the clock change and 114/114 (336 s) after. Two attempts to view d1_town_05's Alyx monitors failed (the brushes stay hidden until the map's script enables them, and `+ent_fire Surveillance_monitor_1 enable` at startup did not show them).
+- **Frame time** (Apple M1 Pro, d1_trainstation_05 security-screen view above, 900 profiled frames, two alternating runs): with temporary builds forcing the screens to 15 frame changes a second (each a material rebuild) against a static flipbook, frame total 2.43 / 2.42 ms against 2.41 / 2.40 ms, about +0.015 ms at that upper bound.
+- **Still broken or not tested**: animated two-texture materials on models (`models/props_combine/cit_plasma`) have no `TwoTextureDraw` and stay on frame 0; Alyx's monitor feeds and the G-Man shots were not captured; native comparison **not tested**.
+- **Next**: AnimatedTexture on the generic shaders by handle swap.
+
 ## 2026-12-12 — Base texture scroll and water normal-map flipbooks
 
 - **Agent/model**: Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); four mapping subagents and a design subagent (same model) surveyed the material pipeline, the installed proxies and the SDK.

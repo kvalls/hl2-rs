@@ -4,6 +4,9 @@
 //! name its slot) and afterwards only its rows here change, uploaded together once per frame.
 //! The values are still computed on the CPU from the scene clock, so pause and scene time behave
 //! as before. When the slots run out, a material keeps the asset path.
+//! The buffer's last row holds the scene clock (x, seconds), which the shaders' texture scrolls
+//! and flipbooks read in place of the render clock: it stops while the game is paused and
+//! restarts with each map, as the SDK's `curtime` does.
 //! Model lighting ([`lighting`]) shares the buffer: one slot per lit entity, after the material slots.
 use crate::shader_rows::ShaderRows;
 mod lighting;
@@ -24,7 +27,9 @@ pub const LIGHT_ROWS: Handle<ShaderBuffer> = uuid_handle!("8b4c9e21-3f7a-4d12-9c
 const SLOTS: usize = 256;
 /// `tint` (rgb; alpha stays in the material), then the three columns of `secondary_uv`.
 const ROWS: usize = 4;
-const MATERIAL_TOTAL_ROWS: usize = SLOTS * ROWS;
+/// The scene clock's row, after every slot's.
+const CLOCK_ROW: usize = SLOTS * ROWS;
+const MATERIAL_TOTAL_ROWS: usize = CLOCK_ROW + 1;
 const LIGHT_TOTAL_ROWS: usize = lighting::SLOTS * lighting::ROWS;
 
 /// What a material takes from its slot (`SourceMaterial::dynamic`: x slot, y tint flag).
@@ -67,6 +72,10 @@ impl MaterialSlots {
     /// Materials holding a slot.
     pub fn len(&self) -> usize {
         self.by_material.len()
+    }
+    /// Sets the scene clock the shaders animate with.
+    pub fn set_clock(&mut self, seconds: f64) {
+        self.set_rows(CLOCK_ROW, &[Vec4::new(seconds as f32, 0., 0., 0.)]);
     }
     /// Sets this frame's animated values of `handle`'s material.
     pub fn write(

@@ -43,6 +43,8 @@ struct Params {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var cube_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var frame_textures: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var frame_sampler: sampler;
+// The shared material rows; the last holds the scene clock in seconds (it pauses with the game).
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<storage, read> material_rows: array<vec4<f32>>;
 
 // The normal map, or the frame trunc(rate * time) mod count of an animated one.
 fn normal_texel(uv: vec2<f32>, time: f32) -> vec3<f32> {
@@ -69,7 +71,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let c2 = cross(g, dp1);
     let t = normalize(c1 * d1.x + c2 * d2.x + vec3(1e-8, 0.0, 0.0));
     let b = normalize(c1 * d1.y + c2 * d2.y + vec3(0.0, 0.0, 1e-8));
-    let time = vb::globals.time;
+    let time = material_rows[arrayLength(&material_rows) - 1u].x;
     var texel = normal_texel(in.uv + time * params.scroll.xy, time);
     if any(params.scroll.zw != vec2(0.0)) || any(params.range.zw != vec2(0.0)) {
         let uv1 = 0.1 * vec2(in.uv.x + in.uv.y, in.uv.y - in.uv.x) + time * params.scroll.zw;

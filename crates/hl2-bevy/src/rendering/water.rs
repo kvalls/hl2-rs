@@ -49,6 +49,9 @@ struct WaterMaterial {
     #[texture(5, dimension = "2d_array")]
     #[sampler(6)]
     frames: Handle<Image>,
+    /// The shared material rows, for their scene clock ([`crate::material_slots`]).
+    #[storage(7, read_only, visibility(fragment))]
+    rows: Handle<bevy::render::storage::ShaderBuffer>,
     refractive: bool,
     can_refract: bool,
 }
@@ -302,6 +305,7 @@ pub(super) fn install(
                     normal,
                     reflected,
                     frames,
+                    rows: crate::material_slots::MATERIAL_ROWS,
                     refractive: can_refract && detail != WaterDetail::Simple,
                     can_refract,
                 });
@@ -385,6 +389,7 @@ mod tests {
             normal: Handle::default(),
             reflected: Handle::default(),
             frames: Handle::default(),
+            rows: Handle::default(),
             refractive: false,
             can_refract: true,
         };
