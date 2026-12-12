@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from check_effect_pool_performance import REPO, require, settings, write_json
+from bench_environment import pair_environment, read_environment
 from crowd_scaling import CAPTURE
 
 MAP = "d1_trainstation_02"
@@ -234,6 +235,7 @@ def run(out, case, package=REPO):
                     "--", "--uncapped", "--movement-script", str(script)],
                    env={**os.environ, "HL2RS_SETTINGS": str(config)}, check=True)
     row = summarize(json.loads((out / "report.json").read_text()), case)
+    row["environment"] = read_environment(out / "environment.json")
     write_json(out / "summary.json", row)
     if case == "fights":
         for sector in SECTORS:
@@ -247,11 +249,15 @@ def compare(rows):
     if not control:
         return
     for row in rows:
+        checks = [pair_environment(r["environment"], row["environment"]) for r in control]
+        row["environment_pairs"] = checks
         for stop, phase in row["phases"].items():
-            phase["vs_control_ms"] = {
+            phase["observed_vs_control_ms"] = {
                 k: value - statistics.median(r["phases"][stop]["mean_ms"][k] for r in control)
                 for k, value in phase["mean_ms"].items()
             }
+            phase["vs_control_ms"] = (phase["observed_vs_control_ms"]
+                                      if all(check["comparable"] for check in checks) else None)
 
 
 def check_locality(rows):

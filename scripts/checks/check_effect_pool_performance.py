@@ -15,7 +15,7 @@ State digests cover inventory, AI and projectiles; other world transforms are no
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -25,7 +25,8 @@ import statistics
 import subprocess
 import time
 
-from bench_environment import Monitor, known_interference
+from bench_environment import pair_environment
+from benchmark_host import capture
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "test-inputs" / "performance-research"
@@ -156,7 +157,7 @@ def configured(executable, config):
             path.write_bytes(previous)
 
 
-def run_case(executable, version, case, repeat, output, telemetry):
+def run_case(executable, version, case, repeat, output):
     name = f"{case}-{version}-{repeat}"
     report, log = output / f"{name}.json", output / f"{name}.log"
     require(not report.exists() and not log.exists(), "retain prior attempt; use a fresh output directory")
@@ -166,25 +167,23 @@ def run_case(executable, version, case, repeat, output, telemetry):
                "--map", "d1_trainstation_02", "--width", str(size[0]), "--height", str(size[1]),
                "--frames", "12000", "--movement-script", str(FIXTURES / f"{case}.json"),
                "--report", str(report)]
-    monitor = Monitor(executable, 0.5) if telemetry else None
-    started = time.monotonic()
-    with configured(executable, config), monitor if monitor else nullcontext():
-        if monitor:
-            require(not known_interference(monitor.baseline), "competing build/game detected")
+    environment_path = output / f"{name}.environment.json"
+    with configured(executable, config), capture(executable, environment_path, report):
+        started = time.monotonic()
         with log.open("wb") as stream:
             done = subprocess.run(command, cwd=REPO, stdin=subprocess.DEVNULL,
                                   stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        wall_seconds = time.monotonic() - started
     require(done.returncode == 0, f"{name} failed; inspect retained log")
     data = json.loads(report.read_text(encoding="utf-8"))
     outcome = validate_report(data, case)
     render, sim = data["render"], data["render"]["simulation"]
     present, game = render["presentation"], sim["gameplay"]
     frame = present["hud"]["developer_overlay"]["benchmark"]
-    environment = monitor.finish(output / f"{name}.environment.json", frame, size) if monitor else {
-        "provider": "skipped", "reason": "--telemetry not requested; missing counters do not prove idleness"}
+    environment = json.loads(environment_path.read_text(encoding="utf-8"))["summary"]
     state = {k: game[k] for k in ("inventory", "ai", "projectiles")}
     result = {"name": case, "version": version, "round": repeat, "command": command,
-        "binary_sha256": sha256(executable), "wall_seconds": time.monotonic() - started,
+        "binary_sha256": sha256(executable), "wall_seconds": wall_seconds,
         "adapter": render["adapter"], "backend": render["backend"], "outcome": outcome,
         "benchmark": frame, "steady_window": steady_window(frame), "environment": environment,
         "effects": present["effects"], "cpu_stages": present["cpu_stages"],
@@ -217,8 +216,15 @@ def summarize(rows, rounds):
                                                        b["gameplay_state_sha256"] for a, b in pairs]
         require(all(groups["paired_gameplay_states_identical"]),
                 "full gameplay states differ; inspect retained reports before timing claims")
-        groups["median_frame_reduction_percent"] = (1 - groups["current"]["median_ms"] /
-                                                    groups["baseline"]["median_ms"]) * 100
+        unmeasured = {"hardware": {}, "baseline": {}, "quality_flags": ["no host telemetry"],
+                      "missing_telemetry": ["no host telemetry"]}
+        checks = [pair_environment(a.get("environment", unmeasured), b.get("environment", unmeasured))
+                  for a, b in pairs]
+        groups["environment_pairs"] = checks
+        groups["observed_median_frame_reduction_percent"] = (
+            1 - groups["current"]["median_ms"] / groups["baseline"]["median_ms"]) * 100
+        groups["median_frame_reduction_percent"] = (
+            groups["observed_median_frame_reduction_percent"] if all(p["comparable"] for p in checks) else None)
         result[case] = groups
     return result
 
@@ -229,7 +235,7 @@ def main(argv=None):
     parser.add_argument("--current", type=Path, required=True, help="isolated candidate executable")
     parser.add_argument("--output", type=Path, required=True, help="fresh directory under artifacts/")
     parser.add_argument("--rounds", type=int, default=3, choices=range(1, 10))
-    parser.add_argument("--telemetry", action="store_true", help="optional existing host monitor")
+    parser.add_argument("--telemetry", action="store_true", help="accepted for compatibility; host monitoring is automatic")
     args = parser.parse_args(argv)
     executables = {"baseline": args.baseline.resolve(), "current": args.current.resolve()}
     output = args.output.resolve()
@@ -249,7 +255,7 @@ def main(argv=None):
         versions = ("baseline", "current") if repeat % 2 else ("current", "baseline")
         for case in cases:
             for version in versions:
-                rows.append(run_case(executables[version], version, case, repeat, output, args.telemetry))
+                rows.append(run_case(executables[version], version, case, repeat, output))
                 write_json(output / "paired-measurements.json", rows)
     result = summarize(rows, args.rounds)
     write_json(output / "paired-summary.json", result)

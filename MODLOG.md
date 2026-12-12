@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-12 — Benchmark host availability
+
+- **Agent/model** Codex desktop, GPT-6 family. Exact model id not recorded.
+- **Changed** Record host telemetry in the capture entry points and standalone
+  benchmark wrapper. Track sampled competing CPU work, align host and game CPU
+  counters to frame windows, and preserve timing data with qualification flags.
+- **Why** Concurrent desktop activity can distort both gains and regressions.
+- **Tested how** Run the Python helpers and a muted Station 02 Metal capture
+  with 1,200 frames at 960×540.
+- **Result** The Metal capture wrote 28 aligned samples and flagged a busy
+  host, build/browser bursts and page-outs. No performance delta was inferred.
+- **Still broken or not tested** Native Windows/Linux telemetry, a fresh
+  process-attributed Metal trace, and a matched quiet/busy A/B are **not tested**.
+- **Next** Use the paired host check and A/A noise control with the next timing comparison.
+
 ## 2026-12-07 — `$detail` textures on world and model materials
 
 - **`$detail` parsing & material rules** (`crates/hl2-bevy/src/assets/detail.rs`, `assets.rs`, `loading_materials.rs`):

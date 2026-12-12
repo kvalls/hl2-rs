@@ -3011,6 +3011,19 @@ Ordinary play uses the existing simulation clock and profiling remains opt-in.
 
 ## Profiling toward a steady 120 FPS (owner goal, 2026-11-21)
 
+Benchmark host availability is evidence for every timing comparison. Use the
+shared external monitor to record a pre-run baseline and samples through each
+measured workload. Align samples to frame windows, preserve sample coverage and
+missing fields, and report observed host and game activity alongside timings.
+Check background CPU activity, GPU baseline and occupancy, memory pressure and
+swap, and thermal limits when available. Keep unqualified timing observations
+with their reasons. Only publish a gain or regression after workload, environment
+and repeatability checks. Measure game GPU execution with PID-filtered GPU
+intervals where supported. Host GPU activity alone cannot identify its source.
+Validate missing counters, matched and mismatched load, overlapping process
+activity, and time alignment with fixtures, then exercise a monitored command
+and a headless capture. Gameplay carries no new instrumentation.
+
 Goal (owner): maxed settings at native Retina (3456x2168, 4x MSAA, full HDR, motion blur,
 anisotropic 8x, VSync) on an Apple M1 Pro at a steady 120 FPS, so the slowest 1% of frames
 stays under 8.33 ms. Owner instruction for the first step: collect all the data one run can give,

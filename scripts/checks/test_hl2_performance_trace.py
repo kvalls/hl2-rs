@@ -413,6 +413,22 @@ class TestCaptureOrchestrator(unittest.TestCase):
             self.assertNotIn("--no-clean", posix_cmd)
             self.assertIn("advanced-options,debug-tools,trace-chrome,trace-alloc", posix_cmd)
 
+    def test_metal_summary_uses_the_sampled_game_pid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "environment.json").write_text(json.dumps({"summary": {
+                "game_pids": [123], "status": "review_required", "quality_flags": ["busy host"],
+            }}), encoding="utf-8")
+            (root / "gpu_intervals.xml").touch()
+            with mock.patch.object(capture.metal_gpu, "analyze_gpu_intervals",
+                                   return_value={"busy_stats": {"mean": 2}}) as analyze, \
+                 mock.patch.object(capture.metal_gpu, "format_gpu_intervals", return_value="mock GPU"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(capture.analyze_capture_dir(root), 0)
+            self.assertEqual(analyze.call_args.kwargs["process"], "hl2-bevy (123)")
+            report = json.loads((root / "gpu_passes.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["attribution"], "sampled_game_pid")
+
     def test_analyze_capture_dir_and_delete_raw_safety(self):
         with tempfile.TemporaryDirectory() as tmp:
             cap = Path(tmp) / "cap"
@@ -689,12 +705,17 @@ class TestCaptureOrchestrator(unittest.TestCase):
                     return_value=capture.subprocess.CompletedProcess(args=[], returncode=0),
                 ) as mocked_run,
                 mock.patch.object(capture.resource_sampler, "collect_once", return_value=idle),
+                mock.patch.object(capture, "monitor_benchmark",
+                                  return_value=contextlib.nullcontext(mock.Mock(metadata={}))) as host,
                 contextlib.redirect_stdout(io.StringIO()) as out_buf,
             ):
                 rc = capture.cmd_headless(args)
             self.assertEqual(rc, 0)
             self.assertIn("Backlog O2 (GPU, open) Measure: Static spawn: `render_graph`", out_buf.getvalue())
-            mocked_run.assert_called_once()
+            self.assertEqual(mocked_run.call_count, 1)
+            self.assertEqual(host.call_count, 1)
+            self.assertEqual(host.call_args.args[1:],
+                             (out_dir.resolve() / "environment.json", out_dir.resolve() / "report.json"))
             meta = json.loads((out_dir / "capture_meta.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["executable_sha256"], hashlib.sha256(b"headless-binary").hexdigest())
             self.assertEqual(meta["idle_baseline"], idle)

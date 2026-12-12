@@ -1,5 +1,14 @@
 # STATUS
 
+## Benchmark host qualification (2026-12-12)
+
+Performance captures record a host baseline and timestamped CPU/GPU, process
+group, memory and swap samples by default. Missing evidence and conflicting
+load leave timing conclusions unqualified. A muted 1,200-frame Station 02
+Metal smoke run wrote 28 aligned samples and flagged high background CPU,
+build/browser activity and page-outs. This was a telemetry check.
+[Benchmark commands and interpretation](docs/performance.md#benchmark-host-availability).
+
 ## Canals ladder and Station 03 reports (2026-12-05)
 
 The Canals boxcar ladder now mounts and climbs from its authored lower landing. In Station 03
