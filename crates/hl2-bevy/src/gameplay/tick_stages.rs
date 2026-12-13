@@ -824,10 +824,14 @@ impl Gameplay {
         for hit in std::mem::take(&mut self.projectiles.impacts) {
             self.impacts.add(hit, &self.world, physics, &mut self.scene);
         }
-        // Projectile UTIL_DecalTrace (the bug bait's BeerSplash).
-        for (hit, material) in std::mem::take(&mut self.projectiles.decals) {
-            self.impacts
-                .add_decal(hit, material, &self.world, physics, &self.scene);
+        // Projectile UTIL_DecalTrace (bug bait, scorch marks on world and static props).
+        for decal in std::mem::take(&mut self.projectiles.decals) {
+            self.impacts.add_decal_along(
+                decal.hit,
+                decal.direction,
+                decal.material,
+                (&self.world, physics, &self.scene),
+            );
         }
         // Sequence changes made by this tick's AI and scripts start their client blends.
         self.scene.update_sequence_transitions(&self.world);

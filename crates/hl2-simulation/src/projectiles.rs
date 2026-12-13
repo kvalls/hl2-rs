@@ -194,6 +194,8 @@ pub struct Diagnostics {
     pub out_of_world: u64,
     pub collision_budget_exhaustions: u64,
 }
+pub use detonation::ProjectileDecal;
+
 #[derive(Default)]
 pub struct Projectiles {
     pub active: Vec<Projectile>,
@@ -204,8 +206,8 @@ pub struct Projectiles {
     /// UTIL_ImpactTrace requests from projectiles (decal and surface impact sound);
     /// the host drains them into its impact system.
     pub impacts: Vec<crate::physics::RayHit>,
-    /// UTIL_DecalTrace requests: (trace hit, decal material).
-    pub decals: Vec<(crate::physics::RayHit, &'static str)>,
+    /// UTIL_DecalTrace requests: trace hit, shot/probe direction, decal material.
+    pub decals: Vec<ProjectileDecal>,
     /// The player's RPG laser dot, copied from the weapon each tick by the host.
     pub laser_dot: Option<crate::weapon_rpg::LaserDot>,
     /// Missile deaths/removals this tick; the host notifies the RPG.
@@ -613,40 +615,13 @@ impl Projectiles {
                     if let Some(at) =
                         crate::weapon_bugbait::bait_tick(&mut projectile, physics, scene.time, dt)
                     {
-                        // BugBaitTouch: SporeExplosion facing back along the flight, a
-                        // BeerSplash decal where a 64-unit MASK_SHOT trace along the
-                        // velocity hits, the splat sound, sensors/antlion call, removal.
-                        let direction = projectile.velocity.normalize_or_zero();
-                        self.effect(Effect {
-                            id: 0,
-                            magnitude: 0.,
-                            kind: EffectKind::SporeExplosion,
-                            position: at,
-                            normal: -direction,
-                            at: scene.time,
-                            radius: 32.,
-                        });
-                        if let Some(hit) = physics.projectile_ray(at, at + direction * 64., &[]) {
-                            self.decals.push((hit, crate::weapon_bugbait::SPLAT_DECAL));
-                        }
-                        scene.sounds.push(crate::sounds::SoundRequest {
-                            origin: Some(at),
-                            .."GrenadeBugBait.Splat".into()
-                        });
-                        let (suppress, combine) = crate::weapon_bugbait::activate_targets(
+                        self.detonate_bugbait(
+                            at,
+                            projectile.velocity.normalize_or_zero(),
                             world,
                             scene,
-                            Some(physics),
-                            at,
-                            false,
+                            physics,
                         );
-                        self.bugbait_events
-                            .push(crate::weapon_bugbait::BugBaitEvent {
-                                position: at,
-                                squeezed: false,
-                                call: !suppress,
-                                combine,
-                            });
                         alive = false;
                     }
                 }

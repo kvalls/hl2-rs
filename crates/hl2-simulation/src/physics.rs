@@ -24,7 +24,7 @@ mod player_convex;
 mod rays;
 mod shadow_push;
 use drag_step::{apply_drag, drag_geometry};
-use model_colliders::{prevent_prop_pickup, prop_collider};
+use model_colliders::prevent_prop_pickup;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -569,6 +569,8 @@ pub struct Physics {
     pub prop_materials: BTreeMap<usize, String>,
     /// Surfaceprop per collider of authored bodies (props and free bodies).
     collider_materials: HashMap<ColliderHandle, String>,
+    /// Index into `World::model_instances` for each solid static-prop collider.
+    static_prop_colliders: HashMap<ColliderHandle, usize>,
     /// This step's new contacts (see collect_collisions).
     pub collisions: Vec<PhysicsCollision>,
     /// Last step's new contacts with post velocities taken after this step, when the
@@ -697,8 +699,9 @@ impl Physics {
         }
         p.add_brush_entity_colliders(world);
         let mut shape_cache = BTreeMap::new();
-        for instance in &world.model_instances {
-            p.add_model_instance(world, instance, &mut shape_cache, None);
+        for (index, instance) in world.model_instances.iter().enumerate() {
+            let static_index = (instance.kind == "static_prop").then_some(index);
+            p.add_model_instance(world, instance, &mut shape_cache, (None, static_index));
         }
         // Fold additional (authored) mass properties in before the first query.
         for handle in p.dynamic.values() {
@@ -960,7 +963,7 @@ impl Physics {
         world: &World,
         instance: &modkit_core::ModelInstance,
         shape_cache: &mut BTreeMap<(String, bool, Option<String>, bool), PropShapes>,
-        query_start: Option<usize>,
+        (query_start, static_index): (Option<usize>, Option<usize>),
     ) {
         if instance.background {
             return;
@@ -1101,47 +1104,24 @@ impl Physics {
             self.prop_materials.insert(id, s.surfaceprop.clone());
         }
         let surfaceprop = solid_surfaceprop(world, instance, solid.as_ref());
-        for shape in &cached.shapes {
-            let collider = prop_collider(shape.clone(), material, entity);
-            let c = match body {
-                Some(body) => {
-                    // Authored bodies carry their mass on the body; pieces add none.
-                    let collider = match &masses {
-                        Some(_) => collider.density(0.),
-                        None => collider.mass(10.),
-                    }
-                    .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)
-                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
-                    self.colliders
-                        .insert_with_parent(collider, body, &mut self.bodies)
-                }
-                None => self.colliders.insert(collider.position(position)),
-            };
-            if let Some(id) = entity {
-                self.entity_colliders.entry(id).or_default().push(c);
-            }
-            if query_start.is_some() {
-                self.changed_entity_colliders.push(c);
-            }
-            if let Some(name) = &surfaceprop {
-                self.collider_materials.insert(c, name.clone());
-            }
-            if instance.kind.starts_with("npc_") {
-                self.colliders[c].set_collision_groups(and_groups(NPC_GROUP, Group::ALL));
-            } else if pickup {
-                self.colliders[c].set_collision_groups(WEAPON_GROUPS);
-            } else if body.is_some() && prop_flags & 4 != 0 {
-                self.colliders[c].set_collision_groups(DEBRIS_GROUPS);
-            }
-            self.npc_collider_contents.insert(
-                c,
-                if instance.kind.starts_with("npc_") {
-                    CONTENTS_MONSTER
-                } else {
-                    1
-                },
-            );
-        }
+        model_colliders::insert_model_colliders(
+            self,
+            (
+                instance,
+                static_index,
+                prop_flags,
+                pickup,
+                surfaceprop.as_deref(),
+            ),
+            (
+                &cached.shapes,
+                material,
+                masses.as_ref(),
+                body,
+                position,
+                query_start,
+            ),
+        );
         self.add_npc_model_colliders(
             world,
             instance,
@@ -1154,7 +1134,7 @@ impl Physics {
     /// refresh_entity_queries.
     pub fn add_spawned_instance(&mut self, world: &World, instance: &modkit_core::ModelInstance) {
         let start = self.changed_entity_colliders.len();
-        self.add_model_instance(world, instance, &mut BTreeMap::new(), Some(start));
+        self.add_model_instance(world, instance, &mut BTreeMap::new(), (Some(start), None));
         // Match collider-arena iteration order even when new colliders reuse freed slots (a
         // studio NPC's boxes replacing a temporary entity hull, for one).
         self.changed_entity_colliders[start..].sort_unstable_by_key(|h| h.into_raw_parts().0);

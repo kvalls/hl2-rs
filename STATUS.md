@@ -1,5 +1,9 @@
 # STATUS
 
+## Static prop explosion scorch decals (2026-12-13)
+
+Tagged static prop colliders (`Physics::static_prop_index`), preserved impact direction on `ProjectileDecal`, accepted sloped static props in `frag_scorch`, and projected static prop decals via `studio_decals::project` with `$modelmaterial` (`static_prop_decals.rs`, `impacts.rs`, `detonation.rs`, `tick_stages.rs`). Verified with `hl2-simulation` unit tests (`scorch`, `static_prop`), `owned_trainstation_02_slide_receives_explosion_scorch`, `bash scripts/checks/validate.sh`, and muted `d1_trainstation_02` release capture hitting `playgroundslide01.mdl` (`impacts.created == 1`, visible scorch wrapping chute and lip). Live carousel capture and Windows **not tested**.
+
 ## Radiosity Normal Mapping directional lightmaps (2026-12-13)
 
 Implemented 4-page `SURF_BUMPLIGHT` (`0x800`) RNM and `$ssbump` world lightmaps plus single-layer bumped flashlight (`modkit-core`, `source-assets/src/lighting.rs`, `hl2-bevy` material loading/upload, and `source.wesl` `@binding(17)`). Verified visually on `d1_trainstation_02` cobblestone plaza (`[-2950, -2050, 145]`, yaw `15°`, pitch `-30°`, tick 680; Apple M1 Pro Metal, `1280×800` muted uncapped release: `frame_total` mean `5.271 -> 4.088 ms`, p95 `7.653 -> 4.702 ms`), unit tests (`source-assets lighting`, `hl2-bevy bump`), `bash scripts/checks/validate.sh`, and `NO_BUILD=1 ONLY="coverage glass movement use-deny flashlight_shadows" python3 -u scripts/checks/replays.py` (`5/5` passed; `bevy-movement.json` updated for `bc9125e4` filter evaluation). Per-pixel model bump and Windows **not tested**.

@@ -10,6 +10,14 @@ use crate::{
 use glam::Vec3;
 use modkit_core::World;
 
+/// One decal trace queued by a projectile (preserving impact direction for prop projection).
+#[derive(Clone, Debug)]
+pub struct ProjectileDecal {
+    pub hit: RayHit,
+    pub direction: Vec3,
+    pub material: &'static str,
+}
+
 /// The grenades' UTIL_ScreenShake: amplitude, frequency, duration (s) and radius
 /// (GetShakeAmplitude 25, GetShakeRadius 750; the retail server holds the same 750).
 pub const GRENADE_SHAKE: (f32, f32, f32, f32) = (25., 150., 1., 750.);
@@ -106,6 +114,46 @@ impl Projectiles {
             self.missile_events
                 .push(crate::weapon_rpg::MissileEvent::Died);
         }
+    }
+
+    /// BugBaitTouch: spore explosion, BeerSplash decal, splat sound, and antlion lure.
+    pub(super) fn detonate_bugbait(
+        &mut self,
+        at: Vec3,
+        direction: Vec3,
+        world: &World,
+        scene: &mut Scene,
+        physics: &Physics,
+    ) {
+        self.effect(super::Effect {
+            id: 0,
+            magnitude: 0.,
+            kind: super::EffectKind::SporeExplosion,
+            position: at,
+            normal: -direction,
+            at: scene.time,
+            radius: 32.,
+        });
+        if let Some(hit) = physics.projectile_ray(at, at + direction * 64., &[]) {
+            self.decals.push(ProjectileDecal {
+                hit,
+                direction,
+                material: crate::weapon_bugbait::SPLAT_DECAL,
+            });
+        }
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(at),
+            .."GrenadeBugBait.Splat".into()
+        });
+        let (suppress, combine) =
+            crate::weapon_bugbait::activate_targets(world, scene, Some(physics), at, false);
+        self.bugbait_events
+            .push(crate::weapon_bugbait::BugBaitEvent {
+                position: at,
+                squeezed: false,
+                call: !suppress,
+                combine,
+            });
     }
 
     pub(super) fn grenade_explosion(
@@ -343,7 +391,7 @@ pub(super) fn frag_scorch(
     origin: Vec3,
     world: &World,
     physics: &Physics,
-    decals: &mut Vec<(RayHit, &'static str)>,
+    decals: &mut Vec<super::ProjectileDecal>,
 ) {
     let before = decals.len();
     let start = origin + Vec3::Z * 8.0;
@@ -355,11 +403,15 @@ pub(super) fn frag_scorch(
         other => other,
     };
     if let Some(hit) = floor_hit {
-        decals.push((hit, pick_scorch(origin, false)));
+        decals.push(super::ProjectileDecal {
+            hit,
+            direction: Vec3::NEG_Z,
+            material: pick_scorch(origin, false),
+        });
     }
 
     let probe_start = origin + Vec3::Z * 4.0;
-    let mut best_wall: Option<(f32, RayHit)> = None;
+    let mut best_wall: Option<(f32, RayHit, Vec3)> = None;
     for dir in FRAG_WALL_DIRS {
         let hit = match scorch_ray(
             probe_start,
@@ -376,19 +428,29 @@ pub(super) fn frag_scorch(
             .filter(|fb| fb.position.distance_squared(origin) >= 1e-4),
             other => other,
         };
-        if let Some(hit) = hit.filter(|h| h.normal.z.abs() < 0.7) {
+        if let Some(hit) =
+            hit.filter(|h| h.normal.z.abs() < 0.7 || physics.static_prop_index(h).is_some())
+        {
             let d2 = hit.position.distance_squared(origin);
-            if best_wall.as_ref().is_none_or(|(best, _)| d2 < *best) {
-                best_wall = Some((d2, hit));
+            if best_wall.as_ref().is_none_or(|(best, _, _)| d2 < *best) {
+                best_wall = Some((d2, hit, dir));
             }
         }
     }
-    if let Some((_, wall_hit)) = best_wall {
+    if let Some((_, wall_hit, dir)) = best_wall {
         let pos = wall_hit.position;
-        decals.push((wall_hit, pick_scorch(pos, false)));
+        decals.push(super::ProjectileDecal {
+            hit: wall_hit,
+            direction: dir,
+            material: pick_scorch(pos, false),
+        });
     } else if decals.len() == before {
         if let Some(ceiling_hit) = scorch_ray(origin, origin + Vec3::Z * 32.0, world, physics) {
-            decals.push((ceiling_hit, pick_scorch(origin, false)));
+            decals.push(super::ProjectileDecal {
+                hit: ceiling_hit,
+                direction: Vec3::Z,
+                material: pick_scorch(origin, false),
+            });
         }
     }
 }
@@ -402,7 +464,7 @@ pub(super) fn smg_grenade_scorch(
     velocity: Vec3,
     world: &World,
     physics: &Physics,
-    decals: &mut Vec<(RayHit, &'static str)>,
+    decals: &mut Vec<super::ProjectileDecal>,
 ) {
     let dir = velocity.normalize_or_zero();
     if dir.length_squared() < 0.5 {
@@ -417,7 +479,11 @@ pub(super) fn smg_grenade_scorch(
     };
     if let Some(hit) = hit {
         let world_brush = hit.entity == usize::MAX && physics.static_surfaceprop(&hit).is_none();
-        decals.push((hit, pick_scorch(origin, !world_brush)));
+        decals.push(super::ProjectileDecal {
+            hit,
+            direction: dir,
+            material: pick_scorch(origin, !world_brush),
+        });
     }
 }
 
@@ -430,13 +496,17 @@ pub(super) fn rpg_scorch(
     velocity: Vec3,
     world: &World,
     physics: &Physics,
-    decals: &mut Vec<(RayHit, &'static str)>,
+    decals: &mut Vec<super::ProjectileDecal>,
 ) {
     let dir = velocity.normalize_or_zero();
     if dir.length_squared() >= 0.5 {
         let backup = origin.distance(previous_position).clamp(1.0, 8.0);
         if let Some(hit) = scorch_ray(origin - dir * backup, origin + dir * 48.0, world, physics) {
-            decals.push((hit, pick_scorch(origin, false)));
+            decals.push(super::ProjectileDecal {
+                hit,
+                direction: dir,
+                material: pick_scorch(origin, false),
+            });
             return;
         }
     }
@@ -449,7 +519,7 @@ pub(super) fn explosion_entity_scorch(
     origin: Vec3,
     world: &World,
     physics: &Physics,
-    decals: &mut Vec<(RayHit, &'static str)>,
+    decals: &mut Vec<super::ProjectileDecal>,
 ) {
     if let Some(hit) = scorch_ray(
         origin + Vec3::Z * 8.0,
@@ -457,7 +527,11 @@ pub(super) fn explosion_entity_scorch(
         world,
         physics,
     ) {
-        decals.push((hit, pick_scorch(origin, false)));
+        decals.push(super::ProjectileDecal {
+            hit,
+            direction: Vec3::NEG_Z,
+            material: pick_scorch(origin, false),
+        });
     }
 }
 
@@ -466,7 +540,7 @@ pub(super) fn grenade_scorch(
     projectile: &Projectile,
     world: &World,
     physics: &Physics,
-    decals: &mut Vec<(RayHit, &'static str)>,
+    decals: &mut Vec<super::ProjectileDecal>,
 ) {
     match projectile.kind {
         ProjectileKind::SmgGrenade => smg_grenade_scorch(
@@ -542,7 +616,7 @@ pub(crate) mod tests {
         let mut decals = Vec::new();
         frag_scorch(Vec3::new(0.0, 0.0, 2.0), &world, &physics, &mut decals);
         assert_eq!(decals.len(), 1);
-        assert!(SCORCH_DECALS.contains(&decals[0].1));
+        assert!(SCORCH_DECALS.contains(&decals[0].material));
 
         // Origin at Z = 8 starts inside ceiling [12, 64] when shifted +8 Z -> falls back to origin.
         let mut solid_decals = Vec::new();
@@ -553,7 +627,7 @@ pub(crate) mod tests {
             &mut solid_decals,
         );
         assert_eq!(solid_decals.len(), 1);
-        assert!(SCORCH_DECALS.contains(&solid_decals[0].1));
+        assert!(SCORCH_DECALS.contains(&solid_decals[0].material));
     }
 
     #[test]
@@ -594,7 +668,7 @@ pub(crate) mod tests {
             &mut world_decals,
         );
         assert_eq!(world_decals.len(), 1);
-        assert!(SCORCH_DECALS.contains(&world_decals[0].1));
+        assert!(SCORCH_DECALS.contains(&world_decals[0].material));
 
         let mut ent_decals = Vec::new();
         smg_grenade_scorch(
@@ -605,8 +679,8 @@ pub(crate) mod tests {
             &mut ent_decals,
         );
         assert_eq!(ent_decals.len(), 1);
-        assert_eq!(ent_decals[0].0.entity, 0);
-        assert!(SMALL_SCORCH_DECALS.contains(&ent_decals[0].1));
+        assert_eq!(ent_decals[0].hit.entity, 0);
+        assert!(SMALL_SCORCH_DECALS.contains(&ent_decals[0].material));
     }
 
     #[test]
@@ -639,8 +713,8 @@ pub(crate) mod tests {
         let mut near = Vec::new();
         explosion_entity_scorch(Vec3::new(0.0, 0.0, 20.0), &world, &physics, &mut near);
         assert_eq!(near.len(), 1);
-        assert_eq!(near[0].0.entity, usize::MAX);
-        assert!(SCORCH_DECALS.contains(&near[0].1));
+        assert_eq!(near[0].hit.entity, usize::MAX);
+        assert!(SCORCH_DECALS.contains(&near[0].material));
 
         // High above floor (> 32 u): no scorch left, matching retail CEnvExplosion.
         let mut high = Vec::new();
@@ -667,8 +741,8 @@ pub(crate) mod tests {
             &mut decals,
         );
         assert_eq!(decals.len(), 1);
-        assert!(decals[0].0.normal.x < -0.9, "{:?}", decals[0].0.normal);
-        assert!(SCORCH_DECALS.contains(&decals[0].1));
+        assert!(decals[0].hit.normal.x < -0.9, "{:?}", decals[0].hit.normal);
+        assert!(SCORCH_DECALS.contains(&decals[0].material));
     }
 
     #[test]
@@ -707,8 +781,8 @@ pub(crate) mod tests {
             &mut decals,
         );
         assert_eq!(decals.len(), 1);
-        assert!(decals[0].0.normal.z > 0.9, "{:?}", decals[0].0.normal);
-        assert!(SCORCH_DECALS.contains(&decals[0].1));
+        assert!(decals[0].hit.normal.z > 0.9, "{:?}", decals[0].hit.normal);
+        assert!(SCORCH_DECALS.contains(&decals[0].material));
     }
 
     #[test]
@@ -723,9 +797,9 @@ pub(crate) mod tests {
         let mut decals = Vec::new();
         frag_scorch(Vec3::new(80.0, 0.0, 4.0), &world, &physics, &mut decals);
         assert_eq!(decals.len(), 2, "{decals:?}");
-        assert!(decals.iter().any(|(h, _)| h.normal.z > 0.9));
-        assert!(decals.iter().any(|(h, _)| h.normal.x < -0.9));
-        assert!(decals.iter().all(|(_, m)| SCORCH_DECALS.contains(m)));
+        assert!(decals.iter().any(|d| d.hit.normal.z > 0.9));
+        assert!(decals.iter().any(|d| d.hit.normal.x < -0.9));
+        assert!(decals.iter().all(|d| SCORCH_DECALS.contains(&d.material)));
     }
 
     #[test]
@@ -740,8 +814,8 @@ pub(crate) mod tests {
         let mut decals = Vec::new();
         frag_scorch(Vec3::new(80.0, 0.0, 100.0), &world, &physics, &mut decals);
         assert_eq!(decals.len(), 1);
-        assert!(decals[0].0.normal.x < -0.9, "{:?}", decals[0].0.normal);
-        assert!(SCORCH_DECALS.contains(&decals[0].1));
+        assert!(decals[0].hit.normal.x < -0.9, "{:?}", decals[0].hit.normal);
+        assert!(SCORCH_DECALS.contains(&decals[0].material));
     }
 
     #[test]
@@ -752,6 +826,6 @@ pub(crate) mod tests {
         let mut decals = Vec::new();
         frag_scorch(Vec3::new(0.0, 0.0, 4.0), &world, &physics, &mut decals);
         assert_eq!(decals.len(), 1);
-        assert!(decals[0].0.normal.z > 0.9);
+        assert!(decals[0].hit.normal.z > 0.9);
     }
 }

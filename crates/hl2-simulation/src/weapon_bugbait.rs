@@ -467,8 +467,8 @@ mod tests {
         assert_eq!(spores.len(), 1);
         assert!(spores[0].normal.x < -0.8, "{}", spores[0].normal);
         assert_eq!(projectiles.decals.len(), 1);
-        assert_eq!(projectiles.decals[0].1, SPLAT_DECAL);
-        assert!(projectiles.decals[0].0.normal.x < -0.9);
+        assert_eq!(projectiles.decals[0].material, SPLAT_DECAL);
+        assert!(projectiles.decals[0].hit.normal.x < -0.9);
         // 8 events per second for 5 s: four spores and one puff each, scheduled.
         let mut particles = crate::explosion_particles::Particles::default();
         let at = spores[0].at;

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Static prop explosion scorch decals
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Tagged static prop colliders with their `model_instances` index (`Physics::static_prop_colliders`, `insert_model_colliders` in `physics/model_colliders.rs`, `Physics::static_prop_index` sharing `project_static_collider` in `physics/rays.rs`). Preserved trace direction through `ProjectileDecal` (`projectiles/detonation.rs`, `projectiles.rs`, `weapon_bugbait.rs`, `hl2-bevy/src/gameplay/tick_stages.rs`), allowed sloped static-prop hits on horizontal `frag_scorch` probes, extracted `instance_skin_surfaces`/`instance_ray_hit` and `project_on_prop` in `crates/hl2-simulation/src/static_prop_decals.rs`, and wired `Impacts::add_decal_along` / `Impacts::add_static_prop_decal` (`$modelmaterial` resolution, `modkit_core::studio_decals::project` across curved/sloped facets, world ambient tint on translucent decals, world fallback when projection is empty). Extracted `detonate_bugbait` into `detonation.rs` and `add_static_prop_decal` into `static_prop_decals.rs`, tightening `scripts/checks/architecture-baseline.json` (`physics.rs` `2891 -> 2871`, `add_model_instance` `194 -> 171`, `projectiles.rs` `1094 -> 1069`, `projectiles.rs::tick` `342 -> 315`).
+- Why — Explosions previously dropped trace direction, skipped `.phy`-hull-to-mesh snapping, filtered sloped prop faces in `frag_scorch`, and clipped static prop scorches with flat world-brush projection (`|dot| < 0.85` / 0.5 u off-plane rejection), dropping scorch decals on curved/sloped props such as the `d1_trainstation_02` playground slide.
+- Tested how — Unit tests (`hl2-simulation` `scorch`: 10 passed, 1 ignored; `static_prop`: 6 passed), owned-install test (`cargo test --locked -p hl2-simulation owned_trainstation_02_slide_receives_explosion_scorch -- --ignored --nocapture`: 1 passed), full `bash scripts/checks/validate.sh`, and muted `1280×800` release capture on `d1_trainstation_02` firing an RPG at `playgroundslide01.mdl` (Apple M1 Pro, macOS Metal).
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, 151 Python helper tests, 4 plugin selections, and owned-map test passed. Visual capture inspection confirms a dark scorch mark wrapping across the curved metal slide chute and side lip (`impacts.created == 1`, `impacts.active == 1`, `unclippable == 0`).
+- Still broken or not tested — Live visual capture on the playground carousel (`playgroundcarousel`) and Windows **not tested**.
+- Next — Fix `d1_trainstation_02` plaza door brightness inconsistency and add a solid-leaf lighting fallback (`modkit-core/src/lighting.rs`, `hl2-bevy/src/rendering/lighting.rs`).
+
 ## 2026-12-13 — Radiosity Normal Mapping (RNM) directional lightmaps and bumped flashlight
 
 - Agent/model — Antigravity, Gemini 4 Neon.

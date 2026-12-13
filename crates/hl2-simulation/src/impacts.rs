@@ -113,7 +113,7 @@ pub struct Impacts {
     pub studio_requests: Vec<StudioDecal>,
     pub studio_created: usize,
     /// World decal -> its `$modelmaterial` (drawn on models instead).
-    model_materials: HashMap<String, String>,
+    pub(crate) model_materials: HashMap<String, String>,
     /// The static world's triangles by box, so a mark tests only those it can reach.
     world_index: Option<surface_index::SurfaceIndex>,
     sky_index: Option<surface_index::SurfaceIndex>,
@@ -758,13 +758,29 @@ impl Impacts {
         physics: &Physics,
         scene: &Scene,
     ) {
+        self.add_decal_along(hit, -hit.normal, material, (world, physics, scene));
+    }
+    /// Variant of [`Self::add_decal`] preserving the trace `direction` for static-prop
+    /// mesh snapping and studio-style projection across curved/sloped facets.
+    pub fn add_decal_along(
+        &mut self,
+        hit: RayHit,
+        direction: GVec3,
+        material: &str,
+        (world, physics, scene): (&World, &Physics, &Scene),
+    ) {
         if world
             .entities
             .get(hit.entity)
             .is_some_and(|e| e.class().starts_with("npc_"))
         {
-            self.add_studio_decal(&hit, material, None);
+            self.add_studio_decal(&hit, material, Some(direction));
             return;
+        }
+        if let Some(prop_index) = physics.static_prop_index(&hit) {
+            if self.add_static_prop_decal(prop_index, &hit, direction, material, world) {
+                return;
+            }
         }
         match self.locate(&hit, world, physics, scene) {
             Ok(located) => self.place_decal(&hit, material, world, located),
@@ -1211,5 +1227,191 @@ mod tests {
         impacts.add(hit, &world, &physics, &mut scene);
         assert_eq!(impacts.created, 1);
         assert_eq!(impacts.marks[0].entity, hit.entity);
+    }
+
+    #[test]
+    fn static_prop_scorch_uses_modelmaterial_and_tags_collider() {
+        let mut world = flat_world();
+        world.model_assets.insert(
+            "slide.mdl#0".into(),
+            vec![Surface {
+                background: false,
+                material: "metal".into(),
+                vertices: [
+                    GVec3::new(0., -32., 0.),
+                    GVec3::new(0., -32., 64.),
+                    GVec3::new(32., 32., 64.),
+                    GVec3::new(32., 32., 0.),
+                ]
+                .into_iter()
+                .map(|position| modkit_core::Vertex {
+                    position,
+                    uv: Default::default(),
+                    color: [255; 4],
+                    light_uv: Default::default(),
+                    skin: None,
+                    normal: GVec3::new(-0.8944, 0.4472, 0.),
+                })
+                .collect(),
+                indices: vec![0, 1, 2, 0, 2, 3],
+                lightmap: None,
+                flex_source: None,
+            }],
+        );
+        world.model_instances.push(modkit_core::ModelInstance {
+            background: false,
+            model: "slide.mdl".into(),
+            origin: GVec3::ZERO,
+            angles: GVec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "static_prop".into(),
+            solid: true,
+            solid_mode: Some(0),
+            entity: None,
+        });
+        let physics = Physics::new(&world);
+        let hit = physics
+            .impact_ray(GVec3::new(-20., 0., 32.), GVec3::X, 60.)
+            .expect("static prop collider hit");
+        assert_eq!(physics.static_prop_index(&hit), Some(0));
+
+        let mut impacts = Impacts::default();
+        impacts.textures.insert(
+            "decals/scorch1_subrect".into(),
+            Texture {
+                image: Arc::new(source_assets::vtf::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: vec![255; 64 * 64 * 4],
+                    format: 0,
+                    translucent: false,
+                }),
+                scale: 1.,
+                translucent: false,
+            },
+        );
+        impacts.textures.insert(
+            "decals/scorch1model".into(),
+            Texture {
+                image: Arc::new(source_assets::vtf::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: vec![255; 64 * 64 * 4],
+                    format: 0,
+                    translucent: false,
+                }),
+                scale: 1.,
+                translucent: false,
+            },
+        );
+        impacts.model_materials.insert(
+            "decals/scorch1_subrect".into(),
+            "decals/scorch1model".into(),
+        );
+
+        let scene = Scene::new(&world);
+        impacts.add_decal_along(
+            hit,
+            GVec3::X,
+            "decals/scorch1_subrect",
+            (&world, &physics, &scene),
+        );
+        assert_eq!(impacts.created, 1);
+        assert_eq!(impacts.marks[0].entity, usize::MAX);
+        assert_eq!(impacts.marks[0].material, "decals/scorch1model");
+        assert!(!impacts.marks[0].vertices.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires owned installed HL2"]
+    fn owned_trainstation_02_slide_receives_explosion_scorch() {
+        let mut vfs = Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
+        let data = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
+        let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+        vfs.mount_pak(bsp.lump(40)).unwrap();
+        let mut world = bsp.world("d1_trainstation_02").unwrap();
+        source_assets::models::append_models(&mut world, &vfs);
+        let slide = world
+            .model_instances
+            .iter()
+            .position(|i| {
+                i.kind == "static_prop" && i.model.to_lowercase().contains("playgroundslide")
+            })
+            .expect("playgroundslide static prop");
+        let inst = &world.model_instances[slide];
+        let rot = crate::physics::angles(inst.angles);
+        let to_world = |p: GVec3| inst.origin + rot * (p * inst.scale);
+        let surface = &world.model_assets[&inst.asset_key()][0];
+        let (face_center, face_normal) = surface
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|tri| {
+                let [a, b, c] =
+                    [0, 1, 2].map(|i| to_world(surface.vertices[tri[i] as usize].position));
+                let vn = rot * surface.vertices[tri[0] as usize].normal;
+                (vn.z > 0.3 && (a - b).length_squared() > 4.)
+                    .then(|| ((a + b + c) / 3., vn.normalize()))
+            })
+            .max_by(|a, b| a.0.z.total_cmp(&b.0.z))
+            .expect("upper sloped triangle on slide");
+        let physics = Physics::new(&world);
+        let dir = -face_normal;
+        let start = face_center + face_normal * 40.;
+        let hit = physics.impact_ray(start, dir, 120.).unwrap_or_else(|| {
+            panic!(
+                "hit playground slide: start={start:?} dir={dir:?} has_phy={}",
+                world.model_physics.contains_key(&inst.asset_key())
+            )
+        });
+        assert_eq!(physics.static_prop_index(&hit), Some(slide));
+        let mut impacts = Impacts::new(&vfs, &world);
+        let scene = Scene::new(&world);
+        impacts.add_decal_along(
+            hit,
+            dir,
+            "decals/scorch1_subrect",
+            (&world, &physics, &scene),
+        );
+        assert_eq!(impacts.created, 1);
+        assert!(!impacts.marks.is_empty());
+        assert!(!impacts.marks[0].vertices.is_empty());
+        if let Some(carousel) = world.model_instances.iter().position(|i| {
+            i.kind == "static_prop" && i.model.to_lowercase().contains("merry")
+                || i.kind == "static_prop" && i.model.to_lowercase().contains("carousel")
+        }) {
+            let cinst = &world.model_instances[carousel];
+            let crot = crate::physics::angles(cinst.angles);
+            let cworld = |p: GVec3| cinst.origin + crot * (p * cinst.scale);
+            let csurf = &world.model_assets[&cinst.asset_key()][0];
+            let (cc, cn) = csurf
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter_map(|tri| {
+                    let [a, b, c] =
+                        [0, 1, 2].map(|i| cworld(csurf.vertices[tri[i] as usize].position));
+                    let vn = (crot * csurf.vertices[tri[0] as usize].normal).normalize_or_zero();
+                    (vn.length_squared() > 0.5 && (a - b).length_squared() > 4.)
+                        .then(|| ((a + b + c) / 3., vn))
+                })
+                .max_by(|a, b| a.0.z.total_cmp(&b.0.z))
+                .expect("triangle on carousel");
+            if let Some(chit) = physics.impact_ray(cc + cn * 40., -cn, 120.) {
+                if physics.static_prop_index(&chit) == Some(carousel) {
+                    impacts.add_decal_along(
+                        chit,
+                        -cn,
+                        "decals/scorch1_subrect",
+                        (&world, &physics, &scene),
+                    );
+                    assert_eq!(impacts.created, 2);
+                }
+            }
+        }
     }
 }

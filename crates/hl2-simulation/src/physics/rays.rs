@@ -322,16 +322,17 @@ impl Physics {
             .cast_ray(&Ray::new(vector(start), direction), length * SCALE, true)?;
         Some((id, start + direction * (toi / SCALE)))
     }
-    /// The `.phy` surfaceprop of the static prop a trace hit (`World::model_surfaceprops`):
-    /// its hull can sit off its drawn mesh (a bench's curved back, a tree's trunk), so the
-    /// drawn surface under the hit cannot name it. None for a hit on anything else.
-    pub fn static_surfaceprop(&self, hit: &RayHit) -> Option<&str> {
+    fn project_static_collider(
+        &self,
+        hit: &RayHit,
+        has_key: impl Fn(ColliderHandle) -> bool,
+    ) -> Option<ColliderHandle> {
         if hit.entity != usize::MAX {
             return None;
         }
         let point = vector(hit.position - hit.normal * 0.25);
         let predicate = |handle: ColliderHandle, collider: &Collider| {
-            collider.user_data == 0 && self.collider_materials.contains_key(&handle)
+            collider.user_data == 0 && has_key(handle)
         };
         let (handle, projection) = self
             .queries(
@@ -341,6 +342,20 @@ impl Physics {
             )
             .project_point(point, f32::MAX, true)?;
         let gap = (projection.point - point).length() / SCALE;
-        (projection.is_inside || gap < 0.5).then(|| self.collider_materials[&handle].as_str())
+        (projection.is_inside || gap < 0.5).then_some(handle)
+    }
+    /// The `.phy` surfaceprop of the static prop a trace hit (`World::model_surfaceprops`):
+    /// its hull can sit off its drawn mesh (a bench's curved back, a tree's trunk), so the
+    /// drawn surface under the hit cannot name it. None for a hit on anything else.
+    pub fn static_surfaceprop(&self, hit: &RayHit) -> Option<&str> {
+        let handle =
+            self.project_static_collider(hit, |h| self.collider_materials.contains_key(&h))?;
+        self.collider_materials.get(&handle).map(String::as_str)
+    }
+    /// The `World::model_instances` index of the solid static prop a trace hit, if any.
+    pub fn static_prop_index(&self, hit: &RayHit) -> Option<usize> {
+        let handle =
+            self.project_static_collider(hit, |h| self.static_prop_colliders.contains_key(&h))?;
+        self.static_prop_colliders.get(&handle).copied()
     }
 }
