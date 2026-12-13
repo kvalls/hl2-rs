@@ -1,5 +1,27 @@
 # Local validation — 2026-10-05
 
+## Sun, sprite axes and terrain overlays (2026-12-13)
+
+Use a muted macOS release with `--no-setup --no-hud --background --width 1280 --height 800 --uncapped --profile`. Fly at tick 1. Coordinates are eye position, yaw and pitch.
+
+| Map | Eye | Angles | Expected |
+| --- | --- | --- | --- |
+| d1_trainstation_02 | -2900 -2050 660 | -15 25 | Disc and glare submitted against bright clouds at tick 125 |
+| d1_trainstation_02 | -4304 -224 1 | -15 25 | Roof blocks both layers |
+| d2_coast_01 | -7440 520 1185 | 0 -40 | Dirt tracks follow the slope at tick 130. The merged baseline shows bare dirt. |
+
+Run the focused checks with installed content. The first three commands passed 39, 1 and 12 tests respectively. The last two suites exercise the merged telemetry and trace helpers (19 and 23 passed).
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_sprite env_lightglow owned_map_sprites lighting --include-ignored
+cargo test --locked -q -p hl2-bevy --lib owned_sprite_orientations -- --ignored
+cargo test --locked -q -p source-assets --lib -- overlay displacement --include-ignored
+python3 -m unittest discover -s scripts/checks -p 'test_bench*.py'
+python3 -m unittest discover -s scripts/checks -p 'test_hl2_performance_trace.py'
+```
+
+The synthetic slope checks projected height and baked UV separately. Installed Coast 01 checks valid atlas pages, finite UVs and over 32 units of height variation in the track geometry. Bright clouds limit visual assessment of glare intensity. Native comparisons and Windows **not tested**.
+
 ## Dust, loudspeakers, glow proxies and terrain (2026-12-13)
 
 Use the installed game on macOS and a release package at 1280×800 with `--mute --background --no-setup --uncapped --profile`. Fly to each eye at tick 1. Angles below give yaw then pitch in degrees.

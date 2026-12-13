@@ -1,5 +1,20 @@
 # Performance measurements - 2026-10-05
 
+## Coast road overlays and Station sun (2026-12-13)
+
+Apple M1 Pro CPU and GPU, 16 GiB unified, macOS Metal, release 1280×800, muted, uncapped, profiling enabled. See [validation](validation.md) for cameras. Coast 01 used tick 810 and the HUD enabled for frame timing. A is ecaaf06e. B includes terrain overlays. Clipping runs at BSP load, and resulting geometry uses existing overlay batches.
+
+| Run | Frames after 120 | Mean ms | Host CPU % | GPU busy % | Estimated background CPU % |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 3317 | 3.552 | 44.4 | 66.1 | 14.4 |
+| B1 | 3262 | 3.609 | 46.0 | 70.8 | 15.6 |
+| B2 | 3292 | 3.577 | 42.0 | 71.5 | 12.2 |
+| A2 | 3369 | 3.494 | 42.3 | 67.0 | 12.1 |
+
+Median run means were 3.523 → 3.593 ms, paired B/A ratios 1.016 and 1.024. All p95 upper bounds were 5 ms, memory pressure level 1, 23–24 aligned samples per run. Both comparisons returned `review_required` despite quiet baselines. Browser bursts affected both pairs and agent activity affected the first. The observed increase cannot be attributed reliably to the overlays. The earlier short and extended `--no-hud` runs had no frame windows and were excluded.
+
+The Station 02 plaza single-pair profiler mean was 3.578 → 3.637 ms (e1261d71 → d1e413b7). No host telemetry was recorded for this preliminary comparison. The sun uses five BSP sky probes and existing glow batches. Neither scene establishes a controlled performance delta.
+
 ## Dust, glow coverage and terrain normals (2026-12-13)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release, 1280×800 uncapped with profiling and muted audio. One completed run per view per build. See [validation](validation.md) for the cameras. Times in ms, 675e02ec → updated. These are short controlled observations. Timing variation and concurrent map activity limit comparisons.

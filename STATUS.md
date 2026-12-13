@@ -1,5 +1,13 @@
 # STATUS
 
+## Sun, sprite orientation and displacement overlays (2026-12-13)
+
+Merged performance research through 807b8d08 at ecaaf06e after d1e413b7 added directional sun layers and material sprite axes. Both sides of the documentation conflicts are retained. The macOS release now projects road marks onto the raised displacement mesh. Coast 01 shows tracks where the baseline showed bare dirt. Station 02 submits two sun layers outdoors and zero under the roof.
+
+Run the [focused installed checks](docs/validation.md) and `NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py` (5/5 passed). The first triangle loop failed strict Clippy and the BSP file exceeded 1,000 production lines. Array chunks and a separate overlay builder pass both checks. The short and extended HUD-disabled captures both lacked the HUD frame windows required by host telemetry. Reserve them for visual checks. See [performance](docs/performance.md).
+
+Next check prop occlusion and temporal fading of sun layers. HDR intensity, native comparisons, full replays and Windows **not tested**.
+
 ## Brush dust, microphone speakers, glow coverage and terrain normals (2026-12-13)
 
 Built on 675e02ec. The macOS release draws both dust classes and uses fractional brush visibility for sprite and light glows. Scene sounds have spatial origins. In a controlled Station 02 run the same speech wave played at both jumbotrons and at the remote actor. The installed terrain scan found 30 active second normals and two commented declarations. Two of the active materials put their normal maps in named DX9 blocks. A test initially missed those blocks and now checks them.

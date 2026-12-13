@@ -8,6 +8,8 @@ use std::{
     io::Cursor,
 };
 
+mod overlay_build;
+
 pub struct Bsp {
     pub version: u32,
     pub revision: u32,
@@ -335,10 +337,11 @@ impl Bsp {
         )?;
         world.surfaces = built.batches.into_values().collect();
         world.terrain = built.terrain;
-        build_overlays(
+        overlay_build::build_overlays(
             tables,
             &overlays,
             &built.overlay_targets,
+            &world.terrain,
             &mut world.overlays,
             &mut world.warnings,
         );
@@ -427,11 +430,16 @@ impl Bsp {
             return Ok(());
         };
         let disp = i16le(f, 12)?;
-        if disp < 0 && is_overlay {
+        if is_overlay {
             out.overlay_targets.insert(
                 face_index,
                 OverlayTarget {
-                    polygon: polygon.clone(),
+                    terrain: (disp >= 0).then_some(out.terrain.len()),
+                    polygon: if disp >= 0 {
+                        Vec::new()
+                    } else {
+                        polygon.clone()
+                    },
                     normal: face_normal,
                     light: LightMapping {
                         s: vec3(info, 32)?,
@@ -764,66 +772,6 @@ fn append_brush_face_surface(
     Ok(())
 }
 
-fn build_overlays(
-    tables: &BspTables<'_>,
-    overlays: &[crate::overlays::Overlay],
-    overlay_targets: &BTreeMap<usize, OverlayTarget>,
-    out_overlays: &mut Vec<Surface>,
-    warnings: &mut Vec<String>,
-) {
-    for overlay in overlays {
-        let material = match tables.texinfo_material(overlay.texinfo) {
-            Ok(material) => material,
-            Err(e) => {
-                warnings.push(format!("info_overlay {}: {e:#}", overlay.id));
-                continue;
-            }
-        };
-        let mut pieces: BTreeMap<(Option<usize>, bool), Surface> = BTreeMap::new();
-        for target in overlay
-            .faces
-            .iter()
-            .filter_map(|&f| overlay_targets.get(&usize::try_from(f).ok()?))
-        {
-            for mut polygon in overlay.fragments(&target.polygon, target.normal) {
-                // Counter-clockwise around the face normal (the host's front face; world
-                // faces get the same orientation from their winding normalization).
-                let area = (1..polygon.len() - 1).fold(Vec3::ZERO, |sum, i| {
-                    sum + (polygon[i].position - polygon[0].position)
-                        .cross(polygon[i + 1].position - polygon[0].position)
-                });
-                if area.dot(target.normal) < 0. {
-                    polygon.reverse();
-                }
-                let page = target.light.face.map(|l| l.page);
-                let surface = pieces
-                    .entry((page, target.background))
-                    .or_insert_with(|| Surface {
-                        flex_source: None,
-                        background: target.background,
-                        material: material.clone(),
-                        vertices: Vec::new(),
-                        indices: Vec::new(),
-                        lightmap: page,
-                    });
-                let base = surface.vertices.len() as u32;
-                surface.vertices.extend(polygon.iter().map(|v| Vertex {
-                    normal: target.normal,
-                    position: v.position,
-                    uv: v.uv,
-                    color: [255; 4],
-                    skin: None,
-                    light_uv: target.light.uv(v.position),
-                }));
-                for i in 1..polygon.len() as u32 - 1 {
-                    surface.indices.extend([base, base + i, base + i + 1]);
-                }
-            }
-        }
-        out_overlays.extend(pieces.into_values());
-    }
-}
-
 fn collect_model_brushes(
     tables: &BspTables<'_>,
     model: &[u8],
@@ -918,8 +866,9 @@ fn collect_model_brushes(
     Ok(())
 }
 
-/// A world brush face that info_overlays project onto.
+/// A world face or its displacement mesh, indexed in the terrain list.
 struct OverlayTarget {
+    terrain: Option<usize>,
     polygon: Vec<Vec3>,
     normal: Vec3,
     light: LightMapping,

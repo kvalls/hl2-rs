@@ -1,5 +1,9 @@
 # Design
 
+## Displacement overlays (2026-12-13)
+
+Keep terrain indices for overlay targets during BSP loading. Project and clip against the existing displacement triangles, interpolate their lightmap UVs and preserve overlay order and page grouping. Test sloped geometry, installed Coast 01 and the unchanged brush path. Compare packaged views of the same dirt track with host telemetry.
+
 ## Sun overlays and sprite axes (2026-12-13)
 
 Reuse the BSP lighting sky-face test for directional sun visibility. Draw the disc and view-dependent glare with the existing additive glow batches. Keep authored sun state and inputs in simulation. Resolve sprite orientation at map load and derive axes from the live pose and current camera. Check the SDK sun and sprite rules with unit tests, installed materials, blocked and open Station 02 views, and packaged timings.

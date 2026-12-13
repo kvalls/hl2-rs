@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Performance research merge, sun layers, sprite axes and terrain decals
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Merged through 807b8d08 in ecaaf06e, keeping both documentation histories. Recorded d1e413b7 sun visibility and material orientation. Project overlays onto displacement triangles with interpolated baked lighting.
+- Why — Directional sunlight was missing, sprites ignored material axes and road marks stopped at brush faces.
+- Tested how — macOS, `cargo test --locked -p source-assets -p modkit-core -p hl2-bevy -p hl2-simulation`, strict all-target Clippy on these packages, formatting, architecture, installed tests and five packaged replays in [validation](docs/validation.md) and [status](STATUS.md).
+- Result — 1,714 tests, 42 telemetry and trace tests and five replays passed. Coast 01 shows tracks, Station 02 hides the sun under a roof. Apple M1 Pro CPU/GPU, Metal. Station mean 3.578 → 3.637 ms without host samples. Coast median run means 3.523 → 3.593 ms, both pairs flagged for background activity. See [performance](docs/performance.md).
+- Still broken or not tested — Prop and miniature sky occlusion, temporal fading and accurate HDR intensity remain open. Windows, full replay suite and native comparison **not tested**.
+- Next — Check partial sun occlusion while moving across the Station roof edge.
+
 ## 2026-12-13 — Dust, microphone playback, glow coverage and terrain normals
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
