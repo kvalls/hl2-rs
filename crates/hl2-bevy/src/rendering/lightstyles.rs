@@ -27,6 +27,8 @@ const TEXEL_BYTES: u32 = 8;
 #[derive(Resource, Default)]
 pub struct LightmapPages {
     handles: Vec<Handle<Image>>,
+    bump_handles: Vec<Option<Handle<Image>>>,
+    bump_fallback: Handle<Image>,
     applied: Option<u64>,
     values: Vec<f32>,
 }
@@ -34,6 +36,7 @@ pub struct LightmapPages {
 /// One face rectangle (with its border) to write into an uploaded page.
 struct FaceWrite {
     page: AssetId<Image>,
+    layer: u32,
     origin: (u32, u32),
     size: (u32, u32),
     bytes: Vec<u8>,
@@ -65,6 +68,24 @@ fn image(lightmap: &modkit_core::Lightmap) -> Image {
     )
 }
 
+fn bump_image(width: u16, height: u16, bump: &[Vec<u16>; 3]) -> Image {
+    let data: Vec<u8> = bump
+        .iter()
+        .flat_map(|layer| layer.iter().flat_map(|t| t.to_le_bytes()))
+        .collect();
+    Image::new(
+        Extent3d {
+            width: width.into(),
+            height: height.into(),
+            depth_or_array_layers: 3,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
 /// Uploads the map's baked pages; styled faces are composed on the first frame.
 pub(super) fn upload(world: &modkit_core::World, images: &mut Assets<Image>) -> LightmapPages {
     LightmapPages {
@@ -73,6 +94,16 @@ pub(super) fn upload(world: &modkit_core::World, images: &mut Assets<Image>) -> 
             .iter()
             .map(|lm| images.add(image(lm)))
             .collect(),
+        bump_handles: world
+            .lightmaps
+            .iter()
+            .map(|lm| {
+                lm.bump
+                    .as_deref()
+                    .map(|bump| images.add(bump_image(lm.width, lm.height, bump)))
+            })
+            .collect(),
+        bump_fallback: crate::rendering::material::fallback_bump_array(images),
         applied: None,
         values: Vec::new(),
     }
@@ -81,6 +112,14 @@ pub(super) fn upload(world: &modkit_core::World, images: &mut Assets<Image>) -> 
 impl LightmapPages {
     pub(super) fn handles(&self) -> &[Handle<Image>] {
         &self.handles
+    }
+
+    pub(super) fn bump_handles(&self) -> &[Option<Handle<Image>>] {
+        &self.bump_handles
+    }
+
+    pub(super) fn bump_fallback(&self) -> &Handle<Image> {
+        &self.bump_fallback
     }
 }
 
@@ -109,19 +148,45 @@ pub fn apply_lightstyles(
     let changed =
         |style: u8| pages.values.get(usize::from(style)) != Some(&values[usize::from(style)]);
     if let Some(mut writes) = partial {
-        let faces: Vec<FaceWrite> = (world.lightmap_styles.iter())
-            .filter(|f| f.styles.iter().any(|(s, _)| changed(*s)))
-            .filter_map(|f| {
-                Some(FaceWrite {
-                    page: pages.handles.get(f.page)?.id(),
-                    origin: (f.x as u32 - 1, f.y as u32 - 1),
-                    size: (f.width as u32 + 2, f.height as u32 + 2),
-                    bytes: bytes(&source_assets::lighting::compose_face(f, |s| {
-                        styles.value(s)
-                    })),
-                })
-            })
-            .collect();
+        let mut faces = Vec::new();
+        for f in world.lightmap_styles.iter() {
+            let bump_changed = f
+                .bump_styles
+                .as_ref()
+                .is_some_and(|layers| layers.iter().flatten().any(|(s, _)| changed(*s)));
+            if !f.styles.iter().any(|(s, _)| changed(*s)) && !bump_changed {
+                continue;
+            }
+            let Some(page_handle) = pages.handles.get(f.page) else {
+                continue;
+            };
+            let origin = (f.x as u32 - 1, f.y as u32 - 1);
+            let size = (f.width as u32 + 2, f.height as u32 + 2);
+            faces.push(FaceWrite {
+                page: page_handle.id(),
+                layer: 0,
+                origin,
+                size,
+                bytes: bytes(&source_assets::lighting::compose_face(f, |s| {
+                    styles.value(s)
+                })),
+            });
+            if let Some(Some(bump_handle)) = pages.bump_handles.get(f.page) {
+                for layer in 0..3 {
+                    if let Some(layer_texels) =
+                        source_assets::lighting::compose_face_bump(f, layer, |s| styles.value(s))
+                    {
+                        faces.push(FaceWrite {
+                            page: bump_handle.id(),
+                            layer: layer as u32,
+                            origin,
+                            size,
+                            bytes: bytes(&layer_texels),
+                        });
+                    }
+                }
+            }
+        }
         if !faces.is_empty() {
             writes.serial += 1;
             writes.faces = Arc::new(faces);
@@ -141,6 +206,14 @@ pub fn apply_lightstyles(
                 |s| styles.value(s),
             );
             let _ = images.insert(handle, image(&lightmap));
+            if let (Some(Some(bump_handle)), Some(bump)) =
+                (pages.bump_handles.get(page), lightmap.bump.as_deref())
+            {
+                let _ = images.insert(
+                    bump_handle,
+                    bump_image(lightmap.width, lightmap.height, bump),
+                );
+            }
         }
     }
     pages.values = values;
@@ -169,7 +242,7 @@ fn write_faces(
                 origin: Origin3d {
                     x: face.origin.0,
                     y: face.origin.1,
-                    z: 0,
+                    z: face.layer,
                 },
                 aspect: TextureAspect::All,
             },
@@ -197,5 +270,41 @@ impl Plugin for LightmapWritesPlugin {
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, write_faces.in_set(RenderSystems::PrepareResources));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::{Lightmap, World};
+
+    #[test]
+    fn upload_builds_array_texture_only_for_bumped_pages() {
+        let mut world = World::default();
+        world.lightmaps.push(Lightmap {
+            width: 2,
+            height: 2,
+            rgba: vec![0x3c00; 2 * 2 * 4],
+            bump: None,
+        });
+        world.lightmaps.push(Lightmap {
+            width: 2,
+            height: 2,
+            rgba: vec![0x3c00; 2 * 2 * 4],
+            bump: Some(Box::new([
+                vec![0x3c00; 2 * 2 * 4],
+                vec![0x3c00; 2 * 2 * 4],
+                vec![0x3c00; 2 * 2 * 4],
+            ])),
+        });
+        let mut images = Assets::<Image>::default();
+        let pages = upload(&world, &mut images);
+        assert_eq!(pages.handles().len(), 2);
+        assert!(pages.bump_handles()[0].is_none());
+        let bumped = pages.bump_handles()[1].as_ref().expect("bumped array");
+        let img = images.get(bumped).unwrap();
+        assert_eq!(img.texture_descriptor.size.depth_or_array_layers, 3);
+        let fallback = images.get(pages.bump_fallback()).unwrap();
+        assert_eq!(fallback.texture_descriptor.size.depth_or_array_layers, 3);
     }
 }

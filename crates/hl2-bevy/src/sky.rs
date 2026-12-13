@@ -143,6 +143,7 @@ fn spawn_skybox_faces(
 ) {
     let white = images.add(rendering::image(1, 1, vec![255; 4], false));
     let black_cube = images.add(rendering::black_cube());
+    let white_bump_array = rendering::fallback_bump_array(images);
     for (face, data) in sky.faces.iter().enumerate() {
         let corners = [(-1., -1.), (-1., 1.), (1., 1.), (1., -1.)];
         let mut mesh = Mesh::new(
@@ -200,7 +201,11 @@ fn spawn_skybox_faces(
         commands.spawn((
             crate::campaign::MapOwned,
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(face_material(base, linear, (&white, &black_cube)))),
+            MeshMaterial3d(materials.add(face_material(
+                base,
+                linear,
+                (&white, &black_cube, &white_bump_array),
+            ))),
             Transform::IDENTITY,
             RenderLayers::layer(3),
             SkyFace,
@@ -308,12 +313,13 @@ fn sky_layers(visible_2d: bool, visible_3d: bool) -> RenderLayers {
 fn face_material(
     base: Handle<Image>,
     linear: bool,
-    (white, black_cube): (&Handle<Image>, &Handle<Image>),
+    (white, black_cube, white_bump_array): (&Handle<Image>, &Handle<Image>, &Handle<Image>),
 ) -> rendering::SourceMaterial {
     rendering::SourceMaterial {
         parameters: Vec4::new(0., 1., 0., if linear { -2. } else { 0. }),
         base,
         lightmap: white.clone(),
+        lightmap_bump: white_bump_array.clone(),
         iris: white.clone(),
         detail: white.clone(),
         lighting: rendering::ModelLighting {

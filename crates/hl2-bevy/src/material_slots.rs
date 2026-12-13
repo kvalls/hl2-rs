@@ -265,6 +265,7 @@ pub(crate) fn test_material() -> SourceMaterial {
         parameters: Vec4::ZERO,
         base: Handle::default(),
         lightmap: Handle::default(),
+        lightmap_bump: Handle::default(),
         iris: Handle::default(),
         detail: Handle::default(),
         secondary_uv: Mat3::IDENTITY,

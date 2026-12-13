@@ -61,6 +61,8 @@ fn canal_graffiti_keeps_placement_order_from_every_view_direction() {
         loaded: &map,
         uploaded: &uploaded,
         lightmaps: &[],
+        bump_lightmaps: &[],
+        bump_fallback: &image,
         white: &image,
         black_cube: &image,
         flashlight: &image,

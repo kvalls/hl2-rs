@@ -231,6 +231,8 @@ mod tests {
             loaded: &map,
             uploaded: &uploaded,
             lightmaps: &[],
+            bump_lightmaps: &[],
+            bump_fallback: &image,
             white: &image,
             black_cube: &image,
             flashlight: &image,

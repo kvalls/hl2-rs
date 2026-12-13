@@ -184,13 +184,15 @@ fn part_material(
         .and_then(|p| cache.textures.get(p))
         .unwrap_or(&cache.white)
         .clone();
-    materials.add(rendering::make_material(
+    let mut mat = rendering::make_material(
         definition,
         base,
         cache.white.clone(),
         None,
         (&cache.white, &cache.black_cube, &cache.flashlight),
-    ))
+    );
+    mat.lightmap_bump = cache.white_bump_array.clone();
+    materials.add(mat)
 }
 
 /// Build gib/projectile meshes on a worker thread before main-thread installation.
@@ -382,6 +384,7 @@ pub fn install(
     }
     let cookie = loaded.flashlight_cookie.as_deref();
     let (white, black_cube, flashlight, _) = rendering::fallback_images(images, cookie, TRILINEAR);
+    let white_bump_array = rendering::fallback_bump_array(images);
     let mut grenade_meshes = BTreeMap::new();
     let mut bases = BTreeMap::new();
     for (model, surface) in loaded
@@ -408,13 +411,15 @@ pub fn install(
                 )
             })
             .clone();
-        let material = materials.add(rendering::make_material(
+        let mut mat = rendering::make_material(
             definition,
             base,
             white.clone(),
             None,
             (&white, &black_cube, &flashlight),
-        ));
+        );
+        mat.lightmap_bump = white_bump_array.clone();
+        let material = materials.add(mat);
         grenade_meshes.entry(model).or_insert_with(Vec::new).push((
             meshes.add(rendering::mesh_from_surface(surface, definition)),
             material,

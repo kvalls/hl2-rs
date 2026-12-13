@@ -1,5 +1,9 @@
 # STATUS
 
+## Radiosity Normal Mapping directional lightmaps (2026-12-13)
+
+Implemented 4-page `SURF_BUMPLIGHT` (`0x800`) RNM and `$ssbump` world lightmaps plus single-layer bumped flashlight (`modkit-core`, `source-assets/src/lighting.rs`, `hl2-bevy` material loading/upload, and `source.wesl` `@binding(17)`). Verified visually on `d1_trainstation_02` cobblestone plaza (`[-2950, -2050, 145]`, yaw `15°`, pitch `-30°`, tick 680; Apple M1 Pro Metal, `1280×800` muted uncapped release: `frame_total` mean `5.271 -> 4.088 ms`, p95 `7.653 -> 4.702 ms`), unit tests (`source-assets lighting`, `hl2-bevy bump`), `bash scripts/checks/validate.sh`, and `NO_BUILD=1 ONLY="coverage glass movement use-deny flashlight_shadows" python3 -u scripts/checks/replays.py` (`5/5` passed; `bevy-movement.json` updated for `bc9125e4` filter evaluation). Per-pixel model bump and Windows **not tested**.
+
 ## Breakable supply crates, prop gibs and brush crates (2026-12-13)
 
 Wired `item_item_crate` through gunfire, blast, crossbow, physcannon, fire, RPG laser, and `+USE`/`Ignite` paths; added `prop_physics_override`, case-insensitive `.mdl`, Hammer `health` `.phy`/chunk precaching, fallback gib/sound emission for motion-disabled/scaled props (`PropBreak` from entity pose, lowercased `surface_materials`), `func_breakable`/`func_physbox` chunk gibs and `Breakable.*` sounds, and render-vertex `local_bounds` fallback. Run `cargo test --locked -p hl2-simulation owned_wood_crate002a_and_d1_canals_01_item_crate_break -- --ignored --nocapture`, `cargo test --locked -p source-assets owned_wood_crate002a_and_item_crate_precache_all_gibs -- --ignored --nocapture`, and `bash scripts/checks/validate.sh` (all passed). Live visual break in play and Windows **not tested**.

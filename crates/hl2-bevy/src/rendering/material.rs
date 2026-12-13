@@ -233,6 +233,38 @@ pub(crate) const BLEND_SECOND_BASE: f32 = 2.;
 /// `parameters.z` of a DecalModulate material: output twice the texture for the multiply blend.
 pub(crate) const MODULATE_OUTPUT: f32 = 2.;
 
+fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool) -> Vec4 {
+    Vec4::new(
+        definition
+            .alpha_cutoff
+            .unwrap_or(if matches!(alpha, AlphaMode::Opaque) {
+                0.
+            } else {
+                0.001
+            }),
+        f32::from(matches!(alpha, AlphaMode::Opaque)),
+        // z: 1 additive output, 2 DecalModulate's mod2x.
+        match alpha {
+            AlphaMode::Add => 1.,
+            AlphaMode::Multiply => MODULATE_OUTPUT,
+            _ => 0.,
+        },
+        if definition.camera {
+            if definition.camera_vertex_color {
+                -2.
+            } else {
+                -1.
+            }
+        } else if definition.two_texture.is_some() {
+            -3.
+        } else if definition.base2.is_some() {
+            BLEND_SECOND_BASE
+        } else {
+            f32::from(has_iris)
+        },
+    )
+}
+
 pub(crate) fn make_material(
     definition: &MaterialData,
     base: Handle<Image>,
@@ -252,35 +284,7 @@ pub(crate) fn make_material(
             definition.tint[2],
             definition.opacity,
         ),
-        parameters: Vec4::new(
-            definition
-                .alpha_cutoff
-                .unwrap_or(if matches!(alpha, AlphaMode::Opaque) {
-                    0.
-                } else {
-                    0.001
-                }),
-            f32::from(matches!(alpha, AlphaMode::Opaque)),
-            // z: 1 additive output, 2 DecalModulate's mod2x.
-            match alpha {
-                AlphaMode::Add => 1.,
-                AlphaMode::Multiply => MODULATE_OUTPUT,
-                _ => 0.,
-            },
-            if definition.camera {
-                if definition.camera_vertex_color {
-                    -2.
-                } else {
-                    -1.
-                }
-            } else if definition.two_texture.is_some() {
-                -3.
-            } else if definition.base2.is_some() {
-                BLEND_SECOND_BASE
-            } else {
-                f32::from(iris.is_some())
-            },
-        ),
+        parameters: source_parameters(definition, alpha, iris.is_some()),
         iris: iris.unwrap_or_else(|| white.clone()),
         detail: white.clone(),
         secondary_uv: Mat3::IDENTITY,
@@ -326,6 +330,7 @@ pub(crate) fn make_material(
         } else {
             lightmap
         },
+        lightmap_bump: Handle::default(),
         alpha,
         decal_order: 0,
         two_sided: definition.two_sided,
@@ -414,6 +419,22 @@ pub(crate) fn alpha_mode(material: &MaterialData) -> AlphaMode {
     }
 }
 
+pub(crate) fn fallback_bump_array(images: &mut bevy::asset::Assets<Image>) -> Handle<Image> {
+    let one = 0x3c00u16.to_le_bytes();
+    let bytes: Vec<u8> = std::iter::repeat_n(one, 12).flatten().collect();
+    images.add(Image::new(
+        Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 3,
+        },
+        TextureDimension::D2,
+        bytes,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    ))
+}
+
 /// The images every map's materials fall back to: white, a black cube, the flashlight cookie and the
 /// magenta-and-grey missing texture.
 pub(crate) fn fallback_images(
@@ -443,6 +464,7 @@ pub struct MaterialKey {
     refract: bool,
     refract_depth: bool,
     detail: bool,
+    bump_lightmap: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -461,6 +483,7 @@ impl From<&SourceMaterial> for MaterialKey {
             refract: refract::refracts(material),
             refract_depth: refract::writes_depth(material),
             detail: material.detail_params.w > 0.5,
+            bump_lightmap: material.lighting.params.y > 0.5,
         }
     }
 }
@@ -525,6 +548,9 @@ impl bevy::pbr::Material for SourceMaterial {
             }
             if key.bind_group_data.detail {
                 fragment.shader_defs.push("SOURCE_DETAIL".into());
+            }
+            if key.bind_group_data.bump_lightmap {
+                fragment.shader_defs.push("SOURCE_BUMP_LIGHTMAP".into());
             }
             if key.bind_group_data.modulate
                 && let Some(Some(target)) = fragment.targets.first_mut()
@@ -1267,5 +1293,13 @@ mod tests {
         bind_detail(&mut wttb, &def, Some(&detail), true);
         assert!(MaterialKey::from(&wttb).detail);
         assert_eq!(wttb.detail_params.w, 21.0);
+    }
+
+    #[test]
+    fn bump_lightmap_key_tracks_lighting_param_y() {
+        let mut mat = SourceMaterial::default();
+        assert!(!MaterialKey::from(&mat).bump_lightmap);
+        mat.lighting.params.y = 1.;
+        assert!(MaterialKey::from(&mat).bump_lightmap);
     }
 }

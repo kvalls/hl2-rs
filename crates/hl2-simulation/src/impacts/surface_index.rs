@@ -473,6 +473,7 @@ mod tests {
                 width: 2,
                 height: 2,
                 rgba,
+                bump: None,
             }],
             ..Default::default()
         };

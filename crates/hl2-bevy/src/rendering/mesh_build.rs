@@ -43,6 +43,8 @@ pub(super) struct PrepareContext<'a> {
     pub loaded: &'a LoadedMap,
     pub uploaded: &'a UploadedTextures,
     pub lightmaps: &'a [Handle<Image>],
+    pub bump_lightmaps: &'a [Option<Handle<Image>>],
+    pub bump_fallback: &'a Handle<Image>,
     pub white: &'a Handle<Image>,
     pub black_cube: &'a Handle<Image>,
     pub flashlight: &'a Handle<Image>,
@@ -450,6 +452,23 @@ fn build_draw_material(
         }
     }
     reflections.bind(&mut material, name, is_model, reflects);
+    material.lightmap_bump = cx.bump_fallback.clone();
+    if let Some(mask) = cx
+        .uploaded
+        .envmap_masks
+        .get(name)
+        .filter(|_| definition.diffuse_bump && !cx.plain_materials)
+    {
+        material.envmap_mask = mask.clone();
+        material.aux_params.z = if definition.ssbump { 2. } else { 1. };
+        if let Some(Some(bump_page)) = (!lit && !definition.unlit)
+            .then(|| lm.and_then(|index| cx.bump_lightmaps.get(index)))
+            .flatten()
+        {
+            material.lightmap_bump = bump_page.clone();
+            material.lighting.params.y = 1.;
+        }
+    }
     material::bind_aux(
         &mut material,
         definition,

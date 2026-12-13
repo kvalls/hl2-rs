@@ -474,7 +474,12 @@ pub struct Lightmap {
     pub height: u16,
     /// Linear, unclamped baked light as IEEE half-float bits (RGBA16F texels).
     pub rgba: Vec<u16>,
+    /// Directional lightmap sub-pages 1..=3 (`SURF_BUMPLIGHT` basis 0..=2) as RGBA16F texels,
+    /// present only on atlas pages carrying bumped faces.
+    #[serde(default)]
+    pub bump: Option<Box<[Vec<u16>; 3]>>,
 }
+pub type StyleSamples = Vec<(u8, Vec<[f32; 3]>)>;
 /// A face's atlas rectangle lit by more than style 0: each style's linear samples (row-major,
 /// width x height), summed times the style's value.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -484,7 +489,9 @@ pub struct StyledLightmap {
     pub y: usize,
     pub width: usize,
     pub height: usize,
-    pub styles: Vec<(u8, Vec<[f32; 3]>)>,
+    pub styles: StyleSamples,
+    #[serde(default)]
+    pub bump_styles: Option<[StyleSamples; 3]>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct BrushModel {

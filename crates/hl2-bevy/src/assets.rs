@@ -167,6 +167,8 @@ pub struct MaterialData {
     pub envmap_mask_path: Option<String>,
     pub envmap_mask_alpha: bool,
     pub envmap_bump: bool,
+    pub diffuse_bump: bool,
+    pub ssbump: bool,
     /// $selfillum and its VertexLitGeneric modes (`self_illum`).
     pub self_illum: Option<self_illum::SelfIllum>,
     /// The extra texture: `$selfillummask` on models, `$blendmodulatetexture` on
@@ -225,6 +227,8 @@ impl Default for MaterialData {
             envmap_mask_path: None,
             envmap_mask_alpha: false,
             envmap_bump: false,
+            diffuse_bump: false,
+            ssbump: false,
             self_illum: None,
             aux: None,
             aux_path: None,
@@ -548,6 +552,8 @@ pub(super) fn envmap_parameters(
             vector3(v).with_context(|| format!("invalid VMT {key}"))
         })
     };
+    material.diffuse_bump = blend::diffuse_bump(definition)?;
+    material.ssbump = material.diffuse_bump && scalar(p, "$ssbump", 0.)? != 0.;
     material.terrain_ssbump = blend::dual_normal(definition) && scalar(p, "$ssbump", 0.)? != 0.;
     material.envmap_tint = vector("$envmaptint", 1.)?;
     material.envmap_contrast = vector("$envmapcontrast", 0.)?;
@@ -660,10 +666,15 @@ fn reflection(
         .and_then(|()| load_envmap(vfs, definition, decoded_bytes, (picmip, hdr)));
     let from_sample = envmap_select::reflects_sample(definition);
     let envmap = envmap.and_then(|cube| {
-        if cube.is_none() && !from_sample && !blend::dual_normal(definition) {
+        if cube.is_none()
+            && !from_sample
+            && !blend::dual_normal(definition)
+            && !material.diffuse_bump
+        {
             return Ok(None);
         }
         let mask = envmap_mask(definition)
+            .or_else(|| blend::diffuse_bump_texture(definition, material))
             .map(|(texture, kind)| -> Result<_> {
                 let path = asset_path(texture, ".vtf")?;
                 let image =

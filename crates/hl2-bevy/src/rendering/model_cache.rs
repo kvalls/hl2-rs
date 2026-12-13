@@ -23,6 +23,7 @@ pub struct ModelCache {
     pub black_cube: Handle<Image>,
     pub flashlight: Handle<Image>,
     pub missing: Handle<Image>,
+    pub white_bump_array: Handle<Image>,
     /// Plain materials (a video option): no reflections, as for the map's own draws.
     pub plain: bool,
     /// The map's face models by asset key: runtime faces split by their flexes too.

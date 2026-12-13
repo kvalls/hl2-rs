@@ -56,8 +56,8 @@ mod weapons;
 use map_draw::{MapDrawContext, insert_map_draw_components};
 pub(crate) use map_geometry::MapGeometry;
 pub(crate) use material::{
-    alpha_mode, black_cube, fallback_images, gpu_image_filtered, image, make_material,
-    sampler_descriptor,
+    alpha_mode, black_cube, fallback_bump_array, fallback_images, gpu_image_filtered, image,
+    make_material, sampler_descriptor,
 };
 pub use model_cache::ModelCache;
 use model_cache::strip_pixels;
@@ -80,6 +80,9 @@ pub struct SourceMaterial {
     #[texture(4)]
     #[sampler(5)]
     pub(crate) lightmap: Handle<Image>,
+    /// Directional RNM lightmap sub-pages 1..=3 (`texture_2d_array`), sharing `lightmap_sampler`.
+    #[texture(17, dimension = "2d_array")]
+    pub(crate) lightmap_bump: Handle<Image>,
     #[texture(6)]
     #[sampler(7)]
     pub(crate) iris: Handle<Image>,
@@ -202,6 +205,7 @@ impl Default for SourceMaterial {
             parameters: Vec4::ZERO,
             base: Handle::default(),
             lightmap: Handle::default(),
+            lightmap_bump: Handle::default(),
             iris: Handle::default(),
             detail: Handle::default(),
             secondary_uv: Mat3::IDENTITY,
@@ -493,6 +497,8 @@ pub fn spawn_map_filtered(
     );
     let pages = lightstyles::upload(&loaded.world, images);
     let lightmaps = pages.handles().to_vec();
+    let bump_lightmaps = pages.bump_handles().to_vec();
+    let bump_fallback = pages.bump_fallback().clone();
     commands.insert_resource(pages);
     let cubes = cubemaps::upload(&loaded.cubemaps, images, &mut uploaded.handles, filtering);
     water::install(
@@ -506,6 +512,8 @@ pub fn spawn_map_filtered(
         loaded,
         uploaded: &uploaded,
         lightmaps: &lightmaps,
+        bump_lightmaps: &bump_lightmaps,
+        bump_fallback: &bump_fallback,
         white: &white,
         black_cube: &black_cube,
         flashlight: &flashlight,
@@ -557,6 +565,7 @@ pub fn spawn_map_filtered(
         black_cube,
         flashlight,
         missing,
+        white_bump_array: bump_fallback,
         plain: plain_materials,
         faces: loaded.flexes.clone(),
     });

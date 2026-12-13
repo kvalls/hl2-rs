@@ -501,15 +501,20 @@ fn plan_reflection(
     };
     let from_sample = envmap_select::reflects_sample(def);
     let mask = if material.water.is_none()
-        && (envmap_key.is_some() || from_sample || super::blend::dual_normal(def))
+        && (envmap_key.is_some()
+            || from_sample
+            || super::blend::dual_normal(def)
+            || material.diffuse_bump)
     {
-        envmap_mask(def).map(|(texture, kind)| {
-            let res = asset_path(texture, ".vtf").map_err(|e| format!("{name}: envmap: {e:#}"));
-            if let Ok(path) = &res {
-                jobs.vtf_2d.insert(path.clone());
-            }
-            (res, kind)
-        })
+        envmap_mask(def)
+            .or_else(|| super::blend::diffuse_bump_texture(def, material))
+            .map(|(texture, kind)| {
+                let res = asset_path(texture, ".vtf").map_err(|e| format!("{name}: envmap: {e:#}"));
+                if let Ok(path) = &res {
+                    jobs.vtf_2d.insert(path.clone());
+                }
+                (res, kind)
+            })
     } else {
         None
     };
@@ -835,6 +840,10 @@ fn assemble_materials(
     Ok((materials, cache.decoded_bytes))
 }
 
+fn has_reflection_layer(has_envmap: bool, from_sample: bool, material: &MaterialData) -> bool {
+    has_envmap || from_sample || material.bump2.is_some() || material.diffuse_bump
+}
+
 fn assemble_normal(
     name: &str,
     mut plan: NormalPlan,
@@ -878,7 +887,7 @@ fn assemble_normal(
     }
     if let Some(err) = plan.envmap_err {
         errors.push(err);
-    } else if plan.envmap_key.is_some() || plan.from_sample || material.bump2.is_some() {
+    } else if has_reflection_layer(plan.envmap_key.is_some(), plan.from_sample, material) {
         let cube = plan
             .envmap_key
             .map(|key| {

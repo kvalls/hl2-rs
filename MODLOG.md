@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Radiosity Normal Mapping (RNM) directional lightmaps and bumped flashlight
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Extended `Lightmap` and `StyledLightmap` (`modkit-core`) with directional `bump` / `bump_styles` (`StyleSamples`) sub-pages 1–3; updated `source-assets/src/lighting.rs` to separate `SURF_BUMPLIGHT` (`0x800`) faces onto dedicated atlas pages, unpack and pad sub-pages 1–3 alongside sub-page 0, and compose dynamic `bump_styles`. Updated material planning/loading (`assets.rs`, `assets/blend.rs`, `assets/loading_materials.rs`) so `LightmappedGeneric` and `WorldVertexTransition` load `$bumpmap` (and `$ssbump`) whenever `$nodiffusebumplighting == 0` even without `$envmap`. Uploaded bumped pages as `Rgba16Float` 2D array textures (`rendering/lightstyles.rs`), bound them at `@binding(17)` on `SourceMaterial` (`rendering.rs`, `material.rs`, `mesh_build.rs`, `model_cache.rs`, `runtime.rs`, `effects.rs`, `sky.rs`) with `SOURCE_BUMP_LIGHTMAP` specialization and `aux_params.z` mode, and implemented Source SDK `BUMP_BASIS_0..2` RNM + `$ssbump` diffuse lighting and single-layer bumped flashlight in `source.wesl`. Recorded updated `test-inputs/expected/bevy-movement.json` after `bc9125e4`'s `filter_multi` + trailing `*` wildcard fix (`filter_not_food_citizens`).
+- Why — `d1_trainstation_02` plaza cobblestones looked flat because only lightmap sub-page 0 was packed/bound and `$bumpmap` was dropped on materials without `$envmap`.
+- Tested how — Unit tests (`source-assets::lighting`, `hl2-bevy` `bump` tests), full `scripts/checks/validate.sh` + isolation check, 5 focused replays (`NO_BUILD=1 ONLY="coverage glass movement use-deny flashlight_shadows"`), and muted uncapped `1280×800` release captures/profiles on Apple M1 Pro CPU/GPU (macOS Metal) viewing `d1_trainstation_02` plaza cobblestone (`[-2950, -2050, 145]`, yaw `15°`, pitch `-30°`, tick 680).
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, 151 Python tests, 4 plugin selections, and `5/5` replays passed. Full-frame and 1:1 cobblestone crops confirm directional relief and shadowed mortar joints without inverted normals or seams (`mean abs diff 17.56`, foreground cobble/curb band `mean 26.09`, max `158`). Profiled `frame_total` on Apple M1 Pro Metal: mean `5.271 -> 4.088 ms`, p95 `7.653 -> 4.702 ms` (`1792 -> 2356` samples; single run each).
+- Still broken or not tested — Per-pixel bump on studio models (`VertexLitGeneric`), standalone single-layer `$ssbump` visual capture, full replay suite, and Windows **not tested**.
+- Next — Project explosion scorches onto static props (`d1_trainstation_02` playground slide/carousel).
+
 ## 2026-12-13 — Breakable supply crates, motion-disabled prop gibs and brush crates
 
 - Agent/model — Antigravity, Gemini 4 Neon.

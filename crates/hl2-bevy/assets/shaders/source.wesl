@@ -22,6 +22,7 @@ import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(14) var bump2_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(15) var envmap_mask_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(16) var envmap_mask_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(17) var lightmap_bump_texture: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(18) var flashlight_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(19) var flashlight_sampler: sampler;
 // Iris projections, two world-space rows per eye mesh; the mesh's second UV holds its slot.
@@ -98,13 +99,37 @@ fn light_spot(slot: i32, i: u32) -> vec4<f32> {
 // tangents): SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
 // GetBumpNormals orients that frame with s and t, flipping it on left-handed faces.
 // Directional bump weights project onto the SDK tangent-space basis.
+const BUMP_BASIS_0: vec3<f32> = vec3<f32>(0.8164966, 0.0, 0.5773503);
+const BUMP_BASIS_1: vec3<f32> = vec3<f32>(-0.4082483, 0.7071068, 0.5773503);
+const BUMP_BASIS_2: vec3<f32> = vec3<f32>(-0.4082483, -0.7071068, 0.5773503);
+
 fn tangent_normal(encoded: vec3<f32>, layer: f32) -> vec3<f32> {
-    if layer >= 0.0 && material.aux_params.y > 1.5 {
+    if (layer >= 0.0 && material.aux_params.y > 1.5) || material.aux_params.z > 1.5 {
         return vec3(0.408248 * (2.0 * encoded.r - encoded.g - encoded.b),
                     0.707107 * (encoded.g - encoded.b),
                     0.577350 * (encoded.r + encoded.g + encoded.b));
     }
     return encoded * 2.0 - 1.0;
+}
+
+@if(SOURCE_BUMP_LIGHTMAP)
+fn rnm_baked_light(mesh: VertexOutput, normal_layer: f32) -> vec3<f32> {
+    var raw = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).rgb;
+    if normal_layer >= 0.0 {
+        raw = mix(raw, textureSample(bump2_texture, envmap_mask_sampler, mesh.uv).rgb, normal_layer);
+    }
+    let l0 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 0).rgb;
+    let l1 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 1).rgb;
+    let l2 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 2).rgb;
+    if material.aux_params.z > 1.5 {
+        let w = clamp(raw, vec3(0.0), vec3(1.0));
+        return l0 * w.x + l1 * w.y + l2 * w.z;
+    }
+    let n = normalize(raw * 2.0 - 1.0);
+    let dp = max(vec3(dot(n, BUMP_BASIS_0), dot(n, BUMP_BASIS_1), dot(n, BUMP_BASIS_2)), vec3(0.0));
+    let dp2 = dp * dp;
+    let sum = max(dp2.x + dp2.y + dp2.z, 1e-5);
+    return (l0 * dp2.x + l1 * dp2.y + l2 * dp2.z) / sum;
 }
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
     let p = mesh.world_position.xyz;
@@ -540,7 +565,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
         @if(!SOURCE_MODEL_LIT) {
             if lparams.w < 0.5 {
-                baked = textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb;
+                @if(SOURCE_BUMP_LIGHTMAP) {
+                    baked = rnm_baked_light(mesh, normal_layer);
+                }
+                @if(!SOURCE_BUMP_LIGHTMAP) {
+                    baked = textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb;
+                }
             }
         }
         // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
@@ -570,6 +600,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
             let second = textureSample(bump2_texture, envmap_mask_sampler, mesh.uv);
             face = bump_normal(mesh, face, tangent_normal(mix(first.rgb, second.rgb, normal_layer), normal_layer));
+        } else if material.aux_params.z > 0.5 {
+            let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+            face = bump_normal(mesh, face, tangent_normal(first.rgb, -1.0));
         }
         let beam = flashlight(mesh.world_position, face, mesh.position.xy);
         if any(beam > vec3(0.0)) {

@@ -55,6 +55,32 @@ pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
         .then_some("$selfillummask")
 }
 
+pub(super) fn diffuse_bump(def: &Definition) -> anyhow::Result<bool> {
+    let world_lit = def.shader.eq_ignore_ascii_case("LightmappedGeneric")
+        || def.shader.eq_ignore_ascii_case("WorldVertexTransition");
+    if !world_lit || !def.properties.contains_key("$bumpmap") {
+        return Ok(false);
+    }
+    Ok(super::scalar(&def.properties, "$nodiffusebumplighting", 0.)?.trunc() == 0.)
+}
+
+pub(super) fn diffuse_bump_texture<'a>(
+    def: &'a Definition,
+    material: &MaterialData,
+) -> Option<(&'a str, super::EnvmapMask)> {
+    material.diffuse_bump.then(|| {
+        def.properties.get("$bumpmap").map(|bump| {
+            (
+                bump.as_str(),
+                super::EnvmapMask {
+                    alpha: false,
+                    bump: false,
+                },
+            )
+        })
+    })?
+}
+
 /// A terrain pair shares the first bump's linear reflection-mask slot.
 /// Self-shadowed bump maps encode directional weights, not XYZ normals.
 pub(super) fn dual_normal(def: &Definition) -> bool {
@@ -227,5 +253,45 @@ mod tests {
             .iter()
             .find(|(n, _)| n.contains("blendmudmud001a_wvt_patch"));
         assert!(patched.is_some_and(|(_, m)| m.base2.is_none()));
+    }
+
+    #[test]
+    fn diffuse_bump_selects_bumpmap_and_ssbump_and_respects_opt_out() {
+        let def = |shader: &str, pairs: &[(&str, &str)]| crate::assets::Definition {
+            shader: shader.into(),
+            properties: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            proxies: Vec::new(),
+        };
+        let d_bump = def("LightmappedGeneric", &[("$bumpmap", "stone/bump")]);
+        assert!(super::diffuse_bump(&d_bump).unwrap());
+        let mut m = super::MaterialData::default();
+        crate::assets::envmap_parameters(&d_bump, &mut m).unwrap();
+        assert!(m.diffuse_bump && !m.ssbump);
+        assert_eq!(
+            super::diffuse_bump_texture(&d_bump, &m).map(|(t, _)| t),
+            Some("stone/bump")
+        );
+
+        let d_ssbump = def(
+            "LightmappedGeneric",
+            &[("$bumpmap", "stone/ss"), ("$ssbump", "1")],
+        );
+        let mut m_ss = super::MaterialData::default();
+        crate::assets::envmap_parameters(&d_ssbump, &mut m_ss).unwrap();
+        assert!(m_ss.diffuse_bump && m_ss.ssbump);
+        assert_eq!(crate::assets::envmap_mask(&d_ssbump), None);
+        assert_eq!(
+            super::diffuse_bump_texture(&d_ssbump, &m_ss).map(|(t, _)| t),
+            Some("stone/ss")
+        );
+
+        let d_opt_out = def(
+            "LightmappedGeneric",
+            &[("$bumpmap", "stone/bump"), ("$nodiffusebumplighting", "1")],
+        );
+        assert!(!super::diffuse_bump(&d_opt_out).unwrap());
     }
 }
