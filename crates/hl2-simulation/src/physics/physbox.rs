@@ -107,6 +107,7 @@ impl Physics {
                 .angular_damping(solid.rotdamping),
         );
         let material = surface_material(world, &solid.surfaceprop);
+        self.record_body_density(body, material);
         for (shape, contents) in pieces {
             let builder = match material {
                 Some(m) => ColliderBuilder::new(shape)

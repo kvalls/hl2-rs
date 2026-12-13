@@ -631,7 +631,7 @@ pub struct Physics {
     pub thrown_by_player: std::collections::HashSet<usize>,
     /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
-    pub(super) fluid_bodies: std::collections::HashSet<RigidBodyHandle>,
+    pub(super) fluids: fluid::FluidState,
 }
 impl Physics {
     pub fn new(world: &World) -> Self {
@@ -1636,6 +1636,7 @@ impl Physics {
         );
         self.ccd_gated.insert(body, 0.);
         let material = surface_material(world, &solid.surfaceprop);
+        self.record_body_density(body, material);
         for shape in shapes {
             let builder = ColliderBuilder::new(shape).density(0.);
             let builder = if prop {
@@ -1650,14 +1651,7 @@ impl Physics {
                         .difference(PROJECTILE_GROUP),
                 ))
             };
-            let builder = match material {
-                Some(m) => builder
-                    .friction(m.friction)
-                    .restitution(restitution(m))
-                    .friction_combine_rule(CoefficientCombineRule::Multiply)
-                    .restitution_combine_rule(CoefficientCombineRule::Multiply),
-                None => builder,
-            };
+            let builder = model_colliders::apply_surface(builder, material);
             let collider = self
                 .colliders
                 .insert_with_parent(builder, body, &mut self.bodies);
@@ -1756,6 +1750,7 @@ impl Physics {
             activation.angular_threshold = RAGDOLL_SLEEP_ANGULAR;
             activation.time_until_sleep = RAGDOLL_SLEEP_TIME;
             let material = surface_material(world, &body.surfaceprop);
+            self.record_body_density(handle, material);
             for shape in shapes {
                 let builder = ColliderBuilder::new(shape)
                     .density(0.)
@@ -1764,14 +1759,7 @@ impl Physics {
                     .active_hooks(
                         ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS,
                     );
-                let builder = match material {
-                    Some(m) => builder
-                        .friction(m.friction)
-                        .restitution(restitution(m))
-                        .friction_combine_rule(CoefficientCombineRule::Multiply)
-                        .restitution_combine_rule(CoefficientCombineRule::Multiply),
-                    None => builder,
-                };
+                let builder = model_colliders::apply_surface(builder, material);
                 let collider = self
                     .colliders
                     .insert_with_parent(builder, handle, &mut self.bodies);
@@ -2209,6 +2197,7 @@ impl Physics {
         self.drag_fractions.remove(&handle);
         self.drag_geometry.remove(&handle);
         self.ccd_gated.remove(&handle);
+        self.fluids.remove_body(handle);
         self.bodies.remove(
             handle,
             &mut self.islands,

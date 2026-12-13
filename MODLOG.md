@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Retail prop buoyancy via surfaceprop density and held-body exclusion
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Replaced `fluid_bodies` on `Physics` (`crates/hl2-simulation/src/physics.rs`) with `FluidState` (`bodies` + `densities`, `crates/hl2-simulation/src/physics/fluid.rs`). Recorded each body's `SurfaceMaterial::density` (`record_body_density`, reusing `model_colliders::apply_surface` across props, physboxes, runtime bodies, and ragdolls) and updated `BodyShape::of` (called from `water_splash/fluid.rs`) to compute effective displaced volume as `mass / density` when positive material density is present (falling back to collider hull volume otherwise). Updated `Physics::apply_fluids` to skip Gravity-Gun-held / zero-gravity / `drag_disabled` bodies.
+- Why — Using raw geometric collider hull volume ignored `surfaceproperties.txt` densities and hollow prop thickness, inflating hollow props' buoyancy (`wood_pallet001a` `20 kg` had ~200+ kg lift instead of `28.6 kg` at `wood` density `700`) so the 85 kg player could not sink light pallets/crates, and causing solid steel drums (`oildrum001`, `metal_barrel` `2700`) to float.
+- Tested how — Unit tests (`hl2-simulation` `fluid`: 12 passed including `retail_surfaceprop_density_sinks_pallet_under_player_and_keeps_boat_afloat` and `metal_barrel_sinks_while_floating_metal_barrel_floats_and_held_body_is_skipped`), owned-install `d1_canals_01` test (`canals_swim`: `wood_pallet001a.mdl` `59` ticks & `sunk_under_weight=true`, `wood_crate001a.mdl` `22` ticks & `sunk_under_weight=true`, `boat001b.mdl` `28` ticks afloat above `-96.`), and full `scripts/checks/validate.sh` + isolation check.
+- Result — All unit tests, `canals_swim`, and `validate.sh` pass (`physics.rs` and `add_runtime_body` / `spawn_ragdoll` baselines shrank).
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Fix `slide_step` velocity preservation and `water_move` ground categorization to remove shallow-water and underwater-bottom walking hitches (`crates/modkit-core/src/movement.rs`).
+
 ## 2026-12-13 — Player water splashes on entering and leaving water
 
 - Agent/model — Antigravity, Gemini 4 Neon.

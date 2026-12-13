@@ -155,14 +155,15 @@ impl Physics {
         water_level: u8,
         dt: f32,
     ) {
-        if !grounded || dt <= 0. || self.fluid_bodies.is_empty() {
+        if !grounded || dt <= 0. || self.fluids.bodies.is_empty() {
             return;
         }
         let shape = Cuboid::new(vector(Vec3::new(15.5, 15.5, 1.)));
         let skip = |c: ColliderHandle, collider: &Collider| {
             !self.world_sides.shadow.contains(&c)
                 && collider.parent().is_some_and(|b| {
-                    !self.world_sides.shadow_excluded.contains(&b) && self.fluid_bodies.contains(&b)
+                    !self.world_sides.shadow_excluded.contains(&b)
+                        && self.fluids.bodies.contains(&b)
                 })
         };
         let filter = Self::movable_filter().predicate(&skip);

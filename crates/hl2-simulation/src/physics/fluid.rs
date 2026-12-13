@@ -23,6 +23,20 @@ pub const WATER_DENSITY: f32 = 1000.;
 /// Cells per axis of the buoyancy grid.
 const GRID: usize = 3;
 
+/// Per-body fluid tracking and material densities on [`Physics`].
+#[derive(Clone, Debug, Default)]
+pub struct FluidState {
+    pub(super) bodies: std::collections::HashSet<RigidBodyHandle>,
+    pub(super) densities: std::collections::HashMap<RigidBodyHandle, f32>,
+}
+
+impl FluidState {
+    pub(super) fn remove_body(&mut self, handle: RigidBodyHandle) {
+        self.bodies.remove(&handle);
+        self.densities.remove(&handle);
+    }
+}
+
 /// A body touching water this step: its water surface (game units) and shape.
 #[derive(Clone, Copy, Debug)]
 pub struct Immersed {
@@ -44,13 +58,21 @@ pub struct BodyShape {
 }
 
 impl BodyShape {
-    pub fn of(body: &RigidBody, colliders: &ColliderSet) -> Option<Self> {
-        let volume = body
+    /// Computes the body's bounds, drag geometry, and effective displaced volume (from
+    /// `mass / density` when the surfaceprop provides a positive density, else the raw
+    /// collider hull volume for unauthored test bodies).
+    pub fn of(body: &RigidBody, colliders: &ColliderSet, density: Option<f32>) -> Option<Self> {
+        let hull_volume: f32 = body
             .colliders()
             .iter()
             .filter_map(|c| colliders.get(*c))
             .map(|c| c.shape().mass_properties(1.).mass())
             .sum();
+        let mass = body.mass();
+        let volume = match density {
+            Some(d) if d > 0. && mass > 0. => mass / d,
+            _ => hull_volume,
+        };
         Some(Self {
             local: body_bounds::local_bounds(body, colliders)?,
             volume,
@@ -60,10 +82,26 @@ impl BodyShape {
 }
 
 impl Physics {
+    /// Records a body's surfaceprop density (kg/m^3) for retail Archimedes buoyancy.
+    pub fn record_body_density(
+        &mut self,
+        body: RigidBodyHandle,
+        material: Option<&modkit_core::SurfaceMaterial>,
+    ) {
+        if let Some(density) = material.map(|m| m.density).filter(|&d| d > 0.) {
+            self.fluids.densities.insert(body, density);
+        }
+    }
+
+    /// Returns a body's recorded surfaceprop density (kg/m^3), if known.
+    pub fn body_density(&self, body: RigidBodyHandle) -> Option<f32> {
+        self.fluids.densities.get(&body).copied()
+    }
+
     /// Buoyancy and water drag for the bodies that touched water after the last step;
-    /// runs before the next one. Sleeping bodies stay as they are.
+    /// runs before the next one. Sleeping and Gravity-Gun-held bodies are skipped.
     pub fn apply_fluids(&mut self, immersed: &[Immersed], dt: f32) {
-        self.fluid_bodies.clear();
+        self.fluids.bodies.clear();
         let g = 600. * SCALE;
         for item in immersed {
             let Some(body) = self.bodies.get(item.body) else {
@@ -72,8 +110,11 @@ impl Physics {
             if !body.is_dynamic() {
                 continue;
             }
-            self.fluid_bodies.insert(item.body);
-            if body.is_sleeping() {
+            self.fluids.bodies.insert(item.body);
+            if body.is_sleeping()
+                || body.gravity_scale() <= 0.
+                || self.drag_disabled.contains(&item.body)
+            {
                 continue;
             }
             let local = item.shape.local;

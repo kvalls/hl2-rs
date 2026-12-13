@@ -1,5 +1,9 @@
 # STATUS
 
+## Retail prop buoyancy via surfaceprop density (2026-12-13)
+
+Replaced raw geometric hull volume in `BodyShape::of` (`crates/hl2-simulation/src/physics/fluid.rs`) with `mass / density` from `SurfaceMaterial::density` (`FluidState`, recorded across `model_colliders`, `physbox`, `add_runtime_body`, and `spawn_ragdoll`), and skipped zero-gravity / `drag_disabled` held bodies in `Physics::apply_fluids`. Verified with `hl2-simulation` `fluid` (12/12), `canals_swim` on `d1_canals_01` (`wood_pallet001a` and `wood_crate001a` sink under player weight while `boat001b` supports the player above `-96.`), and `scripts/checks/validate.sh`. Windows **not tested**.
+
 ## Player water splashes (2026-12-13)
 
 Added `Scene::player_splash` (`crates/hl2-simulation/src/water_splash.rs`) and wired post-move water crossing checks in `Gameplay::step_sounds` (`crates/hl2-bevy/src/gameplay.rs`) to dispatch `waterripple` (`< 300` u/s, scale `10..12`) or `watersplash` (`>= 300` u/s, scale `6..8`, `Physics.WaterSplash` sound, slime flag). Verified with `hl2-simulation` `water_splash` (11/11), `player_falling_into_canals_water_creates_splash_and_sound` on `d1_canals_01`, and `bash scripts/checks/validate.sh`. Windows **not tested**.

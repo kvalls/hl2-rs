@@ -37,22 +37,32 @@ pub(super) fn prop_motion(
     (prop_flags, pickup, dynamic)
 }
 
+pub(super) fn apply_surface(
+    builder: ColliderBuilder,
+    material: Option<&SurfaceMaterial>,
+) -> ColliderBuilder {
+    match material {
+        // VPhysics multiplies the materials' coefficients. Rapier restitution
+        // applies the adapter's elasticity correction before combining.
+        Some(material) => builder
+            .friction(material.friction)
+            .restitution(super::restitution(material))
+            .friction_combine_rule(CoefficientCombineRule::Multiply)
+            .restitution_combine_rule(CoefficientCombineRule::Multiply),
+        None => builder,
+    }
+}
+
 pub(super) fn prop_collider(
     shape: SharedShape,
     material: Option<&SurfaceMaterial>,
     entity: Option<usize>,
 ) -> ColliderBuilder {
-    match material {
-        // VPhysics multiplies the materials' coefficients. Rapier restitution
-        // applies the adapter's elasticity correction before combining.
-        Some(material) => ColliderBuilder::new(shape)
-            .friction(material.friction)
-            .restitution(super::restitution(material))
-            .friction_combine_rule(CoefficientCombineRule::Multiply)
-            .restitution_combine_rule(CoefficientCombineRule::Multiply),
-        None => ColliderBuilder::new(shape).friction(0.7).restitution(0.05),
-    }
-    .user_data(entity.map_or(0, |id| id as u128 + 1))
+    let base = ColliderBuilder::new(shape)
+        .friction(0.7)
+        .restitution(0.05)
+        .user_data(entity.map_or(0, |id| id as u128 + 1));
+    apply_surface(base, material)
 }
 
 #[allow(clippy::type_complexity)]
@@ -70,6 +80,9 @@ pub(super) fn insert_model_colliders(
 ) {
     let (instance, static_index, prop_flags, pickup, surfaceprop) = instance_meta;
     let entity = instance.entity;
+    if let Some(body) = body {
+        physics.record_body_density(body, material);
+    }
     for shape in shapes {
         let collider = prop_collider(shape.clone(), material, entity);
         let c = match body {

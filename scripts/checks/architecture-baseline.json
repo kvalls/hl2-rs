@@ -74,7 +74,6 @@
   "74e26e982e06",
   "78c292436aaf",
   "7c74c483b8f8",
-  "7ea2cb73e991",
   "7fe4cad39c12",
   "806fd710fde5",
   "88310e6efd27",
@@ -121,7 +120,6 @@
   "f59070197c8c",
   "fc1edf5f2624",
   "fd5835bbe06e",
-  "fe47f0b4abe9",
   "fed629d3999b"
  ],
  "files": {
@@ -130,7 +128,7 @@
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
   "crates/hl2-simulation/src/gameplay.rs": 2524,
   "crates/hl2-simulation/src/npc.rs": 1088,
-  "crates/hl2-simulation/src/physics.rs": 2871,
+  "crates/hl2-simulation/src/physics.rs": 2860,
   "crates/hl2-simulation/src/projectiles.rs": 1069,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1138,
@@ -237,10 +235,10 @@
    171
   ],
   "crates/hl2-simulation/src/physics.rs::add_runtime_body": [
-   107
+   101
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
-   124
+   118
   ],
   "crates/hl2-simulation/src/physics.rs::trace_hull": [
    127
@@ -323,9 +321,9 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 400,
+  "hl2-bevy": 401,
   "hl2-debug": 147,
-  "hl2-simulation": 1096,
+  "hl2-simulation": 1101,
   "hl2-ui": 375,
   "modkit-core": 94,
   "source-assets": 163,

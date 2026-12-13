@@ -204,7 +204,13 @@ impl crate::entities::Scene {
                 continue;
             }
             let ragdoll = physics.world_sides.ragdoll_bodies.get(&handle).map(|r| r.0);
-            self.fluid_touch(handle, body, &physics.colliders, ragdoll);
+            self.fluid_touch(
+                handle,
+                body,
+                &physics.colliders,
+                physics.body_density(handle),
+                ragdoll,
+            );
         }
         for handle in std::mem::take(&mut self.env_splashes.fluid.entering) {
             physics.fluid_entry_damping(handle, modkit_core::movement::TICK);
@@ -217,13 +223,14 @@ impl crate::entities::Scene {
         handle: RigidBodyHandle,
         body: &RigidBody,
         colliders: &ColliderSet,
+        density: Option<f32>,
         ragdoll: Option<u64>,
     ) {
         let touches = &mut self.env_splashes.fluid;
         let tracked = touches.bodies.entry(handle).or_default();
         let Some(shape) = *tracked
             .shape
-            .get_or_insert_with(|| BodyShape::of(body, colliders))
+            .get_or_insert_with(|| BodyShape::of(body, colliders, density))
         else {
             return;
         };
