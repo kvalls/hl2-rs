@@ -1,0 +1,90 @@
+//! Canals 01 in the regular fixed-step loop, including buoyancy and the player's shadow.
+use super::{Input, Player, Simulation};
+use glam::Vec3;
+
+#[test]
+#[ignore = "requires installed Canals 01"]
+fn canals_swim() {
+    let root = source_assets::install::discover().unwrap();
+    let mut map = crate::assets::load(&root, "hl2", "d1_canals_01").unwrap();
+    let game = &mut map.gameplay;
+    let mut sim = Simulation::new(
+        &Default::default(),
+        Vec3::new(650., 0., -50.),
+        0.,
+        0.,
+        true,
+        vec![],
+    );
+    sim.physics = map.physics.take().unwrap();
+    sim.focused = true;
+    sim.transition = false;
+    for _ in 0..109 {
+        sim.step(Some(game), None);
+    }
+    sim.set_fly(false);
+    for (x, y, yaw, stop, model) in [
+        (870., -272., 180_f32, 100, "wood_pallet001a.mdl"),
+        (608., -436., 0., 125, "wood_crate001a.mdl"),
+        (655., 200., 0., 100, "boat001b.mdl"),
+    ] {
+        sim.eye = Vec3::new(x, y, -85.);
+        sim.player = Player::new(sim.eye);
+        sim.yaw = yaw.to_radians();
+        assert_eq!(game.scene.trains.water_level(&sim.player), 2);
+        let mut supported = 0;
+        for i in 0..150 {
+            sim.input = Input {
+                yaw: sim.yaw,
+                forward: f32::from(i < stop),
+                jump: (55..110).contains(&i),
+                ..Default::default()
+            };
+            sim.step(Some(game), None);
+            let p = &sim.player;
+            if i >= 90 && p.grounded && !p.stuck && p.feet.z > -96. {
+                // Probe beneath the feet, requiring contact with the moving body itself.
+                if sim
+                    .physics
+                    .hull_contacts(p.feet - Vec3::Z * 2., 2.)
+                    .iter()
+                    .any(|(id, movable, _, _)| {
+                        *movable
+                            && id
+                                .and_then(|id| game.world.entities.get(id))
+                                .and_then(|e| e.get("model"))
+                                .is_some_and(|name| name.ends_with(model))
+                    })
+                {
+                    supported += 1;
+                }
+            }
+        }
+        println!(
+            "{model} supported ticks {supported}, feet {}",
+            sim.player.feet
+        );
+        assert!(supported >= 5, "{model} {:?}", sim.player);
+    }
+
+    // Sink, push off the bottom and then release Jump under the concrete overhang.
+    sim.eye = Vec3::new(610., 90., -178.);
+    sim.player = Player::new(sim.eye);
+    sim.yaw = 0.;
+    for i in 0..150 {
+        sim.input = Input {
+            forward: f32::from((55..100).contains(&i)),
+            jump: (55..110).contains(&i),
+            ..Default::default()
+        };
+        sim.step(Some(game), None);
+        assert!(!sim.player.stuck);
+        if i == 45 {
+            assert!(sim.player.grounded && sim.player.feet.z < -255.);
+        }
+        if i == 95 {
+            assert!(sim.player.feet.x > 640. && sim.player.feet.z > -230.);
+        }
+    }
+    assert!(sim.player.feet.z < -245.);
+}

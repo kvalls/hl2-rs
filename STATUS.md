@@ -1,5 +1,13 @@
 # STATUS
 
+## Canals boarding and contact recovery (2026-12-13)
+
+Base fc65ebec. Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture`. Canals 01 produced 60, 25 and 9 supported ticks on a pallet, crate and boat. Feet reclassified on the canal bed, then rose and sank again under an obstruction. See docs/validation.md for inputs.
+
+Rejected a jump ending at waist depth. It lost forward velocity before the crate rim cleared. Rejected an unconditional vertical reset on every stroke and a longer push after clipping. These gave zero and one supported boat tick respectively. The final approach applies the extra water or slime lift against downward input and retains normal acceleration along the hull. Two early inspection scripts carried a downward camera pitch across teleports and missed the intended targets. The final views isolate each landing.
+
+Next verify prolonged riding and approaches from additional angles. Deep starts inside solids are outside the shallow contact correction. Ordinary campaign play and Windows **not tested**.
+
 ## Moving silhouettes and water (2026-12-13)
 
 Based on 1f0f5e74. The macOS release now tests moving geometry and animated cutouts for sun and light glow proxies. Canals 03 verified volume fog and an unsuited drowning sequence. The first architecture pass caught oversized functions. Refactoring passed without baseline growth. Both Station 02 timing pairs were flagged for host load. See docs/validation.md and docs/performance.md.

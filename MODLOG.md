@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Swimming contacts and boarding floating props
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Swimming classifies bottom support, steps over low obstacles, resolves shallow overlaps and preserves a ledge push until rim clearance. Downward input gets a separate upward stroke in water and slime.
+- Why — Ground state was cleared unconditionally. The swimmer lost the horizontal push before clearing a floating crate and diving input could cancel Jump.
+- Tested how — macOS Canals 01 fixed ticks with actual moving-body contacts, release replays and captures, strict Clippy, formatting, architecture and tests in modkit-core, hl2-simulation and hl2-bevy. See docs/validation.md.
+- Result — 1,570 ordinary tests and the owned contact test passed. The player boarded the pallet, crate and boat and rose from the bottom at −75° pitch. Apple M1 Pro CPU and GPU, Metal, mean frame time 3.928 → 3.989 ms with different paths. Median sampled simulation step 0.918 → 0.916 ms. No speed conclusion.
+- Still broken or not tested — Deep solid starts, prolonged riding, native comparison, ordinary play and Windows **not tested**. Controlled approaches only.
+- Next — Check longer rides and entries from oblique angles.
+
 ## 2026-12-13 — Moving glow occluders and water
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

@@ -1,5 +1,9 @@
 # Design
 
+## Swimming contacts and floating supports
+
+Reproduce bottom contact and boarding in Canals 01 with the same fixed inputs before and after. Follow SDK WaterMove, FullWalkMove and WaterJump for ground classification, step clearance and continued ascent in shallow water. Reuse hull sweeps and the walk step solver. Check recovery from moving contacts without crossing walls, ceilings or tall ledges. Validate with deterministic collision tests and packaged positions, contacts and timing.
+
 ## Moving occlusion and swimming
 
 Share sampled surface visibility between the sun and light glows. Prepare animated alpha planes and moving surface descriptors on the map worker, reject distant geometry before triangle tests and use current presentation transforms. Verify mask timing and silhouette gaps, then compare packaged views and frame times. Separately exercise waist-level ledge clearance and submerged suit drain against SDK movement and player behavior with deterministic tests.

@@ -7,6 +7,8 @@ mod ride;
 mod running;
 pub(crate) mod script;
 mod scripts;
+#[cfg(test)]
+mod swimming;
 mod view;
 use hl2_simulation::physics::Physics;
 use modkit_core::{
@@ -224,18 +226,16 @@ impl Simulation {
         &mut self,
         input: Input,
         water_level: u8,
-        mut game: Option<&mut crate::gameplay::Gameplay>,
+        game: Option<&mut crate::gameplay::Gameplay>,
     ) {
         let _span = hl2_simulation::profile_span!("player_move");
         // player_speedmod: CGameMovement scales the frame time by the lagged movement value.
         let dt = TICK
             * game
-                .as_deref()
+                .as_ref()
                 .map_or(1., |g| g.scene.player_mods.time_scale());
-        if let Some(game) = game.as_deref_mut() {
-            ride::apply(self, game);
-        }
         if let Some(game) = game {
+            ride::apply(self, game);
             if let Some(by) = game.ai.barnacle_hold() {
                 game.scene.trains.player_ladders.cancel();
                 self.player.carried(by, &self.physics, dt);
@@ -257,9 +257,13 @@ impl Simulation {
             if handled {
                 return;
             }
-            if !self.player.dead && water_level >= 2 {
-                self.player
-                    .swim(water_level == 2, input, self.pitch, &self.physics, dt);
+            let slime =
+                water_level >= 2 && input.jump && game.scene.trains.in_slime(self.player.feet);
+            if !self.player.dead
+                && self
+                    .player
+                    .water_move(water_level, slime, input, self.pitch, &self.physics, dt)
+            {
                 return;
             }
         }

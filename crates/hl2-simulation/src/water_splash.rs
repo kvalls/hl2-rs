@@ -287,7 +287,7 @@ struct Water<'a> {
 }
 
 /// CONTENTS_SLIME and CONTENTS_WATER.
-const CONTENTS_SLIME: u32 = 0x10;
+pub(crate) const CONTENTS_SLIME: u32 = 0x10;
 const CONTENTS_WATER: u32 = 0x20;
 
 impl Water<'_> {

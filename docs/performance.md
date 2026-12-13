@@ -1,5 +1,9 @@
 # Performance measurements - 2026-10-05
 
+## Swimmer contact checks (2026-12-13)
+
+Apple M1 Pro CPU and GPU, macOS Metal. One uncapped muted 1280×800 Canals 01 sequence per build using the placements in docs/validation.md. From fc65ebec to the revised swimmer, mean frame time was 3.928 ms over 2,648 measured frames and 3.989 ms over 2,600. Both p95 upper bounds were 5 ms. Median whole simulation step across the 61 labeled samples was 0.918 and 0.916 ms respectively. The paths diverge after contact and there is no paired host telemetry. These runs only check for a large regression. The extra recovery sweeps run on an overlapping start.
+
 ## Moving geometry and camera-leaf fog (2026-12-13)
 
 Apple M1 Pro CPU and GPU, 16 GiB unified memory, macOS Metal. Station 02 at (−2900, −2050, 660), yaw −15°, pitch 25°, tick 680, 1280×800, uncapped muted release. A is 1f0f5e74 and B includes moving occluders and water. Each run collected 19–20 host samples.

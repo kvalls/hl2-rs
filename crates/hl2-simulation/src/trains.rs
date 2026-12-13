@@ -196,6 +196,18 @@ impl Trains {
         self.body_impulses.clear();
         self.body_teleports.clear();
     }
+    pub fn in_slime(&self, feet: Vec3) -> bool {
+        let ankle = feet + Vec3::Z;
+        self.water
+            .trace(
+                ankle,
+                ankle,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                crate::water_splash::CONTENTS_SLIME,
+            )
+            .start_solid
+    }
     /// Source water levels: dry, feet, waist and eyes.
     pub fn water_level(&self, player: &modkit_core::movement::Player) -> u8 {
         if self.water.brushes().is_empty() {

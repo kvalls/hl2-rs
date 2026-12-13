@@ -1,5 +1,22 @@
 # Local validation — 2026-10-05
 
+## Canals 01 swimming contacts (2026-12-13)
+
+Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture` with installed HL2. The fixed-step test settles the scene for 109 ticks, then checks the named moving colliders below the grounded player. Each approach must get at least five supported ticks. The macOS run counted 60 on wood_pallet001a, 25 on wood_crate001a and 9 on boat001b. A separate deep-water section sinks from eye (610, 90, −178), leaves the bottom at feet Z −256, moves under an obstruction and sinks again on release.
+
+Muted 1280×800 release, d1_canals_01. Fly at (650, 0, −50) from tick 1, then place the walking player at each eye with pitch zero. Hold Forward from the start for the indicated ticks and hold Jump on relative ticks 55–109. Read at relative tick 145.
+
+| Start tick | Eye | Yaw | Forward ticks | Original feet Z | Updated feet Z |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 110 | 870, −272, −85 | 180 | 100 | −75 airborne | −89 grounded |
+| 260 | 608, −436, −85 | 0 | 125 | −149 submerged | −58 grounded |
+| 410 | 655, 200, −85 | 0 | 100 | −84 grounded | −67 grounded |
+| 560 | 608, −436, −80 | 180 | 0 | −150 ungrounded | −150 grounded |
+
+The fourth placement holds Jump on relative ticks 55–104. None of 61 updated samples reported a stuck player. The original boat approach already landed. These are controlled approaches, not a guarantee for arbitrary approach angles or prolonged riding. Initial placements at (440, −864, −85) and (788, −700, −178) started inside solids and were rejected. Unit tests cover a submerged step, a wall overlap and blocked headroom.
+
+A separate script placed the eye at (608, −436, −80) on tick 110 with pitch −75°. Feet settled at Z −150. Holding Forward and Jump from tick 155 yielded vertical speed 95 and feet Z −128 by tick 170. Unit tests check the downward-input stroke in both water and slime.
+
 ## Water and moving depth (2026-12-13)
 
 On macOS run `cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core -p source-assets --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area water_jump water_volume underwater_fog drowning breather --include-ignored` with the installed game. All 28 passed. The synthetic mesh test translates a weighted triangle out of the ray. The mask test combines scrolling, frame changes and backface rejection. Also run `cargo test --locked -q -p source-assets -p modkit-core -p hl2-bevy -p hl2-simulation` for boundary cues, stroke timing and ordinary regressions. The four crates passed 1,727 tests with 159 ignored. Formatting and strict all-target Clippy passed.
