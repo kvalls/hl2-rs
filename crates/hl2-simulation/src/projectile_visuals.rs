@@ -47,6 +47,7 @@ pub const SPRITES: &[&str] = &[
     "sprites/orangecore2",
 ];
 pub struct Sprite {
+    pub orientation: crate::env_sprite::Orientation,
     pub image: std::sync::Arc<vtf::Image>,
     pub kind: usize,
 }
@@ -156,6 +157,7 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
         .context("projectile sprite texture missing")?;
     let image = vtf::decode(&data, max_dimension)?;
     Ok(Sprite {
+        orientation: crate::env_sprite::Orientation::Parallel,
         image: std::sync::Arc::new(image),
         // Entity render modes, not the VMTs, make these additive: the frag's
         // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.

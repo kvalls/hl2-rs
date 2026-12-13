@@ -1,5 +1,9 @@
 # Design
 
+## Sun overlays and sprite axes (2026-12-13)
+
+Reuse the BSP lighting sky-face test for directional sun visibility. Draw the disc and view-dependent glare with the existing additive glow batches. Keep authored sun state and inputs in simulation. Resolve sprite orientation at map load and derive axes from the live pose and current camera. Check the SDK sun and sprite rules with unit tests, installed materials, blocked and open Station 02 views, and packaged timings.
+
 ## Dust, microphone speakers, glow proxies and terrain normals (2026-12-13)
 
 1. Sample brush interiors with the client dust rules. Use the sprite batches, scene clock, timed emissions and installed sparkles. Test frozen, disabled, fading and paused volumes in City 17 and the prison.

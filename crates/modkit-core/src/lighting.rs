@@ -431,15 +431,23 @@ impl LightingData {
         }
         out
     }
+    /// True only if the first solid BSP boundary along this unit direction
+    /// belongs to a sky face in the last open leaf.
+    pub fn sees_sky(&self, point: Vec3, direction: Vec3) -> bool {
+        let ray = direction * SKY_TRACE;
+        let Some((fraction, last)) = self.trace(point, point + ray) else {
+            return false;
+        };
+        let hit = point + ray * fraction;
+        last.and_then(|leaf| self.leaves.get(leaf))
+            .is_some_and(|leaf| leaf.sky_faces.iter().any(|face| point_on_face(face, hit)))
+    }
     /// LightIntensityAndDirectionAtPoint: (ratio, unit direction toward light).
     fn intensity_at(&self, light: &WorldLight, point: Vec3) -> Option<(f32, Vec3)> {
         if light.kind == EmitType::Sky {
-            let (fraction, last) = self.trace(point, point - light.normal * SKY_TRACE)?;
-            let hit = point - light.normal * SKY_TRACE * fraction;
-            let sees_sky = last
-                .and_then(|leaf| self.leaves.get(leaf))
-                .is_some_and(|leaf| leaf.sky_faces.iter().any(|f| point_on_face(f, hit)));
-            return sees_sky.then_some((1., -light.normal));
+            return self
+                .sees_sky(point, -light.normal)
+                .then_some((1., -light.normal));
         }
         if light.kind == EmitType::SkyAmbient {
             return None;

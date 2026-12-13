@@ -1,6 +1,6 @@
 //! env_sprite (SDK shared/sprite.cpp CSprite; client c_sprite.cpp DrawSprite and
 //! StandardGlowBlend). A named sprite starts hidden unless SF_SPRITE_STARTON (1); an unnamed one
-//! shows; ShowSprite, HideSprite and ToggleSprite switch it. Drawn as a view-parallel quad the
+//! shows; ShowSprite, HideSprite and ToggleSprite switch it. Drawn as a material-oriented quad the
 //! size of its texture times `scale`, additive with rendercolor x renderamt:
 //! kRenderTransAdd (5) depth-tested; kRenderGlow (3) without depth test, faded by
 //! (1200 / distance)^2 (at most 1), hidden when the world blocks the eye's line to it (the
@@ -10,7 +10,7 @@
 //! render modes, frame animation, and the HDR color scale are not modeled.
 use crate::entities::number;
 use crate::projectile_visuals::Quad;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
 use std::collections::BTreeMap;
 
@@ -43,8 +43,8 @@ struct Sprite {
     draw_key: String,
     scale: f32,
     mode: u8,
-    /// kRenderFxNoDissipation: no distance fade or growth.
     proxy: f32,
+    /// kRenderFxNoDissipation: no distance fade or growth.
     steady: bool,
     color: [f32; 3],
     on: bool,
@@ -134,20 +134,23 @@ impl EnvSprites {
     }
 
     /// This frame's quads. `view` is (eye, right, up); `position` gives a sprite entity's
-    /// current origin (parents move them); `size` a material's texture size; `visible`
-    /// whether the world leaves the line from the eye to a point open.
+    /// current origin and rotation. The texture supplies size and orientation.
+    /// Visibility is the unobstructed fraction of the glow proxy.
     pub fn quads(
         &self,
         (eye, right, up): (Vec3, Vec3, Vec3),
-        position: impl Fn(usize) -> Option<Vec3>,
-        size: impl Fn(&str) -> Option<(f32, f32)>,
+        position: impl Fn(usize) -> Option<(Vec3, Quat)>,
+        size: impl Fn(&str) -> Option<(f32, f32, Orientation)>,
         visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
         for (&id, s) in &self.sprites {
-            let (Some(center), Some((width, height))) =
+            let (Some((center, rotation)), Some((width, height, orientation))) =
                 (s.on.then(|| position(id)).flatten(), size(&s.material))
             else {
+                continue;
+            };
+            let Some((right, up)) = orientation.axes(center - eye, rotation, right, up) else {
                 continue;
             };
             let distance = center.distance(eye);
@@ -190,10 +193,80 @@ pub(crate) fn proxy_size(e: &Entity) -> f32 {
     number(e, "GlowProxySize", 2.).clamp(0., 64.)
 }
 
+/// Sprite shader names from sprite_dx9.cpp. The two parallel modes
+/// share the same math because the client also rolls vp_parallel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Orientation {
+    Parallel,
+    ParallelUpright,
+    FacingUpright,
+    Oriented,
+}
+impl Orientation {
+    pub fn parse(name: Option<&str>) -> Self {
+        match name
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "vp_parallel" | "vp_parallel_oriented" => Self::Parallel,
+            "oriented" => Self::Oriented,
+            "facing_upright" => Self::FacingUpright,
+            _ => Self::ParallelUpright,
+        }
+    }
+    fn axes(self, to_sprite: Vec3, rotation: Quat, right: Vec3, up: Vec3) -> Option<(Vec3, Vec3)> {
+        match self {
+            Self::Oriented => Some((rotation * (-Vec3::Y), rotation * Vec3::Z)),
+            Self::Parallel => {
+                if rotation == Quat::IDENTITY {
+                    return Some((right, up));
+                }
+                let (_, _, roll) = rotation.to_euler(glam::EulerRot::ZYX);
+                let (sin, cos) = roll.sin_cos();
+                Some((right * cos + up * sin, up * cos - right * sin))
+            }
+            Self::FacingUpright | Self::ParallelUpright => {
+                let direction = if self == Self::FacingUpright {
+                    to_sprite.try_normalize()?
+                } else {
+                    up.cross(right)
+                };
+                // The upright axis is singular within one degree of vertical.
+                if direction.z.abs() > 0.999848 {
+                    return None;
+                }
+                Some((direction.cross(Vec3::Z).try_normalize()?, Vec3::Z))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn axes_follow_material_camera_and_authored_roll() {
+        let axes = |name, rotation| {
+            Orientation::parse(Some(name))
+                .axes(Vec3::Y, rotation, -Vec3::Y, Vec3::Z)
+                .unwrap()
+        };
+        let id = Quat::IDENTITY;
+        assert_eq!(axes("parallel_upright", id), (-Vec3::Y, Vec3::Z));
+        assert_eq!(axes("facing_upright", id), (Vec3::X, Vec3::Z));
+        let yaw = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        assert!(axes("ORIENTED", yaw).0.abs_diff_eq(Vec3::X, 0.00001));
+        for name in ["vp_parallel", "vp_parallel_oriented"] {
+            let roll = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+            assert!(axes(name, roll).0.abs_diff_eq(Vec3::Z, 0.00001));
+        }
+        assert!(Orientation::parse(None)
+            .axes(Vec3::Y, id, -Vec3::Y, -Vec3::X)
+            .is_none());
+    }
     fn sprite(pairs: &[(&str, &str)]) -> Entity {
         Entity {
             properties: [("classname", "env_sprite")]
@@ -234,8 +307,8 @@ mod tests {
         let mut sprites = EnvSprites::default();
         sprites.spawn(&world);
         let view = (Vec3::ZERO, Vec3::Y, Vec3::Z);
-        let at = |id: usize| Some(world.entities[id].origin());
-        let size = |_: &str| Some((32., 32.));
+        let at = |id: usize| Some((world.entities[id].origin(), Quat::IDENTITY));
+        let size = |_: &str| Some((32., 32., Orientation::Parallel));
         let mut out = Vec::new();
         sprites.quads(view, at, size, |_, _, _| 1., &mut out);
         // Only the unnamed additive one shows, half bright, 32 units across.

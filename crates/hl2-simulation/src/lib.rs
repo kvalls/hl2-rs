@@ -28,6 +28,7 @@ pub mod env_lightglow;
 pub mod env_shooter;
 pub mod env_spark;
 pub mod env_sprite;
+pub mod env_sun;
 pub mod flashlight;
 pub mod fog;
 pub mod footsteps;

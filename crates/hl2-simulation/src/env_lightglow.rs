@@ -48,7 +48,7 @@ pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant
         .into_iter()
 }
 
-fn color(text: &str) -> Option<Vec3> {
+pub(crate) fn color(text: &str) -> Option<Vec3> {
     let values: Vec<f32> = text
         .split_whitespace()
         .take(3)
@@ -138,26 +138,34 @@ impl EnvLightGlows {
                 continue;
             }
             let to_glow = (origin - eye).normalize_or_zero();
-            let right = to_glow.cross(Vec3::Z).normalize_or_zero();
-            let up = right.cross(to_glow).normalize_or_zero();
-            if right == Vec3::ZERO {
-                continue;
-            }
-            let base = eye + to_glow * OVERLAY_DISTANCE;
-            let (right, up) = (right * glow.horizontal, up * glow.vertical);
-            let shade = (color.clamp(Vec3::ZERO, Vec3::ONE) * 255.).round();
-            out.push(Quad {
-                material: DrawVariant::Glow.material_key(MATERIAL),
-                positions: [
-                    base - right - up,
-                    base - right + up,
-                    base + right + up,
-                    base + right - up,
-                ],
-                color: [shade.x as u8, shade.y as u8, shade.z as u8, 255],
-                uv: crate::explosion_particles::UV,
-            });
+            out.push(overlay(
+                eye,
+                to_glow,
+                (glow.horizontal, glow.vertical),
+                color,
+                MATERIAL,
+            ));
         }
+    }
+}
+
+pub(crate) fn overlay(
+    eye: Vec3,
+    direction: Vec3,
+    (width, height): (f32, f32),
+    color: Vec3,
+    material: &str,
+) -> Quad {
+    let right = direction.cross(Vec3::Z).normalize_or(-Vec3::Y);
+    let up = right.cross(direction);
+    let base = eye + direction * OVERLAY_DISTANCE;
+    let (r, u) = (right * width, up * height);
+    let shade = (color.clamp(Vec3::ZERO, Vec3::ONE) * 255.).round();
+    Quad {
+        material: DrawVariant::Glow.material_key(material),
+        positions: [base - r - u, base - r + u, base + r + u, base + r - u],
+        color: [shade.x as u8, shade.y as u8, shade.z as u8, 255],
+        uv: crate::explosion_particles::UV,
     }
 }
 

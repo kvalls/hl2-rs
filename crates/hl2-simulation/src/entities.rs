@@ -446,6 +446,7 @@ pub struct Scene {
     pub beams: crate::env_beam::EnvBeams,
     pub env_sparks: crate::env_spark::EnvSparks,
     pub env_splashes: crate::water_splash::EnvSplashes,
+    pub suns: crate::env_sun::Suns,
     pub lightglows: crate::env_lightglow::EnvLightGlows,
     microphones: Vec<microphones::Mic>,
     pub dust: crate::dust::Dust,

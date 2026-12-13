@@ -38,6 +38,7 @@ impl Effects {
             splashes: Default::default(),
             model_errors,
             draws: 0,
+            sun_quads: 0,
             dust_quads: 0..0,
             dust_materials: Vec::new(),
             grenade_draws: 0,

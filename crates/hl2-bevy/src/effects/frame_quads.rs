@@ -40,6 +40,20 @@ pub(super) fn env_sprites(
     let up = right.cross(forward).normalize_or(glam::Vec3::Z);
     let states = &game.scene.states;
     let source = &mut effects.source;
+    let before_sun = source.quads.len();
+    game.scene.suns.quads(
+        states,
+        eye,
+        forward,
+        |dir| {
+            game.world
+                .lighting
+                .as_ref()
+                .is_some_and(|l| l.sees_sky(eye, dir))
+        },
+        &mut source.quads,
+    );
+    effects.sun_quads = source.quads.len() - before_sun;
     let before = source.quads.len();
     game.scene.dust.quads(
         eye,
@@ -51,10 +65,20 @@ pub(super) fn env_sprites(
     effects.dust_quads = before..source.quads.len();
     let sprites = &source.sprites;
     let size = |m: &str| {
-        let image = &sprites.get(m)?.image;
-        Some((f32::from(image.width), f32::from(image.height)))
+        let sprite = sprites.get(m)?;
+        let image = &sprite.image;
+        Some((
+            f32::from(image.width),
+            f32::from(image.height),
+            sprite.orientation,
+        ))
     };
-    let position = |id: usize| states.get(id).filter(|s| !s.killed).map(|s| s.origin);
+    let position = |id: usize| {
+        states
+            .get(id)
+            .filter(|s| !s.killed)
+            .map(|s| (s.origin, s.rotation))
+    };
     let visible = |p, r, a| {
         proxy_fraction(eye, right, up, p, r, a, |target| {
             physics.brush_occluder(eye, target)

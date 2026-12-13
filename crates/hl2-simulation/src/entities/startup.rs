@@ -152,6 +152,7 @@ impl Scene {
         self.env_splashes.spawn(world);
         self.env_shooters.spawn(world);
         self.lightglows.spawn(world);
+        self.suns = crate::env_sun::Suns::new(world);
         self.steam_jets.spawn(world);
         self.load_microphones(world);
         self.dust = crate::dust::Dust::new(world);

@@ -48,7 +48,10 @@ pub(super) fn load_map_sprites(
 ) -> MapSprites {
     let mut variants = MapSprites::new();
     let glows = hl2_simulation::env_lightglow::map_materials(world);
-    for (name, variant) in env_sprite::map_materials(world).chain(glows) {
+    for (name, variant) in env_sprite::map_materials(world)
+        .chain(glows)
+        .chain(hl2_simulation::env_sun::map_materials(world))
+    {
         variants.entry(name).or_default().variants.insert(variant);
     }
     let glass = world
@@ -88,18 +91,23 @@ pub(super) fn load_map_sprites(
         }
     }
     for (name, sprite) in &mut variants {
-        if visuals.sprites.contains_key(name) {
+        let texture = if let Some(existing) = visuals.sprites.get_mut(name) {
             sprite.needs_base_material = true;
-            continue;
-        }
-        match load_sprite(vfs, name) {
-            Ok(sprite) => {
-                visuals.sprites.insert(name.clone(), sprite);
+            existing
+        } else {
+            match load_sprite(vfs, name) {
+                Ok(loaded) => visuals.sprites.entry(name.clone()).or_insert(loaded),
+                Err(error) => {
+                    visuals.errors.insert(name.clone(), format!("{error:#}"));
+                    continue;
+                }
             }
-            Err(error) => {
-                visuals.errors.insert(name.clone(), format!("{error:#}"));
-            }
-        }
+        };
+        let value = vfs
+            .material_value(name, "$spriteorientation")
+            .ok()
+            .flatten();
+        texture.orientation = env_sprite::Orientation::parse(value.as_deref());
     }
     variants
 }
@@ -171,6 +179,42 @@ pub(super) fn materials(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the owned Half-Life 2 installation"]
+    fn owned_sprite_orientations_survive_preload() {
+        use hl2_simulation::env_sprite::Orientation;
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let cases = [
+            ("sprites/lamphalo", Orientation::Oriented),
+            ("sprites/plasma1", Orientation::ParallelUpright),
+            ("sprites/light_glow03", Orientation::Parallel),
+        ];
+        let world = modkit_core::World {
+            entities: cases
+                .iter()
+                .map(|&(name, _)| modkit_core::Entity {
+                    properties: [
+                        ("classname", "env_sprite"),
+                        ("model", name),
+                        ("rendermode", "5"),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v.into()))
+                    .collect(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let prepared = PreparedEffects::load(&vfs, &world);
+        for (name, orientation) in cases {
+            assert_eq!(
+                prepared.sprites.sprites[name].orientation, orientation,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn only_a_spotlight_takes_the_dim_shading() {

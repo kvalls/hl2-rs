@@ -102,6 +102,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_steam", beams::steam_jet),
     ("env_steamjet", beams::steam_jet),
     ("env_smokestack", beams::steam_jet),
+    ("env_sun", |scene, d| {
+        scene.suns.input(d.id, d.input, &d.pending.parameter)
+    }),
     ("env_lightglow", |scene, d| {
         scene.lightglows.input(d.id, d.input, &d.pending.parameter)
     }),
