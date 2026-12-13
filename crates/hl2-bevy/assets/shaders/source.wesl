@@ -644,5 +644,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Bevy Add uses a premultiplied pipeline. Alpha zero retains all of the
     // destination while premultiplying RGB implements Source SrcAlpha/One.
     if material.parameters.z > 0.5 { return vec4(rgb * base.a, 0.0); }
-    return vec4(rgb, base.a);
+    @if(SOURCE_OPAQUE) {
+        return vec4(rgb, fog::water_depth_alpha(mesh.world_position.xyz));
+    }
+    @if(!SOURCE_OPAQUE) {
+        return vec4(rgb, base.a);
+    }
 }

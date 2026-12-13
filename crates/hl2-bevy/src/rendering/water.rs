@@ -24,7 +24,7 @@ use bevy::{
 };
 
 mod reflection;
-pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection};
+pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection, WaterSurface};
 
 #[derive(Clone, Debug, ShaderType)]
 struct Params {
@@ -36,6 +36,8 @@ struct Params {
     /// An AnimatedTexture on `$normalmap`: x frames a second, y frame count (1: none); z 1 with
     /// a cubemap; w 1 while this surface shows the planar reflection.
     anim: Vec4,
+    /// x `$fogstart`, y `$fogend`, z 1 for `$abovewater`, w 1 for `$fogenable`.
+    fog_range: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -162,6 +164,12 @@ fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
             spec.layers[1].y,
         ),
         anim: Vec4::new(spec.frame_rate, 1., f32::from(u8::from(has_cube)), 0.),
+        fog_range: Vec4::new(
+            spec.fog_range[0],
+            spec.fog_range[1],
+            f32::from(u8::from(spec.above_water)),
+            f32::from(u8::from(spec.fog_enable)),
+        ),
     }
 }
 
@@ -350,14 +358,15 @@ fn spawn_draw(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::assets::water::Water;
     use bevy::math::Vec2;
 
-    pub(super) fn sample_spec(above_water: bool) -> Water {
+    pub(crate) fn sample_spec(above_water: bool) -> Water {
         Water {
             fog_range: [0., 256.],
+            fog_enable: true,
             fog: [0.02, 0.015, 0.008],
             refract_tint: [1.; 3],
             reflect_tint: [1.; 3],

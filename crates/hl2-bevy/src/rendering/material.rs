@@ -534,6 +534,9 @@ impl bevy::pbr::Material for SourceMaterial {
             depth.depth_write_enabled = Some(true);
         }
         if let Some(fragment) = &mut descriptor.fragment {
+            if !key.bind_group_data.translucent {
+                fragment.shader_defs.push("SOURCE_OPAQUE".into());
+            }
             if key.bind_group_data.may_discard {
                 fragment.shader_defs.push("SOURCE_MAY_DISCARD".into());
             }

@@ -6,6 +6,18 @@ import bevy_pbr::render::{
     view_transformations::position_world_to_view,
 };
 
+fn blend_water_fog(rgb: vec3<f32>, fog_rgb: vec3<f32>, factor: f32) -> vec3<f32> {
+    let src_gamma = pow(max(rgb, vec3(0.0)), vec3(1.0 / 2.2));
+    let fog_gamma = pow(max(fog_rgb, vec3(0.0)), vec3(1.0 / 2.2));
+    let mixed = mix(src_gamma, fog_gamma, clamp(factor, 0.0, 1.0));
+    return pow(max(mixed, vec3(0.0)), vec3(2.2));
+}
+
+@if(DISTANCE_FOG)
+fn is_water_fog() -> bool {
+    return vb::fog.directional_light_color.r > 0.5;
+}
+
 @if(DISTANCE_FOG)
 fn fog_factor(world_pos: vec3<f32>) -> f32 {
     let max_density = vb::fog.base_color.a;
@@ -20,6 +32,9 @@ fn fog_factor(world_pos: vec3<f32>) -> f32 {
     } else {
         dist = max(-position_world_to_view(world_pos).z, 0.0);
     }
+    if is_water_fog() {
+        return clamp((dist - start) / (end - start), 0.0, 1.0);
+    }
     let f = min(max_density, clamp((dist - start) / (end - start), 0.0, 1.0));
     return f * f;
 }
@@ -29,10 +44,48 @@ fn fog_factor(world_pos: vec3<f32>) -> f32 {
     return 0.0;
 }
 
+@if(DISTANCE_FOG)
+fn has_water_depth_plane(surface_y: f32) -> bool {
+    return vb::fog.directional_light_color.r < -0.5
+        && abs(surface_y - vb::fog.directional_light_color.g) < 4.0;
+}
+
+@if(!DISTANCE_FOG)
+fn has_water_depth_plane(surface_y: f32) -> bool {
+    return false;
+}
+
+@if(DISTANCE_FOG)
+fn water_depth_alpha(world_pos: vec3<f32>) -> f32 {
+    if vb::fog.directional_light_color.r >= -0.5 {
+        return 1.0;
+    }
+    let water_y = vb::fog.directional_light_color.g;
+    let depth_from_water = water_y - world_pos.y;
+    if depth_from_water <= 0.0 {
+        return 0.0;
+    }
+    let frac = clamp(depth_from_water / max(vb::view.world_position.y - world_pos.y, 1e-4), 0.0, 1.0);
+    let water_dist = frac * length(world_pos - vb::view.world_position);
+    let fog_start = vb::fog.directional_light_color.b;
+    let fog_end = vb::fog.directional_light_color.a;
+    let f = clamp((water_dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
+    return 0.05 + 0.95 * f;
+}
+
+@if(!DISTANCE_FOG)
+fn water_depth_alpha(world_pos: vec3<f32>) -> f32 {
+    return 1.0;
+}
+
 /// Blends an unexposed linear RGB color toward linear fog color.
 @if(DISTANCE_FOG)
 fn apply_fog(rgb: vec3<f32>, world_pos: vec3<f32>) -> vec3<f32> {
-    return mix(rgb, vb::fog.base_color.rgb, fog_factor(world_pos));
+    let factor = fog_factor(world_pos);
+    if is_water_fog() {
+        return blend_water_fog(rgb, vb::fog.base_color.rgb, factor);
+    }
+    return mix(rgb, vb::fog.base_color.rgb, factor);
 }
 
 @if(!DISTANCE_FOG)
@@ -43,7 +96,12 @@ fn apply_fog(rgb: vec3<f32>, world_pos: vec3<f32>) -> vec3<f32> {
 /// Blends an already-exposed linear RGB color toward `fog.rgb * view.exposure`.
 @if(DISTANCE_FOG)
 fn apply_fog_exposed(rgb: vec3<f32>, world_pos: vec3<f32>) -> vec3<f32> {
-    return mix(rgb, vb::fog.base_color.rgb * vb::view.exposure, fog_factor(world_pos));
+    let factor = fog_factor(world_pos);
+    let fog_rgb = vb::fog.base_color.rgb * vb::view.exposure;
+    if is_water_fog() {
+        return blend_water_fog(rgb, fog_rgb, factor);
+    }
+    return mix(rgb, fog_rgb, factor);
 }
 
 @if(!DISTANCE_FOG)

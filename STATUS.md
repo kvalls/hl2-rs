@@ -1,5 +1,9 @@
 # STATUS
 
+## Gamma-space water fog, above-water depth fog, and shadow attenuation (2026-12-13)
+
+Added `$fogenable` parsing (`assets/water.rs`), submerged vs above-water `WaterSurface` depth-plane fog state (`fog.rs`), gamma-2.2 linear water fog blending and `CalcWaterFogAlpha` encoding (`source_fog.wesl`, `material.rs` `SOURCE_OPAQUE`, `source.wesl`, opaque `bloom.wesl`/`present.wesl`), above-water optical depth fog with shoreline Fresnel fade (`water.rs`, `water.wesl`), and `pow(1.0 - fog_factor, 4.0)` shadow attenuation (`shadow.wesl`). Verified with unit + `owned_underwater_fog` tests, `bash scripts/checks/validate.sh`, isolation check, `NO_BUILD=1 ONLY="hud power_hud flashlight_shadows glass"` (`4/4` replays), and muted `1280×800` `d1_canals_01`/`d1_canals_03` captures (`OXYGEN` HUD verified live; Apple M1 Pro Metal `frame_total`: `5.253 ms` mean / `6.251 ms` p95 on `d1_canals_01`, `6.881 ms` mean / `11.372 ms` p95 on `d1_canals_03`). Full replays and Windows **not tested**.
+
 ## Localized OXYGEN label on Aux Power HUD (2026-12-13)
 
 Exposed `BREATHER_DEVICE` and `SuitPower::breathing()` (`crates/hl2-simulation/src/flashlight.rs`) and wired `#Valve_Hud_OXYGEN` (`"OXYGEN"`), `SuitAuxPowerThreeItemsActive`, and stacked `OXYGEN` / `FLASHLIGHT` / `SPRINT` labels in `crates/hl2-ui/src/hud/power.rs`. Verified with `hl2-simulation flashlight`, `hl2-ui power` (unit + `--ignored` owned-install tests), `bash scripts/checks/validate.sh`, and isolation check. Live underwater HUD screenshot check and Windows **not tested**.

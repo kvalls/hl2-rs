@@ -14,6 +14,7 @@ pub(crate) type Frames = Arc<Vec<source_assets::vtf::Image>>;
 pub struct Water {
     pub fog: [f32; 3],
     pub fog_range: [f32; 2],
+    pub fog_enable: bool,
     pub refract_tint: [f32; 3],
     pub reflect_tint: [f32; 3],
     pub scroll: Vec2,
@@ -90,6 +91,7 @@ impl Water {
         Some(Self {
             fog: color("$fogcolor", [0.18, 0.23, 0.24]),
             fog_range: [number("$fogstart", 0.).min(fog_end - 1.), fog_end],
+            fog_enable: number("$fogenable", 1.) != 0.,
             refract_tint: color("$refracttint", [1.; 3]),
             reflect_tint: color("$reflecttint", [1.; 3]),
             scroll,
@@ -276,6 +278,7 @@ mod tests {
             ("$fogcolor", "{40 32 19}"),
         ]);
         assert!(top.above_water);
+        assert!(top.fog_enable);
         assert!(top.has_envmap);
         let expected_r = crate::monitors::linear_modulation(40. / 255.);
         assert!((top.fog[0] - expected_r).abs() < 1e-6);
@@ -284,5 +287,8 @@ mod tests {
         let bottom = parse(&[("$abovewater", "0"), ("$fogcolor", "{40 34 27}")]);
         assert!(!bottom.above_water);
         assert!(!bottom.has_envmap);
+
+        let fog_off = parse(&[("$fogenable", "0")]);
+        assert!(!fog_off.fog_enable);
     }
 }

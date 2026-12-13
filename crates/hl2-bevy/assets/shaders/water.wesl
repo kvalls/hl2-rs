@@ -41,6 +41,8 @@ struct Params {
     // AnimatedTexture on $normalmap: x frames a second, y frame count (1: none); z 1 with a
     // cubemap; w 1 while this surface shows the planar reflection.
     anim: vec4<f32>,
+    // x $fogstart, y $fogend, z 1 for $abovewater, w 1 for $fogenable.
+    fog_range: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var normal_texture: texture_2d<f32>;
@@ -114,18 +116,32 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let mirrored = params.anim.w > 0.5;
     @if(SOURCE_WATER_REFRACT) {
         let uv = clamp(screen + bump.xy * params.refract.w, vec2(0.001), vec2(0.999));
-        let scene = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, uv, 0.0).rgb;
-        let fog_mix = select(
-            clamp(density * 0.15 + far_weight * 0.65, 0.0, 0.85),
-            clamp(density * 0.3 + far_weight * 0.85, 0.0, 1.0),
-            above_water,
-        );
-        let color = mix(scene * params.refract.rgb, fog, fog_mix);
+        var behind = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, uv, 0.0);
+        var color = behind.rgb * params.refract.rgb;
+        var reflect_f = f;
+        if above_water {
+            var water_fog = 0.0;
+            if scene_fog::has_water_depth_plane(p.y) {
+                if behind.a < 0.025 {
+                    behind = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, screen, 0.0);
+                    color = behind.rgb * params.refract.rgb;
+                }
+                water_fog = clamp((behind.a - 0.05) / 0.95, 0.0, 1.0);
+            } else {
+                let water_dist = 48.0 / max(e.y, 0.1);
+                water_fog = clamp((water_dist - params.fog_range.x) / max(params.fog_range.y - params.fog_range.x, 1.0), 0.0, 1.0);
+            }
+            if params.fog_range.w > 0.5 {
+                color = scene_fog::blend_water_fog(color, fog, water_fog);
+                reflect_f *= clamp(water_fog * 20.0, 0.0, 1.0);
+            }
+        }
         var lit = color;
         if mirrored {
-            lit = mix(color, planar, f);
+            lit = mix(color, planar, reflect_f);
         } else if has_cube {
-            lit = mix(color, reflected, cheap_alpha);
+            let cube_alpha = clamp(reflect_f + ramp, 0.0, 1.0);
+            lit = mix(color, reflected, cube_alpha);
         }
         return vec4(scene_fog::apply_fog_exposed(lit, p), 1.0);
     }

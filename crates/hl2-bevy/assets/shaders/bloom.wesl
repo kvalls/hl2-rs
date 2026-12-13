@@ -58,10 +58,10 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let frame = textureLoad(source, vec2<i32>(floor(in.position.xy)), 0);
     let glow = textureSample(bloom, linear_sampler, in.uv).rgb;
     if (all(glow <= vec3(0.0)) && all(frame.rgb <= vec3(1.0))) {
-        return frame;
+        return vec4(frame.rgb, 1.0);
     }
     let gamma = min(encode(frame.rgb) + glow * pass_data.params.x, vec3(1.0));
-    return vec4(decode(gamma), frame.a);
+    return vec4(decode(gamma), 1.0);
 }
 
 // Pre-bloom frame for the auto-exposure histogram (the SDK measures before bloom), stored
@@ -114,5 +114,5 @@ fn composite_cc(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     @if(BLOOM) {
         gamma += textureSample(bloom, linear_sampler, in.uv).rgb * pass_data.params.x;
     }
-    return vec4(decode(correct(clamp(gamma, vec3(0.0), vec3(1.0)))), frame.a);
+    return vec4(decode(correct(clamp(gamma, vec3(0.0), vec3(1.0)))), 1.0);
 }

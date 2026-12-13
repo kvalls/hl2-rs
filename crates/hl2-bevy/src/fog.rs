@@ -2,7 +2,8 @@
 //! and monitor (`point_camera`) views.
 
 use crate::{
-    FlyCamera, bevy_to_source, gameplay::Gameplay, monitors::MonitorCamera, sky::SkyCamera,
+    FlyCamera, bevy_to_source, gameplay::Gameplay, monitors::MonitorCamera,
+    rendering::water::WaterSurface, sky::SkyCamera,
 };
 use bevy::ecs::{
     query::{With, Without},
@@ -65,6 +66,7 @@ fn to_distance_fog(resolved: Option<&ResolvedFog>) -> DistanceFog {
 
 pub(crate) fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
     a.color == b.color
+        && a.directional_light_color == b.directional_light_color
         && a.directional_light_exponent == b.directional_light_exponent
         && match (&a.falloff, &b.falloff) {
             (
@@ -78,6 +80,48 @@ pub(crate) fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
         }
 }
 
+fn nearest_above_water(
+    eye_source: glam::Vec3,
+    surfaces: impl Iterator<Item = WaterSurface>,
+) -> Option<WaterSurface> {
+    surfaces
+        .filter(|s| s.spec.above_water && s.spec.fog_enable && s.max.z < eye_source.z)
+        .min_by(|a, b| {
+            let da = eye_source.clamp(a.min, a.max).distance_squared(eye_source);
+            let db = eye_source.clamp(b.min, b.max).distance_squared(eye_source);
+            da.total_cmp(&db)
+        })
+}
+
+fn resolve_fly_fog(
+    world_fog: Option<&ResolvedFog>,
+    liquid: Option<crate::assets::water::Water>,
+    above_water: Option<WaterSurface>,
+) -> DistanceFog {
+    if let Some(water) = liquid {
+        let [r, g, b] = water.fog;
+        let [start, end] = water.fog_range;
+        return DistanceFog {
+            color: Color::linear_rgb(r, g, b),
+            // directional_light_color.r > 0.5 marks submerged water fog in source_fog.wesl.
+            directional_light_color: Color::linear_rgba(1., 0., 0., 0.),
+            falloff: FogFalloff::Linear { start, end },
+            ..disabled_fog()
+        };
+    }
+    let mut fog = to_distance_fog(world_fog);
+    if let Some(surface) = above_water {
+        // directional_light_color.r < -0.5 passes active above-water plane height and fog range.
+        fog.directional_light_color = Color::linear_rgba(
+            -1.,
+            surface.max.z,
+            surface.spec.fog_range[0],
+            surface.spec.fog_range[1],
+        );
+    }
+    fog
+}
+
 fn sync_fog(mut current: Mut<'_, DistanceFog>, desired: DistanceFog) {
     if !fog_eq(&current, &desired) {
         *current = desired;
@@ -89,14 +133,14 @@ pub(crate) fn present(
     console: Option<Res<crate::ui_host::Console>>,
     monitors: Option<Res<crate::monitors::Monitors>>,
     layers: Option<Res<crate::sky::Sky>>,
-    mut fly: FlyCameraQuery,
-    mut sky: SkyFogQuery,
-    mut monitor: MonitorFogQuery,
+    water_surfaces: Query<&WaterSurface>,
+    (mut fly, mut sky, mut monitor): (FlyCameraQuery, SkyFogQuery, MonitorFogQuery),
 ) {
     let Ok((fly_transform, fly_fog, mut fly_projection)) = fly.single_mut() else {
         return;
     };
     let forward_source = bevy_to_source(fly_transform.forward().as_vec3());
+    let eye_source = bevy_to_source(fly_transform.translation);
     let fog_enable = console.as_ref().is_none_or(|c| c.source.fog_enable);
     let sky_fog_enable = fog_enable && console.as_ref().is_none_or(|c| c.source.fog_enableskybox);
 
@@ -106,19 +150,12 @@ pub(crate) fn present(
     let liquid = layers
         .as_deref()
         .filter(|_| fog_enable)
-        .and_then(|s| s.submerged(bevy_to_source(fly_transform.translation)));
-    let desired = liquid.map_or_else(
-        || to_distance_fog(world_fog.as_ref()),
-        |water| {
-            let [r, g, b] = water.fog;
-            let [start, end] = water.fog_range;
-            DistanceFog {
-                color: Color::linear_rgb(r, g, b),
-                falloff: FogFalloff::Linear { start, end },
-                ..disabled_fog()
-            }
-        },
-    );
+        .and_then(|s| s.submerged(eye_source))
+        .filter(|w| w.fog_enable);
+    let above_water = (fog_enable && liquid.is_none())
+        .then(|| nearest_above_water(eye_source, water_surfaces.iter().copied()))
+        .flatten();
+    let desired = resolve_fly_fog(world_fog.as_ref(), liquid, above_water);
     sync_fog(fly_fog, desired);
 
     let far = world_fog.as_ref().and_then(|f| f.farz).unwrap_or(32000.);
@@ -219,6 +256,42 @@ mod tests {
                 .get_ref::<DistanceFog>()
                 .unwrap()
                 .is_changed()
+        );
+    }
+
+    #[test]
+    fn water_fog_marks_submerged_and_above_water_plane_in_directional_light_color() {
+        let mut spec = crate::rendering::water::tests::sample_spec(true);
+        spec.fog_range = [4., 180.];
+        let submerged = resolve_fly_fog(None, Some(spec), None);
+        assert_eq!(submerged.directional_light_color.to_linear().red, 1.);
+
+        let surface = WaterSurface {
+            spec,
+            min: glam::Vec3::new(-100., -100., -96.),
+            max: glam::Vec3::new(100., 100., -96.),
+        };
+        let above = resolve_fly_fog(
+            None,
+            None,
+            nearest_above_water(glam::Vec3::new(0., 0., 32.), [surface].into_iter()),
+        );
+        let encoded = above.directional_light_color.to_linear();
+        assert_eq!(
+            [encoded.red, encoded.green, encoded.blue, encoded.alpha],
+            [-1., -96., 4., 180.]
+        );
+
+        let disabled_surface = WaterSurface {
+            spec: crate::assets::water::Water {
+                fog_enable: false,
+                ..spec
+            },
+            ..surface
+        };
+        assert!(
+            nearest_above_water(glam::Vec3::new(0., 0., 32.), [disabled_surface].into_iter())
+                .is_none()
         );
     }
 }

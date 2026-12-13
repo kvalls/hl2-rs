@@ -1,6 +1,7 @@
 // A projected shadow on the world (Source SDK shadow_ps2x.fxc): five coverage taps one texel
 // apart averaged, less the vertex fade, blend the surface toward the shadow colour; the pipeline
 // multiplies the framebuffer by the result.
+import package::shaders::source_fog as scene_fog;
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput},
     mesh_functions,
@@ -130,5 +131,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     @if(VERTEX_COLORS) {
         coverage = saturate(coverage - mesh.color.a) * mesh.color.r;
     }
-    return vec4(vec3(1.0) + coverage * (parameters.color.rgb - vec3(1.0)), 1.0);
+    var result = vec3(1.0) + coverage * (parameters.color.rgb - vec3(1.0));
+    let fog = scene_fog::fog_factor(mesh.world_position.xyz);
+    result = vec3(1.0) - (vec3(1.0) - result) * pow(max(1.0 - fog, 0.0), 4.0);
+    return vec4(result, 1.0);
 }
