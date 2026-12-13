@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Sun mesh visibility and light glow fading
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Test static prop triangles and cutout texels up to the sky boundary. Multiply by coverage from the scaled miniature view. Use the sun's shared fade and material scale for light glows.
+- Why — Collision hulls miss non-solid meshes and cover transparent gaps. The sky and main views render distinct geometry. Light glows previously snapped between coverage values.
+- Tested how — [Station 02 and Canals 03 captures and commands](docs/validation.md), installed geometry, 1,562 regular tests, 22 focused tests, strict Clippy, formatting, architecture and five packaged replays.
+- Result — Verified the non-solid antenna, foliage, miniature building, solid pole and disabled sky. Apple M1 Pro CPU/GPU, Metal, frame means across paired trials had medians of 3.725 → 3.787 ms. Both comparisons flagged [background activity](docs/performance.md).
+- Still broken or not tested — Static depth approximates rasterization with 16 samples and base-level texture alpha. Dynamic models use hulls. Light glows use brush visibility. Native comparisons, Windows and full replays **not tested**.
+- Next — Check moving models and animated alpha masks.
+
 ## 2026-12-13 — Sun occlusion, timed visibility and linear intensity
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

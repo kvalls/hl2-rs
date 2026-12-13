@@ -1,6 +1,14 @@
 //! Quads added every frame from the scene: env_beam segments and active stunsticks' halos.
 use super::Effects;
 use crate::gameplay::Gameplay;
+use bevy::prelude::Res;
+
+pub(super) type Frame<'w> = (
+    Option<Res<'w, crate::sky::Sky>>,
+    Option<Res<'w, crate::video::GameFrame>>,
+    Option<Res<'w, crate::performance::Performance>>,
+    crate::tick_blend::Blend<'w>,
+);
 
 /// A uniform 0..1 from the effects' xorshift state.
 pub(super) fn xorshift(rng: &mut u64) -> f32 {
@@ -35,6 +43,7 @@ pub(super) fn env_sprites(
     physics: &hl2_simulation::physics::Physics,
     view: ([f32; 3], glam::Vec3),
     (elapsed, refresh): (f32, bool),
+    sky: Option<&crate::sky::Sky>,
 ) {
     let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
@@ -44,6 +53,7 @@ pub(super) fn env_sprites(
     let before_sun = source.quads.len();
     if refresh {
         effects.sun_blocked_samples = 0;
+        effects.sky_blocked_samples = 0;
     }
     game.scene.suns.quads(
         hl2_simulation::env_sun::View {
@@ -55,26 +65,21 @@ pub(super) fn env_sprites(
         },
         &mut effects.sun_visibility,
         |dir| {
-            let Some(lighting) = game.world.lighting.as_deref() else {
+            let Some((true, sky_eye)) = sky.map(|s| s.sun_layers(eye)) else {
                 return 0.;
             };
-            // SDK c_sun.cpp sets a 0.05 screen-space diameter, independent of disc size.
-            let span = 0.025 * std::f32::consts::FRAC_1_SQRT_2 * forward.dot(dir);
-            sample_grid(
-                |x, y| {
-                    let ray = (dir + (right * x + up * y) * span).normalize();
-                    let Some(distance) = lighting.sky_distance(eye, ray) else {
-                        return Some(());
-                    };
-                    // Stay just inside the open leaf to avoid hitting the sky brush itself.
-                    let end = eye + ray * (distance - 0.5).max(0.);
-                    let blocked = physics.sight_blocked(eye, end, &|id| {
-                        states.get(id).is_none_or(|state| state.is_visible())
-                    });
-                    effects.sun_blocked_samples += usize::from(blocked);
-                    blocked.then_some(())
-                },
-                false,
+            super::sun_depth::Probe {
+                game,
+                physics,
+                eye,
+                sky_eye,
+                axes: (forward, right, up),
+                depth: &effects.sun_depth,
+            }
+            .coverage(
+                dir,
+                &mut effects.sun_blocked_samples,
+                &mut effects.sky_blocked_samples,
             )
         },
         &mut source.quads,
@@ -117,9 +122,14 @@ pub(super) fn env_sprites(
         let s = states.get(id).filter(|s| !s.killed)?;
         Some((s.origin, s.rotation * glam::Vec3::X))
     };
-    game.scene
-        .lightglows
-        .quads(eye, pose, visible, &mut effects.source.quads);
+    game.scene.lightglows.quads(
+        eye,
+        &mut effects.light_visibility,
+        (elapsed, refresh),
+        pose,
+        visible,
+        &mut effects.source.quads,
+    );
 }
 
 /// env_steam and env_smokestack puffs this frame. A jet counts as seen when its bounds are
@@ -260,7 +270,10 @@ fn proxy_fraction<T: Eq>(
     sample_grid(sample, true)
 }
 
-fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<T>, convex: bool) -> f32 {
+pub(super) fn sample_grid<T: Eq>(
+    mut sample: impl FnMut(f32, f32) -> Option<T>,
+    convex: bool,
+) -> f32 {
     // A single convex brush covering the four outer cell centers also
     // covers every interior sample. Different brushes can leave a gap.
     let corners = [

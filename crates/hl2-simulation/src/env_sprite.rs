@@ -26,7 +26,7 @@ pub enum DrawVariant {
     DepthTested,
     Glow,
     /// Bits of the authored linear HDR multiplier. Equal scales share a draw.
-    Sun(u32),
+    HdrGlow(u32),
 }
 
 impl DrawVariant {
@@ -35,7 +35,7 @@ impl DrawVariant {
         match self {
             Self::DepthTested => format!("env_sprite:add:{name}"),
             Self::Glow => format!("env_sprite:glow:{name}"),
-            Self::Sun(bits) => format!("env_sun:{bits:08x}:{name}"),
+            Self::HdrGlow(bits) => format!("hdr_glow:{bits:08x}:{name}"),
         }
     }
 }

@@ -1,5 +1,18 @@
 # Performance measurements - 2026-10-05
 
+## Static mesh and miniature sun samples (2026-12-13)
+
+macOS Metal, Apple M1 Pro CPU and GPU, 16 GiB unified memory. Station 02 plaza eye (−2900, −2050, 660), yaw −15°, pitch 25°, fly at tick 1, end at tick 680. Muted 1280×800 release with HUD, profiling and uncapped rendering. A is 205683a0. B reuses the existing world triangle index and adds a background index on maps with a sun and miniature sky camera. Cutout alpha is decoded once per material at map load. No additional render pass.
+
+| Run | Frames | Frame mean ms | Effects mean ms | CPU busy % | GPU busy % | Background CPU estimate % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 2646 | 3.703 | 0.106 | 39.2 | 67.0 | 9.8 |
+| B1 | 2603 | 3.773 | 0.109 | 42.9 | 65.7 | 13.3 |
+| B2 | 2580 | 3.802 | 0.110 | 43.1 | 67.8 | 14.0 |
+| A2 | 2618 | 3.747 | 0.108 | 41.1 | 67.0 | 11.7 |
+
+Median of run means 3.725 → 3.787 ms. Paired frame ratios 1.019 and 1.015. Effects medians 0.107 → 0.109 ms. All p95 upper bounds were 5 ms. There were 20 aligned samples per trial with memory pressure level 1. Both pairs returned `review_required` for GPU activity before launch and background CPU bursts. The effects timings account for little of the observed frame difference. Attribution remains inconclusive. Map-load cost and memory impact **not tested**.
+
 ## Solid prop visibility for the sun (2026-12-13)
 
 Station 02 plaza, Apple M1 Pro CPU and GPU, 16 GiB unified memory, macOS Metal. Muted release at 1280×800, HUD enabled, uncapped and profiled, tick 680 at the [validation](validation.md) plaza eye. A is 1aabf2e3, B uses the shared visibility result per simulation tick and interpolates the fade every frame. No new render pass.

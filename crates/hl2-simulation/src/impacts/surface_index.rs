@@ -45,9 +45,12 @@ fn aabb((min, max): (GVec3, GVec3)) -> Aabb {
 
 impl SurfaceIndex {
     pub fn new(surfaces: &[Surface]) -> Self {
+        Self::layer(surfaces, false)
+    }
+    pub(super) fn layer(surfaces: &[Surface], background: bool) -> Self {
         let started = std::time::Instant::now();
         let triangles: Vec<(u32, u32)> = decals::all_triangles(surfaces)
-            .filter(|&(s, _)| !surfaces[s].background)
+            .filter(|&(s, _)| surfaces[s].background == background)
             .map(|(s, t)| (s as u32, t as u32))
             .collect();
         let tree = Bvh::from_iter(
@@ -100,6 +103,47 @@ struct IndexReport {
 }
 
 impl super::Impacts {
+    /// Intersect actual map triangles, including batched static props regardless
+    /// of solidity. The caller decides which UVs and faces write depth.
+    pub fn static_depth_blocked(
+        &self,
+        surfaces: &[Surface],
+        background: bool,
+        origin: GVec3,
+        direction: GVec3,
+        distance: f32,
+        opaque: impl Fn(usize, glam::Vec2, bool) -> bool,
+    ) -> bool {
+        let Some(index) = (if background {
+            &self.sky_index
+        } else {
+            &self.world_index
+        }) else {
+            return false;
+        };
+        let ray = rapier3d::parry::query::Ray::new(
+            Vector::from_array(origin.to_array()),
+            Vector::from_array(direction.to_array()),
+        );
+        index
+            .tree
+            .cast_ray(&ray, distance, |leaf, max| {
+                let (s, t) = index.triangles[leaf as usize];
+                let surface = surfaces.get(s as usize)?;
+                let indices = surface.indices.as_chunks::<3>().0.get(t as usize)?;
+                let corners = indices.map(|i| &surface.vertices[i as usize]);
+                let (hit, w, front) = modkit_core::studio_decals::ray_triangle(
+                    corners.map(|v| v.position),
+                    origin,
+                    direction,
+                    max,
+                )?;
+                let uv = corners[0].uv * w.x + corners[1].uv * w.y + corners[2].uv * w.z;
+                (hit > 0.01 && opaque(s as usize, uv, front)).then_some(hit)
+            })
+            .is_some()
+    }
+
     /// Map-load diagnostic. Payload counts used triangle records and BVH heap storage.
     pub fn decal_index_report(&self) -> Option<impl serde::Serialize> {
         let index = self.world_index.as_ref()?;
@@ -309,6 +353,44 @@ mod tests {
             });
         }
         (surface.indices).extend([base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+    }
+
+    #[test]
+    fn ray_skips_holes_and_separates_miniature_geometry() {
+        let mut surfaces = surfaces();
+        for (i, s) in surfaces.iter_mut().enumerate() {
+            s.indices.clear();
+            s.vertices.clear();
+            let p = GVec3::Z * i as f32;
+            quad(s, [p, p + GVec3::X, p + GVec3::Y, p + GVec3::X + GVec3::Y]);
+            for v in &mut s.vertices {
+                v.uv = v.position.truncate();
+            }
+        }
+        let impacts = super::super::Impacts {
+            world_index: Some(SurfaceIndex::new(&surfaces)),
+            sky_index: Some(SurfaceIndex::layer(&surfaces, true)),
+            ..Default::default()
+        };
+        let hit = |sky, max, layer| {
+            impacts.static_depth_blocked(
+                &surfaces,
+                sky,
+                GVec3::new(0.25, 0.5, 4.),
+                -GVec3::Z,
+                max,
+                |i, uv, front| {
+                    assert!(front);
+                    assert!(uv.distance(Vec2::new(0.25, 0.5)) < 1e-5);
+                    i == layer
+                },
+            )
+        };
+        assert!(!hit(false, 2.5, 1));
+        assert!(hit(false, 3.5, 1));
+        assert!(!hit(false, 5., 3));
+        assert!(hit(true, 1.5, 3));
+        assert!(!hit(true, 5., 1));
     }
 
     /// Synthetic batches spanning the map like material batches: floor tiles of three materials,

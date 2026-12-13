@@ -116,6 +116,7 @@ pub struct Impacts {
     model_materials: HashMap<String, String>,
     /// The static world's triangles by box, so a mark tests only those it can reach.
     world_index: Option<surface_index::SurfaceIndex>,
+    sky_index: Option<surface_index::SurfaceIndex>,
 }
 fn decal_materials() -> Vec<String> {
     ["metal", "wood", "glass", "sand", "concrete"]
@@ -230,6 +231,9 @@ impl Impacts {
                 .chain(world.model_surfaceprops.values().cloned())
                 .collect(),
             world_index: Some(surface_index::SurfaceIndex::new(&world.surfaces)),
+            sky_index: (world.background_camera.is_some()
+                && world.entities.iter().any(|e| e.class() == "env_sun"))
+            .then(|| surface_index::SurfaceIndex::layer(&world.surfaces, true)),
             ..Default::default()
         };
         for surface in world

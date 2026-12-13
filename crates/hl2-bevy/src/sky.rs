@@ -21,7 +21,7 @@ pub struct SkyFace;
 #[derive(Component)]
 pub(crate) struct SkyDraw;
 /// How far out the 2D sky faces are from the sky camera (Source units).
-const FACE_DISTANCE: f32 = 16000.;
+pub(crate) const FACE_DISTANCE: f32 = 16000.;
 #[derive(Resource)]
 pub struct Sky {
     bsp: Bsp,
@@ -32,7 +32,21 @@ pub struct Sky {
     frames_3d: u64,
     error: Option<String>,
 }
+pub(crate) fn scaled_eye(b: &modkit_core::BackgroundCamera, eye: glam::Vec3) -> glam::Vec3 {
+    b.origin + eye / b.scale
+}
+
 impl Sky {
+    /// Evaluate at the effects camera, which can differ from the player during an intro.
+    pub(crate) fn sun_layers(&self, eye: glam::Vec3) -> (bool, Option<glam::Vec3>) {
+        let visible = self.bsp.sky_visibility(eye).unwrap_or_default();
+        let miniature = self
+            .background
+            .as_ref()
+            .filter(|_| visible.sky_3d)
+            .map(|b| scaled_eye(b, eye));
+        (visible.background_visible(), miniature)
+    }
     /// Whether the eye sees any sky and the map has 2D sky faces: a water reflection then
     /// draws the 2D skybox (the SDK's reflection view never draws the 3D one).
     pub fn draws_2d(&self) -> bool {
@@ -254,9 +268,7 @@ pub fn present(
         }
         transform.rotation = world_transform.rotation;
         let at = match (&sky.background, draw_3d) {
-            (Some(b), true) => {
-                source_to_bevy(Vec3::from_array((b.origin + eye / b.scale).to_array()))
-            }
+            (Some(b), true) => source_to_bevy(Vec3::from_array(scaled_eye(b, eye).to_array())),
             _ => Vec3::ZERO,
         };
         transform.translation = at;

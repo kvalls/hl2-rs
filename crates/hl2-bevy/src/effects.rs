@@ -10,6 +10,7 @@ mod quads;
 mod shells;
 mod shots;
 mod sprite_modes;
+pub(crate) mod sun_depth;
 pub(crate) mod warmup;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
 use bevy::{
@@ -32,6 +33,7 @@ use std::collections::BTreeMap;
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
 
 pub struct PreparedEffects {
+    pub(crate) sun_depth: sun_depth::Depth,
     pub sprites: ProjectileVisuals,
     /// Rendered projectile and gib models (SMG grenade, frag grenade, the map's
     /// breakable-prop gibs) by model path.
@@ -48,6 +50,7 @@ impl PreparedEffects {
             sprites,
             models: BTreeMap::new(),
             model_errors: Vec::new(),
+            sun_depth: Default::default(),
             map_sprites: Default::default(),
         }
     }
@@ -124,6 +127,7 @@ impl PreparedEffects {
             sprites,
             models: loaded,
             model_errors,
+            sun_depth: Default::default(),
             map_sprites,
         }
     }
@@ -306,9 +310,12 @@ pub struct Effects {
     model_errors: Vec<String>,
     draws: usize,
     sun_quads: usize,
-    sun_visibility: hl2_simulation::env_sun::Visibility,
+    sun_visibility: hl2_simulation::env_lightglow::Visibility,
+    light_visibility: hl2_simulation::env_lightglow::Visibility,
     sun_blocked_samples: usize,
     sun_time: f64,
+    sun_depth: sun_depth::Depth,
+    sky_blocked_samples: usize,
     dust_quads: std::ops::Range<usize>,
     dust_materials: Vec<String>,
     grenade_draws: usize,
@@ -323,7 +330,7 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sun_quads":self.sun_quads,"sun_visibility":self.sun_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
+        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
@@ -414,11 +421,13 @@ pub fn install(
         ));
     }
     // Move CPU sprite state out of PreparedMap after all owned images are uploaded.
-    commands.insert_resource(Effects::new(
+    let mut installed = Effects::new(
         (handles, additive),
         grenade_meshes,
         loaded.effects.model_errors.clone(),
-    ));
+    );
+    installed.sun_depth = loaded.effects.sun_depth.clone();
+    commands.insert_resource(installed);
 }
 pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
     commands.queue(move |world: &mut World| {
@@ -729,11 +738,7 @@ pub fn present(
     mut effects: ResMut<Effects>,
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    (frame, performance, blend): (
-        Option<Res<crate::video::GameFrame>>,
-        Option<Res<crate::performance::Performance>>,
-        crate::tick_blend::Blend<'_>,
-    ),
+    (sky, frame, performance, blend): frame_quads::Frame<'_>,
     (mut meshes, mut buffers): (
         ResMut<Assets<Mesh>>,
         ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
@@ -780,6 +785,8 @@ pub fn present(
         &sim.physics,
         view,
         (elapsed, frametime > 0.),
+        sky.as_deref()
+            .filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none())),
     );
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);

@@ -134,30 +134,40 @@ pub fn ray_distance(
         else {
             continue;
         };
-        // Moller-Trumbore, front faces only.
-        let (e1, e2) = (b - a, c - a);
-        if e1.cross(e2).dot(direction) >= 0. {
+        let Some((t, _, true)) = ray_triangle([a, b, c], origin, direction, max) else {
             continue;
-        }
-        let p = direction.cross(e2);
-        let det = e1.dot(p);
-        if det.abs() < 1e-9 {
-            continue;
-        }
-        let s = origin - a;
-        let u = s.dot(p) / det;
-        let q = s.cross(e1);
-        let v = direction.dot(q) / det;
-        let t = e2.dot(q) / det;
-        if u < 0. || v < 0. || u + v > 1. || !(0.0..=max).contains(&t) {
-            continue;
-        }
+        };
         if best.is_none_or(|b| t < b) {
             best = Some(t);
         }
     }
     best
 }
+/// Möller–Trumbore hit distance, corner weights and front-facing flag.
+pub fn ray_triangle(
+    [a, b, c]: [Vec3; 3],
+    origin: Vec3,
+    direction: Vec3,
+    max: f32,
+) -> Option<(f32, Vec3, bool)> {
+    let (e1, e2) = (b - a, c - a);
+    let p = direction.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let s = origin - a;
+    let u = s.dot(p) / det;
+    let q = s.cross(e1);
+    let v = direction.dot(q) / det;
+    let t = e2.dot(q) / det;
+    (u >= 0. && v >= 0. && u + v <= 1. && (0.0..=max).contains(&t)).then_some((
+        t,
+        Vec3::new(1. - u - v, u, v),
+        det > 0.,
+    ))
+}
+
 /// Sutherland-Hodgman against `sign * coord[axis] <= radius`.
 fn clip(polygon: &[(Vec2, Vec3)], axis: usize, sign: f32, radius: f32) -> Vec<(Vec2, Vec3)> {
     let inside = |p: &(Vec2, Vec3)| sign * p.0[axis] <= radius;

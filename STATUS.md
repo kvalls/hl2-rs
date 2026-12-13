@@ -1,5 +1,13 @@
 # STATUS
 
+## Sun mesh coverage and light glows (2026-12-13)
+
+Based on 205683a0. The macOS release samples the actual static batches, alpha-tested surfaces and eligible miniature sky geometry for sun visibility. Light glows now use temporal visibility and linear HDR intensity. [Validation](docs/validation.md) gives exact cameras, tests and reproduction commands. [Performance](docs/performance.md) records two flagged timing pairs.
+
+A diagnostic view without sky flags exposed a false sun in the first implementation. Checking the camera leaf before sampling fixed it. The initial rooftop camera missed the antenna. A test using the non-solid model triangles provided the verified view. The first Clippy run flagged the frame parameter tuple, now a named type. All focused and regular checks and five packaged replays passed.
+
+Next compare animated cutouts and moving props against rendered depth. Light glow visibility still samples brushes. Windows, full replays and native side-by-side brightness **not tested**.
+
 ## Solid prop sun occlusion, timed fades and HDR (2026-12-13)
 
 Built from 1aabf2e3. Station 02's utility pole hides both sun layers. The edge leaves 6/16 samples visible and the unobstructed view restores both. The 62.5 ms ramp follows the drawn scene clock. Linear HDR scale now reaches the material separately from tint. [Validation](docs/validation.md) gives cameras and reproduction commands. All three affected crates, installed checks, strict Clippy, formatting, architecture and five packaged replays passed on macOS.

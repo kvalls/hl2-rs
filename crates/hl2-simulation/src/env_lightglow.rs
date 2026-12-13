@@ -7,8 +7,7 @@
 //! SF_LIGHTGLOW_DIRECTIONAL (1) it is dark seen from behind its forward. The `Color` input sets
 //! rendercolor.
 //!
-//! Proxy visibility samples world brushes. The HDR colour scale and the client's
-//! PVS activation think are not modeled.
+//! Proxy visibility samples world brushes. PVS activation remains approximate.
 use crate::entities::number;
 use crate::env_sprite::DrawVariant;
 use crate::projectile_visuals::Quad;
@@ -23,6 +22,7 @@ const OVERLAY_DISTANCE: f32 = 100.;
 
 #[derive(Clone, Debug)]
 struct Glow {
+    material: String,
     proxy: f32,
     horizontal: f32,
     vertical: f32,
@@ -39,13 +39,53 @@ pub struct EnvLightGlows {
 }
 
 /// The glow material, as a map sprite to load, when the map has an env_lightglow.
-pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant)> {
+pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant)> + '_ {
     world
         .entities
         .iter()
-        .any(|e| e.class() == "env_lightglow")
-        .then(|| (MATERIAL.to_owned(), DrawVariant::Glow))
-        .into_iter()
+        .filter(|e| e.class() == "env_lightglow")
+        .map(|e| (MATERIAL.to_owned(), variant(e)))
+}
+
+pub(crate) fn variant(e: &modkit_core::Entity) -> DrawVariant {
+    DrawVariant::HdrGlow(number(e, "HDRColorScale", 1.).max(0.).to_bits())
+}
+
+/// Per-map overlay history indexed by the entity iteration order.
+#[derive(Default)]
+pub struct Visibility {
+    pub fractions: Vec<f32>,
+    targets: Vec<f32>,
+}
+impl Visibility {
+    pub(crate) fn prepare(&mut self, len: usize) {
+        self.fractions.resize(len, 0.);
+        self.targets.resize(len, 0.);
+    }
+    pub(crate) fn clear(&mut self, i: usize) {
+        self.fractions[i] = 0.;
+        self.targets[i] = 0.;
+    }
+    pub(crate) fn update(
+        &mut self,
+        i: usize,
+        elapsed: f32,
+        refresh: bool,
+        sample: impl FnOnce() -> f32,
+    ) -> f32 {
+        if refresh {
+            let coverage = sample();
+            self.targets[i] = if coverage >= 0.95 { 1. } else { coverage };
+        }
+        // SDK c_pixel_visibility.h default query fade time, in seconds.
+        let value = crate::attention::approach(
+            self.targets[i],
+            self.fractions[i],
+            elapsed.max(0.) / 0.0625,
+        );
+        self.fractions[i] = value;
+        value
+    }
 }
 
 pub(crate) fn color(text: &str) -> Option<Vec3> {
@@ -89,6 +129,7 @@ impl EnvLightGlows {
                 continue;
             }
             let glow = Glow {
+                material: variant(e).material_key(MATERIAL),
                 proxy: crate::env_sprite::proxy_size(e),
                 horizontal: number(e, "HorizontalGlowSize", 0.),
                 vertical: number(e, "VerticalGlowSize", 0.),
@@ -121,19 +162,25 @@ impl EnvLightGlows {
     pub fn quads(
         &self,
         eye: Vec3,
+        visibility: &mut Visibility,
+        (elapsed, refresh): (f32, bool),
         pose: impl Fn(usize) -> Option<(Vec3, Vec3)>,
         visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
-        for (&id, glow) in &self.glows {
+        visibility.prepare(self.glows.len());
+        for (i, (&id, glow)) in self.glows.iter().enumerate() {
             let Some((origin, forward)) = pose(id) else {
+                visibility.clear(i);
                 continue;
             };
             let color = glow.color * glow.fade(eye - origin, forward);
             if color.length_squared() < 0.00001 {
+                visibility.clear(i);
                 continue;
             }
-            let color = color * visible(origin, glow.proxy, 1.);
+            let color =
+                color * visibility.update(i, elapsed, refresh, || visible(origin, glow.proxy, 1.));
             if color == Vec3::ZERO {
                 continue;
             }
@@ -143,7 +190,7 @@ impl EnvLightGlows {
                 to_glow,
                 (glow.horizontal, glow.vertical),
                 color,
-                DrawVariant::Glow.material_key(MATERIAL),
+                glow.material.clone(),
             ));
         }
     }
@@ -197,8 +244,41 @@ mod tests {
 
     fn draw(glows: &EnvLightGlows, eye: Vec3) -> Vec<Quad> {
         let mut out = Vec::new();
-        glows.quads(eye, |_| Some((Vec3::ZERO, Vec3::X)), |_, _, _| 1., &mut out);
+        glows.quads(
+            eye,
+            &mut Visibility::default(),
+            (1., true),
+            |_| Some((Vec3::ZERO, Vec3::X)),
+            |_, _, _| 1.,
+            &mut out,
+        );
         out
+    }
+
+    #[test]
+    fn authored_hdr_glow_reuses_visibility_between_ticks() {
+        let world = world(&[("HDRColorScale", "2.5")]);
+        let mut glows = EnvLightGlows::default();
+        glows.spawn(&world);
+        let mut history = Visibility::default();
+        for (refresh, red) in [(true, 128), (false, 255)] {
+            let mut out = Vec::new();
+            glows.quads(
+                Vec3::X * 600.,
+                &mut history,
+                (0.03125, refresh),
+                |_| Some((Vec3::ZERO, Vec3::X)),
+                |_, _, _| {
+                    assert!(refresh);
+                    1.
+                },
+                &mut out,
+            );
+            assert_eq!(out[0].color[0], red);
+            let (name, mode) = map_materials(&world).next().unwrap();
+            assert_eq!(mode, DrawVariant::HdrGlow(2.5_f32.to_bits()));
+            assert_eq!(out[0].material, mode.material_key(&name));
+        }
     }
 
     #[test]
@@ -208,6 +288,8 @@ mod tests {
         let mut out = Vec::new();
         glows.quads(
             Vec3::X * 600.,
+            &mut Visibility::default(),
+            (1., true),
             |_| Some((Vec3::ZERO, Vec3::X)),
             |_, r, aspect| {
                 assert_eq!((r, aspect), (12., 1.));
@@ -256,6 +338,8 @@ mod tests {
         let mut out = Vec::new();
         glows.quads(
             Vec3::X * 600.,
+            &mut Visibility::default(),
+            (1., true),
             |_| Some((Vec3::ZERO, Vec3::X)),
             |_, _, _| 0.,
             &mut out,

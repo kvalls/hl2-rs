@@ -1,5 +1,30 @@
 # Local validation — 2026-10-05
 
+## Sun mesh visibility and light glow response (2026-12-13)
+
+Use the macOS release with `--map d1_trainstation_02 --no-setup --no-hud --background --mute --width 1280 --height 800 --uncapped --profile`. Fly at tick 1 with yaw −15° and pitch 25°. End at tick 115. All scripts finished. Counts refer to 16 samples per layer.
+
+| Eye | Expected report and interpretation |
+| --- | --- |
+| −2133.5334 −2874.5076 769.28046 | A non-solid rooftop antenna blocks 4 samples. Visibility 0.75 → 0.50 from 205683a0. An initial eye at −2233 −2860 727 missed the antenna. |
+| −3100 −2500 100 | Tree foliage blocks 7. Visibility 1 → 0.5625. The installed test also checks a transparent leaf texel at y = −2575. |
+| −2473 −1256 218 | Solid pole blocks all 16, zero sun quads. |
+| −1175 −900 100 | World blockers 0, miniature blockers 16. The old path credited all 16 to collisions. Outside the playable plaza, diagnostic only. |
+| −3100 −2850 550 | Neither sky flag is set. Rejected the first implementation which drew two sun quads in this diagnostic view. The final package submits zero. |
+
+For `d1_canals_03` use eye (−768, 2961, −580), yaw 0°, pitch 89°. The first light glow reaches visibility 1 and its entity sets HDR scale 0.5. Unit tests check a 2.5 multiplier and partial fade between ticks. Native brightness **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expected 22 focused passes including the installed checks, 1,562 regular tests, clean lint, formatting and architecture checks, and five passing replays.
+
 ## Sun obstruction and linear HDR (2026-12-13)
 
 Release `d1_trainstation_02`, macOS Metal, 1280×800, `--background --no-setup --mute --no-hud --uncapped --profile`. Fly with yaw −15°, pitch 25°. Start at the plaza eye (−2900, −2050, 660) at tick 1 and move to the listed eye at tick 65. Inspect the report at tick 95. All movement scripts finished.

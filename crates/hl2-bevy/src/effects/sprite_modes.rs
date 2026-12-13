@@ -113,10 +113,10 @@ pub(super) fn load_map_sprites(
 }
 
 fn map_parameters(name: &str, variant: DrawVariant) -> Vec4 {
-    // The installed UnlitGeneric sun uses a linear HDR multiplier. Use the
+    // The installed UnlitGeneric glow uses a linear HDR multiplier. Use the
     // linear tint path, leaving ordinary sprites sharing this texture alone.
     match variant {
-        DrawVariant::Sun(bits) => Vec4::new(0.001, 0., f32::from_bits(bits), -1.),
+        DrawVariant::HdrGlow(bits) => Vec4::new(0.001, 0., f32::from_bits(bits), -1.),
         _ => Vec4::new(0.001, 0., 1., shading(name)),
     }
 }
@@ -194,7 +194,7 @@ mod tests {
         let name = hl2_simulation::env_lightglow::MATERIAL;
         let glow = DrawVariant::Glow;
         for scale in [0.0f32, 0.5, 0.7, 1., 3.5] {
-            let variant = DrawVariant::Sun(scale.to_bits());
+            let variant = DrawVariant::HdrGlow(scale.to_bits());
             assert_ne!(variant.material_key(name), glow.material_key(name));
             let parameters = map_parameters(name, variant);
             assert_eq!((parameters.z, parameters.w), (scale, -1.));

@@ -1,7 +1,7 @@
 //! Directional env_sun overlays (SDK server/sun.cpp and client/c_sun.h).
 use crate::{
     entities::{named, number, State},
-    env_lightglow::{color, overlay, MATERIAL},
+    env_lightglow::{color, overlay, variant, Visibility, MATERIAL},
     env_sprite::{material_name, DrawVariant},
     projectile_visuals::Quad,
 };
@@ -42,9 +42,6 @@ fn direction(world: &World, e: &Entity) -> Vec3 {
     let (y, x) = yaw.to_radians().sin_cos();
     -Vec3::new(c * x, c * y, s)
 }
-fn variant(e: &Entity) -> DrawVariant {
-    DrawVariant::Sun(number(e, "HDRColorScale", 1.).max(0.).to_bits())
-}
 fn materials(e: &Entity) -> [String; 2] {
     ["material", "overlaymaterial"]
         .map(|key| material_name(e.get(key).filter(|s| !s.is_empty()).unwrap_or(MATERIAL)))
@@ -64,13 +61,6 @@ fn normalize(rgb: Vec3) -> Vec3 {
         Vec3::ONE
     }
 }
-/// Map-local presentation state. The disc and glare share one visibility query.
-#[derive(Default)]
-pub struct Visibility {
-    pub fractions: Vec<f32>,
-    targets: Vec<f32>,
-}
-
 pub struct View<'a> {
     pub states: &'a [State],
     pub eye: Vec3,
@@ -131,26 +121,15 @@ impl Suns {
         mut sky: impl FnMut(Vec3) -> f32,
         out: &mut Vec<Quad>,
     ) {
-        visibility.fractions.resize(self.0.len(), 0.);
-        visibility.targets.resize(self.0.len(), 0.);
+        visibility.prepare(self.0.len());
         for (i, sun) in self.0.iter().enumerate() {
-            let intensity = &mut visibility.fractions[i];
-            let target = &mut visibility.targets[i];
             let d = sun.direction;
             let dot = view.forward.dot(d);
             if !sun.on || view.states[sun.id].killed || dot <= 0. {
-                *intensity = 0.;
-                *target = 0.;
+                visibility.clear(i);
                 continue;
             }
-            // SDK c_pixel_visibility.h default query fade time, in seconds.
-            if view.refresh {
-                let coverage = sky(d);
-                *target = if coverage >= 0.95 { 1. } else { coverage };
-            }
-            *intensity =
-                crate::attention::approach(*target, *intensity, view.elapsed.max(0.) / 0.0625);
-            let intensity = *intensity;
+            let intensity = visibility.update(i, view.elapsed, view.refresh, || sky(d));
             let eye = view.eye;
             if intensity <= 0. {
                 continue;
@@ -229,7 +208,7 @@ fn sun_fades_over_scene_time_and_shares_coverage_across_layers() {
     assert_eq!(draw(0.015625, Some(0.))[0].color[0], 191);
     assert_eq!(draw(0.0625, Some(0.25))[0].color[0], 64);
     assert!(draw(0.0625, Some(0.)).is_empty());
-    let expected = DrawVariant::Sun(3.5f32.to_bits()).material_key(MATERIAL);
+    let expected = DrawVariant::HdrGlow(3.5f32.to_bits()).material_key(MATERIAL);
     assert!(half.iter().all(|quad| quad.material == expected));
 }
 

@@ -1,5 +1,11 @@
 # Design
 
+## Static geometry and miniature sky visibility (2026-12-13)
+
+Reuse the static triangle index for sun visibility, including non-solid props. Build a separate index over background triangles only for maps with a sun and miniature sky. Cache per-surface depth modes and cutout alpha during map loading. Trace to the BSP sky boundary with barycentric UVs, leaving dynamic entity obstruction to sight queries. Use the scaled sky eye only in eligible leaves. The SDK glow overlay queries the two layers separately and multiplies their fractions. Retail registration confirms the 3D sky toggle, without proving identical coverage.
+
+Validate front and back faces, holes with geometry behind them, separate sky coordinates and the installed Station plaza. Compare packaged views and host timings to the collision-only baseline. Then address the remaining light-glow fade and intensity with the same presentation helpers.
+
 ## Sun visibility and HDR response (2026-12-13)
 
 Use the distance to each BSP sky hit to bound existing sight queries. Sample the SDK screen proxy independently of disc size, then approach its visible fraction over 62.5 ms of scene time. Store history per sun in the map's effects state. This approximates model depth with collision hulls. Keep the HDR multiplier in the material, independent of the byte tint and of other entities sharing the texture.
