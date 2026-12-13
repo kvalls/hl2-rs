@@ -1,5 +1,11 @@
 # Design
 
+## Sun visibility and HDR response (2026-12-13)
+
+Use the distance to each BSP sky hit to bound existing sight queries. Sample the SDK screen proxy independently of disc size, then approach its visible fraction over 62.5 ms of scene time. Store history per sun in the map's effects state. This approximates model depth with collision hulls. Keep the HDR multiplier in the material, independent of the byte tint and of other entities sharing the texture.
+
+Check a split prop hull, sky endpoints, partial visibility, pause, power inputs and scales below and above one. Compare the same packaged Station 02 camera before and after, cross an occluder and check both layers. The SDK partial query and sprite shader supply the rules. The retail client registration for partial visibility confirms the setting alone.
+
 ## Displacement overlays (2026-12-13)
 
 Keep terrain indices for overlay targets during BSP loading. Project and clip against the existing displacement triangles, interpolate their lightmap UVs and preserve overlay order and page grouping. Test sloped geometry, installed Coast 01 and the unchanged brush path. Compare packaged views of the same dirt track with host telemetry.

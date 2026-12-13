@@ -112,6 +112,15 @@ pub(super) fn load_map_sprites(
     variants
 }
 
+fn map_parameters(name: &str, variant: DrawVariant) -> Vec4 {
+    // The installed UnlitGeneric sun uses a linear HDR multiplier. Use the
+    // linear tint path, leaving ordinary sprites sharing this texture alone.
+    match variant {
+        DrawVariant::Sun(bits) => Vec4::new(0.001, 0., f32::from_bits(bits), -1.),
+        _ => Vec4::new(0.001, 0., 1., shading(name)),
+    }
+}
+
 pub(super) fn materials(
     prepared: &PreparedEffects,
     effects: &mut Assets<EffectMaterial>,
@@ -167,9 +176,9 @@ pub(super) fn materials(
         for &variant in map_sprite.into_iter().flat_map(|sprite| &sprite.variants) {
             add(
                 variant.material_key(name),
-                Vec4::new(0.001, 0., 1., shading(name)),
+                map_parameters(name, variant),
                 ADDITIVE,
-                variant == DrawVariant::Glow,
+                variant != DrawVariant::DepthTested,
             );
         }
     }
@@ -179,6 +188,19 @@ pub(super) fn materials(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_hdr_scales_remain_linear_and_distinct_from_shared_glows() {
+        let name = hl2_simulation::env_lightglow::MATERIAL;
+        let glow = DrawVariant::Glow;
+        for scale in [0.0f32, 0.5, 0.7, 1., 3.5] {
+            let variant = DrawVariant::Sun(scale.to_bits());
+            assert_ne!(variant.material_key(name), glow.material_key(name));
+            let parameters = map_parameters(name, variant);
+            assert_eq!((parameters.z, parameters.w), (scale, -1.));
+        }
+        assert_eq!(map_parameters(name, glow).z, 1.);
+    }
 
     #[test]
     #[ignore = "requires the owned Half-Life 2 installation"]

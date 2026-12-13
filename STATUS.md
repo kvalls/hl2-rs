@@ -1,5 +1,11 @@
 # STATUS
 
+## Solid prop sun occlusion, timed fades and HDR (2026-12-13)
+
+Built from 1aabf2e3. Station 02's utility pole hides both sun layers. The edge leaves 6/16 samples visible and the unobstructed view restores both. The 62.5 ms ramp follows the drawn scene clock. Linear HDR scale now reaches the material separately from tint. [Validation](docs/validation.md) gives cameras and reproduction commands. All three affected crates, installed checks, strict Clippy, formatting, architecture and five packaged replays passed on macOS.
+
+Rejected repeated per-frame collision sampling. Reuse the result per simulation tick. Both final timing pairs lacked complete telemetry. Next compare a non-solid or cutout prop against the depth buffer. Native HDR, miniature sky depth, Windows and the full replay suite **not tested**.
+
 ## Sun, sprite orientation and displacement overlays (2026-12-13)
 
 Merged performance research through 807b8d08 at ecaaf06e after d1e413b7 added directional sun layers and material sprite axes. Both sides of the documentation conflicts are retained. The macOS release now projects road marks onto the raised displacement mesh. Coast 01 shows tracks where the baseline showed bare dirt. Station 02 submits two sun layers outdoors and zero under the roof.

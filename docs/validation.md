@@ -1,5 +1,31 @@
 # Local validation — 2026-10-05
 
+## Sun obstruction and linear HDR (2026-12-13)
+
+Release `d1_trainstation_02`, macOS Metal, 1280×800, `--background --no-setup --mute --no-hud --uncapped --profile`. Fly with yaw −15°, pitch 25°. Start at the plaza eye (−2900, −2050, 660) at tick 1 and move to the listed eye at tick 65. Inspect the report at tick 95. All movement scripts finished.
+
+| Eye | Blocked sight samples after sky test | Visibility | Sun quads |
+| --- | ---: | ---: | ---: |
+| −2473 −1256 218 | 16 | 0 | 0 |
+| −2473 −1250 218 | 10 | 0.375 | 2 |
+| −2473 −1226 218 | 4 | 0.75 | 2 |
+| −4304 −224 1 | 0 (roof rejects sky) | 0 | 0 |
+
+The crossarm still partly covers the third eye. At −2473 −1292 218 all 16 are clear. From there move behind the pole at tick 65, then back at tick 97. Separate captures ending at ticks 67 and 99 reported 0.271 and 0.764 respectively. These intermediate values depend on render timing. Check the direction of the change, with the exact 0.0625 s ramp covered by the unit test.
+
+The installed sun uses `sprites/light_glow02_add_noz` (UnlitGeneric), with scale 0.7 on Station 02 and 0.5 on Coast 01. Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp` uses a linear scale for this material family. Tests cover zero through 3.5 including a shared non-sun material. Native radiometric comparison **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_lightglow sprite_modes lighting proxy_area sun_sight --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expect 45 focused passes including installed checks, 1,559 regular passes, clean lint and formatting checks and five packaged passes.
+
 ## Sun, sprite axes and terrain overlays (2026-12-13)
 
 Use a muted macOS release with `--no-setup --no-hud --background --width 1280 --height 800 --uncapped --profile`. Fly at tick 1. Coordinates are eye position, yaw and pitch.

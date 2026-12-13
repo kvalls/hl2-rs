@@ -25,6 +25,8 @@ const NO_DISSIPATION: u8 = 14;
 pub enum DrawVariant {
     DepthTested,
     Glow,
+    /// Bits of the authored linear HDR multiplier. Equal scales share a draw.
+    Sun(u32),
 }
 
 impl DrawVariant {
@@ -33,6 +35,7 @@ impl DrawVariant {
         match self {
             Self::DepthTested => format!("env_sprite:add:{name}"),
             Self::Glow => format!("env_sprite:glow:{name}"),
+            Self::Sun(bits) => format!("env_sun:{bits:08x}:{name}"),
         }
     }
 }

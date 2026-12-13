@@ -127,10 +127,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if color.a < parameters.x { discard; }
         return vec4(fog::apply_fog(srgb_to_linear(color.rgb) * mesh.color.rgb, mesh.world_position.xyz) * view.exposure, color.a);
     }
-    // Dim beams (w = -1): sprites add in gamma space, so a dim color is a few levels on any
+    // Sun and dim beams (w = -1, z = linear HDR scale): sprites add in gamma space, so a dim color is a few levels on any
     // background. Converting the product as below would leave a third of that.
     if parameters.w < -0.5 {
-        return vec4(fog::apply_fog_additive(srgb_to_linear(color.rgb) * mesh.color.rgb, mesh.world_position.xyz) * view.exposure, color.a);
+        return vec4(fog::apply_fog_additive(srgb_to_linear(color.rgb) * mesh.color.rgb * parameters.z, mesh.world_position.xyz) * view.exposure, color.a);
     }
     color *= mesh.color;
     if color.a < parameters.x { discard; }

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Sun occlusion, timed visibility and linear intensity
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Sample 16 sky rays bounded by the first sky surface, test intervening solid sight blockers and share a 62.5 ms fade across disc and glare. Give each distinct sun scale its own material key while sharing the texture.
+- Why — Brush-only visibility missed props, brightness snapped at edges and the byte tint clipped HDR multipliers above one.
+- Tested how — [Validation](docs/validation.md) covers Station 02 camera transitions, installed assets, tests, lint and replays. [Performance](docs/performance.md) records the four runs.
+- Result — 1,559 regular tests, 45 focused tests and five packaged replays passed. Visibility ranged from zero through 0.375 and 0.75 to one. Apple M1 Pro CPU/GPU, Metal, median run means 3.678 → 3.698 ms. Both pairs had background activity and sampling gaps.
+- Still broken or not tested — Collision silhouettes approximate rendered depth. Non-solid props, texture cutouts and miniature sky geometry can differ. Native intensity, Windows and full replays **not tested**.
+- Next — Compare occlusion along a cutout edge with native depth.
+
 ## 2026-12-13 — Performance research merge, sun layers, sprite axes and terrain decals
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

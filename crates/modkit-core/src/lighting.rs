@@ -434,13 +434,17 @@ impl LightingData {
     /// True only if the first solid BSP boundary along this unit direction
     /// belongs to a sky face in the last open leaf.
     pub fn sees_sky(&self, point: Vec3, direction: Vec3) -> bool {
+        self.sky_distance(point, direction).is_some()
+    }
+    /// Distance along a unit ray to the first sky boundary. Model tests must
+    /// stop here so geometry beyond the sky brush cannot hide a sky overlay.
+    pub fn sky_distance(&self, point: Vec3, direction: Vec3) -> Option<f32> {
         let ray = direction * SKY_TRACE;
-        let Some((fraction, last)) = self.trace(point, point + ray) else {
-            return false;
-        };
+        let (fraction, last) = self.trace(point, point + ray)?;
         let hit = point + ray * fraction;
         last.and_then(|leaf| self.leaves.get(leaf))
             .is_some_and(|leaf| leaf.sky_faces.iter().any(|face| point_on_face(face, hit)))
+            .then_some(fraction * SKY_TRACE)
     }
     /// LightIntensityAndDirectionAtPoint: (ratio, unit direction toward light).
     fn intensity_at(&self, light: &WorldLight, point: Vec3) -> Option<(f32, Vec3)> {
@@ -964,6 +968,21 @@ mod tests {
         // A point inside solid reaches nothing.
         let inside = Vec3::new(-40., 3., 10.);
         assert_eq!(split_world().cache_point(inside), inside);
+    }
+
+    #[test]
+    fn sun_distance_requires_a_sky_face_at_the_first_boundary() {
+        let mut data = split_world();
+        let eye = Vec3::X * 80.;
+        assert_eq!(data.sky_distance(eye, -Vec3::X), None);
+        data.leaves[0].sky_faces.push(vec![
+            Vec3::new(0., -5., -5.),
+            Vec3::new(0., 5., -5.),
+            Vec3::new(0., 5., 5.),
+            Vec3::new(0., -5., 5.),
+        ]);
+        assert!((data.sky_distance(eye, -Vec3::X).unwrap() - 80.).abs() < 0.01);
+        assert!(!data.sees_sky(eye + Vec3::Y * 20., -Vec3::X));
     }
 
     #[test]

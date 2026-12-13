@@ -306,6 +306,9 @@ pub struct Effects {
     model_errors: Vec<String>,
     draws: usize,
     sun_quads: usize,
+    sun_visibility: hl2_simulation::env_sun::Visibility,
+    sun_blocked_samples: usize,
+    sun_time: f64,
     dust_quads: std::ops::Range<usize>,
     dust_materials: Vec<String>,
     grenade_draws: usize,
@@ -320,7 +323,7 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sun_quads":self.sun_quads,"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
+        serde_json::json!({"sun_quads":self.sun_quads,"sun_visibility":self.sun_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
@@ -764,14 +767,26 @@ pub fn present(
     );
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
-    frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
+    let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
+    let elapsed = if sim.world_running() {
+        (drawn - effects.sun_time).max(0.) as f32
+    } else {
+        0.
+    };
+    effects.sun_time = drawn;
+    frame_quads::env_sprites(
+        &game,
+        &mut effects,
+        &sim.physics,
+        view,
+        (elapsed, frametime > 0.),
+    );
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
     fires::present(&game, &sim, &mut effects, direction);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
-    let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
     let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);
     effects.viewmodel_draws = viewmodel.len();
     quads::present_layers(

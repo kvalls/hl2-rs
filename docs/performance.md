@@ -1,5 +1,20 @@
 # Performance measurements - 2026-10-05
 
+## Solid prop visibility for the sun (2026-12-13)
+
+Station 02 plaza, Apple M1 Pro CPU and GPU, 16 GiB unified memory, macOS Metal. Muted release at 1280×800, HUD enabled, uncapped and profiled, tick 680 at the [validation](validation.md) plaza eye. A is 1aabf2e3, B uses the shared visibility result per simulation tick and interpolates the fade every frame. No new render pass.
+
+| Run | Frames after warm-up | Frame mean ms | Effects mean ms | CPU busy % | GPU busy % | Background CPU estimate % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 2671 | 3.676 | 0.110 | 43.4 | 61.7 | 14.1 |
+| B1 | 2676 | 3.670 | 0.107 | 43.1 | 61.7 | 14.0 |
+| B2 | 2634 | 3.727 | 0.108 | 45.3 | 61.9 | 16.1 |
+| A2 | 2673 | 3.679 | 0.110 | 42.5 | 62.1 | 13.4 |
+
+Median run means 3.678 → 3.698 ms. Paired B/A ratios 0.998 and 1.013. All p95 upper bounds were 5 ms, memory pressure level 1, 19 aligned samples per trial. Both pairs had quiet baselines but resource sampling gaps and background agent/browser CPU bursts. Both returned `insufficient_telemetry`. No controlled speed or cost conclusion.
+
+An earlier version queried the same geometry every rendered frame. Its single pair showed effects 0.110 → 0.135 ms and frame mean 3.690 → 3.769 ms with pre-launch GPU activity and background CPU flags. Removed those repeated queries before the four runs above.
+
 ## Coast road overlays and Station sun (2026-12-13)
 
 Apple M1 Pro CPU and GPU, 16 GiB unified, macOS Metal, release 1280×800, muted, uncapped, profiling enabled. See [validation](validation.md) for cameras. Coast 01 used tick 810 and the HUD enabled for frame timing. A is ecaaf06e. B includes terrain overlays. Clipping runs at BSP load, and resulting geometry uses existing overlay batches.

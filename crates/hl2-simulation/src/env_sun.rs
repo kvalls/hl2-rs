@@ -17,7 +17,6 @@ struct Sun {
     size: f32,
     outer: f32,
     materials: [String; 2],
-    hdr: f32,
 }
 #[derive(Default)]
 pub struct Suns(Vec<Sun>);
@@ -43,6 +42,9 @@ fn direction(world: &World, e: &Entity) -> Vec3 {
     let (y, x) = yaw.to_radians().sin_cos();
     -Vec3::new(c * x, c * y, s)
 }
+fn variant(e: &Entity) -> DrawVariant {
+    DrawVariant::Sun(number(e, "HDRColorScale", 1.).max(0.).to_bits())
+}
 fn materials(e: &Entity) -> [String; 2] {
     ["material", "overlaymaterial"]
         .map(|key| material_name(e.get(key).filter(|s| !s.is_empty()).unwrap_or(MATERIAL)))
@@ -52,8 +54,7 @@ pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant
         .entities
         .iter()
         .filter(|e| e.class() == "env_sun")
-        .flat_map(materials)
-        .map(|m| (m, DrawVariant::Glow))
+        .flat_map(|e| materials(e).map(|m| (m, variant(e))))
 }
 fn normalize(rgb: Vec3) -> Vec3 {
     let peak = rgb.max_element();
@@ -63,6 +64,22 @@ fn normalize(rgb: Vec3) -> Vec3 {
         Vec3::ONE
     }
 }
+/// Map-local presentation state. The disc and glare share one visibility query.
+#[derive(Default)]
+pub struct Visibility {
+    pub fractions: Vec<f32>,
+    targets: Vec<f32>,
+}
+
+pub struct View<'a> {
+    pub states: &'a [State],
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub elapsed: f32,
+    /// Only changes to the simulation tick require new collision queries.
+    pub refresh: bool,
+}
+
 impl Suns {
     pub fn new(world: &World) -> Self {
         Self(
@@ -85,8 +102,7 @@ impl Suns {
                             .filter(|c| *c != Vec3::ZERO),
                         size,
                         outer: if outer < 0. { size } else { outer.min(255.) },
-                        materials: materials(e),
-                        hdr: number(e, "HDRColorScale", 1.).max(0.),
+                        materials: materials(e).map(|name| variant(e).material_key(&name)),
                     }
                 })
                 .collect(),
@@ -110,28 +126,32 @@ impl Suns {
     }
     pub fn quads(
         &self,
-        states: &[State],
-        eye: Vec3,
-        forward: Vec3,
-        sky: impl Fn(Vec3) -> bool,
+        view: View<'_>,
+        visibility: &mut Visibility,
+        mut sky: impl FnMut(Vec3) -> f32,
         out: &mut Vec<Quad>,
     ) {
-        for sun in &self.0 {
-            let dot = forward.dot(sun.direction);
-            if !sun.on || states[sun.id].killed || dot <= 0. {
+        visibility.fractions.resize(self.0.len(), 0.);
+        visibility.targets.resize(self.0.len(), 0.);
+        for (i, sun) in self.0.iter().enumerate() {
+            let intensity = &mut visibility.fractions[i];
+            let target = &mut visibility.targets[i];
+            let d = sun.direction;
+            let dot = view.forward.dot(d);
+            if !sun.on || view.states[sun.id].killed || dot <= 0. {
+                *intensity = 0.;
+                *target = 0.;
                 continue;
             }
-            let d = sun.direction;
-            let right = d.cross(Vec3::Z).normalize_or(-Vec3::Y);
-            let up = right.cross(d);
-            // Project a small cross across the core. Only sky-facing samples contribute.
-            let radius = sun.size * 0.005;
-            let coverage = [Vec3::ZERO, right, -right, up, -up]
-                .into_iter()
-                .filter(|offset| sky((d + *offset * radius).normalize()))
-                .count() as f32
-                / 5.;
-            let intensity = coverage * sun.hdr;
+            // SDK c_pixel_visibility.h default query fade time, in seconds.
+            if view.refresh {
+                let coverage = sky(d);
+                *target = if coverage >= 0.95 { 1. } else { coverage };
+            }
+            *intensity =
+                crate::attention::approach(*target, *intensity, view.elapsed.max(0.) / 0.0625);
+            let intensity = *intensity;
+            let eye = view.eye;
             if intensity <= 0. {
                 continue;
             }
@@ -141,7 +161,7 @@ impl Suns {
                     d,
                     (sun.size, sun.size),
                     sun.disc * intensity,
-                    &sun.materials[0],
+                    sun.materials[0].clone(),
                 ));
             }
             let fade = ((dot - 0.9) * 7.5).clamp(0., 0.75);
@@ -152,16 +172,15 @@ impl Suns {
                     d,
                     (size, size),
                     sun.glare.unwrap_or(sun.disc) * intensity * fade,
-                    &sun.materials[1],
+                    sun.materials[1].clone(),
                 ));
             }
         }
     }
 }
 
-#[test]
-fn disc_and_glare_follow_sky_facing_and_inputs() {
-    use crate::entities::Scene;
+#[cfg(test)]
+fn test_scene() -> crate::entities::Scene {
     let world = World {
         entities: vec![Entity {
             properties: [
@@ -169,6 +188,7 @@ fn disc_and_glare_follow_sky_facing_and_inputs() {
                 ("use_angles", "1"),
                 ("angles", "0 180 0"),
                 ("size", "8"),
+                ("HDRColorScale", "3.5"),
                 ("rendercolor", "100 50 0"),
             ]
             .into_iter()
@@ -177,12 +197,60 @@ fn disc_and_glare_follow_sky_facing_and_inputs() {
         }],
         ..Default::default()
     };
-    let mut scene = Scene::new(&world);
+    crate::entities::Scene::new(&world)
+}
+
+#[test]
+fn sun_fades_over_scene_time_and_shares_coverage_across_layers() {
+    let scene = test_scene();
+    let mut visibility = Visibility::default();
+    let mut draw = |elapsed, coverage: Option<f32>| {
+        let mut out = Vec::new();
+        scene.suns.quads(
+            View {
+                states: &scene.states,
+                eye: Vec3::ZERO,
+                forward: Vec3::X,
+                elapsed,
+                refresh: coverage.is_some(),
+            },
+            &mut visibility,
+            |_| coverage.expect("interpolated frames must reuse visibility"),
+            &mut out,
+        );
+        out
+    };
+    draw(0.015625, Some(1.));
+    let half = draw(0.015625, None);
+    assert_eq!(half[0].color[0], 128);
+    assert_eq!(half[1].color[0], 96);
+    assert_eq!(draw(0., None)[0].color, half[0].color);
+    assert_eq!(draw(0.03125, None)[0].color[0], 255);
+    assert_eq!(draw(0.015625, Some(0.))[0].color[0], 191);
+    assert_eq!(draw(0.0625, Some(0.25))[0].color[0], 64);
+    assert!(draw(0.0625, Some(0.)).is_empty());
+    let expected = DrawVariant::Sun(3.5f32.to_bits()).material_key(MATERIAL);
+    assert!(half.iter().all(|quad| quad.material == expected));
+}
+
+#[test]
+fn disc_and_glare_follow_sky_facing_and_inputs() {
+    use crate::entities::Scene;
+    let mut scene = test_scene();
     let draw = |scene: &Scene, forward, sky| {
         let mut out = vec![];
-        scene
-            .suns
-            .quads(&scene.states, Vec3::ZERO, forward, |_| sky, &mut out);
+        scene.suns.quads(
+            View {
+                states: &scene.states,
+                eye: Vec3::ZERO,
+                forward,
+                elapsed: 1.,
+                refresh: true,
+            },
+            &mut Visibility::default(),
+            |_| if sky { 1. } else { 0. },
+            &mut out,
+        );
         out
     };
     let q = draw(&scene, Vec3::X, true);

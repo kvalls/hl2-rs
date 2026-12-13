@@ -34,6 +34,7 @@ pub(super) fn env_sprites(
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
     view: ([f32; 3], glam::Vec3),
+    (elapsed, refresh): (f32, bool),
 ) {
     let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
@@ -41,15 +42,40 @@ pub(super) fn env_sprites(
     let states = &game.scene.states;
     let source = &mut effects.source;
     let before_sun = source.quads.len();
+    if refresh {
+        effects.sun_blocked_samples = 0;
+    }
     game.scene.suns.quads(
-        states,
-        eye,
-        forward,
+        hl2_simulation::env_sun::View {
+            states,
+            eye,
+            forward,
+            elapsed,
+            refresh,
+        },
+        &mut effects.sun_visibility,
         |dir| {
-            game.world
-                .lighting
-                .as_ref()
-                .is_some_and(|l| l.sees_sky(eye, dir))
+            let Some(lighting) = game.world.lighting.as_deref() else {
+                return 0.;
+            };
+            // SDK c_sun.cpp sets a 0.05 screen-space diameter, independent of disc size.
+            let span = 0.025 * std::f32::consts::FRAC_1_SQRT_2 * forward.dot(dir);
+            sample_grid(
+                |x, y| {
+                    let ray = (dir + (right * x + up * y) * span).normalize();
+                    let Some(distance) = lighting.sky_distance(eye, ray) else {
+                        return Some(());
+                    };
+                    // Stay just inside the open leaf to avoid hitting the sky brush itself.
+                    let end = eye + ray * (distance - 0.5).max(0.);
+                    let blocked = physics.sight_blocked(eye, end, &|id| {
+                        states.get(id).is_none_or(|state| state.is_visible())
+                    });
+                    effects.sun_blocked_samples += usize::from(blocked);
+                    blocked.then_some(())
+                },
+                false,
+            )
         },
         &mut source.quads,
     );
@@ -231,6 +257,10 @@ fn proxy_fraction<T: Eq>(
     let base = center - delta.normalize() * radius;
     let span = radius * std::f32::consts::FRAC_1_SQRT_2;
     let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
+    sample_grid(sample, true)
+}
+
+fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<T>, convex: bool) -> f32 {
     // A single convex brush covering the four outer cell centers also
     // covers every interior sample. Different brushes can leave a gap.
     let corners = [
@@ -239,7 +269,7 @@ fn proxy_fraction<T: Eq>(
         sample(0.75, -0.75),
         sample(0.75, 0.75),
     ];
-    if corners[0].is_some() && corners[1..].iter().all(|c| *c == corners[0]) {
+    if convex && corners[0].is_some() && corners[1..].iter().all(|c| *c == corners[0]) {
         return 0.;
     }
     let mut count = corners.iter().filter(|c| c.is_none()).count();

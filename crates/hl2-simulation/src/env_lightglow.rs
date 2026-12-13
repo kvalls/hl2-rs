@@ -143,7 +143,7 @@ impl EnvLightGlows {
                 to_glow,
                 (glow.horizontal, glow.vertical),
                 color,
-                MATERIAL,
+                DrawVariant::Glow.material_key(MATERIAL),
             ));
         }
     }
@@ -154,7 +154,7 @@ pub(crate) fn overlay(
     direction: Vec3,
     (width, height): (f32, f32),
     color: Vec3,
-    material: &str,
+    material: String,
 ) -> Quad {
     let right = direction.cross(Vec3::Z).normalize_or(-Vec3::Y);
     let up = right.cross(direction);
@@ -162,7 +162,7 @@ pub(crate) fn overlay(
     let (r, u) = (right * width, up * height);
     let shade = (color.clamp(Vec3::ZERO, Vec3::ONE) * 255.).round();
     Quad {
-        material: DrawVariant::Glow.material_key(material),
+        material,
         positions: [base - r - u, base - r + u, base + r + u, base + r - u],
         color: [shade.x as u8, shade.y as u8, shade.z as u8, 255],
         uv: crate::explosion_particles::UV,
