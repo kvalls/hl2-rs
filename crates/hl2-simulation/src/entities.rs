@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod choreography;
+mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 mod color_correction;
@@ -686,6 +687,7 @@ impl Scene {
             let nearest = origin.clamp(at + hull.mins, at + hull.maxs);
             if nearest.distance_squared(origin) > radius * radius
                 || crate::gameplay::damage_refused(world, self, id, attacker)
+                || !self.passes_damage_filter(world, id, attacker, crate::player_damage::DMG_BURN)
             {
                 continue;
             }

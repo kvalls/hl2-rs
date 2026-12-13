@@ -1,5 +1,9 @@
 # STATUS
 
+## d1_canals_01a damage filters and SetDamageFilter (2026-12-13)
+
+Implemented `SetDamageFilter` and `passes_damage_filter` (`filter_activator_name` with `!player` and `*` wildcards, `filter_activator_class`, `filter_damage_type`, `filter_multi` AND/OR + `Negated`) across projectiles, blasts, gunfire/melee, and fire ignition, plus ceiling-safe blast origin nudging and NPC chest-height occlusion retry. Run `cargo test --locked -p hl2-simulation owned_canals_01a_massacre_cops -- --ignored --nocapture` and `bash scripts/checks/validate.sh` (all passed). Live `d1_canals_01a` playthrough and Windows **not tested**.
+
 ## Canals boarding and contact recovery (2026-12-13)
 
 Base fc65ebec. Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture`. Canals 01 produced 60, 25 and 9 supported ticks on a pallet, crate and boat. Feet reclassified on the canal bed, then rose and sank again under an obstruction. See docs/validation.md for inputs.

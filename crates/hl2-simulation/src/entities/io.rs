@@ -276,8 +276,21 @@ impl Scene {
         if inputs::handler(class).is_some_and(|handle| handle(self, &delivery)) {
             return;
         }
+        self.deliver_common(world, id, p, class, &input, value);
+    }
+
+    fn deliver_common(
+        &mut self,
+        world: &World,
+        id: usize,
+        p: &Pending,
+        class: &str,
+        input: &str,
+        value: f32,
+    ) {
+        let e = self.ent(world, id);
         // Inputs every entity takes.
-        match input.as_str() {
+        match input {
             // CBaseEntity::InputAddOutput, keyvalue form ("key value"): KeyValue on the
             // entity. Stored as an override that keyvalue readers consult first (only
             // impact damage's physdamagescale reads it so far); the output-connection
@@ -293,7 +306,13 @@ impl Scene {
                 }
             }
             "setlightingorigin" | "setlightingoriginhack" => {
-                crate::lighting_origins::input(self, world, id, &input, &p.parameter);
+                crate::lighting_origins::input(self, world, id, input, &p.parameter);
+            }
+            "setdamagefilter" => {
+                self.keyvalue_overrides.insert(
+                    (id, "damagefilter".to_string()),
+                    p.parameter.trim().to_string(),
+                );
             }
             "kill" => self.remove_entity(id),
             "enable" => self.set_enabled(e, id, true),

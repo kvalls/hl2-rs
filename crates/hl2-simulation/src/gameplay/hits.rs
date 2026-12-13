@@ -418,6 +418,89 @@ pub(super) fn entity_damage(
     }
 }
 
+/// The player's side of `damage_refused` (bullets and clubs: no impact for a friend).
+pub fn player_damage_refused(world: &World, scene: &Scene, id: usize) -> bool {
+    damage_refused(world, scene, id, Attacker::Player)
+}
+
+/// MyCombatCharacterPointer: the player and live NPCs.
+pub(super) fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
+    match attacker {
+        Attacker::Player => true,
+        Attacker::Entity(id) => {
+            world
+                .entities
+                .get(id)
+                .is_some_and(|e| e.class().starts_with("npc_"))
+                && scene.states.get(id).is_some_and(|s| !s.killed)
+        }
+        Attacker::None => false,
+    }
+}
+
+/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
+/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. True when refused.
+pub fn refuse_damage(world: &World, scene: &mut Scene, id: usize, attacker: Attacker) -> bool {
+    if !damage_refused(world, scene, id, attacker) {
+        return false;
+    }
+    if attacker == Attacker::Player {
+        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
+        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+    }
+    true
+}
+
+/// CAI_BaseNPC::PassesDamageFilter's friendly rule: NPCs with bits_CAP_FRIENDLY_DMG_IMMUNE
+/// refuse damage from another character that likes them.
+pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacker) -> bool {
+    use crate::ai::relationships::{classify, Class, Disposition, Relationships};
+    let Some(entity) = world.entities.get(id) else {
+        return false;
+    };
+    let immune = matches!(
+        entity.class(),
+        "npc_citizen"
+            | "npc_alyx"
+            | "npc_barney"
+            | "npc_vortigaunt"
+            | "npc_fisherman"
+            | "npc_kleiner"
+            | "npc_eli"
+            | "npc_mossman"
+            | "npc_monk"
+            | "npc_breen"
+            | "npc_gman"
+            | "npc_dog"
+            | "npc_magnusson"
+    );
+    if !immune || !is_character(world, scene, attacker) {
+        return false;
+    }
+    let precriminal =
+        scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
+    let subject = match attacker {
+        Attacker::Player if scene.player_hurts_friendlies => return false,
+        Attacker::Entity(a) if a == id => return false,
+        Attacker::Entity(a) => classify(world.entities[a].class(), precriminal),
+        _ => Class::Player,
+    };
+    let class = classify(entity.class(), precriminal);
+    subject != Class::None && Relationships::default().get(subject, class).0 == Disposition::LI
+}
+
+/// TakeDamage -> PassesDamageFilter: friendly immunity refusal or entity `damagefilter`.
+pub(super) fn refuse_filtered_damage(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    attacker: Attacker,
+    damage_kind: u32,
+) -> bool {
+    refuse_damage(world, scene, id, attacker)
+        || !scene.passes_damage_filter(world, id, attacker, damage_kind)
+}
+
 /// An NPC hit before its health was set starts from the spawn health.
 pub(super) fn ensure_health(scene: &mut Scene, e: &Entity, id: usize) {
     if scene.states[id].value <= 0. {

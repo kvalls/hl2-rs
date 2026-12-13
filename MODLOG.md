@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Damage filters, SetDamageFilter and d1_canals_01a metrocop blast damage
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Implemented `SetDamageFilter` keyvalue override in entity I/O (`entities/io.rs`) and full filter evaluation in `entities/filters.rs` (`filter_activator_name` including `!player` and trailing `*` wildcards, `filter_activator_class`, `filter_damage_type`, `filter_multi` AND/OR/Negated with cycle depth cap). Replaced unconditional `damagefilter` skips in Combine Ball and `grenade_explosion` (`projectiles.rs`, `projectiles/detonation.rs`) with `passes_damage_filter`, added ceiling-safe blast origin nudging and NPC chest-height occlusion retry, and enforced `passes_damage_filter` in `gameplay/hits.rs`, `gameplay.rs`, and `entities.rs::ignite_near`. Tightened `projectiles.rs` (`1222 -> 1094`), `gameplay.rs` (`2593 -> 2524`), `entities/io.rs::deliver`, and `hl2-simulation` `too_many_arguments` allowances in `scripts/checks/architecture-baseline.json`.
+- Why — `d1_canals_01a`'s `massacre_cop_1` and `massacre_cop_2` carry `damagefilter_massacre` (`filter_multi` negating `turret_2` / `room3_cop`), causing explosions and Combine Balls to skip them while `SetDamageFilter` and `!player` filters were missing.
+- Tested how — Unit tests (`entities::tests::filters`, `projectiles`, `entities`), owned `d1_canals_01a.bsp` test (`owned_canals_01a_massacre_cops_take_player_smg_grenade_damage`), and full `scripts/checks/validate.sh` + isolation check.
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, Python helper tests (151), plugin selection checks, and the owned `d1_canals_01a` damage-filter test passed.
+- Still broken or not tested — Live in-game playthrough of `d1_canals_01a` massacre scene and Windows **not tested**.
+- Next — Fix supply crates (`item_item_crate`) and vanishing breakable props/brush crates.
+
 ## 2026-12-13 — Swimming contacts and boarding floating props
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

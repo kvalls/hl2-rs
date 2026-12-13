@@ -47,16 +47,17 @@ impl Projectiles {
         damage: &mut Vec<super::Damage>,
     ) {
         self.grenade_explosion(
-            projectile.position,
-            projectile.damage,
-            projectile.radius,
-            normal,
-            projectile.owner,
+            (
+                projectile.position,
+                projectile.damage,
+                projectile.radius,
+                normal,
+                projectile.owner,
+            ),
             world,
             scene,
             physics,
-            player_feet,
-            player_ducked,
+            (player_feet, player_ducked),
             damage,
         );
         grenade_scorch(projectile, world, physics, &mut self.decals);
@@ -78,16 +79,17 @@ impl Projectiles {
             crate::sounds::projectile_emitter(projectile.id),
         ));
         self.grenade_explosion(
-            projectile.position,
-            projectile.damage,
-            projectile.radius,
-            Vec3::Z,
-            projectile.owner,
+            (
+                projectile.position,
+                projectile.damage,
+                projectile.radius,
+                Vec3::Z,
+                projectile.owner,
+            ),
             world,
             scene,
             physics,
-            player_feet,
-            player_ducked,
+            (player_feet, player_ducked),
             damage,
         );
         rpg_scorch(
@@ -105,12 +107,182 @@ impl Projectiles {
                 .push(crate::weapon_rpg::MissileEvent::Died);
         }
     }
+
+    pub(super) fn grenade_explosion(
+        &mut self,
+        (position, magnitude, radius, normal, attacker): (Vec3, f32, f32, Vec3, super::Attacker),
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+        (player_feet, player_ducked): (Vec3, bool),
+        damage: &mut Vec<super::Damage>,
+    ) {
+        self.diagnostics.grenade_detonations += 1;
+        self.effect(super::Effect {
+            id: 0,
+            magnitude,
+            kind: super::EffectKind::GrenadeExplosion,
+            position,
+            normal,
+            at: scene.time,
+            radius,
+        });
+        scene.sounds.push("BaseExplosionEffect.Sound".into());
+        scene.ragdoll_impacts.push(crate::ragdolls::Impact::Blast {
+            origin: position,
+            magnitude,
+            radius,
+        });
+        let origin = blast_origin(position, normal, physics);
+        if radius <= 0. {
+            return;
+        }
+        self.diagnostics.occluded_blast_targets += blast_entities(
+            (origin, magnitude, radius, attacker),
+            world,
+            scene,
+            physics,
+            damage,
+        );
+        let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });
+        let mins = player_feet - Vec3::new(16., 16., 0.);
+        let target = origin.clamp(mins, maxs);
+        let amount = magnitude * (1. - origin.distance(target) / radius);
+        if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
+            damage.push(super::Damage {
+                target: super::DamageTarget::Player,
+                amount,
+                kind: crate::player_damage::DMG_BLAST,
+                dissolve: false,
+                direction: (target - origin).normalize_or_zero(),
+                origin,
+                attacker,
+            });
+        }
+    }
 }
 
 /// A grenade's detonation shake for the player standing at `player_feet`.
 pub(super) fn grenade_shake(scene: &mut Scene, origin: Vec3, player_feet: Vec3) {
     let now = scene.time;
     scene.shakes.start(origin, GRENADE_SHAKE, player_feet, now);
+}
+
+/// Raises the blast origin 1 unit along +Z unless that hits a ceiling, in which case it
+/// nudges 1 unit along the impact normal.
+pub(super) fn blast_origin(position: Vec3, normal: Vec3, physics: &Physics) -> Vec3 {
+    let up = position + Vec3::Z;
+    if physics.projectile_ray(position, up, &[]).is_none() {
+        up
+    } else if normal.length_squared() > 0.25 {
+        position + normal.normalize()
+    } else {
+        position
+    }
+}
+
+/// Occlusion fraction for `target`; for NPCs whose closest collision point is blocked by a
+/// small floor/curb edge, retries against chest height (`entity_origin + 36 Z`).
+pub(super) fn blast_target_occlusion(
+    world: &World,
+    physics: &Physics,
+    origin: Vec3,
+    target: Vec3,
+    id: usize,
+    npc: bool,
+    entity_origin: Vec3,
+) -> Option<f32> {
+    blast_blocked_fraction(world, physics, origin, target, id).or_else(|| {
+        npc.then(|| entity_origin + Vec3::Z * 36.)
+            .and_then(|center| blast_blocked_fraction(world, physics, origin, center, id))
+    })
+}
+
+/// Applies radial blast impulse and damage events to live entities within `radius`.
+pub(super) fn blast_entities(
+    (origin, magnitude, radius, attacker): (Vec3, f32, f32, super::Attacker),
+    world: &World,
+    scene: &Scene,
+    physics: &mut Physics,
+    damage: &mut Vec<super::Damage>,
+) -> u64 {
+    let mut occluded = 0;
+    for (id, entity) in world.entities.iter().enumerate() {
+        let state = &scene.states[id];
+        if state.killed || !state.enabled {
+            continue;
+        }
+        let npc = entity.class().starts_with("npc_");
+        let damageable = npc
+            || crate::brush_solidity::takes_damage(entity.class())
+            || entity.class().starts_with("prop_physics");
+        let fallback = || scene.blast_target(entity, id);
+        let target = physics
+            .entity_closest_point(id, origin)
+            .unwrap_or_else(fallback);
+        let delta = target - origin;
+        let mut amount = magnitude * (1. - delta.length() / radius);
+        if amount <= 0. {
+            continue;
+        }
+        match blast_target_occlusion(world, physics, origin, target, id, npc, state.origin) {
+            Some(blocked) => amount -= amount * blocked,
+            None => {
+                occluded += 1;
+                continue;
+            }
+        }
+        physics.impulse(id, delta.normalize_or_zero(), amount);
+        if damageable
+            && scene.passes_damage_filter(world, id, attacker, crate::player_damage::DMG_BLAST)
+        {
+            damage.push(super::Damage {
+                target: super::DamageTarget::Entity(id),
+                amount,
+                kind: crate::player_damage::DMG_BLAST,
+                dissolve: false,
+                direction: delta.normalize_or_zero(),
+                origin,
+                attacker,
+            });
+        }
+    }
+    occluded
+}
+
+/// CGameRules::RadiusDamage line of sight (MASK_RADIUS_DAMAGE, then the CONTENTS_SOLID
+/// re-trace): `None` when the world or a brush entity blocks the blast, else the
+/// fraction of the damage an interposing entity absorbs.
+pub(super) fn blast_blocked_fraction(
+    world: &World,
+    physics: &Physics,
+    origin: Vec3,
+    target: Vec3,
+    id: usize,
+) -> Option<f32> {
+    let Some(hit) = physics.projectile_ray(origin, target, &[id]) else {
+        return Some(0.);
+    };
+    let brush = |entity: usize| {
+        world
+            .entities
+            .get(entity)
+            .map_or(entity == usize::MAX, |e| {
+                e.get("model").is_some_and(|m| m.starts_with('*'))
+            })
+    };
+    if brush(hit.entity)
+        || physics
+            .filtered_ray(origin, target, &|entity| entity != id && brush(entity))
+            .is_some()
+    {
+        return None;
+    }
+    match physics.entity_mass(hit.entity) {
+        Some(mass) if mass >= 350. => None,
+        Some(mass) => Some(mass / 350.),
+        None => Some(0.25),
+    }
 }
 
 fn pick_scorch(origin: Vec3, small: bool) -> &'static str {

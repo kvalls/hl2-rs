@@ -400,16 +400,11 @@ impl Projectiles {
             let sounds = scene.sounds.len();
             let args = (center, magnitude, radius, Vec3::Z, attacker);
             self.grenade_explosion(
-                args.0,
-                args.1,
-                args.2,
-                args.3,
-                args.4,
+                args,
                 world,
                 scene,
                 physics,
-                player_feet,
-                player_ducked,
+                (player_feet, player_ducked),
                 &mut damage,
             );
             detonation::explosion_entity_scorch(center, world, physics, &mut self.decals);
@@ -671,41 +666,21 @@ impl Projectiles {
                         };
                         projectile.position = hit.position;
                         let entity = world.entities.get(hit.entity);
-                        let npc = entity.is_some_and(|entity| entity.class().starts_with("npc_"));
-                        if npc && !projectile.hit_entities.contains(&hit.entity) {
-                            let entity = entity.unwrap();
-                            // Avoid repeating this contact in the same tick;
-                            // protected/filtered actors stay solid on later ticks.
+                        if let Some(entity) = entity.filter(|e| {
+                            e.class().starts_with("npc_")
+                                && !projectile.hit_entities.contains(&hit.entity)
+                        }) {
                             excluded.push(hit.entity);
-                            if entity.class() == "npc_strider" {
-                                self.ball_explosion(&projectile, scene, false);
+                            if self.ball_hit_npc(
+                                &mut projectile,
+                                entity,
+                                hit.entity,
+                                world,
+                                scene,
+                                &mut damage,
+                            ) {
                                 alive = false;
                                 break;
-                            }
-                            if entity
-                                .get("damagefilter")
-                                .is_some_and(|name| !name.is_empty())
-                            {
-                                self.diagnostics.unsupported_damage_filters += 1;
-                            } else if ball_dissolves(
-                                world,
-                                entity.class(),
-                                projectile.owner,
-                                scene.globals.is_on("gordon_precriminal")
-                                    || scene.globals.is_on("citizens_passive"),
-                            ) {
-                                projectile.hit_entities.push(hit.entity);
-                                damage.push(Damage {
-                                    target: DamageTarget::Entity(hit.entity),
-                                    amount: 0.,
-                                    kind: crate::player_damage::DMG_DISSOLVE,
-                                    dissolve: true,
-                                    direction: projectile.velocity.normalize_or_zero(),
-                                    origin: projectile.position,
-                                    attacker: projectile.owner,
-                                });
-                                projectile.struck_entity = true;
-                                scene.sounds.push("NPC_CombineBall.KillImpact".into());
                             }
                         }
                         physics.impulse(
@@ -787,6 +762,43 @@ impl Projectiles {
         self.diagnostics.damage_events += damage.len() as u64;
         damage
     }
+    fn ball_hit_npc(
+        &mut self,
+        projectile: &mut Projectile,
+        entity: &modkit_core::Entity,
+        id: usize,
+        world: &World,
+        scene: &mut Scene,
+        damage: &mut Vec<Damage>,
+    ) -> bool {
+        if entity.class() == "npc_strider" {
+            self.ball_explosion(projectile, scene, false);
+            return true;
+        }
+        let filtered = scene.passes_damage_filter(
+            world,
+            id,
+            projectile.owner,
+            crate::player_damage::DMG_DISSOLVE,
+        );
+        let passive =
+            scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
+        if filtered && ball_dissolves(world, entity.class(), projectile.owner, passive) {
+            projectile.hit_entities.push(id);
+            damage.push(Damage {
+                target: DamageTarget::Entity(id),
+                amount: 0.,
+                kind: crate::player_damage::DMG_DISSOLVE,
+                dissolve: true,
+                direction: projectile.velocity.normalize_or_zero(),
+                origin: projectile.position,
+                attacker: projectile.owner,
+            });
+            projectile.struck_entity = true;
+            scene.sounds.push("NPC_CombineBall.KillImpact".into());
+        }
+        false
+    }
     fn ball_explosion(&mut self, projectile: &Projectile, scene: &mut Scene, expired: bool) {
         if expired {
             self.diagnostics.ball_expirations += 1;
@@ -804,146 +816,6 @@ impl Projectiles {
         });
         // Weapon balls expire with effects, not radial blast damage.
         scene.sounds.push("NPC_CombineBall.Explosion".into());
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn grenade_explosion(
-        &mut self,
-        position: Vec3,
-        magnitude: f32,
-        radius: f32,
-        normal: Vec3,
-        attacker: Attacker,
-        world: &World,
-        scene: &mut Scene,
-        physics: &mut Physics,
-        player_feet: Vec3,
-        player_ducked: bool,
-        damage: &mut Vec<Damage>,
-    ) {
-        self.diagnostics.grenade_detonations += 1;
-        self.effect(Effect {
-            id: 0,
-            magnitude,
-            kind: EffectKind::GrenadeExplosion,
-            position,
-            normal,
-            at: scene.time,
-            radius,
-        });
-        scene.sounds.push("BaseExplosionEffect.Sound".into());
-        // The explosion temp entity pushes client ragdolls (C_TEExplosion::AffectRagdolls).
-        scene.ragdoll_impacts.push(crate::ragdolls::Impact::Blast {
-            origin: position,
-            magnitude,
-            radius,
-        });
-        let origin = position + Vec3::Z;
-        if radius <= 0. {
-            return;
-        }
-        for (id, entity) in world.entities.iter().enumerate() {
-            let state = &scene.states[id];
-            if state.killed || !state.enabled {
-                continue;
-            }
-            // prop_physics health comes from prop_data or the health keyvalue; the
-            // entity damage dispatch resolves both and skips unbreakable props.
-            let damageable = entity.class().starts_with("npc_")
-                || crate::brush_solidity::takes_damage(entity.class())
-                || entity.class().starts_with("prop_physics");
-            // BodyTarget, damage filters, water partition and blocked fraction
-            // differ among native classes; supported collision shapes supply a
-            // real closest point rather than an arbitrary origin-only radius.
-            let fallback = || scene.blast_target(entity, id);
-            let target = physics
-                .entity_closest_point(id, origin)
-                .unwrap_or_else(fallback);
-            let delta = target - origin;
-            let mut amount = magnitude * (1. - delta.length() / radius);
-            if amount <= 0. {
-                continue;
-            }
-            match blast_blocked_fraction(world, physics, origin, target, id) {
-                Some(blocked) => amount -= amount * blocked,
-                None => {
-                    self.diagnostics.occluded_blast_targets += 1;
-                    continue;
-                }
-            }
-            physics.impulse(id, delta.normalize_or_zero(), amount);
-            if damageable {
-                if entity
-                    .get("damagefilter")
-                    .is_some_and(|name| !name.is_empty())
-                {
-                    self.diagnostics.unsupported_damage_filters += 1;
-                } else {
-                    damage.push(Damage {
-                        target: DamageTarget::Entity(id),
-                        amount,
-                        kind: crate::player_damage::DMG_BLAST,
-                        dissolve: false,
-                        direction: delta.normalize_or_zero(),
-                        origin,
-                        attacker,
-                    });
-                }
-            }
-        }
-        let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });
-        let mins = player_feet - Vec3::new(16., 16., 0.);
-        let target = origin.clamp(mins, maxs);
-        let amount = magnitude * (1. - origin.distance(target) / radius);
-        if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
-            damage.push(Damage {
-                target: DamageTarget::Player,
-                amount,
-                kind: crate::player_damage::DMG_BLAST,
-                dissolve: false,
-                direction: (target - origin).normalize_or_zero(),
-                origin,
-                attacker,
-            });
-        }
-    }
-}
-/// CGameRules::RadiusDamage line of sight (MASK_RADIUS_DAMAGE, then the CONTENTS_SOLID
-/// re-trace): `None` when the world or a brush entity blocks the blast, else the
-/// fraction of the damage an interposing entity absorbs. The re-trace's
-/// StandardFilterRules skips every non-brush model (props, NPCs) without
-/// CONTENTS_MONSTER, so a prop in the way never shields fully: a physics object absorbs
-/// mass / 350 (all from 350 kg), anything else 25%. Not modeled: the robust NPC edge
-/// spill (sv_robust_explosions) and door classes beyond brush models; the target point
-/// is the closest collision point rather than BodyTarget.
-fn blast_blocked_fraction(
-    world: &World,
-    physics: &Physics,
-    origin: Vec3,
-    target: Vec3,
-    id: usize,
-) -> Option<f32> {
-    let Some(hit) = physics.projectile_ray(origin, target, &[id]) else {
-        return Some(0.);
-    };
-    let brush = |entity: usize| {
-        world
-            .entities
-            .get(entity)
-            .map_or(entity == usize::MAX, |e| {
-                e.get("model").is_some_and(|m| m.starts_with('*'))
-            })
-    };
-    if brush(hit.entity)
-        || physics
-            .filtered_ray(origin, target, &|entity| entity != id && brush(entity))
-            .is_some()
-    {
-        return None;
-    }
-    match physics.entity_mass(hit.entity) {
-        Some(mass) if mass >= 350. => None,
-        Some(mass) => Some(mass / 350.),
-        None => Some(0.25),
     }
 }
 /// Frag grenade motion. Native uses a VPhysics object (w_grenade.phy, surfaceprop
@@ -1282,16 +1154,17 @@ mod tests {
         add(2, 1., 100., 0.);
         physics.refresh_queries();
         let target = Vec3::new(96., 0., 0.);
-        let light = blast_blocked_fraction(&world, &physics, Vec3::ZERO, target, 2).unwrap();
+        let light =
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, target, 2).unwrap();
         assert!((light - 5. / 350.).abs() < 1e-3, "{light}");
         let heavy = Vec3::new(96., 80., 0.);
         assert_eq!(
-            blast_blocked_fraction(&world, &physics, Vec3::ZERO, heavy, 2),
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, heavy, 2),
             None
         );
         let clear = Vec3::new(0., -96., 0.);
         assert_eq!(
-            blast_blocked_fraction(&world, &physics, Vec3::ZERO, clear, 2),
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, clear, 2),
             Some(0.)
         );
     }

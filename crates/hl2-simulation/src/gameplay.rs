@@ -1388,9 +1388,9 @@ impl Inventory {
                     if scene.states.get(id).is_none_or(|s| s.killed) {
                         continue;
                     }
-                    // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
-                    // projectiles, blasts and thrown props (the bolt's force goes too).
-                    if refuse_damage(world, scene, id, damage.attacker) {
+                    // TakeDamage -> PassesDamageFilter: friends or damagefilter refuse damage.
+                    if hits::refuse_filtered_damage(world, scene, id, damage.attacker, damage.kind)
+                    {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
@@ -1918,77 +1918,8 @@ impl Inventory {
         (self.rng as u32 as f32 / u32::MAX as f32) * 2. - 1.
     }
 }
-/// The player's side of `damage_refused` (bullets and clubs: no impact for a friend).
-pub fn player_damage_refused(world: &World, scene: &Scene, id: usize) -> bool {
-    damage_refused(world, scene, id, Attacker::Player)
-}
-/// MyCombatCharacterPointer: the player and live NPCs.
-fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
-    match attacker {
-        Attacker::Player => true,
-        Attacker::Entity(id) => {
-            world
-                .entities
-                .get(id)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-                && scene.states.get(id).is_some_and(|s| !s.killed)
-        }
-        Attacker::None => false,
-    }
-}
-/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
-/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. True when refused.
-pub fn refuse_damage(world: &World, scene: &mut Scene, id: usize, attacker: Attacker) -> bool {
-    if !damage_refused(world, scene, id, attacker) {
-        return false;
-    }
-    if attacker == Attacker::Player {
-        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
-        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
-    }
-    true
-}
-/// CAI_BaseNPC::PassesDamageFilter's friendly rule (retail server.dll FUN_10057d20): NPCs
-/// with bits_CAP_FRIENDLY_DMG_IMMUNE (player companions and the named characters) refuse
-/// damage from another character that likes them (the attacker's IRelationType toward
-/// them is D_LI in the default relationship table; map ai_relationship overrides are not
-/// consulted). The player's damage passes with the debug option; no attacker, the target
-/// itself, props and dead NPCs (their handle is gone) never refuse.
-pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacker) -> bool {
-    use crate::ai::relationships::{classify, Class, Disposition, Relationships};
-    let Some(entity) = world.entities.get(id) else {
-        return false;
-    };
-    let immune = matches!(
-        entity.class(),
-        "npc_citizen"
-            | "npc_alyx"
-            | "npc_barney"
-            | "npc_vortigaunt"
-            | "npc_fisherman"
-            | "npc_kleiner"
-            | "npc_eli"
-            | "npc_mossman"
-            | "npc_monk"
-            | "npc_breen"
-            | "npc_gman"
-            | "npc_dog"
-            | "npc_magnusson"
-    );
-    if !immune || !is_character(world, scene, attacker) {
-        return false;
-    }
-    let precriminal =
-        scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
-    let subject = match attacker {
-        Attacker::Player if scene.player_hurts_friendlies => return false,
-        Attacker::Entity(a) if a == id => return false,
-        Attacker::Entity(a) => classify(world.entities[a].class(), precriminal),
-        _ => Class::Player,
-    };
-    let class = classify(entity.class(), precriminal);
-    subject != Class::None && Relationships::default().get(subject, class).0 == Disposition::LI
-}
+use hits::is_character;
+pub use hits::{damage_refused, player_damage_refused, refuse_damage};
 /// The struck entity's side of one bullet or club hit, shared by the player's weapons
 /// and NPC operators: VPhysicsTakeDamage's force at the hit point (bullets: the ammo's
 /// CalculateBulletDamageForce impulse; melee: damage x ImpulseScale(75, 4), kg in/s with
@@ -2086,9 +2017,9 @@ pub fn apply_hit(
         damage
     };
     let damage = hits::club_damage(e, melee, scene.states[id].value, damage);
-    // TakeDamage -> PassesDamageFilter: the shooter's friends keep their health (TraceAttack
-    // already bled; the player's refusal fires OnDamagedByPlayer / OnDamagedByPlayerSquad).
-    if refuse_damage(world, scene, id, attacker.attacker()) {
+    // TakeDamage -> PassesDamageFilter: the shooter's friends or damagefilter keep health.
+    let kind = hits::bullet_kind(ammo_type, melee);
+    if hits::refuse_filtered_damage(world, scene, id, attacker.attacker(), kind) {
         return false;
     }
     scene.last_npc_hit = Some(NpcHitReport {

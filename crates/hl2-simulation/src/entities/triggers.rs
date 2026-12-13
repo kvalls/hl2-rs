@@ -112,42 +112,6 @@ impl Scene {
         true
     }
 
-    /// CBaseFilter::PassesFilter for a trigger's filter entity: filter_activator_name
-    /// (targetname) and filter_activator_class (classname), with Negated; other filter
-    /// classes (filter_multi, ...) pass, not modeled. `other` usize::MAX is the player.
-    pub(super) fn passes_filter(&self, world: &World, filter: &str, other: usize) -> bool {
-        let Some((_, f)) = world.entities.iter().enumerate().find(|(i, x)| {
-            !self.states[*i].killed
-                && x.class().starts_with("filter_")
-                && x.get("targetname")
-                    .is_some_and(|n| n.eq_ignore_ascii_case(filter))
-        }) else {
-            return true;
-        };
-        // FIELD_BOOLEAN: atoi, so Hammer's "Allow entities that match criteria" is 0.
-        let negated = f
-            .get("Negated")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-            .unwrap_or(0)
-            != 0;
-        let (name, class) = if other == usize::MAX {
-            ("", "player")
-        } else {
-            let o = self.ent(world, other);
-            (o.get("targetname").unwrap_or(""), o.class())
-        };
-        let matched = match f.class() {
-            "filter_activator_name" => f
-                .get("filtername")
-                .is_some_and(|n| !n.is_empty() && n.eq_ignore_ascii_case(name)),
-            "filter_activator_class" => f
-                .get("filterclass")
-                .is_some_and(|c| c.eq_ignore_ascii_case(class)),
-            _ => return true,
-        };
-        matched != negated
-    }
-
     pub(super) fn player_inside(&self, world: &World, id: usize, feet: Vec3) -> bool {
         self.touches(world, id, feet + Vec3::Z * 36., Vec3::new(16., 16., 36.))
     }

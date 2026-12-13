@@ -15,6 +15,7 @@ use source_assets::vpk::Vfs;
 mod ai_turns;
 mod ambient;
 mod brush_triggers;
+mod filters;
 mod lifecycle;
 mod next_script;
 mod outputs;
