@@ -254,3 +254,87 @@ fn trigger_gravity_and_trigger_remove_follow_sdk_rules() {
         .iter()
         .any(|p| p.target == "relay" && p.activator == 1));
 }
+
+#[test]
+fn frozen_dust_uses_brush_volume_and_view_depth() {
+    let world = box_world(vec![entity(
+        "func_dustmotes",
+        "dust",
+        &[
+            ("model", "*1"),
+            ("Frozen", "1"),
+            ("SpawnRate", "5"),
+            ("DistMax", "500"),
+            ("SizeMin", "10"),
+            ("SizeMax", "10"),
+            ("Alpha", "200"),
+            ("Color", "100 50 20"),
+        ],
+    )]);
+    let mut scene = Scene::new(&world);
+    for _ in 0..2 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let mut out = Vec::new();
+    scene.dust.quads(
+        -Vec3::X * 200.,
+        -Vec3::Y,
+        Vec3::Z,
+        &mut out,
+        &mut Vec::new(),
+    );
+    assert_eq!(out.len(), 5);
+    for q in out {
+        let center = (q.positions[0] + q.positions[2]) * 0.5;
+        assert!(center.abs().max_element() <= 32.);
+        assert_eq!(&q.color[..3], &[100, 50, 20]);
+        assert!((100..140).contains(&q.color[3]));
+    }
+}
+
+#[test]
+fn dust_cloud_start_disabled_turn_on_and_drain() {
+    let world = box_world(vec![entity(
+        "func_dustcloud",
+        "cloud",
+        &[
+            ("model", "*1"),
+            ("StartDisabled", "1"),
+            ("SpawnRate", "20"),
+            ("LifetimeMin", "1"),
+            ("LifetimeMax", "1"),
+            ("DistMax", "500"),
+            ("SizeMin", "10"),
+            ("SizeMax", "10"),
+            ("Color", "100 100 100"),
+            ("Alpha", "240"),
+        ],
+    )]);
+    let mut scene = Scene::new(&world);
+    let count = |scene: &Scene| {
+        let mut out = Vec::new();
+        scene.dust.quads(
+            -Vec3::X * 200.,
+            -Vec3::Y,
+            Vec3::Z,
+            &mut out,
+            &mut Vec::new(),
+        );
+        out.len()
+    };
+    let advance = |scene: &mut Scene, n| {
+        for _ in 0..n {
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+    };
+    advance(&mut scene, 20);
+    assert_eq!(count(&scene), 0);
+    scene.send(0, "TurnOn", "");
+    advance(&mut scene, 30);
+    assert!(count(&scene) > 0);
+    scene.send(0, "TurnOff", "");
+    advance(&mut scene, 5);
+    assert!(count(&scene) > 0);
+    advance(&mut scene, 70);
+    assert_eq!(count(&scene), 0);
+}

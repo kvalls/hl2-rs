@@ -1,5 +1,18 @@
 # Performance measurements - 2026-10-05
 
+## Dust, glow coverage and terrain normals (2026-12-13)
+
+Apple M1 Pro CPU and GPU, macOS Metal, release, 1280×800 uncapped with profiling and muted audio. One completed run per view per build. See [validation](validation.md) for the cameras. Times in ms, 675e02ec → updated. These are short controlled observations. Timing variation and concurrent map activity limit comparisons.
+
+| View | Frame mean | Frame p95 | Effects mean |
+| --- | --- | --- | --- |
+| City 17 motes | 4.321 → 4.487 | 6.627 → 6.832 | 0.128 → 0.180 |
+| Prison clouds | 3.175 → 3.192 | 3.672 → 3.808 | 0.154 → 0.207 |
+| Station 05 suit | 7.933 → 7.636 | 8.485 → 8.342 | 0.101 → 0.136 |
+| Outland 06 terrain | 5.468 → 5.305 | 7.928 → 7.796 | 0.080 → 0.068 |
+
+The initial 16-ray grid took effects means to 0.328, 0.380 and 0.302 ms in the first three views. Testing the outer cells first lets a single convex blocker reject the other 12 rays. Different blockers still require interior sampling. Dust reuses material strings and existing batches. The terrain shader shares the first bump's sampler. No new pass. GPU-only cost and audible mixer load **not tested**.
+
 ## Glass edge and piece follow-up (2026-12-12)
 
 Same M1 Pro CPU/GPU, 16 GB, macOS Metal and muted City 17 setup as below. Both builds broke 150 panes. C is the previous glass package (a06f647a source), D adds edges and loose pieces.

@@ -68,6 +68,13 @@ pub(super) fn load_map_sprites(
     for name in hl2_simulation::steam_jets::SteamJets::map_materials(world)
         .chain(glass)
         .chain(splash)
+        .chain(
+            world
+                .entities
+                .iter()
+                .any(hl2_simulation::dust::is_dust)
+                .then(|| hl2_simulation::dust::MATERIAL.to_owned()),
+        )
     {
         if !visuals.sprites.contains_key(&name) && !visuals.errors.contains_key(&name) {
             match load_sprite(vfs, &name) {

@@ -83,11 +83,19 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
                     &[
                         ("origin", "6000 40 0"),
                         ("MaxRange", "100"),
+                        ("ListenFilter", "kleiner_only"),
+                        ("speaker_dsp_preset", "56"),
+                        ("spawnflags", "80"),
                         ("SpeakerName", "speaker"),
                         ("StartDisabled", microphone_disabled),
                     ],
                 ),
                 entity("info_target", "speaker", &[("origin", "20 0 0")]),
+                entity(
+                    "filter_activator_class",
+                    "kleiner_only",
+                    &[("filterclass", "npc_kleiner")],
+                ),
             ],
             ..Default::default()
         };
@@ -105,6 +113,20 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
         scene.send(0, "Start", "");
         scene.tick(&world, Vec3::ZERO, 0.015);
         scene.tick(&world, Vec3::ZERO, 0.1);
+        let origin = scene.sounds[0].origin.unwrap();
+        assert_eq!(origin.x, 6000.);
+        assert!(scene.speakers(&world, Some(1), origin, 0.).is_empty());
+        assert!(scene
+            .speakers(&world, Some(1), origin + Vec3::X * 101., 75.)
+            .is_empty());
+        assert!(scene.speakers(&world, Some(0), origin, 75.).is_empty());
+        let routes = scene.speakers(&world, Some(1), origin, 75.);
+        assert_eq!(routes.len(), usize::from(microphone_disabled == "0"));
+        if let Some(r) = routes.first() {
+            assert!(r.swallow);
+            assert_eq!(r.preset, 56);
+            assert_eq!(r.origin.x, 20.);
+        }
         scene
     };
     let scene = run("0");

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Dust, microphone playback, glow coverage and terrain normals
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Sample brush interiors for motes and clouds, age particles on the scene clock and draw installed sparkles. Use an aspect-correct 4×4 glow proxy for sprites and light glows. Position scene speech and replay the chosen PCM at live microphone speakers with static channels, gain, flags, filters, OnRoutedSound and per-voice DSP. Blend paired terrain normals at the modulated base weight for reflections and flashlight lighting. Read named terrain DX9 blocks and use the installed flat normal where only the upper layer has a bump.
+- Why — Four requested gaps on 675e02ec. The speaker path follows Source SDK game/server/envmicrophone.cpp. Keep one scene caption and lip sync event.
+- Tested how — macOS, `cargo test --locked -p hl2-bevy -p hl2-simulation`, installed asset checks in docs/validation.md, strict Clippy for both packages and all targets, formatting and architecture checks. Packaged coverage, glass, use-deny, movement and flashlight_shadows passed before the final convex occlusion shortcut. Rebuilt and reran five controlled views with that shortcut.
+- Result — 391 host and 1,077 simulation tests passed. Verified 30 active terrain pairs, two commented keys, 119 mote and 53 cloud quads. Station 02 preset 50 started two speakers with listener gains 0.999 and 0.350. The actor's gain was 0.001. Apple M1 Pro CPU/GPU, 1280×800 mean frame ms before → after for motes 4.321 → 4.487, clouds 3.175 → 3.192, lab 7.933 → 7.636, sand 5.468 → 5.305. See docs/performance.md and STATUS.md for costs and rejected captures.
+- Still broken or not tested — Brush visibility approximates depth coverage. No dust wind or directional baked normal lighting. Linear speaker stages approximate the installed chains. No routing for loops, patches or VOX. Muted runs verify voice state only. Unrelated failed sound requests persisted in City 17 (18) and the lab (1), unchanged from baseline. Windows and ordinary play **not tested**.
+- Next — Compare partial glow edges and speaker filtering to retail, then check directional lightmaps.
+
 ## 2026-12-13 — Self-illumination modes and blend modulation
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

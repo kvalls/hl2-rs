@@ -172,6 +172,8 @@ pub struct MaterialData {
     /// WorldVertexTransition (`blend::aux_key`).
     pub aux: Option<Arc<GpuImage>>,
     pub aux_path: Option<String>,
+    pub terrain_ssbump: bool,
+    pub bump2: Option<(String, Arc<GpuImage>)>,
     pub two_texture: Option<TwoTexture>,
     /// WorldVertexTransition `$basetexture2`, blended in by vertex alpha (`blend`).
     pub base2: Option<(String, Arc<GpuImage>)>,
@@ -225,6 +227,8 @@ impl Default for MaterialData {
             self_illum: None,
             aux: None,
             aux_path: None,
+            terrain_ssbump: false,
+            bump2: None,
             two_texture: None,
             base2: None,
             detail: None,
@@ -432,9 +436,16 @@ pub(super) fn definition(vfs: &Vfs, name: &str, depth: usize, hdr: bool) -> Resu
     }
     if !root.key.eq_ignore_ascii_case("patch") {
         let mut properties = material_properties(root.children(), hdr);
-        if root.key.eq_ignore_ascii_case("water")
-            && let Some(dx9) = root.get("Water_DX90")
-        {
+        // Terrain materials can name the DX9 transition shader or its
+        // LightmappedGeneric base for the paired bump and reflection keys.
+        let blocks: &[&str] = if root.key.eq_ignore_ascii_case("WorldVertexTransition") {
+            &["LightmappedGeneric_DX9", "WorldVertexTransition_DX9"]
+        } else if root.key.eq_ignore_ascii_case("water") {
+            &["Water_DX90"]
+        } else {
+            &[]
+        };
+        for dx9 in blocks.iter().filter_map(|name| root.get(name)) {
             properties.extend(direct_properties(dx9.children(), hdr));
         }
         return Ok(Definition {
@@ -536,6 +547,7 @@ pub(super) fn envmap_parameters(
             vector3(v).with_context(|| format!("invalid VMT {key}"))
         })
     };
+    material.terrain_ssbump = blend::dual_normal(definition) && scalar(p, "$ssbump", 0.)? != 0.;
     material.envmap_tint = vector("$envmaptint", 1.)?;
     material.envmap_contrast = vector("$envmapcontrast", 0.)?;
     material.envmap_saturation = vector("$envmapsaturation", 1.)?;
@@ -574,7 +586,7 @@ pub(super) struct EnvmapMask {
 }
 
 /// A $bumpmap undefines $envmapmask; its normals then shape the reflection (except $ssbump,
-/// whose encoding is not decoded yet) and only $normalmapalphaenvmapmask masks by its alpha.
+/// which is decoded only on terrain pairs) and only $normalmapalphaenvmapmask masks by its alpha.
 pub(super) fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)> {
     if let Some(mask) = refract::envmap_mask(definition) {
         return Some(mask);
@@ -585,10 +597,18 @@ pub(super) fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)>
         Some(bump) => {
             let mask = EnvmapMask {
                 alpha: flag("$normalmapalphaenvmapmask"),
-                bump: !flag("$ssbump"),
+                bump: !flag("$ssbump") || blend::dual_normal(definition),
             };
             (mask.alpha || mask.bump).then_some((bump.as_str(), mask))
         }
+        // Some terrain VMTs only name the upper layer's bump.
+        None if blend::dual_normal(definition) => Some((
+            "dev/flat_normal",
+            EnvmapMask {
+                alpha: false,
+                bump: true,
+            },
+        )),
         None => p.get("$envmapmask").map(|mask| {
             (
                 mask.as_str(),
@@ -639,7 +659,7 @@ fn reflection(
         .and_then(|()| load_envmap(vfs, definition, decoded_bytes, (picmip, hdr)));
     let from_sample = envmap_select::reflects_sample(definition);
     let envmap = envmap.and_then(|cube| {
-        if cube.is_none() && !from_sample {
+        if cube.is_none() && !from_sample && !blend::dual_normal(definition) {
             return Ok(None);
         }
         let mask = envmap_mask(definition)

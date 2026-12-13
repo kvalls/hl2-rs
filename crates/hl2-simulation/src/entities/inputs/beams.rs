@@ -44,3 +44,12 @@ pub(super) fn fire(scene: &mut Scene, d: &Delivery) -> bool {
     scene.apply_fire_events();
     handled
 }
+
+pub(super) fn dust(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.states[d.id].enabled = match d.input {
+        "turnon" => true,
+        "turnoff" => false,
+        _ => return false,
+    };
+    true
+}

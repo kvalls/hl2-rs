@@ -116,12 +116,16 @@ pub struct SourceMaterial {
     pub(crate) self_illum: Vec4,
     /// Models: the self-illum Fresnel ramp's scale, bias, exponent and brightness (w 0: none).
     /// WorldVertexTransition: x 1 when `aux` ($blendmodulatetexture) reshapes the blend.
+    /// y selects paired normals (1 XYZ, 2 self-shadowed bump weights).
     #[uniform(0)]
     pub(crate) aux_params: Vec4,
     /// `$selfillummask` or `$blendmodulatetexture`; white when absent.
     #[texture(12)]
     #[sampler(13)]
     pub(crate) aux: Handle<Image>,
+    /// Linear terrain normal, using the primary normal sampler.
+    #[texture(14)]
+    pub(crate) bump2: Handle<Image>,
     /// The flashlight's projected texture (one handle shared by every material).
     #[texture(18)]
     #[sampler(19)]
@@ -210,6 +214,7 @@ impl Default for SourceMaterial {
             self_illum: Vec4::ZERO,
             aux_params: Vec4::ZERO,
             aux: Handle::default(),
+            bump2: Handle::default(),
             flashlight: Handle::default(),
             viewmodel_flashlight: crate::flashlight::ViewmodelLight::default(),
             dynamic: Vec4::new(-1., 0., -1., 0.),

@@ -7,8 +7,7 @@
 //! SF_LIGHTGLOW_DIRECTIONAL (1) it is dark seen from behind its forward. The `Color` input sets
 //! rendercolor.
 //!
-//! Deviations: the obstruction is the host's brush ray (as for env_sprite glows) rather than the
-//! pixel-visibility fraction of a `GlowProxySize` sphere; the HDR colour scale and the client's
+//! Proxy visibility samples world brushes. The HDR colour scale and the client's
 //! PVS activation think are not modeled.
 use crate::entities::number;
 use crate::env_sprite::DrawVariant;
@@ -24,6 +23,7 @@ const OVERLAY_DISTANCE: f32 = 100.;
 
 #[derive(Clone, Debug)]
 struct Glow {
+    proxy: f32,
     horizontal: f32,
     vertical: f32,
     min: f32,
@@ -89,6 +89,7 @@ impl EnvLightGlows {
                 continue;
             }
             let glow = Glow {
+                proxy: crate::env_sprite::proxy_size(e),
                 horizontal: number(e, "HorizontalGlowSize", 0.),
                 vertical: number(e, "VerticalGlowSize", 0.),
                 min: number(e, "MinDist", 0.).trunc(),
@@ -121,7 +122,7 @@ impl EnvLightGlows {
         &self,
         eye: Vec3,
         pose: impl Fn(usize) -> Option<(Vec3, Vec3)>,
-        visible: impl Fn(Vec3) -> bool,
+        visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
         for (&id, glow) in &self.glows {
@@ -129,7 +130,11 @@ impl EnvLightGlows {
                 continue;
             };
             let color = glow.color * glow.fade(eye - origin, forward);
-            if color.length_squared() < 0.00001 || !visible(origin) {
+            if color.length_squared() < 0.00001 {
+                continue;
+            }
+            let color = color * visible(origin, glow.proxy, 1.);
+            if color == Vec3::ZERO {
                 continue;
             }
             let to_glow = (origin - eye).normalize_or_zero();
@@ -184,8 +189,25 @@ mod tests {
 
     fn draw(glows: &EnvLightGlows, eye: Vec3) -> Vec<Quad> {
         let mut out = Vec::new();
-        glows.quads(eye, |_| Some((Vec3::ZERO, Vec3::X)), |_| true, &mut out);
+        glows.quads(eye, |_| Some((Vec3::ZERO, Vec3::X)), |_, _, _| 1., &mut out);
         out
+    }
+
+    #[test]
+    fn partial_proxy_scales_halo_brightness() {
+        let mut glows = EnvLightGlows::default();
+        glows.spawn(&world(&[("GlowProxySize", "12")]));
+        let mut out = Vec::new();
+        glows.quads(
+            Vec3::X * 600.,
+            |_| Some((Vec3::ZERO, Vec3::X)),
+            |_, r, aspect| {
+                assert_eq!((r, aspect), (12., 1.));
+                0.5
+            },
+            &mut out,
+        );
+        assert!(out[0].color[0].abs_diff(128) <= 1);
     }
 
     #[test]
@@ -227,7 +249,7 @@ mod tests {
         glows.quads(
             Vec3::X * 600.,
             |_| Some((Vec3::ZERO, Vec3::X)),
-            |_| false,
+            |_, _, _| 0.,
             &mut out,
         );
         assert!(out.is_empty());

@@ -1,5 +1,13 @@
 # STATUS
 
+## Brush dust, microphone speakers, glow coverage and terrain normals (2026-12-13)
+
+Built on 675e02ec. The macOS release draws both dust classes and uses fractional brush visibility for sprite and light glows. Scene sounds have spatial origins. In a controlled Station 02 run the same speech wave played at both jumbotrons and at the remote actor. The installed terrain scan found 30 active second normals and two commented declarations. Two of the active materials put their normal maps in named DX9 blocks. A test initially missed those blocks and now checks them.
+
+Use the camera positions and commands in [validation](docs/validation.md). Rejected checks included a City 17 baseline that stopped at tick 185 before the tick 245 capture and a Station 02 fly-in that left the Breencast scene inactive. Raising the frame budget and starting the authored scene fixed the checks. The Episode Two opening title and then the train camera prevented inspection of the first map even with an attempted camera disable. The replacement view uses a vertex with intermediate blend alpha on the sand and seaweed surface in ep2_outland_06.
+
+Remaining work includes dust wind, depth-buffer glow visibility and temporal smoothing, directional bump lightmaps, other sound paths and native DSP comparisons. Windows and ordinary playthroughs **not tested**.
+
 ## Self-illumination modes and blend modulation (2026-12-13)
 
 Based on 27e8ca51. `$selfillummask`, `$selfillumfresnel`, `$selfillum_envmapmask_alpha` and WorldVertexTransition

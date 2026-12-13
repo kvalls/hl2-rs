@@ -63,6 +63,7 @@ impl Pcm {
 }
 
 struct VoiceState {
+    filter: Option<super::speaker::Filter>,
     pcm: Pcm,
     /// Source frames played (fractional while pitch-shifted).
     position: f64,
@@ -111,7 +112,12 @@ impl VoiceState {
             } else {
                 index
             };
-            let [l, r] = if self.fold_mono && self.pcm.channels == 2 {
+            let [l, r] = if let Some(filter) = &mut self.filter {
+                let mono = |i| (self.pcm.sample(i, 0) + self.pcm.sample(i, 1)) * 0.5;
+                let a = mono(index);
+                let value = filter.process(a + (mono(next) - a) * t);
+                [gl * value, gr * value]
+            } else if self.fold_mono && self.pcm.channels == 2 {
                 let sl0 = self.pcm.sample(index, 0);
                 let sr0 = self.pcm.sample(index, 1);
                 let sl1 = self.pcm.sample(next, 0);
@@ -216,10 +222,19 @@ impl Mixer {
         self.lock().room.set(preset, volume);
     }
     pub fn play(&self, pcm: Pcm, start: Start) -> Voice {
+        self.play_filtered(pcm, None, start)
+    }
+    pub(super) fn play_filtered(
+        &self,
+        pcm: Pcm,
+        filter: Option<super::speaker::Filter>,
+        start: Start,
+    ) -> Voice {
         let mut shared = self.lock();
         let id = shared.next_id;
         shared.next_id += 1;
         let state = VoiceState {
+            filter,
             pcm,
             position: 0.,
             speed: start.speed,

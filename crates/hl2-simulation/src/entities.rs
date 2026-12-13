@@ -11,6 +11,8 @@ mod npc_damage;
 pub use npc_damage::NpcDamage;
 mod color_correction;
 mod inputs;
+mod microphones;
+pub use microphones::Speaker;
 mod io;
 mod io_trace;
 pub use io_trace::IoTrace;
@@ -445,6 +447,8 @@ pub struct Scene {
     pub env_sparks: crate::env_spark::EnvSparks,
     pub env_splashes: crate::water_splash::EnvSplashes,
     pub lightglows: crate::env_lightglow::EnvLightGlows,
+    microphones: Vec<microphones::Mic>,
+    pub dust: crate::dust::Dust,
     pub steam_jets: crate::steam_jets::SteamJets,
     pub env_fires: crate::env_fire::EnvFires,
     /// func_breakable_surf windows (breakable glass).
@@ -811,6 +815,7 @@ impl Scene {
         }
         self.player_feet = player_feet;
         self.tick_environment(world, dt);
+        self.dust.tick(world, &self.states, dt);
         for id in 0..world.entities.len() {
             let e = self.ent(world, id);
             if self.states[id].killed {

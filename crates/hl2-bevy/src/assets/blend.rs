@@ -55,6 +55,14 @@ pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
         .then_some("$selfillummask")
 }
 
+/// A terrain pair shares the first bump's linear reflection-mask slot.
+/// Self-shadowed bump maps encode directional weights, not XYZ normals.
+pub(super) fn dual_normal(def: &Definition) -> bool {
+    def.shader.eq_ignore_ascii_case("WorldVertexTransition")
+        && def.properties.contains_key("$basetexture2")
+        && def.properties.contains_key("$bumpmap2")
+}
+
 /// Loads the extra texture (`aux_key`) into `material`.
 pub(super) fn load_aux(
     vfs: &Vfs,
@@ -63,6 +71,15 @@ pub(super) fn load_aux(
     textures: Textures,
     quality: (i32, bool),
 ) -> Result<()> {
+    if dual_normal(definition) {
+        material.bump2 = named_texture(
+            vfs,
+            definition,
+            "$bumpmap2",
+            (&mut *textures.0, &mut *textures.1),
+            quality,
+        )?;
+    }
     let Some(key) = aux_key(definition) else {
         return Ok(());
     };
@@ -115,6 +132,78 @@ mod tests {
     }
 
     #[test]
+    fn terrain_normals_accept_flat_base_and_directional_encoding() {
+        let mut def = definition(
+            "WorldVertexTransition",
+            &["$basetexture2", "$bumpmap", "$bumpmap2"],
+        );
+        assert!(super::dual_normal(&def));
+        def.properties.insert("$ssbump".into(), "1".into());
+        assert!(super::super::envmap_mask(&def).unwrap().1.bump);
+        def.properties.remove("$ssbump");
+        def.properties.remove("$bumpmap");
+        assert_eq!(
+            super::super::envmap_mask(&def).unwrap().0,
+            "dev/flat_normal"
+        );
+        def.properties.remove("$basetexture2");
+        assert!(!super::dual_normal(&def));
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Episode Two copy"]
+    fn owned_outland_terrain_has_two_linear_normals() {
+        let root = source_assets::install::discover().unwrap();
+        let loaded = crate::assets::load(&root, "ep2", "ep2_outland_06").unwrap();
+        let material = &loaded.materials["nature/blendsandweed005a"];
+        assert!(material.envmap_bump && material.envmap_mask.is_some() && material.base2.is_some());
+        let (path, image) = material.bump2.as_ref().unwrap();
+        assert!(path.ends_with("nature/seaweed002a_normal.vtf") && image.width > 0);
+    }
+
+    #[test]
+    #[ignore = "requires owned installed terrain materials"]
+    fn owned_terrain_normal_pairs_resolve() {
+        let root = source_assets::install::discover().unwrap();
+        let mut count = 0;
+        for game in ["hl2", "episodic", "ep2", "lostcoast"] {
+            let vfs = source_assets::vpk::Vfs::mount_game(&root, game).unwrap();
+            for path in vfs.list_game_files(game, "materials/", ".vmt") {
+                if !path.contains("/blend") && !path.ends_with("canal_reeds.vmt") {
+                    continue;
+                }
+                let name = path
+                    .trim_start_matches("materials/")
+                    .trim_end_matches(".vmt");
+                let bytes = vfs.read(&path).unwrap().unwrap();
+                let text = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
+                if !text.contains("worldvertextransition")
+                    || !text
+                        .lines()
+                        .any(|line| line.split("//").next().unwrap_or("").contains("$bumpmap2"))
+                {
+                    continue;
+                }
+                let def = super::super::definition(&vfs, name, 0, true)
+                    .unwrap_or_else(|err| panic!("{game} {name}: {err}"));
+                assert!(super::dual_normal(&def), "{game} {name}");
+
+                let (first, _) = super::super::envmap_mask(&def).unwrap();
+                for texture in [first, def.properties["$bumpmap2"].as_str()] {
+                    let asset = super::asset_path(texture, ".vtf").unwrap();
+                    assert!(
+                        vfs.read_prefix(&asset, 4).unwrap().is_some(),
+                        "{game} {name} {asset}"
+                    );
+                }
+                count += 1;
+            }
+        }
+        println!("terrain pairs: {count}");
+        assert!(count >= 30);
+    }
+
+    #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_canal_displacement_material_has_its_second_base() {
         let root = source_assets::install::discover().unwrap();
@@ -128,6 +217,10 @@ mod tests {
         let (path, image) = material.base2.as_ref().expect("its $basetexture2");
         assert!(path.ends_with("nature/mudfloor002a.vtf"), "{name}: {path}");
         assert!(image.width > 0 && material.base.is_some());
+        assert!(
+            material.bump2.is_some() && material.envmap_bump,
+            "DX9 bump pair"
+        );
         // The compiler's brush version drops the second texture.
         let patched = loaded
             .materials

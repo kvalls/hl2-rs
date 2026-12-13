@@ -65,6 +65,7 @@ impl DspPreset {
 #[derive(Clone, Debug, Default)]
 pub struct DspPresets {
     presets: HashMap<u16, DspPreset>,
+    speakers: HashMap<u16, Vec<SpeakerStage>>,
 }
 
 impl DspPresets {
@@ -78,6 +79,7 @@ impl DspPresets {
     pub fn parse(text: &str) -> Self {
         let tokens = tokenize(text);
         let mut presets = HashMap::new();
+        let mut speakers = HashMap::new();
         let mut i = 0;
         while i < tokens.len() {
             if tokens[i] != "{" {
@@ -110,12 +112,22 @@ impl DspPresets {
                 i += 1;
             }
             if let Some(preset) = build_preset(&header, &blocks) {
+                let stages: Vec<_> = blocks
+                    .iter()
+                    .filter_map(|b| SpeakerStage::parse(b))
+                    .collect();
+                if !stages.is_empty() {
+                    speakers.insert(preset.id, stages);
+                }
                 presets.insert(preset.id, preset);
             }
         }
-        Self { presets }
+        Self { presets, speakers }
     }
 
+    pub fn speaker(&self, id: u16) -> &[SpeakerStage] {
+        self.speakers.get(&id).map_or(&[], Vec::as_slice)
+    }
     pub fn get(&self, id: u16) -> DspPreset {
         if id == 0 {
             return DspPreset::off();
@@ -128,6 +140,49 @@ impl DspPresets {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum SpeakerStage {
+    Amp {
+        gain: f32,
+        threshold: f32,
+        mix: f32,
+    },
+    Band {
+        center: f32,
+        width: f32,
+        gain: f32,
+    },
+    Delay {
+        ms: f32,
+        feedback: f32,
+        gain: f32,
+        cutoff: f32,
+    },
+}
+impl SpeakerStage {
+    fn parse(b: &[String]) -> Option<Self> {
+        let n = |i| num(b, i, 0.);
+        match (b.first()?.as_str(), b.get(1)?.as_str()) {
+            ("AMP", _) => Some(Self::Amp {
+                gain: n(1),
+                threshold: n(2).max(0.),
+                mix: n(3).clamp(0., 1.),
+            }),
+            ("FLT", "BP") => Some(Self::Band {
+                center: n(2),
+                width: n(3),
+                gain: n(5),
+            }),
+            ("DLY", "PLAIN") => Some(Self::Delay {
+                ms: n(2),
+                feedback: n(3).clamp(0., 0.99),
+                gain: n(4),
+                cutoff: n(6),
+            }),
+            _ => None,
+        }
+    }
+}
 fn num(tokens: &[String], idx: usize, default: f32) -> f32 {
     tokens
         .get(idx)
@@ -260,6 +315,27 @@ mod tests {
 }
 "#;
 
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_speaker_chains() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let presets = DspPresets::load(&vfs);
+        assert!(presets.speaker(50).is_empty());
+        assert!(matches!(
+            presets.speaker(56),
+            [
+                SpeakerStage::Amp { .. },
+                SpeakerStage::Amp { .. },
+                SpeakerStage::Band { .. },
+                ..
+            ]
+        ));
+        assert!(presets
+            .speaker(57)
+            .iter()
+            .any(|s| matches!(s, SpeakerStage::Delay { .. })));
+    }
     #[test]
     fn dsp_presets_parse_and_compute_send_gain() {
         let presets = DspPresets::parse(SAMPLE);

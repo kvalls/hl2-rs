@@ -1,5 +1,19 @@
 # Local validation — 2026-10-05
 
+## Dust, loudspeakers, glow proxies and terrain (2026-12-13)
+
+Use the installed game on macOS and a release package at 1280×800 with `--mute --background --no-setup --uncapped --profile`. Fly to each eye at tick 1. Angles below give yaw then pitch in degrees.
+
+| Map | Eye and angles | Check |
+| --- | --- | --- |
+| d3_c17_08 | -1150 -1580 20, 0 0 | At tick 245 the effects report counts visible dust quads. |
+| d2_prison_08 | 1064 520 1048, 90 0 | Run `ent_fire teleport_assault_door_L_smoke TurnOn` with cheats at tick 1. Check the cloud at tick 245. |
+| d1_trainstation_02 | -3753 -2290 469, -90 0 | Run `ent_fire lcs_tv_breencast Start` with cheats. At tick 275 check two speaker plays under preset 50 and three distances for the same speech wave. |
+| d1_trainstation_05 | -6350 -1606 50, 180 -5 | Inspect the suit sprite at tick 150. Unit tests cover the partial edge fractions. |
+| ep2_outland_06 | 2112 2982 -191, 90 -46 | Use `--no-hud` and `sv_cheats 1; impulse 101; impulse 100`. Inspect the sand and seaweed transition at tick 135. |
+
+Run `cargo test --locked -p hl2-bevy -p hl2-simulation --lib -- --include-ignored owned_terrain_normal_pairs owned_outland_terrain owned_canal_displacement owned_speaker_chains`. Expect active texture pairs to resolve, the Canal and Outland map workers to load both bumps, preset 50 to pass through, 56 to filter and 57 to include delay.
+
 ## Message and Use sounds (2026-12-12)
 
 On macOS, `cargo test --locked -p hl2-simulation -p hl2-bevy` passed 1,054 and 379 tests. `cargo test --locked -p hl2-bevy message_wave_is_prepared -- --ignored` verified an installed wave in a synthetic env_message plan. Simulation tests cover default volume, attenuation levels 50/66/75/0, once removal, output delivery, held Use and death.

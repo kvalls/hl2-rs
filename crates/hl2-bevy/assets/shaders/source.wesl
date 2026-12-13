@@ -19,6 +19,7 @@ import bevy_pbr::render::clustered_forward;
 // $selfillummask on models, $blendmodulatetexture on WorldVertexTransition.
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var aux_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(13) var aux_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(14) var bump2_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(15) var envmap_mask_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(16) var envmap_mask_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(18) var flashlight_texture: texture_2d<f32>;
@@ -96,7 +97,15 @@ fn light_spot(slot: i32, i: u32) -> vec4<f32> {
 // Tangent frame along the texture's s/t axes from screen-space derivatives (no per-vertex
 // tangents): SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
 // GetBumpNormals orients that frame with s and t, flipping it on left-handed faces.
-@if(SOURCE_ENVMAP)
+// Directional bump weights project onto the SDK tangent-space basis.
+fn tangent_normal(encoded: vec3<f32>, layer: f32) -> vec3<f32> {
+    if layer >= 0.0 && material.aux_params.y > 1.5 {
+        return vec3(0.408248 * (2.0 * encoded.r - encoded.g - encoded.b),
+                    0.707107 * (encoded.g - encoded.b),
+                    0.577350 * (encoded.r + encoded.g + encoded.b));
+    }
+    return encoded * 2.0 - 1.0;
+}
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
     let p = mesh.world_position.xyz;
     let dp1 = dpdx(p);
@@ -107,21 +116,24 @@ fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
     let dp1perp = cross(n, dp1);
     let s = dp2perp * duv1.x + dp1perp * duv2.x;
     let t = dp2perp * duv1.y + dp1perp * duv2.y;
-    if dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
+    if dot(bump, bump) < 1e-10 || dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
     return normalize(bump.x * normalize(s) + bump.y * normalize(t) + bump.z * n);
 }
 @if(SOURCE_ENVMAP)
-fn envmap_specular(mesh: VertexOutput, base_alpha: f32) -> vec3<f32> {
+fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32> {
     // specularFactor: $normalmapalphaenvmapmask (bump alpha), $envmapmask (RGB) and
     // $basealphaenvmapmask (1 - base alpha). Masks and bump maps use the base UVs.
     let flags = u32(material.envmap_saturation.w + 0.5);
-    let mask = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+    var mask = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+    if layer >= 0.0 {
+        mask = mix(mask, textureSample(bump2_texture, envmap_mask_sampler, mesh.uv), layer);
+    }
     var factor = vec3(1.0);
     if (flags & 4u) != 0u { factor *= mask.a; }
     if (flags & 2u) != 0u { factor *= mask.rgb; }
     if (flags & 1u) != 0u { factor *= 1.0 - base_alpha; }
     var n = normalize(mesh.world_normal);
-    if (flags & 8u) != 0u { n = bump_normal(mesh, n, mask.rgb * 2.0 - 1.0); }
+    if (flags & 8u) != 0u { n = bump_normal(mesh, n, tangent_normal(mask.rgb, layer)); }
     let to_eye = view.world_position - mesh.world_position.xyz;
     let r = 2.0 * dot(n, to_eye) * n - to_eye;
     var spec = min(textureSample(envmap_texture, envmap_sampler, vec3(r.x, -r.z, r.y)).rgb, vec3(16.0));
@@ -204,7 +216,7 @@ fn refract(mesh: VertexOutput) -> vec4<f32> {
     var alpha = normal.a;
     @if(SOURCE_ENVMAP) {
         if material.envmap_tint.w > 0.5 {
-            rgb += envmap_specular(mesh, 1.0) * view.exposure;
+            rgb += envmap_specular(mesh, 1.0, -1.0) * view.exposure;
             alpha = 1.0;
         }
     }
@@ -437,6 +449,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         return vec4(mod_rgb, 1.0);
     }
     var vertex_color = mesh.color;
+    var normal_layer = -1.0;
     if material.parameters.w > 2.5 {
         // The glass mesh keeps both original UV sets. RG orients the edge
         // inside the atlas tile selected by B. Solid strips have B = 255.
@@ -451,7 +464,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     } else if material.parameters.w > 1.5 {
         // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h): the second base, at the
         // same coordinates, by the vertex alpha a displacement vertex carries; alpha too.
-        base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), second_base_blend(mesh));
+        let weight = second_base_blend(mesh);
+        if material.aux_params.y > 0.5 { normal_layer = weight; }
+        base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), weight);
     }
     let base_alpha = base.a;
     var eye = false;
@@ -550,7 +565,13 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     if lparams.w < 0.5 && has_spot_lights() {
-        let beam = flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
+        var face = normalize(mesh.world_normal);
+        if normal_layer >= 0.0 {
+            let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+            let second = textureSample(bump2_texture, envmap_mask_sampler, mesh.uv);
+            face = bump_normal(mesh, face, tangent_normal(mix(first.rgb, second.rgb, normal_layer), normal_layer));
+        }
+        let beam = flashlight(mesh.world_position, face, mesh.position.xy);
         if any(beam > vec3(0.0)) {
             // The flashlight adds light to albedo. Baked vertex light only affects the base pass.
             @if(SOURCE_DETAIL) {
@@ -575,7 +596,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     @if(SOURCE_ENVMAP) {
         if material.envmap_tint.w > 0.5 {
-            rgb += envmap_specular(mesh, base_alpha);
+            rgb += envmap_specular(mesh, base_alpha, normal_layer);
         }
     }
     if !no_fog {

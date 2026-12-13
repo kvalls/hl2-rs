@@ -113,6 +113,8 @@ pub(super) fn present_layers(
         quads,
         viewmodel_quads,
         quad_gpu,
+        dust_quads,
+        dust_materials,
         ..
     } = effects;
     quad_gpu.begin_frame();
@@ -124,6 +126,11 @@ pub(super) fn present_layers(
         (materials, additive),
         None,
     );
+    // The draw batches now own the geometry. Reuse the dust material strings
+    // instead of allocating hundreds each frame before the source quads clear.
+    for q in &mut source.quads[dust_quads.clone()] {
+        dust_materials.push(std::mem::take(&mut q.material));
+    }
     // Viewmodel quads (placed against the gun) are never batched by material, only run.
     let unbatched = BTreeSet::new();
     viewmodel_quads.draw(

@@ -4,10 +4,10 @@
 //! size of its texture times `scale`, additive with rendercolor x renderamt:
 //! kRenderTransAdd (5) depth-tested; kRenderGlow (3) without depth test, faded by
 //! (1200 / distance)^2 (at most 1), hidden when the world blocks the eye's line to it (the
-//! pixel-visibility query, here one brush ray) and grown by distance / 200 so it keeps its
+//! pixel-visibility query, sampled across GlowProxySize) and grown by distance / 200 so it keeps its
 //! screen size; kRenderWorldGlow (9) fades and hides the same but keeps its world size, as does
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
-//! render modes, frame animation, the proxy size and the HDR color scale are not modeled.
+//! render modes, frame animation, and the HDR color scale are not modeled.
 use crate::entities::number;
 use crate::projectile_visuals::Quad;
 use glam::Vec3;
@@ -44,6 +44,7 @@ struct Sprite {
     scale: f32,
     mode: u8,
     /// kRenderFxNoDissipation: no distance fade or growth.
+    proxy: f32,
     steady: bool,
     color: [f32; 3],
     on: bool,
@@ -103,6 +104,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
             .filter(|&s| s > 0.)
             .unwrap_or(1.),
         mode,
+        proxy: proxy_size(e),
         steady: number(e, "renderfx", 0.) as u8 == NO_DISSIPATION,
         color: (rgb / 255. * alpha).to_array(),
         on: !named || number(e, "spawnflags", 0.) as u32 & STARTON != 0,
@@ -139,7 +141,7 @@ impl EnvSprites {
         (eye, right, up): (Vec3, Vec3, Vec3),
         position: impl Fn(usize) -> Option<Vec3>,
         size: impl Fn(&str) -> Option<(f32, f32)>,
-        visible: impl Fn(Vec3) -> bool,
+        visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
         for (&id, s) in &self.sprites {
@@ -151,11 +153,12 @@ impl EnvSprites {
             let distance = center.distance(eye);
             let (mut scale, mut blend) = (s.scale, 1.);
             if s.mode != ADD {
-                if distance <= 0. || !visible(center) {
+                blend = visible(center, s.proxy, width / height.max(1.));
+                if distance <= 0. || blend <= 0. {
                     continue;
                 }
                 if !s.steady {
-                    blend = (1200. * 1200. / (distance * distance)).min(1.);
+                    blend *= (1200. * 1200. / (distance * distance)).min(1.);
                     if s.mode == GLOW {
                         scale *= distance / 200.;
                     }
@@ -181,6 +184,10 @@ impl EnvSprites {
             });
         }
     }
+}
+
+pub(crate) fn proxy_size(e: &Entity) -> f32 {
+    number(e, "GlowProxySize", 2.).clamp(0., 64.)
 }
 
 #[cfg(test)]
@@ -230,7 +237,7 @@ mod tests {
         let at = |id: usize| Some(world.entities[id].origin());
         let size = |_: &str| Some((32., 32.));
         let mut out = Vec::new();
-        sprites.quads(view, at, size, |_| true, &mut out);
+        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
         // Only the unnamed additive one shows, half bright, 32 units across.
         assert_eq!(out.len(), 1);
         assert_eq!(
@@ -241,7 +248,7 @@ mod tests {
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
         assert!(sprites.input(0, "showsprite"));
         out.clear();
-        sprites.quads(view, at, size, |_| true, &mut out);
+        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
         // The glow at 400 units is twice its texture size, without depth test.
         let glow = out
             .iter()
@@ -249,16 +256,30 @@ mod tests {
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 64.).abs() < 1e-3);
         out.clear();
-        sprites.quads(view, at, size, |p| p.z > 50., &mut out);
+        sprites.quads(
+            view,
+            at,
+            size,
+            |p, _, _| u8::from(p.z > 50.) as f32,
+            &mut out,
+        );
         assert_eq!(out.len(), 1);
         // kRenderFxNoDissipation keeps the world size.
         sprites.sprites.get_mut(&0).expect("glow").steady = true;
         out.clear();
-        sprites.quads(view, at, size, |_| true, &mut out);
+        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
         let glow = out
             .iter()
             .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 32.).abs() < 1e-3);
+        let full = glow.color[0];
+        out.clear();
+        sprites.quads(view, at, size, |_, _, _| 0.5, &mut out);
+        let dim = out
+            .iter()
+            .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
+            .unwrap();
+        assert!(dim.color[0].abs_diff(full / 2) <= 1);
     }
 }

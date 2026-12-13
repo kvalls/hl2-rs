@@ -154,6 +154,7 @@ struct NormalPlan {
     base: Result<String, String>,
     base2: Option<Result<String, String>>,
     aux: Option<Result<String, String>>,
+    bump2: Option<Result<String, String>>,
     envmap_err: Option<String>,
     envmap_key: Option<String>,
     from_sample: bool,
@@ -326,6 +327,11 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         })
     };
     let base2 = planned("$basetexture2", jobs);
+    let bump2 = if super::blend::dual_normal(&def) {
+        planned("$bumpmap2", jobs)
+    } else {
+        None
+    };
     let aux = super::blend::aux_key(&def).and_then(|key| planned(key, jobs));
     let (envmap_err, envmap_key, from_sample, mask) =
         plan_reflection(name, &def, &mut material, hdr, jobs);
@@ -363,6 +369,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
             base,
             base2,
             aux,
+            bump2,
             envmap_err,
             envmap_key,
             from_sample,
@@ -493,7 +500,9 @@ fn plan_reflection(
         Err(e) => return (Some(format!("{name}: envmap: {e:#}")), None, false, None),
     };
     let from_sample = envmap_select::reflects_sample(def);
-    let mask = if material.water.is_none() && (envmap_key.is_some() || from_sample) {
+    let mask = if material.water.is_none()
+        && (envmap_key.is_some() || from_sample || super::blend::dual_normal(def))
+    {
         envmap_mask(def).map(|(texture, kind)| {
             let res = asset_path(texture, ".vtf").map_err(|e| format!("{name}: envmap: {e:#}"));
             if let Ok(path) = &res {
@@ -855,6 +864,7 @@ fn assemble_normal(
         .map_err(|err| errors.push(err))
         .ok()
     };
+    material.bump2 = plan.bump2.and_then(|res| take(res, "$bumpmap2"));
     if let Some(res) = plan.base2 {
         material.base2 = take(res, "$basetexture2");
     }
@@ -868,7 +878,7 @@ fn assemble_normal(
     }
     if let Some(err) = plan.envmap_err {
         errors.push(err);
-    } else if plan.envmap_key.is_some() || plan.from_sample {
+    } else if plan.envmap_key.is_some() || plan.from_sample || material.bump2.is_some() {
         let cube = plan
             .envmap_key
             .map(|key| {

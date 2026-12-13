@@ -40,39 +40,32 @@ pub(super) fn env_sprites(
     let up = right.cross(forward).normalize_or(glam::Vec3::Z);
     let states = &game.scene.states;
     let source = &mut effects.source;
+    let before = source.quads.len();
+    game.scene.dust.quads(
+        eye,
+        right,
+        up,
+        &mut source.quads,
+        &mut effects.dust_materials,
+    );
+    effects.dust_quads = before..source.quads.len();
     let sprites = &source.sprites;
     let size = |m: &str| {
         let image = &sprites.get(m)?.image;
         Some((f32::from(image.width), f32::from(image.height)))
     };
     let position = |id: usize| states.get(id).filter(|s| !s.killed).map(|s| s.origin);
-    let visible = |p: glam::Vec3| {
-        physics
-            .brush_ray(eye, p)
-            .is_none_or(|hit| hit.distance(p) < 8.)
+    let visible = |p, r, a| {
+        proxy_fraction(eye, right, up, p, r, a, |target| {
+            physics.brush_occluder(eye, target)
+        })
     };
     game.scene
         .sprites
         .quads((eye, right, up), position, size, visible, &mut source.quads);
-}
-
-/// env_lightglow halos this frame, hidden where the world blocks the line to them.
-pub(super) fn env_lightglows(
-    game: &Gameplay,
-    effects: &mut Effects,
-    physics: &hl2_simulation::physics::Physics,
-    view: ([f32; 3], glam::Vec3),
-) {
-    let (eye, _) = effect_view(game, view);
-    let states = &game.scene.states;
     let pose = |id: usize| {
         let s = states.get(id).filter(|s| !s.killed)?;
         Some((s.origin, s.rotation * glam::Vec3::X))
-    };
-    let visible = |p: glam::Vec3| {
-        physics
-            .brush_ray(eye, p)
-            .is_none_or(|hit| hit.distance(p) < 8.)
     };
     game.scene
         .lightglows
@@ -188,4 +181,92 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
                 ));
         }
     }
+}
+
+// SDK c_pixel_visibility.cpp places a view-parallel rectangle one radius
+// toward the eye. Integrate equal-area cells with the existing collision query.
+fn proxy_fraction<T: Eq>(
+    eye: glam::Vec3,
+    right: glam::Vec3,
+    up: glam::Vec3,
+    center: glam::Vec3,
+    radius: f32,
+    aspect: f32,
+    occluder: impl Fn(glam::Vec3) -> Option<T>,
+) -> f32 {
+    let delta = center - eye;
+    if delta.dot(up.cross(right)) <= 0. {
+        return 0.;
+    }
+    if radius <= 0. {
+        return u8::from(occluder(center).is_none()) as f32;
+    }
+    if delta.length_squared() <= radius * radius {
+        return 1.;
+    }
+    let base = center - delta.normalize() * radius;
+    let span = radius * std::f32::consts::FRAC_1_SQRT_2;
+    let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
+    // A single convex brush covering the four outer cell centers also
+    // covers every interior sample. Different brushes can leave a gap.
+    let corners = [
+        sample(-0.75, -0.75),
+        sample(-0.75, 0.75),
+        sample(0.75, -0.75),
+        sample(0.75, 0.75),
+    ];
+    if corners[0].is_some() && corners[1..].iter().all(|c| *c == corners[0]) {
+        return 0.;
+    }
+    let mut count = corners.iter().filter(|c| c.is_none()).count();
+    for x in [-0.25, 0.25] {
+        for y in [-0.75, -0.25, 0.25, 0.75] {
+            count += usize::from(sample(x, y).is_none());
+        }
+        for y in [-0.75, 0.75] {
+            count += usize::from(sample(y, x).is_none());
+        }
+    }
+    count as f32 / 16.
+}
+
+#[test]
+fn proxy_area_crosses_an_occluding_edge() {
+    use glam::Vec3;
+    let coverage = |radius, edge| {
+        proxy_fraction(
+            Vec3::ZERO,
+            -Vec3::Y,
+            Vec3::Z,
+            Vec3::X * 100.,
+            radius,
+            1.,
+            |p| (p.y >= edge).then_some(()),
+        )
+    };
+    assert_eq!(coverage(8., 0.), 0.5);
+    assert_eq!(coverage(8., 2.), 0.75);
+    assert_eq!(coverage(2., 2.), 1.);
+    assert_eq!(coverage(2., -2.), 0.);
+    let gap = proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, Vec3::X * 100., 8., 1., |p| {
+        (p.y.abs() > 2.).then_some(p.y.is_sign_negative())
+    });
+    assert_eq!(gap, 0.5);
+    let calls = std::cell::Cell::new(0);
+    assert_eq!(
+        proxy_fraction(
+            Vec3::ZERO,
+            -Vec3::Y,
+            Vec3::Z,
+            Vec3::X * 100.,
+            8.,
+            1.,
+            |_| {
+                calls.set(calls.get() + 1);
+                Some(0)
+            }
+        ),
+        0.
+    );
+    assert_eq!(calls.get(), 4);
 }

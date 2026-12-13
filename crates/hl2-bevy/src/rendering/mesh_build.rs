@@ -440,6 +440,14 @@ fn build_draw_material(
         && definition.two_texture.is_none()
     {
         material.parameters.w = material::BLEND_SECOND_BASE;
+        if let (Some(first), Some(second)) = (
+            cx.uploaded.envmap_masks.get(name),
+            cx.uploaded.bumps2.get(name),
+        ) {
+            material.envmap_mask = first.clone();
+            material.bump2 = second.clone();
+            material.aux_params.y = if definition.terrain_ssbump { 2. } else { 1. };
+        }
     }
     reflections.bind(&mut material, name, is_model, reflects);
     material::bind_aux(

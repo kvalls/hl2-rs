@@ -290,6 +290,16 @@ impl Physics {
     /// MASK_SOLID_BRUSHONLY: where a trace from `start` to `end` meets the world's solid
     /// brushes, which alone stop it (a point_spotlight's beam).
     pub fn brush_ray(&self, start: Vec3, end: Vec3) -> Option<Vec3> {
+        self.brush_hit(start, end).map(|(_, p)| p)
+    }
+
+    /// Identity of the first solid convex brush, for testing whether a single
+    /// occluder covers the entire hull of a set of rays from one eye.
+    pub fn brush_occluder(&self, start: Vec3, end: Vec3) -> Option<impl Eq> {
+        self.brush_hit(start, end).map(|(id, _)| id)
+    }
+
+    fn brush_hit(&self, start: Vec3, end: Vec3) -> Option<(ColliderHandle, Vec3)> {
         const MASK_SOLID_BRUSHONLY: u32 = 0x400b;
         let delta = end - start;
         let length = delta.length();
@@ -302,7 +312,7 @@ impl Physics {
                 .get(&handle)
                 .is_some_and(|contents| contents & MASK_SOLID_BRUSHONLY != 0)
         };
-        let (_, toi) = self
+        let (id, toi) = self
             .queries(
                 QueryFilter::default()
                     .groups(QUERY_GROUPS)
@@ -310,7 +320,7 @@ impl Physics {
                     .predicate(&predicate),
             )
             .cast_ray(&Ray::new(vector(start), direction), length * SCALE, true)?;
-        Some(start + direction * (toi / SCALE))
+        Some((id, start + direction * (toi / SCALE)))
     }
     /// The `.phy` surfaceprop of the static prop a trace hit (`World::model_surfaceprops`):
     /// its hull can sit off its drawn mesh (a bench's curved back, a tree's trunk), so the

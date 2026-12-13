@@ -277,6 +277,7 @@ pub(crate) fn test_material() -> SourceMaterial {
         self_illum: Vec4::ZERO,
         aux_params: Vec4::ZERO,
         aux: Handle::default(),
+        bump2: Handle::default(),
         flashlight: Handle::default(),
         viewmodel_flashlight: crate::flashlight::ViewmodelLight::default(),
         dynamic: Vec4::new(-1., 0., -1., 0.),

@@ -15,6 +15,7 @@ mod cues;
 pub(crate) mod mixer;
 mod playback;
 mod room;
+mod speaker;
 mod wav;
 use playback::{PlayerUpdateCtx, update_player};
 #[cfg(test)]
@@ -91,6 +92,7 @@ pub struct Audio {
     bytes: usize,
     cues: usize,
     requested: u64,
+    speaker_plays: std::collections::BTreeMap<u16, u64>,
     started: u64,
     failed: u64,
     capacity_rejections: u64,
@@ -302,6 +304,7 @@ pub fn install(
         bytes: prepared.bytes,
         cues: prepared.cues,
         requested: 0,
+        speaker_plays: Default::default(),
         started: 0,
         failed: 0,
         capacity_rejections: 0,
@@ -563,19 +566,7 @@ pub fn queue(
             }
             continue;
         }
-        if let Some(path) = {
-            // EmitSound: script volume/pitch drawn per emission unless the caller set the
-            // volume; positioned requests use the script soundlevel for distance gain.
-            let (volume, pitch, soundlevel) = audio.library.draw_params(&request.name);
-            let spatial = request.origin.map(|o| (o, soundlevel));
-            audio.emit(
-                &mut commands,
-                &request,
-                false,
-                (request.volume.unwrap_or(volume), pitch, spatial),
-                (if request.ui { false } else { paused }, None, None),
-            )
-        } {
+        if let Some(path) = audio.emit_world(&mut commands, &request, &mut game, paused) {
             captions.extend(audio.caption(&request, &path, None, (request.origin, player)));
             // Actor speech drives lip sync from the chosen wave's phonemes.
             if let Some(actor) = request.actor.as_ref().and_then(|a| a.entity) {

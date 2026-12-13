@@ -26,7 +26,84 @@ pub(super) struct PlayerUpdateCtx<'a, 'w, 's> {
     pub commands: &'a mut Commands<'w, 's>,
 }
 
+#[derive(Clone)]
+struct Wave {
+    volume: f32,
+    pitch: f32,
+    spatial: Option<(glam::Vec3, f32)>,
+    looped: bool,
+    paused: bool,
+    ambient: Option<usize>,
+    soundscape: Option<u64>,
+    dry_mix: bool,
+    pcm: mixer::Pcm,
+    trace_key: String,
+    preset: Option<u16>,
+}
 impl Audio {
+    pub(super) fn emit_world(
+        &mut self,
+        commands: &mut Commands,
+        request: &SoundRequest,
+        game: &mut crate::gameplay::Gameplay,
+        paused: bool,
+    ) -> Option<String> {
+        let (volume, pitch, level) = self.library.draw_params(&request.name);
+        let level = request.soundlevel.unwrap_or(level);
+        let spatial = request.origin.map(|o| (o, level));
+        let (path, dry_mix, pcm, trace_key) = self.resolve_wave_pcm(request, spatial)?;
+        let volume = request.volume.unwrap_or(volume);
+        let paused = paused && !request.ui;
+        let wave = Wave {
+            volume,
+            pitch,
+            spatial,
+            looped: false,
+            paused,
+            ambient: None,
+            soundscape: None,
+            dry_mix,
+            pcm,
+            trace_key,
+            preset: None,
+        };
+        let mut swallow = false;
+        let mut played = false;
+        if let Some(origin) = request.origin.filter(|_| !request.ui) {
+            let actor = request.actor.as_ref().and_then(|a| a.entity).or_else(|| {
+                request
+                    .emitter
+                    .and_then(|id| usize::try_from(id).ok())
+                    .filter(|&id| id < game.world.entities.len())
+            });
+            let scene = &mut game.scene;
+            for speaker in scene.speakers(&game.world, actor, origin, level) {
+                if self
+                    .start_wave(
+                        commands,
+                        request,
+                        Wave {
+                            volume: volume * speaker.gain,
+                            spatial: Some((speaker.origin, level)),
+                            preset: Some(speaker.preset),
+                            ..wave.clone()
+                        },
+                    )
+                    .is_some()
+                {
+                    scene.fire(speaker.mic, "OnRoutedSound", speaker.mic);
+                    *self.speaker_plays.entry(speaker.preset).or_default() += 1;
+                    swallow |= speaker.swallow;
+                    played = true;
+                }
+            }
+        }
+        if !swallow {
+            played |= self.start_wave(commands, request, wave).is_some();
+        }
+        played.then_some(path)
+    }
+
     pub(super) fn sync_room(&mut self) {
         let id = if self.dsp_off {
             0
@@ -252,6 +329,44 @@ impl Audio {
     ) -> Option<String> {
         let spatial = spatial.map(|(at, level)| (at, request.soundlevel.unwrap_or(level)));
         let (path, dry_mix, pcm, trace_key) = self.resolve_wave_pcm(request, spatial)?;
+        self.start_wave(
+            commands,
+            request,
+            Wave {
+                volume,
+                pitch,
+                spatial,
+                looped,
+                paused,
+                ambient,
+                soundscape,
+                dry_mix,
+                pcm,
+                trace_key,
+                preset: None,
+            },
+        )?;
+        Some(path)
+    }
+    fn start_wave(
+        &mut self,
+        commands: &mut Commands,
+        request: &SoundRequest,
+        wave: Wave,
+    ) -> Option<()> {
+        let Wave {
+            pcm,
+            trace_key,
+            dry_mix,
+            preset,
+            volume,
+            pitch,
+            spatial,
+            looped,
+            paused,
+            ambient,
+            soundscape,
+        } = wave;
         // Positioned channels use their own soundlevel; others the script's.
         let soundlevel =
             spatial.map_or_else(|| self.library.params(&request.name).soundlevel, |s| s.1);
@@ -259,6 +374,11 @@ impl Audio {
         let channel = request
             .channel
             .unwrap_or_else(|| self.library.params(&request.name).channel);
+        let channel = if preset.is_some() {
+            channels::CHAN_STATIC
+        } else {
+            channel
+        };
         let statics = ambient.is_some() || soundscape.is_some() || channel == channels::CHAN_STATIC;
         let claim = self.claim(commands, request, statics, channel)?;
         let mix_class = if request.actor.is_some() {
@@ -280,8 +400,12 @@ impl Audio {
                 soundlevel,
             },
         );
-        let voice = self.mixer.play(
+        let filter = preset
+            .filter(|_| !self.dsp_off)
+            .and_then(|id| super::speaker::Filter::new(self.dsp.speaker(id)));
+        let voice = self.mixer.play_filtered(
             pcm,
+            filter,
             mixer::Start {
                 looped,
                 gains,
@@ -318,7 +442,7 @@ impl Audio {
             .id();
         self.record(claim, player);
         self.requested += 1;
-        Some(path)
+        Some(())
     }
 
     /// A VOX sentence request ("!NAME" or "#GROUP"), rendered from preloaded words. The
@@ -506,7 +630,7 @@ impl Audio {
 
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({"ready":self.ready,"preparation_ms":self.preparation_ms,"preloaded_waves":self.waves.len(),"preloaded_bytes":self.bytes,"referenced_cues":self.cues,
-            "requested":self.requested,"started_sinks":self.started,"failed_requests":self.failed,"capacity_rejections":self.capacity_rejections,
+            "speaker_plays":self.speaker_plays,"requested":self.requested,"started_sinks":self.started,"failed_requests":self.failed,"capacity_rejections":self.capacity_rejections,
             "pending_sinks":self.pending_sinks,"active_sinks":self.active_sinks,"peak_sinks":self.peak_sinks,"peak_empty_sinks":self.peak_empty_sinks,"paused_sinks":self.paused_sinks,
             "pause_changes":self.pause_changes,"resume_changes":self.resume_changes,"spatial":self.spatial,
             "channels":{"dynamic":self.channels.playing().0,"static":self.channels.playing().1},"mixer_voices":self.mixer.voices(),"muted":self.muted,"peak_output":self.peak_output,

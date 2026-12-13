@@ -305,6 +305,8 @@ pub struct Effects {
     splashes: hl2_simulation::water_splash::particles::SplashParticles,
     model_errors: Vec<String>,
     draws: usize,
+    dust_quads: std::ops::Range<usize>,
+    dust_materials: Vec<String>,
     grenade_draws: usize,
     mark_draws: usize,
     pose_mismatches: usize,
@@ -317,7 +319,7 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
+        serde_json::json!({"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
@@ -762,7 +764,6 @@ pub fn present(
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
-    frame_quads::env_lightglows(&game, &mut effects, &sim.physics, view);
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
     fires::present(&game, &sim, &mut effects, direction);

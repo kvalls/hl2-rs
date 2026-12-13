@@ -319,6 +319,7 @@ pub(crate) fn make_material(
             .and_then(|s| s.fresnel)
             .map_or(Vec4::ZERO, Vec4::from_array),
         aux: white.clone(),
+        bump2: white.clone(),
         base,
         lightmap: if definition.unlit {
             white.clone()
@@ -573,12 +574,14 @@ pub(super) struct UploadedTextures {
     pub envmaps: std::collections::BTreeMap<String, Handle<Image>>,
     pub envmap_masks: std::collections::BTreeMap<String, Handle<Image>>,
     pub auxes: std::collections::BTreeMap<String, Handle<Image>>,
+    pub bumps2: std::collections::BTreeMap<String, Handle<Image>>,
     pub details: std::collections::BTreeMap<String, Handle<Image>>,
 }
 
 type PendingGpuImages =
     std::collections::BTreeMap<String, (std::sync::Arc<source_assets::vtf::GpuImage>, bool, bool)>;
 
+#[derive(Default)]
 struct DrainedSlots {
     pending: PendingGpuImages,
     bases: std::collections::BTreeMap<String, Handle<Image>>,
@@ -588,6 +591,7 @@ struct DrainedSlots {
     overlay_keys: Vec<(String, String)>,
     mask_keys: Vec<(String, String)>,
     aux_keys: Vec<(String, String)>,
+    bump_keys: Vec<(String, String)>,
     detail_keys: Vec<(String, String)>,
 }
 
@@ -596,10 +600,11 @@ fn drain_material_gpu_images(
     camera_target: &Handle<Image>,
     missing: &Handle<Image>,
 ) -> DrainedSlots {
-    let mut pending: PendingGpuImages = std::collections::BTreeMap::new();
+    let mut slots = DrainedSlots::default();
     let mut queue =
         |key: &str, arc: std::sync::Arc<source_assets::vtf::GpuImage>, repeat: bool, srgb: bool| {
-            pending
+            slots
+                .pending
                 .entry(key.to_owned())
                 .and_modify(|(_, existing_repeat, existing_srgb)| {
                     *existing_repeat |= repeat;
@@ -607,46 +612,29 @@ fn drain_material_gpu_images(
                 })
                 .or_insert((arc, repeat, srgb));
         };
-    let (
-        mut bases,
-        mut base_keys,
-        mut second_keys,
-        mut iris_keys,
-        mut overlay_keys,
-        mut mask_keys,
-        mut detail_keys,
-    ) = (
-        std::collections::BTreeMap::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-    );
-    let mut aux_keys = Vec::new();
+
     for (name, material) in materials {
         if material.camera {
-            bases.insert(name.clone(), camera_target.clone());
+            slots.bases.insert(name.clone(), camera_target.clone());
             let _ = material.base.take();
         } else if let (Some(arc), Some(path)) = (material.base.take(), material.base_path.as_ref())
         {
             queue(path, arc, true, false);
-            base_keys.push((name.clone(), path.clone()));
+            slots.base_keys.push((name.clone(), path.clone()));
             // Flipbook frames upload as the base does, beside it.
             for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(material) {
                 queue(&key, frame, true, false);
             }
         } else {
-            bases.insert(name.clone(), missing.clone());
+            slots.bases.insert(name.clone(), missing.clone());
         }
         if let Some((path, arc)) = material.base2.take() {
             queue(&path, arc, true, false);
-            second_keys.push((name.clone(), path));
+            slots.second_keys.push((name.clone(), path));
         }
         if let (Some(arc), Some(path)) = (material.iris.take(), material.iris_path.as_ref()) {
             queue(path, arc, false, false);
-            iris_keys.push((name.clone(), path.clone()));
+            slots.iris_keys.push((name.clone(), path.clone()));
         }
         if let (Some(arc), Some(path)) = (
             material.camera_overlay.take(),
@@ -654,39 +642,33 @@ fn drain_material_gpu_images(
         ) {
             let key = format!("{path}#srgb");
             queue(&key, arc, true, true);
-            overlay_keys.push((name.clone(), key));
+            slots.overlay_keys.push((name.clone(), key));
         }
         if let (Some(arc), Some(path)) = (
             material.envmap_mask.take(),
             material.envmap_mask_path.as_ref(),
         ) {
             queue(path, arc, true, false);
-            mask_keys.push((name.clone(), path.clone()));
+            slots.mask_keys.push((name.clone(), path.clone()));
+        }
+        if let Some((path, arc)) = material.bump2.take() {
+            queue(&path, arc, true, false);
+            slots.bump_keys.push((name.clone(), path));
         }
         // Masks and blend modulation are data, read at the base UVs.
         if let (Some(arc), Some(path)) = (material.aux.take(), material.aux_path.as_ref()) {
             queue(path, arc, true, false);
-            aux_keys.push((name.clone(), path.clone()));
+            slots.aux_keys.push((name.clone(), path.clone()));
         }
         if let Some(detail) = &mut material.detail
             && let Some(arc) = detail.texture.take()
         {
             let key = detail.gpu_key();
             queue(&key, arc, true, detail.srgb);
-            detail_keys.push((name.clone(), key));
+            slots.detail_keys.push((name.clone(), key));
         }
     }
-    DrainedSlots {
-        pending,
-        bases,
-        base_keys,
-        second_keys,
-        iris_keys,
-        overlay_keys,
-        mask_keys,
-        aux_keys,
-        detail_keys,
-    }
+    slots
 }
 
 pub(super) fn upload_map_textures(
@@ -730,6 +712,7 @@ pub(super) fn upload_map_textures(
     let overlays = resolve(drained.overlay_keys);
     let envmap_masks = resolve(drained.mask_keys);
     let auxes = resolve(drained.aux_keys);
+    let bumps2 = resolve(drained.bump_keys);
     let details = resolve(drained.detail_keys);
     let two_textures = upload_two_textures(&loaded.materials, &mut handles, images, filtering);
     let envmaps = upload_envmaps(&loaded.materials, &mut handles, images, filtering);
@@ -744,6 +727,7 @@ pub(super) fn upload_map_textures(
         envmaps,
         envmap_masks,
         auxes,
+        bumps2,
         details,
     }
 }

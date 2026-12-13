@@ -1,5 +1,12 @@
 # Design
 
+## Dust, microphone speakers, glow proxies and terrain normals (2026-12-13)
+
+1. Sample brush interiors with the client dust rules. Use the sprite batches, scene clock, timed emissions and installed sparkles. Test frozen, disabled, fading and paused volumes in City 17 and the prison.
+2. Share microphone endpoints with caption routing. Resolve a sound once and replay the same wave at each speaker. Keep DSP local to routed voices. Check Station 02 and installed presets against game/server/envmicrophone.cpp.
+3. Measure coverage over a camera-facing proxy with bounded brush samples shared by sprites and light glows. Check partial obstruction and cost on lab lamps.
+4. Load secondary terrain normals with the first on the material worker. Blend at the same modulated transition factor as albedo. Test installed terrain and compare packaged frame times.
+
 ## Canals ladder and Station 03 fixes (2026-12-05)
 
 Reuse the climb controller for BSP endpoint pairs. Test a mount from the lower Canals boxcar
