@@ -1,5 +1,9 @@
 # STATUS
 
+## Closed-door lighting and solid-leaf fallback (2026-12-13)
+
+Added solid/unsampled BSP leaf escape (`LightingData::open_sample` in `modkit-core/src/lighting.rs`), invalidated the 4-unit cache on BSP leaf change, blocked `trace(last, origin)`, or stop-of-motion, synced `last_seen` in `take_tag`, and fixed `finish_skipped_draw` to record `lit.last` (`hl2-bevy/src/rendering/lighting.rs`). Verified with unit tests (`modkit-core` `lighting` 17/17, `hl2-bevy` `lighting` 15/15), `bash scripts/checks/validate.sh`, `NO_BUILD=1 ONLY="door-swing door-inputs"` (`2/2`, expected outcomes updated for `bc9125e4`), and muted `d1_trainstation_02` release captures after outward vs inward swing (`21.02` vs `21.79` center luma, max diff `6`). Full replays and Windows **not tested**.
+
 ## Static prop explosion scorch decals (2026-12-13)
 
 Tagged static prop colliders (`Physics::static_prop_index`), preserved impact direction on `ProjectileDecal`, accepted sloped static props in `frag_scorch`, and projected static prop decals via `studio_decals::project` with `$modelmaterial` (`static_prop_decals.rs`, `impacts.rs`, `detonation.rs`, `tick_stages.rs`). Verified with `hl2-simulation` unit tests (`scorch`, `static_prop`), `owned_trainstation_02_slide_receives_explosion_scorch`, `bash scripts/checks/validate.sh`, and muted `d1_trainstation_02` release capture hitting `playgroundslide01.mdl` (`impacts.created == 1`, visible scorch wrapping chute and lip). Live carousel capture and Windows **not tested**.

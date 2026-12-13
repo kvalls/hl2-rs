@@ -395,6 +395,78 @@ impl LightingData {
         self.trace_node(node.children[side], (f1, fm), (p1, mid), walk)
             .or_else(|| self.trace_node(node.children[1 - side], (fm, f2), (mid, p2), walk))
     }
+    /// True when `leaf` is non-opaque and carries valid ambient samples (or, in synthetic
+    /// data without any ambient cube samples, is simply non-opaque).
+    fn leaf_usable(&self, leaf: usize) -> bool {
+        let Some(mut record) = self.leaves.get(leaf) else {
+            return false;
+        };
+        if record.contents & MASK_OPAQUE != 0 {
+            return false;
+        }
+        if self.ambient.is_empty() {
+            return true;
+        }
+        if record.ambient_count == 0 && record.ambient_first != 0 {
+            let Some(shared) = self.leaves.get(usize::from(record.ambient_first)) else {
+                return false;
+            };
+            record = shared;
+        }
+        let first = usize::from(record.ambient_first);
+        let count = usize::from(record.ambient_count);
+        count > 0 && self.ambient.get(first..first + count).is_some()
+    }
+    /// Nearest usable open leaf position when `point` lands in a solid or unsampled BSP leaf
+    /// (such as a door's illumination origin resting inside a doorframe brush).
+    pub fn open_sample(&self, point: Vec3) -> Vec3 {
+        const DIRS: [Vec3; 14] = [
+            Vec3::X,
+            Vec3::NEG_X,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::Z,
+            Vec3::NEG_Z,
+            Vec3::new(0.577_350_26, 0.577_350_26, 0.577_350_26),
+            Vec3::new(-0.577_350_26, 0.577_350_26, 0.577_350_26),
+            Vec3::new(0.577_350_26, -0.577_350_26, 0.577_350_26),
+            Vec3::new(-0.577_350_26, -0.577_350_26, 0.577_350_26),
+            Vec3::new(0.577_350_26, 0.577_350_26, -0.577_350_26),
+            Vec3::new(-0.577_350_26, 0.577_350_26, -0.577_350_26),
+            Vec3::new(0.577_350_26, -0.577_350_26, -0.577_350_26),
+            Vec3::new(-0.577_350_26, -0.577_350_26, -0.577_350_26),
+        ];
+        if self.leaf_at(point).is_some_and(|l| self.leaf_usable(l)) {
+            return point;
+        }
+        for r in [4., 12., 24., 48.] {
+            for dir in DIRS {
+                let candidate = point + dir * r;
+                if self.leaf_at(candidate).is_some_and(|l| self.leaf_usable(l)) {
+                    return candidate;
+                }
+            }
+        }
+        let mut best: Option<(f32, Vec3)> = None;
+        for (i, leaf) in self.leaves.iter().enumerate() {
+            if !self.leaf_usable(i) {
+                continue;
+            }
+            let clamped = point.clamp(leaf.mins, leaf.maxs);
+            let d2 = point.distance_squared(clamped);
+            if d2 <= 256. * 256. && best.is_none_or(|(b, _)| d2 < b) {
+                let center = (leaf.mins + leaf.maxs) * 0.5;
+                let nudged = clamped + (center - clamped).clamp_length_max(1.);
+                let p = if self.leaf_at(nudged).is_some_and(|l| self.leaf_usable(l)) {
+                    nudged
+                } else {
+                    center
+                };
+                best = Some((d2, p));
+            }
+        }
+        best.map_or(point, |(_, p)| p)
+    }
     /// Mod_LeafAmbientColorAtPos: inverse-square-plus-one weighted leaf samples.
     pub fn leaf_ambient(&self, leaf: usize, point: Vec3) -> [Vec3; 6] {
         let mut out = [Vec3::ZERO; 6];
@@ -496,6 +568,7 @@ impl LightingData {
     }
     /// Retail ComputeStaticLightingState for one illumination origin.
     pub fn state_at(&self, point: Vec3) -> LightState {
+        let point = self.open_sample(point);
         let mut state = LightState::default();
         let leaf = self.leaf_at(point);
         let leaf_ambient = leaf.is_some();
@@ -1185,5 +1258,82 @@ mod tests {
         let mut quake = point_light(Vec3::ZERO, 1.);
         quake.kind = EmitType::Quake;
         assert!(shader_light(&quake).is_none());
+    }
+    #[test]
+    fn open_sample_escapes_solid_leaf_into_adjacent_lit_open_leaf() {
+        let solid_leaf = LightLeaf {
+            contents: MASK_OPAQUE,
+            flags: 0,
+            mins: Vec3::new(-64., -64., -64.),
+            maxs: Vec3::new(0., 64., 64.),
+            ambient_count: 0,
+            ambient_first: 0,
+            sky_faces: Vec::new(),
+            brushes: Vec::new(),
+        };
+        let open_leaf = LightLeaf {
+            contents: 0,
+            flags: 0,
+            mins: Vec3::new(0., -64., -64.),
+            maxs: Vec3::new(128., 64., 64.),
+            ambient_count: 1,
+            ambient_first: 0,
+            sky_faces: vec![vec![
+                Vec3::new(0., -64., 64.),
+                Vec3::new(128., -64., 64.),
+                Vec3::new(128., 64., 64.),
+                Vec3::new(0., 64., 64.),
+            ]],
+            brushes: Vec::new(),
+        };
+        let mut data = LightingData {
+            root: 0,
+            nodes: vec![
+                LightNode {
+                    normal: Vec3::Z,
+                    distance: 64.,
+                    children: [-1, 1],
+                },
+                LightNode {
+                    normal: Vec3::X,
+                    distance: 0.,
+                    children: [-2, -1],
+                },
+            ],
+            leaves: vec![solid_leaf, open_leaf],
+            ambient: vec![AmbientSample {
+                cube: [Vec3::splat(0.4); 6],
+                position: [128, 128, 128],
+            }],
+            lights: vec![WorldLight {
+                origin: Vec3::ZERO,
+                intensity: Vec3::splat(2.),
+                normal: Vec3::NEG_Z,
+                kind: EmitType::Sky,
+                style: 0,
+                stopdot: 0.,
+                stopdot2: 0.,
+                exponent: 0.,
+                radius: 0.,
+                attenuation: [1., 0., 0.],
+                flags: 0,
+            }],
+            dynamic_minlight: 1.,
+            brushes: Vec::new(),
+            index: None,
+        };
+        data.build_index();
+
+        // Point embedded 2 units inside the solid leaf escapes into the open leaf.
+        let inside_solid = Vec3::new(-2., 0., 16.);
+        let escaped = data.open_sample(inside_solid);
+        assert!(escaped.x > 0., "expected open leaf sample, got {escaped:?}");
+        let state = data.state_at(inside_solid);
+        assert!((state.ambient[0].x - 0.4).abs() < 1e-5);
+        assert_eq!(state.lights.len(), 1);
+
+        // Point already inside the sampled open leaf stays untouched.
+        let inside_open = Vec3::new(32., 0., 16.);
+        assert_eq!(data.open_sample(inside_open), inside_open);
     }
 }

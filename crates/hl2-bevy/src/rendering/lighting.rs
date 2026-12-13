@@ -28,6 +28,8 @@ pub struct ModelLit {
     pub(super) scale: f32,
     pub(super) half_lambert: bool,
     last: Option<(glam::Vec3, bool)>,
+    /// Origin seen on the preceding draw check, so a moving entity resamples once it stops.
+    last_seen: Option<glam::Vec3>,
     /// Last unobstructed light-cache cell `(cache_cell(origin), half_lambert)`.
     last_cell: Option<([i32; 3], bool)>,
     /// Entity lights (muzzle elights) lit this draw last time: relight once they end.
@@ -52,6 +54,7 @@ impl ModelLit {
             scale,
             half_lambert,
             last: None,
+            last_seen: None,
             last_cell: None,
             dynamic: false,
             cubemap: None,
@@ -74,6 +77,7 @@ impl ModelLit {
             self.origins_changes = scene.lighting_origin_changes;
             self.origins = None;
             self.last = None;
+            self.last_seen = None;
             self.last_cell = None;
         }
         let origins = *self.origins.get_or_insert_with(|| {
@@ -221,6 +225,7 @@ impl StaticLightCache {
         {
             lit.dynamic = entry.dynamic;
             lit.last = Some((entry.origin, lit.half_lambert));
+            lit.last_seen = Some(entry.origin);
             lit.last_cell = entry.last_cell;
             true
         } else {
@@ -277,10 +282,12 @@ impl StaticLightCache {
         ambient_boost: bool,
     ) -> (Option<usize>, bool) {
         let key = (entity, ambient_boost);
-        let stale = self
-            .entries
-            .get(&key)
-            .is_none_or(|(cached, _)| cached.distance_squared(origin) >= 16.);
+        let stale = self.entries.get(&key).is_none_or(|(cached, _)| {
+            cached.distance_squared(origin) >= 16.
+                || (*cached != origin
+                    && (data.leaf_at(*cached) != data.leaf_at(origin)
+                        || data.trace(*cached, origin).is_some()))
+        });
         if stale {
             let [x, y, _] = modkit_core::lighting::cache_cell(origin).map(|e| e as f32);
             let level = glam::Vec3::new(x + 16., y + 16., origin.z);
@@ -444,14 +451,13 @@ fn present_draw_lighting(
             .elights
             .iter()
             .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
-    let moved_less_than_4 = lit
-        .last
-        .is_some_and(|(last, hl)| last.distance_squared(origin) < 16. && hl == lit.half_lambert);
+    let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
     let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4;
     if lit.entity.is_some() && same_light {
+        let cached_origin = lit.last.map_or(origin, |(p, _)| p);
         finish_skipped_draw(
             ctx,
-            (lit, tag, origin, lit_dynamic, illumination),
+            (lit, tag, cached_origin, lit_dynamic, illumination),
             cache,
             (materials, slots),
             material,
@@ -517,6 +523,22 @@ fn present_draw_lighting(
         env_state,
     );
     cache.record_tag(tag, lit, origin, lit_dynamic, illumination);
+}
+
+fn moved_within_4(
+    data: &modkit_core::lighting::LightingData,
+    lit: &mut ModelLit,
+    origin: glam::Vec3,
+) -> bool {
+    let prev_seen = lit.last_seen.replace(origin);
+    lit.last.is_some_and(|(last, hl)| {
+        hl == lit.half_lambert
+            && last.distance_squared(origin) < 16.
+            && (last == origin
+                || (prev_seen != Some(origin)
+                    && data.leaf_at(last) == data.leaf_at(origin)
+                    && data.trace(last, origin).is_none()))
+    })
 }
 
 fn finish_skipped_draw(
@@ -1270,5 +1292,169 @@ mod tests {
         assert_eq!(lit_a, expected_cell);
         assert_eq!(lit_b, expected_cell);
         assert_ne!(lit_c, expected_cell);
+    }
+
+    #[test]
+    fn four_unit_cache_invalidates_across_leaf_boundary_and_when_motion_stops() {
+        use modkit_core::lighting::*;
+        let leaf = |mins: glam::Vec3, maxs: glam::Vec3, ambient_first: u16| LightLeaf {
+            contents: 0,
+            flags: 0,
+            mins,
+            maxs,
+            ambient_count: 1,
+            ambient_first,
+            sky_faces: Vec::new(),
+            brushes: Vec::new(),
+        };
+        let mut data = LightingData {
+            root: 0,
+            nodes: vec![LightNode {
+                normal: glam::Vec3::X,
+                distance: 0.,
+                children: [-2, -1],
+            }],
+            leaves: vec![
+                leaf(
+                    glam::Vec3::new(-256., -256., -256.),
+                    glam::Vec3::new(0., 256., 256.),
+                    0,
+                ),
+                leaf(
+                    glam::Vec3::new(0., -256., -256.),
+                    glam::Vec3::new(256., 256., 256.),
+                    1,
+                ),
+            ],
+            ambient: vec![
+                AmbientSample {
+                    cube: [glam::Vec3::splat(0.1); 6],
+                    position: [128, 128, 128],
+                },
+                AmbientSample {
+                    cube: [glam::Vec3::splat(0.9); 6],
+                    position: [128, 128, 128],
+                },
+            ],
+            lights: Vec::new(),
+            dynamic_minlight: 1.,
+            brushes: Vec::new(),
+            index: None,
+        };
+        data.build_index();
+
+        // Crossing the BSP leaf boundary at x = 0 within 4 units invalidates both StaticLightCache
+        // and moved_within_4.
+        let mut cache = StaticLightCache::default();
+        let before = glam::Vec3::new(-1.5, 0., 16.);
+        let after = glam::Vec3::new(1.5, 0., 16.);
+        let k1 = cache.ensure_entry_state(&data, Some(0), before, false);
+        assert!((cache.entries[&k1].1.ambient[0].x - 0.1).abs() < 1e-5);
+        let k2 = cache.ensure_entry_state(&data, Some(0), after, false);
+        assert!((cache.entries[&k2].1.ambient[0].x - 0.9).abs() < 1e-5);
+
+        let mut lit = ModelLit::new(Some(0), "door".into(), 1., false);
+        lit.last = Some((before, false));
+        lit.last_seen = Some(glam::Vec3::new(-3., 0., 16.));
+        assert!(!moved_within_4(&data, &mut lit, after));
+
+        // Staying in the same leaf while moving skips within 4 units; once motion stops at rest
+        // away from lit.last, moved_within_4 invalidates once so lit.last catches up to resting.
+        let moved = glam::Vec3::new(2.5, 0., 16.);
+        lit.last = Some((after, false));
+        lit.last_seen = Some(after);
+        assert!(moved_within_4(&data, &mut lit, moved));
+        assert!(!moved_within_4(&data, &mut lit, moved));
+        lit.last = Some((moved, false));
+        assert!(moved_within_4(&data, &mut lit, moved));
+    }
+
+    #[test]
+    fn skipped_draw_records_cached_origin_in_frame_tags() {
+        use bevy::{
+            app::{App, TaskPoolPlugin, Update},
+            asset::{AssetApp, AssetPlugin},
+        };
+
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<SourceMaterial>()
+            .init_asset::<Image>()
+            .init_resource::<crate::material_slots::MaterialSlots>()
+            .add_systems(Update, present_lighting);
+
+        let mut data = modkit_core::lighting::LightingData {
+            root: -1,
+            nodes: Vec::new(),
+            leaves: vec![modkit_core::lighting::LightLeaf {
+                contents: 0,
+                flags: 0,
+                mins: glam::Vec3::splat(-256.),
+                maxs: glam::Vec3::splat(256.),
+                ambient_count: 1,
+                ambient_first: 0,
+                sky_faces: Vec::new(),
+                brushes: Vec::new(),
+            }],
+            ambient: vec![modkit_core::lighting::AmbientSample {
+                cube: [glam::Vec3::splat(0.5); 6],
+                position: [128, 128, 128],
+            }],
+            lights: Vec::new(),
+            dynamic_minlight: 1.,
+            brushes: Vec::new(),
+            index: None,
+        };
+        data.build_index();
+        let world = modkit_core::World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "prop_door_rotating".into()),
+                    ("origin".into(), "1 0 16".into()),
+                ],
+            }],
+            lighting: Some(Arc::new(data)),
+            ..Default::default()
+        };
+        let sim =
+            crate::simulation::Simulation::new(&world, glam::Vec3::Z * 64., 0., 0., false, vec![]);
+        let game = crate::gameplay::Gameplay::synthetic(world);
+        let mut mats_res = app.world_mut().resource_mut::<Assets<SourceMaterial>>();
+        let mat_a = mats_res.add(crate::material_slots::test_material());
+        let mat_b = mats_res.add(crate::material_slots::test_material());
+
+        let mut tags = Vec::new();
+        let mut entities = Vec::new();
+        for mat in [mat_a, mat_b] {
+            let mut lit = ModelLit::new(Some(0), "door".into(), 1., false);
+            lit.last = Some((glam::Vec3::new(0., 0., 16.), false));
+            lit.last_seen = Some(glam::Vec3::new(-1., 0., 16.));
+            let e = app
+                .world_mut()
+                .spawn((lit, MeshMaterial3d(mat), InheritedVisibility::VISIBLE))
+                .id();
+            let tag = app
+                .world_mut()
+                .resource_mut::<crate::material_slots::MaterialSlots>()
+                .assign_draw_tag(e, (Some(0), false))
+                .unwrap();
+            app.world_mut().entity_mut(e).insert(MeshTag::new(tag));
+            tags.push(tag);
+            entities.push(e);
+        }
+
+        app.insert_resource(game)
+            .insert_resource(sim)
+            .init_resource::<crate::flashlight::HostFlashlight>();
+        app.update();
+
+        // Slot 0 skipped with lit.last = (0, 0, 16) even though current origin was (1, 0, 16).
+        // Slot 1 copied the frame tag, so both entities retain the cached lit.last (0, 0, 16).
+        for e in entities {
+            assert_eq!(
+                app.world().get::<ModelLit>(e).unwrap().last,
+                Some((glam::Vec3::new(0., 0., 16.), false))
+            );
+        }
     }
 }

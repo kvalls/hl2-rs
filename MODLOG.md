@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Consistent closed-door lighting and solid-leaf lighting fallback
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `LightingData::leaf_usable` and `LightingData::open_sample` in `crates/modkit-core/src/lighting.rs` (`state_at` escapes solid/unsampled BSP leaves via 6 cardinal + 8 diagonal probes at `4..=48` u, then nearest usable leaf within `256` u). Updated `ModelLit` (`last_seen`) and `present_draw_lighting` / `StaticLightCache::ensure_entry_state` in `crates/hl2-bevy/src/rendering/lighting.rs` (`moved_within_4`): fast-path when `last == origin`, invalidate the 4-unit cache across BSP leaf changes, blocked `trace(last, origin)`, or stop-of-motion (one resting resample at `origin`), sync `last_seen` in `take_tag`, and pass cached `lit.last` into `finish_skipped_draw` so `frame_tags` match. Recorded updated `test-inputs/expected/bevy-door-swing.json` and `test-inputs/expected/bevy-door-inputs.json` for `bc9125e4`'s `filter_multi` wildcard I/O count delta.
+- Why — `d1_trainstation_02`'s closed plaza double doors changed brightness depending on their last open direction because the 4-unit cache kept the last pre-close plaza/vestibule sample without updating `lit.last` when resting, and sampling inside a solid doorframe BSP leaf returned zero ambient and zero sky visibility.
+- Tested how — Unit tests (`modkit-core` `lighting`: 17 passed; `hl2-bevy` `lighting`: 15 passed), full `bash scripts/checks/validate.sh`, focused replays (`NO_BUILD=1 ONLY="door-swing door-inputs" python3 -u scripts/checks/replays.py`), and muted `1280×800` release captures on `d1_trainstation_02` (`station_entrance` opened outward then closed vs opened inward then closed, viewed from `[-3270, -2048, 128]`, yaw `0°`, tick 260; Apple M1 Pro, macOS Metal).
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, 151 Python helper tests, 4 plugin selections, and `2/2` door replays passed. Visual comparison confirms consistent lit wood doors after both open directions (center door mean luma `21.02` outward vs `21.79` inward, full-frame mean abs diff `1.04 / 255`, max `6`).
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Fix `d1_canals_01` moving freight train lighting (`SF_PATH_TELEPORT` + `point_template::ForceSpawn` parentname restoration).
+
 ## 2026-12-13 — Static prop explosion scorch decals
 
 - Agent/model — Antigravity, Gemini 4 Neon.
