@@ -290,33 +290,40 @@ impl Scene {
     /// spawn world pose. Parents still held by a point_template do not exist yet.
     pub(super) fn setup_spawn_parents(&mut self, world: &World) {
         for id in 0..world.entities.len() {
-            let e = &world.entities[id];
-            let Some(spec) = e.get("parentname").filter(|n| !n.is_empty()) else {
-                continue;
-            };
-            let (name, attachment) = match spec.split_once(',') {
-                Some((n, a)) => (n.trim(), Some(a.trim().to_owned())),
-                None => (spec.trim(), None),
-            };
-            let Some(parent) = world.entities.iter().position(|p| {
-                p.get("targetname")
-                    .is_some_and(|t| t.eq_ignore_ascii_case(name))
-            }) else {
-                continue;
-            };
-            // An NPC rides a train it is parented to (d1_trainstation_01's passengers on
-            // intro_train_2); other NPCs and brushes position themselves.
-            let rides = e.class().starts_with("npc_")
-                && world.entities[parent].class() == "func_tracktrain";
-            if (super::self_positioned(e.class()) && !rides)
-                || self.template_pending(id)
-                || self.makers.held(id)
-            {
-                continue;
-            }
-            if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
-                self.set_parent(world, id, parent, attachment, true);
-            }
+            self.setup_parent_for(world, id);
+        }
+    }
+
+    /// Resolves and attaches `id`'s `parentname` if neither child nor parent is pending.
+    pub(super) fn setup_parent_for(&mut self, world: &World, id: usize) {
+        let Some(e) = world.entities.get(id) else {
+            return;
+        };
+        let Some(spec) = e.get("parentname").filter(|n| !n.is_empty()) else {
+            return;
+        };
+        let (name, attachment) = match spec.split_once(',') {
+            Some((n, a)) => (n.trim(), Some(a.trim().to_owned())),
+            None => (spec.trim(), None),
+        };
+        let Some(parent) = world.entities.iter().position(|p| {
+            p.get("targetname")
+                .is_some_and(|t| t.eq_ignore_ascii_case(name))
+        }) else {
+            return;
+        };
+        // An NPC rides a train it is parented to (d1_trainstation_01's passengers on
+        // intro_train_2); other NPCs and brushes position themselves.
+        let rides =
+            e.class().starts_with("npc_") && world.entities[parent].class() == "func_tracktrain";
+        if (super::self_positioned(e.class()) && !rides)
+            || self.template_pending(id)
+            || self.makers.held(id)
+        {
+            return;
+        }
+        if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
+            self.set_parent(world, id, parent, attachment, true);
         }
     }
 }

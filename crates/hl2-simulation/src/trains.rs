@@ -18,6 +18,8 @@ pub const FIXED_ORIENTATION: u32 = 0x10;
 const PATH_DISABLED: u32 = 0x1;
 /// SF_PATH_DISABLE_TRAIN: a train reaching it loses its controls (NOCONTROL).
 pub const PATH_DISABLE_TRAIN: u32 = 0x8;
+/// SF_PATH_TELEPORT: a train arriving at the preceding node teleports here immediately.
+pub const PATH_TELEPORT: u32 = 0x10;
 
 /// One `func_tracktrain`'s state.
 #[derive(Clone, Debug, Default)]

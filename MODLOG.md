@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Moving freight train lighting (`SF_PATH_TELEPORT` and `point_template::ForceSpawn` parenting)
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `PATH_TELEPORT` (`0x10`, `SF_PATH_TELEPORT`) in `crates/hl2-simulation/src/trains.rs` and `Scene::teleport_to_path_track` in `crates/hl2-simulation/src/entities/tracktrain.rs`: arriving at a `path_track` whose next node carries `SF_PATH_TELEPORT` teleports the train immediately to that node, updates heading if `wheels > 0` and not `FIXED_ORIENTATION` (honoring `NO_PITCH`), zeroes single-tick velocity/angular velocity, and fires `OnTeleport` (plus `"inteleport"` input support in `crates/hl2-simulation/src/entities/inputs/trains.rs`). Extracted `Scene::setup_parent_for` in `crates/hl2-simulation/src/entities/parenting.rs` and invoked it after un-killing each `point_template::ForceSpawn` child batch in `crates/hl2-simulation/src/entities/inputs/scenes.rs`. Moved the new template parenting unit test into `crates/hl2-simulation/src/entities/tests/lifecycle.rs` so `entities/tests.rs` remains below 2,000 lines.
+- Why — In `d1_canals_01`, `looping_traincar1` previously missed the `SF_PATH_TELEPORT` jump on `track_5`, lagging behind its paired lighting train `train_dummy_02` and its `dummy_target_b_01..11` `lightingorigin` targets; template-spawned entities with `parentname` also failed to re-attach on `ForceSpawn`.
+- Tested how — Unit tests (`path_track_with_teleport_flag_teleports_train_immediately`, `point_template_force_spawn_restores_parentname`), owned-install `d1_canals_01` test (`owned_canals_01_freight_train_lighting_origins_enter_sunlight`), full `bash scripts/checks/validate.sh`, `NO_BUILD=1 ONLY="lamp_emission flashlight_availability" python3 -u scripts/checks/replays.py`, and muted `1280×800` release capture on `d1_canals_01` (`[320, -6400, 520]`, yaw `94°`, pitch `-10°`, tick 1500; Apple M1 Pro, macOS Metal).
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, 151 Python helper tests, 4 plugin selections, `owned_canals_01_freight_train_lighting_origins_enter_sunlight`, and `2/2` canals replays passed. Visual inspection confirms `looping_traincar1`'s locomotive and boxcars emerge from the tunnel brightly lit in sunlight while casting directional shadows on the canal wall.
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Review branch status and hand off completed fixes cleanly.
+
 ## 2026-12-13 — Consistent closed-door lighting and solid-leaf lighting fallback
 
 - Agent/model — Antigravity, Gemini 4 Neon.

@@ -283,3 +283,122 @@ fn owned_intro_light_trains_carry_their_dynamic_lights() {
     assert!((origin - carrier - Vec3::new(-16., -6., -14.)).length() < 0.01);
     assert!((carrier - Vec3::new(-14538., -13880., -1200.)).length() < 4.);
 }
+
+#[test]
+fn path_track_with_teleport_flag_teleports_train_immediately() {
+    let world = World {
+        entities: vec![
+            entity("path_track", "p1", &[("origin", "0 0 0"), ("target", "p2")]),
+            entity(
+                "path_track",
+                "p2",
+                &[("origin", "100 0 0"), ("target", "p3")],
+            ),
+            entity(
+                "path_track",
+                "p3",
+                &[
+                    ("origin", "5000 0 0"),
+                    ("target", "p4"),
+                    ("spawnflags", "16"),
+                    ("OnTeleport", "flag,Kill,,0,-1"),
+                ],
+            ),
+            entity("path_track", "p4", &[("origin", "5000 1000 0")]),
+            entity("info_target", "flag", &[]),
+            entity(
+                "func_tracktrain",
+                "train",
+                &[
+                    ("origin", "0 0 0"),
+                    ("target", "p1"),
+                    ("startspeed", "500"),
+                    ("wheels", "50"),
+                    ("spawnflags", "2"),
+                ],
+            ),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.send(5, "SetSpeed", "1");
+    // 100 units at 500 u/s takes ~0.2 s (14 ticks); well under 1 s it must cross p2 -> teleport to p3.
+    for _ in 0..25 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    assert!(
+        scene.states[4].killed,
+        "OnTeleport should fire on p3 when train reaches p2"
+    );
+    assert!(
+        scene.states[5].origin.x > 4950.,
+        "train must teleport across 4900-u gap to p3 (x >= 4950), got {:?}",
+        scene.states[5].origin
+    );
+    assert!(
+        scene.states[5].origin.y > 0.,
+        "train must turn and continue along p3->p4, got {:?}",
+        scene.states[5].origin
+    );
+}
+
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_canals_01_freight_train_lighting_origins_enter_sunlight() {
+    let game = source_assets::install::discover().unwrap();
+    let data = std::fs::read(game.join("hl2/maps/d1_canals_01.bsp")).unwrap();
+    let world = source_assets::bsp::Bsp::parse(&data)
+        .unwrap()
+        .world("d1_canals_01")
+        .unwrap();
+    let mut scene = Scene::new(&world);
+    let named = |n: &str| crate::entities::named(&world, n).unwrap();
+    let train1 = named("looping_traincar1");
+    let train2 = named("train_dummy_02");
+    scene.send(train1, "StartForward", "");
+    scene.send(train2, "StartForward", "");
+    // Tick for ~25 seconds (at 500 u/s, looping_traincar1 teleports from y=14912 to 7992
+    // after ~0.74 s and reaches y < -2000 inside the sunlit canal in ~21 s).
+    for _ in 0..1500 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let y1 = scene.states[train1].origin.y;
+    let y2 = scene.states[train2].origin.y;
+    assert!(
+        y1 < -1500.,
+        "looping_traincar1 expected in sunlit canal, y={y1}"
+    );
+    assert!(
+        (y1 - y2).abs() < 8000.,
+        "train_dummy_02 should advance with looping_traincar1: y1={y1}, y2={y2}"
+    );
+    let lighting = world.lighting.as_ref().unwrap();
+    let mut any_sunlit = false;
+    let mut details = Vec::new();
+    for i in 1..=11 {
+        let name = format!("dummy_target_b_{i:02}");
+        if let Some(tid) = crate::entities::named(&world, &name) {
+            let p = scene.states[tid].origin;
+            let state = lighting.state_at(p);
+            let max_amb = state
+                .ambient
+                .iter()
+                .map(|c| c.max_element())
+                .fold(0f32, f32::max);
+            let max_dir = state
+                .lights
+                .iter()
+                .map(|l| l.color.max_element())
+                .fold(0f32, f32::max);
+            if max_amb > 0.01 || max_dir > 0.01 {
+                any_sunlit = true;
+            }
+            details.push((name, p, lighting.leaf_at(p), max_amb, max_dir));
+        }
+    }
+    assert!(
+        any_sunlit,
+        "expected sunlit dummy_target_b_* at y1={y1}, y2={y2}; states: {details:?}"
+    );
+}

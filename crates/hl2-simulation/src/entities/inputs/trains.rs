@@ -84,6 +84,10 @@ pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
             scene.fire(id, "OnPass", d.pending.activator);
             return true;
         }
+        "inteleport" => {
+            scene.fire(id, "OnTeleport", d.pending.activator);
+            return true;
+        }
         "enablepath" => true,
         "disablepath" => false,
         "togglepath" => !enabled(),

@@ -1,5 +1,9 @@
 # STATUS
 
+## Moving freight train lighting (`SF_PATH_TELEPORT` and `ForceSpawn` parenting) (2026-12-13)
+
+Implemented `PATH_TELEPORT` (`0x10`) and `teleport_to_path_track` in `trains.rs` / `entities/tracktrain.rs` (`OnTeleport` output and `InTeleport` input in `entities/inputs/trains.rs`), and extracted `setup_parent_for` in `parenting.rs` so `point_template::ForceSpawn` (`entities/inputs/scenes.rs`) attaches `parentname` across spawned batches. Verified with unit tests (`path_track_with_teleport_flag_teleports_train_immediately`, `point_template_force_spawn_restores_parentname`), `owned_canals_01_freight_train_lighting_origins_enter_sunlight`, `bash scripts/checks/validate.sh`, `lamp_emission` / `flashlight_availability` replays (`2/2`), and muted `d1_canals_01` release capture (`[320, -6400, 520]`, tick 1500) showing sunlit locomotive and boxcars emerging from the tunnel. Full replay suite and Windows **not tested**.
+
 ## Closed-door lighting and solid-leaf fallback (2026-12-13)
 
 Added solid/unsampled BSP leaf escape (`LightingData::open_sample` in `modkit-core/src/lighting.rs`), invalidated the 4-unit cache on BSP leaf change, blocked `trace(last, origin)`, or stop-of-motion, synced `last_seen` in `take_tag`, and fixed `finish_skipped_draw` to record `lit.last` (`hl2-bevy/src/rendering/lighting.rs`). Verified with unit tests (`modkit-core` `lighting` 17/17, `hl2-bevy` `lighting` 15/15), `bash scripts/checks/validate.sh`, `NO_BUILD=1 ONLY="door-swing door-inputs"` (`2/2`, expected outcomes updated for `bc9125e4`), and muted `d1_trainstation_02` release captures after outward vs inward swing (`21.02` vs `21.79` center luma, max diff `6`). Full replays and Windows **not tested**.

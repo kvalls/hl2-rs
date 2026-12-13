@@ -54,11 +54,15 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     // Templates spawn copies; each authored child is created once here. Repeat
     // spawns would need new entity instances, which are not implemented.
     if let Some(children) = scene.templates.remove(&d.id) {
+        let ids: Vec<_> = children.iter().map(|&(child, _, _)| child).collect();
         for (child, visible, enabled) in children {
             let state = &mut scene.states[child];
             state.killed = false;
             state.visible = visible;
             state.enabled = enabled;
+        }
+        for child in ids {
+            scene.setup_parent_for(d.world, child);
         }
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);
     } else {
