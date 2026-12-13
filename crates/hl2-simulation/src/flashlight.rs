@@ -9,7 +9,8 @@ pub use controller::PlayerFlashlight;
 use glam::Vec3;
 use serde::Serialize;
 
-/// Suit power device bit of the flashlight (`bits_SUIT_DEVICE_FLASHLIGHT`).
+/// Suit power device bits (`bits_SUIT_DEVICE_*`).
+pub const BREATHER_DEVICE: u32 = 4;
 const FLASHLIGHT_DEVICE: u32 = 2;
 const SPRINT_DEVICE: u32 = 1;
 const SPRINT_DRAIN: f32 = 12.5;
@@ -112,6 +113,10 @@ impl SuitPower {
 
     pub fn sprinting(&self) -> bool {
         self.devices & SPRINT_DEVICE != 0
+    }
+
+    pub fn breathing(&self) -> bool {
+        self.devices & BREATHER_DEVICE != 0
     }
 
     pub fn active(&self) -> bool {

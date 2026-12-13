@@ -145,6 +145,7 @@ impl PowerHud {
                     &loc.text("#Valve_Hud_AUX_POWER"),
                     &loc.text("#Valve_Hud_FLASHLIGHT"),
                     &loc.text("#Valve_Hud_SPRINT"),
+                    &loc.text("#Valve_Hud_OXYGEN"),
                 ],
             ),
             icons: PreparedText::new(
@@ -208,7 +209,8 @@ impl PowerState {
             self.battery_initialized = true;
         }
         let power = light.suit_power.power;
-        let devices = u32::from(light.battery.is_none() && light.on)
+        let devices = u32::from(light.suit_power.breathing())
+            + u32::from(light.battery.is_none() && light.on)
             + u32::from(light.suit_power.sprinting());
         let (count, enabled) = hud.power.bar.chunks(power);
         for event in self
@@ -240,7 +242,8 @@ impl PowerState {
             (devices != self.devices || (resized && self.power >= 0.)).then_some(match devices {
                 0 => "SuitAuxPowerNoItemsActive",
                 1 => "SuitAuxPowerOneItemActive",
-                _ => "SuitAuxPowerTwoItemsActive",
+                2 => "SuitAuxPowerTwoItemsActive",
+                _ => "SuitAuxPowerThreeItemsActive",
             });
         let colour = if self.low != Some(low) && (devices > 0 || power < 100.) {
             self.low = Some(low);
@@ -306,17 +309,20 @@ impl WeaponHud {
             ),
             tint,
         );
-        let flashlight = light.battery.is_none() && light.on;
-        let label = vec2(
+        let active_labels = [
+            (light.suit_power.breathing(), 3usize),
+            (light.battery.is_none() && light.on, 1usize),
+            (light.suit_power.sprinting(), 2usize),
+        ];
+        let mut label = vec2(
             rect.x + self.power.device_pos.x * scale,
             rect.y + self.power.device_pos.y * scale,
         );
-        if flashlight {
-            self.power.text.draw(1, label, tint);
-        }
-        if light.suit_power.sprinting() {
-            let offset = f32::from(u8::from(flashlight)) * self.power.device_gap * scale;
-            self.power.text.draw(2, label + vec2(0., offset), tint);
+        for (active, index) in active_labels {
+            if active {
+                self.power.text.draw(index, label, tint);
+                label.y += self.power.device_gap * scale;
+            }
         }
     }
 

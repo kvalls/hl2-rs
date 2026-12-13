@@ -1,5 +1,9 @@
 # STATUS
 
+## Localized OXYGEN label on Aux Power HUD (2026-12-13)
+
+Exposed `BREATHER_DEVICE` and `SuitPower::breathing()` (`crates/hl2-simulation/src/flashlight.rs`) and wired `#Valve_Hud_OXYGEN` (`"OXYGEN"`), `SuitAuxPowerThreeItemsActive`, and stacked `OXYGEN` / `FLASHLIGHT` / `SPRINT` labels in `crates/hl2-ui/src/hud/power.rs`. Verified with `hl2-simulation flashlight`, `hl2-ui power` (unit + `--ignored` owned-install tests), `bash scripts/checks/validate.sh`, and isolation check. Live underwater HUD screenshot check and Windows **not tested**.
+
 ## Water crouching and shallow/waist-deep sprinting (2026-12-13)
 
 Extracted `Player::update_duck` and `Player::command_max_speed` in `crates/modkit-core/src/movement.rs` so `Player::water_move` supports crouching/uncrouching (both floating feet-tuck and bottom standing smooth eye transition) and sprint/crouch/slow speed scaling, and updated `Gameplay::suit_movement` (`crates/hl2-bevy/src/gameplay/player_outcome.rs`) to allow sprinting for `water_level < 3`. Verified with unit tests (`modkit-core` `movement`: 35/35; `hl2-bevy` `swimming`: 1/1), `bash scripts/checks/validate.sh`, and isolation check (`movement.rs::step` baseline tightened `197 -> 132`). Live map playtest and Windows **not tested**.

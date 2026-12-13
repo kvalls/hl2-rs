@@ -14,16 +14,15 @@ impl PlayerFlashlight {
 
     /// SDK SuitDeviceBreather uses auxiliary power even with an independent light battery.
     pub fn breather(&mut self, submerged: bool, now: f64) -> bool {
-        const DEVICE: u32 = 4;
         const RATE: f32 = 6.7;
         let Some(state) = &mut self.state else {
             return false;
         };
         let power = &mut state.suit_power;
         if submerged {
-            power.add(DEVICE, RATE);
+            power.add(super::BREATHER_DEVICE, RATE);
         } else {
-            power.remove(DEVICE, RATE, now);
+            power.remove(super::BREATHER_DEVICE, RATE, now);
         }
         submerged && power.power > 0.
     }
@@ -89,6 +88,7 @@ fn breather_drains_only_auxiliary_power() {
     };
     controller.step(false, 0, true, None, context);
     assert!(controller.breather(true, 0.));
+    assert!(controller.state().unwrap().suit_power.breathing());
     assert!(controller.breather(true, 0.));
     let light = controller.step(false, 0, true, Some(10.), context);
     assert!((light.suit_power.power - 33.).abs() < 0.01);
@@ -96,5 +96,6 @@ fn breather_drains_only_auxiliary_power() {
     controller.step(false, 0, true, Some(5.), context);
     assert!(!controller.breather(true, 15.));
     controller.breather(false, 16.);
+    assert!(!controller.state().unwrap().suit_power.breathing());
     assert!(!controller.state().unwrap().suit_power.active());
 }

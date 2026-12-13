@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Localized OXYGEN label on Aux Power HUD
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Exposed `BREATHER_DEVICE` and `SuitPower::breathing()` in `crates/hl2-simulation/src/flashlight.rs` (reused in `crates/hl2-simulation/src/flashlight/controller.rs`). Updated `crates/hl2-ui/src/hud/power.rs` to preload `#Valve_Hud_OXYGEN`, include `breathing()` in `PowerState` active device counting with `SuitAuxPowerThreeItemsActive` support, and stack `OXYGEN`, `FLASHLIGHT`, and `SPRINT` labels via `device_gap * scale`. Added unit and owned-install tests in `crates/hl2-simulation/src/flashlight/controller.rs` and `crates/hl2-ui/src/hud/power/tests.rs`.
+- Why — Underwater Suit breathing drained auxiliary power (`BREATHER_DEVICE` bit 4), but `HudSuitPower` only localized and rendered `FLASHLIGHT` and `SPRINT`, leaving the active oxygen drain unlabeled.
+- Tested how — Unit tests (`hl2-simulation` `flashlight`: 15 passed, `hl2-ui` `power`: 3 passed), owned-install tests (`installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint_and_flashlight` and `installed_auxiliary_layout_localization_fades_and_visibility` passed; pre-existing `installed_episode_two_battery_is_independent_and_draws_both_states` fails on `on state also draws battery chunks`, unrelated), full `bash scripts/checks/validate.sh`, and isolation check.
+- Result — All tests, clippy, fmt, architecture guardrails, Python helpers, and plugin builds pass.
+- Still broken or not tested — Live underwater HUD screenshot check (scheduled with water fog capture verification), water fog fade/above-water depth fog/shadow attenuation, floating prop sinking/tilting, and Windows **not tested**.
+- Next — Implement gamma-space water fog fade (`$fogenable`), above-water depth fog, and fog-attenuated prop shadows.
+
 ## 2026-12-13 — Water crouching and shallow/waist-deep sprinting
 
 - Agent/model — Antigravity, Gemini 4 Neon.

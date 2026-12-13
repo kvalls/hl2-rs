@@ -65,6 +65,14 @@ fn charge_device_and_low_events_fire_once_per_transition() {
         state.transitions(100., 0, false, true)[1],
         Some("SuitAuxPowerNoItemsActive")
     );
+    assert_eq!(
+        state.transitions(80., 2, false, false)[1],
+        Some("SuitAuxPowerTwoItemsActive")
+    );
+    assert_eq!(
+        state.transitions(75., 3, false, false)[1],
+        Some("SuitAuxPowerThreeItemsActive")
+    );
 }
 
 #[test]
@@ -187,4 +195,43 @@ fn installed_episode_two_battery_is_independent_and_draws_both_states() {
     draw(&hud, &light, &inv, 2.);
     draw(&hud, &light, &inv, 3.);
     assert!(hud.numeric_effects.borrow().animations.is_empty());
+}
+
+#[test]
+#[ignore = "requires an owned installed Half-Life 2 copy"]
+fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint_and_flashlight() {
+    let hud = installed("hl2");
+    let mut controller = hl2_simulation::flashlight::PlayerFlashlight::default();
+    let context = Context {
+        suit: true,
+        now: 1.,
+        ..Default::default()
+    };
+    controller.step(false, 0, true, None, context);
+    assert!(controller.breather(true, 1.));
+    let mut inv = Inventory::default();
+    inv.suit = true;
+    inv.health = 100.;
+
+    let mut light = controller.state().unwrap().clone();
+    light.suit_power.power = 90.;
+    draw(&hud, &light, &inv, 1.);
+    draw(&hud, &light, &inv, 2.);
+    let one_device = hud.canvas.drain();
+    assert_eq!(hud.power_report()["device"], true);
+    assert!(
+        one_device.len() > 14,
+        "expected AUX POWER + OXYGEN label quads, got {}",
+        one_device.len()
+    );
+
+    light.on = true;
+    light.sprint(true, true, true, 2.5);
+    draw(&hud, &light, &inv, 2.5);
+    draw(&hud, &light, &inv, 3.5);
+    let three_devices = hud.canvas.drain();
+    assert!(
+        three_devices.len() > one_device.len() + 10,
+        "expected OXYGEN + FLASHLIGHT + SPRINT stacked labels"
+    );
 }
