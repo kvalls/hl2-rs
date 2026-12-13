@@ -39,6 +39,49 @@ Apple M1 Pro CPU/GPU, 16 GB, macOS Metal. Sequential muted release runs at 1280Ã
 
 The two pairs cost 0.210 and 0.247 ms per frame (5.1% and 6.1%). This includes active shard simulation and drawing. Steady-state cost after the particles expire is **not tested**. Mesh updates use the monotonic broken count, and bursts share the limited debris pool.
 
+## Benchmark host availability
+
+Use a thermally settled host and match cache warm-up, workload and power
+conditions. Record host telemetry before launch and throughout every timing run.
+Live and headless performance captures write `environment.json`. Blur, loading
+and effect benchmarks write one `*.environment.json` per trial. For separate
+build, game or replay commands, use:
+
+```sh
+python3 scripts/checks/benchmark_host.py run --out artifacts/my-run.environment.json -- <command>
+python3 scripts/checks/benchmark_host.py compare <baseline-sidecar> <candidate-sidecar>
+```
+
+Add `--report <report.json>` before `--` for a profiled HL2-RS replay. Use a
+fresh path per run. The wrapper records wall-time conditions for builds and
+aligns replay telemetry to the report's frame windows. Loading checks use the
+whole launch interval, including map installation. The comparison exits 2 when
+conditions require review or evidence is insufficient. Keep raw timings for
+these trials. The adjacent text summary shows baseline and measured loads and
+frame-time associations. Comparable host conditions are one check alongside equivalent
+gameplay, multiple paired runs and an A/A noise control.
+
+On macOS, inspect host CPU/GPU activity, the game's CPU time, estimated
+background CPU, competing process groups, memory pressure and swap activity.
+Process groups use CPU-time deltas and omit process names. Short-lived processes
+can evade group accounting. Percent-of-one-core may exceed 100 for parallel
+work. GPU occupancy covers the whole system. A change during play could reflect
+the game itself or another application. The standard sampler leaves game GPU
+time unset. Use Metal System Trace's game-owned GPU intervals to measure it,
+with the same profiler configuration and equivalent scenes in both runs.
+Capture analysis uses the sampled game PID when the sidecar identifies one
+instance. Older captures identify Metal results by process name.
+
+The guardrail reviews runs for baseline CPU/GPU averages above 20%/15%,
+estimated background CPU above 20% of host capacity in a sample, sizeable
+build/browser/agent/game CPU bursts, memory pressure, swap/page-outs, thermal
+limits or material A/B load differences. These are screening thresholds.
+Missing counters and sparse sampling require more evidence. Correlations
+describe aligned windows. Scene workload can drive both resource use and
+frame time, so check render stages and a controlled repeat before attributing
+a gap. Unsupported host counters remain missing and cannot qualify a
+comparison.
+
 ## Refract glass: the transmission copy (2026-12-05)
 
 New render pass: a `Refract` draw puts its view through Bevy's screen-space transmission copy

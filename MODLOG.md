@@ -466,6 +466,44 @@
 - **Still broken or not tested**: spawnflags 1 (holster), 2 (hide HUD), 16 (use), 64 (attack) and 128 (zoom) are not applied; no installed map sets any spawnflag. `startupmenu force` (credits and `d3_breen_01` end flow) is not a registered console command, so it logs as unknown. The slow-down was **not tested** in a live map.
 - **Next**: `env_spark` / `env_shooter`.
 
+## 2026-12-12 — Benchmark host availability
+
+- **Agent/model** Codex desktop, GPT-6 family. Exact model id not recorded.
+- **Changed** Record host telemetry in the capture entry points and standalone
+  benchmark wrapper. Track sampled competing CPU work, align host and game CPU
+  counters to frame windows, and preserve timing data with qualification flags.
+- **Why** Concurrent desktop activity can distort both gains and regressions.
+- **Tested how** Run the Python helpers and a muted Station 02 Metal capture
+  with 1,200 frames at 960×540.
+- **Result** The Metal capture wrote 28 aligned samples and flagged a busy
+  host, build/browser bursts and page-outs. No performance delta was inferred.
+- **Still broken or not tested** Native Windows/Linux telemetry, a fresh
+  process-attributed Metal trace, and a matched quiet/busy A/B are **not tested**.
+- **Next** Use the paired host check and A/A noise control with the next timing comparison.
+
+## 2026-12-12 — External engine and toolchain research
+
+- **Agent/model** Codex desktop, GPT-6 family. Exact model id not recorded.
+- **Changed** Added [the research note](docs/external-engine-research.md) on animated
+  crowd impostors, Jolt, Big Brain, stochastic texture mapping, Forge and Frame Warp.
+- **Why** Identify work that fits HL2-RS's authored materials, fixed-step simulation
+  and rendering performance goals. A global Voronoi setting would change material mapping.
+- **Tested how** Used locked Apple Silicon release builds with Rust 1.99.1 and separate
+  targets. Compared cold builds, three no-ops per compiler, one warm edit, six headless
+  Metal replays and three measured runtime pairs in each of two Station 02 scenes.
+- **Result** Forge took 145.20 s cold and 34.43 s on the warm edit. Cargo took
+  344.23 s and 3.27 s. Both packages passed all six selected replays. Forge's mixed-crowd
+  median CPU frame mean was 10.20 ms versus 9.31 ms with Cargo. The quiet pairs varied.
+  The owner reported concurrent retail-gap work on the host. Resource contention
+  was unmeasured, so the runtime difference cannot be attributed to the compiler.
+  An alternate Bevy release linked in 199.99 s versus 332.97 s with Cargo and both
+  compilers passed four selected logic tests.
+- **Still broken or not tested** Both compilers encountered the same arm64 native
+  C++ build error in a separate Bevy workload. Shared-store gains, Windows, foreground
+  latency and the four engine prototypes are **not tested**.
+- **Next** Keep Cargo for HL2-RS. Use O53 actor render counts and O51 input and
+  presentation markers before selecting a renderer change.
+
 ## 2026-12-07 — `$detail` textures on world and model materials
 
 - **`$detail` parsing & material rules** (`crates/hl2-bevy/src/assets/detail.rs`, `assets.rs`, `loading_materials.rs`):

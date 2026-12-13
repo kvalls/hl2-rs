@@ -26,8 +26,7 @@ Run from the HL2-RS repository root with Python 3 stdlib scripts under `.agents/
      `python3 .agents/skills/hl2-performance-trace/scripts/capture.py build --mode <stages|pacing|trace|trace-alloc>`
    - Choose a capture directory under `artifacts/perf-traces/<stamp>-<label>` (or pass `--out <dir>`) and launch the game as a persistent daemon (`launch` automatically sets `--profile`, `--report <dir>/report.json`, `TRACE_CHROME=<dir>/trace.json` when tracing, and writes `capture_meta.json`):
      `python3 .agents/skills/hl2-performance-trace/scripts/capture.py launch --mode <mode> --out <dir> -- <resume args e.g. --map d1_trainstation_02>`
-   - Wait for RCON via `.agents/skills/hl2-session/scripts/rcon.py --wait 60 ...`. Once connected, attach the external sampler in the background:
-     `python3 .agents/skills/hl2-performance-trace/scripts/resource_sampler.py record --out <dir>/resources.jsonl`
+   - Wait for RCON via `.agents/skills/hl2-session/scripts/rcon.py --wait 60 ...`. Live and headless captures automatically write `environment.json` after exit. Start a benchmark in a fresh output directory.
    - Optionally on macOS, attach Metal System Trace (`--seconds 15` is recommended for everyday `pacing` runs — `~5 GB`, flushes fast on a 16 GB Mac — vs `45s` `~15 GB`; delete raw `.trace` after export) or CPU `sample` (works on any already-running build without rebuilding; pass `--wait-gameplay` to wait until the player closes the console and enters gameplay, or `--wait-objective <task-id>` / `--wait-log <marker>` to wait for an objective such as an `fps_below` dip trigger before attaching). Arm the recorder before the trigger can fire. The launch wrapper enables the profiler and objective markers even on a warning-only build:
      - `python3 .agents/skills/hl2-performance-trace/scripts/capture.py metal-record --out <dir> --seconds 15 --wait-gameplay`
      - `python3 .agents/skills/hl2-performance-trace/scripts/capture.py metal-record --out <dir> --seconds 15 --wait-objective <task-id>`
@@ -56,6 +55,7 @@ Run from the HL2-RS repository root with Python 3 stdlib scripts under `.agents/
    - **Always update `docs/optimization-backlog.md`, `docs/performance.md`, and `MODLOG.md` after every completed capture** (once doc checks pass, commit the doc updates cleanly) and optionally relaunch at the captured `agent_resume` position/map if continuing a live `/hl2-session`.
 
 6. **Headless A/B or regression captures:**
+   - Compare each pair's environment sidecars with `python3 scripts/checks/benchmark_host.py compare <baseline/environment.json> <candidate/environment.json>`. Shared-host load, missing telemetry, or mismatched conditions leave the timings exploratory. For other workloads, use `scripts/checks/benchmark_host.py run` with a fresh sidecar path.
    - Before benchmarking or marking an optimization backlog item `done`, read its `Measure` column in `docs/optimization-backlog.md` and run **every** scene and metric listed there — never substitute the crowd fight by habit for unrelated areas. If a listed measure is unrun, do not close the item and record it as **not tested**.
    - Pass `--item <ID>` to `.agents/skills/hl2-performance-trace/scripts/capture.py` (`headless` or `launch`) when validating a backlog item so `capture_meta.json` stamps `executable_sha256`, `args`, `backlog_item`, and `backlog_measure`:
      `python3 .agents/skills/hl2-performance-trace/scripts/capture.py headless --mode <mode> --map <map> --frames 400 --item <ID> --out <dir> --analyze --delete-raw`

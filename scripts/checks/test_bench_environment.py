@@ -108,7 +108,7 @@ class EnvironmentTests(unittest.TestCase):
         frame = {'mean_fps': 50, 'frame_windows': {'windows': [
             {'start_unix_seconds': i, 'end_unix_seconds': i+1, 'mean_frame_ms': i+20} for i in range(8)]}}
         result = report(samples, [], frame, {'memory_model': 'unified'}, (1024, 768))
-        self.assertIn('other_game_processes', result['quality_flags'])
+        self.assertIn('other_game_processes', result['known_workloads_observed'])
         self.assertIn('memory pressure during measured frames', result['quality_flags'])
         self.assertIn('swapout_bytes_counter increased', result['quality_flags'])
         self.assertEqual(result['resource_sample_count'], 8)
@@ -159,7 +159,8 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(monitor.baseline[0]['gpu_busy_percent'], 0)
 
     def test_matched_moderate_load_is_comparable_without_assuming_an_idle_machine(self):
-        run = {'quality_flags': [], 'hardware': {'cpu': 'A', 'quiet_baseline_observed': False},
+        run = {'quality_flags': [], 'missing_telemetry': [],
+               'hardware': {'cpu': 'A', 'quiet_baseline_observed': False},
                'baseline': {'cpu_busy_percent': 23, 'gpu_busy_percent': 24}}
         result = pair_environment(run, run)
         self.assertTrue(result['comparable'])
@@ -170,13 +171,50 @@ class EnvironmentTests(unittest.TestCase):
         probe = object.__new__(Probe)
         probe.usage = SimpleNamespace(sample=lambda pid: {})
         probe.executable = str(Path('owned-game/hl2-bevy').resolve())
-        probe.process, probe.previous_time = ('12', 10.), 1.
-        result = probe.processes(f'12 0:11.50 1024 {probe.executable}\n13 0:00.0 42 /tools/rustc\n14 0:00.0 42 /another/hl2-bevy', 2.)
+        probe.target_pid, probe.track_as_game = None, True
+        probe.process_times, probe.previous_time = {
+            ("12", probe.executable): 10., ("13", "/tools/rustc"): 1.}, 1.
+        result = probe.processes(f'12 1 0:11.50 1024 {probe.executable}\n13 1 0:01.60 42 /tools/rustc\n'
+                                 '14 1 0:00.0 42 /another/hl2-bevy', 2.)
         self.assertEqual(result['game_cpu_percent_one_core'], 150)
         self.assertEqual(result['competing_build_processes'], 1)
         self.assertEqual(result['other_game_processes'], 1)
         self.assertEqual(result['game_rss_bytes'], 1048576)
         self.assertNotIn('process_names', result)
+        self.assertAlmostEqual(result["background_build_cpu_percent_one_core"], 60.)
+
+    def test_workload_tree_excludes_its_compilers_from_background(self):
+        probe = object.__new__(Probe)
+        probe.target_pid, probe.track_as_game = "10", False
+        probe.executable = "cargo"
+        probe.usage = SimpleNamespace(sample=lambda pid: {})
+        probe.process_times = {("10", "cargo"): 4., ("11", "rustc"): 5., ("12", "rustc"): 6.,
+                               ("13", "Google Chrome Helper"): 7.}
+        probe.previous_time = 1.
+        result = probe.processes("10 1 0:05.0 42 cargo\n11 10 0:06.0 42 rustc\n"
+                                 "12 1 0:06.0 42 rustc\n13 1 0:07.8 42 Google Chrome Helper", 2.)
+        self.assertEqual(result["workload_cpu_percent_one_core"], 200.)
+        self.assertEqual(result["background_build_cpu_percent_one_core"], 0.)
+        self.assertAlmostEqual(result["background_browser_cpu_percent_one_core"], 80.)
+        self.assertEqual(known_interference([result]), [])
+        self.assertNotIn("game_cpu_percent_one_core", result)
+
+    def test_sparse_telemetry_and_busy_gpu_do_not_qualify(self):
+        windows = [{"start_unix_seconds": i, "end_unix_seconds": i+1, "mean_frame_ms": i+5}
+                   for i in range(8)]
+        frame = {"frame_windows": {"windows": windows}}
+        base = {"cpu_busy_percent": 5, "gpu_busy_percent": 5, "memory_pressure_level": 1}
+        samples = [{**base, "unix_seconds": i+0.5, "game_cpu_percent_one_core": 100+i,
+                    "background_cpu_percent_host_estimate": 5, "gpu_busy_percent": 50+i}
+                   for i in range(8)]
+        good = report(samples, [base, base], frame, {}, (960, 540))
+        self.assertTrue(pair_environment(good, good)["comparable"])
+        self.assertAlmostEqual(good["within_run_associations_with_frame_ms"]
+                               ["game_cpu_percent_one_core"]["pearson_r"], 1.)
+        sparse = report(samples[:3], [base, base], frame, {}, (960, 540))
+        self.assertEqual(pair_environment(good, sparse)["status"], "insufficient_telemetry")
+        busy = report(samples, [{**base, "gpu_busy_percent": 60}]*2, frame, {}, (960, 540))
+        self.assertEqual(pair_environment(good, busy)["status"], "review_required")
 
 
 if __name__ == '__main__':

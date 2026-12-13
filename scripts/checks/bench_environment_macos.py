@@ -78,6 +78,19 @@ def cpu_seconds(text):
     return seconds
 
 
+def process_group(name):
+    name = name.lower()
+    if name in ("cargo", "rustc", "cargo-clippy", "clippy-driver", "forge", "ld", "clang", "clang++"):
+        return "build"
+    if name.startswith(("claude", "codex")):
+        return "agent"
+    if any(browser in name for browser in ("chrome", "chromium", "safari", "firefox", "edge helper", "webkit")):
+        return "browser"
+    if name in ("hl2-bevy", "hl2-bevy.exe"):
+        return "other_hl2"
+    return "other"
+
+
 class Probe:
     def __init__(self, executable):
         self.executable = str(Path(executable).resolve())
@@ -88,7 +101,9 @@ class Probe:
         self.host = self.lib.mach_host_self()
         self.usage = ProcessUsage()
         self.cpu = None
-        self.process = None
+        self.target_pid = None
+        self.track_as_game = True
+        self.process_times = {}
         self.previous_time = None
 
     def metadata(self):
@@ -132,7 +147,7 @@ class Probe:
         swap = command("sysctl", "-n", "vm.swapusage")
         if swap:
             result.update(swap_usage(swap))
-        processes = command('ps', '-A', '-o', 'pid=,time=,rss=,comm=')
+        processes = command('ps', '-A', '-o', 'pid=,ppid=,time=,rss=,comm=')
         if processes:
             result.update(self.processes(processes.decode(), now))
         self.previous_time = now
@@ -140,21 +155,51 @@ class Probe:
 
     def processes(self, text, now):
         result = {"competing_build_processes": 0, "other_game_processes": 0}
-        for line in text.splitlines():
-            parts = line.split(None, 3)
-            if len(parts) != 4:
-                continue
-            pid, cpu, rss, path = parts
-            name = Path(path).name
-            if name in ("cargo", "rustc", "cargo-clippy", "clippy-driver"):
+        previous = self.process_times
+        current = {}
+        elapsed = now-self.previous_time if self.previous_time is not None else 0
+        loads = dict.fromkeys(("build", "agent", "browser", "other_hl2", "other"), 0.)
+        rows = [parts for line in text.splitlines() if len(parts := line.split(None, 4)) == 5]
+        if root := self.target_pid:
+            parents = {}
+            for pid, parent, *_ in rows:
+                parents.setdefault(parent, []).append(pid)
+            targets, pending = {root}, [root]
+            while pending:
+                children = set(parents.get(pending.pop(), ())) - targets
+                targets.update(children)
+                pending.extend(children)
+        else:
+            targets = {pid for pid, _, _, _, path in rows if path == self.executable}
+            result["matching_game_processes"] = len(targets)
+            if len(targets) == 1:
+                result["game_pid"] = int(next(iter(targets)))
+        for pid, _, cpu, rss, path in rows:
+            target = pid in targets
+            group = process_group(Path(path).name)
+            if group == "build" and not target:
                 result["competing_build_processes"] += 1
-            if path == self.executable:
+            elif group == "other_hl2" and not target:
+                result["other_game_processes"] += 1
+            if target and path == self.executable:
                 result["game_rss_bytes"] = int(rss)*1024
                 result.update(self.usage.sample(int(pid)))
+            key = (pid, path)
+            try:
                 total = cpu_seconds(cpu)
-                if self.process and self.process[0] == pid and self.previous_time is not None:
-                    result["game_cpu_percent_one_core"] = 100*(total-self.process[1])/max(now-self.previous_time, 1e-9)
-                self.process = (pid, total)
-            elif name in ("hl2-bevy", "hl2-bevy.exe"):
-                result["other_game_processes"] += 1
+            except ValueError:
+                continue
+            current[key] = total
+            if elapsed > 0 and key in previous and total >= previous[key]:
+                load = 100*(total-previous[key])/elapsed
+                if target:
+                    result["workload_cpu_percent_one_core"] = result.get("workload_cpu_percent_one_core", 0.) + load
+                else:
+                    loads[group] += load
+        if previous and current and elapsed > 0:
+            result.update({f"background_{group}_cpu_percent_one_core": load for group, load in loads.items()})
+            result["background_observed_cpu_percent_one_core"] = sum(loads.values())
+        if self.track_as_game and "workload_cpu_percent_one_core" in result:
+            result["game_cpu_percent_one_core"] = result["workload_cpu_percent_one_core"]
+        self.process_times = current
         return result

@@ -9,6 +9,7 @@ import sys
 import time
 
 from check_effect_pool_performance import REPO, require, settings, write_json
+from bench_environment import read_environment
 
 COUNTS = (0, 10, 30, 60, 100)
 END = 1200
@@ -147,6 +148,7 @@ def main():
             require(capture.wait() == 0, f"packaged capture failed (see {dest / 'run.log'})")
         row = result(json.loads((dest / "report.json").read_text()), count)
         row.update(traced)
+        row["environment"] = read_environment(dest / "environment.json")
         write_json(dest / "summary.json", row)
         print(json.dumps(row), flush=True)
 

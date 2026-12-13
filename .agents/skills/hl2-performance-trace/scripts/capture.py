@@ -22,10 +22,11 @@ from typing import Any, Callable, Optional
 _SKILL_SCRIPTS = Path(__file__).resolve().parent
 _REPO_ROOT = _SKILL_SCRIPTS.parents[3]
 _SESSION_SCRIPTS = _REPO_ROOT / ".agents" / "skills" / "hl2-session" / "scripts"
-for _path in (_SKILL_SCRIPTS, _SESSION_SCRIPTS):
+for _path in (_SKILL_SCRIPTS, _SESSION_SCRIPTS, _REPO_ROOT / "scripts" / "checks"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from benchmark_host import capture as monitor_benchmark  # noqa: E402
 import metal_gpu  # noqa: E402
 import rcon  # noqa: E402
 import resource_sampler  # noqa: E402
@@ -449,7 +450,9 @@ def cmd_launch(args: argparse.Namespace) -> int:
         *trailing,
     ]
     print(f"Capture dir: {out_dir}")
-    proc = subprocess.run(cmd, cwd=str(repo), env=env, check=False)
+    with monitor_benchmark(exe, out_dir / "environment.json", report_path) as monitor:
+        proc = subprocess.run(cmd, cwd=str(repo), env=env, check=False)
+        monitor.metadata["workload_exit_code"] = int(proc.returncode)
     return int(proc.returncode)
 
 
@@ -519,8 +522,9 @@ def cmd_headless(args: argparse.Namespace) -> int:
     _write_meta(out_dir, meta)
 
     print(f"Running headless capture into {out_dir}...")
-    with run_log.open("w", encoding="utf-8", errors="replace") as log_file:
+    with monitor_benchmark(exe, out_dir / "environment.json", report_path) as monitor, run_log.open("w", encoding="utf-8", errors="replace") as log_file:
         proc = subprocess.run(cmd, cwd=str(repo), env=env, stdout=log_file, stderr=subprocess.STDOUT, check=False)
+        monitor.metadata["workload_exit_code"] = int(proc.returncode)
     meta["exit_code"] = int(proc.returncode)
     _write_meta(out_dir, meta)
     if proc.returncode != 0:
@@ -786,6 +790,19 @@ def analyze_capture_dir(
         except Exception as exc:  # noqa: BLE001
             errors.append(f"report.json: {exc}")
 
+    game_pids = []
+    environment = out_dir / "environment.json"
+    if environment.is_file():
+        try:
+            host = json.loads(environment.read_text(encoding="utf-8"))["summary"]
+            game_pids = host.get("game_pids", [])
+            sections.append("\n## Benchmark host\n" + host["status"])
+            sections.extend(f"- {flag}" for flag in host["quality_flags"])
+        except (ValueError, KeyError, TypeError) as exc:
+            errors.append(f"environment.json: {exc}")
+    else:
+        sections.append("\n## Benchmark host\nInsufficient telemetry for performance attribution.")
+
     res_path = out_dir / "resources.jsonl"
     if res_path.is_file():
         try:
@@ -820,7 +837,9 @@ def analyze_capture_dir(
     pacing_xml = out_dir / "displayed_surfaces.xml"
     if gpu_xml.is_file():
         try:
-            gdata = metal_gpu.analyze_gpu_intervals(gpu_xml, top=top)
+            target = f"hl2-bevy ({game_pids[0]})" if len(game_pids) == 1 else "hl2-bevy"
+            gdata = metal_gpu.analyze_gpu_intervals(gpu_xml, process=target, top=top)
+            gdata["attribution"] = "sampled_game_pid" if len(game_pids) == 1 else "process_name_only"
             gtext = metal_gpu.format_gpu_intervals(gdata, top=top)
             _write_artifact_outputs(out_dir, "gpu_passes", gtext, gdata)
             sections.append("\n## gpu_intervals.xml\n" + "\n".join(gtext.splitlines()[:15]))

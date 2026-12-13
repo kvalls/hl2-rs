@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from check_effect_pool_performance import REPO, require, settings, steady_window, write_json
+from bench_environment import read_environment
 from crowd_scaling import CAPTURE
 
 COUNTS = (30, 60, 100)
@@ -195,6 +196,7 @@ def run_case(out, kind, count, package=REPO, reference=None):
                     "--movement-script", str(script)],
                    env={**os.environ, "HL2RS_SETTINGS": str(config)}, check=True)
     row = result(json.loads((out / "report.json").read_text()), kind, count, reference)
+    row["environment"] = read_environment(out / "environment.json")
     write_json(out / "summary.json", row)
     print(json.dumps(row), flush=True)
     return row
@@ -232,6 +234,8 @@ def summarize(rows):
         if not runs:
             continue
         row = {"kind": kind, "count": count, "runs": len(runs),
+                        "environment_statuses": [r.get("environment", {}).get("status", "insufficient_telemetry")
+                                                 for r in runs],
                         "mean_ms": {name: statistics.median(r["mean_ms"][name] for r in runs)
                                     for name in STAGES},
                         "settled_mean_ms": statistics.median(r["settled_mean_ms"] for r in runs),
