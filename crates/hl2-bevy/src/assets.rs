@@ -68,6 +68,7 @@ pub struct LoadedMap {
     pub sky: Option<source_assets::sky::Skybox>,
     pub effects: crate::effects::PreparedEffects,
     pub(crate) water: water::PreparedWater,
+    pub(crate) volume_fog: Vec<Option<water::Water>>,
     pub(crate) details: crate::rendering::detail_props::PreparedDetails,
     pub(crate) ropes: crate::rendering::ropes::PreparedRopes,
     pub gaze: BTreeMap<String, source_assets::eyes::Gaze>,

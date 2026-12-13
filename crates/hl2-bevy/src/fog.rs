@@ -88,6 +88,7 @@ pub(crate) fn present(
     game: Res<Gameplay>,
     console: Option<Res<crate::ui_host::Console>>,
     monitors: Option<Res<crate::monitors::Monitors>>,
+    layers: Option<Res<crate::sky::Sky>>,
     mut fly: FlyCameraQuery,
     mut sky: SkyFogQuery,
     mut monitor: MonitorFogQuery,
@@ -102,7 +103,23 @@ pub(crate) fn present(
     let world_fog = fog_enable
         .then(|| game.scene.fog.world_sample(forward_source, game.scene.time))
         .flatten();
-    sync_fog(fly_fog, to_distance_fog(world_fog.as_ref()));
+    let liquid = layers
+        .as_deref()
+        .filter(|_| fog_enable)
+        .and_then(|s| s.submerged(bevy_to_source(fly_transform.translation)));
+    let desired = liquid.map_or_else(
+        || to_distance_fog(world_fog.as_ref()),
+        |water| {
+            let [r, g, b] = water.fog;
+            let [start, end] = water.fog_range;
+            DistanceFog {
+                color: Color::linear_rgb(r, g, b),
+                falloff: FogFalloff::Linear { start, end },
+                ..disabled_fog()
+            }
+        },
+    );
+    sync_fog(fly_fog, desired);
 
     let far = world_fog.as_ref().and_then(|f| f.farz).unwrap_or(32000.);
     if let Projection::Perspective(p) = &mut *fly_projection {
@@ -204,4 +221,16 @@ mod tests {
                 .is_changed()
         );
     }
+}
+
+#[test]
+#[ignore = "requires installed Canals 03"]
+fn owned_underwater_fog() {
+    let root = source_assets::install::discover().unwrap();
+    let map = crate::assets::load(&root, "hl2", "d1_canals_03").unwrap();
+    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
+    let eye = glam::Vec3::new(-946., -800., -1176.);
+    let volume = view.submerged(eye).unwrap();
+    assert!(volume.fog_range[1] > volume.fog_range[0]);
+    assert!(view.submerged(eye.with_z(-1048.)).is_none());
 }

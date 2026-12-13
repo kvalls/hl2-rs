@@ -1,5 +1,18 @@
 # Performance measurements - 2026-10-05
 
+## Moving geometry and camera-leaf fog (2026-12-13)
+
+Apple M1 Pro CPU and GPU, 16 GiB unified memory, macOS Metal. Station 02 at (−2900, −2050, 660), yaw −15°, pitch 25°, tick 680, 1280×800, uncapped muted release. A is 1f0f5e74 and B includes moving occluders and water. Each run collected 19–20 host samples.
+
+| Run | Frames | Mean ms | Effects ms | CPU busy % | GPU busy % | Background CPU estimate % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 2713 | 3.623 | 0.105 | 40.5 | 59.4 | 10.8 |
+| B1 | 2708 | 3.628 | 0.112 | 39.1 | 59.4 | 9.5 |
+| B2 | 2608 | 3.764 | 0.116 | 46.2 | 57.9 | 16.4 |
+| A2 | 2551 | 3.845 | 0.109 | 45.8 | 62.8 | 16.7 |
+
+Frame medians 3.734 → 3.696 ms, paired ratios 1.001 and 0.979. All p95 upper bounds were 5 ms. Median effects cost rose about 0.007 ms. Both comparisons were flagged for background CPU bursts. This view does not establish worst-case skinned geometry cost or underwater throughput.
+
 ## Static mesh and miniature sun samples (2026-12-13)
 
 macOS Metal, Apple M1 Pro CPU and GPU, 16 GiB unified memory. Station 02 plaza eye (−2900, −2050, 660), yaw −15°, pitch 25°, fly at tick 1, end at tick 680. Muted 1280×800 release with HUD, profiling and uncapped rendering. A is 205683a0. B reuses the existing world triangle index and adds a background index on maps with a sun and miniature sky camera. Cutout alpha is decoded once per material at map load. No additional render pass.

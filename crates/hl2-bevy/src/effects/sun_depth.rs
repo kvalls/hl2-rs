@@ -1,4 +1,5 @@
 //! Sun depth from the same static batches as the main and miniature views.
+mod moving;
 use crate::{assets::MaterialData, gameplay::Gameplay, rendering};
 use bevy::prelude::AlphaMode;
 use glam::{Vec2, Vec3};
@@ -7,7 +8,7 @@ use modkit_core::World;
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default, Clone)]
-pub(crate) struct Depth(Arc<[Mode]>);
+pub(crate) struct Depth(Arc<[Mode]>, pub(super) moving::Scene);
 
 #[derive(Clone)]
 enum Mode {
@@ -23,7 +24,8 @@ struct Mask {
     cutoff: f32,
     width: usize,
     height: usize,
-    alpha: Vec<u8>,
+    rate: f32,
+    frames: Vec<Vec<u8>>,
 }
 
 impl Mask {
@@ -38,9 +40,14 @@ impl Mask {
         };
         let (x, x1, tx) = axis(st.x, self.width);
         let (y, y1, ty) = axis(st.y, self.height);
+        let alpha = &self.frames[source_assets::animated_texture::AnimatedTexture::frame(
+            self.rate,
+            time,
+            self.frames.len(),
+        )];
         let row = |j: usize| {
             let a = j * self.width;
-            f32::from(self.alpha[a + x]) * (1. - tx) + f32::from(self.alpha[a + x1]) * tx
+            f32::from(alpha[a + x]) * (1. - tx) + f32::from(alpha[a + x1]) * tx
         };
         row(y) * (1. - ty) + row(y1) * ty >= self.cutoff
     }
@@ -62,6 +69,25 @@ impl Mode {
                 if rgba.len() / 4 < width * height {
                     return Self::Skip;
                 }
+                let plane = |bytes: &[u8]| bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+                let mut frames = vec![plane(&rgba)];
+                let mut rate = 0.;
+                if let Some(f) = &m.flipbook
+                    && let Some(images) = &f.frames
+                {
+                    rate = f.rate;
+                    for image in images.iter() {
+                        let bytes = image.to_rgba8();
+                        if image.width != base.width
+                            || image.height != base.height
+                            || bytes.len() / 4 < width * height
+                        {
+                            frames.truncate(1);
+                            break;
+                        }
+                        frames.push(plane(&bytes));
+                    }
+                }
                 Self::Mask(Arc::new(Mask {
                     two_sided: m.two_sided,
                     transform: m.uv_transform,
@@ -69,7 +95,8 @@ impl Mode {
                     cutoff: cutoff * 255. / m.opacity,
                     width,
                     height,
-                    alpha: rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect(),
+                    rate,
+                    frames,
                 }))
             }
             _ => Self::Skip,
@@ -86,41 +113,56 @@ impl Mode {
 
 impl Depth {
     pub(crate) fn load(world: &World, materials: &BTreeMap<String, MaterialData>) -> Self {
-        if !world.entities.iter().any(|e| e.class() == "env_sun") {
+        if !world
+            .entities
+            .iter()
+            .any(|e| matches!(e.class(), "env_sun" | "env_lightglow"))
+        {
             return Self::default();
         }
-        let mut modes = BTreeMap::new();
+        let mut modes = BTreeMap::<String, Mode>::new();
+        let mut mode = |name: &str| {
+            if let Some(m) = modes.get(name) {
+                return m.clone();
+            }
+            let m = materials.get(name).map_or(Mode::Solid(false), Mode::new);
+            modes.insert(name.to_owned(), m.clone());
+            m
+        };
         Self(
-            world
-                .surfaces
-                .iter()
-                .map(|s| {
-                    modes
-                        .entry(&s.material)
-                        .or_insert_with(|| {
-                            materials
-                                .get(&s.material)
-                                .map_or(Mode::Solid(false), Mode::new)
-                        })
-                        .clone()
-                })
-                .collect(),
+            world.surfaces.iter().map(|s| mode(&s.material)).collect(),
+            moving::Scene::load(world, mode),
         )
     }
 
+    pub(super) fn obstructed(
+        &self,
+        game: &Gameplay,
+        physics: &Physics,
+        eye: Vec3,
+        ray: Vec3,
+        distance: f32,
+    ) -> bool {
+        self.blocked(game, false, eye, ray, distance)
+            || physics.sight_blocked(eye, eye + ray * distance, &|id| {
+                !self.1.mapped(id) && game.scene.states.get(id).is_some_and(|s| s.is_visible())
+            })
+    }
+
     fn blocked(&self, game: &Gameplay, sky: bool, eye: Vec3, dir: Vec3, distance: f32) -> bool {
-        game.impacts.static_depth_blocked(
-            &game.world.surfaces,
-            sky,
-            eye,
-            dir,
-            distance,
-            |i, uv, front| {
-                self.0
-                    .get(i)
-                    .is_some_and(|mode| mode.covers(uv, front, game.scene.time as f32))
-            },
-        )
+        self.1.blocked(game, sky, eye, dir, distance)
+            || game.impacts.static_depth_blocked(
+                &game.world.surfaces,
+                sky,
+                eye,
+                dir,
+                distance,
+                |i, uv, front| {
+                    self.0
+                        .get(i)
+                        .is_some_and(|mode| mode.covers(uv, front, game.scene.time as f32))
+                },
+            )
     }
 }
 
@@ -147,19 +189,9 @@ impl Probe<'_> {
                 let Some(distance) = lighting.sky_distance(self.eye, ray) else {
                     return Some(());
                 };
-                let end = self.eye + ray * distance;
-                // Static hulls include opaque collision across mesh holes. Only
-                // moving entities still need collision proxies.
                 let hit = self
                     .depth
-                    .blocked(self.game, false, self.eye, ray, distance)
-                    || self.physics.sight_blocked(self.eye, end, &|id| {
-                        self.game
-                            .scene
-                            .states
-                            .get(id)
-                            .is_some_and(|s| s.is_visible())
-                    });
+                    .obstructed(self.game, self.physics, self.eye, ray, distance);
                 *blocked += usize::from(hit);
                 hit.then_some(())
             },
@@ -199,10 +231,12 @@ mod tests {
             cutoff: 127.5,
             width: 2,
             height: 1,
-            alpha: vec![0, 255],
+            rate: 1.,
+            frames: vec![vec![0, 255], vec![255, 0]],
         }));
         assert!(!mode.covers(Vec2::ZERO, true, 0.));
-        assert!(mode.covers(Vec2::ZERO, true, 1.));
+        assert!(!mode.covers(Vec2::ZERO, true, 1.));
+        assert!(mode.covers(Vec2::new(0.25, 0.), true, 1.));
         assert!(!mode.covers(Vec2::ZERO, false, 1.));
         assert!(mode.covers(Vec2::new(-0.75, 0.), true, 0.));
         assert!(mode.covers(Vec2::new(0.125, 0.), true, 0.));

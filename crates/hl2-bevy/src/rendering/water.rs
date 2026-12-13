@@ -357,6 +357,7 @@ mod tests {
 
     pub(super) fn sample_spec(above_water: bool) -> Water {
         Water {
+            fog_range: [0., 256.],
             fog: [0.02, 0.015, 0.008],
             refract_tint: [1.; 3],
             reflect_tint: [1.; 3],

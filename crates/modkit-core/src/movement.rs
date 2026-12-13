@@ -82,6 +82,7 @@ pub struct Player {
     pub base_velocity: Vec3,
     /// Gravity multiplier (1.0 normal, modified by trigger_gravity).
     pub gravity_scale: f32,
+    water_jump: Option<(Vec3, f32)>,
 }
 /// CreateStuckTable: 0.125-unit single and multi-axis nudges, then 2-unit moves at
 /// heights 0, 1 and 6.
@@ -145,6 +146,7 @@ impl Player {
             stuck_check_time: f64::NEG_INFINITY,
             base_velocity: Vec3::ZERO,
             gravity_scale: 1.,
+            water_jump: None,
         }
     }
     /// CGameMovement::CheckStuck (server side), run from PlayerMove every 0.2 s in
@@ -212,7 +214,14 @@ impl Player {
         self.grounded = false;
     }
     /// WaterMove. The caller selects this at waist depth.
-    pub fn swim(&mut self, input: Input, pitch: f32, world: &impl CollisionWorld, dt: f32) {
+    pub fn swim(
+        &mut self,
+        waist: bool,
+        input: Input,
+        pitch: f32,
+        world: &impl CollisionWorld,
+        dt: f32,
+    ) {
         self.ticks += 1;
         self.jumped = false;
         self.landed = None;
@@ -229,6 +238,18 @@ impl Player {
             return;
         }
         let (sy, cy) = input.yaw.sin_cos();
+        if waist && self.water_jump.is_none() {
+            self.check_water_jump(world, Vec3::new(cy, sy, 0.), mins, maxs);
+        }
+        if let Some((push, left)) = self.water_jump {
+            self.jump_held = true;
+            self.wish_velocity = push;
+            self.velocity = push.with_z(self.velocity.z);
+            (self.feet, self.velocity) =
+                slide(world, self.feet, self.velocity, dt, mins, maxs, false);
+            self.water_jump = (left > dt && self.velocity.z > 0.).then_some((push, left - dt));
+            return;
+        }
         let (sp, cp) = pitch.sin_cos();
         let forward = Vec3::new(cy * cp, sy * cp, sp);
         let side = Vec3::new(sy, -cy, 0.);
@@ -252,6 +273,36 @@ impl Player {
         (self.feet, self.velocity) = slide(world, self.feet, self.velocity, dt, mins, maxs, false);
         self.velocity -= self.base_velocity;
     }
+    // SDK CheckWaterJump uses three player hull sweeps, including a walkable landing.
+    fn check_water_jump(
+        &mut self,
+        world: &impl CollisionWorld,
+        forward: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+    ) {
+        if self.velocity.z < -180. || self.velocity.dot(forward) < 0. {
+            return;
+        }
+        let start = self.feet + (mins + maxs) * 0.5;
+        let reach = forward * 24.;
+        let wall = world.trace_hull(start, start + reach, mins, maxs);
+        if wall.fraction >= 1. || wall.start_solid {
+            return;
+        }
+        let high = self.eye() + Vec3::Z * 8.;
+        let clear = world.trace_hull(high, high + reach, mins, maxs);
+        if clear.start_solid || clear.fraction < 1. {
+            return;
+        }
+        let end = high + reach;
+        let floor = world.trace_hull(end, end - Vec3::Z * 1024., mins, maxs);
+        if !floor.start_solid && floor.fraction < 1. && floor.normal.z >= 0.7 {
+            self.velocity.z = 256.;
+            self.water_jump = Some((-50. * wall.normal, 2.));
+        }
+    }
+
     fn slide_step(&mut self, world: &impl CollisionWorld, dt: f32, mins: Vec3, maxs: Vec3) {
         let base = Vec3::new(self.base_velocity.x, self.base_velocity.y, 0.);
         let before = self.feet;
@@ -292,6 +343,7 @@ impl Player {
         self.velocity -= base;
     }
     pub fn step(&mut self, mut input: Input, world: &impl CollisionWorld, dt: f32) {
+        self.water_jump = None;
         self.ticks += 1;
         if self.dead {
             input = Input {
@@ -317,8 +369,7 @@ impl Player {
         }
         // Classify the existing hull before changing it. New players and hosts
         // which reposition the player cannot rely on the previous ground flag.
-        let old_maxs = if self.crouched { ducked } else { standing };
-        let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, old_maxs);
+        let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, current);
         let was_grounded =
             old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 140.;
         if input.crouch {
@@ -634,6 +685,28 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn water_jump_requires_waist_depth_clearance_and_forward_motion() {
+        let speed = |height, waist, velocity| {
+            let w = World {
+                brushes: vec![solid_box(
+                    Vec3::new(30., -64., -64.),
+                    Vec3::new(100., 64., height),
+                )],
+                ..Default::default()
+            };
+            let mut p = Player::new(Vec3::Z * 64.);
+            p.velocity = velocity;
+            p.swim(waist, Input::default(), 0., &w, 0.015);
+            p.velocity.z
+        };
+        assert_eq!(speed(50., true, Vec3::ZERO), 256.);
+        assert!(speed(80., true, Vec3::ZERO) < 1.);
+        assert!(speed(50., false, Vec3::ZERO) < 1.);
+        assert!(speed(50., true, -Vec3::X) < 1.);
+        assert!(speed(50., true, -Vec3::Z * 200.) < 1.);
+    }
+
     fn solid_box(min: Vec3, max: Vec3) -> Brush {
         Brush {
             contents: 1,

@@ -24,6 +24,7 @@ pub(crate) struct SkyDraw;
 pub(crate) const FACE_DISTANCE: f32 = 16000.;
 #[derive(Resource)]
 pub struct Sky {
+    volume_fog: Vec<Option<crate::assets::water::Water>>,
     bsp: Bsp,
     background: Option<modkit_core::BackgroundCamera>,
     faces: serde_json::Value,
@@ -52,12 +53,22 @@ impl Sky {
     pub fn draws_2d(&self) -> bool {
         self.visible.background_visible() && !self.faces.is_null()
     }
+    pub(crate) fn submerged(&self, eye: glam::Vec3) -> Option<crate::assets::water::Water> {
+        if self.volume_fog.is_empty() {
+            return None;
+        }
+        self.volume_fog
+            .get(self.bsp.water_volume(eye)?)
+            .copied()
+            .flatten()
+    }
     pub fn new(
         bsp: Bsp,
         background: Option<modkit_core::BackgroundCamera>,
         sky: Option<&Skybox>,
+        volume_fog: Vec<Option<crate::assets::water::Water>>,
     ) -> Self {
-        Self { bsp, background, faces: sky.map_or(serde_json::Value::Null, |s| serde_json::json!({
+        Self { volume_fog,bsp, background, faces: sky.map_or(serde_json::Value::Null, |s| serde_json::json!({
             "name":s.name,"faces":s.faces.iter().map(|f|serde_json::json!({"suffix":f.suffix,"texture":f.texture,
             "width":f.image.width,"height":f.image.height,"uv_transform":f.transform.rows()})).collect::<Vec<_>>()
         })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None }
@@ -347,6 +358,7 @@ mod tests {
                 scale: 16.,
             }),
             None,
+            Vec::new(),
         );
         sky.faces = serde_json::json!({"name": "test_sky"});
         world.insert_resource(sky);

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Moving glow occluders and water
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Sunlight and light glows test moving brush and studio surfaces with current transforms, available skeletal poses and animated alpha frames. Water adds ledge sweeps, shared suit power drain, air, damage, recovery, boundary sounds and camera-leaf fog.
+- Why — Hulls filled gaps, brush tests missed props, and deep water lacked atmospheric attenuation and a breathing limit.
+- Tested how — macOS release, Canals 03 and Station 02 views, owned and synthetic tests, formatting, strict Clippy and architecture. Commands and positions in docs/validation.md.
+- Result — 1,727 ordinary and 28 focused tests passed. On M1 Pro CPU/GPU, Station 02 frame means had medians 3.734 → 3.696 ms and effects 0.107 → 0.114 ms. Both pairs had CPU interference. No throughput conclusion.
+- Still broken or not tested — Dynamic body changes, facial flexes, late geometry, mip selection, water overlay and held-object ledge exclusions remain. Native comparison, live actor crossings, listening and Windows **not tested**.
+- Next — Compare a moving articulated occluder against camera depth and exercise powered swimming through a surface crossing.
+
 ## 2026-12-13 — Sun mesh visibility and light glow fading
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

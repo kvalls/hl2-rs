@@ -206,6 +206,35 @@ impl Bsp {
             sky_2d: flags & 0x04 != 0,
         })
     }
+    /// dleaf_t::leafWaterDataID, also present in version zero. Never guess from height alone.
+    pub fn water_volume(&self, point: Vec3) -> Option<usize> {
+        let leaf = crate::visibility::leaf(&self.lumps, self.lump_versions[10], point).ok()?;
+        let id = usize::try_from(i16le(leaf, 28).ok()?).ok()?;
+        let data = self.lump(36).get(id * 12..id * 12 + 12)?;
+        (point.z <= f32le(data, 0).ok()?).then_some(id)
+    }
+
+    /// LUMP_LEAFWATERDATA stores a surface texinfo index per water volume.
+    pub fn water_materials(&self) -> Result<Vec<Option<String>>> {
+        if self.lump(36).is_empty() {
+            return Ok(Vec::new());
+        }
+        let info: Vec<_> = records(self.lump(6), 72)?.collect();
+        let data: Vec<_> = records(self.lump(2), 32)?.collect();
+        Ok(records(self.lump(36), 12)?
+            .map(|w| {
+                texinfo_material(
+                    &info,
+                    &data,
+                    self.lump(43),
+                    self.lump(44),
+                    i16le(w, 8).ok()?,
+                )
+                .ok()
+            })
+            .collect())
+    }
+
     /// Whether the current leaf permits miniature 3D sky scenery.
     /// A leaf with only 2D sky must not enable background models.
     pub fn sky_3d_visible(&self, point: Vec3) -> Result<bool> {
@@ -996,6 +1025,20 @@ mod tests {
             hdr: true,
         }
     }
+    #[test]
+    fn water_volume_checks_leaf_id_and_surface_height() {
+        for version in [0, 1] {
+            let mut bsp = sky_test_bsp(version);
+            bsp.lumps[36] = vec![0; 12];
+            assert_eq!(bsp.water_volume(Vec3::X), Some(0));
+            assert_eq!(bsp.water_volume(Vec3::X + Vec3::Z), None);
+            for id in [-1i16, 1] {
+                bsp.lumps[10][28..30].copy_from_slice(&id.to_le_bytes());
+                assert_eq!(bsp.water_volume(Vec3::X), None);
+            }
+        }
+    }
+
     #[test]
     fn sky_visibility_tracks_current_leaf_and_separates_2d_sky() {
         for version in [0, 1] {

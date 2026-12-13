@@ -258,7 +258,8 @@ impl Simulation {
                 return;
             }
             if !self.player.dead && water_level >= 2 {
-                self.player.swim(input, self.pitch, &self.physics, dt);
+                self.player
+                    .swim(water_level == 2, input, self.pitch, &self.physics, dt);
                 return;
             }
         }
@@ -758,6 +759,7 @@ impl Simulation {
         if self.fly {
             if let Some(game) = game {
                 game.scene.trains.player_ladders.cancel();
+                game.player_breath(false);
                 game.scene
                     .flashlight
                     .sprint(false, false, false, game.scene.time);
@@ -809,22 +811,7 @@ impl Simulation {
             self.input
         };
         if let Some(game) = game.as_deref_mut() {
-            let allowed = input.sprint
-                && game.inventory.suit
-                && input.max_speed.is_none()
-                && !self.player.dead
-                && !input.crouch
-                && !self.player.crouched
-                && water_level < 2
-                && !before.on_ladder
-                && game.ai.barnacle_hold().is_none()
-                && !game.scene.globals.is_on("suit_no_sprint");
-            input.sprint = game.scene.flashlight.sprint(
-                input.sprint,
-                allowed,
-                self.player.velocity.truncate().length_squared() > 0.01,
-                game.scene.time,
-            );
+            game.suit_movement(&self.player, &mut input, water_level, before.on_ladder);
         }
         if let Some(game) = game.as_deref() {
             game.scene.player_mods.mask(&mut input);

@@ -8,6 +8,7 @@ pub(super) type Frame<'w> = (
     Option<Res<'w, crate::video::GameFrame>>,
     Option<Res<'w, crate::performance::Performance>>,
     crate::tick_blend::Blend<'w>,
+    Option<Res<'w, crate::rendering::actor_poses::ActorPoses>>,
 );
 
 /// A uniform 0..1 from the effects' xorshift state.
@@ -85,7 +86,7 @@ pub(super) fn env_sprites(
         &mut source.quads,
     );
     effects.sun_quads = source.quads.len() - before_sun;
-    let before = source.quads.len();
+    effects.dust_quads.start = source.quads.len();
     game.scene.dust.quads(
         eye,
         right,
@@ -93,41 +94,45 @@ pub(super) fn env_sprites(
         &mut source.quads,
         &mut effects.dust_materials,
     );
-    effects.dust_quads = before..source.quads.len();
+    effects.dust_quads.end = source.quads.len();
     let sprites = &source.sprites;
     let size = |m: &str| {
-        let sprite = sprites.get(m)?;
-        let image = &sprite.image;
-        Some((
-            f32::from(image.width),
-            f32::from(image.height),
-            sprite.orientation,
-        ))
+        sprites.get(m).map(|s| {
+            (
+                f32::from(s.image.width),
+                f32::from(s.image.height),
+                s.orientation,
+            )
+        })
     };
     let position = |id: usize| {
-        states
-            .get(id)
-            .filter(|s| !s.killed)
-            .map(|s| (s.origin, s.rotation))
+        let s = states.get(id)?;
+        (!s.killed).then_some((s.origin, s.rotation))
     };
     let visible = |p, r, a| {
-        proxy_fraction(eye, right, up, p, r, a, |target| {
+        proxy_fraction::<true, _>(eye, right, up, p, r, a, |target| {
             physics.brush_occluder(eye, target)
         })
     };
     game.scene
         .sprites
         .quads((eye, right, up), position, size, visible, &mut source.quads);
-    let pose = |id: usize| {
-        let s = states.get(id).filter(|s| !s.killed)?;
-        Some((s.origin, s.rotation * glam::Vec3::X))
-    };
+    let pose = |id| position(id).map(|(p, q)| (p, q * glam::Vec3::X));
     game.scene.lightglows.quads(
         eye,
         &mut effects.light_visibility,
         (elapsed, refresh),
         pose,
-        visible,
+        |p, r, a| {
+            proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
+                let delta = target - eye;
+                let dir = delta.try_normalize()?;
+                effects
+                    .sun_depth
+                    .obstructed(game, physics, eye, dir, delta.length())
+                    .then_some(())
+            })
+        },
         &mut effects.source.quads,
     );
 }
@@ -245,7 +250,7 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
 
 // SDK c_pixel_visibility.cpp places a view-parallel rectangle one radius
 // toward the eye. Integrate equal-area cells with the existing collision query.
-fn proxy_fraction<T: Eq>(
+fn proxy_fraction<const CONVEX: bool, T: Eq>(
     eye: glam::Vec3,
     right: glam::Vec3,
     up: glam::Vec3,
@@ -267,7 +272,7 @@ fn proxy_fraction<T: Eq>(
     let base = center - delta.normalize() * radius;
     let span = radius * std::f32::consts::FRAC_1_SQRT_2;
     let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
-    sample_grid(sample, true)
+    sample_grid(sample, CONVEX)
 }
 
 pub(super) fn sample_grid<T: Eq>(
@@ -301,7 +306,7 @@ pub(super) fn sample_grid<T: Eq>(
 fn proxy_area_crosses_an_occluding_edge() {
     use glam::Vec3;
     let coverage = |radius, edge| {
-        proxy_fraction(
+        proxy_fraction::<true, _>(
             Vec3::ZERO,
             -Vec3::Y,
             Vec3::Z,
@@ -315,13 +320,14 @@ fn proxy_area_crosses_an_occluding_edge() {
     assert_eq!(coverage(8., 2.), 0.75);
     assert_eq!(coverage(2., 2.), 1.);
     assert_eq!(coverage(2., -2.), 0.);
-    let gap = proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, Vec3::X * 100., 8., 1., |p| {
-        (p.y.abs() > 2.).then_some(p.y.is_sign_negative())
-    });
+    let gap =
+        proxy_fraction::<true, _>(Vec3::ZERO, -Vec3::Y, Vec3::Z, Vec3::X * 100., 8., 1., |p| {
+            (p.y.abs() > 2.).then_some(p.y.is_sign_negative())
+        });
     assert_eq!(gap, 0.5);
     let calls = std::cell::Cell::new(0);
     assert_eq!(
-        proxy_fraction(
+        proxy_fraction::<true, _>(
             Vec3::ZERO,
             -Vec3::Y,
             Vec3::Z,

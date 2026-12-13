@@ -165,6 +165,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     )?;
     let (details, ropes, water) =
         load_world_decor(&vfs, &mut bsp, &world, &materials, config, &mut timing);
+    let volume_fog = super::water::volume_fog(&bsp, &vfs, &materials, hdr);
     effects.sun_depth = crate::effects::sun_depth::Depth::load(&world, &materials);
     texture_errors.extend(cubemap_errors);
     texture_errors.extend(aux.errors);
@@ -178,6 +179,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         game: game.to_owned(),
         effects,
         water,
+        volume_fog,
         details,
         ropes,
         eyes: aux.faces.eyes,

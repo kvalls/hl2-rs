@@ -138,7 +138,15 @@ fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<S
                     .flatten(),
             );
         }
-        cues.insert("Player.Swim".into());
+        cues.extend(
+            [
+                "Player.Swim",
+                "Player.Wade",
+                "Player.DrownStart",
+                "Player.DrownContinue",
+            ]
+            .map(String::from),
+        );
     }
 }
 

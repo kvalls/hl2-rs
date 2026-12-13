@@ -3,6 +3,44 @@ use super::Gameplay;
 use glam::Vec3;
 
 impl Gameplay {
+    pub(crate) fn suit_movement(
+        &mut self,
+        player: &modkit_core::movement::Player,
+        input: &mut modkit_core::movement::Input,
+        water_level: u8,
+        ladder: bool,
+    ) {
+        let allowed = input.sprint
+            && self.inventory.suit
+            && input.max_speed.is_none()
+            && !player.dead
+            && !input.crouch
+            && !player.crouched
+            && water_level < 2
+            && !ladder
+            && self.ai.barnacle_hold().is_none()
+            && !self.scene.globals.is_on("suit_no_sprint");
+        self.player_breath(water_level == 3 && !player.dead);
+        input.sprint = self.scene.flashlight.sprint(
+            input.sprint,
+            allowed,
+            player.velocity.truncate().length_squared() > 0.01,
+            self.scene.time,
+        );
+    }
+    pub(crate) fn player_breath(&mut self, underwater: bool) {
+        let now = self.scene.time;
+        let powered = self
+            .scene
+            .flashlight
+            .breather(underwater && self.inventory.suit, now);
+        if let Some(hit) =
+            self.player_damage
+                .breathe(&mut self.inventory, now, !underwater || powered)
+        {
+            self.scene.player_damage.push(hit);
+        }
+    }
     /// After the player move: this tick's damage (trigger_hurt, blasts, then the
     /// landing's fall damage) through the SDK player path, then death
     /// (Event_Killed/DeathSound). Returns true when the player died this tick.

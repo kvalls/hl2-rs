@@ -118,6 +118,7 @@ const SUIT_NEXT_IN_30MIN: f32 = 1800.;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PlayerDamage {
+    breath: Breath,
     /// CBaseCombatCharacter::m_flDamageAccumulator.
     accumulator: f32,
     /// m_DmgTake / m_DmgSave since the last client message.
@@ -147,6 +148,54 @@ pub struct PlayerDamage {
     /// Poison taken since the last `check_time_based` (it stamps m_tbdPrev).
     poisoned: bool,
 }
+#[derive(Clone, Debug, Default, Serialize)]
+struct Breath {
+    air_until: Option<f64>,
+    hurt_at: f64,
+    recover_at: f64,
+    debt: f32,
+}
+
+impl PlayerDamage {
+    /// SDK WaterMove and CheckTimeBasedDamage. Only accepted hits incur a recovery debt.
+    pub fn breathe(&mut self, inv: &mut Inventory, now: f64, air: bool) -> Option<DamageInfo> {
+        let b = &mut self.breath;
+        if inv.health <= 0. {
+            return None;
+        }
+        if air {
+            if b.air_until.take().is_some_and(|end| now > end) {
+                self.sounds.push("Player.DrownStart");
+            }
+            self.bits_damage_type &= !DMG_DROWN;
+            if b.debt > 0. {
+                self.bits_damage_type |= DMG_DROWNRECOVER;
+                if now >= b.recover_at {
+                    let amount = b.debt.min(10.);
+                    b.debt -= amount;
+                    inv.health = (inv.health + amount).min(100.);
+                    b.recover_at = now + 2.;
+                }
+            }
+            if b.debt == 0. {
+                self.bits_damage_type &= !DMG_DROWNRECOVER;
+            }
+            return None;
+        }
+        self.bits_damage_type &= !DMG_DROWNRECOVER;
+        b.recover_at = now + 2.;
+        if now <= *b.air_until.get_or_insert(now + 7.) || now < b.hurt_at {
+            return None;
+        }
+        b.hurt_at = now + 1.;
+        Some(DamageInfo {
+            amount: 10.,
+            kind: DMG_DROWN,
+            inflictor: Vec3::ZERO,
+        })
+    }
+}
+
 impl Default for PlayerDamage {
     fn default() -> Self {
         Self {
@@ -163,6 +212,7 @@ impl Default for PlayerDamage {
             sounds: Vec::new(),
             suit: Vec::new(),
             poison_damage: 0.,
+            breath: Breath::default(),
             poison_restored: 0.,
             tbd_prev: 0.,
             poison_ticks: 0,
@@ -242,7 +292,14 @@ impl PlayerDamage {
             }
             amount = health_part;
         }
-        // CHL2_Player::OnTakeDamage_Alive (drowning sounds need the drown state).
+        if bits & DMG_DROWN != 0 {
+            self.sounds.push(if self.breath.debt == 0. {
+                "Player.DrownStart"
+            } else {
+                "Player.DrownContinue"
+            });
+            self.breath.debt += amount.trunc();
+        }
         if bits & DMG_BURN != 0 {
             self.sounds.push("HL2Player.BurnPain");
         }
@@ -475,6 +532,26 @@ impl PlayerDamage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drowning_uses_air_then_restores_only_accepted_damage() {
+        let mut damage = PlayerDamage::default();
+        let mut inv = player(80., 50.);
+        for t in [0., 7.] {
+            assert!(damage.breathe(&mut inv, t, false).is_none());
+        }
+        for t in [7.1, 8.2] {
+            let hit = damage.breathe(&mut inv, t, false).unwrap();
+            damage.take(&mut inv, hit);
+            assert!(damage.breathe(&mut inv, t + 0.1, false).is_none());
+        }
+        assert_eq!((inv.health, inv.armor), (60., 50.));
+        assert_eq!(damage.sounds, ["Player.DrownStart", "Player.DrownContinue"]);
+        for (t, h) in [(9., 60.), (11., 70.), (13., 80.), (15., 80.)] {
+            assert!(damage.breathe(&mut inv, t, true).is_none());
+            assert_eq!(inv.health, h);
+        }
+    }
 
     fn player(health: f32, armor: f32) -> Inventory {
         let mut inv = Inventory::default();

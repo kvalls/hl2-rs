@@ -13,6 +13,7 @@ pub(crate) type Frames = Arc<Vec<source_assets::vtf::Image>>;
 #[derive(Clone, Copy, Debug)]
 pub struct Water {
     pub fog: [f32; 3],
+    pub fog_range: [f32; 2],
     pub refract_tint: [f32; 3],
     pub reflect_tint: [f32; 3],
     pub scroll: Vec2,
@@ -88,6 +89,7 @@ impl Water {
         let fog_end = number("$fogend", 256.).max(1.);
         Some(Self {
             fog: color("$fogcolor", [0.18, 0.23, 0.24]),
+            fog_range: [number("$fogstart", 0.).min(fog_end - 1.), fog_end],
             refract_tint: color("$refracttint", [1.; 3]),
             reflect_tint: color("$reflecttint", [1.; 3]),
             scroll,
@@ -206,6 +208,26 @@ impl PreparedWater {
             picmip,
         }
     }
+}
+
+/// Resolve each BSP water volume on the worker, including faces omitted from the draw list.
+pub(crate) fn volume_fog(
+    bsp: &source_assets::bsp::Bsp,
+    vfs: &Vfs,
+    materials: &BTreeMap<String, MaterialData>,
+    hdr: bool,
+) -> Vec<Option<Water>> {
+    bsp.water_materials()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| {
+            let name = name?;
+            materials
+                .get(&name)
+                .and_then(|m| m.water)
+                .or_else(|| Water::parse(&super::definition(vfs, &name, 0, hdr).ok()?))
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -156,13 +156,8 @@ pub(crate) fn install_map(
     laps.mark("sky");
     rendering::detail_props::install(loaded.details, filtering.0, commands);
     laps.mark("detail_props");
-    let initial_poses: Vec<(glam::Vec3, glam::Quat)> = loaded
-        .gameplay
-        .scene
-        .states
-        .iter()
-        .map(|s| (s.origin, s.rotation))
-        .collect();
+    let states = &loaded.gameplay.scene.states;
+    let initial_poses = states.iter().map(|s| (s.origin, s.rotation)).collect();
     rendering::ropes::install(loaded.ropes, initial_poses, filtering, commands);
     laps.mark("ropes");
     drop_elsewhere::<sky::Sky>(commands);
@@ -170,6 +165,7 @@ pub(crate) fn install_map(
         loaded.bsp,
         loaded.world.background_camera.clone(),
         loaded.sky.as_ref(),
+        loaded.volume_fog,
     ));
     effects::adopt(loaded.effects.sprites, commands);
     audio::deferred::stage(commands, loaded.pending_audio);

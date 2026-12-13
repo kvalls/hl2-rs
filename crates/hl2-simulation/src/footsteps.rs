@@ -40,11 +40,19 @@ pub struct Step {
 pub struct Footsteps {
     /// m_flStepSoundTime in milliseconds.
     timer: f32,
+    swim_timer: f32,
+    wet: Option<bool>,
+    wade_phase: u8,
     /// m_nStepside: 1 plays stepleft, 0 stepright.
     side: bool,
     pub played: u64,
 }
 impl Footsteps {
+    /// Only a dry/wet boundary plays the crossing cues, regardless of depth changes.
+    pub fn crossing(&mut self, level: u8) -> Option<bool> {
+        let wet = level != 0;
+        (self.wet.replace(wet)? != wet).then_some(wet)
+    }
     /// One movement tick. `surface` is only queried when a step is due.
     pub fn update(
         &mut self,
@@ -55,16 +63,21 @@ impl Footsteps {
         if self.timer > 0. {
             self.timer = (self.timer - 1000. * dt).max(0.);
         }
-        if self.timer > 0. || state.noclip {
+        self.swim_timer = (self.swim_timer - 1000. * dt).max(0.);
+        if state.noclip {
             return None;
         }
-        if !state.on_ladder && state.water_level >= 2 && state.swim_stroke {
-            self.timer = 1000.;
+        if !state.on_ladder && state.water_level >= 2 && state.swim_stroke && self.swim_timer == 0.
+        {
+            self.swim_timer = 1000.;
             self.played += 1;
             return Some(Step {
                 sound: "Player.Swim".into(),
                 volume: 1.,
             });
+        }
+        if self.timer > 0. || (!state.on_ladder && state.water_level == 3) {
+            return None;
         }
         let speed = state.velocity.length();
         let ground_speed = state.velocity.truncate().length();
@@ -83,7 +96,11 @@ impl Footsteps {
             return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
         }
         if state.water_level >= 2 {
-            self.timer = 600.;
+            self.wade_phase = (self.wade_phase + 1) % 4;
+            if self.wade_phase == 1 {
+                return None;
+            }
+            self.timer = if state.crouched { 700. } else { 600. };
             return self.play(&surface, if state.crouched { 0.65 * 0.65 } else { 0.65 });
         }
         self.timer = if walking { 400. } else { 300. };
@@ -181,6 +198,25 @@ mod tests {
             swim_stroke: false,
             noclip: false,
         }
+    }
+
+    #[test]
+    fn water_crossings_and_stroke_timer_are_independent_of_wading() {
+        let mut f = Footsteps::default();
+        assert_eq!(
+            [0, 1, 2, 3, 2, 0].map(|l| f.crossing(l)),
+            [None, Some(true), None, None, None, Some(false)]
+        );
+        let mut state = walking(150.);
+        state.water_level = 2;
+        assert!(f.update(state, 0.015, concrete).is_none());
+        assert_eq!(f.update(state, 0.015, concrete).unwrap().volume, 0.65);
+        state.swim_stroke = true;
+        assert_eq!(
+            f.update(state, 0.015, concrete).unwrap().sound,
+            "Player.Swim"
+        );
+        assert!(f.update(state, 0.015, concrete).is_none());
     }
 
     #[test]

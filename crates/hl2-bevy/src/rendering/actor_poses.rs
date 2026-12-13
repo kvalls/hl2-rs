@@ -67,6 +67,16 @@ pub struct ActorPoses {
 }
 
 impl ActorPoses {
+    pub(crate) fn held(&self, map: &str, id: usize, key: &str) -> Option<Arc<Vec<Mat4>>> {
+        if self.map != map {
+            return None;
+        }
+        self.poses
+            .get(&id)?
+            .iter()
+            .find(|p| p.rig == key)
+            .map(|p| p.matrices.clone())
+    }
     /// Entity `id`'s skeleton on the rig named `rig_key` for `stamp`, composed only when no
     /// skeleton with this stamp is held.
     pub fn pose(

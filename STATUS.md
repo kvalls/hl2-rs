@@ -1,5 +1,11 @@
 # STATUS
 
+## Moving silhouettes and water (2026-12-13)
+
+Based on 1f0f5e74. The macOS release now tests moving geometry and animated cutouts for sun and light glow proxies. Canals 03 verified volume fog and an unsuited drowning sequence. The first architecture pass caught oversized functions. Refactoring passed without baseline growth. Both Station 02 timing pairs were flagged for host load. See docs/validation.md and docs/performance.md.
+
+Run `cargo test --locked -p hl2-bevy --lib -- sun_depth underwater_fog --include-ignored` with installed maps. Next verify posed character occlusion, HEV swimming and surface recovery in ordinary play. CPU mesh depth still approximates the rendered LOD and material filtering.
+
 ## Sun mesh coverage and light glows (2026-12-13)
 
 Based on 205683a0. The macOS release samples the actual static batches, alpha-tested surfaces and eligible miniature sky geometry for sun visibility. Light glows now use temporal visibility and linear HDR intensity. [Validation](docs/validation.md) gives exact cameras, tests and reproduction commands. [Performance](docs/performance.md) records two flagged timing pairs.

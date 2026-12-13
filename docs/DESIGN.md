@@ -1,5 +1,9 @@
 # Design
 
+## Moving occlusion and swimming
+
+Share sampled surface visibility between the sun and light glows. Prepare animated alpha planes and moving surface descriptors on the map worker, reject distant geometry before triangle tests and use current presentation transforms. Verify mask timing and silhouette gaps, then compare packaged views and frame times. Separately exercise waist-level ledge clearance and submerged suit drain against SDK movement and player behavior with deterministic tests.
+
 ## Static geometry and miniature sky visibility (2026-12-13)
 
 Reuse the static triangle index for sun visibility, including non-solid props. Build a separate index over background triangles only for maps with a sun and miniature sky. Cache per-surface depth modes and cutout alpha during map loading. Trace to the BSP sky boundary with barycentric UVs, leaving dynamic entity obstruction to sight queries. Use the scaled sky eye only in eligible leaves. The SDK glow overlay queries the two layers separately and multiplies their fractions. Retail registration confirms the 3D sky toggle, without proving identical coverage.

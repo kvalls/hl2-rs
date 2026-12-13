@@ -738,7 +738,7 @@ pub fn present(
     mut effects: ResMut<Effects>,
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    (sky, frame, performance, blend): frame_quads::Frame<'_>,
+    (sky, frame, performance, blend, poses): frame_quads::Frame<'_>,
     (mut meshes, mut buffers): (
         ResMut<Assets<Mesh>>,
         ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
@@ -779,6 +779,12 @@ pub fn present(
         0.
     };
     effects.sun_time = drawn;
+    if frametime > 0. {
+        effects
+            .sun_depth
+            .1
+            .refresh(&game, &sim, blend.as_deref(), poses.as_deref());
+    }
     frame_quads::env_sprites(
         &game,
         &mut effects,

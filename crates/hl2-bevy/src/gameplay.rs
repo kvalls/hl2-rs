@@ -330,6 +330,23 @@ impl Gameplay {
         };
         let mut steps = Vec::new();
         let mut footsteps = std::mem::take(&mut self.footsteps);
+        if !player.dead
+            && let Some(enter) = footsteps.crossing(before.water_level)
+        {
+            self.scene.sounds.push("Player.Swim".into());
+            // CONTENTS_WATER only on entry. Slime also plays the exit sound.
+            let ankle = feet + Vec3::Z;
+            if !enter
+                || self
+                    .scene
+                    .trains
+                    .water
+                    .trace(ankle, ankle, Vec3::ZERO, Vec3::ZERO, 0x20)
+                    .start_solid
+            {
+                self.scene.sounds.push("Player.Wade".into());
+            }
+        }
         steps.extend(footsteps.update(before, TICK, || {
             if before.on_ladder {
                 Some(self.impacts.step_surface("ladder"))

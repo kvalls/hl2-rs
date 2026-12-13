@@ -133,6 +133,7 @@ pub(crate) fn load_stub(
         sky: None,
         effects,
         water: Default::default(),
+        volume_fog: Vec::new(),
         details: Default::default(),
         ropes: Default::default(),
         gaze: std::collections::BTreeMap::new(),

@@ -187,7 +187,9 @@ pub(super) fn add_presentation_systems(app: &mut App) {
                 .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>)
                 .run_if(crate::isolation::run_effects),
             (
-                effects::present.run_if(crate::isolation::run_effects),
+                effects::present
+                    .after(rendering::present_entities)
+                    .run_if(crate::isolation::run_effects),
                 effects::present_gibs.run_if(crate::isolation::run_effects),
                 effects::present_shells
                     .in_set(effects::PresentShellsSet)

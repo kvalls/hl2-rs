@@ -1,5 +1,13 @@
 # Local validation — 2026-10-05
 
+## Water and moving depth (2026-12-13)
+
+On macOS run `cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core -p source-assets --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area water_jump water_volume underwater_fog drowning breather --include-ignored` with the installed game. All 28 passed. The synthetic mesh test translates a weighted triangle out of the ray. The mask test combines scrolling, frame changes and backface rejection. Also run `cargo test --locked -q -p source-assets -p modkit-core -p hl2-bevy -p hl2-simulation` for boundary cues, stroke timing and ordinary regressions. The four crates passed 1,727 tests with 159 ignored. Formatting and strict all-target Clippy passed.
+
+Muted release checks used 1280×800 with a tick 1 eye placement and tick 115 capture. In d1_canals_03 at (−946, −800, −1176), yaw 0°, pitch 0°, the far grate fades into brown fog while the close floor stays visible. Without flight or a suit, a separate 1,600 tick script recorded ten damage per hit, 100 drowning damage and zero health. The first air deadline was 7.015 seconds. At (−768, 2961, −580), pitch 89°, one glow was visible through the grate. Station 02 at yaw −15°, pitch 25° recorded 7/16 samples blocked at (−3100, −2500, 100) and 16/16 miniature samples blocked at (−1175, −900, 100). The miniature diagnostic viewpoint shows disconnected scenery and is unsuitable for judging normal play.
+
+The initial architecture check flagged oversized movement, presentation and install functions. Shared hull bounds and smaller helpers resolved these. Initial compile checks caught a private scene type and a missing fog test field. Windows, native visual matching, audible transitions, live moving actor crossings, powered swimming in a packaged campaign and held-object ledge exclusion were **not tested**.
+
 ## Sun mesh visibility and light glow response (2026-12-13)
 
 Use the macOS release with `--map d1_trainstation_02 --no-setup --no-hud --background --mute --width 1280 --height 800 --uncapped --profile`. Fly at tick 1 with yaw −15° and pitch 25°. End at tick 115. All scripts finished. Counts refer to 16 samples per layer.
