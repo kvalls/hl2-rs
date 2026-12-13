@@ -215,7 +215,7 @@ pub(super) fn blast_entities(
         let npc = entity.class().starts_with("npc_");
         let damageable = npc
             || crate::brush_solidity::takes_damage(entity.class())
-            || entity.class().starts_with("prop_physics");
+            || crate::brush_solidity::is_breakable_prop(entity.class());
         let fallback = || scene.blast_target(entity, id);
         let target = physics
             .entity_closest_point(id, origin)

@@ -244,26 +244,79 @@ pub(super) fn prop_explosion(
     }
 }
 
+fn break_motion(
+    scene: &Scene,
+    physics: &Physics,
+    id: usize,
+) -> (Vec3, glam::Quat, Vec3, Vec3, Vec3) {
+    let body = physics.entity_body(id);
+    if let (Some(body), Some(state)) = (body, body.and_then(|b| physics.body_state(b))) {
+        let angular = state.rotation * (state.local_angular_degrees * std::f32::consts::PI / 180.);
+        let center_of_mass = physics.center_of_mass(body).unwrap_or(state.position);
+        (
+            state.position,
+            state.rotation,
+            state.velocity,
+            angular,
+            center_of_mass,
+        )
+    } else {
+        let state = &scene.states[id];
+        (
+            state.origin,
+            state.rotation,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            state.origin,
+        )
+    }
+}
+
+fn brush_bounds_of(world: &World, entity: &Entity) -> Option<(Vec3, Vec3)> {
+    entity
+        .get("model")
+        .and_then(|m| m.strip_prefix('*'))
+        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|n| world.brush_models.iter().find(|b| b.id == n))
+        .map(|b| (b.mins, b.maxs))
+}
+
 /// The pose and motion a broken prop's gibs start from.
 pub(super) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
     // PropBreakableCreateAll takes the prop's pose and motion.
-    let body = physics.entity_body(id);
-    if let (Some(body), Some(instance), Some(state)) = (
-        body,
-        world.model_instances.iter().find(|i| i.entity == Some(id)),
-        body.and_then(|b| physics.body_state(b)),
-    ) {
-        let angular = state.rotation * (state.local_angular_degrees * std::f32::consts::PI / 180.);
-        let center_of_mass = physics.center_of_mass(body).unwrap_or(state.position);
+    if let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) {
+        let (origin, rotation, velocity, angular_velocity, center_of_mass) =
+            break_motion(scene, physics, id);
         scene.prop_breaks.push(crate::gibs::PropBreak {
             entity: id,
             model_key: instance.asset_key(),
-            origin: state.position,
-            rotation: state.rotation,
-            velocity: state.velocity,
-            angular_velocity: angular,
+            origin,
+            rotation,
+            velocity,
+            angular_velocity,
             center_of_mass,
             skin: instance.skin as i32,
+            brush_chunks: None,
+        });
+    } else if let Some((mins, maxs, chunk_set)) = world.entities.get(id).and_then(|entity| {
+        Some((
+            brush_bounds_of(world, entity)?,
+            source_assets::models::brush_chunk_set(entity)?,
+        ))
+        .map(|((mins, maxs), set)| (mins, maxs, set))
+    }) {
+        let (origin, rotation, velocity, angular_velocity, _) = break_motion(scene, physics, id);
+        let center_of_mass = origin + rotation * ((mins + maxs) * 0.5);
+        scene.prop_breaks.push(crate::gibs::PropBreak {
+            entity: id,
+            model_key: String::new(),
+            origin,
+            rotation,
+            velocity,
+            angular_velocity,
+            center_of_mass,
+            skin: 0,
+            brush_chunks: Some((mins, maxs, chunk_set)),
         });
     }
     scene.on_item_crate_break(world, id);
@@ -511,17 +564,41 @@ pub(super) fn ensure_health(scene: &mut Scene, e: &Entity, id: usize) {
 /// CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break cue from the world at the
 /// prop (it is about to be removed).
 pub(super) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
-    let Some(name) = (physics.prop_materials.get(&id))
-        .and_then(|prop| world.surface_materials.get(prop))
-        .and_then(|m| m.break_sound.clone())
-    else {
+    let instance_surfaceprop = || {
+        world
+            .model_instances
+            .iter()
+            .find(|i| i.entity == Some(id))
+            .and_then(|i| world.model_physics.get(&i.asset_key()))
+            .map(|solid| solid.surfaceprop.as_str())
+    };
+    let material_sound = physics
+        .prop_materials
+        .get(&id)
+        .map(String::as_str)
+        .or_else(instance_surfaceprop)
+        .and_then(|prop| world.surface_materials.get(&prop.to_ascii_lowercase()))
+        .and_then(|m| m.break_sound.as_deref());
+    let Some(name) = material_sound.or_else(|| {
+        world
+            .entities
+            .get(id)
+            .and_then(source_assets::models::brush_break_sound)
+    }) else {
         return;
     };
-    let origin = physics
-        .entity_pose(id)
-        .map_or(scene.states[id].origin, |(p, _)| p);
+    let origin = physics.entity_pose(id).map(|(p, _)| p).unwrap_or_else(|| {
+        let state = &scene.states[id];
+        world
+            .entities
+            .get(id)
+            .and_then(|e| brush_bounds_of(world, e))
+            .map_or(state.origin, |(mins, maxs)| {
+                state.origin + state.rotation * ((mins + maxs) * 0.5)
+            })
+    });
     scene.sounds.push(crate::sounds::SoundRequest {
         origin: Some(origin),
-        ..name.as_str().into()
+        ..name.into()
     });
 }

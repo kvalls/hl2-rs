@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Breakable supply crates, motion-disabled prop gibs and brush crates
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `brush_solidity::is_breakable_prop` and `takes_non_npc_damage` so `item_item_crate` takes gunfire/melee (`gameplay.rs`), explosions (`projectiles/detonation.rs`), fire (`tick_stages.rs`, `env_fire.rs`), crossbow bolts (`weapon_crossbow.rs`), gravity-gun punts (`weapon_physcannon.rs`), RPG laser tracking (`weapon_rpg.rs`), and `+USE`/`Ignite` inputs (`entities/io.rs`). Added `prop_physics_override` to `append_entity_models` (`source-assets/src/models.rs`), case-insensitive `.mdl` suffix stripping, Hammer `health` breakable precaching (`.phy` break blocks and `used_chunk_models` / `effects::gib_models`), and `func_breakable`/`func_physbox` brush chunk sets and `Breakable.*` sound mappings (`models/chunks.rs`). Updated `gameplay/hits.rs` (`record_prop_break`, `break_sound`) and `gibs.rs` (`PropBreak::brush_chunks`, shared `spawn_chunk_set`, render-vertex `local_bounds` fallback, lowercased `surface_materials` lookup) so motion-disabled/scaled `prop_physics` and brush crates emit gibs and break sounds. Tightened `append_models_lod` (`245 -> 220`) in `scripts/checks/architecture-baseline.json`.
+- Why — `item_item_crate` was omitted from damage and interaction filters; motion-disabled or scaled props had no `entity_body` so they broke silently; `func_breakable`/`func_physbox` lacked chunk-gib and `Breakable.*` sound paths; and `prop_physics_override` / Hammer-`health` breakables were skipped during precaching.
+- Tested how — Unit tests (`models::chunks::tests`, `gibs::tests`, `gameplay::tests::crates`), owned-install tests (`owned_wood_crate002a_and_item_crate_precache_all_gibs`, `owned_wood_crate002a_and_d1_canals_01_item_crate_break`), and full `scripts/checks/validate.sh` + isolation check.
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, Python helper tests (151), plugin selection checks, and both owned-install crate/gib tests passed.
+- Still broken or not tested — Live in-game visual break of brush crates / `item_item_crate` and Windows **not tested**.
+- Next — Implement directional Radiosity Normal Mapping (`SURF_BUMPLIGHT`) and single-layer bumped flashlight.
+
 ## 2026-12-13 — Damage filters, SetDamageFilter and d1_canals_01a metrocop blast damage
 
 - Agent/model — Antigravity, Gemini 4 Neon.

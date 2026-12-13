@@ -377,6 +377,7 @@ pub(super) fn break_body(air: &Air, scene: &mut Scene, (velocity, spin): (Vec3, 
             angular_velocity: spin,
             center_of_mass: origin,
             skin: instance.skin as i32,
+            brush_chunks: None,
         });
     }
     scene.states[id].killed = true;

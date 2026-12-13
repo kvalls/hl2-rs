@@ -49,6 +49,16 @@ pub fn takes_damage(class: &str) -> bool {
     )
 }
 
+/// Whether `class` is a breakable physics/supply prop (`prop_physics*` or `item_item_crate`).
+pub fn is_breakable_prop(class: &str) -> bool {
+    class.starts_with("prop_physics") || class == "item_item_crate"
+}
+
+/// Non-NPC damageable entities: breakable brushes plus breakable physics/supply props.
+pub fn takes_non_npc_damage(class: &str) -> bool {
+    takes_damage(class) || is_breakable_prop(class)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

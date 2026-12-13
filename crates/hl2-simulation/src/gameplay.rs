@@ -1957,7 +1957,7 @@ pub fn apply_hit(
         // damage source (CBreakableProp::OnTakeDamage: prop_data health,
         // GetBreakableDamage modifiers, break sound, gibs); that path decides whether
         // the entity can break.
-        if crate::brush_solidity::takes_damage(e.class()) || e.class().starts_with("prop_physics") {
+        if crate::brush_solidity::takes_non_npc_damage(e.class()) {
             let kind = hits::bullet_kind(ammo_type, melee);
             let at = (direction, hit.position);
             let event = hits::entity_damage(id, damage, kind, at, attacker.attacker());

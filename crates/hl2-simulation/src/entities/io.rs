@@ -169,7 +169,7 @@ impl Scene {
             self.fire(id, "OnPressed", usize::MAX);
         } else {
             self.prop_player_used(world, id);
-            return entity.class().starts_with("prop_physics")
+            return crate::brush_solidity::is_breakable_prop(entity.class())
                 || entity.class().starts_with("npc_");
         }
         true
@@ -259,7 +259,10 @@ impl Scene {
                 .push((id, input, p.parameter.clone(), p.activator));
             return;
         }
-        let (npc, physics_prop) = (class.starts_with("npc_"), class.starts_with("prop_physics"));
+        let (npc, physics_prop) = (
+            class.starts_with("npc_"),
+            crate::brush_solidity::is_breakable_prop(class),
+        );
         if (npc || physics_prop) && self.ignite_input(world, id, npc, &input, &p.parameter) {
             return;
         }

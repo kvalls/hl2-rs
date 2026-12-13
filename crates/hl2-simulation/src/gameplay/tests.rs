@@ -1,3 +1,4 @@
+mod crates;
 mod pickups;
 mod shotgun;
 #[test]

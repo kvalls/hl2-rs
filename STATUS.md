@@ -1,5 +1,9 @@
 # STATUS
 
+## Breakable supply crates, prop gibs and brush crates (2026-12-13)
+
+Wired `item_item_crate` through gunfire, blast, crossbow, physcannon, fire, RPG laser, and `+USE`/`Ignite` paths; added `prop_physics_override`, case-insensitive `.mdl`, Hammer `health` `.phy`/chunk precaching, fallback gib/sound emission for motion-disabled/scaled props (`PropBreak` from entity pose, lowercased `surface_materials`), `func_breakable`/`func_physbox` chunk gibs and `Breakable.*` sounds, and render-vertex `local_bounds` fallback. Run `cargo test --locked -p hl2-simulation owned_wood_crate002a_and_d1_canals_01_item_crate_break -- --ignored --nocapture`, `cargo test --locked -p source-assets owned_wood_crate002a_and_item_crate_precache_all_gibs -- --ignored --nocapture`, and `bash scripts/checks/validate.sh` (all passed). Live visual break in play and Windows **not tested**.
+
 ## d1_canals_01a damage filters and SetDamageFilter (2026-12-13)
 
 Implemented `SetDamageFilter` and `passes_damage_filter` (`filter_activator_name` with `!player` and `*` wildcards, `filter_activator_class`, `filter_damage_type`, `filter_multi` AND/OR + `Negated`) across projectiles, blasts, gunfire/melee, and fire ignition, plus ceiling-safe blast origin nudging and NPC chest-height occlusion retry. Run `cargo test --locked -p hl2-simulation owned_canals_01a_massacre_cops -- --ignored --nocapture` and `bash scripts/checks/validate.sh` (all passed). Live `d1_canals_01a` playthrough and Windows **not tested**.

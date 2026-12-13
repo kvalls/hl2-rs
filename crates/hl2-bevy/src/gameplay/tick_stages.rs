@@ -587,7 +587,10 @@ impl Gameplay {
             .entities
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.class().starts_with("prop_physics") || e.class().starts_with("npc_"))
+            .filter(|(_, e)| {
+                hl2_simulation::brush_solidity::is_breakable_prop(e.class())
+                    || e.class().starts_with("npc_")
+            })
             .filter_map(|(id, _)| center(id).map(|c| (id, c)))
             .collect();
         let player_center = (!player.dead).then(|| player.feet + glam::Vec3::Z * 36.);

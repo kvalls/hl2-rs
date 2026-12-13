@@ -46,6 +46,8 @@ pub struct PropBreak {
     pub center_of_mass: Vec3,
     /// The parent's m_nSkin.
     pub skin: i32,
+    /// Breakable brush chunk parameters: `(local_mins, local_maxs, chunk_set_name)`.
+    pub brush_chunks: Option<(Vec3, Vec3, &'static str)>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -129,6 +131,19 @@ impl Gibs {
                 .and_then(|e| e.get("spawnflags"))
                 .and_then(|v| v.trim().parse::<u32>().ok())
                 .is_some_and(|flags| flags & 4 != 0);
+            if let Some((mins, maxs, name)) = parent.brush_chunks {
+                let size = maxs - mins;
+                let area_count =
+                    ((size.x * size.y + size.y * size.z + size.z * size.x) / 432.).clamp(1., 15.);
+                let burst_origin = parent.origin + parent.rotation * ((mins + maxs) * 0.5);
+                self.spawn_chunk_set(
+                    &parent,
+                    (name, area_count as usize, 0),
+                    (mins, maxs, burst_origin),
+                    (world, physics, time),
+                );
+                continue;
+            }
             let Some(list) = world.model_breaks.get(&parent.model_key) else {
                 self.spawn_chunks(&parent, world, physics, time);
                 continue;
@@ -257,6 +272,31 @@ impl Gibs {
         if data.breakable_count <= 0 {
             return;
         }
+        let Some((mins, maxs)) = local_bounds(world, &parent.model_key) else {
+            return;
+        };
+        self.spawn_chunk_set(
+            parent,
+            (name, data.breakable_count as usize, data.breakable_skin),
+            (mins, maxs, parent.origin),
+            (world, physics, time),
+        );
+    }
+    /// Spawns `count` chunk models from the `name` chunk set across `mins..maxs`, bursting
+    /// radially from `burst_origin`.
+    fn spawn_chunk_set(
+        &mut self,
+        parent: &PropBreak,
+        spec: (&str, usize, i32),
+        box_pose: (Vec3, Vec3, Vec3),
+        ctx: (&World, &mut Physics, f64),
+    ) {
+        let (name, count, skin) = spec;
+        let (mins, maxs, burst_origin) = box_pose;
+        let (world, physics, time) = ctx;
+        if count == 0 {
+            return;
+        }
         // GetRandomChunkModel: the first set whose name starts with the requested one.
         let Some((_, set)) = world
             .breakable_chunks
@@ -265,16 +305,13 @@ impl Gibs {
         else {
             return;
         };
-        let Some((mins, maxs)) = local_bounds(world, &parent.model_key) else {
-            return;
-        };
         let size = maxs - mins;
         let smallest = smallest_axis(size);
         // CPropData::ParsePropFromKV: drop the smallest axis, floor(area / 32^2).
         let mut flat = size;
         flat[smallest] = 1.;
         let max_size = (flat.x * flat.y * flat.z / (32. * 32.)).floor() as usize;
-        for _ in 0..data.breakable_count {
+        for _ in 0..count {
             if set.is_empty() {
                 break;
             }
@@ -296,7 +333,7 @@ impl Gibs {
             );
             normalized[smallest] = 0.5;
             let position = parent.origin + parent.rotation * (mins + normalized * size);
-            let velocity = (position - parent.origin).normalize_or_zero() * DEFAULT_BURST;
+            let velocity = (position - burst_origin).normalize_or_zero() * DEFAULT_BURST;
             let chunk_size = local_bounds(world, &key).map_or(Vec3::ONE, |(a, b)| b - a);
             let rotation = align_boxes(parent.rotation, size, chunk_size);
             let body = physics.add_prop_body(
@@ -313,7 +350,7 @@ impl Gibs {
             self.push(
                 body,
                 model,
-                data.breakable_skin,
+                skin,
                 parent.entity,
                 (position, rotation),
                 local_center(world, &key),
@@ -371,16 +408,32 @@ impl Gibs {
     }
 }
 
-/// The model-space bounds of a model's collision pieces (its OBB).
-fn local_bounds(world: &World, key: &str) -> Option<(Vec3, Vec3)> {
-    let mut points = world
-        .model_collision
-        .get(key)
-        .into_iter()
-        .flatten()
-        .flat_map(|piece| piece.vertices.iter().copied());
+fn fold_bounds(mut points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
     let first = points.next()?;
     Some(points.fold((first, first), |(a, b), p| (a.min(p), b.max(p))))
+}
+
+/// The model-space bounds of a model's collision pieces, or its render vertices when
+/// collision pieces are absent.
+fn local_bounds(world: &World, key: &str) -> Option<(Vec3, Vec3)> {
+    fold_bounds(
+        world
+            .model_collision
+            .get(key)
+            .into_iter()
+            .flatten()
+            .flat_map(|piece| piece.vertices.iter().copied()),
+    )
+    .or_else(|| {
+        fold_bounds(
+            world
+                .model_assets
+                .get(key)
+                .into_iter()
+                .flatten()
+                .flat_map(|surface| surface.vertices.iter().map(|v| v.position)),
+        )
+    })
 }
 /// The center of a gib model's collision pieces (local; zero without pieces).
 fn local_center(world: &World, key: &str) -> Vec3 {
@@ -484,6 +537,7 @@ mod tests {
             angular_velocity: Vec3::ZERO,
             center_of_mass: Vec3::new(0., 0., 100.),
             skin: 0,
+            brush_chunks: None,
         }
     }
     #[test]
@@ -652,5 +706,91 @@ mod tests {
         );
         assert!((q * Vec3::Z).x.abs() > 0.999);
         assert!((q * Vec3::Y).y.abs() > 0.999);
+    }
+
+    #[test]
+    fn brush_crates_spawn_chunk_gibs_scaled_by_surface_area() {
+        let mut world = World::default();
+        let chunks: Vec<String> = (0..4).map(|i| format!("models/chunk{i}.mdl")).collect();
+        world.breakable_chunks = vec![("WoodChunks".into(), chunks.clone())];
+        for model in &chunks {
+            world
+                .model_physics
+                .insert(format!("{model}#0"), PhysicsSolid::default());
+        }
+        let mut physics = Physics::new(&world);
+        let mut gibs = Gibs::default();
+        // 48x48x48 brush crate -> surface area 13824 -> 13824/432 = 32 -> clamped to 15.
+        let mut brush_crate = parent(Quat::IDENTITY);
+        brush_crate.model_key.clear();
+        brush_crate.origin = Vec3::ZERO;
+        brush_crate.brush_chunks = Some((
+            Vec3::new(100., 100., 0.),
+            Vec3::new(148., 148., 48.),
+            "WoodChunks",
+        ));
+        gibs.spawn(vec![brush_crate], &world, &mut physics, 1.);
+        assert_eq!(gibs.active.len(), 15);
+        assert!(gibs.skipped.is_empty());
+        for gib in &gibs.active {
+            assert!(gib.position.x >= 100. && gib.position.x <= 148.);
+            assert!(gib.position.y >= 100. && gib.position.y <= 148.);
+            assert!(gib.position.z >= 0. && gib.position.z <= 48.);
+            let state = physics.body_state(gib.body).unwrap();
+            assert!((state.velocity.length() - 100.).abs() < 1e-2);
+        }
+    }
+
+    #[test]
+    fn local_bounds_falls_back_to_render_vertices() {
+        use modkit_core::{PropData, Surface, Vertex};
+        let mut world = World::default();
+        world.model_assets.insert(
+            "models/board.mdl#0".into(),
+            vec![Surface {
+                background: false,
+                material: "wood".into(),
+                vertices: vec![
+                    Vertex {
+                        position: Vec3::new(-32., -16., -2.),
+                        uv: Default::default(),
+                        color: [255; 4],
+                        light_uv: Default::default(),
+                        skin: None,
+                        normal: Vec3::Z,
+                    },
+                    Vertex {
+                        position: Vec3::new(32., 16., 2.),
+                        uv: Default::default(),
+                        color: [255; 4],
+                        light_uv: Default::default(),
+                        skin: None,
+                        normal: Vec3::Z,
+                    },
+                ],
+                indices: vec![],
+                lightmap: None,
+                flex_source: None,
+            }],
+        );
+        world.model_prop_data.insert(
+            "models/board.mdl#0".into(),
+            PropData {
+                health: 20.,
+                breakable_model: Some("WoodChunks".into()),
+                breakable_count: 2,
+                ..Default::default()
+            },
+        );
+        world.breakable_chunks = vec![("WoodChunks".into(), vec!["models/chunk0.mdl".into()])];
+        world
+            .model_physics
+            .insert("models/chunk0.mdl#0".into(), PhysicsSolid::default());
+        let mut physics = Physics::new(&world);
+        let mut gibs = Gibs::default();
+        let mut board = parent(Quat::IDENTITY);
+        board.model_key = "models/board.mdl#0".into();
+        gibs.spawn(vec![board], &world, &mut physics, 0.);
+        assert_eq!(gibs.active.len(), 2);
     }
 }

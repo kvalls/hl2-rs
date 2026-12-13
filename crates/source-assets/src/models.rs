@@ -313,7 +313,10 @@ mod collision;
 pub use bodygroups::{
     body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
 };
-pub use chunks::{shoot_model, shooter_models, used_chunk_models};
+pub use chunks::{
+    brush_break_sound, brush_chunk_set, hammer_breakable_keys, shoot_model, shooter_models,
+    used_chunk_models,
+};
 use collision::static_collision;
 pub mod ai_activities;
 mod entity_rigs;
@@ -382,6 +385,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                 "cycler_actor"
                     | "prop_physics"
                     | "prop_physics_multiplayer"
+                    | "prop_physics_override"
                     | "prop_dynamic"
                     | "prop_dynamic_override"
                     | "prop_door_rotating"
@@ -406,7 +410,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
         };
         if let Some(model) = entity
             .get("model")
-            .filter(|m| m.ends_with(".mdl"))
+            .filter(|m| chunks::has_mdl_ext(m))
             .or(script_model.as_deref())
             .or_else(|| supply_model(entity.class()))
             .or_else(|| charger_model(entity.class()))
@@ -423,7 +427,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                 && !*has_dynamic_phy
                     .entry(model_path.to_ascii_lowercase())
                     .or_insert_with(|| {
-                        let stem = model_path.trim_end_matches(".mdl");
+                        let stem = chunks::strip_mdl_ext(&model_path);
                         !matches!(vfs.read_prefix(&format!("{stem}.phy"), 1), Ok(None))
                     });
             world.model_instances.push(ModelInstance {
@@ -470,8 +474,22 @@ fn has_model_physics(kind: &str) -> bool {
         || matches!(kind, "item_ammo_crate" | "item_item_crate")
 }
 
-fn has_prop_data(kind: &str) -> bool {
-    kind.starts_with("prop_physics") || kind == "item_item_crate"
+fn record_npc_mass(
+    entities: &[modkit_core::Entity],
+    model_mass: &mut std::collections::BTreeMap<String, f32>,
+    instance: &ModelInstance,
+    mass: Option<f32>,
+) {
+    let Some(mass) = mass else {
+        return;
+    };
+    let is_npc = instance
+        .entity
+        .and_then(|id| entities.get(id))
+        .is_some_and(|e| e.class().starts_with("npc_"));
+    if is_npc && !model_mass.contains_key(&instance.asset_key()) {
+        model_mass.insert(instance.asset_key(), mass);
+    }
 }
 
 pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
@@ -526,6 +544,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         cache.contains_key(&(i.model.to_lowercase(), i.skin, i.body))
     });
     let mut batches = Surface::batch(world.surfaces.drain(..));
+    let hammer_breakable = chunks::hammer_breakable_keys(world);
     for (index, instance) in world.model_instances.iter().enumerate() {
         let key = (instance.model.to_lowercase(), instance.skin, instance.body);
         let Some(model) = cache.get(&key) else {
@@ -556,47 +575,21 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
                 world.model_surfaceprops.insert(instance.asset_key(), prop);
             }
         }
-        // CAI_BaseNPC::SetupVPhysicsHull sets the shadow's mass from the studio header.
-        if instance.entity.is_some_and(|id| {
-            world
-                .entities
-                .get(id)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-        }) && !world.model_mass.contains_key(&instance.asset_key())
-        {
-            if let Some(mass) = model.mass {
-                world.model_mass.insert(instance.asset_key(), mass);
-            }
-        }
-        // Breakable props: prop_data health from the MDL keyvalues.
-        if has_prop_data(&instance.kind)
-            && !world.model_prop_health.contains_key(&instance.asset_key())
-        {
-            if let Some(data) = model
-                .keyvalues
-                .as_deref()
-                .and_then(|text| resolve_prop_data(&prop_data, text))
-            {
-                let health = data.health;
-                world.model_prop_health.insert(instance.asset_key(), health);
-                world.model_prop_data.insert(instance.asset_key(), data);
-                // PropBreakableCreateAll's gib list (BuildGibList: the .phy break
-                // blocks); `append_break_physics` preloads the gibs' physics.
-                if health > 0. {
-                    let phy = format!("{}.phy", instance.model.trim_end_matches(".mdl"));
-                    let gibs = vfs
-                        .read(&phy)
-                        .ok()
-                        .flatten()
-                        .and_then(|data| crate::phy::read_keyvalues(&data).ok())
-                        .map(|entries| crate::phy::break_models(&entries))
-                        .unwrap_or_default();
-                    if !gibs.is_empty() {
-                        world.model_breaks.insert(instance.asset_key(), gibs);
-                    }
-                }
-            }
-        }
+        record_npc_mass(&world.entities, &mut world.model_mass, instance, model.mass);
+        // Breakable props: prop_data health from the MDL keyvalues, plus .phy break blocks
+        // when either prop_data or Hammer `health` makes an instance breakable.
+        chunks::record_prop_breaks(
+            (
+                &mut world.model_prop_health,
+                &mut world.model_prop_data,
+                &mut world.model_breaks,
+            ),
+            vfs,
+            &prop_data,
+            &hammer_breakable,
+            instance,
+            model.keyvalues.as_deref(),
+        );
         // VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
         // the authored convex pieces as stored (PhysModelCreate: entity space, any root).
         if has_model_physics(&instance.kind)
@@ -948,7 +941,7 @@ pub fn read_physics(
         Result<Vec<modkit_core::ConvexPiece>>,
     )>,
 > {
-    let stem = model.trim_end_matches(".mdl");
+    let stem = chunks::strip_mdl_ext(model);
     let Some(phy) = vfs.read(&format!("{stem}.phy"))? else {
         return Ok(None);
     };
@@ -970,7 +963,7 @@ pub fn read_ragdoll(
     model: &str,
     rig: &modkit_core::animation::Rig,
 ) -> Result<Option<modkit_core::RagdollModel>> {
-    let stem = model.trim_end_matches(".mdl");
+    let stem = chunks::strip_mdl_ext(model);
     let Some(phy) = vfs.read(&format!("{stem}.phy"))? else {
         return Ok(None);
     };

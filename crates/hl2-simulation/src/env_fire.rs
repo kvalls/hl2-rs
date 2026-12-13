@@ -178,9 +178,9 @@ impl DamageTargets {
             .filter(|(_, e)| {
                 let class = e.class();
                 crate::npc_makers::is_npc_class(class)
-                    || ["prop_physics", "func_breakable", "func_physbox"]
-                        .iter()
-                        .any(|prefix| class.starts_with(prefix))
+                    || crate::brush_solidity::is_breakable_prop(class)
+                    || class.starts_with("func_breakable")
+                    || class.starts_with("func_physbox")
             })
             .map(|(id, _)| id)
             .collect();
