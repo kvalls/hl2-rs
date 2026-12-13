@@ -1,5 +1,9 @@
 # STATUS
 
+## Floating props sink and tilt under player weight (2026-12-13)
+
+Tracked active `fluid_bodies` in `Physics::apply_fluids` (`crates/hl2-simulation/src/physics/fluid.rs`, `physics.rs`) and added `Physics::apply_player_floating_weight` (`crates/hl2-simulation/src/physics/shadow_push.rs`, called from `hl2-bevy/src/simulation.rs`) to apply buoyancy-scaled downward player weight (`PLAYER_SHADOW_MASS`) at `feet * SCALE` on unblocked dynamic floating props (`!blocked_along(-Vec3::Z)`, excluding held objects). Verified with `hl2-simulation` `fluid` (10/10) and `player_shadow` (5/5) tests, `canals_swim` (`--ignored`: `38/12/12` supported ticks on pallet/crate/boat), `bash scripts/checks/validate.sh`, isolation check, and muted `d1_canals_01` release capture showing `wood_pallet001a.mdl` sinking and tilting into water under player weight. Full replays and Windows **not tested**.
+
 ## Gamma-space water fog, above-water depth fog, and shadow attenuation (2026-12-13)
 
 Added `$fogenable` parsing (`assets/water.rs`), submerged vs above-water `WaterSurface` depth-plane fog state (`fog.rs`), gamma-2.2 linear water fog blending and `CalcWaterFogAlpha` encoding (`source_fog.wesl`, `material.rs` `SOURCE_OPAQUE`, `source.wesl`, opaque `bloom.wesl`/`present.wesl`), above-water optical depth fog with shoreline Fresnel fade (`water.rs`, `water.wesl`), and `pow(1.0 - fog_factor, 4.0)` shadow attenuation (`shadow.wesl`). Verified with unit + `owned_underwater_fog` tests, `bash scripts/checks/validate.sh`, isolation check, `NO_BUILD=1 ONLY="hud power_hud flashlight_shadows glass"` (`4/4` replays), and muted `1280×800` `d1_canals_01`/`d1_canals_03` captures (`OXYGEN` HUD verified live; Apple M1 Pro Metal `frame_total`: `5.253 ms` mean / `6.251 ms` p95 on `d1_canals_01`, `6.881 ms` mean / `11.372 ms` p95 on `d1_canals_03`). Full replays and Windows **not tested**.

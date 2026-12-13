@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Floating props sink and tilt under player weight
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `fluid_bodies: HashSet<RigidBodyHandle>` tracking to `Physics` (`crates/hl2-simulation/src/physics.rs`), cleared and populated for all dynamic bodies in `Physics::apply_fluids` (`crates/hl2-simulation/src/physics/fluid.rs`, including sleeping bodies so stepping on a resting prop wakes it). Added `Physics::apply_player_floating_weight` in `crates/hl2-simulation/src/physics/shadow_push.rs` and wired it from `crates/hl2-bevy/src/simulation.rs`: when the grounded alive player stands on an unblocked floating prop (excluding `shadow_excluded` held bodies and props grounded via `blocked_along(body, -Vec3::Z)`), applies downward weight `PLAYER_SHADOW_MASS * buoyancy_scale * 600 * SCALE * dt` (`1.0 / 0.75 / 0.4 / 0.15` for `water_level` `0..=3`) at `feet * SCALE` via `apply_impulse_at_point`, sinking the prop proportionally to its buoyancy reserve and tilting it around its center of mass. Added unit tests in `crates/hl2-simulation/src/physics/fluid/tests.rs`.
+- Why — `Physics::update_player_shadow` lifts the kinematic shadow collider bottom by `VPHYSICS_CONTACT_MARGIN * 0.5` so standing on a prop on solid ground never squashes it, which also prevented buoyant water props from sinking or tilting under the player's weight.
+- Tested how — Unit tests (`hl2-simulation` `fluid`: 10 passed including `floating_plank_sinks_under_centered_player_weight_proportional_to_buoyancy` and `floating_plank_tilts_toward_off_center_player_weight`; `player_shadow`: 5 passed), owned-install swimming test (`cargo test --locked -p hl2-bevy canals_swim -- --ignored --nocapture`), full `bash scripts/checks/validate.sh` + isolation check, release build (`scripts/build-bevy.sh`), and muted `1280×800` `d1_canals_01` capture boarding `wood_pallet001a.mdl`.
+- Result — All unit tests, `validate.sh`, `canals_swim` (`wood_pallet001a.mdl` `38` ticks, `wood_crate001a.mdl` `12` ticks, `boat001b.mdl` `12` ticks), and isolation check pass. Capture inspection confirms the loaded pallet edge dips beneath the refracting water line under the player's feet while the opposite edge rises cleanly (`230 fps`).
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Hand off all completed water-fidelity fixes cleanly.
+
 ## 2026-12-13 — Gamma-space water fog, above-water depth fog, and fog-attenuated prop shadows
 
 - Agent/model — Antigravity, Gemini 4 Neon.

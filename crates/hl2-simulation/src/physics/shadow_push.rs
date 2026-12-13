@@ -2,7 +2,7 @@
 
 use super::{
     and_groups, pose, vector, Physics, NPC_GROUP, PLAYER_PUSH_MASS_LIMIT, PLAYER_PUSH_SPEED_LIMIT,
-    PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SHADOW_GROUP,
+    PLAYER_SHADOW_MASS, PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP,
 };
 use glam::{Quat, Vec3};
 use rapier3d::parry::query::ShapeCastOptions;
@@ -143,6 +143,53 @@ impl Physics {
                 body.set_translation(next_pos, true);
                 body.set_linvel(next_vel, true);
             }
+        }
+    }
+
+    /// Pushes down and torques a dynamic floating prop beneath the player's feet,
+    /// scaling weight by water buoyancy and skipping bottomed-out or excluded props.
+    pub fn apply_player_floating_weight(
+        &mut self,
+        feet: Vec3,
+        grounded: bool,
+        water_level: u8,
+        dt: f32,
+    ) {
+        if !grounded || dt <= 0. || self.fluid_bodies.is_empty() {
+            return;
+        }
+        let shape = Cuboid::new(vector(Vec3::new(15.5, 15.5, 1.)));
+        let skip = |c: ColliderHandle, collider: &Collider| {
+            !self.world_sides.shadow.contains(&c)
+                && collider.parent().is_some_and(|b| {
+                    !self.world_sides.shadow_excluded.contains(&b) && self.fluid_bodies.contains(&b)
+                })
+        };
+        let filter = Self::movable_filter().predicate(&skip);
+        let Some((collider, _)) = self.queries(filter).cast_shape(
+            &pose(feet + Vec3::Z * 2., Quat::IDENTITY),
+            vector(-Vec3::Z * 6.),
+            &shape,
+            ShapeCastOptions::with_max_time_of_impact(1.),
+        ) else {
+            return;
+        };
+        let Some(body) = self.colliders.get(collider).and_then(|c| c.parent()) else {
+            return;
+        };
+        if self.blocked_along(body, -Vec3::Z) {
+            return;
+        }
+        let buoyancy_scale = match water_level {
+            0 => 1.0,
+            1 => 0.75,
+            2 => 0.4,
+            _ => 0.15,
+        };
+        let impulse = PLAYER_SHADOW_MASS * buoyancy_scale * (600. * SCALE) * dt;
+        let at = feet * SCALE;
+        if let Some(rb) = self.bodies.get_mut(body) {
+            rb.apply_impulse_at_point(Vec3::NEG_Z * impulse, at, true);
         }
     }
 }

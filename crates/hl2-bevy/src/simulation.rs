@@ -840,6 +840,12 @@ impl Simulation {
             held,
             TICK,
         );
+        self.physics.apply_player_floating_weight(
+            self.player.feet,
+            self.player.grounded && !self.player.dead,
+            water_level,
+            TICK,
+        );
         if let Some(game) = game {
             commentary::finish_ground_step(self, game, before, feet);
         }

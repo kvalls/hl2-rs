@@ -1,4 +1,5 @@
 use super::*;
+use glam::Vec2;
 use modkit_core::World;
 use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
 
@@ -108,4 +109,78 @@ fn entry_damping_slows_a_falling_body_and_its_spin() {
     physics.bodies[handle].set_linvel(Vec3::new(0., 0., 100.) * SCALE, true);
     physics.fluid_entry_damping(handle, 0.015);
     assert!((physics.bodies[handle].linvel().z / SCALE - 100.).abs() < 1e-3);
+}
+
+fn plank(physics: &mut Physics, mass: f32, half: Vec3, z: f32) -> RigidBodyHandle {
+    let body = RigidBodyBuilder::dynamic()
+        .translation(Vec3::new(0., 0., z) * SCALE)
+        .build();
+    let handle = physics.bodies.insert(body);
+    let h = half * SCALE;
+    let collider = ColliderBuilder::cuboid(h.x, h.y, h.z).mass(mass).build();
+    physics
+        .colliders
+        .insert_with_parent(collider, handle, &mut physics.bodies);
+    handle
+}
+
+fn step_with_player_weight(
+    physics: &mut Physics,
+    handle: RigidBodyHandle,
+    seconds: f32,
+    feet_offset: Option<Vec2>,
+) {
+    let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders).unwrap();
+    for _ in 0..(seconds / 0.015) as usize {
+        let immersed = Immersed {
+            body: handle,
+            surface: 0.,
+            shape,
+        };
+        physics.apply_fluids(&[immersed], 0.015);
+        if let Some(offset) = feet_offset {
+            let pos = physics.bodies[handle].translation() / SCALE;
+            let feet = Vec3::new(offset.x, offset.y, pos.z + 6.);
+            physics.apply_player_floating_weight(feet, true, 0, 0.015);
+        }
+        physics.tick(0.015);
+    }
+}
+
+#[test]
+fn floating_plank_sinks_under_centered_player_weight_proportional_to_buoyancy() {
+    let mut heavy_phys = Physics::new(&World::default());
+    let wide = plank(&mut heavy_phys, 40., Vec3::new(36., 36., 6.), 0.);
+    step_with_player_weight(&mut heavy_phys, wide, 3., None);
+    let unloaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
+    step_with_player_weight(&mut heavy_phys, wide, 3., Some(Vec2::ZERO));
+    let loaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
+    let sink_wide = unloaded_wide - loaded_wide;
+
+    let mut light_phys = Physics::new(&World::default());
+    let small = plank(&mut light_phys, 40., Vec3::new(20., 20., 6.), 0.);
+    step_with_player_weight(&mut light_phys, small, 3., None);
+    let unloaded_small = light_phys.bodies[small].translation().z / SCALE;
+    step_with_player_weight(&mut light_phys, small, 3., Some(Vec2::ZERO));
+    let loaded_small = light_phys.bodies[small].translation().z / SCALE;
+    let sink_small = unloaded_small - loaded_small;
+
+    assert!(sink_wide > 1., "wide plank sank {sink_wide}");
+    assert!(
+        sink_small > sink_wide,
+        "smaller plank with less buoyancy sank {sink_small} vs {sink_wide}"
+    );
+}
+
+#[test]
+fn floating_plank_tilts_toward_off_center_player_weight() {
+    let mut physics = Physics::new(&World::default());
+    let handle = plank(&mut physics, 40., Vec3::new(36., 24., 6.), 0.);
+    step_with_player_weight(&mut physics, handle, 2., None);
+    step_with_player_weight(&mut physics, handle, 1.5, Some(Vec2::new(26., 0.)));
+    let plus_x_axis = physics.bodies[handle].rotation() * Vec3::X;
+    assert!(
+        plus_x_axis.z < -0.05,
+        "expected +X edge to dip under player weight, rotation*X = {plus_x_axis}"
+    );
 }

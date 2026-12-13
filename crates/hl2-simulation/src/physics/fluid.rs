@@ -63,12 +63,17 @@ impl Physics {
     /// Buoyancy and water drag for the bodies that touched water after the last step;
     /// runs before the next one. Sleeping bodies stay as they are.
     pub fn apply_fluids(&mut self, immersed: &[Immersed], dt: f32) {
+        self.fluid_bodies.clear();
         let g = 600. * SCALE;
         for item in immersed {
             let Some(body) = self.bodies.get(item.body) else {
                 continue;
             };
-            if !body.is_dynamic() || body.is_sleeping() {
+            if !body.is_dynamic() {
+                continue;
+            }
+            self.fluid_bodies.insert(item.body);
+            if body.is_sleeping() {
                 continue;
             }
             let local = item.shape.local;

@@ -629,9 +629,9 @@ pub struct Physics {
     /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj; cleared then or
     /// when the body sleeps.
     pub thrown_by_player: std::collections::HashSet<usize>,
-    /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200): FVPHYSICS_NO_PLAYER_PICKUP and
-    /// CPhysicsProp::CanBePickedUpByPhyscannon false.
+    /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
+    pub(super) fluid_bodies: std::collections::HashSet<RigidBodyHandle>,
 }
 impl Physics {
     pub fn new(world: &World) -> Self {
