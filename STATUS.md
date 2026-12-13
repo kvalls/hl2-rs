@@ -1,5 +1,9 @@
 # STATUS
 
+## Player water splashes (2026-12-13)
+
+Added `Scene::player_splash` (`crates/hl2-simulation/src/water_splash.rs`) and wired post-move water crossing checks in `Gameplay::step_sounds` (`crates/hl2-bevy/src/gameplay.rs`) to dispatch `waterripple` (`< 300` u/s, scale `10..12`) or `watersplash` (`>= 300` u/s, scale `6..8`, `Physics.WaterSplash` sound, slime flag). Verified with `hl2-simulation` `water_splash` (11/11), `player_falling_into_canals_water_creates_splash_and_sound` on `d1_canals_01`, and `bash scripts/checks/validate.sh`. Windows **not tested**.
+
 ## Floating props sink and tilt under player weight (2026-12-13)
 
 Tracked active `fluid_bodies` in `Physics::apply_fluids` (`crates/hl2-simulation/src/physics/fluid.rs`, `physics.rs`) and added `Physics::apply_player_floating_weight` (`crates/hl2-simulation/src/physics/shadow_push.rs`, called from `hl2-bevy/src/simulation.rs`) to apply buoyancy-scaled downward player weight (`PLAYER_SHADOW_MASS`) at `feet * SCALE` on unblocked dynamic floating props (`!blocked_along(-Vec3::Z)`, excluding held objects). Verified with `hl2-simulation` `fluid` (10/10) and `player_shadow` (5/5) tests, `canals_swim` (`--ignored`: `38/12/12` supported ticks on pallet/crate/boat), `bash scripts/checks/validate.sh`, isolation check, and muted `d1_canals_01` release capture showing `wood_pallet001a.mdl` sinking and tilting into water under player weight. Full replays and Windows **not tested**.

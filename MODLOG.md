@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Player water splashes on entering and leaving water
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `Scene::player_splash` in `crates/hl2-simulation/src/water_splash.rs` matching `CHL2_Player::Splash()`: traces `feet + Z*72 .. feet - Z*64` to find the crossed water/slime surface and dispatches a `waterripple` (`scale` `10..12`) below `300` u/s or a full `watersplash` (`scale` `6..8`, `Physics.WaterSplash` sound, and `FX_WATER_IN_SLIME` when entering slime) at or above `300` u/s. Updated `Gameplay::step_sounds` in `crates/hl2-bevy/src/gameplay.rs` to check post-move `water_level` crossing (`FullWalkMove`) and preserve landing impact speed across shallow puddles (`before.velocity`, `player.velocity`, and `player.landed`).
+- Why — Player water transitions previously played `Player.Swim`/`Player.Wade` sounds without dispatching splash visuals or `Physics.WaterSplash` sound effects, and checking pre-move `before.water_level` could miss impact speed after shallow floor landing.
+- Tested how — Unit tests (`hl2-simulation` `water_splash`: 11 passed including `player_splash_dispatches_ripple_below_300_and_spray_with_sound_at_300_plus`), owned-install `d1_canals_01` drop test (`player_falling_into_canals_water_creates_splash_and_sound`), full `bash scripts/checks/validate.sh` + isolation check.
+- Result — All unit tests, `player_falling_into_canals_water_creates_splash_and_sound`, and `validate.sh` pass.
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Replace raw hull-volume buoyancy with retail surfaceprop material density so wooden pallets and light props float/sink realistically (`crates/hl2-simulation/src/physics/fluid.rs`).
+
 ## 2026-12-13 — Floating props sink and tilt under player weight
 
 - Agent/model — Antigravity, Gemini 4 Neon.

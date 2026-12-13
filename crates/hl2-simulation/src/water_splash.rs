@@ -265,6 +265,44 @@ impl crate::entities::Scene {
             ..SOUND.into()
         });
     }
+
+    /// CHL2_Player::Splash: transitions between dry and wet states dispatch a
+    /// `waterripple` below 300 u/s and a full `watersplash` (with sound / slime) at or
+    /// above 300 u/s at the crossed water surface.
+    pub fn player_splash(&mut self, feet: Vec3, speed: f32) {
+        if self.trains.water.brushes().is_empty() {
+            return;
+        }
+        let world = Water {
+            water: &self.trains.water,
+            brush_hit: &|_, _| None,
+        };
+        let Some((surface, slime)) = world.water_hit(feet + Vec3::Z * 72., feet - Vec3::Z * 64.)
+        else {
+            return;
+        };
+        let ripple_only = speed < 300.;
+        let scale = if ripple_only {
+            self.env_splashes.random(10., 12.)
+        } else {
+            self.env_splashes.random(6., 8.)
+        };
+        self.env_splashes.add(Splash {
+            serial: 0,
+            time: self.time,
+            position: surface,
+            scale,
+            slime: slime && !ripple_only,
+            ripple: Some(surface),
+            ripple_only,
+        });
+        if !ripple_only {
+            self.sounds.push(crate::sounds::SoundRequest {
+                origin: Some(surface),
+                ..SOUND.into()
+            });
+        }
+    }
 }
 
 /// Where a shot that stopped at `end` entered water or slime (and whether slime): None

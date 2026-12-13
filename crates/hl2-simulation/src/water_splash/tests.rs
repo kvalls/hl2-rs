@@ -157,3 +157,63 @@ fn shots_into_water_splash_at_the_surface_they_crossed() {
     assert!(scales.iter().all(|s| (4. ..8.).contains(s)), "{scales:?}");
     assert!(scales.windows(2).any(|w| w[0] != w[1]));
 }
+
+fn water_scene(contents: u32) -> crate::entities::Scene {
+    let world = World {
+        water_brushes: vec![modkit_core::Brush {
+            contents,
+            planes: [
+                (Vec3::X, 200.),
+                (-Vec3::X, 200.),
+                (Vec3::Y, 200.),
+                (-Vec3::Y, 200.),
+                (Vec3::Z, 0.),
+                (-Vec3::Z, 200.),
+            ]
+            .into_iter()
+            .map(|(normal, distance)| modkit_core::Plane { normal, distance })
+            .collect(),
+        }],
+        ..Default::default()
+    };
+    crate::entities::Scene::new(&world)
+}
+
+#[test]
+fn player_splash_dispatches_ripple_below_300_and_spray_with_sound_at_300_plus() {
+    let mut water = water_scene(CONTENTS_WATER);
+    water.player_splash(Vec3::new(0., 0., -2.), 150.);
+    let ripple = *water.env_splashes.splashes.last().expect("ripple");
+    assert!(ripple.ripple_only);
+    assert!(!ripple.slime);
+    assert!((10. ..=12.).contains(&ripple.scale), "{}", ripple.scale);
+    assert!(
+        ripple.position.truncate() == glam::Vec2::ZERO && ripple.position.z.abs() < 0.05,
+        "{:?}",
+        ripple.position
+    );
+    assert!(
+        water.sounds.is_empty(),
+        "slow walk/entry plays no splash sound"
+    );
+
+    water.player_splash(Vec3::new(10., 0., -5.), 450.);
+    let spray = *water.env_splashes.splashes.last().expect("spray");
+    assert!(!spray.ripple_only);
+    assert!(!spray.slime);
+    assert!((6. ..=8.).contains(&spray.scale), "{}", spray.scale);
+    assert!(
+        spray.position.truncate() == glam::Vec2::new(10., 0.) && spray.position.z.abs() < 0.05,
+        "{:?}",
+        spray.position
+    );
+    assert!(water.sounds.iter().any(|s| s.name == SOUND));
+
+    let mut slime = water_scene(CONTENTS_SLIME);
+    slime.player_splash(Vec3::new(0., 0., -2.), 150.);
+    let slow_slime = *slime.env_splashes.splashes.last().expect("slow slime");
+    assert!(slow_slime.ripple_only && !slow_slime.slime);
+    slime.player_splash(Vec3::new(0., 0., -5.), 450.);
+    let fast_slime = *slime.env_splashes.splashes.last().expect("fast slime");
+    assert!(!fast_slime.ripple_only && fast_slime.slime);
+}

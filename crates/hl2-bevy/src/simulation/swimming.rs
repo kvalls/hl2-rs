@@ -1,6 +1,6 @@
 //! Canals 01 in the regular fixed-step loop, including buoyancy and the player's shadow.
 use super::{Input, Player, Simulation};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 #[test]
 #[ignore = "requires installed Canals 01"]
@@ -115,4 +115,52 @@ fn suit_sprint_allowed_in_shallow_and_waist_water_but_not_underwater() {
         game.suit_movement(&player, &mut input, level, false);
         assert_eq!(input.sprint, expected_sprint, "water_level={level}");
     }
+}
+
+#[test]
+#[ignore = "requires installed Canals 01"]
+fn player_falling_into_canals_water_creates_splash_and_sound() {
+    let root = source_assets::install::discover().unwrap();
+    let mut map = crate::assets::load(&root, "hl2", "d1_canals_01").unwrap();
+    let game = &mut map.gameplay;
+    let mut sim = Simulation::new(
+        &Default::default(),
+        Vec3::new(650., 0., 120.),
+        0.,
+        0.,
+        true,
+        vec![],
+    );
+    sim.physics = map.physics.take().unwrap();
+    sim.focused = true;
+    sim.transition = false;
+    sim.step(Some(game), None);
+    sim.set_fly(false);
+    // Clear initial spawn splashes so we only observe the player fall splash.
+    game.scene.env_splashes.splashes.clear();
+    let mut saw_player_splash = false;
+    for _ in 0..80 {
+        game.scene.sounds.clear();
+        sim.step(Some(game), None);
+        if game
+            .scene
+            .env_splashes
+            .splashes
+            .iter()
+            .any(|s| !s.ripple_only && s.position.truncate().distance(Vec2::new(650., 0.)) < 16.)
+            && game
+                .scene
+                .sounds
+                .iter()
+                .any(|s| s.name == hl2_simulation::water_splash::SOUND)
+        {
+            saw_player_splash = true;
+            break;
+        }
+    }
+    assert!(
+        saw_player_splash,
+        "expected non-ripple player splash at waterline, splashes: {:?}, player: {:?}",
+        game.scene.env_splashes.splashes, sim.player
+    );
 }
