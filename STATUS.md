@@ -1,5 +1,14 @@
 # STATUS
 
+## Self-illumination modes and blend modulation (2026-12-13)
+
+Based on 27e8ca51. `$selfillummask`, `$selfillumfresnel`, `$selfillum_envmapmask_alpha` and WorldVertexTransition
+`$blendmodulatetexture` follow the SDK shaders (docs/DESIGN.md "Self-illumination modes and blend modulation").
+Captures: a spawned Combine soldier's eye lenses now glow (`npc_combine_s` from `ent_create` on d1_trainstation_02);
+the ep2_outland_01 dirt-to-grass edge breaks up like retail instead of a soft crossfade. The antlion Fresnel glow and
+the four envmap-mask-alpha props are covered by unit tests only: their look in play is **not tested**. Still open:
+`$bumpmap2`.
+
 ## Message and Use sounds (2026-12-12)
 
 Based on 6b9f9b92. The first check caught a sound module over the line limit. Moved attenuation conversion to the spatial module. Fixed the NPC door caller after adding a handled result to Use. Checks now pass. Reproduce with `NO_BUILD=1 ONLY='use-deny use-carry door-swing' python3 scripts/checks/replays.py`. The synthetic message test exercises all four attenuation cases. Audible playback is **not tested**.
@@ -980,7 +989,7 @@ are recorded in MODLOG. Windows runtime and a full campaign playthrough were **n
   the straw texture like the owner's retail screenshot. No measurable frame-time change (canal 5.78 against
   6.01 ms medians of three interleaved pairs with ranges 5.72-6.05 and 5.72-6.03, plaza quiet
   5.51/5.53, crowd 9.81/9.81). Packaged replays 107 of 107.
-  Not in: `$blendmodulatetexture`, `$bumpmap2`.
+  Not in: `$bumpmap2` (`$blendmodulatetexture` since 2026-12-13).
 - **Blood decals on grey boxes (owner):** fixed. Map infodecals with the DecalModulate shader
   (decals/bloodstain_*) were drawn as opaque world surfaces, so their neutral grey showed as a
   box. They now blend like retail: alpha test, then the frame times twice the texture

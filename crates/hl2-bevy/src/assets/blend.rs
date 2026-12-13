@@ -40,8 +40,80 @@ pub(super) fn load_second_base(
     Ok(())
 }
 
+/// The key of the material's extra texture: WorldVertexTransition's `$blendmodulatetexture`,
+/// which reshapes the vertex-alpha blend (`lightmappedgeneric_ps2_3_x.h` FANCY_BLENDING), or a
+/// VertexLitGeneric `$selfillummask`.
+pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
+    let p = &definition.properties;
+    if p.contains_key("$basetexture2") {
+        return p
+            .contains_key("$blendmodulatetexture")
+            .then_some("$blendmodulatetexture");
+    }
+    let vertex_lit = definition.shader.eq_ignore_ascii_case("VertexLitGeneric");
+    (vertex_lit && p.contains_key("$selfillum") && p.contains_key("$selfillummask"))
+        .then_some("$selfillummask")
+}
+
+/// Loads the extra texture (`aux_key`) into `material`.
+pub(super) fn load_aux(
+    vfs: &Vfs,
+    definition: &Definition,
+    material: &mut MaterialData,
+    textures: Textures,
+    quality: (i32, bool),
+) -> Result<()> {
+    let Some(key) = aux_key(definition) else {
+        return Ok(());
+    };
+    if let Some((path, image)) = named_texture(vfs, definition, key, textures, quality)? {
+        material.aux = Some(image);
+        material.aux_path = Some(path);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::aux_key;
+    use crate::assets::Definition;
+
+    fn definition(shader: &str, keys: &[&str]) -> Definition {
+        Definition {
+            shader: shader.into(),
+            properties: keys
+                .iter()
+                .map(|k| (k.to_string(), "t".to_string()))
+                .collect(),
+            proxies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn aux_texture_is_the_blend_modulation_or_the_self_illum_mask() {
+        let wvt = [
+            "$basetexture2",
+            "$blendmodulatetexture",
+            "$selfillummask",
+            "$selfillum",
+        ];
+        let blended = definition("WorldVertexTransition", &wvt);
+        assert_eq!(aux_key(&blended), Some("$blendmodulatetexture"));
+        // A second base without modulation keeps the plain vertex-alpha blend.
+        assert_eq!(
+            aux_key(&definition("WorldVertexTransition", &wvt[..1])),
+            None
+        );
+        let soldier = definition("VertexLitGeneric", &["$selfillum", "$selfillummask"]);
+        assert_eq!(aux_key(&soldier), Some("$selfillummask"));
+        assert_eq!(
+            aux_key(&definition("VertexLitGeneric", &["$selfillummask"])),
+            None
+        );
+        let world = definition("LightmappedGeneric", &["$selfillum", "$selfillummask"]);
+        assert_eq!(aux_key(&world), None);
+    }
+
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_canal_displacement_material_has_its_second_base() {

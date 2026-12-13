@@ -110,9 +110,18 @@ pub struct SourceMaterial {
     #[texture(15)]
     #[sampler(16)]
     pub(crate) envmap_mask: Handle<Image>,
-    /// xyz = $selfillumtint, w = 1 when $selfillum applies.
+    /// xyz = $selfillumtint, w = where the self-illum mask comes from: 0 none, 1 base alpha,
+    /// 2 the `aux` texture ($selfillummask), 3 the envmap mask's alpha × 8.
     #[uniform(0)]
     pub(crate) self_illum: Vec4,
+    /// Models: the self-illum Fresnel ramp's scale, bias, exponent and brightness (w 0: none).
+    /// WorldVertexTransition: x 1 when `aux` ($blendmodulatetexture) reshapes the blend.
+    #[uniform(0)]
+    pub(crate) aux_params: Vec4,
+    /// `$selfillummask` or `$blendmodulatetexture`; white when absent.
+    #[texture(12)]
+    #[sampler(13)]
+    pub(crate) aux: Handle<Image>,
     /// The flashlight's projected texture (one handle shared by every material).
     #[texture(18)]
     #[sampler(19)]
@@ -199,6 +208,8 @@ impl Default for SourceMaterial {
             envmap_saturation: Vec4::ZERO,
             envmap_mask: Handle::default(),
             self_illum: Vec4::ZERO,
+            aux_params: Vec4::ZERO,
+            aux: Handle::default(),
             flashlight: Handle::default(),
             viewmodel_flashlight: crate::flashlight::ViewmodelLight::default(),
             dynamic: Vec4::new(-1., 0., -1., 0.),

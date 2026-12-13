@@ -537,12 +537,33 @@ material loader reads `$basetexture2` (cubemap-patched map materials included); 
 base is uploaded like the first and bound in the material's second texture slot, with a new
 `parameters.w` mode (2) that lerps the bases by vertex alpha right after sampling; (4) the world
 shader ignores vertex alpha as output alpha for these surfaces, so terrain stays opaque. Not in:
-`$blendmodulatetexture`, `$bumpmap2` (not used by HL2's materials here).
+`$bumpmap2`. `$blendmodulatetexture` came later (2026-12-13, "Self-illumination modes and blend
+modulation" below).
 
 Validation: unit tests for the dispvert alpha and the parameter mode; an owned test that the
 canal's patched material has its second base; captures against the retail screenshot; frame
 time A/B on d1_trainstation_02 and d1_canals_01a; replays (eye and face checks guard the shared
 texture slot).
+
+### Self-illumination modes and blend modulation (2026-12-13)
+
+Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp`, `vertexlit_and_unlit_generic_ps2x.fxc`,
+`vertexlit_and_unlit_generic_bump_ps2x.fxc`, `skin_ps20b.fxc` and `lightmappedgeneric_ps2_3_x.h`. Self-illumination is
+`diffuse = lerp(diffuse, tint * albedo, mask)` before specular; VertexLitGeneric adds three masks:
+- `$selfillummask`: the mask texture's RGB at the base UV; it keeps `$selfillum` on an opaque base.
+- `$selfillumfresnel` (without `$detail`): the mask times `saturate(pow(N·V, exp) * scale + bias)` from the vertex
+  normal, and the glow times the brightness, from `$selfillumfresnelminmaxexp` [min max exp] (bias = min/max).
+- `$selfillum_envmapmask_alpha` (no bump, with `$envmap` and `$envmapmask`, no `$selfillum` needed):
+  `max(0, 1 - a) * diffuse + a * tint * albedo` with a = 8 × the envmap mask alpha.
+WorldVertexTransition `$blendmodulatetexture` reshapes the vertex-alpha blend into
+`smoothstep(g - r, g + r, alpha)` of the modulation texture at the base UV.
+
+Design: one extra material texture (`aux`, bindings 12/13) carries either the mask or the modulation texture
+(`assets::blend::aux_key`); a new uniform `aux_params` carries the Fresnel ramp or the modulation switch, and
+`self_illum.w` the mask mode (`assets::self_illum`). `rendering::material::bind_aux` turns a mode on only with its
+texture bound, so the white placeholder never lights a whole model. Every branch is on uniforms.
+Validation: unit tests for the parse, the key and the binding; captures of a spawned Combine soldier and the
+ep2_outland_01 terrain against the previous build; frame time A/B; replays.
 
 ### I. One HL2RS mixer for every sound (2026-11-20, bounded plan; owner request)
 

@@ -16,6 +16,9 @@ import bevy_pbr::render::clustered_forward;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var envmap_texture: texture_cube<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var envmap_sampler: sampler;
+// $selfillummask on models, $blendmodulatetexture on WorldVertexTransition.
+@group(constants::MATERIAL_BIND_GROUP) @binding(12) var aux_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(13) var aux_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(15) var envmap_mask_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(16) var envmap_mask_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(18) var flashlight_texture: texture_2d<f32>;
@@ -128,6 +131,40 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32) -> vec3<f32> {
     spec = mix(vec3(dot(spec, vec3(0.299, 0.587, 0.114))), spec, material.envmap_saturation.xyz);
     let fresnel = pow(1.0 - dot(n, normalize(to_eye)), 5.0);
     return spec * (fresnel * (1.0 - material.envmap_contrast.w) + material.envmap_contrast.w);
+}
+// Self-illumination (Source SDK vertexlit_and_unlit_generic_*ps2x.fxc, skin_ps20b.fxc):
+// diffuse = lerp(diffuse, tint * albedo, mask), the mask from self_illum.w: 1 base alpha, 2 the
+// $selfillummask RGB, both times the Fresnel ramp of the vertex normal facing the eye when
+// aux_params.w (its brightness) is set; 3 the envmap mask alpha x 8, which keeps glowing past 1.
+fn self_illumination(mesh: VertexOutput, rgb: vec3<f32>, glow: vec3<f32>, base_alpha: f32) -> vec3<f32> {
+    let mode = material.self_illum.w;
+    if mode > 2.5 {
+        let a = 8.0 * textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).a;
+        return max(0.0, 1.0 - a) * rgb + a * glow;
+    }
+    var mask = vec3(base_alpha);
+    if mode > 1.5 {
+        mask = textureSample(aux_texture, aux_sampler, mesh.uv).rgb;
+    }
+    var illum = glow;
+    let ramp = material.aux_params;
+    if ramp.w != 0.0 {
+        let facing = saturate(dot(normalize(mesh.world_normal), normalize(view.world_position - mesh.world_position.xyz)));
+        mask *= saturate(pow(facing, ramp.z) * ramp.x + ramp.y);
+        illum *= ramp.w;
+    }
+    return mix(rgb, illum, mask);
+}
+// WorldVertexTransition's blend (lightmappedgeneric_ps2_3_x.h): the vertex alpha, reshaped by
+// $blendmodulatetexture into smoothstep(g - r, g + r, alpha) when aux_params.x is set.
+fn second_base_blend(mesh: VertexOutput) -> f32 {
+    let alpha = mesh.color.a;
+    if material.aux_params.x < 0.5 { return alpha; }
+    let modulation = textureSample(aux_texture, aux_sampler, mesh.uv);
+    let low = saturate(modulation.g - modulation.r);
+    let high = saturate(modulation.g + modulation.r);
+    if high - low < 1e-4 { return step(low, alpha); }
+    return smoothstep(low, high, alpha);
 }
 // Refract (Source SDK refract_ps2x.fxc): the frame behind the surface (Bevy's transmission copy,
 // already exposed) read at the screen position moved by the normal map's xy times its alpha and
@@ -414,7 +451,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     } else if material.parameters.w > 1.5 {
         // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h): the second base, at the
         // same coordinates, by the vertex alpha a displacement vertex carries; alpha too.
-        base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), mesh.color.a);
+        base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), second_base_blend(mesh));
     }
     let base_alpha = base.a;
     var eye = false;
@@ -527,13 +564,13 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     @if(SOURCE_DETAIL) {
         rgb += detail_post_lighting(material.detail_params.w - 1.0, detail_texel.rgb, material.detail_params.z);
     }
-    // SDK $selfillum: diffuse = lerp(diffuse, material.tint * albedo, base alpha), before specular.
+    // SDK $selfillum and its modes (self_illumination), before specular.
     if material.self_illum.w > 0.5 {
         @if(SOURCE_DETAIL) {
-            rgb = mix(rgb, material.self_illum.xyz * detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))), base_alpha);
+            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))), base_alpha);
         }
         @if(!SOURCE_DETAIL) {
-            rgb = mix(rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material_tint().rgb), base_alpha);
+            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material_tint().rgb), base_alpha);
         }
     }
     @if(SOURCE_ENVMAP) {

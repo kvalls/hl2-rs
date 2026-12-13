@@ -75,6 +75,9 @@ impl ModelCache {
             if let Some(p) = material.envmap_mask_path.as_deref() {
                 upload(material.envmap_mask.take(), p, true, false);
             }
+            if let Some(p) = material.aux_path.as_deref() {
+                upload(material.aux.take(), p, true, false);
+            }
             if let Some(d) = &mut material.detail {
                 let key = d.gpu_key();
                 upload(d.texture.take(), &key, true, d.srgb);
@@ -175,6 +178,12 @@ pub(crate) fn prebuild_materials(
             true,
             false,
         );
+        convert(
+            material.aux.take(),
+            material.aux_path.as_deref(),
+            true,
+            false,
+        );
         if let Some(d) = &mut material.detail {
             let key = d.gpu_key();
             convert(d.texture.take(), Some(&key), true, d.srgb);
@@ -193,6 +202,7 @@ pub(super) fn strip_pixels(material: &mut MaterialData) {
     material.camera_overlay = None;
     material.envmap = None;
     material.envmap_mask = None;
+    material.aux = None;
     material.two_texture = None;
     if let Some(flipbook) = &mut material.flipbook {
         flipbook.frames = None;

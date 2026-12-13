@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-13 — Self-illumination modes and blend modulation
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — The remaining small material-shader gaps, after the Source SDK shaders (`materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp`, `vertexlit_and_unlit_generic_ps2x.fxc`, `vertexlit_and_unlit_generic_bump_ps2x.fxc`, `skin_ps20b.fxc`, `lightmappedgeneric_ps2_3_x.h`):
+  - New `assets::self_illum` (the former `self_illum` function moved out of `assets.rs`): VertexLitGeneric `$selfillummask` (mask texture RGB; keeps `$selfillum` on an opaque base), `$selfillumfresnel` without `$detail` (ramp of `$selfillumfresnelminmaxexp` on the vertex normal facing the eye, glow times its max) and `$selfillum_envmapmask_alpha` (non-bumped with `$envmap` and `$envmapmask`: `max(0, 1 - a) * diffuse + a * glow`, a = 8 × mask alpha).
+  - WorldVertexTransition `$blendmodulatetexture`: the vertex-alpha blend becomes `smoothstep(g - r, g + r, alpha)` of the modulation texture.
+  - One extra material texture `aux` (bindings 12/13, `assets::blend::aux_key`) carries the mask or the modulation texture through the map and model loaders and caches; a new uniform `aux_params` carries the Fresnel ramp or the modulation switch. `rendering::material::bind_aux` turns each mode on only with its texture bound.
+- Why — Owner request ("the small shader items" of the retail-gap list).
+- Tested how — Unit tests: the self-illum parse table (gating, defaults, Fresnel constants), `aux_key`, `bind_aux` (no mode without its texture). Owned-install census: 8 `$selfillummask` VMTs (Combine soldiers and elite, prison guards, citizen turrets), 8 `$selfillumfresnel` (antlions, guard, grubs), 4 `$selfillum_envmapmask_alpha`, 44 `$blendmodulatetexture` (all Episode Two `nature/blend*`, used by ep2_outland_01..12).
+  - Packaged captures against the previous build: an `ent_create npc_combine_s` on d1_trainstation_02 now shows the glowing eye lenses; ep2_outland_01 (-4614 2791 -60, yaw 180, pitch -40) shows the patchy dirt-to-grass edge instead of a soft crossfade.
+
+  Frame time, median of 3 runs of 600 uncapped frames, all settings High, M1 Pro (before = 27e8ca51):
+
+  | Scene | Before | After |
+  |---|---|---|
+  | ep2_outland_01 spawn | 13.96 ms | 13.96 ms |
+  | d1_trainstation_02 spawn | 3.35 ms | 3.34 ms |
+
+  Validation passed; replays 116/116.
+- Result — The four modes render as the SDK shaders do; no measurable frame cost.
+- Still broken or not tested — The antlion/grub Fresnel glow and the four envmap-mask-alpha props are not captured in play (**not tested** visually). `$bumpmap2` remains open.
+- Next — `$bumpmap2` on WorldVertexTransition.
+
 ## 2026-12-13 — Planar water reflections
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

@@ -1,6 +1,7 @@
 //! Textures and Source materials for draws: fallback images, filtered samplers, VTF mip chains and the
 //! `SourceMaterial` a material definition makes.
 use super::{MaterialData, ModelLighting, SourceMaterial};
+use crate::assets::self_illum::Mode as SelfIllumMode;
 mod pipeline_state;
 pub(crate) mod refract;
 use bevy::{
@@ -305,9 +306,19 @@ pub(crate) fn make_material(
         envmap_saturation: Vec3::from_array(definition.envmap_saturation)
             .extend(crate::assets::envmap_select::shader_flags(definition)),
         envmap_mask: white.clone(),
-        self_illum: definition
+        self_illum: definition.self_illum.map_or(Vec4::ZERO, |s| {
+            // The mask mode starts off and `bind_aux` turns it on with its texture.
+            let mode = match s.mode {
+                SelfIllumMode::Mask => 0.,
+                mode => f32::from(mode as u8),
+            };
+            Vec3::from_array(s.tint).extend(mode)
+        }),
+        aux_params: definition
             .self_illum
-            .map_or(Vec4::ZERO, |tint| Vec3::from_array(tint).extend(1.)),
+            .and_then(|s| s.fresnel)
+            .map_or(Vec4::ZERO, Vec4::from_array),
+        aux: white.clone(),
         base,
         lightmap: if definition.unlit {
             white.clone()
@@ -320,6 +331,30 @@ pub(crate) fn make_material(
     };
     refract::apply(&mut material, definition);
     material
+}
+
+/// Binds the extra texture and turns on what needs it: the `$selfillummask` mode, or
+/// WorldVertexTransition's blend modulation. The envmap-mask-alpha self-illum needs its mask
+/// bound (it is only with a reflection), else it would glow everywhere.
+pub(crate) fn bind_aux(
+    material: &mut SourceMaterial,
+    definition: &MaterialData,
+    aux: Option<&Handle<Image>>,
+    white: &Handle<Image>,
+) {
+    let mode = definition.self_illum.map(|s| s.mode);
+    if let Some(aux) = aux {
+        if material.parameters.w == BLEND_SECOND_BASE {
+            material.aux = aux.clone();
+            material.aux_params.x = 1.;
+        } else if mode == Some(SelfIllumMode::Mask) {
+            material.aux = aux.clone();
+            material.self_illum.w = f32::from(SelfIllumMode::Mask as u8);
+        }
+    }
+    if mode == Some(SelfIllumMode::EnvmapMaskAlpha) && material.envmap_mask == *white {
+        material.self_illum.w = 0.;
+    }
 }
 
 /// Binds `$detail` texture and shader parameters onto `material` unless skipped by `plain_materials`.
@@ -537,6 +572,7 @@ pub(super) struct UploadedTextures {
     pub two_textures: super::map_draw::TwoTextures,
     pub envmaps: std::collections::BTreeMap<String, Handle<Image>>,
     pub envmap_masks: std::collections::BTreeMap<String, Handle<Image>>,
+    pub auxes: std::collections::BTreeMap<String, Handle<Image>>,
     pub details: std::collections::BTreeMap<String, Handle<Image>>,
 }
 
@@ -551,6 +587,7 @@ struct DrainedSlots {
     iris_keys: Vec<(String, String)>,
     overlay_keys: Vec<(String, String)>,
     mask_keys: Vec<(String, String)>,
+    aux_keys: Vec<(String, String)>,
     detail_keys: Vec<(String, String)>,
 }
 
@@ -587,6 +624,7 @@ fn drain_material_gpu_images(
         Vec::new(),
         Vec::new(),
     );
+    let mut aux_keys = Vec::new();
     for (name, material) in materials {
         if material.camera {
             bases.insert(name.clone(), camera_target.clone());
@@ -625,6 +663,11 @@ fn drain_material_gpu_images(
             queue(path, arc, true, false);
             mask_keys.push((name.clone(), path.clone()));
         }
+        // Masks and blend modulation are data, read at the base UVs.
+        if let (Some(arc), Some(path)) = (material.aux.take(), material.aux_path.as_ref()) {
+            queue(path, arc, true, false);
+            aux_keys.push((name.clone(), path.clone()));
+        }
         if let Some(detail) = &mut material.detail
             && let Some(arc) = detail.texture.take()
         {
@@ -641,6 +684,7 @@ fn drain_material_gpu_images(
         iris_keys,
         overlay_keys,
         mask_keys,
+        aux_keys,
         detail_keys,
     }
 }
@@ -685,6 +729,7 @@ pub(super) fn upload_map_textures(
     let irises = resolve(drained.iris_keys);
     let overlays = resolve(drained.overlay_keys);
     let envmap_masks = resolve(drained.mask_keys);
+    let auxes = resolve(drained.aux_keys);
     let details = resolve(drained.detail_keys);
     let two_textures = upload_two_textures(&loaded.materials, &mut handles, images, filtering);
     let envmaps = upload_envmaps(&loaded.materials, &mut handles, images, filtering);
@@ -698,6 +743,7 @@ pub(super) fn upload_map_textures(
         two_textures,
         envmaps,
         envmap_masks,
+        auxes,
         details,
     }
 }
@@ -757,6 +803,52 @@ mod tests {
     use bevy::render::render_resource::{
         BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
     };
+
+    #[test]
+    fn aux_features_turn_on_only_with_their_texture() {
+        use crate::assets::self_illum::{Mode, SelfIllum};
+        let mut images = Assets::<Image>::default();
+        let white = images.add(image(1, 1, vec![255; 4], false));
+        let aux = images.add(image(1, 1, vec![0; 4], false));
+        let (cube, cookie) = (Handle::default(), Handle::default());
+        let make = |definition: &MaterialData| {
+            let fallbacks = (&white, &cube, &cookie);
+            make_material(definition, white.clone(), white.clone(), None, fallbacks)
+        };
+        let illum = |mode| {
+            Some(SelfIllum {
+                tint: [1.; 3],
+                mode,
+                fresnel: None,
+            })
+        };
+        let masked = MaterialData {
+            self_illum: illum(Mode::Mask),
+            ..Default::default()
+        };
+        let mut material = make(&masked);
+        // Without its mask texture the white placeholder would light the whole model.
+        bind_aux(&mut material, &masked, None, &white);
+        assert_eq!(material.self_illum.w, 0.);
+        bind_aux(&mut material, &masked, Some(&aux), &white);
+        assert_eq!((material.self_illum.w, &material.aux), (2., &aux));
+        let glowing = MaterialData {
+            self_illum: illum(Mode::EnvmapMaskAlpha),
+            ..Default::default()
+        };
+        let mut material = make(&glowing);
+        assert_eq!(material.self_illum.w, 3.);
+        bind_aux(&mut material, &glowing, None, &white);
+        assert_eq!(material.self_illum.w, 0., "no envmap mask bound");
+        let mut material = make(&glowing);
+        material.envmap_mask = aux.clone();
+        bind_aux(&mut material, &glowing, None, &white);
+        assert_eq!(material.self_illum.w, 3.);
+        let mut blended = make(&MaterialData::default());
+        blended.parameters.w = BLEND_SECOND_BASE;
+        bind_aux(&mut blended, &MaterialData::default(), Some(&aux), &white);
+        assert_eq!((blended.aux_params.x, &blended.aux), (1., &aux));
+    }
 
     #[test]
     fn decal_modulate_multiplies_the_frame_unlit() {

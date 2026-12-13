@@ -13,6 +13,7 @@ mod loading_materials;
 pub(crate) mod names;
 pub(crate) mod refract;
 pub(crate) mod reuse;
+pub(crate) mod self_illum;
 pub(crate) use decal_order::DecalLayer;
 mod static_decals;
 pub(crate) mod texture_scroll;
@@ -165,8 +166,12 @@ pub struct MaterialData {
     pub envmap_mask_path: Option<String>,
     pub envmap_mask_alpha: bool,
     pub envmap_bump: bool,
-    /// $selfillum with $selfillumtint: diffuse = lerp(diffuse, tint * albedo, base alpha).
-    pub self_illum: Option<[f32; 3]>,
+    /// $selfillum and its VertexLitGeneric modes (`self_illum`).
+    pub self_illum: Option<self_illum::SelfIllum>,
+    /// The extra texture: `$selfillummask` on models, `$blendmodulatetexture` on
+    /// WorldVertexTransition (`blend::aux_key`).
+    pub aux: Option<Arc<GpuImage>>,
+    pub aux_path: Option<String>,
     pub two_texture: Option<TwoTexture>,
     /// WorldVertexTransition `$basetexture2`, blended in by vertex alpha (`blend`).
     pub base2: Option<(String, Arc<GpuImage>)>,
@@ -218,6 +223,8 @@ impl Default for MaterialData {
             envmap_mask_alpha: false,
             envmap_bump: false,
             self_illum: None,
+            aux: None,
+            aux_path: None,
             two_texture: None,
             base2: None,
             detail: None,
@@ -557,28 +564,6 @@ pub(super) fn vector3(value: &str) -> Result<[f32; 3]> {
     Ok(values.map(|v| v / if bytes { 255. } else { 1. }))
 }
 
-/// $selfillum tint for LightmappedGeneric/VertexLitGeneric (SDK dx9 helpers): the base alpha
-/// selects self-illumination, so an opaque base texture clears the flag. $selfillummask and
-/// $selfillumfresnel (alternate VertexLitGeneric modes) are not supported.
-pub(super) fn self_illum(
-    definition: &Definition,
-    base: Option<&GpuImage>,
-) -> Result<Option<[f32; 3]>> {
-    let p = &definition.properties;
-    let shader = definition.shader.to_ascii_lowercase();
-    if !matches!(shader.as_str(), "lightmappedgeneric" | "vertexlitgeneric")
-        || scalar(p, "$selfillum", 0.)?.trunc() == 0.
-        || !base.is_some_and(|base| base.translucent)
-    {
-        return Ok(None);
-    }
-    p.get("$selfillumtint")
-        .map_or(Ok([1.; 3]), |tint| {
-            vector3(tint).context("invalid VMT $selfillumtint")
-        })
-        .map(Some)
-}
-
 /// How a texture shapes a LightmappedGeneric envmap (SDK lightmappedgeneric_dx9_helper.cpp).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct EnvmapMask {
@@ -711,6 +696,10 @@ fn load_extra_maps(
     {
         errors.push(format!("{name}: $basetexture2: {e:#}"));
     }
+    let textures = (&mut *cache, &mut *decoded_bytes);
+    if let Err(e) = blend::load_aux(vfs, definition, material, textures, (picmip, allow_bc)) {
+        errors.push(format!("{name}: aux texture: {e:#}"));
+    }
     detail::load_into(
         vfs,
         definition,
@@ -825,7 +814,7 @@ pub(crate) fn load_material(
         (cache, decoded_bytes, errors),
         (picmip, allow_bc),
     );
-    match self_illum(&definition, material.base.as_deref()) {
+    match self_illum::parse(&definition, material.base.as_deref()) {
         Ok(tint) => material.self_illum = tint,
         Err(error) => errors.push(format!("{name}: selfillum: {error:#}")),
     }
@@ -960,40 +949,6 @@ fn cached_texture(
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-
-    #[test]
-    fn self_illum_needs_a_translucent_base() {
-        let definition = |shader: &str, pairs: &[(&str, &str)]| Definition {
-            shader: shader.into(),
-            properties: pairs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            proxies: Vec::new(),
-        };
-        let image = |translucent| GpuImage {
-            width: 1,
-            height: 1,
-            data: vec![0; 4],
-            pixel_format: vtf::GpuFormat::Rgba8,
-            vtf_format: 15,
-            translucent,
-        };
-        let lit = definition("LightmappedGeneric", &[("$selfillum", "1")]);
-        assert_eq!(self_illum(&lit, Some(&image(true))).unwrap(), Some([1.; 3]));
-        assert_eq!(self_illum(&lit, Some(&image(false))).unwrap(), None);
-        assert_eq!(self_illum(&lit, None).unwrap(), None);
-        let tinted = definition(
-            "VertexLitGeneric",
-            &[("$selfillum", "1"), ("$selfillumtint", "[2 1 .5]")],
-        );
-        assert_eq!(
-            self_illum(&tinted, Some(&image(true))).unwrap(),
-            Some([2., 1., 0.5])
-        );
-        let unlit = definition("UnlitGeneric", &[("$selfillum", "1")]);
-        assert_eq!(self_illum(&unlit, Some(&image(true))).unwrap(), None);
-    }
 
     #[test]
     fn envmap_mask_follows_sdk_bump_rules() {

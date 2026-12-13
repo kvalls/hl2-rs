@@ -442,6 +442,12 @@ fn build_draw_material(
         material.parameters.w = material::BLEND_SECOND_BASE;
     }
     reflections.bind(&mut material, name, is_model, reflects);
+    material::bind_aux(
+        &mut material,
+        definition,
+        cx.uploaded.auxes.get(name),
+        cx.white,
+    );
     material::bind_detail(
         &mut material,
         definition,

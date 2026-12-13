@@ -2,7 +2,7 @@
 use super::{
     Definition, EnvmapMask, MAX_DECODED_BYTES, MAX_MATERIALS, MAX_TEXTURE_BYTES,
     MAX_TEXTURE_DIMENSION, MaterialData, TextureFrames, TwoTexture, asset_path, definition,
-    envmap_mask, envmap_parameters, envmap_select, metadata, names, scalar, self_illum,
+    envmap_mask, envmap_parameters, envmap_select, metadata, names, scalar,
 };
 use anyhow::{Context, Result, bail};
 use modkit_core::World;
@@ -153,6 +153,7 @@ struct NormalPlan {
     meta_err: Option<String>,
     base: Result<String, String>,
     base2: Option<Result<String, String>>,
+    aux: Option<Result<String, String>>,
     envmap_err: Option<String>,
     envmap_key: Option<String>,
     from_sample: bool,
@@ -315,13 +316,17 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
     if let Ok(path) = &base {
         jobs.vtf_2d.insert(path.clone());
     }
-    let base2 = def.properties.get("$basetexture2").map(|v| {
-        let res = asset_path(v, ".vtf").map_err(|e| format!("{name}: $basetexture2: {e:#}"));
-        if let Ok(path) = &res {
-            jobs.vtf_2d.insert(path.clone());
-        }
-        res
-    });
+    let planned = |key: &str, jobs: &mut JobPlan| {
+        def.properties.get(key).map(|v| {
+            let res = asset_path(v, ".vtf").map_err(|e| format!("{name}: {key}: {e:#}"));
+            if let Ok(path) = &res {
+                jobs.vtf_2d.insert(path.clone());
+            }
+            res
+        })
+    };
+    let base2 = planned("$basetexture2", jobs);
+    let aux = super::blend::aux_key(&def).and_then(|key| planned(key, jobs));
     let (envmap_err, envmap_key, from_sample, mask) =
         plan_reflection(name, &def, &mut material, hdr, jobs);
     let iris = super::refract::second_key(&def, &material).map(|key| {
@@ -357,6 +362,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
             meta_err,
             base,
             base2,
+            aux,
             envmap_err,
             envmap_key,
             from_sample,
@@ -839,18 +845,24 @@ fn assemble_normal(
         Err(err) if material.water.is_none() && !material.window_imposter => errors.push(err),
         Err(_) => {}
     }
-    if let Some(res) = plan.base2 {
-        match res.and_then(|path| {
+    let mut take = |res: Result<String, String>, what: &str| {
+        res.and_then(|path| {
             let img = cache
                 .take_2d(decoded, &path, &format!("VTF absent: {path}"))
-                .map_err(|e| format!("{name}: $basetexture2: {e}"))?;
+                .map_err(|e| format!("{name}: {what}: {e}"))?;
             Ok((path, img))
-        }) {
-            Ok((path, img)) => material.base2 = Some((path, img)),
-            Err(err) => errors.push(err),
-        }
+        })
+        .map_err(|err| errors.push(err))
+        .ok()
+    };
+    if let Some(res) = plan.base2 {
+        material.base2 = take(res, "$basetexture2");
     }
-    match self_illum(&plan.definition, material.base.as_deref()) {
+    if let Some((path, img)) = plan.aux.and_then(|res| take(res, "aux texture")) {
+        material.aux = Some(img);
+        material.aux_path = Some(path);
+    }
+    match super::self_illum::parse(&plan.definition, material.base.as_deref()) {
         Ok(tint) => material.self_illum = tint,
         Err(err) => errors.push(format!("{name}: selfillum: {err:#}")),
     }

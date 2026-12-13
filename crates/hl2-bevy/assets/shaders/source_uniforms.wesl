@@ -23,6 +23,9 @@ struct SourceUniforms {
     envmap_contrast: vec4<f32>,
     envmap_saturation: vec4<f32>,
     self_illum: vec4<f32>,
+    // Models: self-illum Fresnel scale, bias, exponent, brightness (w 0: none).
+    // WorldVertexTransition: x 1 when aux_texture ($blendmodulatetexture) reshapes the blend.
+    aux_params: vec4<f32>,
     viewmodel_flashlight: ViewmodelLight,
     // x = per-frame slot in material_rows (-1 none), y = 1 when the slot holds the tint colour.
     dynamic: vec4<f32>,

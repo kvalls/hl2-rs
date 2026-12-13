@@ -517,6 +517,9 @@ pub(crate) fn draw_material(
     if let Some(mask) = mask.filter(|_| lit && cache.reflects(definition)) {
         material.envmap_mask = mask.clone();
     }
+    let aux = definition.aux_path.as_ref();
+    let aux = aux.and_then(|path| cache.textures.get(path));
+    super::material::bind_aux(&mut material, definition, aux, &cache.white);
     let detail_tex = definition
         .detail
         .as_ref()
