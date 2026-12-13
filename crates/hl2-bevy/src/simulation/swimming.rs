@@ -88,3 +88,31 @@ fn canals_swim() {
     }
     assert!(sim.player.feet.z < -245.);
 }
+
+#[test]
+fn suit_sprint_allowed_in_shallow_and_waist_water_but_not_underwater() {
+    let mut game = crate::gameplay::Gameplay::synthetic(Default::default());
+    game.inventory.suit = true;
+    let player = Player::new(Vec3::Z * 64.);
+    for (level, expected_sprint) in [(0, true), (1, true), (2, true), (3, false)] {
+        game.scene.flashlight = Default::default();
+        game.scene.time += 1.;
+        game.scene.flashlight.step(
+            true,
+            0,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: true,
+                now: game.scene.time,
+                ..Default::default()
+            },
+        );
+        let mut input = Input {
+            sprint: true,
+            ..Default::default()
+        };
+        game.suit_movement(&player, &mut input, level, false);
+        assert_eq!(input.sprint, expected_sprint, "water_level={level}");
+    }
+}

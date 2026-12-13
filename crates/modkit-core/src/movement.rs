@@ -276,6 +276,10 @@ impl Player {
             self.base_velocity = Vec3::ZERO;
             return true;
         }
+        let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
+        let was_grounded =
+            old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 0.;
+        let maxs = self.update_duck(input.crouch && !self.dead, world, dt, was_grounded);
         if level == 2 && self.water_jump.is_none() {
             self.check_water_jump(world, Vec3::new(cy, sy, 0.), mins, maxs);
         }
@@ -289,8 +293,9 @@ impl Player {
             self.water_jump = (jump.remaining > 0. && self.velocity.z > 0.).then_some(jump);
             return true;
         }
-        self.swim_accelerate(input, pitch, slime, dt);
+        let bottom = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         self.grounded = bottom.normal.z >= 0.7 && self.velocity.z <= 0.;
+        self.swim_accelerate(input, pitch, slime, dt);
         self.velocity.z += self.base_velocity.z;
         self.slide_step(world, dt, mins, maxs);
         self.velocity.z -= self.base_velocity.z;
@@ -306,12 +311,99 @@ impl Player {
         true
     }
 
+    fn update_duck(
+        &mut self,
+        crouch: bool,
+        world: &impl CollisionWorld,
+        dt: f32,
+        was_grounded: bool,
+    ) -> Vec3 {
+        let mins = Vec3::new(-16., -16., 0.);
+        let standing = Vec3::new(16., 16., 72.);
+        let ducked = Vec3::new(16., 16., 36.);
+        if crouch {
+            if !self.crouched {
+                self.crouched = true;
+                if !was_grounded {
+                    // FinishDuck tucks the feet while preserving head height.
+                    // Apply once, rather than adding height every held tick.
+                    self.feet += standing - ducked;
+                }
+            }
+        } else if self.crouched {
+            let new_feet = if was_grounded {
+                self.feet
+            } else {
+                self.feet - (standing - ducked)
+            };
+            // CanUnduck traces the standing hull over the entire origin change;
+            // testing only the destination misses obstructions along the sweep.
+            let unduck = world.trace_hull(self.feet, new_feet, mins, standing);
+            if !unduck.start_solid && unduck.fraction == 1. {
+                self.feet = new_feet;
+                self.crouched = false;
+            }
+        }
+        let target_eye = if self.dead {
+            14.
+        } else if self.crouched {
+            28.
+        } else {
+            64.
+        };
+        if self.dead {
+            // Event_Killed sets the dead view offset at once.
+            self.eye_height = target_eye;
+        } else if was_grounded {
+            // Ground transition timers and the special duck-jump eye state
+            // remain separate work; retain the existing ground interpolation.
+            self.eye_height += (target_eye - self.eye_height).clamp(-dt * 180., dt * 180.);
+        } else {
+            // Ordinary airborne duck/unduck completion changes view immediately.
+            self.eye_height = target_eye;
+        }
+        if self.crouched {
+            ducked
+        } else {
+            standing
+        }
+    }
+
+    fn command_max_speed(&self, input: Input) -> (f32, f32) {
+        let max_speed = if let Some(speed) = input.max_speed {
+            if input.slow && !self.crouched {
+                speed.min(150.)
+            } else {
+                speed
+            }
+        } else if self.crouched {
+            // Settled duck keeps normal maxspeed; the command crop is separate.
+            // Full suit/sprint/walk transition gating remains outside this model.
+            190.
+        } else if input.sprint {
+            320.
+        } else if input.slow {
+            150.
+        } else {
+            190.
+        } * input.surface.max_speed_factor;
+        // HandleDuckingSpeedCrop scales command components only while already
+        // ducked on ground. It does not scale m_flMaxSpeed, and air ducking has
+        // the full command speed for AirAccelerate (including strafe input).
+        let command_speed = if self.crouched && self.grounded {
+            max_speed * (1. / 3.)
+        } else {
+            max_speed
+        };
+        (max_speed, command_speed)
+    }
+
     fn swim_accelerate(&mut self, input: Input, pitch: f32, slime: bool, dt: f32) {
         let (sy, cy) = input.yaw.sin_cos();
         let (sp, cp) = pitch.sin_cos();
         let forward = Vec3::new(cy * cp, sy * cp, sp);
         let side = Vec3::new(sy, -cy, 0.);
-        let max_speed = input.max_speed.unwrap_or(190.).min(190.);
+        let (_, max_speed) = self.command_max_speed(input);
         let scale = max_speed / input.forward.hypot(input.side).max(1.);
         let wish = (forward * input.forward + side * input.side) * scale;
         // Apply the SDK CheckJumpButton lift when diving input would cancel
@@ -469,48 +561,7 @@ impl Player {
         let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, current);
         let was_grounded =
             old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 140.;
-        if input.crouch {
-            if !self.crouched {
-                self.crouched = true;
-                if !was_grounded {
-                    // FinishDuck tucks the feet while preserving head height.
-                    // Apply once, rather than adding height every held tick.
-                    self.feet += standing - ducked;
-                }
-            }
-        } else if self.crouched {
-            let new_feet = if was_grounded {
-                self.feet
-            } else {
-                self.feet - (standing - ducked)
-            };
-            // CanUnduck traces the standing hull over the entire origin change;
-            // testing only the destination misses obstructions along the sweep.
-            let unduck = world.trace_hull(self.feet, new_feet, mins, standing);
-            if !unduck.start_solid && unduck.fraction == 1. {
-                self.feet = new_feet;
-                self.crouched = false;
-            }
-        }
-        let maxs = if self.crouched { ducked } else { standing };
-        let target_eye = if self.dead {
-            14.
-        } else if self.crouched {
-            28.
-        } else {
-            64.
-        };
-        if self.dead {
-            // Event_Killed sets the dead view offset at once.
-            self.eye_height = target_eye;
-        } else if was_grounded {
-            // Ground transition timers and the special duck-jump eye state
-            // remain separate work; retain the existing ground interpolation.
-            self.eye_height += (target_eye - self.eye_height).clamp(-dt * 180., dt * 180.);
-        } else {
-            // Ordinary airborne duck/unduck completion changes view immediately.
-            self.eye_height = target_eye;
-        }
+        let maxs = self.update_duck(input.crouch, world, dt, was_grounded);
         let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         self.grounded = ground.fraction < 1. && ground.normal.z >= 0.7 && self.velocity.z <= 140.;
         if self.grounded {
@@ -530,31 +581,7 @@ impl Player {
         let forward_move = input.forward / input_length;
         let side_move = input.side / input_length;
         let wish = forward * forward_move + right * side_move;
-        let max_speed = if let Some(speed) = input.max_speed {
-            if input.slow && !self.crouched {
-                speed.min(150.)
-            } else {
-                speed
-            }
-        } else if self.crouched {
-            // Settled duck keeps normal maxspeed; the command crop is separate.
-            // Full suit/sprint/walk transition gating remains outside this model.
-            190.
-        } else if input.sprint {
-            320.
-        } else if input.slow {
-            150.
-        } else {
-            190.
-        } * input.surface.max_speed_factor;
-        // HandleDuckingSpeedCrop scales command components only while already
-        // ducked on ground. It does not scale m_flMaxSpeed, and air ducking has
-        // the full command speed for AirAccelerate (including strafe input).
-        let command_speed = if self.crouched && self.grounded {
-            max_speed * (1. / 3.)
-        } else {
-            max_speed
-        };
+        let (max_speed, command_speed) = self.command_max_speed(input);
         let wishspeed = wish.length().min(1.) * command_speed;
         let wishdir = wish.normalize_or_zero();
         let jumping = input.jump && !self.jump_held && self.grounded;
@@ -1741,5 +1768,102 @@ mod tests {
         low_g.gravity_scale = 0.5;
         low_g.step(Input::default(), &floor(), 1. / 60.);
         assert!((low_g.velocity.z + 5.).abs() < 1e-4);
+    }
+
+    #[test]
+    fn crouching_in_deep_water_tucks_feet_and_respects_ceiling() {
+        let mut w = floor();
+        let mut p = Player::new(Vec3::Z * 200.);
+        let initial_eye_z = p.feet.z + p.eye_height;
+        assert!(p.water_move(
+            3,
+            false,
+            Input {
+                crouch: true,
+                ..Default::default()
+            },
+            0.,
+            &w,
+            TICK,
+        ));
+        assert!(p.crouched);
+        assert!(!p.grounded);
+        assert!((p.feet.z + p.eye_height - initial_eye_z).abs() < 1.5);
+
+        // Low ceiling prevents standing up underwater until clear.
+        let ceiling_bottom = p.feet.z + 50.;
+        w.brushes.push(solid_box(
+            Vec3::new(-64., -64., ceiling_bottom),
+            Vec3::new(64., 64., ceiling_bottom + 16.),
+        ));
+        p.water_move(3, false, Input::default(), 0., &w, TICK);
+        assert!(p.crouched);
+
+        w.brushes.pop();
+        p.water_move(3, false, Input::default(), 0., &w, TICK);
+        assert!(!p.crouched);
+    }
+
+    #[test]
+    fn crouching_across_shallow_and_waist_water_completes_eye_transition() {
+        let w = floor();
+        let mut p = Player::new(Vec3::Z * 64.05);
+        p.step(Input::default(), &w, TICK);
+        for _ in 0..30 {
+            let level = if p.crouched { 2 } else { 1 };
+            let input = Input {
+                crouch: true,
+                ..Default::default()
+            };
+            if !p.water_move(level, false, input, 0., &w, TICK) {
+                p.step(input, &w, TICK);
+            }
+        }
+        assert!(p.crouched && p.grounded);
+        assert!(
+            (p.eye_height - 28.).abs() < 0.01,
+            "crouched eye {}",
+            p.eye_height
+        );
+
+        for _ in 0..30 {
+            let level = if p.crouched { 2 } else { 1 };
+            if !p.water_move(level, false, Input::default(), 0., &w, TICK) {
+                p.step(Input::default(), &w, TICK);
+            }
+        }
+        assert!(!p.crouched && p.grounded);
+        assert!(
+            (p.eye_height - 64.).abs() < 0.01,
+            "standing eye {}",
+            p.eye_height
+        );
+    }
+
+    #[test]
+    fn sprinting_in_waist_water_exceeds_normal_swim_speed() {
+        let w = floor();
+        let swim_speed = |sprint| {
+            let mut p = Player::new(Vec3::Z * 200.);
+            for _ in 0..40 {
+                p.water_move(
+                    2,
+                    false,
+                    Input {
+                        forward: 1.,
+                        sprint,
+                        ..Default::default()
+                    },
+                    0.,
+                    &w,
+                    TICK,
+                );
+            }
+            p.velocity.truncate().length()
+        };
+        let walk = swim_speed(false);
+        let sprint = swim_speed(true);
+        assert!((walk - 152.).abs() < 2., "walk swim {walk}");
+        assert!((sprint - 256.).abs() < 2., "sprint swim {sprint}");
     }
 }

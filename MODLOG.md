@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-13 — Water crouching and shallow/waist-deep sprinting
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Extracted `Player::update_duck` and `Player::command_max_speed` in `crates/modkit-core/src/movement.rs` so `Player::water_move` updates `crouched`, untucks/tucks feet off the bottom (`FinishDuck` / `CanUnduck`), interpolates `eye_height` smoothly when standing on the bottom (`was_grounded`), and drives `Player::swim_accelerate` from `command_max_speed` (`190` walk, `320` sprint, `150` slow, `1/3` ground-duck crop, `* 0.8` swim factor). Relaxed `Gameplay::suit_movement` in `crates/hl2-bevy/src/gameplay/player_outcome.rs` from `water_level < 2` to `water_level < 3` so Suit sprint works while wading (`level == 1`) and waist-deep swimming (`level == 2`), remaining blocked underwater (`level == 3`). Shrunk `crates/modkit-core/src/movement.rs::step` baseline `[197] -> [132]` in `scripts/checks/architecture-baseline.json`.
+- Why — Crouching in deep water previously did nothing, crouching from shallow (`~19-35` u) into waist depth froze `eye_height` partway down once `water_move` took over, and sprinting was blocked once water reached the waist (`level >= 2`) and capped at `190` u/s inside `swim_accelerate`.
+- Tested how — Unit tests (`modkit-core` `movement`: 35 passed including `crouching_in_deep_water_tucks_feet_and_respects_ceiling`, `crouching_across_shallow_and_waist_water_completes_eye_transition`, `sprinting_in_waist_water_exceeds_normal_swim_speed`; `hl2-bevy` `swimming`: 1 passed `suit_sprint_allowed_in_shallow_and_waist_water_but_not_underwater`), full `bash scripts/checks/validate.sh`, and isolation check.
+- Result — All workspace tests, strict Clippy, formatting, architecture guardrails, 151 Python helper tests, and 4 plugin selections pass.
+- Still broken or not tested — Interactive gameplay playthrough in `d1_canals_01`, HUD oxygen label, water fog fade/above-water opacity/shadow attenuation, floating prop weight response, full replay suite, and Windows **not tested**.
+- Next — Add the localized `#Valve_Hud_OXYGEN` (`"OXYGEN"`) label to the Aux Power HUD (`crates/hl2-simulation/src/flashlight.rs`, `crates/hl2-ui/src/hud/power.rs`).
+
 ## 2026-12-13 — Moving freight train lighting (`SF_PATH_TELEPORT` and `point_template::ForceSpawn` parenting)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

@@ -16,7 +16,7 @@ impl Gameplay {
             && !player.dead
             && !input.crouch
             && !player.crouched
-            && water_level < 2
+            && water_level < 3
             && !ladder
             && self.ai.barnacle_hold().is_none()
             && !self.scene.globals.is_on("suit_no_sprint");

@@ -294,7 +294,7 @@
    145
   ],
   "crates/modkit-core/src/movement.rs::step": [
-   197
+   132
   ],
   "crates/source-assets/src/animation.rs::load_sequences": [
    194
@@ -323,11 +323,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 397,
+  "hl2-bevy": 400,
   "hl2-debug": 147,
-  "hl2-simulation": 1094,
+  "hl2-simulation": 1096,
   "hl2-ui": 375,
-  "modkit-core": 90,
+  "modkit-core": 94,
   "source-assets": 163,
   "source-ui": 168
  },
