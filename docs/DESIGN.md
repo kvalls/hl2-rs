@@ -3065,6 +3065,35 @@ frame that enabled the recorder. A trace that starts at gameplay does not
 capture pipeline work during the initial load.
 Ordinary play uses the existing simulation clock and profiling remains opt-in.
 
+## Task priority
+
+At task selection and handoff, follow the latest owner direction. Within that
+scope, skip claimed, deferred and blocked work. Pick the highest eligible row
+across the relevant backlogs. For ties, finish the active check first, then
+prefer prerequisites, wider campaign reach and stronger evidence. Record the
+chosen result and its acceptance check in STATUS. If a higher priority is
+blocked, give the reason and the condition for returning to it.
+
+| Priority | When to use it |
+|---|---|
+| P0 | Reproduced blocker to play, progression or trustworthy validation. Record the failing case, unblock minimally, retest and resume. |
+| P1 | Core campaign behavior, widespread visible gaps or prerequisites for multiple high-impact cases. |
+| P2 | Recurring but narrower differences, supporting validation and confirmed nonblocking reliability work. |
+| P3 | Local polish, isolated observations, speculative tuning and deferred scope. |
+| — | Completed or rejected. Restore a priority when reopening. |
+
+When a side issue appears, add the symptom, scene or evidence and priority to
+its existing row or create one. Resume the selected task without investigating
+the detour. Only a P0 or explicit owner direction interrupts an active task.
+Reassess at the next selection point. Promote with evidence of wider impact
+or a dependency. Effort, discovery order and estimated frame cost do not set
+priority. Required tests remain part of their parent task.
+
+Use Priority on retail, QA, mod support and optimization items. Keep existing
+measurement columns stable for trace readers. Check the table structure,
+preserve all original evidence and test priority handling in the existing
+optimization checker. The fidelity requirements below apply at every priority.
+
 ## Fidelity before optimization
 
 Select work by the player-visible retail gap, dependencies and campaign reach. Use

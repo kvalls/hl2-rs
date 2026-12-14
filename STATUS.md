@@ -1,5 +1,16 @@
 # STATUS
 
+## Priority at handoff (2026-12-14)
+
+Use [task priority](docs/DESIGN.md#task-priority) for new selections. Within
+graphics, resume P1 studio diffuse lighting. Find a strongly lit bumped model
+and plain control, then compare native and packaged views from two angles.
+The entrance wood was inconclusive. The Station 02 lamp is logged at P3.
+This supersedes the lamp recommendation below.
+
+Based on `364e92e2`. Run `python3 -m unittest discover -s scripts/checks -p test_backlog.py`
+and the two trace lookup and stamping tests listed in MODLOG. No runtime change.
+
 ## Door hardware restored and lamp isolated (2026-12-14)
 
 [Six packaged captures and test commands](docs/validation.md#station-02-hardware-and-glow-2026-12-14)

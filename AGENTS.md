@@ -22,6 +22,7 @@ HL2-RS is an experimental Rust rewrite of Half-Life 2 and relevant Source behavi
 ## How to work
 
 - Read first only what the task needs: STATUS.md's first section (current state), the docs/DESIGN.md section of the plan at hand and, for UI work, docs/gameui.md section 0. README.md, docs/research.md and docs/bevy-migration.md are references: search them instead of reading them whole. Machine-local detail is in workspace work/publishing/continuation.md; its newest checkpoint supersedes history.
+- Pick the highest eligible priority in scope (docs/DESIGN.md). Backlog side findings. Only P0 or owner direction interrupts.
 - Current priority (owner decision 2026-10-06): the Rust rewrite resumes with authored NPC gestures. Whole-corpus coverage/discovery passes are paused after pass14. Decompile on demand: for each feature, retrieve the relevant native functions from the private pass14 index by path/hash/address, review them privately and record findings before implementing. Preserve the baseline catalogue; indexing or relaxed-metadata exports do not establish semantic parity.
 - Shared work: STATUS.md "Claims" lists items owned by other contributors (GitHub issue assignments and open PRs). Before starting an item, check open issues/PRs and that list; skip claimed items and avoid editing the files they touch. Ask the owner before claiming new items publicly.
 - For substantial changes, record a bounded design/validation plan in docs/DESIGN.md before coding. Keep steps independently reviewable and reversible.

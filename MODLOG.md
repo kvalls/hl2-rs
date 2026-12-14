@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Prioritize eligible work and defer side findings
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Added shared priority rules and populated retail, optimization, QA and mod support tables. Updated the optimization checker and its tests.
+- Why — Keep a local discovery from diverting a broader fidelity investigation.
+- Tested how — From scripts/checks run `python3 -m unittest test_backlog test_hl2_performance_trace.TestCaptureOrchestrator.test_lookup_backlog_item_and_status_hash test_hl2_performance_trace.TestCaptureOrchestrator.test_headless_stamps_sha256_args_and_backlog_item`. Compared the migrated rows with the previous revision.
+- Result — Ten tests passed on macOS. All 167 rows retained their original data. Escaped literal path delimiters in M9.
+- Still broken or not tested — Priority estimates need reassessment as evidence changes. Windows and gameplay **not tested**.
+- Next — Resume the P1 studio lighting comparison within graphics. Keep the isolated lamp observation in the backlog.
+
 ## 2026-12-14 — Select rotating door hardware and isolate lamp glow
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
