@@ -1,5 +1,9 @@
 # STATUS
 
+## Smooth shallow-water and underwater bottom walking (2026-12-14)
+
+Fixed `Player::water_move`, `command_max_speed`, `slide_step`, and `slide` duplicate-plane tangents (`crates/modkit-core/src/movement.rs`), and extracted `Physics::trace_hull_non_convex` (`crates/hl2-simulation/src/physics/player_trace.rs`, tightening `physics.rs` `2860 -> 2785` and `trace_hull` below 100 lines) with a `target_distance: 0.` tangent-graze retry. Verified with `modkit-core` (`96/96`), `hl2-simulation player_trace` (`1/1`), `hl2-bevy` `simulation::swimming -- --ignored` (`3/3`: bottom walking at `0°`/`-15°`/`+5°`, shallow wading, Suit sprinting, shallow-to-waist bank descent, splash, and boarding), and `scripts/checks/validate.sh`. Full replays and Windows **not tested**.
+
 ## Retail prop buoyancy via surfaceprop density (2026-12-13)
 
 Replaced raw geometric hull volume in `BodyShape::of` (`crates/hl2-simulation/src/physics/fluid.rs`) with `mass / density` from `SurfaceMaterial::density` (`FluidState`, recorded across `model_colliders`, `physbox`, `add_runtime_body`, and `spawn_ragdoll`), and skipped zero-gravity / `drag_disabled` held bodies in `Physics::apply_fluids`. Verified with `hl2-simulation` `fluid` (12/12), `canals_swim` on `d1_canals_01` (`wood_pallet001a` and `wood_crate001a` sink under player weight while `boat001b` supports the player above `-96.`), and `scripts/checks/validate.sh`. Windows **not tested**.

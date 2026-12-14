@@ -21,6 +21,7 @@ mod npc_trace;
 mod physbox;
 #[path = "player_convex.rs"]
 mod player_convex;
+mod player_trace;
 mod rays;
 mod shadow_push;
 use drag_step::{apply_drag, drag_geometry};
@@ -2718,31 +2719,6 @@ impl CollisionWorld for Physics {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
         let half = (maxs - mins) * 0.5;
         let center = (maxs + mins) * 0.5;
-        let delta = end - start;
-        let stationary = delta.length_squared() < 0.000001;
-        // World brushes use their real planes below. Retain Rapier colliders for
-        // weapons/rigid bodies, but do not approximate these player normals with GJK.
-        let player_contents_filter = |handle: ColliderHandle, collider: &Collider| {
-            collider.is_enabled()
-                && !self.world_brush_contents.contains_key(&handle)
-                && !self.is_trace_only(handle)
-                && !player_convex::supported(collider)
-        };
-        let filter = QueryFilter::default()
-            .groups(PLAYER_GROUPS)
-            .exclude_sensors()
-            .predicate(&player_contents_filter);
-        // A standing hull merely touching the floor must not prevent uncrouching.
-        // Shrink a stationary overlap probe by half the Source collision epsilon.
-        let shape = Cuboid::new(vector(half));
-        let overlap_shape = Cuboid::new(vector(
-            (half - Vec3::splat(0.015625)).max(Vec3::splat(0.001)),
-        ));
-        let position = Pose::from_translation(Vec3::new(
-            (start.x + center.x) * SCALE,
-            (start.y + center.y) * SCALE,
-            (start.z + center.z) * SCALE,
-        ));
         let mut result = self
             .player_world_brushes
             .trace(start, end, mins, maxs, PLAYER_BRUSH_MASK);
@@ -2788,58 +2764,7 @@ impl CollisionWorld for Physics {
             }
         }
         self.trace_entity_player_clips(cache, (start, end, mins, maxs), &mut result);
-        let mut overlapping = Vec::new();
-        for (handle, _) in self
-            .queries(filter)
-            .intersect_shape(position, &overlap_shape)
-        {
-            overlapping.push(handle);
-        }
-        result.start_solid |= !overlapping.is_empty();
-        // The overlap region of a convex collider and a translating hull is
-        // convex: overlapping both endpoints proves this entire segment is solid.
-        // The same inference is invalid for concave meshes, whose sweep remains
-        // handled by Parry rather than inventing an all-solid result.
-        let end_position = Pose::from_translation(Vec3::new(
-            (end.x + center.x) * SCALE,
-            (end.y + center.y) * SCALE,
-            (end.z + center.z) * SCALE,
-        ));
-        result.all_solid |= overlapping.iter().any(|handle| {
-            let collider = &self.colliders[*handle];
-            stationary
-                || (collider.shape().is_convex()
-                    && rapier3d::parry::query::intersection_test(
-                        collider.position(),
-                        collider.shape(),
-                        &end_position,
-                        &overlap_shape,
-                    )
-                    .is_ok_and(|hit| hit.intersecting))
-        });
-        if result.all_solid {
-            result.fraction = 0.;
-        }
-        if stationary || result.all_solid {
-            return result;
-        }
-        let options = ShapeCastOptions {
-            max_time_of_impact: 1.,
-            target_distance: 0.03125 * SCALE,
-            stop_at_penetration: false,
-            compute_impact_geometry_on_penetration: true,
-        };
-        if let Some((_, hit)) =
-            self.queries(filter)
-                .cast_shape(&position, vector(delta), &shape, options)
-        {
-            let n = hit.normal1;
-            let fraction = hit.time_of_impact.clamp(0., 1.);
-            if fraction < result.fraction {
-                result.fraction = fraction;
-                result.normal = Vec3::new(n.x, n.y, n.z);
-            }
-        }
+        self.trace_hull_non_convex(start, end, center, half, &mut result);
         result
     }
 }

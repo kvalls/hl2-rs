@@ -278,7 +278,7 @@ impl Player {
         }
         let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         let was_grounded =
-            old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 0.;
+            old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 140.;
         let maxs = self.update_duck(input.crouch && !self.dead, world, dt, was_grounded);
         if level == 2 && self.water_jump.is_none() {
             self.check_water_jump(world, Vec3::new(cy, sy, 0.), mins, maxs);
@@ -294,17 +294,16 @@ impl Player {
             return true;
         }
         let bottom = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
-        self.grounded = bottom.normal.z >= 0.7 && self.velocity.z <= 0.;
-        self.swim_accelerate(input, pitch, slime, dt);
+        let on_bottom = bottom.fraction < 1. && bottom.normal.z >= 0.7 && self.velocity.z <= 140.;
+        self.swim_accelerate(input, pitch, slime, on_bottom, dt);
+        let rising = input.jump;
+        self.grounded = !rising && on_bottom;
         self.velocity.z += self.base_velocity.z;
         self.slide_step(world, dt, mins, maxs);
         self.velocity.z -= self.base_velocity.z;
-        self.grounded = self.velocity.z <= 0.
-            && world
-                .trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs)
-                .normal
-                .z
-                >= 0.7;
+        let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
+        self.grounded =
+            !rising && self.velocity.z <= 140. && ground.fraction < 1. && ground.normal.z >= 0.7;
         if self.grounded {
             self.velocity.z = 0.;
         }
@@ -369,7 +368,7 @@ impl Player {
         }
     }
 
-    fn command_max_speed(&self, input: Input) -> (f32, f32) {
+    fn command_max_speed(&self, input: Input, grounded: bool) -> (f32, f32) {
         let max_speed = if let Some(speed) = input.max_speed {
             if input.slow && !self.crouched {
                 speed.min(150.)
@@ -390,7 +389,7 @@ impl Player {
         // HandleDuckingSpeedCrop scales command components only while already
         // ducked on ground. It does not scale m_flMaxSpeed, and air ducking has
         // the full command speed for AirAccelerate (including strafe input).
-        let command_speed = if self.crouched && self.grounded {
+        let command_speed = if self.crouched && grounded {
             max_speed * (1. / 3.)
         } else {
             max_speed
@@ -398,12 +397,12 @@ impl Player {
         (max_speed, command_speed)
     }
 
-    fn swim_accelerate(&mut self, input: Input, pitch: f32, slime: bool, dt: f32) {
+    fn swim_accelerate(&mut self, input: Input, pitch: f32, slime: bool, grounded: bool, dt: f32) {
         let (sy, cy) = input.yaw.sin_cos();
         let (sp, cp) = pitch.sin_cos();
         let forward = Vec3::new(cy * cp, sy * cp, sp);
         let side = Vec3::new(sy, -cy, 0.);
-        let (_, max_speed) = self.command_max_speed(input);
+        let (_, max_speed) = self.command_max_speed(input, grounded);
         let scale = max_speed / input.forward.hypot(input.side).max(1.);
         let wish = (forward * input.forward + side * input.side) * scale;
         // Apply the SDK CheckJumpButton lift when diving input would cancel
@@ -506,7 +505,7 @@ impl Player {
         {
             let up = world.trace_hull(before, before + Vec3::Z * 18.03125, mins, maxs);
             if !up.start_solid {
-                let (raised, _) = slide(
+                let (raised, raised_velocity) = slide(
                     world,
                     before + Vec3::Z * 18.03125 * up.fraction,
                     old_velocity,
@@ -523,7 +522,7 @@ impl Player {
                     {
                         self.step_height = stepped.z - before.z;
                         self.feet = stepped;
-                        self.velocity = old_velocity;
+                        self.velocity = raised_velocity;
                         self.velocity.z = flat_velocity.z;
                     }
                 }
@@ -581,7 +580,7 @@ impl Player {
         let forward_move = input.forward / input_length;
         let side_move = input.side / input_length;
         let wish = forward * forward_move + right * side_move;
-        let (max_speed, command_speed) = self.command_max_speed(input);
+        let (max_speed, command_speed) = self.command_max_speed(input, self.grounded);
         let wishspeed = wish.length().min(1.) * command_speed;
         let wishdir = wish.normalize_or_zero();
         let jumping = input.jump && !self.jump_held && self.grounded;
@@ -708,6 +707,11 @@ fn slide(
             break;
         }
         remaining *= 1. - hit.fraction;
+        if planes.iter().any(|p| p.dot(hit.normal) > 0.999) {
+            velocity = clip_velocity(segment_velocity, hit.normal) + hit.normal * 0.25;
+            segment_velocity = velocity;
+            continue;
+        }
         planes.push(hit.normal);
         if planes.len() == 1 && !grounded {
             // Default WALK has no bounce. Surface-dependent sv_bounce and slide
@@ -1865,5 +1869,168 @@ mod tests {
         let sprint = swim_speed(true);
         assert!((walk - 152.).abs() < 2., "walk swim {walk}");
         assert!((sprint - 256.).abs() < 2., "sprint swim {sprint}");
+    }
+
+    #[test]
+    fn bottom_walking_on_slope_and_steps_keeps_steady_speed_and_lifts_off_on_jump() {
+        let mut w = floor();
+        // 15-degree ramp (normal (-sin 15, 0, cos 15)) from x = 32 to x = 224, then a 6u step.
+        let s = 15_f32.to_radians().sin();
+        let c = 15_f32.to_radians().cos();
+        w.brushes.push(Brush {
+            contents: 1,
+            planes: vec![
+                Plane {
+                    normal: Vec3::new(-s, 0., c),
+                    distance: -32. * s,
+                },
+                Plane {
+                    normal: Vec3::X,
+                    distance: 224.,
+                },
+                Plane {
+                    normal: -Vec3::X,
+                    distance: -32.,
+                },
+                Plane {
+                    normal: Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Z,
+                    distance: 16.,
+                },
+            ],
+        });
+        w.brushes.push(solid_box(
+            Vec3::new(140., -64., 0.),
+            Vec3::new(260., 64., 6.),
+        ));
+        for pitch in [0_f32, -15_f32.to_radians(), 5_f32.to_radians()] {
+            let mut p = Player::new(Vec3::Z * 64.1);
+            for _ in 0..30 {
+                p.water_move(3, false, Input::default(), pitch, &w, TICK);
+            }
+            let mut speeds = Vec::new();
+            for tick in 0..90 {
+                p.water_move(
+                    3,
+                    false,
+                    Input {
+                        forward: 1.,
+                        ..Default::default()
+                    },
+                    pitch,
+                    &w,
+                    TICK,
+                );
+                assert!(!p.stuck, "stuck at tick {tick}: {p:?}");
+                if tick >= 20 {
+                    speeds.push(p.velocity.truncate().length());
+                }
+            }
+            let min_speed = speeds.iter().copied().fold(f32::INFINITY, f32::min);
+            assert!(
+                min_speed > 120. && p.feet.x > 160.,
+                "pitch={pitch} min_speed={min_speed} feet={}",
+                p.feet
+            );
+            // Jumping detaches cleanly from the floor.
+            p.water_move(
+                3,
+                false,
+                Input {
+                    forward: 1.,
+                    jump: true,
+                    ..Default::default()
+                },
+                0.,
+                &w,
+                TICK,
+            );
+            assert!(!p.grounded && p.velocity.z > 0., "pitch={pitch}: {p:?}");
+        }
+        // Looking steeply up also swims smoothly off the bottom without pressing Jump.
+        let mut p = Player::new(Vec3::Z * 64.1);
+        for _ in 0..30 {
+            p.water_move(3, false, Input::default(), 0., &w, TICK);
+        }
+        let start_z = p.feet.z;
+        for _ in 0..15 {
+            p.water_move(
+                3,
+                false,
+                Input {
+                    forward: 1.,
+                    ..Default::default()
+                },
+                45_f32.to_radians(),
+                &w,
+                TICK,
+            );
+        }
+        assert!(
+            !p.grounded && p.feet.z > start_z + 2.,
+            "steep upward pitch failed to swim off bottom: {p:?}"
+        );
+    }
+
+    #[test]
+    fn slide_step_against_angled_wall_preserves_clipped_velocity() {
+        let mut w = floor();
+        // 4u step at x = 24, plus a 45-deg wall (x + y >= 42, z >= 4) blocking flat forward at y = 16.
+        w.brushes.push(solid_box(
+            Vec3::new(24., -64., 0.),
+            Vec3::new(128., 64., 4.),
+        ));
+        let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
+        w.brushes.push(Brush {
+            contents: 1,
+            planes: vec![
+                Plane {
+                    normal: Vec3::new(-inv_sqrt2, -inv_sqrt2, 0.),
+                    distance: -42. * inv_sqrt2,
+                },
+                Plane {
+                    normal: Vec3::X,
+                    distance: 128.,
+                },
+                Plane {
+                    normal: Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: Vec3::Z,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Z,
+                    distance: -4.,
+                },
+            ],
+        });
+        let mut p = Player::new(Vec3::new(7.5, 0., 64.1));
+        p.step(Input::default(), &w, TICK);
+        p.velocity = Vec3::new(190., 0., 0.);
+        p.slide_step(
+            &w,
+            TICK,
+            Vec3::new(-16., -16., 0.),
+            Vec3::new(16., 16., 72.),
+        );
+        assert!(p.step_height > 0., "expected step up onto slab: {p:?}");
+        assert!(
+            p.velocity.y < -40. && (p.velocity.x + p.velocity.y).abs() < 5.,
+            "raised velocity should stay clipped along the angled wall: {:?}",
+            p.velocity
+        );
     }
 }

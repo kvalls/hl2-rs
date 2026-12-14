@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Smooth shallow-water and underwater bottom walking without hitches
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Updated `Player::water_move`, `Player::command_max_speed`, and `slide` in `crates/modkit-core/src/movement.rs`: preserved clipped `raised_velocity` across `slide_step` stairs instead of restoring unclipped velocity; parameterized `command_max_speed` by explicit `grounded` so `water_move` no longer clears `self.grounded` before `swim_accelerate`; aligned `water_move` ground categorization with Source SDK `NON_JUMP_VELOCITY` (`140.`) and post-move `CategorizePosition` downward-velocity clearing so bottom settling reaches the floor and gentle upward pitch keeps smooth stepping without oscillating; and guarded `slide` against repeated nearly-parallel normals (`dot > 0.999`) so single grazed planes do not collapse into zero velocity. Extracted non-convex hull overlap/cast handling from `Physics::trace_hull` into `crates/hl2-simulation/src/physics/player_trace.rs` (`trace_hull_non_convex`, shrinking `physics.rs` and `trace_hull` under 100 lines) and retried `toi == 0.` non-overlapping tangent grazes with `target_distance: 0.` from a `0.01`-unit backed-off origin.
+- Why — Restoring unclipped velocity after stair steps, clearing `self.grounded` before `swim_accelerate`, zeroing velocity prematurely above the floor, and Parry `cast_shape` returning `toi == 0.` within `target_distance` on tangent `TriMesh` sweeps caused velocity drops/freezes when walking in shallow water and along sloped/low-clearance canal bottoms.
+- Tested how — `cargo test -p modkit-core` (`96/96`), `cargo test -p hl2-simulation player_trace` (`tangent_sweep_within_target_distance_of_sloped_trimesh_does_not_stall`), owned-install `d1_canals_01` tests (`cargo test -p hl2-bevy --lib simulation::swimming -- --ignored`, `3/3`: `player_falling_into_canals_water_creates_splash_and_sound`, `canals_swim`, `canals_shallow_and_bottom_walking_has_no_stalls_or_hitches` covering bottom walking at `0°`/`-15°`/`+5°` pitch + jump liftoff, shallow north/south wading, shallow Suit sprinting, and shallow-to-waist bank descent), and `bash scripts/checks/validate.sh` + isolation check.
+- Result — All unit tests, `d1_canals_01` swimming/walking tests, and workspace validation pass; `architecture-baseline.json` tightened for `physics.rs` (`2860 -> 2785`) and `physics.rs::trace_hull` (`<= 100` lines).
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Implement `EnableMotion`/`DisableMotion` inputs, motion-disabled `RigidBodyType::Fixed` bodies, and Gravity Gun cone/auto-enable pickup across all floating props in `d1_canals_01`.
+
 ## 2026-12-13 — Retail prop buoyancy via surfaceprop density and held-body exclusion
 
 - Agent/model — Antigravity, Gemini 4 Neon.
