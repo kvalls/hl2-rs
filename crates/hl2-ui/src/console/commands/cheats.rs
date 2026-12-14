@@ -176,6 +176,14 @@ pub(super) fn rope_wind_dist_value(console: &Console) -> Option<String> {
     Some(console.rope_wind_dist.to_string())
 }
 
+/// `toggle_zoom` toggles HEV suit zoom (`CHL2_Player::ToggleZoom`; not a cheat).
+pub(super) fn toggle_zoom(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    Ok(Some(Effect::ToggleZoom))
+}
+
 /// `impulse 100` toggles the flashlight (not a cheat); `impulse 101` grants the loadout (a cheat).
 pub(super) fn impulse(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     match args {
@@ -363,5 +371,12 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn toggle_zoom_emits_effect_without_cheats_and_rejects_extra_args() {
+        let mut console = Console::default();
+        assert_eq!(console.submit("toggle_zoom"), vec![Effect::ToggleZoom]);
+        assert_eq!(console.submit("toggle_zoom 1"), vec![]);
     }
 }

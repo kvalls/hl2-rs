@@ -22,8 +22,9 @@ use melee::melee_trace;
 mod precache;
 mod rebase;
 mod strip;
+mod suit_zoom;
 mod viewmodel;
-pub use health::{npc_health, npc_max_health, npc_spawn_health};
+pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 pub use pickups::PickupEvent;
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
@@ -246,8 +247,6 @@ pub(crate) struct EmptyFire {
     pub(crate) next_sound: f64,
 }
 
-/// CSingleplayRules::FlPlayerFallDamage with the HL2_DLL constants: damage grows linearly
-/// from the maximum safe fall speed (526.5) to 100 at the fatal speed (922.5).
 /// BloodColor() of an NPC class (SDK SetBloodColor): red, any other color (drawn with
 /// the YellowBlood decal by UTIL_BloodDecalTrace), or None for DONT_BLEED /
 /// BLOOD_COLOR_MECH.
@@ -345,11 +344,6 @@ pub fn breakable_damage(amount: f32, kind: u32, data: Option<&modkit_core::PropD
     }
     damage
 }
-pub fn fall_damage(fall_speed: f32) -> f32 {
-    const MAX_SAFE: f32 = 526.5;
-    const FATAL: f32 = 922.5;
-    ((fall_speed - MAX_SAFE) * (100. / (FATAL - MAX_SAFE))).max(0.)
-}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -424,9 +418,12 @@ pub struct Inventory {
     /// weapon_crossbow zoom, reload and charger state.
     #[serde(skip)]
     pub crossbow: crate::weapon_crossbow::CrossbowState,
-    /// CBasePlayer::SetFOV state (crossbow zoom); the host draws `view_fov`.
+    /// CBasePlayer::SetFOV state (crossbow/suit zoom); the host draws `view_fov`.
     #[serde(skip)]
     pub fov: crate::weapon_crossbow::FovRamp,
+    /// HEV suit zoom (`+zoom` / `toggle_zoom`).
+    #[serde(skip)]
+    pub suit_zoom: suit_zoom::SuitZoom,
     /// weapon_rpg guiding, laser dot and missile handle.
     #[serde(skip)]
     pub rpg: crate::weapon_rpg::RpgState,
@@ -515,6 +512,7 @@ impl Default for Inventory {
             frag: FragState::default(),
             crossbow: Default::default(),
             fov: Default::default(),
+            suit_zoom: Default::default(),
             rpg: Default::default(),
             bugbait: Default::default(),
             physcannon: Default::default(),

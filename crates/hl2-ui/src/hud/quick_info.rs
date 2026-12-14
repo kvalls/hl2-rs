@@ -1,5 +1,5 @@
 //! Health and ammunition arcs around the view crosshair.
-use super::{alpha, color, number, HudFont, QuickInfoState};
+use super::{alpha, color, number, HudFont};
 use anyhow::{Context, Result};
 use glam::{vec2, Vec2};
 use hl2_simulation::gameplay::{Inventory, Weapon};
@@ -14,6 +14,150 @@ use source_ui::{
     font::FontFace,
 };
 use std::collections::BTreeMap;
+
+struct QuickInfoFade {
+    at: f64,
+    duration: f64,
+    from: f32,
+    target: f32,
+}
+
+pub(super) struct QuickInfoState {
+    pub(super) health: i32,
+    pub(super) ammo: i32,
+    pub(super) event_at: f64,
+    pub(super) time: f64,
+    pub(super) alpha: f32,
+    pub(super) dimmed: bool,
+    pub(super) faded_out: bool,
+    fade: Option<QuickInfoFade>,
+    pub(super) warn_health: bool,
+    pub(super) warn_ammo: bool,
+    pub(super) health_warning: f32,
+    pub(super) ammo_warning: f32,
+    pending_sounds: Vec<String>,
+}
+
+impl Default for QuickInfoState {
+    fn default() -> Self {
+        Self {
+            health: 100,
+            ammo: 0,
+            event_at: 0.,
+            time: 0.,
+            alpha: 255.,
+            dimmed: false,
+            faded_out: false,
+            fade: None,
+            warn_health: false,
+            warn_ammo: false,
+            health_warning: 0.,
+            ammo_warning: 0.,
+            pending_sounds: Vec::new(),
+        }
+    }
+}
+
+impl QuickInfoState {
+    pub(super) fn observe(
+        &mut self,
+        health: i32,
+        ammo: i32,
+        maximum: i32,
+        time: f64,
+        zoomed: bool,
+    ) -> f32 {
+        if time < self.time {
+            *self = Self::default();
+        }
+        let dt = (time - self.time).max(0.) as f32;
+        self.time = time;
+        if let Some(fade) = &self.fade {
+            let position = ((time - fade.at) / fade.duration).clamp(0., 1.) as f32;
+            self.alpha = fade.from + (fade.target - fade.from) * position;
+        }
+        // CHUDQuickInfo::OnThink: fade completely out while zoomed, restore on exit.
+        if zoomed != self.faded_out {
+            self.faded_out = zoomed;
+            self.dimmed = false;
+            self.event_at = time;
+            self.fade = Some(QuickInfoFade {
+                at: time,
+                duration: if zoomed { 0.25 } else { 0.5 },
+                from: self.alpha,
+                target: if zoomed { 0. } else { 255. },
+            });
+        } else if !self.faded_out {
+            // Published OnThink runs before Paint updates the activity timestamp.
+            let dimmed = time - self.event_at > 1.;
+            if dimmed != self.dimmed {
+                self.dimmed = dimmed;
+                self.fade = Some(QuickInfoFade {
+                    at: time,
+                    duration: if dimmed { 2. } else { 0.5 },
+                    from: self.alpha,
+                    target: if dimmed { 64. } else { 255. },
+                });
+            }
+        }
+        if health != self.health {
+            self.health = health;
+            self.event_at = time;
+            let warn = health <= 25;
+            if warn && !self.warn_health {
+                self.health_warning = 255.;
+                self.pending_sounds.push("HUDQuickInfo.LowHealth".into());
+            }
+            self.warn_health = warn;
+        }
+        if ammo != self.ammo {
+            self.ammo = ammo;
+            self.event_at = time;
+            // Retail client float at 0x10370f58 is 0.25, corroborating the SDK threshold.
+            let warn = maximum > 1 && ammo as f32 / maximum as f32 <= 0.25;
+            if warn && !self.warn_ammo {
+                self.ammo_warning = 255.;
+                self.pending_sounds.push("HUDQuickInfo.LowAmmo".into());
+            }
+            self.warn_ammo = warn;
+        }
+        dt
+    }
+
+    pub(super) fn drain_sounds(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_sounds)
+    }
+
+    pub(super) fn warning_color(
+        warn: bool,
+        remaining: &mut f32,
+        time: f64,
+        dt: f32,
+        normal: Color,
+        caution: Color,
+    ) -> Option<(Color, bool)> {
+        let pulse = ((time as f32 * 8.).sin().abs() * 128.) as i32;
+        let full = *remaining > 0.;
+        if full {
+            if *remaining <= dt * 200. {
+                if pulse < 40 {
+                    *remaining = 0.;
+                    return None;
+                }
+                *remaining += dt * 200.;
+            }
+            *remaining -= dt * 200.;
+        }
+        let mut color = if full || warn { caution } else { normal };
+        // The original Color constructor stores this product in an unsigned byte.
+        color.a = f32::from(if full || warn {
+            (pulse * 255) as u8
+        } else {
+            138
+        }) / 255.;
+        Some((color, full))
+    }
+}
 
 pub(super) struct QuickInfoHud {
     canvas: Canvas,
@@ -117,7 +261,13 @@ impl QuickInfoHud {
         }
         let ammo = inv.owned.get(&inv.active).copied().unwrap_or(-1);
         let mut state = self.state.borrow_mut();
-        let dt = state.observe(inv.health as i32, ammo, weapon.magazine, time);
+        let dt = state.observe(
+            inv.health as i32,
+            ammo,
+            weapon.magazine,
+            time,
+            inv.is_suit_zooming(),
+        );
         let opacity = state.alpha.clamp(0., 255.) / 255.;
         let x = (self.canvas.width() * 0.5).trunc();
         let y = (self.canvas.height() * 0.5).trunc() - self.font.size().round() * 0.5;

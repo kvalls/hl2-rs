@@ -745,8 +745,9 @@ impl Default for Config {
         keys.insert("lastinv".into(), "KeyQ".into());
         keys.insert("invprev".into(), "MWHEELUP".into());
         keys.insert("invnext".into(), "MWHEELDOWN".into());
-        // config_default.cfg: `bind "f" "impulse 100"`.
+        // config_default.cfg: `bind "f" "impulse 100"`, `bind "z" "+zoom"`.
         keys.insert("impulse 100".into(), "KeyF".into());
+        keys.insert("+zoom".into(), "KeyZ".into());
         keys.insert("slot1".into(), "Digit1".into());
         keys.insert("slot2".into(), "Digit2".into());
         keys.insert("slot3".into(), "Digit3".into());

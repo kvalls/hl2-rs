@@ -37,8 +37,13 @@ impl Inventory {
         self.ar2_charge_until = None;
         self.next_secondary.clear();
         self.frag = FragState::default();
+        let crossbow_zoom = self.crossbow.in_zoom;
         self.crossbow = Default::default();
-        self.fov = Default::default();
+        if crossbow_zoom {
+            self.fov.target = 0;
+            self.fov.start = self.fov.default_fov as i32;
+            self.fov.rate = 0.;
+        }
         self.rpg = Default::default();
         self.bugbait = Default::default();
         self.physcannon = Default::default();
@@ -65,6 +70,10 @@ impl Inventory {
         if remove_suit {
             self.suit = false;
             self.armor = 0.;
+            self.suit_zoom = Default::default();
+            self.fov.target = 0;
+            self.fov.start = self.fov.default_fov as i32;
+            self.fov.rate = 0.;
         }
     }
 }

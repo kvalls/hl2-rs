@@ -7,6 +7,12 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
         .set_poisoned(game.player_damage.hud_poisoned(&game.inventory));
     let hint = game.scene.intro.key_hint.as_ref();
     hud.source.set_key_hint(hint, &ui.source.config.keys);
+    let scene = &game.scene;
+    let camera =
+        scene.view_control.active().is_some() || scene.commentary.view_control_override().is_some();
+    if !ui.source.paused() && !camera {
+        hud.source.draw_zoom(&game.inventory, game.scene.time);
+    }
     hud.source.draw_status(
         &game.inventory,
         &game.weapons,
@@ -22,9 +28,6 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
     if !ui.source.paused() {
         // CHudCrosshair::ShouldDraw: only while the player is the view entity (a
         // point_viewcontrol or a commentary node's view position takes it).
-        let scene = &game.scene;
-        let camera = scene.view_control.active().is_some()
-            || scene.commentary.view_control_override().is_some();
         if !camera {
             hud.source.draw_crosshair(&game.inventory);
         }

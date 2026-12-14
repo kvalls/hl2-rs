@@ -236,6 +236,12 @@ pub const COMMANDS: &[Spec] = &[
         cheats::rope_wind_dist_value,
     ),
     command(
+        "toggle_zoom",
+        "toggle_zoom: toggle HEV suit zoom",
+        &[],
+        cheats::toggle_zoom,
+    ),
+    command(
         "impulse",
 
         "impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",

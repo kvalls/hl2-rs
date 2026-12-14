@@ -465,6 +465,7 @@ impl Simulation {
                         .log(if self.fly { "noclip ON" } else { "noclip OFF" });
                 }
                 Effect::Flashlight => self.flashlight_toggles += 1,
+                Effect::ToggleZoom => game.actions.push(crate::gameplay::Action::ToggleZoom),
                 Effect::Getpos | Effect::Setpos { .. } | Effect::Setang(_) => {
                     self.apply_pose_effect(ui, effect)
                 }

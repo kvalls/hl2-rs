@@ -48,6 +48,7 @@ pub enum Action {
     Previous,
     Reload,
     Use,
+    ToggleZoom,
     /// Seed an isolated test actor; never called by ordinary campaign play.
     ActorPose {
         target: String,
@@ -146,6 +147,7 @@ pub struct Gameplay {
     pub primary: bool,
     pub secondary: bool,
     pub use_held: bool,
+    pub zoom_held: bool,
     pub actions: Vec<Action>,
     queued_primary: bool,
     pub(crate) queued_secondary: bool,
@@ -260,6 +262,8 @@ impl Gameplay {
         player.dead = true;
         player.crouched = false;
         self.scene.player_dead = true;
+        self.inventory.stop_suit_zoom(self.scene.time);
+        self.zoom_held = false;
         // DeathSound: the accumulated damage bits decide the fall splat.
         self.scene.sounds.push(
             if self.player_damage.bits() & DMG_FALL != 0 {

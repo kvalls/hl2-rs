@@ -320,6 +320,20 @@ fn route_action_keys(
         .extend(slots.map(|(slot, _)| Action::Slot { slot }));
 }
 
+/// Sensitivity scale factor while FOV is zoomed (`CViewRender::GetHudFOVAdjust` /
+/// `zoom_sensitivity_ratio = 1.0`).
+fn zoom_sensitivity_scale(game: Option<&crate::gameplay::Gameplay>) -> f32 {
+    let Some(game) = game else {
+        return 1.;
+    };
+    let default_fov = game.inventory.fov.default_fov;
+    let active_fov = game.inventory.view_fov(game.scene.time);
+    if default_fov <= 0. || (active_fov - default_fov).abs() <= 0.01 {
+        return 1.;
+    }
+    (active_fov / default_fov).clamp(0.05, 1.)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn controls(
     (keys, buttons, mouse, scroll, _frame): InputDevices,
@@ -374,6 +388,7 @@ pub(crate) fn controls(
     {
         if let Some(game) = game.as_deref_mut() {
             game.consume_attacks();
+            game.zoom_held = false;
         }
         return;
     }
@@ -381,9 +396,11 @@ pub(crate) fn controls(
         if !typing {
             route_action_keys(game, &devices, cfg);
             game.use_held = devices.pressed("+use", cfg);
+            game.zoom_held = devices.pressed("+zoom", cfg);
             sim.flashlight_toggles += u32::from(devices.just_pressed("impulse 100", cfg));
         } else {
             game.use_held = false;
+            game.zoom_held = false;
         }
     }
     if typing {
@@ -392,7 +409,8 @@ pub(crate) fn controls(
     if mouse_look_allowed(overlay_open, &buttons) {
         let settings = cfg.map_or(&DEFAULTS.mouse, |c| &c.mouse);
         let [dx, dy] = mouse_filter.apply([mouse.delta.x, mouse.delta.y], settings);
-        let radians = hl2_ui::input::MOUSE_DEGREES_PER_COUNT.to_radians();
+        let radians = hl2_ui::input::MOUSE_DEGREES_PER_COUNT.to_radians()
+            * zoom_sensitivity_scale(game.as_deref());
         sim.yaw -= dx * radians;
         let pitch_sign = if settings.invert { -1.0 } else { 1.0 };
         sim.pitch = (sim.pitch - dy * radians * pitch_sign).clamp(-1.55, 1.55);
@@ -556,5 +574,26 @@ mod tests {
             devices.pressed("+forward", None),
             "defaults without a config"
         );
+    }
+
+    #[test]
+    fn suit_zoom_binding_and_sensitivity_scale_match_retail_defaults() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        let buttons = ButtonInput::<MouseButton>::default();
+        keys.press(KeyCode::KeyZ);
+        let devices = Devices {
+            keys: &keys,
+            buttons: &buttons,
+            wheel: 0.,
+        };
+        assert!(devices.pressed("+zoom", None));
+
+        let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+        assert_eq!(zoom_sensitivity_scale(Some(&game)), 1.);
+        game.inventory.suit = true;
+        game.scene.time = 10.;
+        assert!(game.inventory.start_suit_zoom(10.));
+        game.scene.time = 10.4;
+        assert!((zoom_sensitivity_scale(Some(&game)) - 25. / 75.).abs() < 1e-4);
     }
 }

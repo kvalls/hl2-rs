@@ -28,3 +28,10 @@ pub fn npc_health(scene: &Scene, e: &modkit_core::Entity, id: usize) -> f32 {
     }
     state.value
 }
+/// CSingleplayRules::FlPlayerFallDamage with the HL2_DLL constants: damage grows linearly
+/// from the maximum safe fall speed (526.5) to 100 at the fatal speed (922.5).
+pub fn fall_damage(fall_speed: f32) -> f32 {
+    const MAX_SAFE: f32 = 526.5;
+    const FATAL: f32 = 922.5;
+    ((fall_speed - MAX_SAFE) * (100. / (FATAL - MAX_SAFE))).max(0.)
+}

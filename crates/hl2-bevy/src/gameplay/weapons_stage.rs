@@ -14,6 +14,8 @@ impl Gameplay {
         direction: Vec3,
     ) {
         let _span = hl2_simulation::profile_span!("weapons", active = %self.inventory.active);
+        self.inventory
+            .sync_suit_zoom(self.zoom_held, player.dead, self.scene.time);
         self.inventory.advance_projectile_fire(
             &self.world,
             &mut self.scene,
@@ -83,7 +85,8 @@ impl Gameplay {
         eye: Vec3,
         direction: Vec3,
     ) {
-        let allowed = self.selection.pending.is_none() && !carrying;
+        let allowed =
+            self.selection.pending.is_none() && !carrying && !self.inventory.is_suit_zooming();
         let primary = allowed && (self.primary || self.queued_primary) && !self.primary_consumed;
         let secondary = allowed
             && (self.secondary || self.queued_secondary)

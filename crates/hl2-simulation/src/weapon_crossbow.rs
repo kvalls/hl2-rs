@@ -202,11 +202,11 @@ impl Inventory {
         self.crossbow.secondary_held = false;
         self.crossbow.cursor = None;
     }
-    fn toggle_zoom(&mut self, time: f64) {
+    pub(crate) fn toggle_zoom(&mut self, time: f64) {
         if self.crossbow.in_zoom {
             self.fov.set(0, ZOOM_OUT_RATE, time);
             self.crossbow.in_zoom = false;
-        } else {
+        } else if !self.suit_zoom.active {
             self.fov.set(ZOOM_FOV, ZOOM_IN_RATE, time);
             self.crossbow.in_zoom = true;
         }
