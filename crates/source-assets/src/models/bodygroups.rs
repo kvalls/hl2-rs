@@ -31,7 +31,7 @@ pub fn body_variants(parts: &[(usize, i32)], body: i32, groups: &[usize]) -> Vec
     bodies
 }
 
-/// SetBodygroup on initial spawn for zombies and `item_ammo_crate` (which starts with ammo shown).
+/// Apply the class's initial bodygroups before choosing the model asset.
 pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, model: &str) -> i32 {
     let mut body = entity
         .get("body")
@@ -40,7 +40,8 @@ pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, mo
     let class = entity.class();
     if !matches!(
         class,
-        "npc_zombie"
+        "prop_door_rotating"
+            | "npc_zombie"
             | "npc_zombie_torso"
             | "npc_fastzombie"
             | "npc_fastzombie_torso"
@@ -49,6 +50,18 @@ pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, mo
     ) {
         return body;
     }
+    let group_one = if class == "prop_door_rotating" {
+        let hardware = entity
+            .get("hardware")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        if body == 0 && hardware == 0 {
+            return body;
+        }
+        hardware
+    } else {
+        1
+    };
     let Some(parts) = vfs
         .read(&model.replace('\\', "/"))
         .ok()
@@ -57,7 +70,7 @@ pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, mo
     else {
         return body;
     };
-    body = set_bodygroup(&parts, body, 1, 1);
+    body = set_bodygroup(&parts, body, 1, group_one);
     if class == "item_ammo_crate" {
         return body;
     }
@@ -111,6 +124,26 @@ pub fn body_value((models, base): (usize, i32), body: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn door_hardware_selects_the_authored_group() {
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        for (body, hardware, expected) in [("0", "1", 1), ("1", "0", 0), ("1", "99", 1)] {
+            let door = modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "prop_door_rotating".into()),
+                    ("body".into(), body.into()),
+                    ("hardware".into(), hardware.into()),
+                ],
+            };
+            assert_eq!(
+                entity_body(&vfs, &door, 0, "models/props_c17/door01_left.mdl"),
+                expected
+            );
+        }
+    }
 
     /// manhack.mdl's body parts as (models, base): Body, Blade (none or the blade) and
     /// BladeBlur (none or the blur). SpinBlades shows the blade alone, both, or the blur

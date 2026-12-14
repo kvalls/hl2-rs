@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Select rotating door hardware and isolate lamp glow
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Apply authored hardware to bodygroup 1 at model load. Added an owned model test.
+- Why — Both entrance leaves used the bare backing plate.
+- Tested how — [Tests and six Station 02 views](docs/validation.md#station-02-hardware-and-glow-2026-12-14) on macOS.
+- Result — Both handles visible, zero-hardware control unchanged. No new pass or frame code. Frame time **not tested**.
+- Still broken or not tested — Sprite glow obscures the cage. The adjacent door remains too bright even with sprites hidden. Windows and door motion **not tested**.
+- Next — Verify sprite HDR scaling and coverage independently of door lighting.
+
 ## 2026-12-14 — Compare Station 02 door views
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

@@ -1,5 +1,31 @@
 # Local validation — 2026-10-05
 
+## Station 02 hardware and glow (2026-12-14)
+
+Rebuild with `bash scripts/build-bevy.sh --no-clean`. On macOS, M1 Pro, Metal,
+release SHA-256 prefix `2636e5ca635b` (98fe4f17 with the loader change),
+repeat the [four views](#station-02-door-comparison-2026-12-14) at tick 100.
+All four reported eyes matched. Both entrance leaves now show outward levers
+as in the Natif reference. The skin 7 control stays handle-free.
+
+Repeat both lamp views with a tick 30 UI command
+`sv_cheats 1; ent_fire env_sprite HideSprite`. Each report went from 15 sprite
+draws to zero. The white core and halo disappeared, revealing the cage.
+The bright patch on the door persisted. Hiding all sprites is a diagnostic
+only. It also removes their contribution to bloom.
+
+The BSP places a mode 9 light_glow03 sprite at (-4557, -124, 54) with scale
+0.55, render amount 180, proxy size 2 and HDRColorScale 0.7. Source SDK
+game/client/c_sprite.cpp forwards the scale when the material supports it.
+Our env_sprite path ignores it. Check the actual material and native
+modulation, then isolate scale and proxy visibility independently before
+changing exposure. Study the door's model lighting separately.
+
+- `cargo test --locked -p source-assets --lib bodygroups -- --include-ignored` passed 3/3, including the installed model with hardware 1, 0 and out of range.
+- `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored` passed 7/7.
+- `cargo clippy --locked -p source-assets --all-targets -- -D warnings` and `cargo fmt --all -- --check` passed.
+- Door motion, ordinary play, other maps and Windows **not tested**.
+
 ## Station 02 door comparison (2026-12-14)
 
 Release `5bb1a95f` (SHA-256 prefix `a60f2edad688`, Metal) against owned

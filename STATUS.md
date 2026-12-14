@@ -1,5 +1,12 @@
 # STATUS
 
+## Door hardware restored and lamp isolated (2026-12-14)
+
+[Six packaged captures and test commands](docs/validation.md#station-02-hardware-and-glow-2026-12-14)
+on 98fe4f17 with the loader change confirm the Station 02 levers. Hiding sprites
+reveals the cage but leaves the bright door. Check mode 9 sprite HDR modulation
+and proxy coverage next. Windows and ordinary play **not tested**.
+
 ## Station 02 paired door views (2026-12-14)
 
 Built release `5bb1a95f` and checked [four matched cameras](docs/validation.md#station-02-door-comparison-2026-12-14) against Natif. Rejected the loading screen and replaced a run with mismatched filtering. The entrance lacks lever handles and the lamp obscures its cage. Check authored door hardware first, then isolate the lamp response. The wood is a weak diffuse reference. No runtime change or optimization. Continuous motion and Windows **not tested**.

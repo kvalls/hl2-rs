@@ -3869,3 +3869,13 @@ Verification:
 - replays.
 
 Not in this step: the intersection view, the underwater overlay and depth-faded shores. Monitor views of reflecting water sample the main view's reflection.
+
+## Door hardware and lamp isolation
+
+The owned server door spawn candidate (hl2/bin/server.dll, SHA-256 prefix
+99f01211, 102266b0) passes group 1 and the field checked by the missing
+hardware warning to the body setter candidate (100e9fd0). This agrees with
+Source SDK game/server/props.cpp and the paired entrance views. Apply hardware
+once during model loading through the MDL group table. Check both leaves and
+a zero-hardware control. Leave interaction and sounds alone. Then isolate
+the lamp with matched captures before considering any global lighting change.
