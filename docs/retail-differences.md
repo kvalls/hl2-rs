@@ -13,6 +13,15 @@ and Lost Coast content was not counted, and multiplayer is out of scope. An item
 is not proven to match retail. Items already tracked elsewhere say where; the rest were not
 named in the docs before this sweep.
 
+## Selecting work
+
+Follow [Fidelity before optimization](DESIGN.md#fidelity-before-optimization).
+The effort table estimates implementation size. Prioritize visible or behavioral
+gaps and prerequisites. In the existing row or linked validation entry, identify
+the reference scene, expected result, comparison evidence and remaining unknowns.
+A completed implementation can still lack native verification. Keep that visible.
+Use cost risk to plan measurements and record actual costs separately.
+
 ## Tracking
 
 This file is the backlog of retail differences. Every agent keeps it current:

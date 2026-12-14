@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Fidelity before optimization
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Updated rule 11, the design and both backlogs. Separated feature cost from tuning gains and recorded review triggers for the 24 unfinished performance items.
+- Why — An incomplete workload can misidentify bottlenecks and reward shortcuts that obscure missing retail behavior.
+- Tested how — `git diff --check`, documentation whitelist and link checks, `python3 scripts/checks/architecture.py` and `python3 -m unittest discover -s scripts/checks -p test_backlog.py`.
+- Result — Existing backlog rows, measurement requirements and the 120 FPS target are preserved.
+- Still broken or not tested — Runtime, native comparisons and Windows **not tested** for this documentation change.
+- Next — Review the next three substantial fidelity changes before deciding whether advisory automation is needed.
+
 ## 2026-12-14 — Physics sliding scrape sounds (`scraperough` / `scrapesmooth`)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

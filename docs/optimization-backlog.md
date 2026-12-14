@@ -1,5 +1,30 @@
 # Optimization backlog
 
+## Scheduling
+
+Follow [Fidelity before optimization](DESIGN.md#fidelity-before-optimization).
+Open and partly done items retain their evidence and completion criteria. A
+recorded cost alone does not schedule tuning. Apply the capture and fix cycle
+below to eligible work. Resume the O43 audit by subsystem as its representative
+workload stabilizes. Preserve the full audit scope and all historical results.
+
+Review triggers for the 24 unfinished items as of 2026-12-14 follow. The item
+rows below remain authoritative for current status and required measurements.
+
+- **Replay integrity (O52)** — Check positive evidence when validating transitions.
+- **Reliability (O9, O10, O34, O48, O49)** — Reproduce a current hitch, resource
+  issue, platform regression or load failure. Address blockers immediately.
+- **Behavior (O33, O38)** — Establish native AI timing and closed-door visibility
+  before evaluating the performance impact of those behaviors.
+- **Rendering (O1, O3, O4, O28, O55)** — Reprofile the affected route once its
+  main lighting, visibility or transparency workload is present. Compare any
+  cheaper transmission path with full-quality refraction at equivalent content.
+- **Simulation and presentation (O6, O15, O17, O31, O40, O46)** — Require a
+  repeatable problem with representative actor or entity activity.
+- **UI (O7, O8)** — Reproduce the problem with the relevant interface visible.
+- **Measurement (O43, O51, O53)** — Collect targeted evidence to resolve a
+  specific decision. Keep physical latency separate from software timings.
+
 ## 2026-12-01 live Canals slowdown follow-up
 
 [Detailed evidence](performance.md#live-canals-slowdown-capture-2026-12-01-o1o3o9o20o22) for `423f463c`. O1/O20 moving GPU slice: 7.32 ms mean, 10.21 ms p95, 11.62 ms p99 GPU busy. O3 full profile: `render_views` 4.79 ms mean, p99 bounded by 11.50 ms. O9: one ordinary-play pipeline compile. O22: 103.9 effective FPS and 250 repeated refreshes in the slow Metal slice, 120.0 FPS median in seven standing frame windows, and zero dropped windows overall. Standing compositor pacing, F3/F4, remaining baseline scenes and Windows runtime are **not tested**.

@@ -3065,7 +3065,43 @@ frame that enabled the recorder. A trace that starts at gameplay does not
 capture pipeline work during the initial load.
 Ordinary play uses the existing simulation clock and profiling remains opt-in.
 
+## Fidelity before optimization
+
+Select work by the player-visible retail gap, dependencies and campaign reach. Use
+estimated cost to select stress scenes. Preserve the owner's task priority. The
+120 FPS target guides performance work once the relevant behavior is stable.
+
+1. Identify the retail scene, expected behavior, affected and unaffected cases.
+   Implement the straightforward version with existing shared paths. Keep
+   asynchronous loading, fixed-step semantics and existing resource limits.
+2. Compare the packaged result with native retail at matched settings. Use motion
+   for temporal behavior and state witnesses for simulation. Keep a reproducible
+   replay and record what it actually exercised. Mark missing native evidence
+   **not tested**. A passing replay alone cannot establish retail fidelity.
+3. Record before/after cost for hot paths and new passes. Compare the incomplete
+   build with the faithful one to measure feature cost. For a later speedup,
+   compare the faithful build with the tuned one at equivalent quality.
+4. Start discretionary tuning only when the affected behavior has a matched
+   reference, the representative workload includes its main cost drivers, and
+   repeated profiling links a player-facing problem or missed target to this
+   bottleneck. Record the evidence, invariant and success metric in the
+   optimization item's Finding, Measure and Next cells. Preserve all Measure
+   requirements. Keep the faithful baseline and the speedup separately reviewable.
+5. If a reproducible stall, runaway resource use or regression prevents play or
+   validation, record the blocker and make the smallest corrective change now.
+   Recheck the blocked case and return to fidelity work. Correctness and evidence
+   fixes can always proceed. Record any explicit owner override and its scope.
+
+Accept a speedup only after a repeatable gain on the intended metric and preserved
+behavior in the affected and control scenes. Recheck the reference after material
+workload changes. If evidence is inconclusive, retain the simpler faithful path.
+Review existing shortcuts when changing their subsystem. Keep proven gains and
+revisit assumptions that obstruct correct behavior.
+
 ## Profiling toward a steady 120 FPS (owner goal, 2026-11-21)
+
+Apply the tuning cycle below once the [readiness criteria](#fidelity-before-optimization)
+are met. Recording feature costs can proceed throughout development.
 
 Benchmark host availability is evidence for every timing comparison. Use the
 shared external monitor to record a pre-run baseline and samples through each

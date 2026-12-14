@@ -1,5 +1,17 @@
 # STATUS
 
+## Fidelity before optimization (2026-12-14)
+
+Documentation only, based on `d090a4f2`. Follow [Fidelity before optimization](docs/DESIGN.md#fidelity-before-optimization)
+and the [performance backlog schedule](docs/optimization-backlog.md#scheduling).
+Record feature cost during delivery. Preserve the faithful build as the baseline
+for any later speedup. The 120 FPS goal and full O43 scope remain in effect.
+
+Pilot on the next three substantial fidelity changes. In each validation entry,
+record the expected retail behavior, the scene exercised, comparison evidence,
+and remaining unknowns. After three changes, review premature tuning, missing
+native checks and review overhead before adding any automated checks.
+
 ## Physics sliding scrape sounds (`scraperough` / `scrapesmooth`) (2026-12-14)
 
 Added `source_assets::surfaceprops::scrape_sound` (`roughness_factor < rough_threshold` smooth vs rough choice and `'X'` exclusion), moved `Physics::collect_collisions` / `forget_pair_times` to `crates/hl2-simulation/src/physics/friction.rs` (shrinking `physics.rs` by `104` lines) with `Physics::frictions` (`contact_skin`-aware Rapier `tangent_impulse` / multiplied friction energy in `kg·in²/s²`), created `crates/hl2-simulation/src/physics_scrapes.rs` (`ScrapeTracker`, `4` patch slots, `(energy / 15500)²` volume, `90 + 20 * volume` pitch, `> 0.1` start gate, `0.1` s idle / killed `PatchOp::Destroy`), moved collision/friction sound emission to `crates/hl2-simulation/src/impacts/physics_sounds.rs` (shrinking `impacts.rs`), added `Scene::scrapes`, and wired `hl2-bevy/src/gameplay/tick_stages.rs` and looped scrape wave preparation in `audio/preparation.rs`. Verified via `source-assets surfaceprops` (`1/1`), `hl2-simulation physics_scrapes` (`3/3` incl. Rapier sliding crate test), `impacts` (`11/11`), `physics` (`90/90`), `hl2-bevy -- --ignored physics_scrape_cues_are_prepared_as_looped_for_canals` (`1/1`), `bash scripts/checks/validate.sh`, and isolation check. Audible playback by ear and Windows **not tested**.
