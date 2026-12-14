@@ -1,7 +1,7 @@
 //! Textures and Source materials for draws: fallback images, filtered samplers, VTF mip chains and the
 //! `SourceMaterial` a material definition makes.
 use super::{MaterialData, ModelLighting, SourceMaterial};
-use crate::assets::self_illum::Mode as SelfIllumMode;
+use crate::assets::{Modulate, self_illum::Mode as SelfIllumMode};
 mod pipeline_state;
 pub(crate) mod refract;
 use bevy::{
@@ -13,7 +13,7 @@ use bevy::{
         Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
     },
 };
-use pipeline_state::{casts_depth, faces_culled, mod2x_blend};
+use pipeline_state::{casts_depth, faces_culled, mod2x_blend, multiply_blend};
 
 /// Fallback for materials without an envmap (never sampled; envmap_tint.w is 0). Held by a
 /// strong handle like the white fallback: a UUID handle does not keep the image alive, and
@@ -232,22 +232,31 @@ pub(crate) type Fallbacks<'a> = (&'a Handle<Image>, &'a Handle<Image>, &'a Handl
 pub(crate) const BLEND_SECOND_BASE: f32 = 2.;
 /// `parameters.z` of a DecalModulate material: output twice the texture for the multiply blend.
 pub(crate) const MODULATE_OUTPUT: f32 = 2.;
+/// `parameters.z` of a `Modulate` (`$mod2x 0`) material: 1x multiply toward white by alpha.
+pub(crate) const MODULATE_1X_OUTPUT: f32 = 4.;
+/// `parameters.z` of a `Modulate` (`$mod2x 1`) material: 2x multiply toward grey by alpha.
+pub(crate) const MODULATE_2X_OUTPUT: f32 = 5.;
 
 fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool) -> Vec4 {
     Vec4::new(
-        definition
-            .alpha_cutoff
-            .unwrap_or(if matches!(alpha, AlphaMode::Opaque) {
+        definition.alpha_cutoff.unwrap_or(
+            if matches!(alpha, AlphaMode::Opaque) || definition.modulate.is_shader() {
                 0.
             } else {
                 0.001
-            }),
+            },
+        ),
         f32::from(matches!(alpha, AlphaMode::Opaque)),
-        // z: 1 additive output, 2 DecalModulate's mod2x.
-        match alpha {
-            AlphaMode::Add => 1.,
-            AlphaMode::Multiply => MODULATE_OUTPUT,
-            _ => 0.,
+        // z: 1 additive output, 2 DecalModulate, 3 Refract, 4 Modulate 1x, 5 Modulate mod2x.
+        match definition.modulate {
+            Modulate::Decal => MODULATE_OUTPUT,
+            Modulate::Multiply => MODULATE_1X_OUTPUT,
+            Modulate::Mod2x => MODULATE_2X_OUTPUT,
+            Modulate::None => match alpha {
+                AlphaMode::Add => 1.,
+                AlphaMode::Multiply => MODULATE_OUTPUT,
+                _ => 0.,
+            },
         },
         if definition.camera {
             if definition.camera_vertex_color {
@@ -277,6 +286,11 @@ pub(crate) fn make_material(
         || definition.camera
         || definition.two_texture.is_some()
         || matches!(alpha, AlphaMode::Add | AlphaMode::Multiply);
+    let base = if definition.modulate.is_shader() && definition.base_path.is_none() {
+        white.clone()
+    } else {
+        base
+    };
     let mut material = SourceMaterial {
         tint: Vec4::new(
             definition.tint[0],
@@ -334,6 +348,7 @@ pub(crate) fn make_material(
         alpha,
         decal_order: 0,
         two_sided: definition.two_sided,
+        write_z: definition.write_z,
     };
     refract::apply(&mut material, definition);
     material
@@ -405,8 +420,7 @@ pub(crate) fn apply_entity_modulation(material: &mut SourceMaterial, modulation:
 }
 
 pub(crate) fn alpha_mode(material: &MaterialData) -> AlphaMode {
-    if material.modulate {
-        // Bevy Multiply blends Dst x Src + Dst x (1 - SrcAlpha): opaque output is Dst x Src.
+    if material.modulate.is_active() {
         AlphaMode::Multiply
     } else if material.additive {
         AlphaMode::Add
@@ -453,6 +467,13 @@ pub(crate) fn fallback_images(
     )
 }
 
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum ModulateBlend {
+    None,
+    Multiply,
+    Mod2x,
+}
+
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct MaterialKey {
     two_sided: bool,
@@ -460,14 +481,23 @@ pub struct MaterialKey {
     model_lit: bool,
     envmap: bool,
     translucent: bool,
-    modulate: bool,
+    modulate: ModulateBlend,
     refract: bool,
-    refract_depth: bool,
+    writes_depth: bool,
     detail: bool,
     bump_lightmap: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
+        let modulate = if matches!(material.alpha, AlphaMode::Multiply) {
+            if (material.parameters.z - MODULATE_1X_OUTPUT).abs() < 0.5 {
+                ModulateBlend::Multiply
+            } else {
+                ModulateBlend::Mod2x
+            }
+        } else {
+            ModulateBlend::None
+        };
         Self {
             two_sided: material.two_sided,
             may_discard: !matches!(material.alpha, AlphaMode::Opaque) || material.parameters.x > 0.,
@@ -479,9 +509,9 @@ impl From<&SourceMaterial> for MaterialKey {
                 material.alpha,
                 AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply
             ),
-            modulate: matches!(material.alpha, AlphaMode::Multiply),
+            modulate,
             refract: refract::refracts(material),
-            refract_depth: refract::writes_depth(material),
+            writes_depth: refract::writes_depth(material) || material.write_z,
             detail: material.detail_params.w > 0.5,
             bump_lightmap: material.lighting.params.y > 0.5,
         }
@@ -528,7 +558,7 @@ impl bevy::pbr::Material for SourceMaterial {
             }
             return Ok(());
         }
-        if key.bind_group_data.refract_depth
+        if key.bind_group_data.writes_depth
             && let Some(depth) = &mut descriptor.depth_stencil
         {
             depth.depth_write_enabled = Some(true);
@@ -555,10 +585,12 @@ impl bevy::pbr::Material for SourceMaterial {
             if key.bind_group_data.bump_lightmap {
                 fragment.shader_defs.push("SOURCE_BUMP_LIGHTMAP".into());
             }
-            if key.bind_group_data.modulate
-                && let Some(Some(target)) = fragment.targets.first_mut()
-            {
-                target.blend = Some(mod2x_blend(target.blend));
+            if let Some(Some(target)) = fragment.targets.first_mut() {
+                match key.bind_group_data.modulate {
+                    ModulateBlend::Multiply => target.blend = Some(multiply_blend(target.blend)),
+                    ModulateBlend::Mod2x => target.blend = Some(mod2x_blend(target.blend)),
+                    ModulateBlend::None => {}
+                }
             }
         }
         Ok(())
@@ -869,7 +901,7 @@ mod tests {
         let white = images.add(image(1, 1, vec![255; 4], false));
         let (cube, cookie) = (Handle::default(), Handle::default());
         let definition = MaterialData {
-            modulate: true,
+            modulate: Modulate::Decal,
             ..Default::default()
         };
         let decal = make_material(
@@ -976,9 +1008,11 @@ mod tests {
             ..Default::default()
         }));
         for (translucent, additive, modulate) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
+            (true, false, Modulate::None),
+            (false, true, Modulate::None),
+            (false, false, Modulate::Decal),
+            (false, false, Modulate::Multiply),
+            (false, false, Modulate::Mod2x),
         ] {
             assert!(key(MaterialData {
                 translucent,
@@ -1008,10 +1042,12 @@ mod tests {
         assert!(MaterialKey::from(&custom_cutoff).may_discard);
 
         for (alpha_cutoff, translucent, additive, modulate) in [
-            (Some(0.5), false, false, false),
-            (None, true, false, false),
-            (None, false, true, false),
-            (None, false, false, true),
+            (Some(0.5), false, false, Modulate::None),
+            (None, true, false, Modulate::None),
+            (None, false, true, Modulate::None),
+            (None, false, false, Modulate::Decal),
+            (None, false, false, Modulate::Multiply),
+            (None, false, false, Modulate::Mod2x),
         ] {
             let mat = make_material(
                 &MaterialData {
@@ -1304,5 +1340,61 @@ mod tests {
         assert!(!MaterialKey::from(&mat).bump_lightmap);
         mat.lighting.params.y = 1.;
         assert!(MaterialKey::from(&mat).bump_lightmap);
+    }
+
+    #[test]
+    fn modulate_shader_1x_and_2x_select_blend_depth_and_no_refract() {
+        let mut images = Assets::<Image>::default();
+        let white = images.add(image(1, 1, vec![255; 4], false));
+        let other = images.add(image(1, 1, vec![128; 4], false));
+        let (cube, cookie) = (Handle::default(), Handle::default());
+
+        let single = make_material(
+            &MaterialData {
+                modulate: Modulate::Multiply,
+                write_z: true,
+                unlit: true,
+                ..Default::default()
+            },
+            other.clone(),
+            white.clone(),
+            None,
+            (&white, &cube, &cookie),
+        );
+        assert_eq!(single.alpha, AlphaMode::Multiply);
+        assert_eq!(single.base, white);
+        assert_eq!(single.parameters.z, MODULATE_1X_OUTPUT);
+        assert_eq!(single.parameters.x, 0.);
+        assert_eq!(single.lighting.params.w, 1.);
+        assert!(!refract::refracts(&single));
+        let single_key = MaterialKey::from(&single);
+        assert_eq!(single_key.modulate, ModulateBlend::Multiply);
+        assert!(single_key.writes_depth);
+        assert!(!single_key.refract);
+        let single_blend = multiply_blend(None);
+        assert_eq!(single_blend.color.src_factor, BlendFactor::Dst);
+        assert_eq!(single_blend.color.dst_factor, BlendFactor::Zero);
+
+        let mod2x = make_material(
+            &MaterialData {
+                modulate: Modulate::Mod2x,
+                base_path: Some("materials/cit_cloud003.vtf".into()),
+                unlit: true,
+                ..Default::default()
+            },
+            other.clone(),
+            white.clone(),
+            None,
+            (&white, &cube, &cookie),
+        );
+        assert_eq!(mod2x.alpha, AlphaMode::Multiply);
+        assert_eq!(mod2x.base, other);
+        assert_eq!(mod2x.parameters.z, MODULATE_2X_OUTPUT);
+        assert_eq!(mod2x.parameters.x, 0.);
+        assert!(!refract::refracts(&mod2x));
+        let mod2x_key = MaterialKey::from(&mod2x);
+        assert_eq!(mod2x_key.modulate, ModulateBlend::Mod2x);
+        assert!(!mod2x_key.writes_depth);
+        assert!(!mod2x_key.refract);
     }
 }

@@ -860,7 +860,9 @@ fn assemble_normal(
         Ok((path, img))
     }) {
         Ok((path, img)) => super::refract::apply_base(material, path, img),
-        Err(err) if material.water.is_none() && !material.window_imposter => errors.push(err),
+        Err(err) if !super::modulate::ignore_base_error(material, &plan.definition) => {
+            errors.push(err)
+        }
         Err(_) => {}
     }
     let mut take = |res: Result<String, String>, what: &str| {

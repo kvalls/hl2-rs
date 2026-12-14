@@ -461,16 +461,26 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
     }
     var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * scene_time()));
-    // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
-    // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
-    // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
-    // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
+    // DecalModulate (z = 2) and Modulate (z = 4 for 1x, z = 5 for mod2x): unlit and without
+    // exposure (TONEMAP_SCALE_NONE), because the lit frame behind it is the multiplicand.
     if material.parameters.z > 1.5 {
-        @if(SOURCE_MAY_DISCARD) {
-            if base.a < material.parameters.x { discard; }
+        if material.parameters.z < 2.5 {
+            @if(SOURCE_MAY_DISCARD) {
+                if base.a < material.parameters.x { discard; }
+            }
+            var mod_rgb = 0.5 * srgb_to_linear(base.rgb * 2.0);
+            if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, vec3(0.5), mesh.world_position.xyz); }
+            return vec4(mod_rgb, 1.0);
         }
-        var mod_rgb = 0.5 * srgb_to_linear(base.rgb * 2.0);
-        if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, vec3(0.5), mesh.world_position.xyz); }
+        let mod_sample = saturate(base * material_tint());
+        @if(SOURCE_MAY_DISCARD) {
+            if material.parameters.x > 0.0 && mod_sample.a < material.parameters.x { discard; }
+        }
+        let mod2x = material.parameters.z > 4.5;
+        let neutral = select(vec3(1.0), vec3(0.5), mod2x);
+        let srgb_mod = mix(neutral, mod_sample.rgb, mod_sample.a);
+        var mod_rgb = select(srgb_to_linear(srgb_mod), 0.5 * srgb_to_linear(srgb_mod * 2.0), mod2x);
+        if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, neutral, mesh.world_position.xyz); }
         return vec4(mod_rgb, 1.0);
     }
     var vertex_color = mesh.color;

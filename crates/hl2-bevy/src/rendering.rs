@@ -162,6 +162,7 @@ pub struct SourceMaterial {
     pub(crate) decal_order: usize,
     pub(crate) alpha: AlphaMode,
     pub(crate) two_sided: bool,
+    pub(crate) write_z: bool,
 }
 impl SourceMaterial {
     /// Returns a copy configured for alpha-blended `opacity` in `0.0..=1.0`.
@@ -231,6 +232,7 @@ impl Default for SourceMaterial {
             decal_order: 0,
             alpha: AlphaMode::Opaque,
             two_sided: false,
+            write_z: false,
         }
     }
 }
@@ -1270,8 +1272,12 @@ mod tests {
         assert_eq!(alpha_mode(&material), AlphaMode::Mask(0.5));
         material.additive = true;
         assert_eq!(alpha_mode(&material), AlphaMode::Add);
-        // DecalModulate multiplies the frame (decals/glass/shot*).
-        material.modulate = true;
+        // DecalModulate and Modulate multiply the frame.
+        material.modulate = crate::assets::Modulate::Decal;
+        assert_eq!(alpha_mode(&material), AlphaMode::Multiply);
+        material.modulate = crate::assets::Modulate::Multiply;
+        assert_eq!(alpha_mode(&material), AlphaMode::Multiply);
+        material.modulate = crate::assets::Modulate::Mod2x;
         assert_eq!(alpha_mode(&material), AlphaMode::Multiply);
     }
 

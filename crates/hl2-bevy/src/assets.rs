@@ -10,6 +10,8 @@ pub(crate) mod glass_edges;
 pub(crate) mod loading;
 mod loading_auxiliary;
 mod loading_materials;
+pub(crate) mod modulate;
+pub use modulate::Modulate;
 pub(crate) mod names;
 pub(crate) mod refract;
 pub(crate) mod reuse;
@@ -127,9 +129,11 @@ pub struct MaterialData {
     pub alpha_cutoff: Option<f32>,
     pub translucent: bool,
     pub additive: bool,
-    /// DecalModulate (e.g. decals/bloodstain_*, decals/glass/shot*): the frame is multiplied by
-    /// twice the texture (mod2x), unlit and without exposure; grey leaves it unchanged.
-    pub modulate: bool,
+    /// `DecalModulate` (mod2x) or `Modulate` (1x multiply or `$mod2x 1`): multiplies the frame,
+    /// unlit and without exposure.
+    pub modulate: Modulate,
+    /// `$writez` on `Modulate`: forces depth writes even with multiply blending.
+    pub write_z: bool,
     pub two_sided: bool,
     pub opacity: f32,
     pub tint: [f32; 3],
@@ -199,7 +203,8 @@ impl Default for MaterialData {
             alpha_cutoff: None,
             translucent: false,
             additive: false,
-            modulate: false,
+            modulate: Modulate::None,
+            write_z: false,
             two_sided: false,
             opacity: 1.,
             tint: [1.; 3],
@@ -500,6 +505,7 @@ pub(super) fn scalar(
 
 pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
     let p = &definition.properties;
+    let (modulate, write_z) = modulate::parse(definition)?;
     let mut material = MaterialData {
         crack_material: p.get("$crackmaterial").map(|s| s.to_ascii_lowercase()),
         translucent: scalar(p, "$translucent", 0.)?.trunc() != 0.,
@@ -507,10 +513,11 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
         two_sided: scalar(p, "$nocull", 0.)?.trunc() != 0.,
         half_lambert: scalar(p, "$halflambert", 0.)?.trunc() != 0.,
         opacity: scalar(p, "$alpha", 1.)?.clamp(0., 1.),
-        unlit: definition.shader.eq_ignore_ascii_case("unlitgeneric"),
+        unlit: definition.shader.eq_ignore_ascii_case("unlitgeneric") || modulate.is_shader(),
         no_fog: scalar(p, "$nofog", 0.)?.trunc() != 0.,
         eye_fallback: definition.shader.eq_ignore_ascii_case("eyes_dx8"),
-        modulate: definition.shader.eq_ignore_ascii_case("decalmodulate"),
+        modulate,
+        write_z,
         ..Default::default()
     };
     if scalar(p, "$alphatest", 0.)?.trunc() != 0. {

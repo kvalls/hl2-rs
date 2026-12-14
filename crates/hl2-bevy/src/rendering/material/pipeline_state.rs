@@ -15,6 +15,19 @@ pub(super) fn casts_depth(translucent: bool, mesh_key: MeshPipelineKey) -> bool 
             != MeshPipelineKey::BLEND_OPAQUE
 }
 
+/// 1x Modulate (SDK modulate_dx9.cpp, $mod2x 0): BlendFunc(DST_COLOR, ZERO), so the frame
+/// becomes src x dst (preserving dest alpha).
+pub(super) fn multiply_blend(current: Option<BlendState>) -> BlendState {
+    BlendState {
+        color: BlendComponent {
+            src_factor: BlendFactor::Dst,
+            dst_factor: BlendFactor::Zero,
+            operation: BlendOperation::Add,
+        },
+        alpha: current.map_or(BlendComponent::OVER, |blend| blend.alpha),
+    }
+}
+
 /// DecalModulate (SDK DecalModulate_dx9.cpp): BlendFunc(DST_COLOR, SRC_COLOR), so the frame
 /// becomes src x dst + dst x src = 2 x src x dst. The scene renders into an 8-bit target, which
 /// clamps the fragment output to 0..1 before blending: Bevy's Multiply (Dst x Src) could only

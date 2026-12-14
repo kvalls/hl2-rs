@@ -440,4 +440,36 @@ fn owned_ep1_background_static_props_reflect_and_keep_unlit_citadel_unlit() {
     for batch in unlit_citadel {
         assert!(batch.colors.iter().all(|c| c[..3] == [1., 1., 1.]));
     }
+
+    let cloud_mats: BTreeSet<String> = model_materials("combine_citadelcloud001a")
+        .into_iter()
+        .filter(|name| name.contains("cit_cloud003"))
+        .collect();
+    assert!(
+        !cloud_mats.is_empty(),
+        "expected cit_cloud003 material on combine_citadelcloud001a"
+    );
+    for name in &cloud_mats {
+        let def = map.materials.get(name).expect("cloud material");
+        assert_eq!(def.modulate, crate::assets::Modulate::Mod2x);
+        assert!(def.unlit);
+        assert!(def.no_fog);
+    }
+    let cloud_draws: Vec<_> = geometry
+        .draws
+        .iter()
+        .filter(|d| cloud_mats.contains(&d.name))
+        .collect();
+    assert!(!cloud_draws.is_empty(), "expected cloud prop_dynamic draw");
+    for draw in cloud_draws {
+        assert!(!draw.lit);
+        let mat = mat_assets.get(&draw.material).unwrap();
+        assert_eq!(mat.alpha, bevy::material::AlphaMode::Multiply);
+        assert_eq!(
+            mat.parameters.z,
+            crate::rendering::material::MODULATE_2X_OUTPUT
+        );
+        assert_eq!(mat.parameters.x, 0.);
+        assert_eq!(mat.lighting.params.w, 1.);
+    }
 }

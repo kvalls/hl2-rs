@@ -46,10 +46,11 @@ impl Flipbook {
 /// `$normalmap` / `$bumpframe` that is Refract's base (refract_dx9_helper.cpp binds the normal
 /// map at `$bumpframe`). UnlitTwoTexture has its own (`material_proxies`), Water animates its
 /// normal map in an array texture.
-const SHADERS: [(&str, &str, &str); 4] = [
+const SHADERS: [(&str, &str, &str); 5] = [
     ("lightmappedgeneric", "$basetexture", "$frame"),
     ("unlitgeneric", "$basetexture", "$frame"),
     ("vertexlitgeneric", "$basetexture", "$frame"),
+    ("modulate", "$basetexture", "$frame"),
     ("refract", "$normalmap", "$bumpframe"),
 ];
 

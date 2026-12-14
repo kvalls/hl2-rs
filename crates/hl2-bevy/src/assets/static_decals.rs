@@ -285,7 +285,7 @@ mod tests {
         assert!(
             cracks
                 .iter()
-                .all(|s| loaded.materials[&s.material].modulate)
+                .all(|s| loaded.materials[&s.material].modulate.is_decal())
         );
     }
 }

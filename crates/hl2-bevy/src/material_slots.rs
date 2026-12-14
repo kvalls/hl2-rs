@@ -288,6 +288,7 @@ pub(crate) fn test_material() -> SourceMaterial {
         decal_order: 0,
         alpha: AlphaMode::Opaque,
         two_sided: false,
+        write_z: false,
         eye_rows: crate::eyes::EYE_ROWS,
         material_rows: MATERIAL_ROWS,
         light_rows: LIGHT_ROWS,

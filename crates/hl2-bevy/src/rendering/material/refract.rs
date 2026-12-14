@@ -29,7 +29,7 @@ pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
 
 /// Whether `material` refracts the frame behind it.
 pub(super) fn refracts(material: &SourceMaterial) -> bool {
-    material.parameters.z > REFRACT_OUTPUT - 0.5
+    (material.parameters.z - REFRACT_OUTPUT).abs() < 0.5
 }
 
 pub(super) fn writes_depth(material: &SourceMaterial) -> bool {
