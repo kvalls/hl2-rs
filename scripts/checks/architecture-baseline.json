@@ -126,9 +126,9 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2303,
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
-  "crates/hl2-simulation/src/gameplay.rs": 2524,
+  "crates/hl2-simulation/src/gameplay.rs": 2474,
   "crates/hl2-simulation/src/npc.rs": 1088,
-  "crates/hl2-simulation/src/physics.rs": 2785,
+  "crates/hl2-simulation/src/physics.rs": 2777,
   "crates/hl2-simulation/src/projectiles.rs": 1069,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1138,
@@ -193,10 +193,10 @@
    147
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_hit": [
-   124
+   121
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_projectile_damage": [
-   216
+   190
   ],
   "crates/hl2-simulation/src/gameplay.rs::attack": [
    175
@@ -232,7 +232,7 @@
    170
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   171
+   161
   ],
   "crates/hl2-simulation/src/physics.rs::add_runtime_body": [
    101
@@ -320,7 +320,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 401,
   "hl2-debug": 147,
-  "hl2-simulation": 1102,
+  "hl2-simulation": 1108,
   "hl2-ui": 375,
   "modkit-core": 96,
   "source-assets": 163,

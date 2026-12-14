@@ -812,6 +812,7 @@ impl Gameplay {
         timed(performance, "sim_scene", || {
             self.scene.tick(&self.world, player.feet, TICK);
         });
+        self.apply_motion_changes(physics);
         if let Some(remove_suit) = self.scene.strip_player.take() {
             self.strip_player(physics, remove_suit);
         }

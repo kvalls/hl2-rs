@@ -83,6 +83,7 @@ fn board_canal_prop(
 fn load_canals_01_sim(eye: Vec3) -> (crate::assets::LoadedMap, Simulation) {
     let root = source_assets::install::discover().unwrap();
     let mut map = crate::assets::load(&root, "hl2", "d1_canals_01").unwrap();
+    map.gameplay.scene.commentary.enabled = false;
     let mut sim = Simulation::new(&Default::default(), eye, 0., 0., true, vec![]);
     sim.physics = map.physics.take().unwrap();
     sim.focused = true;
@@ -360,4 +361,190 @@ fn canals_shallow_and_bottom_walking_has_no_stalls_or_hitches() {
     ] {
         assert_shallow_walk(&mut sim, game, case);
     }
+}
+
+fn find_entity_by_model_and_name(
+    world: &modkit_core::World,
+    model_suffix: &str,
+    targetname: Option<&str>,
+    class: Option<&str>,
+) -> usize {
+    world
+        .entities
+        .iter()
+        .position(|e| {
+            class.is_none_or(|c| e.class() == c)
+                && targetname.is_none_or(|t| e.get("targetname") == Some(t))
+                && (model_suffix.is_empty()
+                    || e.get("model")
+                        .is_some_and(|m| m.to_ascii_lowercase().ends_with(model_suffix)))
+        })
+        .unwrap_or_else(|| {
+            panic!("missing entity class={class:?} name={targetname:?} model={model_suffix}")
+        })
+}
+
+fn aim_and_assert_cannon_prop(
+    sim: &mut Simulation,
+    game: &mut crate::gameplay::Gameplay,
+    id: usize,
+    label: &str,
+) {
+    let target = hl2_simulation::physics::Physics::entity_pose(&sim.physics, id)
+        .map(|(p, _)| p)
+        .unwrap_or_else(|| panic!("{label}: missing body pose for entity {id}"));
+    let center = sim
+        .physics
+        .dynamic
+        .get(&id)
+        .and_then(|h| sim.physics.bodies.get(*h))
+        .map(|b| {
+            let c = b.center_of_mass();
+            Vec3::new(c.x, c.y, c.z) * 39.37
+        })
+        .unwrap_or(target);
+    let dirs = [
+        Vec3::new(-1., 0., 0.15),
+        Vec3::new(1., 0., 0.15),
+        Vec3::new(0., -1., 0.15),
+        Vec3::new(0., 1., 0.15),
+        Vec3::new(-0.7, 0.7, 0.25),
+        Vec3::new(0.7, -0.7, 0.25),
+        Vec3::new(0., 0., 1.),
+    ];
+    let (eye, forward) = dirs
+        .into_iter()
+        .map(|d| d.normalize())
+        .find_map(|d| {
+            let candidate = center + d * 115.;
+            let aim = (center - candidate).normalize();
+            sim.physics
+                .pick_ray(candidate, aim, 160.)
+                .filter(|h| h.entity == id)
+                .map(|_| (candidate, aim))
+        })
+        .unwrap_or_else(|| panic!("{label}: no clear line of sight to entity {id} at {center:?}"));
+
+    sim.eye = eye;
+    sim.player = Player::new(eye);
+    sim.yaw = forward.y.atan2(forward.x);
+    sim.pitch = forward.z.clamp(-1., 1.).asin();
+    sim.input = Input::default();
+    for _ in 0..38 {
+        sim.step(Some(game), None);
+    }
+    game.buttons(false, true);
+    sim.step(Some(game), None);
+    game.buttons(false, false);
+    assert_eq!(
+        game.inventory.physcannon.held,
+        Some(id),
+        "{label} (entity {id}) was not picked up by Gravity Gun"
+    );
+    for tick in 0..30 {
+        sim.step(Some(game), None);
+        assert_eq!(
+            game.inventory.physcannon.held,
+            Some(id),
+            "{label} dropped prematurely at held tick {tick}"
+        );
+    }
+    game.buttons(true, false);
+    sim.step(Some(game), None);
+    game.buttons(false, false);
+    assert_eq!(
+        game.inventory.physcannon.held, None,
+        "{label} failed to launch"
+    );
+    let handle = sim.physics.dynamic[&id];
+    let speed = sim.physics.bodies[handle].linvel().length() * 39.37;
+    assert!(speed > 400., "{label} launch speed too low: {speed}");
+}
+
+#[test]
+#[ignore = "requires installed Canals 01"]
+fn canals_physcannon_interacts_with_all_floating_props() {
+    let (mut map, mut sim) = load_canals_01_sim(Vec3::new(650., 0., -50.));
+    let game = &mut map.gameplay;
+    init_suit_flashlight(game);
+    game.inventory
+        .give("weapon_physcannon", &game.weapons, game.scene.time);
+    for _ in 0..110 {
+        sim.step(Some(game), None);
+    }
+
+    let pallet = find_entity_by_model_and_name(&game.world, "wood_pallet001a.mdl", None, None);
+    let crate_prop = find_entity_by_model_and_name(&game.world, "wood_crate001a.mdl", None, None);
+    let cardboard = find_entity_by_model_and_name(&game.world, "cardboard_box001b.mdl", None, None);
+    let boat =
+        find_entity_by_model_and_name(&game.world, "boat001b.mdl", Some("canal_boat_boat"), None);
+    let tire = find_entity_by_model_and_name(&game.world, "carparts_tire01a.mdl", None, None);
+    let basket = find_entity_by_model_and_name(&game.world, "laundry_basket001.mdl", None, None);
+    let debris_crate = find_entity_by_model_and_name(
+        &game.world,
+        "wood_crate001a.mdl",
+        Some("debris_boxes"),
+        None,
+    );
+    let debris_cardboard = find_entity_by_model_and_name(
+        &game.world,
+        "cardboard_box001b.mdl",
+        Some("debris_boxes"),
+        None,
+    );
+    let debris_physbox =
+        find_entity_by_model_and_name(&game.world, "", Some("debris_boxes"), Some("func_physbox"));
+    let dmg_pallet = game
+        .world
+        .entities
+        .iter()
+        .position(|e| {
+            e.get("model")
+                .is_some_and(|m| m.ends_with("wood_pallet001a.mdl"))
+                && e.get("damagetoenablemotion") == Some("1")
+        })
+        .expect("missing damagetoenablemotion pallet in d1_canals_01");
+
+    // debris_crate has spawnflags=72 (MOTIONDISABLED + ENABLE_ON_PHYSCANNON) -> works immediately.
+    aim_and_assert_cannon_prop(&mut sim, game, debris_crate, "debris_crate_before_trigger");
+    // Trigger debris_boxes -> EnableMotion (just like trigger_once in d1_canals_01).
+    game.scene
+        .send_named("debris_boxes", "EnableMotion", "", 0.);
+    sim.step(Some(game), None);
+
+    for (id, label) in [
+        (pallet, "wood_pallet001a"),
+        (crate_prop, "wood_crate001a"),
+        (cardboard, "cardboard_box001b"),
+        (boat, "canal_boat_boat"),
+        (tire, "carparts_tire01a"),
+        (basket, "laundry_basket001"),
+        (debris_cardboard, "debris_cardboard_after_enable"),
+        (debris_physbox, "debris_physbox_after_enable"),
+    ] {
+        aim_and_assert_cannon_prop(&mut sim, game, id, label);
+    }
+
+    // damagetoenablemotion=1 pallet wakes on punt, then can be picked up and held.
+    let target = sim.physics.entity_pose(dmg_pallet).unwrap().0;
+    let eye = target + Vec3::new(-90., 0., 18.);
+    let fwd = (target - eye).normalize();
+    sim.eye = eye;
+    sim.player = Player::new(eye);
+    sim.yaw = fwd.y.atan2(fwd.x);
+    sim.pitch = fwd.z.asin();
+    for _ in 0..35 {
+        sim.step(Some(game), None);
+    }
+    game.buttons(true, false);
+    sim.step(Some(game), None);
+    game.buttons(false, false);
+    assert!(
+        !sim.physics.is_motion_disabled(dmg_pallet),
+        "damagetoenablemotion pallet failed to wake on Gravity Gun punt"
+    );
+    for _ in 0..35 {
+        sim.step(Some(game), None);
+    }
+    aim_and_assert_cannon_prop(&mut sim, game, dmg_pallet, "damagetoenablemotion_pallet");
 }

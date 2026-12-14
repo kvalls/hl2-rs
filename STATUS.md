@@ -1,5 +1,9 @@
 # STATUS
 
+## Motion-disabled props, `EnableMotion`, and `d1_canals_01` Gravity Gun interaction (2026-12-14)
+
+Added `MotionState` and `RigidBodyType::Fixed` VPhysics bodies (`physics/motion.rs`, `model_colliders.rs`, `physbox.rs`), `EnableMotion`/`DisableMotion` + `OnMotionEnabled` (`entities/inputs.rs`, `tick_stages.rs`), `damagetoenablemotion` waking (`gameplay/hits.rs`, `gameplay.rs`), `+USE` rejection (`grab.rs`), and `weapon_physcannon` `SF_PHYSPROP_ENABLE_ON_PHYSCANNON` (`0x40`/`0x20000`) auto-enable + `find_in_cone` fallback (`weapon_physcannon.rs`), tightening `gameplay.rs` (`2524 -> 2472`), `physics.rs` (`2785 -> 2777`), `apply_hit` (`124 -> 121`), `apply_projectile_damage` (`216 -> 189`), and `add_model_instance` (`171 -> 161`). Verified with `hl2-simulation` (`1108/1108`), `cargo test -p hl2-bevy --lib simulation::swimming -- --ignored` (`4/4`, all floating/motion-disabled `d1_canals_01` props), and `bash scripts/checks/validate.sh`. `forcetoenablemotion` threshold, full replays, and Windows **not tested**.
+
 ## Smooth shallow-water and underwater bottom walking (2026-12-14)
 
 Fixed `Player::water_move`, `command_max_speed`, `slide_step`, and `slide` duplicate-plane tangents (`crates/modkit-core/src/movement.rs`), and extracted `Physics::trace_hull_non_convex` (`crates/hl2-simulation/src/physics/player_trace.rs`, tightening `physics.rs` `2860 -> 2785` and `trace_hull` below 100 lines) with a `target_distance: 0.` tangent-graze retry. Verified with `modkit-core` (`96/96`), `hl2-simulation player_trace` (`1/1`), `hl2-bevy` `simulation::swimming -- --ignored` (`3/3`: bottom walking at `0°`/`-15°`/`+5°`, shallow wading, Suit sprinting, shallow-to-waist bank descent, splash, and boarding), and `scripts/checks/validate.sh`. Full replays and Windows **not tested**.

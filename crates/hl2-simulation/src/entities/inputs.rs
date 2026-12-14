@@ -117,7 +117,22 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("item_dynamic_resupply", |scene, d| {
         scene.resupply_input(d.id, d.input)
     }),
+    ("prop_physics", motion),
+    ("prop_physics_override", motion),
+    ("prop_physics_multiplayer", motion),
+    ("item_item_crate", motion),
+    ("func_physbox", motion),
+    ("func_physbox_multiplayer", motion),
 ];
+
+fn motion(scene: &mut Scene, d: &Delivery) -> bool {
+    match d.input {
+        "enablemotion" => scene.trains.motion_changes.push((d.id, true)),
+        "disablemotion" => scene.trains.motion_changes.push((d.id, false)),
+        _ => return false,
+    }
+    true
+}
 
 pub(super) use lights::spawn_lights;
 

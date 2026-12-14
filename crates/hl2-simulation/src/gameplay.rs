@@ -29,6 +29,7 @@ pub use hits::{breakable_health, prop_data_of};
 pub use pickups::PickupEvent;
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
 pub(crate) use viewmodel::activity_sequence;
+pub(crate) use weapon_script::duration;
 
 #[derive(Clone, Default)]
 pub struct Weapon {
@@ -1394,6 +1395,7 @@ impl Inventory {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
+                    hits::wake_on_damage(scene, physics, id, damage.amount, damage.attacker);
                     let by_character = is_character(world, scene, damage.attacker);
                     let class_health = scene.skill.npc_entity_health(entity);
                     let Some(state) = scene.states.get_mut(id) else {
@@ -1475,46 +1477,19 @@ impl Inventory {
                             .or(class_health)
                             .or(health)
                             .unwrap_or(50.);
-                        if zombie {
-                            match scene.fires.zombie_damage(
+                        if zombie
+                            && !hits::apply_zombie_fire_damage(
+                                scene,
+                                entity,
                                 id,
                                 amount,
                                 damage.kind,
                                 max,
-                                scene.time,
-                            ) {
-                                None => continue,
-                                Some(true) => {
-                                    let center = state.origin + Vec3::Z * 36.;
-                                    let roll = crate::fire::roll_public(id, scene.time);
-                                    if scene.fires.ignite(
-                                        id,
-                                        crate::fire::Interactions {
-                                            flammable: true,
-                                            ..Default::default()
-                                        },
-                                        100.,
-                                        16.,
-                                        center,
-                                        scene.time,
-                                    ) {
-                                        state.value = state.value.min(5. * (10. + 4. * roll - 2.));
-                                    }
-                                }
-                                Some(false) => {}
-                            }
-                            // Scorch(ZOMBIE_SCORCH_RATE 8, ZOMBIE_MIN_RENDERCOLOR 50): the
-                            // burn damage it takes blackens it.
-                            if damage.kind & crate::player_damage::DMG_BURN != 0 {
-                                crate::entities::scorch(
-                                    &mut scene.render_colors,
-                                    entity,
-                                    id,
-                                    8,
-                                    50,
-                                );
-                            }
+                            )
+                        {
+                            continue;
                         }
+                        let state = &mut scene.states[id];
                         state.value -= amount;
                         // CAI_BaseNPC::OnTakeDamage_Alive's PainSound and Event_Killed's
                         // DeathSound for every damage kind (flames, blasts, impacts); the AI
@@ -1948,6 +1923,7 @@ pub fn apply_hit(
     } else {
         bullet_impulse(ammo_type)
     };
+    hits::wake_on_damage(scene, physics, id, damage, attacker.attacker());
     physics.impulse_at(id, direction * (force / 39.37), hit.position);
     let Some(e) = entity else {
         return false;
@@ -2034,18 +2010,14 @@ pub fn apply_hit(
     let push = direction * force;
     hits::report_hit(scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
-        scene.fire(id, "OnDeath", usize::MAX);
-        scene.record_npc_death(id, attacker.attacker());
-        scene
-            .npc_death_forces
-            .insert(id, (push, Some(hit.position)));
-        hits::bullet_crab_release(scene, e, id, (damage, push), (melee, headshot));
-        hits::remove_killed(scene, e, id);
-        physics.set_entity(
+        hits::finish_npc_hit_death(
+            scene,
+            physics,
+            e,
             id,
-            scene.states[id].origin,
-            scene.states[id].rotation,
-            false,
+            attacker.attacker(),
+            (damage, push, hit.position),
+            (melee, headshot),
         );
         return true;
     }
@@ -2498,28 +2470,6 @@ fn cone(degrees: f32) -> f32 {
         6. => 0.05234,
         10. => 0.08716,
         _ => (degrees.to_radians() * 0.5).sin(),
-    }
-}
-pub(crate) fn duration(world: &World, weapon: &Weapon, animation: &str) -> f64 {
-    world
-        .rigs
-        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
-        .and_then(|r| r.clips.get(animation))
-        .map(|c| c.duration() as f64)
-        .filter(|v| *v > 0.)
-        .unwrap_or_else(|| fallback_duration(weapon_class(weapon), animation))
-}
-fn weapon_class(weapon: &Weapon) -> &str {
-    if !weapon.class.is_empty() {
-        return &weapon.class;
-    }
-    match weapon.ammo_type.as_str() {
-        "Pistol" => "weapon_pistol",
-        "357" => "weapon_357",
-        "SMG1" => "weapon_smg1",
-        "AR2" => "weapon_ar2",
-        "Buckshot" => "weapon_shotgun",
-        _ => "weapon_crowbar",
     }
 }
 #[cfg(test)]

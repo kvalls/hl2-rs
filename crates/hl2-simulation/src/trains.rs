@@ -177,6 +177,8 @@ pub struct Trains {
     pub body_impulses: Vec<BodyPush>,
     /// VPhysics body teleports queued by trigger_teleport this tick.
     pub body_teleports: Vec<BodyTeleport>,
+    /// EnableMotion (true) / DisableMotion (false) input requests queued this tick.
+    pub motion_changes: Vec<(usize, bool)>,
     /// func_rotating state, created at each one's first tick (rotating.rs).
     pub rotating: BTreeMap<usize, crate::rotating::Rotating>,
 }

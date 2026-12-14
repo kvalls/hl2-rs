@@ -39,3 +39,27 @@ pub(super) fn fallback_duration(class: &str, animation: &str) -> f64 {
         _ => 0.5,
     }
 }
+
+pub(crate) fn duration(world: &modkit_core::World, weapon: &super::Weapon, animation: &str) -> f64 {
+    world
+        .rigs
+        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
+        .and_then(|r| r.clips.get(animation))
+        .map(|c| c.duration() as f64)
+        .filter(|v| *v > 0.)
+        .unwrap_or_else(|| fallback_duration(weapon_class(weapon), animation))
+}
+
+fn weapon_class(weapon: &super::Weapon) -> &str {
+    if !weapon.class.is_empty() {
+        return &weapon.class;
+    }
+    match weapon.ammo_type.as_str() {
+        "Pistol" => "weapon_pistol",
+        "357" => "weapon_357",
+        "SMG1" => "weapon_smg1",
+        "AR2" => "weapon_ar2",
+        "Buckshot" => "weapon_shotgun",
+        _ => "weapon_crowbar",
+    }
+}

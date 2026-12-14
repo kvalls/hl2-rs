@@ -27,6 +27,9 @@ pub(crate) const SCALE: f32 = 1. / 39.37;
 pub const DOT_30DEGREE: f32 = 0.866_025_4;
 
 pub(crate) fn body_mass(physics: &Physics, id: usize) -> Option<f32> {
+    if physics.is_motion_disabled(id) {
+        return None;
+    }
     let handle = physics.dynamic.get(&id)?;
     Some(physics.bodies.get(*handle)?.mass())
 }

@@ -16,6 +16,7 @@ pub mod fluid;
 mod hitboxes;
 mod hooks;
 mod model_colliders;
+mod motion;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
 mod physbox;
@@ -25,7 +26,6 @@ mod player_trace;
 mod rays;
 mod shadow_push;
 use drag_step::{apply_drag, drag_geometry};
-use model_colliders::prevent_prop_pickup;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -633,6 +633,7 @@ pub struct Physics {
     /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
     pub(super) fluids: fluid::FluidState,
+    motion: motion::MotionState,
 }
 impl Physics {
     pub fn new(world: &World) -> Self {
@@ -978,7 +979,7 @@ impl Physics {
         if self.add_studio_npc(world, instance, asset, query_start) {
             return;
         }
-        let (prop_flags, pickup, dynamic) = model_colliders::prop_motion(world, instance);
+        let motion = model_colliders::prop_motion(world, instance);
         // The installed rotating door's VVD bind mesh points along X, but
         // its idle sequence turns the panel along Y. Use the same initial
         // skinned pose as rendering before applying the entity's swing.
@@ -994,12 +995,17 @@ impl Physics {
         // VPhysics props use their authored .phy pieces once the model loader
         // read the solid parameters (CPhysicsProp::CreateVPhysics); otherwise
         // the prior render-hull policy stays.
-        let authored = (dynamic || pickup)
+        let authored = (motion.has_body || motion.pickup)
             .then(|| world.model_physics.get(&instance.asset_key()))
             .flatten();
         let native_eligible = (instance.kind == "static_prop" && instance.solid_mode == Some(6))
             || authored.is_some();
-        let key = (instance.asset_key(), dynamic, clip.clone(), native_eligible);
+        let key = (
+            instance.asset_key(),
+            motion.has_body,
+            clip.clone(),
+            native_eligible,
+        );
         let cached = shape_cache.entry(key).or_insert_with(|| {
             let pieces = native_eligible
                 .then(|| world.model_collision.get(&instance.asset_key()))
@@ -1040,7 +1046,7 @@ impl Physics {
                     .map(|rig| rig.matrices(name, 0.))
             });
             PropShapes {
-                shapes: mesh_shape(asset, dynamic, matrices.as_deref())
+                shapes: mesh_shape(asset, motion.has_body, matrices.as_deref())
                     .into_iter()
                     .collect(),
                 native: false,
@@ -1071,33 +1077,18 @@ impl Physics {
                 .filter(|v| v.is_finite())
         };
         let solid = authored.map(|solid| authored_solid(solid, keyvalue));
-        let (linear_damping, angular_damping) = solid
-            .as_ref()
-            .map_or((0.05, 0.1), |s| (s.damping, s.rotdamping));
         let masses = solid
             .as_ref()
             .map(|s| authored_mass_properties(&cached.shapes, s.mass, s.inertia));
-        let body = dynamic.then(|| {
-            self.bodies.insert(
-                RigidBodyBuilder::dynamic()
-                    .additional_mass_properties(masses.unwrap_or_default())
-                    .pose(position)
-                    .sleeping(!pickup && prop_flags & 1 != 0)
-                    .linear_damping(linear_damping)
-                    .angular_damping(angular_damping),
-            )
-        });
-        if let (Some(id), Some(body)) = (entity, body) {
-            self.ccd_gated.insert(body, 0.);
-            self.dynamic.insert(id, body);
-            if !pickup && prevent_prop_pickup(world, id) {
-                self.no_pickup.insert(id);
-            }
-        }
-        if let (Some(body), Some(fractions)) = (body, solid.as_ref().and_then(|s| s.drag_fractions))
-        {
-            self.drag_fractions.insert(body, fractions);
-        }
+        let body = model_colliders::insert_prop_body(
+            self,
+            world,
+            entity,
+            &motion,
+            solid.as_ref(),
+            masses.as_ref(),
+            position,
+        );
         let material = solid
             .as_ref()
             .and_then(|s| surface_material(world, &s.surfaceprop));
@@ -1110,8 +1101,8 @@ impl Physics {
             (
                 instance,
                 static_index,
-                prop_flags,
-                pickup,
+                motion.flags,
+                motion.pickup,
                 surfaceprop.as_deref(),
             ),
             (
@@ -2195,6 +2186,7 @@ impl Physics {
             self.entity_colliders.remove(&id);
             self.prop_materials.remove(&id);
         }
+        self.remove_motion_by_handle(handle);
         self.drag_fractions.remove(&handle);
         self.drag_geometry.remove(&handle);
         self.ccd_gated.remove(&handle);

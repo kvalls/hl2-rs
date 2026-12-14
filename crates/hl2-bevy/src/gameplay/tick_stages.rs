@@ -5,6 +5,18 @@ use hl2_simulation::physics::Physics;
 use modkit_core::movement::{Player, TICK};
 
 impl Gameplay {
+    pub(super) fn apply_motion_changes(&mut self, physics: &mut Physics) {
+        for (id, enable) in std::mem::take(&mut self.scene.trains.motion_changes) {
+            if enable {
+                if physics.enable_motion(id) {
+                    self.scene.fire(id, "OnMotionEnabled", usize::MAX);
+                }
+            } else {
+                physics.disable_motion(id);
+            }
+        }
+    }
+
     pub(super) fn tick_actions(
         &mut self,
         physics: &mut Physics,

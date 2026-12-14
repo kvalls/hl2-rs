@@ -602,3 +602,82 @@ pub(super) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, i
         ..name.into()
     });
 }
+
+/// Wakes a `damagetoenablemotion` entity when a hit meets its threshold, firing `OnMotionEnabled`.
+pub(super) fn wake_on_damage(
+    scene: &mut Scene,
+    physics: &mut Physics,
+    id: usize,
+    amount: f32,
+    attacker: Attacker,
+) {
+    if amount > 0. && physics.enable_motion_on_damage(id, amount) {
+        let activator = match attacker {
+            Attacker::Entity(a) => a,
+            _ => usize::MAX,
+        };
+        scene.fire(id, "OnMotionEnabled", activator);
+    }
+}
+
+/// Applies `CNPC_BaseZombie::OnTakeDamage_Alive` fire cap/ignition and scorch darkening.
+/// Returns `false` if the hit was ignored (already burning from another flame).
+pub(super) fn apply_zombie_fire_damage(
+    scene: &mut Scene,
+    entity: &Entity,
+    id: usize,
+    amount: f32,
+    kind: u32,
+    max: f32,
+) -> bool {
+    match scene.fires.zombie_damage(id, amount, kind, max, scene.time) {
+        None => return false,
+        Some(true) => {
+            let center = scene.states[id].origin + Vec3::Z * 36.;
+            let roll = crate::fire::roll_public(id, scene.time);
+            if scene.fires.ignite(
+                id,
+                crate::fire::Interactions {
+                    flammable: true,
+                    ..Default::default()
+                },
+                100.,
+                16.,
+                center,
+                scene.time,
+            ) {
+                scene.states[id].value = scene.states[id].value.min(5. * (10. + 4. * roll - 2.));
+            }
+        }
+        Some(false) => {}
+    }
+    if kind & crate::player_damage::DMG_BURN != 0 {
+        crate::entities::scorch(&mut scene.render_colors, entity, id, 8, 50);
+    }
+    true
+}
+
+/// Completes an NPC hit death (death output/log, death impulse, crab release, body disable).
+pub(super) fn finish_npc_hit_death(
+    scene: &mut Scene,
+    physics: &mut Physics,
+    entity: &Entity,
+    id: usize,
+    attacker: Attacker,
+    (damage, push, hit_position): (f32, Vec3, Vec3),
+    (melee, headshot): (bool, bool),
+) {
+    scene.fire(id, "OnDeath", usize::MAX);
+    scene.record_npc_death(id, attacker);
+    scene
+        .npc_death_forces
+        .insert(id, (push, Some(hit_position)));
+    bullet_crab_release(scene, entity, id, (damage, push), (melee, headshot));
+    remove_killed(scene, entity, id);
+    physics.set_entity(
+        id,
+        scene.states[id].origin,
+        scene.states[id].rotation,
+        false,
+    );
+}
