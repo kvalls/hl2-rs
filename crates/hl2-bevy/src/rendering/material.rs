@@ -399,23 +399,32 @@ pub(crate) fn bind_detail(
     material.detail_tint = Vec3::from_array(d.tint).extend(0.0);
 }
 
+/// Promotes opaque or alpha-masked materials to alpha blending so dynamic entity
+/// alpha modulation (`renderamt`, `renderfx`, portal windows) can fade smoothly.
+pub(crate) fn promote_alpha_blend(material: &mut SourceMaterial, alpha_scale: f32) {
+    if refract::refracts(material) {
+        return;
+    }
+    match material.alpha {
+        AlphaMode::Opaque => {
+            material.alpha = AlphaMode::Blend;
+            material.parameters.x = material.parameters.x.max(0.001);
+        }
+        AlphaMode::Mask(cutoff) => {
+            material.alpha = AlphaMode::Blend;
+            material.parameters.x = (cutoff * alpha_scale).max(0.001);
+        }
+        _ => {}
+    }
+}
+
 /// Applies entity `rendercolor` / `renderamt` modulation, promoting opaque or
 /// alpha-masked materials to alpha blending when entity opacity is below 1
 /// (Source SDK `materialsystem/stdshaders/BaseVSShader.cpp` `EvaluateBlendRequirements`).
 pub(crate) fn apply_entity_modulation(material: &mut SourceMaterial, modulation: Vec4) {
     material.tint *= modulation;
-    if modulation.w < 1. && !refract::refracts(material) {
-        match material.alpha {
-            AlphaMode::Opaque => {
-                material.alpha = AlphaMode::Blend;
-                material.parameters.x = material.parameters.x.max(0.001);
-            }
-            AlphaMode::Mask(cutoff) => {
-                material.alpha = AlphaMode::Blend;
-                material.parameters.x = (cutoff * modulation.w).max(0.001);
-            }
-            _ => {}
-        }
+    if modulation.w < 1. {
+        promote_alpha_blend(material, modulation.w);
     }
 }
 

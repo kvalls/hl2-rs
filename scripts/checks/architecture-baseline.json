@@ -147,9 +147,6 @@
   "crates/hl2-bevy/src/eyes.rs::present": [
    109
   ],
-  "crates/hl2-bevy/src/rendering.rs::build_model_draws": [
-   106
-  ],
   "crates/hl2-bevy/src/studio_decals.rs::present": [
    156
   ],
@@ -315,9 +312,9 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 409,
+  "hl2-bevy": 412,
   "hl2-debug": 147,
-  "hl2-simulation": 1123,
+  "hl2-simulation": 1128,
   "hl2-ui": 383,
   "modkit-core": 96,
   "source-assets": 165,

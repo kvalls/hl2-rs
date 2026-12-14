@@ -27,6 +27,8 @@ type TemplateDraw<'a> = (
     Option<&'a lod::ModelLevels>,
 );
 
+type TemplateDrawItem<'a> = bevy::ecs::query::ROQueryItem<'a, 'a, TemplateDraw<'a>>;
+
 /// Killed runtime entities (NPCs, props, dropped weapons) never come back: their hidden
 /// draws (model roots with their joints, meshes) are despawned once instead of staying
 /// until the map changes. Map entities keep theirs (scripts may show them again).
@@ -182,6 +184,7 @@ pub(super) struct BodyDrawExtras {
     pub eye: Option<source_assets::eyes::Eyeball>,
     pub levels: Option<lod::ModelLevels>,
     pub animation: Option<super::AnimatedMesh>,
+    pub render_fx: Option<f32>,
 }
 
 pub(super) fn spawn_body_draw_entity(
@@ -208,6 +211,7 @@ pub(super) fn spawn_body_draw_entity(
         eye,
         levels,
         animation,
+        render_fx,
     } = extras;
     let mut draw = commands.spawn((
         crate::campaign::MapOwned,
@@ -222,6 +226,12 @@ pub(super) fn spawn_body_draw_entity(
     ));
     let fallback = crate::assets::MaterialData::default();
     let definition = cache.definitions.get(name).unwrap_or(&fallback);
+    if let Some(base_opacity) = render_fx {
+        draw.insert(super::render_fx::RenderFxDraw {
+            entity: id,
+            base_opacity,
+        });
+    }
     if let Some(eye) = eye {
         draw.insert(EyeMesh {
             key: instance.asset_key(),
@@ -326,6 +336,7 @@ struct RuntimeDrawParts<'a> {
     tag_lit: bool,
     animation: Option<&'a super::AnimatedMesh>,
     pvs: bool,
+    render_fx: Option<super::render_fx::RenderFxDraw>,
 }
 
 fn spawn_runtime_instance_draw(
@@ -368,6 +379,9 @@ fn spawn_runtime_instance_draw(
             scale: eye.scale,
         });
     }
+    if let Some(render_fx) = parts.render_fx {
+        draw.insert(render_fx);
+    }
     if let Some(lit) = parts.lit {
         let draw_entity = draw.id();
         if parts.tag_lit
@@ -397,10 +411,102 @@ type RuntimeAssets<'w> = (
     ResMut<'w, Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
 );
 
+struct RuntimeSpawnContext<'a> {
+    world: &'a modkit_core::World,
+    cache: Option<&'a ModelCache>,
+    rig: Option<&'a modkit_core::animation::Rig>,
+    scale: f32,
+    id: usize,
+    transform: Transform,
+    fx_entry: Option<hl2_simulation::render_fx::RenderFxEntry>,
+}
+
+fn clone_template_draw(
+    commands: &mut Commands,
+    (meshes, materials, inverse_binds): (
+        &mut Assets<Mesh>,
+        &mut Assets<SourceMaterial>,
+        &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
+    ),
+    (slots, skeleton): (
+        &mut crate::material_slots::MaterialSlots,
+        &mut Option<crate::gpu_skinning::Skeleton>,
+    ),
+    ctx: &RuntimeSpawnContext<'_>,
+    draw: TemplateDrawItem<'_>,
+) {
+    let sp = SkeletonParams {
+        commands,
+        inverse_binds,
+        world: ctx.world,
+        rig: ctx.rig,
+        skeleton,
+        scale: ctx.scale,
+        id: ctx.id,
+    };
+    let gpu = runtime_gpu_skeleton(sp, draw.9, draw.6);
+    let private_mesh = draw.7.is_some()
+        || draw
+            .9
+            .is_some_and(|a| a.gpu.is_none() || (a.morph.is_none() && !a.vertices.flex.is_empty()));
+    let levels = draw.11.and_then(|l| l.copy_for(meshes, private_mesh));
+    let mesh = match (&levels, private_mesh) {
+        (Some(levels), _) => Some(levels.root()),
+        (None, true) => copy_asset(meshes, &draw.1.0),
+        (None, false) => Some(draw.1.0.clone()),
+    };
+    let tag_lit = ctx.fx_entry.is_none()
+        && draw.8.is_some_and(|lit| {
+            !lit.reflects() && slots.has_slot_for((Some(ctx.id), lit.half_lambert))
+        });
+    let material = if (draw.8.is_some() && !tag_lit) || ctx.fx_entry.is_some() {
+        copy_asset(materials, &draw.2.0).inspect(|handle| {
+            if let (Some(fx), Some(mut m)) = (ctx.fx_entry, materials.get_mut(handle)) {
+                super::render_fx::promote_material(&mut m, fx);
+            }
+        })
+    } else {
+        Some(draw.2.0.clone())
+    };
+    let (Some(mesh), Some(material)) = (mesh, material) else {
+        return;
+    };
+    let render_fx = ctx.fx_entry.map(|_| super::render_fx::RenderFxDraw {
+        entity: ctx.id,
+        base_opacity: ctx
+            .cache
+            .and_then(|c| draw.3.and_then(|n| c.definitions.get(n.as_str())))
+            .map_or(1., |d| d.opacity),
+    });
+    let parts = RuntimeDrawParts {
+        mesh,
+        material,
+        name: draw.3,
+        layers: draw.4,
+        triangles: draw.5,
+        weapon: draw.6,
+        eye: draw.7,
+        lit: draw.8,
+        tag_lit,
+        animation: draw.9,
+        pvs: draw.10,
+        render_fx,
+    };
+    spawn_runtime_instance_draw(
+        commands,
+        slots,
+        (ctx.id, ctx.transform),
+        gpu.as_ref(),
+        parts,
+        levels,
+    );
+}
+
 pub fn spawn_runtime_draws(
     mut commands: Commands,
     mut game: ResMut<crate::gameplay::Gameplay>,
     mut eyes: ResMut<crate::eyes::Eyes>,
+    cache: Option<Res<ModelCache>>,
     draws: Query<TemplateDraw>,
     (mut meshes, mut materials, mut inverse_binds): RuntimeAssets,
     mut slots: ResMut<crate::material_slots::MaterialSlots>,
@@ -421,63 +527,30 @@ pub fn spawn_runtime_draws(
             .rigs
             .get(&instance.asset_key())
             .filter(|rig| !rig.bones.is_empty() && rig.bones.len() < 256);
-        let transform = entity_transform(state.origin, state.rotation);
+        let ctx = RuntimeSpawnContext {
+            world: &world,
+            cache: cache.as_deref(),
+            rig,
+            scale: instance.scale,
+            id,
+            transform: entity_transform(state.origin, state.rotation),
+            fx_entry: world
+                .entities
+                .get(id)
+                .and_then(hl2_simulation::render_fx::RenderFxEntry::from_entity),
+        };
         let mut skeleton: Option<crate::gpu_skinning::Skeleton> = None;
         let (body, weapons): (Vec<_>, Vec<_>) = draws
             .iter()
             .filter(|d| d.0.0 == template)
             .partition(|d| d.6.is_none());
         for draw in body.into_iter().chain(weapons) {
-            let sp = SkeletonParams {
-                commands: &mut commands,
-                inverse_binds: &mut inverse_binds,
-                world: &world,
-                rig,
-                skeleton: &mut skeleton,
-                scale: instance.scale,
-                id,
-            };
-            let gpu = runtime_gpu_skeleton(sp, draw.9, draw.6);
-            let private_mesh = draw.7.is_some()
-                || draw.9.is_some_and(|a| {
-                    a.gpu.is_none() || (a.morph.is_none() && !a.vertices.flex.is_empty())
-                });
-            let levels = draw.11.and_then(|l| l.copy_for(&mut meshes, private_mesh));
-            let mesh = match (&levels, private_mesh) {
-                (Some(levels), _) => Some(levels.root()),
-                (None, true) => copy_asset(&mut meshes, &draw.1.0),
-                (None, false) => Some(draw.1.0.clone()),
-            };
-            let tag_lit = draw.8.is_some_and(|lit| {
-                !lit.reflects() && slots.has_slot_for((Some(id), lit.half_lambert))
-            });
-            let material = match draw.8 {
-                Some(_) if !tag_lit => copy_asset(&mut materials, &draw.2.0),
-                _ => Some(draw.2.0.clone()),
-            };
-            let (Some(mesh), Some(material)) = (mesh, material) else {
-                continue;
-            };
-            let parts = RuntimeDrawParts {
-                mesh,
-                material,
-                name: draw.3,
-                layers: draw.4,
-                triangles: draw.5,
-                weapon: draw.6,
-                eye: draw.7,
-                lit: draw.8,
-                tag_lit,
-                animation: draw.9,
-                pvs: draw.10,
-            };
-            spawn_runtime_instance_draw(
+            clone_template_draw(
                 &mut commands,
-                &mut slots,
-                (id, transform),
-                gpu.as_ref(),
-                parts,
-                levels,
+                (&mut meshes, &mut materials, &mut inverse_binds),
+                (&mut slots, &mut skeleton),
+                &ctx,
+                draw,
             );
         }
     }
@@ -627,13 +700,27 @@ fn template_material(
     ctx: &TemplateDrawWorld<'_>,
     name: &str,
     batch: &super::Batch,
-    modulation: bevy::math::Vec4,
-) -> (Handle<SourceMaterial>, bool, usize) {
+    (id, modulation): (usize, bevy::math::Vec4),
+) -> (Handle<SourceMaterial>, bool, usize, Option<f32>) {
     let fallback = crate::assets::MaterialData::default();
     let definition = ctx.cache.definitions.get(name).unwrap_or(&fallback);
     let lit = batch.model && !definition.unlit && !definition.camera;
-    let material = named_material(assets.materials, ctx.cache, name, lit, modulation);
-    (material, lit, batch.indices.len() / 3)
+    let mut mat = super::runtime::draw_material(ctx.cache, definition, lit, modulation);
+    let fx_entry = ctx
+        .world
+        .entities
+        .get(id)
+        .and_then(hl2_simulation::render_fx::RenderFxEntry::from_entity);
+    if let Some(fx) = fx_entry {
+        super::render_fx::promote_material(&mut mat, fx);
+    }
+    let material = assets.materials.add(mat);
+    (
+        material,
+        lit,
+        batch.indices.len() / 3,
+        fx_entry.map(|_| definition.opacity),
+    )
 }
 
 fn spawn_template_body_batch(
@@ -645,8 +732,8 @@ fn spawn_template_body_batch(
 ) {
     let (instance, id) = (state.instance, state.id);
     let asset_key = instance.asset_key();
-    let (material, lit, triangles) =
-        template_material(assets, ctx, &name, &batch, state.modulation);
+    let (material, lit, triangles, render_fx) =
+        template_material(assets, ctx, &name, &batch, (id, state.modulation));
     let mut animation = batch.skin.iter().any(|(_, w)| w.is_some()).then(|| {
         super::AnimatedMesh::from_batch(
             &mut batch,
@@ -713,6 +800,7 @@ fn spawn_template_body_batch(
             eye,
             levels,
             animation,
+            render_fx,
         },
     );
 }
@@ -830,8 +918,8 @@ fn spawn_template_weapon_batch(
     if !batch.skin.iter().any(|(_, w)| w.is_some()) {
         return false;
     }
-    let (material, lit, triangles) =
-        template_material(assets, ctx, &name, &batch, state.modulation);
+    let (material, lit, triangles, _) =
+        template_material(assets, ctx, &name, &batch, (state.id, state.modulation));
     let weapon_key = state.weapon_key.to_owned();
     let mut animation = super::AnimatedMesh::from_batch(
         &mut batch,

@@ -45,6 +45,8 @@ mod placement;
 pub(crate) use placement::draw_hidden;
 pub(crate) mod portal_windows;
 pub(crate) use portal_windows::present_portal_windows;
+pub(crate) mod render_fx;
+pub(crate) use render_fx::present_render_fx;
 pub(crate) mod main_pass;
 pub(crate) mod ropes;
 pub(crate) mod runtime;
@@ -660,6 +662,105 @@ fn spawn_prepared_draws(
     stats.cpu_skinned_meshes += cpu_skinned;
 }
 
+struct ModelBatchBuild<'a> {
+    cache: &'a ModelCache,
+    world: &'a modkit_core::World,
+    id: usize,
+    instance: &'a modkit_core::ModelInstance,
+    rig: Option<&'a modkit_core::animation::Rig>,
+    transform: Transform,
+    modulation: Vec4,
+    fx_entry: Option<hl2_simulation::render_fx::RenderFxEntry>,
+}
+
+fn spawn_model_batch(
+    commands: &mut Commands,
+    (meshes, materials, inverse_binds): (
+        &mut Assets<Mesh>,
+        &mut Assets<SourceMaterial>,
+        &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
+    ),
+    (skeleton, shared_levels): (
+        &mut Option<crate::gpu_skinning::Skeleton>,
+        &mut lod::SharedLevels,
+    ),
+    ctx: &ModelBatchBuild<'_>,
+    (name, mut batch): (String, Batch),
+) {
+    let fallback = MaterialData::default();
+    let definition = ctx.cache.definitions.get(&name).unwrap_or(&fallback);
+    let lit = batch.model && !definition.unlit && !definition.camera;
+    let mut draw_mat = runtime::draw_material(ctx.cache, definition, lit, ctx.modulation);
+    if let Some(fx) = ctx.fx_entry {
+        render_fx::promote_material(&mut draw_mat, fx);
+    }
+    let material = materials.add(draw_mat);
+    let triangles = batch.indices.len() / 3;
+    let mut animation = batch.skin.iter().any(|(_, w)| w.is_some()).then(|| {
+        let model = (ctx.instance.asset_key(), ctx.instance.scale);
+        AnimatedMesh::from_batch(&mut batch, (Some(ctx.id), None), model, true)
+    });
+    if let (Some(animation), Some(rig)) = (&mut animation, ctx.rig) {
+        if skeleton.is_none() {
+            let root = commands
+                .spawn((
+                    crate::campaign::MapOwned,
+                    Transform::IDENTITY,
+                    Visibility::Inherited,
+                    SourceEntity(ctx.id),
+                ))
+                .id();
+            *skeleton = Some(crate::gpu_skinning::Skeleton::spawn(
+                commands,
+                inverse_binds,
+                rig,
+                ctx.instance.scale,
+                root,
+            ));
+        }
+        animation.gpu = skeleton.clone();
+    }
+    let handle = shared_levels.mesh_for_draw(batch, &name, animation.as_mut(), meshes, false);
+    let mut draw = commands.spawn((
+        crate::campaign::MapOwned,
+        Name::new(name.clone()),
+        Mesh3d(handle.clone()),
+        MeshMaterial3d(material),
+        ctx.transform,
+        SourceEntity(ctx.id),
+        crate::visibility::PvsDraw::default(),
+        DrawTriangles(triangles),
+    ));
+    if ctx.fx_entry.is_some() {
+        draw.insert(render_fx::RenderFxDraw {
+            entity: ctx.id,
+            base_opacity: definition.opacity,
+        });
+    }
+    if let Some(levels) = lod::levels_for_draw(
+        ctx.world,
+        ctx.id,
+        &name,
+        definition,
+        (&handle, animation.as_ref()),
+        (&mut *meshes, shared_levels),
+    ) {
+        draw.insert(levels);
+    }
+    if lit {
+        draw.insert(ctx.cache.model_lit(ctx.id, ctx.instance, definition));
+    }
+    if let Some(animation) = animation {
+        if let Some(skeleton) = &animation.gpu {
+            draw.insert((
+                skeleton.component(),
+                bevy::camera::visibility::DynamicSkinnedMeshBounds,
+            ));
+        }
+        animation.insert_into(&mut draw);
+    }
+}
+
 /// One runtime entity's studio-model draws (DESIGN 14r part B: models loaded after the
 /// map): one mesh per material like the map build's entity batches, lit per entity,
 /// GPU-skinned on its own skeleton when the model has bone weights.
@@ -698,73 +799,30 @@ pub(crate) fn build_model_draws(
         .filter(|rig| !rig.bones.is_empty() && rig.bones.len() < 256);
     let batches =
         face_split::model_batches(surfaces, instance.scale, cache, (world, id), rig.is_none());
-    let modulation = entity_modulation(world, id);
+    let ctx = ModelBatchBuild {
+        cache,
+        world,
+        id,
+        instance,
+        rig,
+        transform,
+        modulation: entity_modulation(world, id),
+        fx_entry: world
+            .entities
+            .get(id)
+            .and_then(hl2_simulation::render_fx::RenderFxEntry::from_entity),
+    };
     let mut skeleton: Option<crate::gpu_skinning::Skeleton> = None;
     let mut shared_levels = lod::SharedLevels::for_map(&cache.faces);
     let mut draws = 0;
-    for (name, mut batch) in batches {
-        let fallback = MaterialData::default();
-        let definition = cache.definitions.get(&name).unwrap_or(&fallback);
-        let lit = batch.model && !definition.unlit && !definition.camera;
-        let material = materials.add(runtime::draw_material(cache, definition, lit, modulation));
-        let triangles = batch.indices.len() / 3;
-        let mut animation = batch.skin.iter().any(|(_, w)| w.is_some()).then(|| {
-            let model = (instance.asset_key(), instance.scale);
-            AnimatedMesh::from_batch(&mut batch, (Some(id), None), model, true)
-        });
-        if let (Some(animation), Some(rig)) = (&mut animation, rig) {
-            if skeleton.is_none() {
-                let root = commands
-                    .spawn((
-                        crate::campaign::MapOwned,
-                        Transform::IDENTITY,
-                        Visibility::Inherited,
-                        SourceEntity(id),
-                    ))
-                    .id();
-                skeleton = Some(crate::gpu_skinning::Skeleton::spawn(
-                    commands,
-                    inverse_binds,
-                    rig,
-                    instance.scale,
-                    root,
-                ));
-            }
-            animation.gpu = skeleton.clone();
-        }
-        let handle = shared_levels.mesh_for_draw(batch, &name, animation.as_mut(), meshes, false);
-        let mut draw = commands.spawn((
-            crate::campaign::MapOwned,
-            Name::new(name.clone()),
-            Mesh3d(handle.clone()),
-            MeshMaterial3d(material),
-            transform,
-            SourceEntity(id),
-            crate::visibility::PvsDraw::default(),
-            DrawTriangles(triangles),
-        ));
-        if let Some(levels) = lod::levels_for_draw(
-            world,
-            id,
-            &name,
-            definition,
-            (&handle, animation.as_ref()),
-            (&mut *meshes, &mut shared_levels),
-        ) {
-            draw.insert(levels);
-        }
-        if lit {
-            draw.insert(cache.model_lit(id, instance, definition));
-        }
-        if let Some(animation) = animation {
-            if let Some(skeleton) = &animation.gpu {
-                draw.insert((
-                    skeleton.component(),
-                    bevy::camera::visibility::DynamicSkinnedMeshBounds,
-                ));
-            }
-            animation.insert_into(&mut draw);
-        }
+    for batch in batches {
+        spawn_model_batch(
+            commands,
+            (meshes, materials, inverse_binds),
+            (&mut skeleton, &mut shared_levels),
+            &ctx,
+            batch,
+        );
         draws += 1;
     }
     draws

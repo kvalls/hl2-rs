@@ -573,6 +573,8 @@ pub struct Scene {
     ai_sequence_end: BTreeMap<usize, f64>,
     /// Player Geiger counter proximity state (`CTriggerHurt` / `CHudGeiger`).
     pub geiger: crate::geiger::Geiger,
+    /// Client-side `renderfx` alpha animation state (`ComputeFxBlend`).
+    pub render_fx: crate::render_fx::RenderFxTable,
 }
 /// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
 /// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).
@@ -726,6 +728,7 @@ impl Scene {
         }
         self.crates
             .spawn_one(world, id, &mut self.states, self.time);
+        self.render_fx.spawn_one(id, &world.entities[id]);
         id
     }
     pub fn animation_time(&self, id: usize) -> f32 {
@@ -818,6 +821,7 @@ impl Scene {
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
         self.decay_flex_controllers(dt);
+        self.render_fx.tick(&self.states);
     }
 
     pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {

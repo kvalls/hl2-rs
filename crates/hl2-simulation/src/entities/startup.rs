@@ -159,6 +159,7 @@ impl Scene {
         self.env_fires.spawn(world);
         self.spawn_breakable_surfs(world);
         self.sprites.spawn(world);
+        self.render_fx.spawn(world);
         self.trains.player_ladders.spawn(world);
         self.trains.water = modkit_core::BrushSet::new(world.water_brushes.clone());
         self.dynamic_lights.spawn(world, self.time);

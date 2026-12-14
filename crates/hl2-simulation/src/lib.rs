@@ -52,6 +52,7 @@ pub mod player_ladders;
 pub mod player_pickup;
 pub mod projectiles;
 pub mod ragdolls;
+pub mod render_fx;
 pub mod ropes;
 pub mod rotating;
 pub mod screen_shake;

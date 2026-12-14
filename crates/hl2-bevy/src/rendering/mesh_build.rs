@@ -408,9 +408,17 @@ fn resolve_draw_material(
             .get(id)
             .is_some_and(|e| e.class() == "point_commentary_node")
     });
+    let render_fx = owner
+        .entity()
+        .and_then(|id| cx.loaded.gameplay.scene.render_fx.get(id));
     let shared_lit_key = owner
         .entity()
-        .filter(|_| lit && !reflects && !commentary && definition.two_texture.is_none())
+        .filter(|_| {
+            lit && !reflects
+                && !commentary
+                && definition.two_texture.is_none()
+                && render_fx.is_none()
+        })
         .map(|id| (Some(id), definition.half_lambert))
         .filter(|&key| slots.has_slot_for(key));
     let portal_window = owner.entity().and_then(|id| cx.portal_windows.get(id));
@@ -422,7 +430,8 @@ fn resolve_draw_material(
         modulation.to_array().map(f32::to_bits),
         ((lit && shared_lit_key.is_none())
             || definition.two_texture.is_some()
-            || portal_window.is_some())
+            || portal_window.is_some()
+            || render_fx.is_some())
         .then(|| owner.clone()),
         decal_order,
     );
@@ -446,6 +455,9 @@ fn resolve_draw_material(
                     mat.alpha = AlphaMode::Blend;
                     mat.parameters.x = mat.parameters.x.max(0.001);
                 }
+            }
+            if let Some(fx) = render_fx {
+                super::render_fx::promote_material(&mut mat, fx);
             }
             mat.decal_order = decal_order;
             materials.add(mat)

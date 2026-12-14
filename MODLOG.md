@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Entity `renderfx` pulse, strobe, flicker, fade, distort, and hologram effects
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `crates/hl2-simulation/src/render_fx.rs` (`RenderFx`, `RenderFxEntry`, `RenderFxTable`) evaluating Source SDK `C_BaseEntity::ComputeFxBlend` (`PulseSlow`, `PulseFast`, `PulseSlowWide`, `PulseFastWide`, `PulseFastWider`, `FadeSlow`, `FadeFast`, `SolidSlow`, `SolidFast`, `StrobeSlow`, `StrobeFast`, `StrobeFaster`, `FlickerSlow`, `FlickerFast`, `Distort`, and view-forward distance-faded `Hologram` with `index * 363.0` phase desync and visibility-gated fade stepping, skipping `rendermode` 6/10 and `Solid*(255)` no-ops). Wired `Scene::render_fx` into `entities.rs`, `entities/startup.rs`, `EnvSprites::quads`, `EnvBeams::quads`, and `crates/hl2-bevy/src/effects/frame_quads.rs`. In `crates/hl2-bevy`, extracted `material::promote_alpha_blend` (`rendering/material.rs`), added `crates/hl2-bevy/src/rendering/render_fx.rs` (`RenderFxDraw`, `promote_material`, `present_render_fx` scheduled in `PostUpdate` after `visibility::present` with empty-table early exit and PVS-hidden preservation), and integrated material uniqueness, blend promotion, and `RenderFxDraw` insertion across `mesh_build.rs`, `map_draw.rs`, `rendering.rs::build_model_draws`, `runtime.rs`, and `runtime_prebuilt.rs`.
+- Why — Brush and model entities previously applied only static `rendercolor` and `renderamt`, leaving `ep1_background01`'s 3D-sky glow brush (`renderfx 2`) and campaign flicker/strobe/fade/hologram entities un-animated.
+- Tested how — `cargo test --locked -p hl2-simulation render_fx` (`3/3`), `env_sprite` (`3/3`), `env_beam` (`3/3`), `cargo test --locked -p hl2-simulation render_fx -- --ignored` (`owned_ep1_background01_and_canals_c17_03_register_render_fx` on `episodic/ep1_background01` & `hl2/d3_c17_03`: `1/1`), `cargo test --locked -p hl2-bevy --lib render_fx` (`3/3`), `portal_windows` (`1/1`), release build (`scripts/build-bevy.sh`), `NO_BUILD=1 ONLY="bg_compare" python3 scripts/checks/replays.py`, muted Apple M1 Pro Metal `1024×768` `ep1_background01` profile capture (`meshes 61`, `materials 61`, 120 Hz vsync `frame_total mean 8.335 ms`, `p95 8.879 ms`), `bash scripts/checks/validate.sh`, and isolation check.
+- Result — All unit tests, owned `ep1_background01` & `d3_c17_03` checks, release build, `bg_compare`, `validate.sh`, and isolation checks pass with clean `ep1_background01` Citadel glow visuals and unchanged `61` meshes.
+- Still broken or not tested — `CBaseEntity::InputAlpha` runtime keyvalue changes (`renderamt` updated mid-level by triggers), native side-by-side video comparison, full replay suite, and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md` (physics `scraperough`/`scrapesmooth` sliding friction audio).
+
 ## 2026-12-14 — Geiger counter (`HudGeiger` radiation proximity and clicking)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

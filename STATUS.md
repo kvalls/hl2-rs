@@ -1,5 +1,9 @@
 # STATUS
 
+## Entity `renderfx` pulse, strobe, flicker, fade, distort, and hologram effects (2026-12-14)
+
+Added `crates/hl2-simulation/src/render_fx.rs` (`RenderFx`, `RenderFxEntry`, `RenderFxTable`) implementing `C_BaseEntity::ComputeFxBlend` across `Pulse*`, `Fade*`, `Solid*`, `Strobe*`, `Flicker*`, `Distort`, and `Hologram` (preserving `rendermode` 6/10 hiding and entity-index phase desync, with zero-cost early return when no active entries exist), wired into `Scene`, `EnvSprites`, `EnvBeams`, `crates/hl2-bevy/src/rendering/render_fx.rs` (`RenderFxDraw`, `present_render_fx`), `material::promote_alpha_blend`, `mesh_build.rs`, `map_draw.rs`, `runtime.rs`, `runtime_prebuilt.rs`, `rendering.rs::build_model_draws`, and `launch.rs`. Verified via `hl2-simulation render_fx` (`3/3` + `1/1` `--ignored` on `ep1_background01` & `d3_c17_03`), `env_sprite` (`3/3`), `env_beam` (`3/3`), `hl2-bevy render_fx` (`3/3`), `portal_windows` (`1/1`), `bg_compare` replay, muted Apple M1 Pro Metal `1024×768` `ep1_background01` capture (`meshes 61`, `materials 61`, 120 Hz vsync `mean frame_total 8.335 ms`, `p95 8.879 ms`), `bash scripts/checks/validate.sh`, and isolation check. Native side-by-side video comparison and Windows **not tested**.
+
 ## Geiger counter (`HudGeiger`) (2026-12-14)
 
 Added `crates/hl2-simulation/src/geiger.rs` and wired `CTriggerHurt::RadiationThink` OBB distance `× 3.0` (`brush_model` helper shared with `touches`), `0.25` s range quantization, `0.06` s `CHudGeiger` click probability/volume emission (`Geiger.BeepLow` / `Geiger.BeepHigh` while suited and alive), and radiation-map cue preloading (`audio/preparation.rs`). Verified via `hl2-simulation geiger` (`4/4`), owned `d1_canals_05` audio+trigger test (`geiger_beep_cues_are_prepared_and_emit_near_radiation_trigger`), `bash scripts/checks/validate.sh`, and isolation check. Vehicle 4x suppression, live unmuted audio playtest, and Windows **not tested**.

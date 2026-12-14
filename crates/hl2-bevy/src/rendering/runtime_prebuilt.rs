@@ -367,9 +367,25 @@ fn install_body_draws(
             root,
         ));
     }
+    let fx_entry = ctx
+        .world
+        .entities
+        .get(ctx.id)
+        .and_then(hl2_simulation::render_fx::RenderFxEntry::from_entity);
     let count = body.len();
     for mut draw in body {
         let material = named_material(materials, ctx.cache, &draw.name, draw.lit, modulation);
+        if let Some(fx) = fx_entry
+            && let Some(mut mat) = materials.get_mut(&material)
+        {
+            super::render_fx::promote_material(&mut mat, fx);
+        }
+        let base_opacity = fx_entry.map(|_| {
+            ctx.cache
+                .definitions
+                .get(&draw.name)
+                .map_or(1., |d| d.opacity)
+        });
         let root_mesh = meshes.add(draw.root.mesh);
         let levels = draw.coarser.map(|c| {
             lod::ModelLevels::from_prebuilt(
@@ -405,6 +421,7 @@ fn install_body_draws(
                 eye: draw.eye,
                 levels,
                 animation: draw.animation,
+                render_fx: base_opacity,
             },
         );
     }

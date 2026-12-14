@@ -39,6 +39,12 @@ fn insert_entity_draw(
     if cx.portal_windows.contains(id) {
         draw.insert(super::portal_windows::PortalWindowDraw(id));
     }
+    if cx.loaded.gameplay.scene.render_fx.contains(id) {
+        draw.insert(super::render_fx::RenderFxDraw {
+            entity: id,
+            base_opacity: cx.definition.opacity,
+        });
+    }
     let eye = cx
         .world
         .model_instances

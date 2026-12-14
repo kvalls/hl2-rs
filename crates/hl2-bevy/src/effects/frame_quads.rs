@@ -37,21 +37,16 @@ fn effect_view(
         })
 }
 
-/// env_sprite quads this frame; glows are hidden where the world blocks the line to them.
-pub(super) fn env_sprites(
+fn env_suns(
     game: &Gameplay,
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
-    view: ([f32; 3], glam::Vec3),
+    (eye, forward, right, up): (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3),
     (elapsed, refresh): (f32, bool),
     sky: Option<&crate::sky::Sky>,
 ) {
-    let (eye, forward) = effect_view(game, view);
-    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
-    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
     let states = &game.scene.states;
-    let source = &mut effects.source;
-    let before_sun = source.quads.len();
+    let before_sun = effects.source.quads.len();
     if refresh {
         effects.sun_blocked_samples = 0;
         effects.sky_blocked_samples = 0;
@@ -83,9 +78,33 @@ pub(super) fn env_sprites(
                 &mut effects.sky_blocked_samples,
             )
         },
-        &mut source.quads,
+        &mut effects.source.quads,
     );
-    effects.sun_quads = source.quads.len() - before_sun;
+    effects.sun_quads = effects.source.quads.len() - before_sun;
+}
+
+/// env_sprite quads this frame; glows are hidden where the world blocks the line to them.
+pub(super) fn env_sprites(
+    game: &Gameplay,
+    effects: &mut Effects,
+    physics: &hl2_simulation::physics::Physics,
+    view: ([f32; 3], glam::Vec3),
+    (elapsed, refresh): (f32, bool),
+    sky: Option<&crate::sky::Sky>,
+) {
+    let (eye, forward) = effect_view(game, view);
+    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
+    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
+    let states = &game.scene.states;
+    env_suns(
+        game,
+        effects,
+        physics,
+        (eye, forward, right, up),
+        (elapsed, refresh),
+        sky,
+    );
+    let source = &mut effects.source;
     effects.dust_quads.start = source.quads.len();
     game.scene.dust.quads(
         eye,
@@ -114,9 +133,14 @@ pub(super) fn env_sprites(
             physics.brush_occluder(eye, target)
         })
     };
-    game.scene
-        .sprites
-        .quads((eye, right, up), position, size, visible, &mut source.quads);
+    game.scene.sprites.quads(
+        (eye, right, up),
+        (&game.scene.render_fx, game.scene.time),
+        position,
+        size,
+        visible,
+        &mut source.quads,
+    );
     let pose = |id| position(id).map(|(p, q)| (p, q * glam::Vec3::X));
     game.scene.lightglows.quads(
         eye,
@@ -217,6 +241,7 @@ pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3],
     let position = |id: usize| states.get(id).filter(|s| !s.killed).map(|s| s.origin);
     scene.beams.quads(
         scene.time,
+        &scene.render_fx,
         view,
         position,
         &mut || xorshift(rng),

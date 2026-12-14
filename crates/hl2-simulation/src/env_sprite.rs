@@ -49,7 +49,8 @@ struct Sprite {
     proxy: f32,
     /// kRenderFxNoDissipation: no distance fade or growth.
     steady: bool,
-    color: [f32; 3],
+    rgb: [f32; 3],
+    alpha: u8,
     on: bool,
 }
 
@@ -98,7 +99,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
     let (material, mode, variant) = sprite_material(e)?;
     let rgb = modkit_core::parse_vec3(e.get("rendercolor").unwrap_or("255 255 255"))
         .unwrap_or(Vec3::splat(255.));
-    let alpha = number(e, "renderamt", 255.).clamp(0., 255.) / 255.;
+    let alpha = number(e, "renderamt", 255.).round().clamp(0., 255.) as u8;
     let named = e.get("targetname").is_some_and(|n| !n.is_empty());
     Some(Sprite {
         draw_key: variant.material_key(&material),
@@ -109,7 +110,8 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
         mode,
         proxy: proxy_size(e),
         steady: number(e, "renderfx", 0.) as u8 == NO_DISSIPATION,
-        color: (rgb / 255. * alpha).to_array(),
+        rgb: (rgb / 255.).to_array(),
+        alpha,
         on: !named || number(e, "spawnflags", 0.) as u32 & STARTON != 0,
     })
 }
@@ -142,24 +144,32 @@ impl EnvSprites {
     pub fn quads(
         &self,
         (eye, right, up): (Vec3, Vec3, Vec3),
+        (render_fx, time): (&crate::render_fx::RenderFxTable, f64),
         position: impl Fn(usize) -> Option<(Vec3, Quat)>,
         size: impl Fn(&str) -> Option<(f32, f32, Orientation)>,
         visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
+        let forward = up.cross(right);
         for (&id, s) in &self.sprites {
             let (Some((center, rotation)), Some((width, height, orientation))) =
                 (s.on.then(|| position(id)).flatten(), size(&s.material))
             else {
                 continue;
             };
+            let fx_alpha = render_fx
+                .blend(id, time, Some((center - eye).dot(forward)))
+                .unwrap_or(s.alpha);
+            if fx_alpha == 0 {
+                continue;
+            }
             let Some((right, up)) = orientation.axes(center - eye, rotation, right, up) else {
                 continue;
             };
             let distance = center.distance(eye);
-            let (mut scale, mut blend) = (s.scale, 1.);
+            let (mut scale, mut blend) = (s.scale, f32::from(fx_alpha) / 255.);
             if s.mode != ADD {
-                blend = visible(center, s.proxy, width / height.max(1.));
+                blend *= visible(center, s.proxy, width / height.max(1.));
                 if distance <= 0. || blend <= 0. {
                     continue;
                 }
@@ -171,7 +181,7 @@ impl EnvSprites {
                 }
             }
             let color = s
-                .color
+                .rgb
                 .map(|c| (c * blend * 255.).round().clamp(0., 255.) as u8);
             if color == [0; 3] {
                 continue;
@@ -309,11 +319,12 @@ mod tests {
         );
         let mut sprites = EnvSprites::default();
         sprites.spawn(&world);
+        let fx = crate::render_fx::RenderFxTable::default();
         let view = (Vec3::ZERO, Vec3::Y, Vec3::Z);
         let at = |id: usize| Some((world.entities[id].origin(), Quat::IDENTITY));
         let size = |_: &str| Some((32., 32., Orientation::Parallel));
         let mut out = Vec::new();
-        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
         // Only the unnamed additive one shows, half bright, 32 units across.
         assert_eq!(out.len(), 1);
         assert_eq!(
@@ -324,7 +335,7 @@ mod tests {
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
         assert!(sprites.input(0, "showsprite"));
         out.clear();
-        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
         // The glow at 400 units is twice its texture size, without depth test.
         let glow = out
             .iter()
@@ -334,6 +345,7 @@ mod tests {
         out.clear();
         sprites.quads(
             view,
+            (&fx, 0.),
             at,
             size,
             |p, _, _| u8::from(p.z > 50.) as f32,
@@ -343,7 +355,7 @@ mod tests {
         // kRenderFxNoDissipation keeps the world size.
         sprites.sprites.get_mut(&0).expect("glow").steady = true;
         out.clear();
-        sprites.quads(view, at, size, |_, _, _| 1., &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
         let glow = out
             .iter()
             .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
@@ -351,11 +363,53 @@ mod tests {
         assert!((glow.positions[2].y - glow.positions[0].y - 32.).abs() < 1e-3);
         let full = glow.color[0];
         out.clear();
-        sprites.quads(view, at, size, |_, _, _| 0.5, &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 0.5, &mut out);
         let dim = out
             .iter()
             .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .unwrap();
         assert!(dim.color[0].abs_diff(full / 2) <= 1);
+    }
+
+    #[test]
+    fn strobe_and_pulse_sprites_follow_render_fx() {
+        let world = World {
+            entities: vec![sprite(&[
+                ("model", "sprites/glow01.spr"),
+                ("rendermode", "5"),
+                ("renderamt", "200"),
+                ("renderfx", "10"),
+                ("origin", "100 0 0"),
+            ])],
+            ..Default::default()
+        };
+        let mut sprites = EnvSprites::default();
+        sprites.spawn(&world);
+        let mut fx = crate::render_fx::RenderFxTable::default();
+        fx.spawn(&world);
+        let view = (Vec3::ZERO, Vec3::Y, Vec3::Z);
+        let at = |id: usize| Some((world.entities[id].origin(), Quat::IDENTITY));
+        let size = |_: &str| Some((32., 32., Orientation::Parallel));
+        let mut out = Vec::new();
+        sprites.quads(
+            view,
+            (&fx, std::f64::consts::FRAC_PI_2 / 16.),
+            at,
+            size,
+            |_, _, _| 1.,
+            &mut out,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].color, [200, 200, 200, 255]);
+        out.clear();
+        sprites.quads(
+            view,
+            (&fx, 3. * std::f64::consts::FRAC_PI_2 / 16.),
+            at,
+            size,
+            |_, _, _| 1.,
+            &mut out,
+        );
+        assert!(out.is_empty());
     }
 }
