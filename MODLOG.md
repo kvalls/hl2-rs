@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — `trigger_waterydeath` and `trigger_weapon_strip`
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `DMG_GENERIC = 0`, `DamageInfo::no_skill_scale`, `DamageInfo::new`, `DamageInfo::self_generic`, and `impl From<projectiles::Damage> for DamageInfo` in `crates/hl2-simulation/src/player_damage.rs` so self-inflicted `DMG_GENERIC` bypasses skill scaling (`CHL2_Player::OnTakeDamage`), updating `DamageInfo` sites across `hl2-simulation` and `hl2-bevy`. Extracted `Inventory::strip_weapons` (`crates/hl2-simulation/src/gameplay/strip.rs`, preserving suit, armor, and reserve ammo and shared with `remove_all_items`) and `Inventory::take_weapon` (`crates/hl2-simulation/src/gameplay/pickups.rs`, tightening `crates/hl2-simulation/src/gameplay.rs` `2422 -> 2391`, `tick` `148 -> 121`, and `apply_projectile_damage` `190 -> 186` in `scripts/checks/architecture-baseline.json`). Implemented `trigger_weapon_strip` (`parse_bool_key` handling `"Yes"`/`"No"`/`"1"`/`"0"`, `prevent_weapon_pickup` across enter/exit/disable/kill, `OnTrigger`/filters) and `trigger_waterydeath` (`WATERY_DEATH_SOUNDS`, `0.3` s escalating self-`DMG_GENERIC` `2 -> 4 -> ... -> 15` for player, `15.0` without mutating player pain for living NPCs/damageable props, and `PatchOp::Play` / `0.5` s `PatchOp::FadeOut` on `coast.leech_bites_loop` and `coast.leech_water_churn_loop` across enter/exit/disable/death/kill) in `crates/hl2-simulation/src/entities/{triggers,touch,parenting}.rs` and `entities.rs`, wired `strip_weapons` and `class_sound_cues` preload in `crates/hl2-bevy/src/gameplay/{player_outcome.rs}`, `gameplay.rs`, and `audio/late.rs`. Added unit tests (`player_damage.rs`, `strip.rs`, `brush_triggers.rs`) and owned-map tests (`watery_death_leech_loops_are_prepared_for_d2_coast_01` in `audio/preparation.rs` and `owned_coast_and_citadel_hazard_triggers` in `simulation.rs`).
+- Why — `trigger_waterydeath` (`d2_coast_01`) and `trigger_weapon_strip` (`d3_citadel_03`) previously did nothing when touched (`player_weaponstrip` only worked via entity I/O).
+- Tested how — `hl2-simulation` unit tests (`brush_triggers`, `player_damage`, `strip`), owned-install `d2_coast_01` & `d3_citadel_03` tests (`cargo test -p hl2-bevy --lib -- --ignored owned_coast_and_citadel_hazard_triggers watery_death_leech_loops_are_prepared_for_d2_coast_01`), `bash scripts/checks/validate.sh` (with tightened `gameplay.rs` baselines and raised `min_tests` for `hl2-bevy` `406` and `hl2-simulation` `1114`), and isolation check.
+- Result — All workspace unit tests, `validate.sh` (architecture guardrails, `151` Python tests, `4` plugin builds, strict Clippy, `rustfmt`), isolation check, and owned `d2_coast_01`/`d3_citadel_03` trigger + audio-preload checks pass.
+- Still broken or not tested — Visual `ent_watery_leech` swarm models, world-dropped weapon entities (instead of silent strip), NPC weapon stripping, live unmuted playthrough, full replays, and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md`.
+
 ## 2026-12-14 — `Modulate` shader (`$mod2x` and `$writez`)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

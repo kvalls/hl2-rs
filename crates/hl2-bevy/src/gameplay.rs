@@ -815,6 +815,9 @@ impl Gameplay {
         self.apply_motion_changes(physics);
         if let Some(remove_suit) = self.scene.strip_player.take() {
             self.strip_player(physics, remove_suit);
+            self.scene.strip_weapons = false;
+        } else if std::mem::take(&mut self.scene.strip_weapons) {
+            self.strip_weapons(physics);
         }
         self.tick_npc_makers(physics, player, eye, direction);
         self.inventory.water_level = if fly {

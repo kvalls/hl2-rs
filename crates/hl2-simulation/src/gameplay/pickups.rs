@@ -20,6 +20,39 @@ impl Inventory {
         weapons.contains_key(class) && !self.pickup_blocked.contains(class)
     }
 
+    /// Collects a world weapon entity (`weapon_*`) or refills reserve ammo from it.
+    pub(super) fn take_weapon(
+        &mut self,
+        entity: &modkit_core::Entity,
+        weapons: &BTreeMap<String, Weapon>,
+        scene: &crate::entities::Scene,
+    ) -> bool {
+        let class = entity.class();
+        if scene.prevent_weapon_pickup() || !self.takes_weapon(class, weapons) {
+            return false;
+        }
+        let w = &weapons[class];
+        if !self.owned.contains_key(class) {
+            self.give(class, weapons, scene.time);
+            // Weapon_Equip keeps the weapon's own clip (an NPC's drop was refilled by Weapon_Drop).
+            if let Some(clip) = entity
+                .get("ammo")
+                .and_then(|v| v.parse::<i32>().ok())
+                .filter(|_| w.magazine > 0)
+            {
+                self.owned
+                    .insert(class.to_owned(), clip.clamp(0, w.magazine));
+            }
+            true
+        } else {
+            let ammo = entity
+                .get("ammo")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(w.default_clip);
+            self.give_ammo(&w.ammo_type, ammo, weapons) > 0
+        }
+    }
+
     /// An item (not a weapon) the player takes on touch or through `give`: ammunition, the
     /// suit, health and batteries (the SDK items' MyTouch). `Some(false)` when the player does
     /// not need it, so it stays where it lies; `None` when `class` is not such an item.

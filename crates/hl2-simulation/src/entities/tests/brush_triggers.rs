@@ -338,3 +338,169 @@ fn dust_cloud_start_disabled_turn_on_and_drain() {
     advance(&mut scene, 70);
     assert_eq!(count(&scene), 0);
 }
+
+#[test]
+fn trigger_weapon_strip_strips_weapons_blocks_pickup_until_exit_and_honors_kill_weapons() {
+    let world = box_world(vec![
+        entity(
+            "trigger_weapon_strip",
+            "strip_keep",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "1"),
+                ("KillWeapons", "No"),
+                ("filtername", "only_player"),
+                ("OnStartTouch", "relay,Trigger,,1000,-1"),
+            ],
+        ),
+        entity(
+            "filter_activator_name",
+            "only_player",
+            &[("filtername", "!player")],
+        ),
+        entity(
+            "trigger_weapon_strip",
+            "strip_kill",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "1"),
+                ("StartDisabled", "1"),
+                ("KillWeapons", "Yes"),
+            ],
+        ),
+        entity("logic_relay", "relay", &[]),
+    ]);
+    let mut scene = Scene::new(&world);
+
+    // Entering `strip_keep` requests weapon strip and holds prevent_weapon_pickup until exit.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    assert!(scene
+        .queue
+        .iter()
+        .any(|p| p.target == "relay" && p.activator == crate::entities::PLAYER));
+
+    // Staying inside does not keep re-stripping every tick.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.strip_weapons);
+    assert!(scene.prevent_weapon_pickup());
+
+    // Disabling clears the touch and re-allows pickups (input delivers at end of tick 1,
+    // trigger updates on tick 2).
+    scene.send(0, "Disable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // Re-enabling re-triggers strip, and leaving clears prevent_weapon_pickup.
+    scene.send(0, "Enable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    scene.tick(&world, Vec3::new(200., 0., 0.), 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // remove_entity while touching clears prevent_weapon_pickup cleanly.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    scene.send(0, "Kill", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // KillWeapons = "Yes" strips weapons without blocking pickups while inside.
+    scene.send(2, "Enable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(scene.strip_weapons);
+    assert!(!scene.prevent_weapon_pickup());
+}
+
+#[test]
+fn trigger_waterydeath_escalates_self_damage_bites_npcs_and_controls_leech_loops() {
+    use crate::player_damage::DMG_GENERIC;
+    use crate::sounds::PatchOp;
+
+    let world = box_world(vec![
+        entity(
+            "trigger_waterydeath",
+            "leeches",
+            &[("model", "*1"), ("spawnflags", "15")],
+        ),
+        entity("npc_metropolice", "cop", &[("origin", "0 0 0")]),
+        entity("prop_dynamic", "decor", &[("origin", "0 0 0")]),
+    ]);
+    let mut scene = Scene::new(&world);
+
+    // Entry starts both leech loops without dealing an immediate bite.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(scene.player_damage.is_empty());
+    for cue in crate::entities::WATERY_DEATH_SOUNDS {
+        assert!(scene.sounds.iter().any(|s| {
+            s.name == cue
+                && s.patch
+                    == Some(PatchOp::Play {
+                        volume: 1.,
+                        pitch: 100.,
+                    })
+        }));
+    }
+
+    // Bites fire every 0.3 s, escalating 2 -> 4 -> 6 -> 8 -> 10 -> 12 -> 14 -> 15 -> 15
+    // using unscaled self-DMG_GENERIC, while living NPCs take 15 and non-damageable props none.
+    let mut bites = Vec::new();
+    let mut npc_bites = 0;
+    for _ in 0..180 {
+        scene.sounds.clear();
+        scene.player_damage.clear();
+        scene.entity_damage.clear();
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        for d in &scene.player_damage {
+            assert_eq!(d.kind, DMG_GENERIC);
+            assert!(d.no_skill_scale);
+            bites.push(d.amount);
+        }
+        assert!(scene.entity_damage.iter().all(|d| {
+            d.target == crate::projectiles::DamageTarget::Entity(1) && d.amount == 15.
+        }));
+        npc_bites += scene.entity_damage.len();
+    }
+    assert_eq!(bites, vec![2., 4., 6., 8., 10., 12., 14., 15., 15.]);
+    assert_eq!(npc_bites, 9);
+
+    // Leaving fades out both looping sounds and resets pain on re-entry.
+    scene.sounds.clear();
+    scene.tick(&world, Vec3::new(200., 0., 0.), 0.015);
+    for cue in crate::entities::WATERY_DEATH_SOUNDS {
+        assert!(scene
+            .sounds
+            .iter()
+            .any(|s| s.name == cue && s.patch == Some(PatchOp::FadeOut { seconds: 0.5 })));
+    }
+    scene.sounds.clear();
+    scene.player_damage.clear();
+    for _ in 0..21 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    assert_eq!(
+        scene
+            .player_damage
+            .iter()
+            .map(|d| d.amount)
+            .collect::<Vec<_>>(),
+        vec![2.]
+    );
+
+    // Player death stops the loops cleanly.
+    scene.sounds.clear();
+    scene.player_dead = true;
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    for cue in crate::entities::WATERY_DEATH_SOUNDS {
+        assert!(scene
+            .sounds
+            .iter()
+            .any(|s| s.name == cue && s.patch == Some(PatchOp::FadeOut { seconds: 0.5 })));
+    }
+}

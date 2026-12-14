@@ -350,14 +350,7 @@ fn fall_damage_and_armor_exceptions_follow_sdk() {
     use crate::player_damage::{DamageInfo, PlayerDamage, DMG_BULLET, DMG_FALL};
     let mut damage = PlayerDamage::default();
     let mut hit = |inv: &mut Inventory, amount, kind| {
-        damage.take(
-            inv,
-            DamageInfo {
-                amount,
-                kind,
-                inflictor: glam::Vec3::ZERO,
-            },
-        )
+        damage.take(inv, DamageInfo::new(amount, kind, glam::Vec3::ZERO))
     };
     assert_eq!(hit(&mut inv, 30., DMG_FALL), 30.);
     assert_eq!(inv.armor, 50.);

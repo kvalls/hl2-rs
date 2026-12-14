@@ -8,6 +8,7 @@ use crate::gameplay::Inventory;
 use glam::Vec3;
 use serde::Serialize;
 
+pub const DMG_GENERIC: u32 = 0;
 pub const DMG_CRUSH: u32 = 1 << 0;
 pub const DMG_BULLET: u32 = 1 << 1;
 pub const DMG_SLASH: u32 = 1 << 2;
@@ -58,12 +59,39 @@ pub const FFADE_STAYOUT: u32 = 0x8;
 pub const FFADE_PURGE: u32 = 0x10;
 
 /// One CTakeDamageInfo aimed at the local player.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct DamageInfo {
     pub amount: f32,
     pub kind: u32,
     /// The inflictor's GetAbsOrigin; the world (falls) is at the origin.
     pub inflictor: Vec3,
+    /// Self-inflicted DMG_GENERIC bypasses skill scaling (`CHL2_Player::OnTakeDamage`).
+    pub no_skill_scale: bool,
+}
+impl DamageInfo {
+    pub const fn new(amount: f32, kind: u32, inflictor: Vec3) -> Self {
+        Self {
+            amount,
+            kind,
+            inflictor,
+            no_skill_scale: false,
+        }
+    }
+
+    /// Damage the player inflicts on themselves (`DMG_GENERIC`, attacker == inflictor == self).
+    pub const fn self_generic(amount: f32, inflictor: Vec3) -> Self {
+        Self {
+            amount,
+            kind: DMG_GENERIC,
+            inflictor,
+            no_skill_scale: true,
+        }
+    }
+}
+impl From<crate::projectiles::Damage> for DamageInfo {
+    fn from(damage: crate::projectiles::Damage) -> Self {
+        Self::new(damage.amount, damage.kind, damage.origin)
+    }
 }
 
 /// A ScreenFade message (UTIL_ScreenFade or env_fade).
@@ -188,11 +216,7 @@ impl PlayerDamage {
             return None;
         }
         b.hurt_at = now + 1.;
-        Some(DamageInfo {
-            amount: 10.,
-            kind: DMG_DROWN,
-            inflictor: Vec3::ZERO,
-        })
+        Some(DamageInfo::new(10., DMG_DROWN, Vec3::ZERO))
     }
 }
 
@@ -268,7 +292,9 @@ impl PlayerDamage {
         let bits = info.kind;
         let mut amount = info.amount;
         // CHL2_Player::OnTakeDamage -> CHalfLife2::AdjustPlayerDamageTaken.
-        if bits & (DMG_DROWN | DMG_CRUSH | DMG_FALL | DMG_POISON | DMG_SNIPER) == 0 {
+        if !info.no_skill_scale
+            && bits & (DMG_DROWN | DMG_CRUSH | DMG_FALL | DMG_POISON | DMG_SNIPER) == 0
+        {
             amount *= self.take_scale;
         }
         // CBasePlayer::OnTakeDamage: no damage, or already dead.
@@ -350,14 +376,7 @@ impl PlayerDamage {
                 inv.health - 1.
             };
             if inv.health > 1. && amount > 0. {
-                self.take(
-                    inv,
-                    DamageInfo {
-                        amount,
-                        kind,
-                        inflictor,
-                    },
-                );
+                self.take(inv, DamageInfo::new(amount, kind, inflictor));
             }
         }
     }
@@ -561,11 +580,7 @@ mod tests {
         inv
     }
     fn hit(amount: f32, kind: u32) -> DamageInfo {
-        DamageInfo {
-            amount,
-            kind,
-            inflictor: Vec3::new(10., 0., 0.),
-        }
+        DamageInfo::new(amount, kind, Vec3::new(10., 0., 0.))
     }
 
     #[test]
@@ -576,6 +591,16 @@ mod tests {
         assert_eq!(damage.take(&mut inv, hit(10., DMG_BULLET)), 20.);
         assert_eq!(damage.take(&mut inv, hit(10., DMG_FALL)), 10.);
         assert_eq!(damage.take(&mut inv, hit(10., DMG_CRUSH)), 10.);
+        assert_eq!(damage.take(&mut inv, hit(5., DMG_GENERIC)), 10.);
+        assert_eq!(
+            damage.take(&mut inv, DamageInfo::self_generic(5., Vec3::ZERO)),
+            5.
+        );
+        let mut easy = PlayerDamage::with_skill(1, None);
+        assert_eq!(
+            easy.take(&mut inv, DamageInfo::self_generic(5., Vec3::ZERO)),
+            5.
+        );
         // The owned skill.cfg has no override: skill 2 keeps the ConVar default.
         assert_eq!(
             PlayerDamage::with_skill(2, Some("sk_plr_dmg_crowbar 10")).take_scale,

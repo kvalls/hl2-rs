@@ -29,6 +29,7 @@ mod touch;
 mod tracktrain;
 mod triggers;
 pub use gun_aim::GunAim;
+pub use triggers::WATERY_DEATH_SOUNDS;
 mod turning;
 mod types;
 use turning::{angle_diff, clamp_yaw};
@@ -413,6 +414,10 @@ pub struct Scene {
     pub player_dead: bool,
     /// `player_weaponstrip` stripped the player this tick (`Some(true)` removes suit and armor).
     pub strip_player: Option<bool>,
+    /// `trigger_weapon_strip` stripped the player's weapons this tick (preserving suit/ammo).
+    pub strip_weapons: bool,
+    weapon_strip_holders: BTreeSet<usize>,
+    watery_death: BTreeMap<usize, triggers::WateryDeathState>,
     pub flashlight: crate::flashlight::PlayerFlashlight,
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
@@ -768,6 +773,10 @@ impl Scene {
             color_correction: crate::color_correction::ColorCorrection::new(world),
             ..Default::default()
         }
+    }
+    /// Whether a `trigger_weapon_strip` is currently preventing weapon pickup.
+    pub fn prevent_weapon_pickup(&self) -> bool {
+        !self.weapon_strip_holders.is_empty()
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {

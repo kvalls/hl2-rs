@@ -383,4 +383,25 @@ mod tests {
         super::collect_weapon_cues(&game, &mut cues);
         assert!(cues.contains("Weapon_Pistol.NPC_Single"));
     }
+
+    #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn watery_death_leech_loops_are_prepared_for_d2_coast_01() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let coast = crate::assets::load(&root, "hl2", "d2_coast_01").unwrap();
+        let plan = super::PreparedAudio::plan(&vfs, &coast.gameplay);
+        for cue in hl2_simulation::entities::WATERY_DEATH_SOUNDS {
+            assert!(
+                !plan.library.errors.contains_key(cue),
+                "unexpected audio error for {cue}: {:?}",
+                plan.library.errors.get(cue)
+            );
+            let waves = plan.library.all_alternatives(cue).expect(cue);
+            assert!(
+                waves.iter().all(|w| plan.paths.contains(w)),
+                "missing preloaded wave for {cue}: {waves:?}"
+            );
+        }
+    }
 }

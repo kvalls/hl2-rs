@@ -4,6 +4,31 @@ use super::{number, HurtState, Scene, PLAYER};
 use crate::trains::{BodyPush, BodyTeleport, Teleport};
 use glam::Vec3;
 use modkit_core::{parse_vec3, Entity, World};
+use std::collections::BTreeMap;
+
+/// Repeating looping soundscript cues played on the player inside `trigger_waterydeath`.
+pub const WATERY_DEATH_SOUNDS: [&str; 2] =
+    ["coast.leech_bites_loop", "coast.leech_water_churn_loop"];
+
+const WD_KILLTIME_NEXT_BITE: f64 = 0.3;
+const WD_PAINVALUE_STEP: f32 = 2.0;
+const WD_MAX_DAMAGE: f32 = 15.0;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct WateryDeathState {
+    kill_times: BTreeMap<usize, f64>,
+    pain_value: f32,
+    player_sounds_active: bool,
+}
+
+fn parse_bool_key(e: &Entity, key: &str) -> bool {
+    e.get(key).is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1"
+            || trimmed.eq_ignore_ascii_case("yes")
+            || trimmed.eq_ignore_ascii_case("true")
+    })
+}
 
 fn parse_angles(e: &Entity, key: &str) -> Vec3 {
     parse_vec3(e.get(key).unwrap_or("0 0 0")).unwrap_or(Vec3::ZERO)
@@ -91,11 +116,12 @@ impl Scene {
             return false;
         }
         if player {
-            self.player_damage.push(crate::player_damage::DamageInfo {
-                amount,
-                kind,
-                inflictor: self.states[id].origin,
-            });
+            self.player_damage
+                .push(crate::player_damage::DamageInfo::new(
+                    amount,
+                    kind,
+                    self.states[id].origin,
+                ));
             self.fire(id, "OnHurtPlayer", usize::MAX);
         } else {
             self.entity_damage.push(crate::projectiles::Damage {
@@ -254,5 +280,131 @@ impl Scene {
         touchers
             .retain(|&other| other == PLAYER || self.states.get(other).is_some_and(|s| !s.killed));
         self.states[id].touchers = touchers;
+    }
+
+    /// SDK CTriggerWeaponStrip: strips player weapons on entry (keeping suit/ammo unless
+    /// KillWeapons isn't involved—here both remove weapons) and blocks weapon pickup until exit.
+    pub(super) fn trigger_weapon_strip(
+        &mut self,
+        world: &World,
+        id: usize,
+        entered: &[usize],
+        left: &[usize],
+    ) {
+        let kill_weapons = parse_bool_key(self.ent(world, id), "KillWeapons");
+        if entered.contains(&PLAYER) {
+            if kill_weapons {
+                self.strip_weapons = true;
+            } else if !self.prevent_weapon_pickup() {
+                self.strip_weapons = true;
+                self.weapon_strip_holders.insert(id);
+            }
+        }
+        if left.contains(&PLAYER) {
+            self.weapon_strip_holders.remove(&id);
+        }
+    }
+
+    fn emit_watery_death_sounds(&mut self, id: usize, op: crate::sounds::PatchOp) {
+        for cue in WATERY_DEATH_SOUNDS {
+            self.sounds
+                .push(crate::sounds::SoundRequest::patch(cue, id as u64, op));
+        }
+    }
+
+    /// SDK CTriggerWateryDeath: plays leech loops on player entry/exit and deals escalating
+    /// self-inflicted DMG_GENERIC bites every 0.3 s (2 -> 15 for player, 15 for others).
+    pub(super) fn trigger_waterydeath(
+        &mut self,
+        _world: &World,
+        id: usize,
+        enabled: bool,
+        entered: &[usize],
+        left: &[usize],
+    ) {
+        let mut state = self.watery_death.remove(&id).unwrap_or_default();
+        for &other in left {
+            state.kill_times.remove(&other);
+            if other == PLAYER && state.player_sounds_active {
+                state.player_sounds_active = false;
+                self.emit_watery_death_sounds(id, crate::sounds::PatchOp::FadeOut { seconds: 0.5 });
+            }
+        }
+        if self.player_dead && state.player_sounds_active {
+            state.player_sounds_active = false;
+            state.kill_times.remove(&PLAYER);
+            self.emit_watery_death_sounds(id, crate::sounds::PatchOp::FadeOut { seconds: 0.5 });
+        }
+        if enabled {
+            for &other in entered {
+                state.pain_value = 0.;
+                state
+                    .kill_times
+                    .insert(other, self.time + WD_KILLTIME_NEXT_BITE);
+                if other == PLAYER && !self.player_dead && !state.player_sounds_active {
+                    state.player_sounds_active = true;
+                    self.emit_watery_death_sounds(
+                        id,
+                        crate::sounds::PatchOp::Play {
+                            volume: 1.0,
+                            pitch: 100.0,
+                        },
+                    );
+                }
+            }
+            let touchers = self.states[id].touchers.clone();
+            for other in touchers {
+                let alive = if other == PLAYER {
+                    !self.player_dead
+                } else {
+                    self.states.get(other).is_some_and(|s| !s.killed)
+                };
+                if !alive {
+                    continue;
+                }
+                if state
+                    .kill_times
+                    .get(&other)
+                    .is_some_and(|&kill_time| self.time >= kill_time - 1e-6)
+                {
+                    if other == PLAYER {
+                        state.pain_value =
+                            (state.pain_value + WD_PAINVALUE_STEP).min(WD_MAX_DAMAGE);
+                        self.player_damage
+                            .push(crate::player_damage::DamageInfo::self_generic(
+                                state.pain_value,
+                                self.player_feet,
+                            ));
+                    } else {
+                        let direction = (self.states[other].origin - self.states[id].origin)
+                            .normalize_or_zero();
+                        self.entity_damage.push(crate::projectiles::Damage {
+                            target: crate::projectiles::DamageTarget::Entity(other),
+                            amount: WD_MAX_DAMAGE,
+                            kind: crate::player_damage::DMG_GENERIC,
+                            dissolve: false,
+                            direction,
+                            origin: self.states[other].origin,
+                            attacker: crate::projectiles::Attacker::None,
+                        });
+                    }
+                    state
+                        .kill_times
+                        .insert(other, self.time + WD_KILLTIME_NEXT_BITE);
+                }
+            }
+        }
+        if !state.kill_times.is_empty() || state.player_sounds_active {
+            self.watery_death.insert(id, state);
+        }
+    }
+
+    pub(super) fn cleanup_hazard_trigger(&mut self, id: usize) {
+        self.weapon_strip_holders.remove(&id);
+        if let Some(state) = self.watery_death.remove(&id) {
+            if state.player_sounds_active {
+                self.emit_watery_death_sounds(id, crate::sounds::PatchOp::FadeOut { seconds: 0.5 });
+            }
+        }
     }
 }

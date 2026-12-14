@@ -63,11 +63,11 @@ impl Gameplay {
             if hit.damage > 0. {
                 self.scene
                     .player_damage
-                    .push(hl2_simulation::player_damage::DamageInfo {
-                        amount: hit.damage,
-                        kind: hl2_simulation::player_damage::DMG_CLUB,
-                        inflictor: self.scene.states[hit.attacker].origin,
-                    });
+                    .push(hl2_simulation::player_damage::DamageInfo::new(
+                        hit.damage,
+                        hl2_simulation::player_damage::DMG_CLUB,
+                        self.scene.states[hit.attacker].origin,
+                    ));
             }
             self.player_impulse += hit.impulse;
             if let Some(fade) = hit.fade {

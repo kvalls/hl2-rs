@@ -1737,11 +1737,7 @@ mod tests {
         );
         assert!(light.on);
 
-        let info = || hl2_simulation::player_damage::DamageInfo {
-            amount: 10.,
-            kind: 0,
-            inflictor: glam::Vec3::ZERO,
-        };
+        let info = || hl2_simulation::player_damage::DamageInfo::new(10., 0, glam::Vec3::ZERO);
         let mut player = Player::new(glam::Vec3::ZERO);
         game.scene.player_damage.push(info());
         assert!(!game.player_outcome(&mut player));
@@ -1896,5 +1892,125 @@ mod tests {
         assert!(!crowbar_req.equip);
         assert!(!crowbar_req.priority);
         assert_eq!(game.inventory.active, "weapon_smg1");
+    }
+
+    fn trigger_center(game: &crate::gameplay::Gameplay, class: &str) -> (usize, glam::Vec3) {
+        let id = game
+            .world
+            .entities
+            .iter()
+            .position(|e| e.class() == class)
+            .unwrap_or_else(|| panic!("missing {class}"));
+        let model = game.world.entities[id]
+            .get("model")
+            .and_then(|s| s.strip_prefix('*'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .expect("trigger brush model");
+        let bm = game
+            .world
+            .brush_models
+            .iter()
+            .find(|m| m.id == model)
+            .expect("brush model");
+        let local = bm
+            .brushes
+            .first()
+            .and_then(|brush| {
+                let axis = |dir: glam::Vec3| {
+                    brush
+                        .planes
+                        .iter()
+                        .find(|p| (p.normal - dir).length_squared() < 1e-4)
+                        .map(|p| p.distance)
+                };
+                let (x0, x1) = (-axis(-glam::Vec3::X)?, axis(glam::Vec3::X)?);
+                let (y0, y1) = (-axis(-glam::Vec3::Y)?, axis(glam::Vec3::Y)?);
+                let (z0, z1) = (-axis(-glam::Vec3::Z)?, axis(glam::Vec3::Z)?);
+                Some(glam::Vec3::new(x0 + x1, y0 + y1, z0 + z1) * 0.5)
+            })
+            .unwrap_or_else(|| (bm.mins + bm.maxs) * 0.5);
+        let state = &game.scene.states[id];
+        (id, state.rotation * local + state.origin)
+    }
+
+    fn verify_coast_watery_death(root: &std::path::Path) {
+        let mut coast = crate::assets::load(root, "hl2", "d2_coast_01").unwrap();
+        let game = &mut coast.gameplay;
+        let (_, center) = trigger_center(game, "trigger_waterydeath");
+        game.inventory.suit = true;
+        game.inventory.health = 100.;
+        game.inventory.armor = 0.;
+        game.player_damage.take_scale = 2.0; // Hard skill must NOT double self-DMG_GENERIC.
+        let mut physics = hl2_simulation::physics::Physics::default();
+        let mut player = Player::new(center + glam::Vec3::Z * 28.);
+        let mut saw_play = false;
+        for _ in 0..42 {
+            game.sound_requests.clear();
+            game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+            saw_play |= game
+                .sound_requests
+                .iter()
+                .any(|s| s.name == "coast.leech_bites_loop" && s.patch.is_some());
+            game.player_outcome(&mut player);
+        }
+        assert!(
+            saw_play,
+            "leech loop did not start inside trigger_waterydeath"
+        );
+        assert_eq!(game.inventory.health, 94.);
+        player.feet = glam::Vec3::new(0., 0., 2000.);
+        game.sound_requests.clear();
+        game.tick(&mut physics, &player, player.feet, glam::Vec3::X, false);
+        for cue in hl2_simulation::entities::WATERY_DEATH_SOUNDS {
+            assert!(game.sound_requests.iter().any(|s| {
+                s.name == cue
+                    && s.patch == Some(hl2_simulation::sounds::PatchOp::FadeOut { seconds: 0.5 })
+            }));
+        }
+    }
+
+    fn verify_citadel_weapon_strip(root: &std::path::Path) {
+        let mut citadel = crate::assets::load(root, "hl2", "d3_citadel_03").unwrap();
+        let game = &mut citadel.gameplay;
+        let (strip_id, center) = trigger_center(game, "trigger_weapon_strip");
+        game.inventory.suit = true;
+        game.inventory.armor = 50.;
+        game.inventory
+            .give("weapon_smg1", &game.weapons, game.scene.time);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 90);
+        let mut player = Player::new(center + glam::Vec3::Z * 28.);
+        let mut physics = hl2_simulation::physics::Physics::default();
+
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        assert!(game.inventory.owned.contains_key("weapon_smg1"));
+        assert!(!game.scene.prevent_weapon_pickup());
+
+        game.scene.send(strip_id, "Enable", "");
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        assert!(game.inventory.owned.is_empty());
+        assert!(game.inventory.suit);
+        assert_eq!(game.inventory.armor, 50.);
+        assert_eq!(game.inventory.reserve_ammo.get("SMG1"), Some(&90));
+        assert!(game.scene.prevent_weapon_pickup());
+
+        player.feet = glam::Vec3::new(0., 0., -2000.);
+        game.tick(&mut physics, &player, player.feet, glam::Vec3::X, false);
+        assert!(!game.scene.prevent_weapon_pickup());
+    }
+
+    #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn owned_coast_and_citadel_hazard_triggers() {
+        let Ok(root) = source_assets::install::discover() else {
+            return;
+        };
+        if !root.join("hl2/maps/d2_coast_01.bsp").is_file()
+            || !root.join("hl2/maps/d3_citadel_03.bsp").is_file()
+        {
+            return;
+        }
+        verify_coast_watery_death(&root);
+        verify_citadel_weapon_strip(&root);
     }
 }

@@ -16,15 +16,9 @@ impl Inventory {
         self.give_ammo("AR2AltFire", 5, weapons);
     }
 
-    /// Strips all weapons, active viewmodel/weapon state, and reserve ammo; when
-    /// `remove_suit` is set, removes the HEV suit and resets armor to 0.
-    pub fn remove_all_items(
-        &mut self,
-        physics: &mut Physics,
-        scene: &mut Scene,
-        world: &World,
-        remove_suit: bool,
-    ) {
+    /// Releases any held object and strips all weapons without removing reserve ammo or suit
+    /// (`trigger_weapon_strip`).
+    pub fn strip_weapons(&mut self, physics: &mut Physics, scene: &mut Scene, world: &World) {
         if let Some(grab) = self.carry.take() {
             let touching = physics.entity_in_contact(grab.entity);
             grab.detach(physics, touching);
@@ -37,8 +31,6 @@ impl Inventory {
         self.owned.clear();
         self.active.clear();
         self.previous.clear();
-        self.pistol_ammo = 0;
-        self.reserve_ammo.clear();
         self.reload = None;
         self.empty_fire.clear();
         self.shotgun_need_pump = false;
@@ -56,6 +48,20 @@ impl Inventory {
         self.delayed_secondary_attack = false;
         self.holding_attack = false;
         self.attack_input = None;
+    }
+
+    /// Strips all weapons, active viewmodel/weapon state, and reserve ammo; when
+    /// `remove_suit` is set, removes the HEV suit and resets armor to 0.
+    pub fn remove_all_items(
+        &mut self,
+        physics: &mut Physics,
+        scene: &mut Scene,
+        world: &World,
+        remove_suit: bool,
+    ) {
+        self.strip_weapons(physics, scene, world);
+        self.pistol_ammo = 0;
+        self.reserve_ammo.clear();
         if remove_suit {
             self.suit = false;
             self.armor = 0.;
@@ -119,5 +125,25 @@ mod tests {
         assert_eq!(inventory.pistol_ammo, 0);
         assert!(!inventory.suit);
         assert_eq!(inventory.armor, 0.);
+    }
+
+    #[test]
+    fn strip_weapons_clears_weapons_but_keeps_suit_armor_and_reserve_ammo() {
+        let mut inventory = armed();
+        let mut physics = Physics::default();
+        let world = World::default();
+        let mut scene = Scene::new(&world);
+
+        inventory.strip_weapons(&mut physics, &mut scene, &world);
+        assert!(inventory.owned.is_empty());
+        assert!(inventory.active.is_empty());
+        assert!(inventory.previous.is_empty());
+        assert!(!inventory.shotgun_need_pump);
+        assert!(inventory.ar2_charge_until.is_none());
+        assert!(!inventory.delayed_attack);
+        assert!(inventory.suit);
+        assert_eq!(inventory.armor, 75.);
+        assert_eq!(inventory.pistol_ammo, 36);
+        assert_eq!(inventory.reserve_ammo.get("SMG1"), Some(&90));
     }
 }

@@ -373,11 +373,11 @@ impl Gameplay {
             self.ai.diagnostics.bullet_hits_on_player += 1;
             self.scene
                 .player_damage
-                .push(hl2_simulation::player_damage::DamageInfo {
+                .push(hl2_simulation::player_damage::DamageInfo::new(
                     amount,
-                    kind: hl2_simulation::player_damage::DMG_BULLET,
+                    hl2_simulation::player_damage::DMG_BULLET,
                     inflictor,
-                });
+                ));
         }
         for (hit, direction) in bullets.impacts {
             self.scene.shot_splash(hit.position, direction);

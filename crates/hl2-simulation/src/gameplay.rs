@@ -762,36 +762,9 @@ impl Inventory {
             {
                 continue;
             }
-            let taken = if let Some(taken) = self.take_item(e.class(), weapons) {
-                taken
-            } else {
-                match e.class() {
-                    class if self.takes_weapon(class, weapons) => {
-                        let w = &weapons[class];
-                        if !self.owned.contains_key(class) {
-                            self.give(class, weapons, scene.time);
-                            // Weapon_Equip keeps the weapon's own clip (an NPC's drop
-                            // was refilled by Weapon_Drop).
-                            if let Some(clip) = e
-                                .get("ammo")
-                                .and_then(|v| v.parse::<i32>().ok())
-                                .filter(|_| w.magazine > 0)
-                            {
-                                self.owned
-                                    .insert(class.to_owned(), clip.clamp(0, w.magazine));
-                            }
-                            true
-                        } else {
-                            let ammo = e
-                                .get("ammo")
-                                .and_then(|v| v.parse().ok())
-                                .unwrap_or(w.default_clip);
-                            self.give_ammo(&w.ammo_type, ammo, weapons) > 0
-                        }
-                    }
-                    _ => false,
-                }
-            };
+            let taken = self
+                .take_item(e.class(), weapons)
+                .unwrap_or_else(|| self.take_weapon(e, weapons, scene));
             if taken {
                 scene.fire(id, "OnPlayerTouch", usize::MAX);
                 scene.states[id].killed = true;
@@ -1364,11 +1337,7 @@ impl Inventory {
                 DamageTarget::Player => {
                     // Blasts reach the player through the SDK player damage path
                     // (skill, armor, HUD message); knockback is not modeled.
-                    scene.player_damage.push(crate::player_damage::DamageInfo {
-                        amount: damage.amount,
-                        kind: damage.kind,
-                        inflictor: damage.origin,
-                    });
+                    scene.player_damage.push(damage.into());
                 }
                 DamageTarget::Entity(id) => {
                     let Some(entity) = world.entities.get(id) else {

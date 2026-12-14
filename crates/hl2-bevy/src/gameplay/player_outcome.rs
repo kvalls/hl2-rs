@@ -54,11 +54,7 @@ impl Gameplay {
             let damage = hl2_simulation::gameplay::fall_damage(speed);
             if damage > 0. {
                 // CMoveHelperServer::PlayerFallingDamage: the world inflicts DMG_FALL.
-                infos.push(DamageInfo {
-                    amount: damage,
-                    kind: DMG_FALL,
-                    inflictor: Vec3::ZERO,
-                });
+                infos.push(DamageInfo::new(damage, DMG_FALL, Vec3::ZERO));
             }
         }
         for info in infos {
@@ -136,6 +132,15 @@ impl Gameplay {
         let world = self.world.clone();
         self.inventory
             .remove_all_items(physics, &mut self.scene, &world, remove_suit);
+        self.selection.pending = None;
+    }
+
+    /// Releases any held object and strips player weapons without removing suit or ammo
+    /// (`trigger_weapon_strip`).
+    pub(super) fn strip_weapons(&mut self, physics: &mut hl2_simulation::physics::Physics) {
+        let world = self.world.clone();
+        self.inventory
+            .strip_weapons(physics, &mut self.scene, &world);
         self.selection.pending = None;
     }
 
