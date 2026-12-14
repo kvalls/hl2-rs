@@ -354,6 +354,22 @@ pub(crate) fn make_material(
     material
 }
 
+/// Bit 64 marks a bound studio diffuse normal. The auxiliary vector can
+/// already hold a self-illumination Fresnel ramp on the same material.
+pub(super) fn bind_studio_normal(
+    material: &mut SourceMaterial,
+    definition: &MaterialData,
+    mask: Option<&Handle<Image>>,
+    plain: bool,
+) {
+    if let Some(normal) =
+        mask.filter(|_| !plain && definition.diffuse_bump && definition.envmap_bump)
+    {
+        material.envmap_mask = normal.clone();
+        material.envmap_saturation.w = (material.envmap_saturation.w as u32 | 64) as f32;
+    }
+}
+
 /// Binds the extra texture and turns on what needs it: the `$selfillummask` mode, or
 /// WorldVertexTransition's blend modulation. The envmap-mask-alpha self-illum needs its mask
 /// bound (it is only with a reflection), else it would glow everywhere.
@@ -876,6 +892,19 @@ mod tests {
                 fresnel: None,
             })
         };
+        let bumped = MaterialData {
+            diffuse_bump: true,
+            envmap_bump: true,
+            ..Default::default()
+        };
+        let mut studio = make(&bumped);
+        bind_studio_normal(&mut studio, &bumped, None, false);
+        bind_studio_normal(&mut studio, &bumped, Some(&aux), true);
+        assert_eq!(studio.envmap_mask, white);
+        assert_eq!(studio.envmap_saturation.w, 0.);
+        bind_studio_normal(&mut studio, &bumped, Some(&aux), false);
+        assert_eq!(studio.envmap_mask, aux);
+        assert_eq!(studio.envmap_saturation.w, 64.);
         let masked = MaterialData {
             self_illum: illum(Mode::Mask),
             ..Default::default()

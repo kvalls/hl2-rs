@@ -131,12 +131,27 @@ fn rnm_baked_light(mesh: VertexOutput, normal_layer: f32) -> vec3<f32> {
     let sum = max(dp2.x + dp2.y + dp2.z, 1e-5);
     return (l0 * dp2.x + l1 * dp2.y + l2 * dp2.z) / sum;
 }
+// Studio lighting needs the direction of increasing U even when screen Y
+// points down. Recover the handedness from increasing V on mirrored islands.
+fn studio_normal_bound() -> bool {
+    return (u32(material.envmap_saturation.w + 0.5) & 64u) != 0u;
+}
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
     let p = mesh.world_position.xyz;
     let dp1 = dpdx(p);
     let dp2 = dpdy(p);
     let duv1 = dpdx(mesh.uv);
     let duv2 = dpdy(mesh.uv);
+    if studio_normal_bound() {
+        let det = duv1.x * duv2.y - duv1.y * duv2.x;
+        let along_u = (dp1 * duv2.y - dp2 * duv1.y) * sign(det);
+        let along_v = (dp2 * duv1.x - dp1 * duv2.x) * sign(det);
+        let side = cross(n, along_u);
+        if dot(side, side) < 1e-20 || dot(bump, bump) < 1e-10 { return n; }
+        let axis = normalize(side);
+        let t = select(axis, -axis, dot(axis, along_v) < 0.0);
+        return normalize(bump.x * cross(axis, n) + bump.y * t + bump.z * n);
+    }
     let dp2perp = cross(dp2, n);
     let dp1perp = cross(n, dp1);
     let s = dp2perp * duv1.x + dp1perp * duv2.x;
@@ -597,7 +612,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if lit {
             let basis = light_basis(lslot);
             let p = (basis * vec4(mesh.world_position.xyz, 1.0)).xyz;
-            let n = normalize((basis * vec4(mesh.world_normal, 0.0)).xyz);
+            var surface = mesh.world_normal;
+            if studio_normal_bound() {
+                let normal = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).rgb;
+                surface = bump_normal(mesh, normalize(surface), normal * 2.0 - 1.0);
+            }
+            let n = normalize((basis * vec4(surface, 0.0)).xyz);
             rgb = linear_base * model_light(lslot, p, n);
         }
         if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {

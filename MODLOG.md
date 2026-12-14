@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Use normal maps for studio diffuse lighting
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Load VertexLitGeneric normal maps even without reflections. Bind them for lit map entities and late models. Use signed texture directions for their diffuse and reflection normals. Preserve plain materials and the world lightmap path.
+- Why — Model lighting ignored authored relief in the Canals yard.
+- Tested how — [27 tests, build, checks, native switches and three packaged views](docs/validation.md#canals-studio-normals-2026-12-14).
+- Result — Relief visible at both angles. Plain door unchanged. Apple M1 Pro CPU/GPU, Metal mean frame ms front 4.71 → 5.58 (repeat 5.37), offset 3.98 → 5.16 (4.91). [Unequal host load](docs/performance.md#canals-studio-normals-2026-12-14) prevents attribution. No tuning or new pass.
+- Still broken or not tested — Offset brightness differs. Authored tangent equivalence, animated seams, full replays and Windows **not tested**.
+- Next — P1 baked static-prop vertex association.
+
 ## 2026-12-14 — Prioritize eligible work and defer side findings
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

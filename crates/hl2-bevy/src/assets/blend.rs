@@ -58,7 +58,9 @@ pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
 pub(super) fn diffuse_bump(def: &Definition) -> anyhow::Result<bool> {
     let world_lit = def.shader.eq_ignore_ascii_case("LightmappedGeneric")
         || def.shader.eq_ignore_ascii_case("WorldVertexTransition");
-    if !world_lit || !def.properties.contains_key("$bumpmap") {
+    let studio = def.shader.eq_ignore_ascii_case("VertexLitGeneric")
+        && super::scalar(&def.properties, "$ssbump", 0.)? == 0.;
+    if !(world_lit || studio) || !def.properties.contains_key("$bumpmap") {
         return Ok(false);
     }
     Ok(super::scalar(&def.properties, "$nodiffusebumplighting", 0.)?.trunc() == 0.)
@@ -265,6 +267,10 @@ mod tests {
                 .collect(),
             proxies: Vec::new(),
         };
+        for (shader, expected) in [("VertexLitGeneric", true), ("UnlitGeneric", false)] {
+            let studio = def(shader, &[("$bumpmap", "metal/normal")]);
+            assert_eq!(super::diffuse_bump(&studio).unwrap(), expected);
+        }
         let d_bump = def("LightmappedGeneric", &[("$bumpmap", "stone/bump")]);
         assert!(super::diffuse_bump(&d_bump).unwrap());
         let mut m = super::MaterialData::default();
@@ -317,6 +323,7 @@ mod tests {
                 super::named_texture(&vfs, &def, "$bumpmap", (&mut cache, &mut bytes), (0, false))
                     .unwrap();
             assert_eq!(normal.is_some(), bumped, "{name}");
+            assert_eq!(map.materials[&name].diffuse_bump, bumped);
             assert_eq!(
                 def.properties.contains_key("$normalmapalphaenvmapmask"),
                 bumped

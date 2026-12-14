@@ -522,15 +522,22 @@ fn build_draw_material(
         material.envmap_tint.w = 1.;
     }
     material.lightmap_bump = cx.bump_fallback.clone();
-    if let Some(mask) = cx
+    if lit {
+        material::bind_studio_normal(
+            &mut material,
+            definition,
+            cx.uploaded.envmap_masks.get(name),
+            cx.plain_materials,
+        );
+    } else if let Some(mask) = cx
         .uploaded
         .envmap_masks
         .get(name)
-        .filter(|_| definition.diffuse_bump && !cx.plain_materials)
+        .filter(|_| !is_model && definition.diffuse_bump && !cx.plain_materials)
     {
         material.envmap_mask = mask.clone();
         material.aux_params.z = if definition.ssbump { 2. } else { 1. };
-        if let Some(Some(bump_page)) = (!lit && !definition.unlit)
+        if let Some(Some(bump_page)) = (!definition.unlit)
             .then(|| lm.and_then(|index| cx.bump_lightmaps.get(index)))
             .flatten()
         {

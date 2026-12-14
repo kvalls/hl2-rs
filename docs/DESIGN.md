@@ -3908,3 +3908,19 @@ Source SDK game/server/props.cpp and the paired entrance views. Apply hardware
 once during model loading through the MDL group table. Check both leaves and
 a zero-hardware control. Leave interaction and sounds alone. Then isolate
 the lamp with matched captures before considering any global lighting change.
+
+## Studio diffuse normal pilot
+
+Find a lit VertexLitGeneric surface with visible relief under a fixed light.
+Compare two angles and a plain control, isolating native specular and bump
+settings. Verify the shader path before enabling the existing normal texture
+for model diffuse lighting. Preserve plain materials and world directional
+lightmaps. Compare packaged views and record frame time on the same route.
+
+The owned bin/stdshader_dx9.dll (SHA-256 prefix 5b111aa5, entry 100381c0)
+selects separate generic bumped vertex and pixel variants. The SDK
+materialsystem/stdshaders/vertexlit_and_unlit_generic_bump_ps2x.fxc
+uses a transformed normal for ambient and local lighting. The native
+Canals yard drum changes under mat_bumpmap with specular disabled.
+Use the shared linear mask slot and derivative frame on lit models only.
+Keep the self-illumination Fresnel parameters independent of normal presence.

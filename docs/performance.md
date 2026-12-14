@@ -1,5 +1,25 @@
 # Performance measurements - 2026-10-05
 
+## Canals studio normals (2026-12-14)
+
+Apple M1 Pro CPU/GPU, 16 GB, macOS Metal. [Profiled fixed cameras](validation.md#canals-studio-normals-2026-12-14)
+at 1280×720, full HDR, 4× MSAA, 120 warmup frames. Baseline executable
+SHA-256 prefix `2636e5ca635b`, updated `c888e771dfce` with source.wesl
+`b8410eb80ce9`. Updated repeat ran in reverse order.
+
+| View | Baseline mean / p95 bound (ms) | Updated | Repeat |
+|---|---|---|---|
+| Front | 4.71 / 7 | 5.58 / 7 | 5.37 / 6 |
+| Offset | 3.98 / 6 | 5.16 / 7 | 4.91 / 6 |
+
+Shared-host observations only. Snapshots around baseline, updated and repeat
+showed CPU idle 68/77/77%, GPU activity 14/40/62%, memory free estimates
+48/60/60% and swap used 819/2127/2127 MiB. No thermal warning reported.
+The early snapshot was during reference preparation. Background activity
+included window compositing and browser processes. No aligned host samples
+or per-process GPU intervals. These runs cannot isolate shader cost or
+establish a regression. Repeat both builds under matched load before tuning.
+
 ## Swimmer contact checks (2026-12-13)
 
 Apple M1 Pro CPU and GPU, macOS Metal. One uncapped muted 1280×800 Canals 01 sequence per build using the placements in docs/validation.md. From fc65ebec to the revised swimmer, mean frame time was 3.928 ms over 2,648 measured frames and 3.989 ms over 2,600. Both p95 upper bounds were 5 ms. Median whole simulation step across the 61 labeled samples was 0.918 and 0.916 ms respectively. The paths diverge after contact and there is no paired host telemetry. These runs only check for a large regression. The extra recovery sweeps run on an overlapping start.

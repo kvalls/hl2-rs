@@ -588,6 +588,9 @@ pub(crate) fn draw_material(
     }
     let mask = definition.envmap_mask_path.as_ref();
     let mask = mask.and_then(|path| cache.textures.get(path));
+    if lit {
+        super::material::bind_studio_normal(&mut material, definition, mask, cache.plain);
+    }
     if let Some(mask) = mask.filter(|_| lit && cache.reflects(definition)) {
         material.envmap_mask = mask.clone();
     }

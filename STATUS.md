@@ -1,5 +1,13 @@
 # STATUS
 
+## Studio diffuse lighting pilot (2026-12-14)
+
+On `4f8d4c8b` with the lighting change, [two Canals views and a plain control](docs/validation.md#canals-studio-normals-2026-12-14)
+show surface relief. Rejected the first pitch and tangent orientation.
+The offset view is still bright. Host load differed across timing runs.
+Next P1 graphics step is [baked prop vertex association](docs/DESIGN.md#baked-static-prop-lighting-bounded-plan-2026-12-12).
+Keep the fence and lamp in the backlog. Windows **not tested**.
+
 ## Priority at handoff (2026-12-14)
 
 Use [task priority](docs/DESIGN.md#task-priority) for new selections. Within

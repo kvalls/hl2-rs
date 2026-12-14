@@ -1,5 +1,41 @@
 # Local validation — 2026-10-05
 
+## Canals studio normals (2026-12-14)
+
+Fidelity pilot 1 of 3. The sunlit yard drum in `d1_canals_01` uses
+`models/props_c17/Oil_Drum001c` with a normal map and no envmap or Phong.
+With native specular disabled, switching mat_bumpmap from 1 to 0 changed
+the shading of dents and the light across the cylinder. This isolates a
+diffuse contribution better than the dim Station 02 monitor housing or
+the obscured drum near (120, -3528, 265). The switch affects the whole scene.
+
+Use the [Station 02 settings](#station-02-door-comparison-2026-12-14).
+Run `bash scripts/build-bevy.sh --no-clean`, then the packaged executable
+with `--map d1_canals_01 --background --mute --no-setup --profile --width 1280 --height 720`,
+a separate settings file, `--movement-script`, `--report` and `--capture`.
+Set fly, eye, yaw and pitch at tick 1 and label tick 240. For the Natif
+OpenGL reference use noclip, setpos 64 below each eye and verify getpos.
+
+| View | Eye | Yaw | Replay pitch | Native pitch |
+|---|---|---|---|---|
+| Front | 704, -5876, 540 | 270 | -5 | 5 |
+| Offset | 748, -5892, 540 | 225 | -5 | 5 |
+
+Rejected the first replay pitch (+5) because the framing pointed up.
+Rejected the initial shared tangent frame because the highlight across
+the lower dent faced the wrong way. The final shader derives increasing
+U and checks V orientation. At both angles the new shading follows the
+surface relief. The offset face is still brighter than native. Object
+placement, shadows and viewmodel visibility differ. The plain Station 02
+skin 7 control retained its appearance. No global lighting adjustment.
+See [timing limits](performance.md#canals-studio-normals-2026-12-14).
+
+On macOS, `cargo test --locked -p hl2-bevy --lib -- assets::blend::tests rendering::material::tests rendering::mesh_build::envmap_tests rendering::model_cache::tests --include-ignored`
+passed 27/27. `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`,
+`cargo fmt --all -- --check` and `python3 scripts/checks/architecture.py` passed.
+Animated seams, mirrored UV fixtures, continuous motion, full replays and
+Windows **not tested**. Derivatives approximate authored tangent frames.
+
 ## Station 02 hardware and glow (2026-12-14)
 
 Rebuild with `bash scripts/build-bevy.sh --no-clean`. On macOS, M1 Pro, Metal,
