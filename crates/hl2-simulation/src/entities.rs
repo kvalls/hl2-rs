@@ -575,6 +575,8 @@ pub struct Scene {
     pub geiger: crate::geiger::Geiger,
     /// Client-side `renderfx` alpha animation state (`ComputeFxBlend`).
     pub render_fx: crate::render_fx::RenderFxTable,
+    /// Active VPhysics sliding scrape sound patches (`m_current[4]`).
+    pub scrapes: crate::physics_scrapes::ScrapeTracker,
 }
 /// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
 /// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).

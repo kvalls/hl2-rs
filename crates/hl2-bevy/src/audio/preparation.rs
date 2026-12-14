@@ -92,6 +92,11 @@ impl PreparedAudio {
             .filter_map(|a| library.all_alternatives(&a.request.name).ok())
             .flatten()
             .collect();
+        for cue in game.impacts.required_scrape_cues() {
+            if let Ok(variants) = library.all_alternatives(&cue) {
+                looped.extend(variants);
+            }
+        }
         let soundscapes = collect_soundscapes(vfs, game, &mut library, &mut paths, &mut looped);
         for cue in &cues {
             match library.all_alternatives(cue) {
@@ -505,5 +510,30 @@ mod tests {
                     .all_alternatives(&r.name)
                     .is_ok_and(|alts| alts.iter().all(|w| plan.paths.contains(w)))
         }));
+    }
+
+    #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn physics_scrape_cues_are_prepared_as_looped_for_canals() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let canals = crate::assets::load(&root, "hl2", "d1_canals_01").unwrap();
+        let plan = super::PreparedAudio::plan(&vfs, &canals.gameplay);
+        let scrapes: Vec<String> = canals.gameplay.impacts.required_scrape_cues().collect();
+        assert!(!scrapes.is_empty(), "expected active vphysics scrape cues");
+        for cue in &scrapes {
+            assert!(
+                !plan.library.errors.contains_key(cue),
+                "unexpected scrape audio error for {cue}: {:?}",
+                plan.library.errors.get(cue)
+            );
+            let waves = plan.library.all_alternatives(cue).expect(cue);
+            assert!(
+                waves
+                    .iter()
+                    .all(|w| plan.paths.contains(w) && plan.looped.contains(w)),
+                "missing preloaded looped wave for {cue}: {waves:?}"
+            );
+        }
     }
 }

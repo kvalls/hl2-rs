@@ -639,7 +639,7 @@ impl Audio {
                 "loops":self.soundscape.loops(),"random_plays":self.soundscape_plays,"unknown":self.soundscape.unknown,
                 "dsp":{"preset":self.active_room.id,"volume":f32::from_bits(self.last_room.1)}},
             "vox":{"sentences":self.vox.sentences.len(),"words":self.vox.words.len(),"played":self.vox.played,"errors":self.vox.errors},
-            "mixing":"stereo speaker panning, scripts/soundmixers.txt, and soundscape room DSP (scripts/dsp_presets.txt) applied; physics scrapes are not implemented"})
+            "mixing":"stereo speaker panning, scripts/soundmixers.txt, soundscape room DSP (scripts/dsp_presets.txt), and physics scrapes applied"})
     }
 }
 

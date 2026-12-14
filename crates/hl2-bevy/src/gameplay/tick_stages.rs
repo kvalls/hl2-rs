@@ -814,9 +814,11 @@ impl Gameplay {
             .retire(&mut self.scene, physics, eye, direction, TICK);
         // NPCs killed this tick drop their weapons.
         self.drop_weapons(physics);
-        // VPhysics impact sounds of props and thrown frags (PhysCollisionSound).
+        // VPhysics impact and sliding scrape sounds of props and thrown frags.
         self.impacts
             .physics_collision_sounds(physics, &self.world, &mut self.scene);
+        self.impacts
+            .physics_friction_sounds(physics, &self.world, &mut self.scene);
         for event in
             self.weapon_sounds
                 .events(&self.world, &self.inventory, &self.weapons, self.scene.time)

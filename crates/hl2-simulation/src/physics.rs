@@ -13,6 +13,7 @@ mod brush_entities;
 mod diagnostics;
 mod drag_step;
 pub mod fluid;
+pub mod friction;
 mod hitboxes;
 mod hooks;
 mod model_colliders;
@@ -574,6 +575,8 @@ pub struct Physics {
     static_prop_colliders: HashMap<ColliderHandle, usize>,
     /// This step's new contacts (see collect_collisions).
     pub collisions: Vec<PhysicsCollision>,
+    /// This step's active sliding friction contacts for `PhysFrictionSound`.
+    pub frictions: Vec<friction::PhysicsFriction>,
     /// Last step's new contacts with post velocities taken after this step, when the
     /// contact has been resolved (gamevcollisionevent_t postVelocity), for impact damage.
     pub resolved_collisions: Vec<PhysicsCollision>,
@@ -1390,113 +1393,6 @@ impl Physics {
         self.collect_collisions(&before);
         self.changed_entity_colliders.clear();
         self.settle_interactive_debris();
-    }
-    /// Forget the pair times of colliders that no longer exist (past 4096 pairs).
-    fn forget_pair_times(&mut self) {
-        if self.pair_times.len() > 4096 {
-            let colliders = &self.colliders;
-            self.pair_times
-                .retain(|(a, b), _| colliders.contains(*a) && colliders.contains(*b));
-        }
-    }
-    /// New contacts of this step as VPhysics collision events: the pre-step relative
-    /// speed along the contact normal (collisionSpeed) and the time since the pair last
-    /// touched (deltaCollisionTime). Resting contacts that persist raise no event.
-    fn collect_collisions(&mut self, before: &HashMap<RigidBodyHandle, PreStep>) {
-        self.collisions.clear();
-        let mut touching = std::collections::HashSet::new();
-        for pair in self.narrow.contact_pairs() {
-            if !pair.has_any_active_contact() {
-                continue;
-            }
-            let key = (pair.collider1, pair.collider2);
-            touching.insert(key);
-            if self.touching.contains(&key) {
-                continue;
-            }
-            let (Some(c1), Some(c2)) = (
-                self.colliders.get(pair.collider1),
-                self.colliders.get(pair.collider2),
-            ) else {
-                continue;
-            };
-            let Some((manifold, point)) = pair.manifolds().iter().find_map(|m| {
-                m.points
-                    .iter()
-                    .find(|p| p.dist <= 0.01)
-                    .or(m.points.first())
-                    .map(|p| (m, p))
-            }) else {
-                continue;
-            };
-            let normal = manifold.data.normal;
-            let contact = c1.position() * point.local_p1;
-            let velocity = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| before.get(&b))
-                    .map_or(Vec3::ZERO, |(v, w, com)| v + w.cross(contact - com))
-            };
-            let relative = velocity(c1) - velocity(c2);
-            let speed = relative.dot(normal).abs() / SCALE;
-            let stepped = |c: &Collider| c.parent().is_some_and(|b| before.contains_key(&b));
-            if !stepped(c1) && !stepped(c2) {
-                continue;
-            }
-            let last = self.pair_times.insert(key, self.time);
-            let entity = |c: &Collider| (c.user_data as usize).checked_sub(1);
-            let contact_units = Vec3::new(contact.x, contact.y, contact.z) / SCALE;
-            let origin = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| self.bodies.get(b))
-                    .map_or(contact_units, |b| {
-                        let t = b.position().translation;
-                        Vec3::new(t.x, t.y, t.z) / SCALE
-                    })
-            };
-            let dynamic = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| self.bodies.get(b))
-                    .filter(|b| b.is_dynamic())
-            };
-            let pre = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| before.get(&b))
-                    .filter(|_| dynamic(c).is_some())
-                    .map_or(Vec3::ZERO, |(v, _, _)| Vec3::new(v.x, v.y, v.z) / SCALE)
-            };
-            let post = |c: &Collider| {
-                dynamic(c).map_or(Vec3::ZERO, |b| {
-                    let v = b.linvel();
-                    Vec3::new(v.x, v.y, v.z) / SCALE
-                })
-            };
-            let mass = |c: &Collider| dynamic(c).map_or(0., |b| b.mass());
-            let angular = |c: &Collider| match (dynamic(c), c.parent().and_then(|h| before.get(&h)))
-            {
-                (Some(b), Some((_, w, _))) => angular_motion(b, w),
-                _ => (0., 0.),
-            };
-            self.collisions.push(PhysicsCollision {
-                angular: [angular(c1), angular(c2)],
-                pre_velocities: [pre(c1), pre(c2)],
-                post_velocities: [post(c1), post(c2)],
-                masses: [mass(c1), mass(c2)],
-                colliders: [pair.collider1, pair.collider2],
-                entities: [entity(c1), entity(c2)],
-                surfaceprops: [
-                    self.collider_materials.get(&pair.collider1).cloned(),
-                    self.collider_materials.get(&pair.collider2).cloned(),
-                ],
-                position: contact_units,
-                origins: [origin(c1), origin(c2)],
-                normal: Vec3::new(normal.x, normal.y, normal.z),
-                speed,
-                delta_time: last.map_or(f32::MAX, |t| (self.time - t) as f32),
-            });
-        }
-        self.forget_pair_times();
-        self.touching = touching;
-        impact_order(&mut self.collisions);
     }
     /// A free VPhysics body (thrown frag) from an authored solid: the .phy pieces in
     /// model space (a box of `half_extents` without them), the solid's mass, inertia

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Physics sliding scrape sounds (`scraperough` / `scrapesmooth`)
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `surfaceprops::scrape_sound` in `crates/source-assets/src/surfaceprops.rs` matching `physics_shared.cpp` (`scrapeSmooth` when `hit.roughness_factor < surface.rough_threshold` else `scrapeRough`, silent for `'X'` materials). Extracted `Physics::collect_collisions` and `forget_pair_times` into `crates/hl2-simulation/src/physics/friction.rs` (shrinking `physics.rs` below baseline) and added `Physics::frictions` computing Source friction energy (`(impulse_si * tangent_speed_si) / SCALE² >= 75.0`) across `contact_skin`-aware active contact points (`tangent_impulse.norm()` or multiplied-friction normal impulse fallback, early-skipping slides below `8` in/s). Added `crates/hl2-simulation/src/physics_scrapes.rs` (`ScrapeTracker` mirroring `CCollisionEvent`'s `4` active slots, `(energy / 15500)²` volume, `90 + 20 * volume` pitch, `> 0.1` start gate, `0.1` s `PatchOp::Volume`/`Pitch` ramps, `0.1` s idle and killed-entity `PatchOp::Destroy`), moved `physics_collision_sounds` and added `physics_friction_sounds` + `required_scrape_cues` in `crates/hl2-simulation/src/impacts/physics_sounds.rs` (sharing `Impacts::contact_surface` and shrinking `impacts.rs`), wired `Scene::scrapes` (`entities.rs`), `"scraperough"`/`"scrapesmooth"` preloading in `Impacts::required_sound_requests`, looped preloading in `crates/hl2-bevy/src/audio/preparation.rs`, per-tick dispatch in `crates/hl2-bevy/src/gameplay/tick_stages.rs`, and report status in `audio/playback.rs`.
+- Why — Physics objects sliding across world/prop surfaces previously played only initial impact sounds (`impacthard`/`impactsoft`) and `break` sounds without continuous `scraperough`/`scrapesmooth` loops.
+- Tested how — `cargo test --locked -p source-assets surfaceprops` (`1/1`, `1` ignored), `cargo test --locked -p hl2-simulation physics_scrapes` (`3/3`: start threshold/slots/cue swap, idle/killed cleanup, and end-to-end Rapier sliding crate `Play`/`Destroy` cycle), `impacts` (`11/11`), `physics` (`90/90`), owned `d1_canals_01` check (`cargo test --locked -p hl2-bevy --lib -- --ignored physics_scrape_cues_are_prepared_as_looped_for_canals`: `1/1`), `bash scripts/checks/validate.sh`, and isolation check.
+- Result — All unit, Rapier integration, owned `d1_canals_01` looped scrape preload, architecture guardrails, Python helper tests, strict Clippy, `rustfmt`, and isolation checks pass.
+- Still broken or not tested — Airboat scrape overrides (`CPropAirboat::VPhysicsFriction`), unmuted by-ear playback in live play, full replays, and Windows **not tested**.
+- Next — Pick and investigate the next open retail-fidelity gap (`docs/retail-differences.md:126` `env_sprite` remaining render modes / frame animation / HDR scale).
+
 ## 2026-12-14 — Entity `renderfx` pulse, strobe, flicker, fade, distort, and hologram effects
 
 - Agent/model — Antigravity, Gemini 4 Neon.

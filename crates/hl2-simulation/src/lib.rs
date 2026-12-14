@@ -11,6 +11,7 @@ pub mod fire;
 pub mod lighting_origins;
 pub mod npc_probe;
 pub mod physics;
+pub mod physics_scrapes;
 pub mod profiling;
 
 pub mod actors;
