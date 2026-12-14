@@ -1,6 +1,7 @@
 mod crates;
 mod pickups;
 mod shotgun;
+mod underwater;
 #[test]
 fn an_empty_frag_switches_to_the_heaviest_weapon_with_ammo() {
     let mk = |class: &str, ammo: &str, magazine: i32, weight: i32, no_to: bool| Weapon {

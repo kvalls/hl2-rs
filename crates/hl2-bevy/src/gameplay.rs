@@ -817,6 +817,11 @@ impl Gameplay {
             self.strip_player(physics, remove_suit);
         }
         self.tick_npc_makers(physics, player, eye, direction);
+        self.inventory.water_level = if fly {
+            0
+        } else {
+            self.scene.trains.water_level(player)
+        };
         self.weapons_stage(physics, player, eye, direction);
         self.tick_crates(physics, player);
         for (id, state) in self.scene.states.iter().enumerate() {

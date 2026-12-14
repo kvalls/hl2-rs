@@ -1,5 +1,9 @@
 # STATUS
 
+## Underwater weapon restrictions and crossbow water velocity (2026-12-14)
+
+Added Source SDK `water_level == 3` weapon firing gates (`weapon_script.rs`, `gameplay.rs`, `weapon_rpg.rs`, `hl2-bevy/src/gameplay.rs`) blocking primary/secondary attacks with `"empty"` clicks (`0.2` s cooldown) for `.357`, `SMG1`, `AR2`, `shotgun`, `RPG`, and new `frag` drawbacks (preserving already-cocked frag releases and allowing `crowbar`, `pistol`, `crossbow`, `physcannon`, `bugbait`) and switching submerged `weapon_crossbow` bolts to `BOLT_WATER_VELOCITY` (`1500.`). Shrunk `gameplay.rs` (`2474 -> 2422`), `attack` (`175 -> 153`), and `frag_tick` below 100 lines. Verified with `hl2-simulation underwater` (`3/3`), `hl2-bevy` `simulation::swimming -- --ignored` (`5/5`), and `bash scripts/checks/validate.sh`. Windows **not tested**.
+
 ## Motion-disabled props, `EnableMotion`, and `d1_canals_01` Gravity Gun interaction (2026-12-14)
 
 Added `MotionState` and `RigidBodyType::Fixed` VPhysics bodies (`physics/motion.rs`, `model_colliders.rs`, `physbox.rs`), `EnableMotion`/`DisableMotion` + `OnMotionEnabled` (`entities/inputs.rs`, `tick_stages.rs`), `damagetoenablemotion` waking (`gameplay/hits.rs`, `gameplay.rs`), `+USE` rejection (`grab.rs`), and `weapon_physcannon` `SF_PHYSPROP_ENABLE_ON_PHYSCANNON` (`0x40`/`0x20000`) auto-enable + `find_in_cone` fallback (`weapon_physcannon.rs`), tightening `gameplay.rs` (`2524 -> 2472`), `physics.rs` (`2785 -> 2777`), `apply_hit` (`124 -> 121`), `apply_projectile_damage` (`216 -> 189`), and `add_model_instance` (`171 -> 161`). Verified with `hl2-simulation` (`1108/1108`), `cargo test -p hl2-bevy --lib simulation::swimming -- --ignored` (`4/4`, all floating/motion-disabled `d1_canals_01` props), and `bash scripts/checks/validate.sh`. `forcetoenablemotion` threshold, full replays, and Windows **not tested**.

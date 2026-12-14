@@ -548,3 +548,98 @@ fn canals_physcannon_interacts_with_all_floating_props() {
     }
     aim_and_assert_cannon_prop(&mut sim, game, dmg_pallet, "damagetoenablemotion_pallet");
 }
+
+fn prepare_weapon_at_water_level(
+    sim: &mut Simulation,
+    game: &mut crate::gameplay::Gameplay,
+    eye: Vec3,
+    expected_level: u8,
+    class: &str,
+) {
+    game.inventory.give(class, &game.weapons, game.scene.time);
+    game.inventory.refill_ammo(&game.weapons);
+    sim.eye = eye;
+    sim.player = Player::new(eye);
+    sim.yaw = 0.;
+    sim.pitch = 0.;
+    sim.input = Input::default();
+    for _ in 0..80 {
+        sim.step(Some(game), None);
+    }
+    sim.eye = eye;
+    sim.player = Player::new(eye);
+    assert_eq!(
+        game.scene.trains.water_level(&sim.player),
+        expected_level,
+        "{class} expected water_level {expected_level}"
+    );
+}
+
+#[test]
+#[ignore = "requires installed Canals 01"]
+fn canals_underwater_weapon_restrictions() {
+    let sub_eye = Vec3::new(650., 0., -155.);
+    let waist_eye = Vec3::new(650., 0., -85.);
+    let (mut map, mut sim) = load_canals_01_sim(sub_eye);
+    let game = &mut map.gameplay;
+    init_suit_flashlight(game);
+    sim.set_fly(false);
+
+    for (class, secondary) in [
+        ("weapon_smg1", false),
+        ("weapon_smg1", true),
+        ("weapon_shotgun", false),
+        ("weapon_357", false),
+        ("weapon_ar2", false),
+        ("weapon_rpg", false),
+    ] {
+        prepare_weapon_at_water_level(&mut sim, game, sub_eye, 3, class);
+        let shots0 = game.inventory.shots;
+        let proj0 = game.projectiles.active.len();
+        game.sound_requests.clear();
+        game.buttons(!secondary, secondary);
+        sim.step(Some(game), None);
+        game.buttons(false, false);
+        assert_eq!(
+            game.inventory.shots, shots0,
+            "{class} sec={secondary} fired"
+        );
+        assert_eq!(game.projectiles.active.len(), proj0, "{class} launched");
+        assert!(
+            !game.sound_requests.is_empty(),
+            "{class} empty click missing"
+        );
+    }
+
+    for class in ["weapon_pistol", "weapon_crowbar"] {
+        prepare_weapon_at_water_level(&mut sim, game, sub_eye, 3, class);
+        let shots0 = game.inventory.shots;
+        game.buttons(true, false);
+        sim.step(Some(game), None);
+        game.buttons(false, false);
+        assert!(
+            game.inventory.shots > shots0,
+            "{class} must fire underwater"
+        );
+    }
+
+    for (eye, level, expected_speed) in [(sub_eye, 3, 1500.), (waist_eye, 2, 2500.)] {
+        prepare_weapon_at_water_level(&mut sim, game, eye, level, "weapon_crossbow");
+        game.projectiles.active.clear();
+        game.buttons(true, false);
+        sim.step(Some(game), None);
+        game.buttons(false, false);
+        let speed = game.projectiles.active[0].velocity.length();
+        assert!(
+            (speed - expected_speed).abs() < 25.,
+            "crossbow speed at water_level={level}: {speed} vs {expected_speed}"
+        );
+    }
+
+    prepare_weapon_at_water_level(&mut sim, game, waist_eye, 2, "weapon_smg1");
+    let shots0 = game.inventory.shots;
+    game.buttons(true, false);
+    sim.step(Some(game), None);
+    game.buttons(false, false);
+    assert!(game.inventory.shots > shots0, "smg1 must fire waist-deep");
+}

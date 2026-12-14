@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Underwater weapon restrictions and crossbow water bolt speed
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added Source SDK `water_level == 3` (`m_bFiresUnderwater`, `m_bAltFiresUnderwater`) weapon gating in `crates/hl2-simulation/src/gameplay/weapon_script.rs`, `crates/hl2-simulation/src/gameplay.rs` (`Inventory::water_level`, `attack`, `secondary_attack`, `projectile_secondary`, `frag_tick`), `crates/hl2-simulation/src/weapon_rpg.rs`, and `crates/hl2-bevy/src/gameplay.rs` (propagated as `0` while flying so noclip does not inherit stale submerged state). When eyes are submerged (`water_level == 3`), `weapon_357`, `weapon_smg1` (primary/secondary), `weapon_ar2` (primary/secondary), `weapon_shotgun` (primary/secondary), `weapon_rpg`, and new `weapon_frag` drawbacks play `"empty"` with a `0.2` s cooldown without firing or launching (while already-cocked frags still throw on release), whereas `weapon_crowbar`, `weapon_pistol`, `weapon_crossbow`, `weapon_physcannon`, and `weapon_bugbait` remain usable underwater. Updated `Inventory::crossbow_fire` in `crates/hl2-simulation/src/weapon_crossbow.rs` to launch underwater bolts at `BOLT_WATER_VELOCITY` (`1500.`) instead of `BOLT_AIR_VELOCITY` (`2500.`). Moved `is_automatic`, `fire_rate`, `cone`, `handle_empty_clip`, and `frag_start_throw` into `weapon_script.rs`, shrinking `gameplay.rs` (`2474 -> 2422`), `attack` (`175 -> 153`), and `frag_tick` (below 100 lines). Added unit tests (`crates/hl2-simulation/src/gameplay/tests/underwater.rs`) and `canals_underwater_weapon_restrictions` (`crates/hl2-bevy/src/simulation/swimming.rs`).
+- Why — Weapons such as the SMG1, AR2, .357, shotgun, RPG, and new frag throws previously still fired underwater (`water_level == 3`), and submerged crossbow bolts still launched at air speed (`2500.` u/s) instead of `1500.` u/s.
+- Tested how — `cargo test -p hl2-simulation underwater` (`3/3`), owned-install `d1_canals_01` tests (`cargo test -p hl2-bevy --lib simulation::swimming -- --ignored`, `5/5` including `canals_underwater_weapon_restrictions`), `bash scripts/checks/validate.sh`, and isolation check.
+- Result — All workspace unit tests, strict Clippy, formatting, shrunk architecture baselines, `5/5` `d1_canals_01` swimming/weapon tests, and isolation checks pass.
+- Still broken or not tested — Live unmuted audio playback, underwater view overlay, and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md`.
+
 ## 2026-12-14 — Motion-disabled VPhysics props, `EnableMotion`, and Gravity Gun pickup across canal props
 
 - Agent/model — Antigravity, Gemini 4 Neon.

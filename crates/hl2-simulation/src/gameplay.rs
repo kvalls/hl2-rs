@@ -14,7 +14,6 @@ use modkit_core::World;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
-use weapon_script::fallback_duration;
 
 mod health;
 mod hits;
@@ -30,6 +29,7 @@ pub use pickups::PickupEvent;
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
 pub(crate) use viewmodel::activity_sequence;
 pub(crate) use weapon_script::duration;
+use weapon_script::{cone, fallback_duration, fire_rate, is_automatic};
 
 #[derive(Clone, Default)]
 pub struct Weapon {
@@ -464,6 +464,9 @@ pub struct Inventory {
     /// IN_DUCK for the frag roll, set by the host before tick.
     #[serde(skip)]
     pub ducking: bool,
+    /// Player immersion (0 dry, 1 feet, 2 waist, 3 eyes/underwater), set before weapons.
+    #[serde(skip)]
+    pub water_level: u8,
     burst: usize,
     pub(crate) last_shot: f64,
     penalty: f32,
@@ -524,6 +527,7 @@ impl Default for Inventory {
             suit_updates: Vec::new(),
             pickup_events: Vec::new(),
             ducking: false,
+            water_level: 0,
             burst: 0,
             last_shot: -1e30,
             penalty: 0.,
@@ -1022,32 +1026,10 @@ impl Inventory {
         };
         self.delayed_attack = false;
         if clip == 0 {
-            if is_automatic(&self.active) {
-                // Retail SMG1/AR2 share HandleFireOnEmpty: the first call
-                // clicks and latches; the next tries reload. Neither changes
-                // the primary deadline nor selects a dry-fire animation.
-                let empty = self.empty_fire.entry(self.active.clone()).or_default();
-                if empty.latched {
-                    self.try_automatic_empty_reload(weapons, scene, world);
-                } else {
-                    if scene.time > empty.next_sound {
-                        play_sound(scene, w, "empty", world, "");
-                        empty.next_sound = scene.time + 0.5;
-                    }
-                    empty.latched = true;
-                }
-            } else if self.ammo(&w.ammo_type) > 0 {
-                self.reload(weapons, scene, world);
-            } else if self.active == "weapon_crossbow" {
-                // HandleFireOnEmpty: the empty click (0.5 s apart); no dry-fire sequence.
-                let empty = self.empty_fire.entry(self.active.clone()).or_default();
-                if scene.time > empty.next_sound {
-                    play_sound(scene, w, "empty", world, "");
-                    empty.next_sound = scene.time + 0.5;
-                }
-            } else {
-                self.empty_attack(world, w, scene);
-            }
+            self.handle_empty_clip(weapons, w, world, scene);
+            return;
+        }
+        if self.blocked_underwater_primary(w, world, scene) {
             return;
         }
         if self.active == "weapon_crossbow" {
@@ -1206,6 +1188,9 @@ impl Inventory {
             self.delayed_attack = delayed_primary;
             return;
         }
+        if self.blocked_underwater_secondary(w, world, scene, true) {
+            return;
+        }
         play_sound(scene, w, "double_shot", world, "");
         self.spend_clip_rounds(w, 2);
         self.next_attack = scene.time + duration(world, w, "altfire");
@@ -1265,6 +1250,9 @@ impl Inventory {
                 .insert(self.active.clone(), scene.time + 0.5);
             self.animate("dryfire", scene.time);
             play_sound(scene, w, "empty", world, "dryfire");
+            return;
+        }
+        if self.blocked_underwater_secondary(w, world, scene, false) {
             return;
         }
         if self.active == "weapon_smg1" {
@@ -1759,22 +1747,7 @@ impl Inventory {
             }
         }
         let ammo = self.ammo(&weapon.ammo_type);
-        let next_secondary = self
-            .next_secondary
-            .get("weapon_frag")
-            .copied()
-            .unwrap_or(0.);
-        // Base ItemPostFrame: attack2 before attack; no ammo is HandleFireOnEmpty.
-        if secondary && next_secondary <= time && ammo > 0 && !self.frag.redraw {
-            self.frag.paused = 2;
-            self.animate("drawbacklow", time);
-            self.next_secondary
-                .insert("weapon_frag".into(), f64::INFINITY);
-        } else if primary && self.next_attack <= time && ammo > 0 && !self.frag.redraw {
-            self.frag.paused = 1;
-            self.animate("drawbackhigh", time);
-            self.next_attack = f64::INFINITY;
-        }
+        self.frag_start_throw(&weapon, world, scene, primary, secondary, ammo);
         // m_bRedraw: once the throw sequence has finished, Reload draws a new grenade.
         if self.frag.redraw && f64::from(elapsed) >= duration(world, &weapon, &self.animation) {
             let next_secondary = self
@@ -2445,31 +2418,6 @@ pub fn frag_launch(
                 Vec3::new(0., yaw, -90.),
             )
         }
-    }
-}
-fn is_automatic(class: &str) -> bool {
-    matches!(class, "weapon_smg1" | "weapon_ar2")
-}
-fn fire_rate(class: &str) -> f64 {
-    match class {
-        // Retail vtable methods corroborate SMG1/AR2. .357 PrimaryAttack loads 0.75.
-        "weapon_smg1" => 0.075f32 as f64,
-        "weapon_ar2" => 0.1f32 as f64,
-        "weapon_357" => 0.75,
-        "weapon_crowbar" => 0.4f32 as f64,
-        _ => 0.5,
-    }
-}
-fn cone(degrees: f32) -> f32 {
-    // Source uses these rounded float32 vector constants. In particular retail
-    // AR2/SMG1 GetBulletSpread return bit patterns 3cd67770 / 3d32aae3.
-    match degrees {
-        1. => 0.00873,
-        3. => 0.02618,
-        5. => 0.04362,
-        6. => 0.05234,
-        10. => 0.08716,
-        _ => (degrees.to_radians() * 0.5).sin(),
     }
 }
 #[cfg(test)]

@@ -126,7 +126,7 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2303,
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
-  "crates/hl2-simulation/src/gameplay.rs": 2474,
+  "crates/hl2-simulation/src/gameplay.rs": 2422,
   "crates/hl2-simulation/src/npc.rs": 1088,
   "crates/hl2-simulation/src/physics.rs": 2777,
   "crates/hl2-simulation/src/projectiles.rs": 1069,
@@ -199,13 +199,10 @@
    190
   ],
   "crates/hl2-simulation/src/gameplay.rs::attack": [
-   175
+   153
   ],
   "crates/hl2-simulation/src/gameplay.rs::definitions": [
    118
-  ],
-  "crates/hl2-simulation/src/gameplay.rs::frag_tick": [
-   103
   ],
   "crates/hl2-simulation/src/gameplay.rs::tick": [
    148
@@ -320,7 +317,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 401,
   "hl2-debug": 147,
-  "hl2-simulation": 1108,
+  "hl2-simulation": 1111,
   "hl2-ui": 375,
   "modkit-core": 96,
   "source-assets": 163,

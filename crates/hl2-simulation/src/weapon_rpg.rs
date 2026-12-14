@@ -336,7 +336,10 @@ impl Inventory {
             }
             return;
         }
-        if self.rpg.missile_out || self.rpg.activity == "ACT_VM_RELOAD" {
+        if self.rpg.missile_out
+            || self.rpg.activity == "ACT_VM_RELOAD"
+            || self.blocked_underwater_primary(weapon, world, scene)
+        {
             return;
         }
         self.next_attack = time + 0.5;

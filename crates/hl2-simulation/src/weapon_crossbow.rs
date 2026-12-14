@@ -328,13 +328,17 @@ impl Inventory {
         self.spend_clip_rounds(weapon, 1);
         self.shots += 1;
         self.last_shot = time;
-        // Weapon_ShootPosition is the eye; the player is never at water level 3 here
-        // (water movement is not implemented), so the air speed applies.
+        // Weapon_ShootPosition is the eye; underwater bolts launch at BOLT_WATER_VELOCITY.
+        let speed = if self.water_level == 3 {
+            BOLT_WATER_VELOCITY
+        } else {
+            BOLT_AIR_VELOCITY
+        };
         self.projectile_spawns.push(ProjectileSpawn {
             angles: None,
             kind: ProjectileKind::CrossbowBolt,
             position: eye,
-            velocity: aim * BOLT_AIR_VELOCITY,
+            velocity: aim * speed,
             angular_velocity: Vec3::ZERO,
             at: time,
             damage: weapon.damage,
