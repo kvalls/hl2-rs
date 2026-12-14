@@ -131,7 +131,7 @@
   "crates/hl2-simulation/src/physics.rs": 2777,
   "crates/hl2-simulation/src/projectiles.rs": 1069,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
-  "crates/hl2-ui/src/hud.rs": 1138,
+  "crates/hl2-ui/src/hud.rs": 1133,
   "crates/source-ui/src/widgets.rs": 2176
  },
  "functions": {
@@ -283,7 +283,7 @@
    148
   ],
   "crates/hl2-ui/src/hud.rs::load": [
-   145
+   140
   ],
   "crates/modkit-core/src/movement.rs::step": [
    132
@@ -318,7 +318,7 @@
   "hl2-bevy": 404,
   "hl2-debug": 147,
   "hl2-simulation": 1111,
-  "hl2-ui": 375,
+  "hl2-ui": 376,
   "modkit-core": 96,
   "source-assets": 165,
   "source-ui": 168

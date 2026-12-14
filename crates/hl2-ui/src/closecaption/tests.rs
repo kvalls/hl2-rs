@@ -376,6 +376,49 @@ fn owned_episode_one_caption_panel_reads_layout_scheme_and_fonts() {
 }
 
 #[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn owned_hl2_complete_caption_and_hud_fonts_use_gordin() {
+    let root = source_assets::install::discover().expect("installed game");
+    let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+    let (scheme_roots, _) = crate::hud::font::schemes(&vfs).unwrap();
+    let scheme = scheme_roots
+        .iter()
+        .find(|e| e.key.eq_ignore_ascii_case("Scheme"))
+        .expect("Scheme root");
+    for name in [
+        "CloseCaption_Normal",
+        "CloseCaption_Italic",
+        "CloseCaption_Bold",
+        "CloseCaption_BoldItalic",
+        "Default",
+    ] {
+        let def = font_definition(scheme, name).expect(name);
+        assert_eq!(def.name, "GorDIN", "{name}");
+    }
+    let reader = crate::gameui::resources::Reader::new(&vfs);
+    let files = read_font_files(&reader, scheme);
+    for (name, expected_weight) in [
+        ("CloseCaption_Normal", 600),
+        ("CloseCaption_Italic", 600),
+        ("CloseCaption_Bold", 700),
+        ("CloseCaption_BoldItalic", 700),
+    ] {
+        let picked = pick_file(&files, &font_definition(scheme, name).unwrap()).unwrap();
+        assert!(picked.info.matches("GorDIN"), "{name}: {:?}", picked.info);
+        assert_eq!(picked.info.weight, expected_weight, "{name}");
+        assert!(!picked.italic, "{name}");
+    }
+    let layout = source_assets::keyvalues::parse_resource(
+        &vfs.read("scripts/HudLayout.res").unwrap().unwrap(),
+    )
+    .unwrap()
+    .remove(0);
+    let hud = CaptionHud::load(&vfs, scheme, &layout, Default::default(), LANGUAGE);
+    assert!(hud.errors.is_empty(), "{:?}", hud.errors);
+    assert_eq!(hud.fonts.len(), 4);
+}
+
+#[test]
 fn durations_are_quantized_like_the_message() {
     assert!((message_duration(4.36) - 4.3).abs() < 1e-5);
     assert!((message_duration(36.8) - 25.5).abs() < 1e-5);

@@ -759,10 +759,30 @@ fn font_definition(scheme: &source_assets::keyvalues::Entry, name: &str) -> Opti
 }
 
 /// A registered font file: family names, weight and slant.
-struct FontFile {
-    bytes: Vec<u8>,
-    info: source_ui::scheme_fonts::FontFileInfo,
-    italic: bool,
+pub(crate) struct FontFile {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) info: source_ui::scheme_fonts::FontFileInfo,
+    pub(crate) italic: bool,
+}
+
+pub(crate) fn read_font_files(
+    reader: &crate::gameui::resources::Reader<'_>,
+    scheme: &source_assets::keyvalues::Entry,
+) -> Vec<FontFile> {
+    source_ui::scheme_fonts::custom_font_files(scheme)
+        .iter()
+        .filter_map(|path| reader.read(path))
+        .filter_map(|bytes| {
+            let info = source_ui::scheme_fonts::FontFileInfo::read(&bytes)?;
+            let face = ttf_parser::Face::parse(&bytes, 0).ok()?;
+            let italic = face.is_italic() || face.is_oblique();
+            Some(FontFile {
+                bytes,
+                info,
+                italic,
+            })
+        })
+        .collect()
 }
 
 /// The registered file drawn for `font`: its family (else [`REGISTERED_SUBSTITUTE`]), the
@@ -815,20 +835,9 @@ impl CaptionHud {
                 Default::default()
             });
         errors.extend(captions.errors.iter().cloned());
-        let files: Vec<FontFile> = source_ui::scheme_fonts::custom_font_files(scheme)
-            .iter()
-            .filter_map(|path| vfs.read(path).ok().flatten())
-            .filter_map(|bytes| {
-                let info = source_ui::scheme_fonts::FontFileInfo::read(&bytes)?;
-                let face = ttf_parser::Face::parse(&bytes, 0).ok()?;
-                let italic = face.is_italic() || face.is_oblique();
-                Some(FontFile {
-                    bytes,
-                    info,
-                    italic,
-                })
-            })
-            .collect();
+        let reader = crate::gameui::resources::Reader::new(vfs);
+        let freetype = crate::console::fonts::freetype_families(&reader);
+        let files = read_font_files(&reader, scheme);
         let mut fonts = Vec::new();
         for (style, name) in FONT_NAMES {
             let Some(definition) = font_definition(scheme, name) else {
@@ -839,7 +848,12 @@ impl CaptionHud {
                 errors.push(format!("no registered font file for {name}"));
                 continue;
             };
-            match source_ui::font::FontFace::load(&file.bytes, canvas.clone()) {
+            let baseline = crate::console::fonts::baseline_for(
+                &file.bytes,
+                &freetype,
+                source_ui::font::CellBaseline::CapCentered,
+            );
+            match source_ui::font::FontFace::load_with(&file.bytes, canvas.clone(), baseline) {
                 Ok(face) => fonts.push((style, face, definition.tall)),
                 Err(error) => errors.push(format!("{name}: {error:#}")),
             }

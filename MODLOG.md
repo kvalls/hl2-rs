@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Read HUD and caption fonts from `hl2_complete/resource/clientscheme.res`
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Exposed `freetype_families`, `is_freetype_face`, and `baseline_for` in `crates/hl2-ui/src/console/fonts.rs` (`console::fonts` now `pub(crate)`) to share `FontInfo.kv` FreeType baseline selection. Updated `crates/hl2-ui/src/hud/font.rs::schemes` to read `resource/ClientScheme.res` through `gameui::resources::Reader` (`hl2_complete/` overlay before mounted VPK/loose files), added `resolve_face` and `load_hud_faces`, and wired `Default` (`GorDIN` 600) + `HudSelectionNumbers` (`GorDIN` 700) into `crates/hl2-ui/src/hud.rs` (`load` shrank `145 -> 140`, file `1138 -> 1133`) and `HudHintTextLarge`/`HudHintTextSmall` into `crates/hl2-ui/src/hud/key_hint.rs`. Updated `crates/hl2-ui/src/closecaption.rs` (`read_font_files` and `CaptionHud::load`) to load `CustomFontFiles` via `gameui::resources::Reader` with `baseline_for(..., CellBaseline::CapCentered)`. Updated `crates/hl2-ui/src/hud/key_hint/tests.rs` row pitch from `34.` to `35.` (`hl2_complete` `GorDIN` `tall 15` = `23` px cell + `12` px gap at 720p) and added `schemes_prefers_hl2_complete_clientscheme_over_base_hl2` (`hud/font.rs`) and `owned_hl2_complete_caption_and_hud_fonts_use_gordin` (`closecaption/tests.rs`).
+- Why — `hud/font.rs` and `closecaption.rs` previously bypassed `gameui::resources::Reader`, falling back to legacy `hl2/resource/clientscheme.res` (`Tahoma` / `Verdana`) and substitute sans/italic faces instead of anniversary retail `hl2_complete` upright `GorDIN`.
+- Tested how — `hl2-ui` unit tests (`375/375`), `hl2-ui` owned-install tests (`cargo test -p hl2-ui -- --ignored`: `23/24` passed, including `owned_hl2_complete_caption_and_hud_fonts_use_gordin`, `owned_movement_hint_draws_at_the_native_right_edge`, `owned_episode_one_caption_panel_reads_layout_scheme_and_fonts`; pre-existing `installed_episode_two_battery_is_independent_and_draws_both_states` fails identically on `on state also draws battery chunks` as recorded in commit `254ac167`, unrelated), `bash scripts/checks/validate.sh` (with tightened `hud.rs` baseline), isolation check, release build (`scripts/build-bevy.sh`), muted replay suite (`NO_BUILD=1 ONLY="hud power_hud captions hud_aspect" python3 scripts/checks/replays.py`: `4/4`), and screenshot inspection (`captions-closed_captions.png`, `hud.png`).
+- Result — All workspace unit tests, clippy, fmt, tightened architecture guardrails, isolation check, `4/4` HUD/caption replays, and visual capture inspection pass with crisp upright `GorDIN` text across HUD labels, weapon selection, key hints, and closed captions.
+- Still broken or not tested — Full replay suite and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md`.
+
 ## 2026-12-14 — Static-prop `env_cubemap` reflections and `UnlitGeneric` prop lighting fix
 
 - Agent/model — Antigravity, Gemini 4 Neon.

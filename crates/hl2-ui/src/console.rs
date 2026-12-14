@@ -8,7 +8,7 @@ mod draw_menu;
 mod draw_windows;
 mod effect;
 mod focus;
-mod fonts;
+pub(crate) mod fonts;
 pub mod frame_rate;
 mod loading;
 mod scheme;

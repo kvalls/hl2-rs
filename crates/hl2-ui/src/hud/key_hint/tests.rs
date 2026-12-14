@@ -186,9 +186,9 @@ fn owned_movement_hint_draws_at_the_native_right_edge() {
     let state = hud.key_hint.state.borrow();
     assert_eq!(state.labels[1], label("W", true));
     let (_, panel, origins) = state.placed.clone().unwrap();
-    // Native: right edge 1250, bottom 510, rows 34 px apart (Verdana bold 22 px high).
+    // Native: right edge 1250, bottom 510, rows 35 px apart (hl2_complete GorDIN tall 15: 23 px FreeType cell + 12 px gap).
     assert_eq!((panel.x + panel.w, panel.y + panel.h), (1250., 510.));
-    assert_eq!(origins[3].y - origins[1].y, 34.);
+    assert_eq!(origins[3].y - origins[1].y, 35.);
 }
 
 /// What a drawn quad shows: its destination, source, color, blend and texture.

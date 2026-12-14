@@ -4,7 +4,7 @@ mod captions;
 mod commentary;
 mod crosshair;
 mod effects;
-mod font;
+pub(crate) mod font;
 mod history;
 pub mod key_hint;
 mod overlays;
@@ -449,12 +449,7 @@ impl WeaponHud {
             .context("HalfLife2 HUD font missing")?;
         // HUD numbers and labels sit on the retail GDI baseline (digit_ypos is from the cell top).
         let face = FontFace::load_with(&icon_font, canvas.clone(), CellBaseline::Gdi)?;
-        let bold = vfs
-            .read("resource/linux_fonts/liberationsans-bold.ttf")?
-            .or(vfs.read("resource/linux_fonts/DejaVuSans-Bold.ttf")?)
-            .or(vfs.read("resource/gordin-bold.ttf")?)
-            .context("Owned game installation font missing")?;
-        let bold = FontFace::load_with(&bold, canvas.clone(), CellBaseline::Gdi)?;
+        let (bold, label_face) = font::load_hud_faces(vfs, scheme, &canvas)?;
         let animation_source = keyvalues::decode_text(
             &vfs.read("scripts/HudAnimations.txt")?
                 .context("HudAnimations.txt missing")?,
@@ -525,8 +520,8 @@ impl WeaponHud {
             small_numbers: HudFont::read(fonts, "HudNumbersSmall", face.clone(), 16.),
             ammo_icon_font: HudFont::read(fonts, "WeaponIconsSmall", face.clone(), 16.),
             selection_numbers: HudFont::read(fonts, "HudSelectionNumbers", bold.clone(), 11.),
-            selection_text: HudFont::read(fonts, "HudSelectionText", bold.clone(), 10.),
-            labels: HudFont::read(fonts, "Default", bold.clone(), 12.),
+            selection_text: HudFont::read(fonts, "HudSelectionText", label_face.clone(), 10.),
+            labels: HudFont::read(fonts, "Default", label_face, 12.),
             health_panel: PanelLayout::read(layout.get("HudHealth").context("HudHealth missing")?),
             suit_panel: PanelLayout::read(layout.get("HudSuit").context("HudSuit missing")?),
             ammo_panel: PanelLayout::read(layout.get("HudAmmo").context("HudAmmo missing")?),
@@ -561,7 +556,7 @@ impl WeaponHud {
             key_hint: key_hint::KeyHintHud::load(
                 layout.get("HudHintKeyDisplay"),
                 fonts,
-                key_hint::faces(vfs, &canvas, &bold),
+                key_hint::faces(vfs, scheme, &canvas, &bold),
                 loc,
             ),
         })

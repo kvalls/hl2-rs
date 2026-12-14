@@ -12,25 +12,35 @@ use crate::gameui::localize::{placeholders, Localization};
 use glam::{vec2, Vec2};
 use source_assets::{keyvalues::Entry, vpk::Vfs};
 use source_ui::canvas::{Canvas, Color, MutexCell, Rect};
-use source_ui::font::{CellBaseline, FontFace};
+use source_ui::font::FontFace;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-/// The faces drawn for the hint fonts' Verdana, which the installation does not have: DejaVu
-/// Sans Bold and DejaVu Sans, the installed faces nearest Verdana's widths (native's FORWARD is
-/// 69 px wide at 720p, DejaVu Sans about 74, Liberation Sans about 78); the HUD's bold face
-/// without them.
-pub(super) fn faces(vfs: &Vfs, canvas: &Canvas, fallback: &FontFace) -> (FontFace, FontFace) {
-    let face = |path: &str| {
-        vfs.read(path)
-            .ok()
-            .flatten()
-            .and_then(|bytes| FontFace::load_with(&bytes, canvas.clone(), CellBaseline::Gdi).ok())
-            .unwrap_or_else(|| fallback.clone())
-    };
+/// Resolves `HudHintTextLarge` and `HudHintTextSmall` from `ClientScheme.res` (`GorDIN` under
+/// `hl2_complete`, with DejaVu Sans stand-ins for legacy Verdana schemes where Verdana is absent).
+pub(super) fn faces(
+    vfs: &Vfs,
+    scheme: &Entry,
+    canvas: &Canvas,
+    fallback: &FontFace,
+) -> (FontFace, FontFace) {
     (
-        face("resource/linux_fonts/dejavusans-bold.ttf"),
-        face("resource/linux_fonts/dejavusans.ttf"),
+        super::font::resolve_face(
+            vfs,
+            scheme,
+            "HudHintTextLarge",
+            &["resource/linux_fonts/dejavusans-bold.ttf"],
+            canvas,
+        )
+        .unwrap_or_else(|| fallback.clone()),
+        super::font::resolve_face(
+            vfs,
+            scheme,
+            "HudHintTextSmall",
+            &["resource/linux_fonts/dejavusans.ttf"],
+            canvas,
+        )
+        .unwrap_or_else(|| fallback.clone()),
     )
 }
 
