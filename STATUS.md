@@ -1,5 +1,9 @@
 # STATUS
 
+## Station 02 studio lighting reference check (2026-12-14)
+
+On `145e2d51` with the new test, `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored` passed 7/7 on macOS. [Door views](docs/validation.md#station-02-studio-lighting-references-2026-12-14) establish framing on the earlier package. The courtyard angle obscured the control. Use the lamp side. Next compare a lateral move in current and native builds to separate reflection changes from diffuse lighting. Reference selection alone does not count toward the three substantial pilot changes.
+
 ## Fidelity before optimization (2026-12-14)
 
 Documentation only, based on `d090a4f2`. Follow [Fidelity before optimization](docs/DESIGN.md#fidelity-before-optimization)

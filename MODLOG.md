@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Station 02 studio lighting references
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Added an owned-map test for two door skins and documented the accepted and rejected camera views.
+- Why — A normal map used for reflections can produce visible highlights even while model diffuse lighting uses mesh normals.
+- Tested how — `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored`, `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`, `cargo fmt --all -- --check` and three muted framing captures on macOS Metal.
+- Result — 7/7 tests passed, Clippy and formatting passed. The entrance and lamp views show the intended doors on the earlier package. No runtime changes.
+- Still broken or not tested — Studio diffuse bump lighting remains open. Native, current-build visual, moving and Windows checks **not tested**.
+- Next — Compare each accepted view across builds with matching settings and camera movement.
+
 ## 2026-12-14 — Fidelity before optimization
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

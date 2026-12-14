@@ -294,4 +294,50 @@ mod tests {
         );
         assert!(!super::diffuse_bump(&d_opt_out).unwrap());
     }
+
+    // Keep the lighting pilot tied to two instantiated skins of the same door.
+    // The normal also masks reflections, so a highlight alone cannot prove diffuse lighting.
+    #[test]
+    #[ignore = "requires owned Station 02 materials"]
+    fn station_studio_lighting_references() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&root, "hl2").unwrap();
+        let map = crate::assets::load(&root, "hl2", "d1_trainstation_02").unwrap();
+        let mut cache = std::collections::BTreeMap::new();
+        let mut bytes = 0;
+        for (skin, bumped, hinge) in [
+            (3, true, [-3199., -2001., 118.]),
+            (8, false, [-4489., -132., 22.]),
+        ] {
+            let name = format!("models/props_c17/door01a_skin{skin}");
+            assert!(map.materials.contains_key(&name));
+            let def = crate::assets::definition(&vfs, &name, 0, true).unwrap();
+            assert!(def.shader.eq_ignore_ascii_case("VertexLitGeneric"));
+            let normal =
+                super::named_texture(&vfs, &def, "$bumpmap", (&mut cache, &mut bytes), (0, false))
+                    .unwrap();
+            assert_eq!(normal.is_some(), bumped, "{name}");
+            assert_eq!(
+                def.properties.contains_key("$normalmapalphaenvmapmask"),
+                bumped
+            );
+            let world = &map.world;
+            let door = world
+                .model_instances
+                .iter()
+                .find(|instance| {
+                    instance
+                        .model
+                        .eq_ignore_ascii_case("models/props_c17/door01_left.mdl")
+                        && instance.origin.distance(glam::Vec3::from_array(hinge)) < 0.1
+                })
+                .unwrap_or_else(|| panic!("missing door at {hinge:?}"));
+            assert!(
+                world.model_assets[&door.asset_key()]
+                    .iter()
+                    .any(|part| part.material == name && !part.indices.is_empty()),
+                "{name}"
+            );
+        }
+    }
 }

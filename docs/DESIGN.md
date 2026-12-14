@@ -3770,6 +3770,16 @@ Not planned (recorded in the backlog row): GaussianNoise, Equals, ToggleTexture,
 
 Clock: `globals.time` keeps running while paused, as the water and refract scrolls already do; retail's curtime stops. Open question for the owner: bake every static `$basetexturetransform` into the shader instead of the mesh (fixes `$texture2transform` seeing the baked base transform, at the cost of a per-material uniform path for every material).
 
+## Studio lighting reference selection (2026-12-14)
+
+For the first fidelity pilot, verify the inputs before drawing conclusions from
+the plaza. Check map-loaded studio materials against their installed definitions
+and textures. Select a normal-mapped surface and a control without a normal map.
+Separate diffuse lighting from reflections, self-illumination and specular
+lighting. A loaded material alone cannot establish visibility. Require a matched
+native view and a moving packaged view before judging the result. This step
+changes no shader or frame system.
+
 ## Baked static-prop lighting (bounded plan, 2026-12-12)
 
 For the probe fallback, retain flagged world-space lighting origins by static-prop ordinal

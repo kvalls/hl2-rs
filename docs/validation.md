@@ -1,5 +1,31 @@
 # Local validation — 2026-10-05
 
+## Station 02 studio lighting references (2026-12-14)
+
+Run `cargo test --locked -p hl2-bevy --lib station_studio_lighting_references -- --ignored`.
+The owned map test binds each hinge to a nonempty mesh on the same model,
+checks the installed VertexLitGeneric definitions and decodes the positive
+case's normal map. It exercises asset selection only. The current studio
+diffuse path feeds the mesh normal to `model_light`.
+
+Muted package framing check on macOS Metal, Apple M1 Pro, 1280×720, release
+metadata `394ebe92`, executable SHA-256 prefix `4892b1d735e0`. On
+`d1_trainstation_02` set fly mode, eye and yaw at tick 1 with pitch 0, then
+sample at tick 100. Both reports confirmed the requested eye positions.
+
+| Case | Eye | Yaw | Visible reference |
+|---|---|---|---|
+| Normal map | (-3125, -2048, 128) | 180° | Paired entrance doors, door01a_skin3 |
+| Control | (-4513, -52, 38) | 270° | Single door by the lamp, door01a_skin8 |
+
+Rejected (-4465, -212, 38), yaw 90°. The courtyard view obscures the control.
+Compare each view to itself across builds. Lighting and detail textures differ
+between skins. The entrance normal alpha also masks reflections, so moving
+highlights alone cannot establish diffuse relief. Check diffuse shading during
+a lateral camera move with matched retail settings and verify the control
+stays unchanged. Current-build rendering, native comparison, motion and Windows
+**not tested**. These stills establish framing only.
+
 ## Canals 01 swimming contacts (2026-12-13)
 
 Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture` with installed HL2. The fixed-step test settles the scene for 109 ticks, then checks the named moving colliders below the grounded player. Each approach must get at least five supported ticks. The macOS run counted 60 on wood_pallet001a, 25 on wood_crate001a and 9 on boat001b. A separate deep-water section sinks from eye (610, 90, −178), leaves the bottom at feet Z −256, moves under an obstruction and sinks again on release.
