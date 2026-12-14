@@ -1,5 +1,42 @@
 # Local validation — 2026-10-05
 
+## Station 02 door comparison (2026-12-14)
+
+Release `5bb1a95f` (SHA-256 prefix `a60f2edad688`, Metal) against owned
+retail content running through Natif (OpenGL) on macOS, Apple M1 Pro.
+Use [the original two eyes](#station-02-studio-lighting-references-2026-12-14)
+and two additional settled views, entrance (-3125, -2024, 128) yaw 198° and
+lamp (-4497, -52, 38) yaw 259°. All pitch 0°. Use 1280×720, FOV 75°, full
+HDR, gamma 2.2, color correction, 4× MSAA, 16× anisotropic filtering and
+picmip -1. These are requested settings. Driver sampling equivalence is unknown.
+
+Build with `bash scripts/build-bevy.sh --no-clean`. Use a separate settings
+profile and a muted background capture per eye. Set fly, eye, yaw and pitch
+at tick 1 and sample at tick 100. Check the report's map, unpaused state and
+feet plus eye height. On the reference side, wait for the map to load, enable
+noclip, place the player 64 units below each eye and verify with `getpos`.
+The initial startup script captured loading blur and was rejected. The first
+rewrite run used different filtering and AA defaults and was superseded.
+Native JPEG quality 100 with HUD hidden and rewrite PNG with crosshair are
+suitable for visual review. Ignore the crosshair. Compare each camera to its
+counterpart, since the two skins have different lighting.
+
+- The two entrance leaves show metal lever handles in the reference at both
+  angles. Only the backing plates appear in the rewrite. The owned BSP has
+  `hardware 1` on both leaves at x -3199 and `hardware 0` at the lamp door.
+- The reference keeps the cage visible over the lamp. The rewrite has a much
+  brighter white center that obscures the cage. The control door also appears
+  brighter even though it lacks a normal map. Exposure, glow and lighting
+  contributions have not been separated.
+- On the entrance, compare native defaults to `mat_specular 0`, then compare
+  that result to `mat_specular 0` with `mat_bumpmap 0`. Both settings were
+  queried after the change. The wood differences are subtle at normal size.
+  These global switches do not establish an isolated studio diffuse effect.
+  Use a more strongly side-lit material before judging that feature.
+
+Two fixed viewpoints per door establish spatial differences. Continuous motion,
+Windows retail, exact shader equivalence and frame cost **not tested**.
+
 ## Station 02 studio lighting references (2026-12-14)
 
 Run `cargo test --locked -p hl2-bevy --lib station_studio_lighting_references -- --ignored`.

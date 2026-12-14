@@ -1,5 +1,9 @@
 # STATUS
 
+## Station 02 paired door views (2026-12-14)
+
+Built release `5bb1a95f` and checked [four matched cameras](docs/validation.md#station-02-door-comparison-2026-12-14) against Natif. Rejected the loading screen and replaced a run with mismatched filtering. The entrance lacks lever handles and the lamp obscures its cage. Check authored door hardware first, then isolate the lamp response. The wood is a weak diffuse reference. No runtime change or optimization. Continuous motion and Windows **not tested**.
+
 ## Station 02 studio lighting reference check (2026-12-14)
 
 On `145e2d51` with the new test, `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored` passed 7/7 on macOS. [Door views](docs/validation.md#station-02-studio-lighting-references-2026-12-14) establish framing on the earlier package. The courtyard angle obscured the control. Use the lamp side. Next compare a lateral move in current and native builds to separate reflection changes from diffuse lighting. Reference selection alone does not count toward the three substantial pilot changes.

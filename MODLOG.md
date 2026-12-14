@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Compare Station 02 door views
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Recorded four paired views and two newly observed gaps in the retail backlog.
+- Why — Separate visible geometry and illumination differences from the suspected studio diffuse gap.
+- Tested how — Built release `5bb1a95f` with `bash scripts/build-bevy.sh --no-clean`. Verified four camera positions per renderer, two native material switch comparisons at each entrance angle and the BSP hardware values.
+- Result — The reference shows entrance handles and a visible lamp cage. Normal-map differences on wood were subtle. Rejected startup blur and superseded the initial default-quality captures.
+- Still broken or not tested — Handles, lamp intensity and studio diffuse shading remain open. Continuous movement, Windows and performance **not tested**.
+- Next — Verify model body selection for the entrance and hardware-free control before revisiting shading.
+
 ## 2026-12-14 — Station 02 studio lighting references
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
