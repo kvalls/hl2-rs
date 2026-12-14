@@ -99,6 +99,8 @@ pub struct Console {
     /// Escape held over a dialog, key repeat and the latest pointer.
     pub shell: Shell<Window>,
     pub cheats: bool,
+    /// `cl_drawhud`: draw the gameplay HUD (default on; cheat to disable).
+    pub draw_hud: bool,
     pub ladder_use_only: bool,
     /// `smoothstairs`: ease the drawn view height over steps (retail default on).
     pub smooth_stairs: bool,
@@ -324,6 +326,7 @@ impl Default for Console {
                 crate::proportional::SCALING,
             ),
             cheats: false,
+            draw_hud: true,
             ladder_use_only: false,
             smooth_stairs: true,
             rope_wind_dist: hl2_simulation::ropes::WIND_DIST,

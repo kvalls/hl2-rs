@@ -48,7 +48,7 @@ impl Gameplay {
         use hl2_simulation::player_damage::{DMG_FALL, DamageInfo};
         // CHL2_Player::OnTakeDamage refuses everything while gordon_invulnerable is on
         // (d1_trainstation_01-03 and parts of 04); TakeHealth is separate.
-        let invulnerable = self.scene.globals.is_on("gordon_invulnerable");
+        let invulnerable = self.god_mode || self.scene.globals.is_on("gordon_invulnerable");
         let mut infos = std::mem::take(&mut self.scene.player_damage);
         if let Some(speed) = player.landed {
             let damage = hl2_simulation::gameplay::fall_damage(speed);
@@ -82,6 +82,9 @@ impl Gameplay {
         let now = self.scene.time;
         self.player_damage
             .check_time_based(&mut self.inventory, now);
+        if self.buddha_mode && !invulnerable && !player.dead && self.inventory.health < 1. {
+            self.inventory.health = 1.;
+        }
         // PlayerFallingDamage: a landing that leaves the player dead cuts to black
         // (FlPlayerFallDeathDoesScreenFade, duration 0, hold 9999, OUT | STAYOUT).
         if player
@@ -157,5 +160,36 @@ impl Gameplay {
             Ok(id) => format!("Created {classname} (entity {id})"),
             Err(error) => error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hl2_simulation::player_damage::{DMG_BULLET, DamageInfo};
+    use modkit_core::{World, movement::Player};
+
+    #[test]
+    fn god_buddha_and_kill_control_player_damage_and_death() {
+        let mut game = super::Gameplay::synthetic(World::default());
+        let mut player = Player::new(glam::Vec3::ZERO);
+
+        game.god_mode = true;
+        game.scene
+            .player_damage
+            .push(DamageInfo::new(200., DMG_BULLET, glam::Vec3::X));
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 100.);
+
+        game.god_mode = false;
+        game.buddha_mode = true;
+        game.scene
+            .player_damage
+            .push(DamageInfo::new(200., DMG_BULLET, glam::Vec3::X));
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 1.);
+
+        game.kill_player(&mut player);
+        assert!(player.dead);
+        assert_eq!(game.inventory.health, 0.);
     }
 }

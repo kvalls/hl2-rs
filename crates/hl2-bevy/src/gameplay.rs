@@ -49,6 +49,7 @@ pub enum Action {
     Reload,
     Use,
     ToggleZoom,
+    PhysSwap,
     /// Seed an isolated test actor; never called by ordinary campaign play.
     ActorPose {
         target: String,
@@ -148,6 +149,8 @@ pub struct Gameplay {
     pub secondary: bool,
     pub use_held: bool,
     pub zoom_held: bool,
+    pub god_mode: bool,
+    pub buddha_mode: bool,
     pub actions: Vec<Action>,
     queued_primary: bool,
     pub(crate) queued_secondary: bool,
@@ -279,6 +282,14 @@ impl Gameplay {
         self.suit.clear();
         // Event_Killed holsters the active weapon.
         self.inventory.previous = std::mem::take(&mut self.inventory.active);
+    }
+    /// `kill` console command (`CC_Player_Kill`): slays the living player immediately.
+    pub fn kill_player(&mut self, player: &mut modkit_core::movement::Player) {
+        if !player.dead {
+            self.inventory.health = 0.;
+            let suit = self.inventory.suit;
+            self.player_dies(player, suit);
+        }
     }
     /// CheckSuitUpdate's speech for this tick.
     fn suit_speech(&mut self, suit: bool, now: f64) {

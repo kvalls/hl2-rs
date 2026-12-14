@@ -7,6 +7,7 @@
 //! ([`source_ui::console::command`]).
 
 mod audio;
+mod binds;
 mod cheats;
 mod developer;
 mod frame_rate;
@@ -242,6 +243,37 @@ pub const COMMANDS: &[Spec] = &[
         cheats::toggle_zoom,
     ),
     command(
+        "god",
+        "god: toggle player invulnerability (cheat)",
+        &[],
+        cheats::god,
+    ),
+    command(
+        "buddha",
+        "buddha: toggle clamping lethal player damage at 1 health (cheat)",
+        &[],
+        cheats::buddha,
+    ),
+    command(
+        "kill",
+        "kill: kill the player",
+        &[],
+        cheats::kill,
+    ),
+    command(
+        "phys_swap",
+        "phys_swap: switch to the Gravity Gun or back to the previous weapon",
+        &[],
+        cheats::phys_swap,
+    ),
+    cvar(
+        "cl_drawhud",
+        "cl_drawhud [0|1]: query or toggle drawing the gameplay HUD (cheat)",
+        BOOLEAN,
+        cheats::cl_drawhud,
+        cheats::cl_drawhud_value,
+    ),
+    command(
         "impulse",
 
         "impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",
@@ -289,6 +321,12 @@ pub const COMMANDS: &[Spec] = &[
         "map <name>: load an installed map and reset the player inventory",
         &[Arg::Names(Names::Map)],
         map::map,
+    ),
+    command(
+        "changelevel",
+        "changelevel <name>: load an installed map",
+        &[Arg::Names(Names::Map)],
+        map::changelevel,
     ),
     command(
         "playvideo",
@@ -367,6 +405,48 @@ pub const COMMANDS: &[Spec] = &[
         "screenshot: save the next frame as a PNG in the screenshots folder beside the settings file",
         &[],
         remote::screenshot,
+    ),
+    command(
+        "jpeg",
+        "jpeg: save a screenshot of the next frame",
+        &[],
+        remote::screenshot,
+    ),
+    command(
+        "cvarlist",
+        "cvarlist [prefix]: list implemented console commands and variables",
+        &[Arg::Free],
+        developer::cvarlist,
+    ),
+    command(
+        "incrementvar",
+        "incrementvar <cvar> <min> <max> <delta>: step and wrap a numeric cvar",
+        &[Arg::Command, Arg::Free, Arg::Free, Arg::Free],
+        developer::incrementvar,
+    ),
+    command(
+        "bind",
+        "bind <key> [command]: bind a key or query its binding",
+        &[Arg::Free, Arg::Free],
+        binds::bind,
+    ),
+    command(
+        "unbind",
+        "unbind <key>: clear the binding for a key",
+        &[Arg::Free],
+        binds::unbind,
+    ),
+    command(
+        "unbindall",
+        "unbindall: clear all key bindings",
+        &[],
+        binds::unbindall,
+    ),
+    command(
+        "pause",
+        "pause: toggle gameplay pause",
+        &[],
+        developer::pause,
     ),
     command(
         "say",

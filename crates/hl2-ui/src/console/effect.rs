@@ -45,6 +45,14 @@ pub enum Effect {
     Flashlight,
     /// `toggle_zoom`: toggle HEV suit zoom (`CHL2_Player::ToggleZoom`).
     ToggleZoom,
+    /// `god`: toggle player invulnerability (`CC_God_f`).
+    God,
+    /// `buddha`: toggle lethal-damage clamp at 1 HP (`CC_Buddha_f`).
+    Buddha,
+    /// `kill`: suicide (`CC_Player_Kill`).
+    Kill,
+    /// `phys_swap`: switch to the Gravity Gun or back to the previous weapon.
+    PhysSwap,
     /// `screenshot`: save the next game frame (the host picks the file).
     Screenshot,
     /// Play a UI sound cue (e.g. button hover or release activation).

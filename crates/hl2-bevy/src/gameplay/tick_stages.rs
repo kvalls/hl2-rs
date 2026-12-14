@@ -93,6 +93,25 @@ impl Gameplay {
                 }
                 return;
             }
+            Action::PhysSwap => {
+                if self.inventory.owned.contains_key("weapon_physcannon") {
+                    let target = if self.inventory.active == "weapon_physcannon" {
+                        self.inventory.previous.clone()
+                    } else {
+                        "weapon_physcannon".into()
+                    };
+                    if !target.is_empty()
+                        && target != self.inventory.active
+                        && self.inventory.owned.contains_key(&target)
+                    {
+                        self.select(hl2_simulation::selection::SelectionResult {
+                            weapon: Some(target),
+                            sounds: Vec::new(),
+                        });
+                    }
+                }
+                return;
+            }
             Action::Reload => {
                 self.inventory
                     .reload(&self.weapons, &mut self.scene, &self.world);

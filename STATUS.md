@@ -1,5 +1,9 @@
 # STATUS
 
+## Common console commands and Keyboard actions (2026-12-14)
+
+Implemented `god`, `buddha`, `kill`, `cl_drawhud` (`cvars.golden`), `changelevel`, `cvarlist`, `incrementvar`, `bind`/`unbind`/`unbindall` (`commands/binds.rs`), `phys_swap` (toggling `weapon_physcannon` <-> `previous`), `jpeg` (`F5` -> screenshot), and `pause` (`Pause` -> pause menu toggle), moving `console_effects` into `simulation/scripts.rs` and `apply_active_controls` in `input.rs` to stay under file/function size limits. Verified via `bash scripts/checks/validate.sh` (including `hl2-ui`, `hl2-bevy`, `hl2-debug` `107/107`, `4` plugin builds, `151` Python tests, strict Clippy, `rustfmt`) and isolation check. `save`/`load`, `impulse 50`, `+moveup`, `+klook`, caption toggle keybind, live interactive `cl_drawhud 0`/`F5`/`Pause` captures, and Windows **not tested**.
+
 ## HEV Suit Zoom (`+zoom`, `toggle_zoom`, `HudZoom`) (2026-12-14)
 
 Implemented `+zoom` / `-zoom` (`KeyZ`), `toggle_zoom` console command, `Inventory::sync_suit_zoom` (`25°` FOV, `0.4` s in / `0.2` s out, attack suppression, suit-removal/death/crossbow isolation), `zoom_sensitivity_scale`, `QuickInfoState` `0.25` s zoom fade-out, and `HudZoom` (`HudLayout.res`, `ZoomReticleColor`, `vgui/zoom` 4-corner vignette, 48/64-segment rings, dashes, `0.4` s fade) while tightening `gameplay.rs` (`2391 -> 2389`), `hud.rs` (`1133 -> 1013`), and `hud.rs::load` (`140 -> 136`). Verified with unit tests (`suit_zoom` `5/5`, `strip` `8/8`, `zoom` `4/4`, `quickinfo` `5/5`, `hl2-bevy input` `12/12`), `owned_hud_zoom`, `bash scripts/checks/validate.sh`, isolation check, `ONLY="hud"` replay, and muted `1280×720` `d1_trainstation_02` visual capture (`[59.84°, 41.83°] -> [18.88°, 3.00°]`, `70 -> 226` quads across `15 -> 15` pooled meshes). `zoom_sensitivity_ratio` cvar, full replays, and Windows **not tested**.

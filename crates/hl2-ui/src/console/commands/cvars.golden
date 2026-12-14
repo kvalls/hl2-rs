@@ -131,6 +131,18 @@ rope_wind_dist
     value Some("9")
   1 1: error "rope_wind_dist [units]: max camera distance at which wind blows ropes"
     value Some("1000")
+cl_drawhud
+  query: no effect
+    | "cl_drawhud" = "1"
+    value Some("1")
+  0: error "Can't use cl_drawhud without sv_cheats 1"
+    value Some("1")
+  x: error "Can't use cl_drawhud without sv_cheats 1"
+    value Some("1")
+  9: error "Can't use cl_drawhud without sv_cheats 1"
+    value Some("1")
+  1 1: error "cl_drawhud [0|1]: query or toggle drawing the gameplay HUD (cheat)"
+    value Some("1")
 volume
   query: no effect
     | "volume" = "1.00"

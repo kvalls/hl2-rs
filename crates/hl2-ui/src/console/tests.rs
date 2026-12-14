@@ -98,7 +98,7 @@ fn invalid_numbers_paths_impulses_and_unknown_commands_do_not_succeed() {
         "map a/b",
         "map C:\\foo",
         "impulse 42",
-        "god",
+        "no_such_command",
         "sv_cheats 2",
     ] {
         assert!(console.submit(line).is_empty(), "{line}");

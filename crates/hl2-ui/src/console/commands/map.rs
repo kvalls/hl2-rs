@@ -5,7 +5,7 @@ use super::{Outcome, Spec};
 use crate::console::{Console, Effect, Mode};
 use source_ui::console::command::{flag, parse, Invalid};
 
-pub(super) fn map(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+fn parse_map_name(spec: &Spec, args: &[String], cmd: &str) -> Result<String, String> {
     if args.len() != 1 {
         return Err(spec.usage());
     }
@@ -14,9 +14,21 @@ pub(super) fn map(_console: &mut Console, spec: &Spec, args: &[String]) -> Outco
         || map.len() > 128
         || !map.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     {
-        return Err("map: use a simple installed map name".into());
+        return Err(format!("{cmd}: use a simple installed map name"));
     }
-    Ok(Some(Effect::Map(map.to_owned())))
+    Ok(map.to_owned())
+}
+
+pub(super) fn map(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    Ok(Some(Effect::Map(parse_map_name(spec, args, "map")?)))
+}
+
+pub(super) fn changelevel(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    Ok(Some(Effect::Map(parse_map_name(
+        spec,
+        args,
+        "changelevel",
+    )?)))
 }
 
 pub(super) fn map_background(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {

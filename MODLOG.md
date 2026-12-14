@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Common console commands and Keyboard-page actions (`god`, `buddha`, `kill`, `cl_drawhud`, `changelevel`, `cvarlist`, `incrementvar`, `bind`/`unbind`/`unbindall`, `phys_swap`, `jpeg`, `pause`)
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `Config::default()` bindings `"jpeg" -> "F5"` and `"pause" -> "Pause"` in `crates/hl2-ui/src/config.rs` (keeping `KeyG` unallocated in core defaults so `phys_swap` can be bound without overriding existing debug `"push"` defaults). Added `Console::draw_hud` (`crates/hl2-ui/src/console.rs`) and `Effect::{God, Buddha, Kill, PhysSwap}` (`console/effect.rs`). Added `crates/hl2-ui/src/console/commands/binds.rs` (`bind`, `unbind`, `unbindall` normalizing Source key names and clearing replaced defaults), `god` / `buddha` / `kill` / `phys_swap` / `cl_drawhud` (`commands/cheats.rs`), `changelevel` sharing `parse_map_name` (`commands/map.rs`), `cvarlist` / `incrementvar` / `pause` (`commands/developer.rs`), and `jpeg` routing to `remote::screenshot` in `commands.rs` (`cvars.golden` updated for `cl_drawhud`, and `console/tests.rs` updated to use `no_such_command` as its unknown-command fixture). In `crates/hl2-bevy`, added `Gameplay::{god_mode, buddha_mode, kill_player}` (`gameplay.rs`, `empty.rs`, `player_outcome.rs`), `Action::PhysSwap` (`tick_stages.rs` toggling between `weapon_physcannon` and `previous`), `hud_hidden` gating on `!ui.source.draw_hud` (`canvas_renderer.rs`), `phys_swap`/`jpeg`/`pause` input dispatch via extracted `apply_active_controls` (`input.rs`), and extracted `Simulation::console_effects` + `player_effect` into `crates/hl2-bevy/src/simulation/scripts.rs` to keep `simulation.rs` within 1,000 production lines.
+- Why — Common developer/user console commands (`god`, `buddha`, `kill`, `cl_drawhud`, `changelevel`, `cvarlist`, `incrementvar`, `bind`, `unbind`, `unbindall`) and Keyboard actions (`phys_swap`, `jpeg`, `pause`) were missing.
+- Tested how — Workspace unit & plugin tests (`hl2-ui` console `153/153`, config `14/14`, string audit `1/1`, `hl2-bevy` `input` `13/13` + `god_buddha_and_kill_control_player_damage_and_death` `1/1`, `hl2-debug` `107/107`), `bash scripts/checks/validate.sh` (architecture guardrails, `151` Python helper tests, `4` plugin builds, full workspace suite, strict Clippy, `rustfmt`), and isolation check.
+- Result — All workspace unit tests, plugin builds/tests, architecture guardrails, `151` Python tests, strict Clippy, formatting, and isolation checks pass.
+- Still broken or not tested — `impulse 50`, caption toggle keybind, `save` / `load` (`save quick` / `load quick`), `+moveup`, `+klook`, live interactive gameplay/screenshot capture of `cl_drawhud 0` / `F5` `jpeg` / `Pause`, and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md`.
+
 ## 2026-12-14 — HEV Suit Zoom (`+zoom`, `toggle_zoom`, `HudZoom`, and zoomed sensitivity)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

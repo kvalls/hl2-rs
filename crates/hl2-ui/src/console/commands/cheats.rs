@@ -184,6 +184,52 @@ pub(super) fn toggle_zoom(_console: &mut Console, spec: &Spec, args: &[String]) 
     Ok(Some(Effect::ToggleZoom))
 }
 
+/// `god` toggles player invulnerability (cheat).
+pub(super) fn god(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    cheat(console, spec)?;
+    Ok(Some(Effect::God))
+}
+
+/// `buddha` toggles clamping lethal player damage at 1 HP (cheat).
+pub(super) fn buddha(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    cheat(console, spec)?;
+    Ok(Some(Effect::Buddha))
+}
+
+/// `kill` slays the player (`CC_Player_Kill`; allowed without `sv_cheats` in single-player).
+pub(super) fn kill(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    Ok(Some(Effect::Kill))
+}
+
+/// `phys_swap` switches between the Gravity Gun and the previous weapon.
+pub(super) fn phys_swap(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(spec.usage());
+    }
+    Ok(Some(Effect::PhysSwap))
+}
+
+/// `cl_drawhud` (`0`/`1`, cheat to modify): toggles drawing the gameplay HUD.
+pub(super) fn cl_drawhud(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    if args.len() == 1 {
+        cheat(console, spec)?;
+    }
+    bool_cvar(console, spec, args, |c| &mut c.draw_hud)
+}
+
+pub(super) fn cl_drawhud_value(console: &Console) -> Option<String> {
+    Some(u8::from(console.draw_hud).to_string())
+}
+
 /// `impulse 100` toggles the flashlight (not a cheat); `impulse 101` grants the loadout (a cheat).
 pub(super) fn impulse(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     match args {
@@ -378,5 +424,22 @@ mod tests {
         let mut console = Console::default();
         assert_eq!(console.submit("toggle_zoom"), vec![Effect::ToggleZoom]);
         assert_eq!(console.submit("toggle_zoom 1"), vec![]);
+    }
+
+    #[test]
+    fn god_buddha_kill_phys_swap_and_cl_drawhud_respect_cheat_gating() {
+        let mut console = Console::default();
+        assert_eq!(console.submit("god"), vec![]);
+        assert_eq!(console.submit("buddha"), vec![]);
+        assert_eq!(console.submit("cl_drawhud 0"), vec![]);
+        assert!(console.draw_hud);
+        assert_eq!(console.submit("kill"), vec![Effect::Kill]);
+        assert_eq!(console.submit("phys_swap"), vec![Effect::PhysSwap]);
+        assert_eq!(
+            console.submit("sv_cheats 1; god; buddha; cl_drawhud 0"),
+            vec![Effect::God, Effect::Buddha]
+        );
+        assert!(!console.draw_hud);
+        assert_eq!(console.cvar_value("cl_drawhud").as_deref(), Some("0"));
     }
 }

@@ -307,6 +307,7 @@ fn route_action_keys(
         ("+use", Action::Use),
         ("+reload", Action::Reload),
         ("lastinv", Action::Previous),
+        ("phys_swap", Action::PhysSwap),
         ("invprev", Action::Wheel { delta: -1 }),
         ("invnext", Action::Wheel { delta: 1 }),
     ] {
@@ -371,30 +372,71 @@ pub(crate) fn controls(
     }
     let overlay_open = sim.input_claims.attacks;
     let typing = sim.input_claims.keyboard;
-    let cfg = ui.as_ref().map(|u| &u.source.config);
-    let devices = Devices {
-        keys: &keys,
-        buttons: &buttons,
-        wheel: free_wheel(overlay_open, scroll.as_deref().map_or(0., |s| s.delta.y)),
-    };
-    if !devices.pressed("+jump", cfg) {
-        sim.jump_suppressed = false;
-    }
-    if let Some(game) = game.as_deref_mut() {
-        route_attacks(game, &devices, cfg, overlay_open);
-    }
-    sim.input = Input::default();
-    if sim.paused() || sim.transition || (cursor.grab_mode == CursorGrabMode::None && !overlay_open)
-    {
-        if let Some(game) = game.as_deref_mut() {
-            game.consume_attacks();
-            game.zoom_held = false;
+    let wheel = free_wheel(overlay_open, scroll.as_deref().map_or(0., |s| s.delta.y));
+    let (pause_pressed, jpeg_pressed) = {
+        let cfg = ui.as_ref().map(|u| &u.source.config);
+        let devices = Devices {
+            keys: &keys,
+            buttons: &buttons,
+            wheel,
+        };
+        let pause_pressed =
+            !typing && !sim.loading && !sim.transition && devices.just_pressed("pause", cfg);
+        let jpeg_pressed = !typing && devices.just_pressed("jpeg", cfg);
+        if !devices.pressed("+jump", cfg) {
+            sim.jump_suppressed = false;
         }
-        return;
+        if let Some(game) = game.as_deref_mut() {
+            route_attacks(game, &devices, cfg, overlay_open);
+        }
+        sim.input = Input::default();
+        if sim.paused()
+            || sim.transition
+            || (cursor.grab_mode == CursorGrabMode::None && !overlay_open)
+        {
+            if let Some(game) = game.as_deref_mut() {
+                game.consume_attacks();
+                game.zoom_held = false;
+            }
+            (pause_pressed, jpeg_pressed)
+        } else {
+            apply_active_controls(
+                &devices,
+                cfg,
+                (overlay_open, typing),
+                (&mouse, &mut mouse_filter),
+                &mut sim,
+                game.as_deref_mut(),
+            );
+            (pause_pressed, jpeg_pressed)
+        }
+    };
+    if let Some(ui) = ui.as_deref_mut() {
+        if jpeg_pressed {
+            ui.screenshot_requested = true;
+        }
+        if pause_pressed && !ui.source.background_level() {
+            use hl2_ui::console::Mode;
+            match ui.source.mode() {
+                Mode::Gameplay => ui.source.set_mode(Mode::Pause),
+                Mode::Pause => ui.source.set_mode(Mode::Gameplay),
+                _ => {}
+            }
+        }
     }
+}
+
+fn apply_active_controls(
+    devices: &Devices<'_>,
+    cfg: Option<&Config>,
+    (overlay_open, typing): (bool, bool),
+    (mouse, mouse_filter): (&AccumulatedMouseMotion, &mut hl2_ui::input::MouseFilter),
+    sim: &mut crate::simulation::Simulation,
+    mut game: Option<&mut crate::gameplay::Gameplay>,
+) {
     if let Some(game) = game.as_deref_mut() {
         if !typing {
-            route_action_keys(game, &devices, cfg);
+            route_action_keys(game, devices, cfg);
             game.use_held = devices.pressed("+use", cfg);
             game.zoom_held = devices.pressed("+zoom", cfg);
             sim.flashlight_toggles += u32::from(devices.just_pressed("impulse 100", cfg));
@@ -406,7 +448,7 @@ pub(crate) fn controls(
     if typing {
         return;
     }
-    if mouse_look_allowed(overlay_open, &buttons) {
+    if mouse_look_allowed(overlay_open, devices.buttons) {
         let settings = cfg.map_or(&DEFAULTS.mouse, |c| &c.mouse);
         let [dx, dy] = mouse_filter.apply([mouse.delta.x, mouse.delta.y], settings);
         let radians = hl2_ui::input::MOUSE_DEGREES_PER_COUNT.to_radians()
@@ -595,5 +637,51 @@ mod tests {
         assert!(game.inventory.start_suit_zoom(10.));
         game.scene.time = 10.4;
         assert!((zoom_sensitivity_scale(Some(&game)) - 25. / 75.).abs() < 1e-4);
+    }
+
+    #[test]
+    fn phys_swap_toggles_between_gravity_gun_and_previous_weapon() {
+        let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+        game.weapons.insert(
+            "weapon_pistol".into(),
+            hl2_simulation::gameplay::Weapon {
+                class: "weapon_pistol".into(),
+                ..Default::default()
+            },
+        );
+        game.weapons.insert(
+            "weapon_physcannon".into(),
+            hl2_simulation::gameplay::Weapon {
+                class: "weapon_physcannon".into(),
+                ..Default::default()
+            },
+        );
+        game.inventory
+            .give("weapon_pistol", &game.weapons, game.scene.time);
+        game.inventory
+            .grant_without_switch("weapon_physcannon", &game.weapons);
+        assert_eq!(game.inventory.active, "weapon_pistol");
+
+        let mut physics = hl2_simulation::physics::Physics::default();
+        let player = modkit_core::movement::Player::new(glam::Vec3::ZERO);
+        game.actions.push(crate::gameplay::Action::PhysSwap);
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert_eq!(game.inventory.active, "weapon_physcannon");
+
+        game.actions.push(crate::gameplay::Action::PhysSwap);
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert_eq!(game.inventory.active, "weapon_pistol");
     }
 }

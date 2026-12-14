@@ -44,6 +44,8 @@ impl Gameplay {
             secondary: false,
             use_held: false,
             zoom_held: false,
+            god_mode: false,
+            buddha_mode: false,
             actions: vec![],
             queued_primary: false,
             queued_secondary: false,

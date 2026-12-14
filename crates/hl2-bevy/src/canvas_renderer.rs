@@ -516,8 +516,9 @@ pub fn present(
     // While GameUI is up in a level (pause menu, console, dialogs) the engine hides the client's
     // HUD panel: native pause captures (hl2_complete oracle, 2026-10-29) show no HUD or crosshair.
     // Nor is anything drawn before the map's first logic_auto think (the spawn hold, startup.rs).
-    let hud_hidden =
-        (ui.source.paused() && !ui.source.background_level()) || game.scene.logic_autos_pending();
+    let hud_hidden = !ui.source.draw_hud
+        || (ui.source.paused() && !ui.source.background_level())
+        || game.scene.logic_autos_pending();
     let real_time = clock.elapsed_secs_f64();
     if let Some(weapon) = &mut hud.source.weapon {
         draw_weapon_overlays(weapon, &mut game, &ui, &mut sim, hud_hidden, real_time);
