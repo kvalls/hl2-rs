@@ -256,6 +256,11 @@ impl Bsp {
             });
         }
         world.static_prop_lighting_origins = self.static_prop_lighting_origins.clone();
+        world.cubemap_origins = self
+            .cubemap_origins()
+            .into_iter()
+            .map(|o| Vec3::from_array(o.map(|v| v as f32)))
+            .collect();
         for instance in &mut world.model_instances {
             instance.background = clusters.contains(&crate::visibility::cluster(
                 &self.lumps,

@@ -16,6 +16,7 @@ pub(super) struct MaterialRequest {
     pub owner: Owner,
     pub name: String,
     pub lightmap: Option<usize>,
+    pub cubemap: Option<usize>,
     pub model: bool,
     pub decal_order: usize,
     pub lit: bool,
@@ -77,7 +78,7 @@ impl MapGeometry {
 
     fn plan(&mut self, batches: Vec<mesh_build::BatchEntry>, loaded: &LoadedMap, cpu: bool) {
         let mut joints = BTreeMap::<Owner, usize>::new();
-        for ((owner, name, lightmap, _), mut batch) in batches {
+        for ((owner, name, lightmap, cubemap, _), mut batch) in batches {
             let definition = loaded.materials.get(&name);
             let lit = batch.model
                 && matches!(
@@ -94,6 +95,7 @@ impl MapGeometry {
                 owner: owner.clone(),
                 name: name.clone(),
                 lightmap,
+                cubemap,
                 model: batch.model,
                 decal_order: batch.decal_layer.map_or(0, |l| l.order),
                 lit,
@@ -240,6 +242,7 @@ mod tests {
             plain_materials: false,
             cpu_skinning: false,
             portal_windows: &crate::rendering::portal_windows::PortalWindows::default(),
+            cubemaps: &crate::rendering::cubemaps::ModelCubemaps::default(),
         };
         let mut world = bevy::prelude::World::new();
         let skeletons = mesh_build::resolve_draws(

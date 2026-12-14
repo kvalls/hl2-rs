@@ -20,7 +20,8 @@ use std::{
     sync::Arc,
 };
 
-pub(super) type BatchEntry = ((Owner, String, Option<usize>, usize), Batch);
+pub(super) type BatchKey = (Owner, String, Option<usize>, Option<usize>, usize);
+pub(super) type BatchEntry = (BatchKey, Batch);
 pub(super) type WeaponSkins = BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>;
 
 pub(super) struct PreparedDraw {
@@ -52,6 +53,7 @@ pub(super) struct PrepareContext<'a> {
     pub plain_materials: bool,
     pub cpu_skinning: bool,
     pub portal_windows: &'a super::portal_windows::PortalWindows,
+    pub cubemaps: &'a super::cubemaps::ModelCubemaps,
 }
 
 pub(super) fn collect_map_batches(
@@ -61,12 +63,13 @@ pub(super) fn collect_map_batches(
     world_partition: bool,
 ) -> (Vec<BatchEntry>, WeaponSkins) {
     let world = &loaded.world;
-    let mut batches: BTreeMap<(Owner, String, Option<usize>, usize), Batch> = BTreeMap::new();
+    let mut batches: BTreeMap<BatchKey, Batch> = BTreeMap::new();
     let mut transparent_id = 0usize;
     let mut append_layer = |surface: &Surface,
                             transform: Mat4,
                             owner: Owner,
-                            layer: Option<crate::assets::DecalLayer>| {
+                            layer: Option<crate::assets::DecalLayer>,
+                            probe: Option<glam::Vec3>| {
         let owner = if surface.background && owner == Owner::World {
             Owner::SkyWorld
         } else {
@@ -76,6 +79,11 @@ pub(super) fn collect_map_batches(
             return;
         }
         let definition = loaded.materials.get(&surface.material);
+        let cubemap = probe
+            .filter(|_| definition.is_some_and(|m| m.model_envmap) && !loaded.cubemaps.is_empty())
+            .and_then(|at| {
+                crate::assets::cubemaps::nearest(loaded.cubemaps.iter().map(|s| s.origin), at)
+            });
         let draw_id = if layer.is_some()
             || definition
                 .is_some_and(|m| matches!(alpha_mode(m), AlphaMode::Blend | AlphaMode::Add))
@@ -86,7 +94,13 @@ pub(super) fn collect_map_batches(
             0
         };
         batches
-            .entry((owner, surface.material.clone(), surface.lightmap, draw_id))
+            .entry((
+                owner,
+                surface.material.clone(),
+                surface.lightmap,
+                cubemap,
+                draw_id,
+            ))
             .or_insert_with(|| Batch {
                 decal_layer: layer,
                 ..Default::default()
@@ -97,19 +111,25 @@ pub(super) fn collect_map_batches(
         .surfaces
         .split_at(world.surfaces.len() - loaded.decal_layers.len());
     for (surface, &layer) in layered.iter().zip(&loaded.decal_layers) {
-        append_layer(surface, Mat4::IDENTITY, Owner::World, Some(layer));
+        append_layer(surface, Mat4::IDENTITY, Owner::World, Some(layer), None);
     }
-    let mut append =
-        |surface: &Surface, transform, owner| append_layer(surface, transform, owner, None);
-    for surface in ordinary {
+    for (idx, surface) in ordinary.iter().enumerate() {
         if !loaded
             .materials
             .get(&surface.material)
             .is_some_and(|m| m.water.is_some())
         {
-            append(surface, Mat4::IDENTITY, Owner::World);
+            append_layer(
+                surface,
+                Mat4::IDENTITY,
+                Owner::World,
+                None,
+                world.surface_cubemap_probes.get(&idx).copied(),
+            );
         }
     }
+    let mut append =
+        |surface: &Surface, transform, owner| append_layer(surface, transform, owner, None, None);
     for surface in &world.overlays {
         append(surface, Mat4::IDENTITY, Owner::World);
     }
@@ -190,7 +210,7 @@ fn collect_weapon_batches(
 }
 
 fn partition_batches(
-    batches: BTreeMap<(Owner, String, Option<usize>, usize), Batch>,
+    batches: BTreeMap<BatchKey, Batch>,
     loaded: &LoadedMap,
     stats: &mut crate::RunStatus,
     cpu_skinning: bool,
@@ -244,10 +264,23 @@ pub(super) fn resolve_draws(
     for request in &geometry.requests {
         let definition = cx.loaded.materials.get(&request.name).unwrap_or(&fallback);
         let reflects = request.lit && definition.model_envmap && !cx.plain_materials;
+        let static_cubemap = (!request.lit
+            && definition.model_envmap
+            && !cx.plain_materials
+            && (definition.envmap_mask_path.is_none()
+                || cx.uploaded.envmap_masks.contains_key(&request.name)))
+        .then_some(request.cubemap)
+        .flatten();
         let (material, shared_lit_key) = resolve_draw_material(
             cx,
             (&request.owner, &request.name, definition, request.lightmap),
-            (request.lit, reflects, request.model, request.decal_order),
+            (
+                request.lit,
+                reflects,
+                static_cubemap,
+                request.model,
+                request.decal_order,
+            ),
             (&reflections, materials, slots, &mut material_handles),
         );
         let Some(index) = request.draw else {
@@ -324,7 +357,7 @@ fn prepare_glass(
                 def,
                 request.lightmap,
                 entity_modulation(world, id),
-                (false, false, false),
+                (false, false, None, false),
                 reflections,
             );
             material.two_sided = true;
@@ -338,12 +371,26 @@ fn prepare_glass(
     super::breakable_surf::Glass::new(face, cracked, edge.is_some())
 }
 
-type MaterialKey = (String, Option<usize>, bool, [u32; 4], Option<Owner>, usize);
+type MaterialKey = (
+    String,
+    Option<usize>,
+    Option<usize>,
+    bool,
+    [u32; 4],
+    Option<Owner>,
+    usize,
+);
 
 fn resolve_draw_material(
     cx: &PrepareContext<'_>,
     (owner, name, definition, lm): (&Owner, &str, &MaterialData, Option<usize>),
-    (lit, reflects, is_model, decal_order): (bool, bool, bool, usize),
+    (lit, reflects, static_cubemap, is_model, decal_order): (
+        bool,
+        bool,
+        Option<usize>,
+        bool,
+        usize,
+    ),
     (reflections, materials, slots, material_handles): (
         &super::cubemaps::Envmaps<'_>,
         &mut Assets<SourceMaterial>,
@@ -370,6 +417,7 @@ fn resolve_draw_material(
     let mat_key = (
         name.to_owned(),
         lm,
+        static_cubemap,
         lit,
         modulation.to_array().map(f32::to_bits),
         ((lit && shared_lit_key.is_none())
@@ -387,7 +435,7 @@ fn resolve_draw_material(
                 definition,
                 lm,
                 modulation,
-                (lit, reflects, is_model),
+                (lit, reflects, static_cubemap, is_model),
                 reflections,
             );
             if let Some(window) = portal_window {
@@ -412,7 +460,7 @@ fn build_draw_material(
     definition: &MaterialData,
     lm: Option<usize>,
     modulation: Vec4,
-    (lit, reflects, is_model): (bool, bool, bool),
+    (lit, reflects, static_cubemap, is_model): (bool, bool, Option<usize>, bool),
     reflections: &super::cubemaps::Envmaps<'_>,
 ) -> SourceMaterial {
     let mut material = make_material(
@@ -451,7 +499,16 @@ fn build_draw_material(
             material.aux_params.y = if definition.terrain_ssbump { 2. } else { 1. };
         }
     }
-    reflections.bind(&mut material, name, is_model, reflects);
+    reflections.bind(
+        &mut material,
+        name,
+        is_model,
+        reflects || static_cubemap.is_some(),
+    );
+    if let Some((_, cube)) = static_cubemap.and_then(|idx| cx.cubemaps.0.get(idx)) {
+        material.envmap = cube.clone();
+        material.envmap_tint.w = 1.;
+    }
     material.lightmap_bump = cx.bump_fallback.clone();
     if let Some(mask) = cx
         .uploaded
@@ -914,3 +971,5 @@ fn parallel_map<T: Send, R: Send, F: Fn(T) -> R + Sync>(items: Vec<T>, f: F) -> 
 
 #[cfg(test)]
 mod decal_tests;
+#[cfg(test)]
+mod envmap_tests;

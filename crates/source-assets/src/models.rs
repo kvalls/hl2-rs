@@ -2,7 +2,7 @@
 use crate::{bytes, f32le, i32le, u16le, u32le, vec3, vpk::Vfs};
 use anyhow::{bail, Context, Result};
 use glam::{Mat3, Vec3};
-use modkit_core::{parse_vec3, ModelInstance, Surface, Vertex, World};
+use modkit_core::{parse_vec3, ModelInstance, Surface, World};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,6 +326,7 @@ mod prefetch;
 pub use pickups::{charger_model, crate_model, physical_pickup, supply_model};
 mod prop_data;
 mod root_motion;
+mod static_props;
 pub use ai_activities::{
     class_ai_activities, HUMANOID_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES, ZOMBIE_AI_ACTIVITIES,
 };
@@ -335,6 +336,8 @@ pub(crate) use root_motion::clip_root_motion;
 #[cfg(test)]
 use root_motion::{animation_motion, model_motion, MotionBudget};
 pub use root_motion::{read_root_motion, MotionSequence};
+use static_props::{append_static_prop_surfaces, PropBatchKey};
+pub use static_props::{lit_color, read_illumination};
 
 pub fn read_model(vfs: &Vfs, path: &str, skin: usize) -> Result<Vec<Surface>> {
     read_model_variant(vfs, path, skin, 0, 0)
@@ -543,7 +546,12 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     let mut rigs = entity_rigs::load(world, vfs, |i| {
         cache.contains_key(&(i.model.to_lowercase(), i.skin, i.body))
     });
-    let mut batches = Surface::batch(world.surfaces.drain(..));
+    let mut batches: BTreeMap<PropBatchKey, Surface> = Surface::batch(world.surfaces.drain(..))
+        .into_iter()
+        .map(|((material, lightmap, background), surface)| {
+            ((material, lightmap, background, None), surface)
+        })
+        .collect();
     let hammer_breakable = chunks::hammer_breakable_keys(world);
     for (index, instance) in world.model_instances.iter().enumerate() {
         let key = (instance.model.to_lowercase(), instance.skin, instance.body);
@@ -663,88 +671,29 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         if instance.entity.is_some() {
             continue;
         }
-        let rotate = rotation(instance.angles);
-        // Static props without baked vertex lighting use the light cache at their
-        // illumination origin; evaluate it once per vertex here.
-        let light = world.lighting.as_deref().map(|data| {
-            let origin = prop_probe_origin(world, index, rotate, illumination.position);
-            let mut state = data.state_at(origin);
-            if illumination.ambient_boost() {
-                data.boost(&mut state, origin);
-            }
-            state
-        });
-        for surface in &model.root {
-            let out = batches
-                .entry((
-                    surface.material.clone(),
-                    surface.lightmap,
-                    instance.background,
-                ))
-                .or_insert_with(|| Surface {
-                    flex_source: None,
-                    background: instance.background,
-                    material: surface.material.clone(),
-                    lightmap: surface.lightmap,
-                    vertices: Vec::new(),
-                    indices: Vec::new(),
-                });
-            let base = out.vertices.len() as u32;
-            out.vertices.extend(surface.vertices.iter().map(|v| {
-                let position = instance.origin + rotate * (v.position * instance.scale);
-                let normal = (rotate * v.normal).normalize_or_zero();
-                Vertex {
-                    position,
-                    normal,
-                    color: light
-                        .as_ref()
-                        .map_or(v.color, |state| lit_color(state, position, normal)),
-                    ..v.clone()
-                }
-            }));
-            out.indices.extend(surface.indices.iter().map(|i| base + i));
-        }
+        append_static_prop_surfaces(
+            world,
+            index,
+            instance,
+            illumination,
+            &model.root,
+            &mut batches,
+        );
     }
-    world.surfaces = batches.into_values().collect();
+    world.surface_cubemap_probes.clear();
+    world.surfaces = Vec::with_capacity(batches.len());
+    for ((_, _, _, cubemap), surface) in batches {
+        let surface_index = world.surfaces.len();
+        if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
+            world.surface_cubemap_probes.insert(surface_index, origin);
+        }
+        world.surfaces.push(surface);
+    }
     append_runtime_body_variants(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;
     report.surface_materials_loaded = world.surface_materials.len();
     report.collision_warnings.extend(physics_report.1);
     report
-}
-fn prop_probe_origin(world: &World, index: usize, rotate: Mat3, illumination: Vec3) -> Vec3 {
-    world
-        .static_prop_lighting_origins
-        .get(&index)
-        .copied()
-        .unwrap_or_else(|| {
-            let prop = &world.model_instances[index];
-            prop.origin + rotate * (illumination * prop.scale)
-        })
-}
-
-/// Linear vertex lighting as a gamma-encoded byte color (the world shader
-/// multiplies gamma-space texels, then linearizes).
-pub fn lit_color(
-    state: &modkit_core::lighting::LightState,
-    position: Vec3,
-    normal: Vec3,
-) -> [u8; 4] {
-    let light = if normal == Vec3::ZERO {
-        state.ambient.iter().copied().sum::<Vec3>() / 6.
-    } else {
-        state.vertex_light(position, normal, false)
-    };
-    let byte = |c: f32| (c.max(0.).powf(1. / 2.2) * 255.).round().min(255.) as u8;
-    [byte(light.x), byte(light.y), byte(light.z), 255]
-}
-/// studiohdr_t illumposition (offset 92) and flags (offset 152).
-pub fn read_illumination(
-    vfs: &Vfs,
-    model: &str,
-) -> Result<modkit_core::lighting::ModelIllumination> {
-    let mdl = vfs.read(model)?.context("model missing")?;
-    geometry::studio_illumination(&mdl)
 }
 /// Preloads every listed gib model's .phy (skin-0 key) so breaking a prop reads nothing.
 /// Gibs the PHY adapter cannot read (e.g. the cardboard_box00*_gib01 non-identity roots)
@@ -1423,7 +1372,8 @@ mod tests {
             let prop = &world.model_instances[index];
             let rotate = rotation(prop.angles);
             let illumination = read_illumination(&vfs, &prop.model).unwrap();
-            let probe = prop_probe_origin(&world, index, rotate, illumination.position);
+            let probe =
+                static_props::prop_probe_origin(&world, index, rotate, illumination.position);
             let model_point = prop.origin + rotate * (illumination.position * prop.scale);
             if index == 1 {
                 assert_ne!(model_point, probe);
@@ -1784,5 +1734,112 @@ mod body_tests {
             );
             assert!(triangles(path, 1) > triangles(path, 0), "{path}");
         }
+    }
+    #[test]
+    fn nearest_cubemap_picks_closest_and_breaks_ties_for_earlier() {
+        assert_eq!(static_props::nearest_cubemap(&[], Vec3::ZERO), None);
+        let origins = [Vec3::ZERO, Vec3::X * 100., Vec3::X * 200.];
+        assert_eq!(
+            static_props::nearest_cubemap(&origins, Vec3::X * 120.),
+            Some(1)
+        );
+        assert_eq!(
+            static_props::nearest_cubemap(&origins, Vec3::X * 50.),
+            Some(0)
+        );
+    }
+    #[test]
+    fn append_static_prop_surfaces_splits_by_nearest_cubemap_and_keeps_world_unprobed() {
+        let tri = |material: &str| Surface {
+            background: false,
+            material: material.into(),
+            vertices: vec![modkit_core::Vertex {
+                position: Vec3::ZERO,
+                uv: glam::Vec2::ZERO,
+                color: [255; 4],
+                light_uv: glam::Vec2::ZERO,
+                skin: None,
+                normal: Vec3::Z,
+            }],
+            indices: vec![0, 0, 0],
+            lightmap: Some(0),
+            flex_source: None,
+        };
+        let mut world = World {
+            cubemap_origins: vec![Vec3::ZERO, Vec3::X * 200.],
+            surfaces: vec![tri("concrete/floor01")],
+            model_instances: vec![
+                ModelInstance {
+                    background: false,
+                    model: "models/wall.mdl".into(),
+                    origin: Vec3::X * 10.,
+                    angles: Vec3::ZERO,
+                    skin: 0,
+                    body: 0,
+                    scale: 1.,
+                    kind: "static_prop".into(),
+                    solid: false,
+                    solid_mode: None,
+                    entity: None,
+                },
+                ModelInstance {
+                    background: false,
+                    model: "models/wall.mdl".into(),
+                    origin: Vec3::X * 190.,
+                    angles: Vec3::ZERO,
+                    skin: 0,
+                    body: 0,
+                    scale: 1.,
+                    kind: "static_prop".into(),
+                    solid: false,
+                    solid_mode: None,
+                    entity: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let root = [Surface {
+            lightmap: None,
+            ..tri("models/props_combine/combine_innerwall001")
+        }];
+        let mut batches: BTreeMap<PropBatchKey, Surface> = Surface::batch(world.surfaces.drain(..))
+            .into_iter()
+            .map(|((m, l, b), s)| ((m, l, b, None), s))
+            .collect();
+        for index in 0..world.model_instances.len() {
+            append_static_prop_surfaces(
+                &world,
+                index,
+                &world.model_instances[index],
+                Default::default(),
+                &root,
+                &mut batches,
+            );
+        }
+        world.surface_cubemap_probes.clear();
+        world.surfaces = Vec::with_capacity(batches.len());
+        for ((_, _, _, cubemap), surface) in batches {
+            let idx = world.surfaces.len();
+            if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
+                world.surface_cubemap_probes.insert(idx, origin);
+            }
+            world.surfaces.push(surface);
+        }
+        assert_eq!(world.surfaces.len(), 3);
+        let world_idx = world
+            .surfaces
+            .iter()
+            .position(|s| s.material == "concrete/floor01")
+            .unwrap();
+        assert!(!world.surface_cubemap_probes.contains_key(&world_idx));
+        let mut probes: Vec<_> = world
+            .surfaces
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.material == "models/props_combine/combine_innerwall001")
+            .map(|(i, _)| world.surface_cubemap_probes[&i])
+            .collect();
+        probes.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(probes, vec![Vec3::ZERO, Vec3::X * 200.]);
     }
 }

@@ -30,8 +30,11 @@ fn canal_graffiti_keeps_placement_order_from_every_view_direction() {
     .unwrap();
     let status = Status::default();
     let (mut batches, _) = collect_map_batches(&map, &status, false, false);
-    batches.retain(|((_, name, _, _), _)| matches!(name.as_str(), FIRST | LAST));
-    let pages: Vec<_> = batches.iter().map(|((_, _, page, _), _)| *page).collect();
+    batches.retain(|((_, name, _, _, _), _)| matches!(name.as_str(), FIRST | LAST));
+    let pages: Vec<_> = batches
+        .iter()
+        .map(|((_, _, page, _, _), _)| *page)
+        .collect();
     // Rebuild the previous material/lightmap batches for the same BSP triangles.
     let old = Surface::batch(
         map.world
@@ -70,6 +73,7 @@ fn canal_graffiti_keeps_placement_order_from_every_view_direction() {
         plain_materials: false,
         cpu_skinning: false,
         portal_windows: &crate::rendering::portal_windows::PortalWindows::default(),
+        cubemaps: &crate::rendering::cubemaps::ModelCubemaps::default(),
     };
     let mut materials = Assets::default();
     let mut world = bevy::prelude::World::new();

@@ -326,7 +326,13 @@ impl Batch {
                 rows[1][0] * uv.x + rows[1][1] * uv.y + rows[1][2],
             ]);
             self.light_uvs.push(vertex.light_uv.to_array());
-            self.colors.push(vertex.color.map(|v| f32::from(v) / 255.));
+            let mut color = vertex.color.map(|v| f32::from(v) / 255.);
+            if material.is_some_and(|m| m.unlit && !m.camera_vertex_color) {
+                color[0] = 1.;
+                color[1] = 1.;
+                color[2] = 1.;
+            }
+            self.colors.push(color);
             let normal = glam::Vec3::from_array(vertex.normal.to_array());
             self.normals.push(
                 glam::Mat3::from_cols_array(&rotation.to_cols_array())
@@ -506,7 +512,6 @@ pub fn spawn_map_filtered(
         (&uploaded, &cubes, &black_cube, plain_materials),
         commands,
     );
-    commands.insert_resource(cubes);
     let portal_windows = portal_windows::PortalWindows::from_world(&loaded.world);
     let prepare_cx = mesh_build::PrepareContext {
         loaded,
@@ -521,6 +526,7 @@ pub fn spawn_map_filtered(
         plain_materials,
         cpu_skinning,
         portal_windows: &portal_windows,
+        cubemaps: &cubes,
     };
     mesh_build::resolve_draws(
         &mut geometry,
@@ -530,6 +536,7 @@ pub fn spawn_map_filtered(
         inverse_binds,
         status,
     );
+    commands.insert_resource(cubes);
     let MapGeometry {
         draws,
         weapon_skins,
