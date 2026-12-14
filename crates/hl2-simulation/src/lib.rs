@@ -34,6 +34,7 @@ pub mod fog;
 pub mod footsteps;
 pub mod func_train;
 pub mod gameplay;
+pub mod geiger;
 pub mod gibs;
 pub mod globals;
 pub mod grab;

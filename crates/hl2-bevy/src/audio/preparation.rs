@@ -51,6 +51,14 @@ impl PreparedAudio {
         if !game.world.water_brushes.is_empty() {
             cues.insert(hl2_simulation::water_splash::SOUND.into());
         }
+        if hl2_simulation::geiger::has_radiation_trigger(&game.world) {
+            cues.extend(
+                hl2_simulation::geiger::SOUNDS
+                    .iter()
+                    .copied()
+                    .map(str::to_owned),
+            );
+        }
         collect_weapon_cues(game, &mut cues);
         // Player-ally speech (talker response rules: scene speak sounds, die sounds).
         cues.extend(game.ai.speech_cues());
@@ -84,24 +92,7 @@ impl PreparedAudio {
             .filter_map(|a| library.all_alternatives(&a.request.name).ok())
             .flatten()
             .collect();
-        // Every wave the map's soundscapes can play; their loops use the looping conversion.
-        let soundscapes = Definitions::load(vfs, &game.world.name);
-        let names: Vec<&str> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.class().starts_with("env_soundscape"))
-            .filter_map(|e| e.get("soundscape"))
-            .collect();
-        let (loops, randoms) = soundscapes.waves_by_kind(names);
-        looped.extend(loops.iter().cloned());
-        paths.extend(loops);
-        paths.extend(randoms);
-        for (index, error) in soundscapes.errors.iter().enumerate() {
-            library
-                .errors
-                .insert(format!("soundscapes {index}"), error.clone());
-        }
+        let soundscapes = collect_soundscapes(vfs, game, &mut library, &mut paths, &mut looped);
         for cue in &cues {
             match library.all_alternatives(cue) {
                 Ok(variants) => paths.extend(variants),
@@ -121,6 +112,34 @@ impl PreparedAudio {
             soundscapes,
         }
     }
+}
+
+fn collect_soundscapes(
+    vfs: &Vfs,
+    game: &crate::gameplay::Gameplay,
+    library: &mut Library,
+    paths: &mut BTreeSet<String>,
+    looped: &mut BTreeSet<String>,
+) -> Definitions {
+    // Every wave the map's soundscapes can play; their loops use the looping conversion.
+    let soundscapes = Definitions::load(vfs, &game.world.name);
+    let names: Vec<&str> = game
+        .world
+        .entities
+        .iter()
+        .filter(|e| e.class().starts_with("env_soundscape"))
+        .filter_map(|e| e.get("soundscape"))
+        .collect();
+    let (loops, randoms) = soundscapes.waves_by_kind(names);
+    looped.extend(loops.iter().cloned());
+    paths.extend(loops);
+    paths.extend(randoms);
+    for (index, error) in soundscapes.errors.iter().enumerate() {
+        library
+            .errors
+            .insert(format!("soundscapes {index}"), error.clone());
+    }
+    soundscapes
 }
 
 fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<String>) {
@@ -403,5 +422,88 @@ mod tests {
                 "missing preloaded wave for {cue}: {waves:?}"
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn geiger_beep_cues_are_prepared_and_emit_near_radiation_trigger() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let mut canals = crate::assets::load(&root, "hl2", "d1_canals_05").unwrap();
+        assert!(hl2_simulation::geiger::has_radiation_trigger(
+            &canals.gameplay.world
+        ));
+        let plan = super::PreparedAudio::plan(&vfs, &canals.gameplay);
+        for &cue in hl2_simulation::geiger::SOUNDS {
+            assert!(
+                !plan.library.errors.contains_key(cue),
+                "unexpected audio error for {cue}: {:?}",
+                plan.library.errors.get(cue)
+            );
+            let waves = plan.library.all_alternatives(cue).expect(cue);
+            assert!(
+                waves.iter().all(|w| plan.paths.contains(w)),
+                "missing preloaded wave for {cue}: {waves:?}"
+            );
+        }
+        let rad_id = canals
+            .gameplay
+            .world
+            .entities
+            .iter()
+            .position(|e| {
+                e.class() == "trigger_hurt"
+                    && e.get("damagetype")
+                        .and_then(|v| v.trim().parse::<f32>().ok())
+                        .is_some_and(|v| {
+                            (v as u32) & hl2_simulation::player_damage::DMG_RADIATION != 0
+                        })
+            })
+            .expect("radiation trigger");
+        let bm_id = canals.gameplay.world.entities[rad_id]
+            .get("model")
+            .and_then(|s| s.strip_prefix('*'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .expect("radiation brush model");
+        let bm = canals
+            .gameplay
+            .world
+            .brush_models
+            .iter()
+            .find(|m| m.id == bm_id)
+            .unwrap();
+        let origin = canals.gameplay.scene.states[rad_id].origin;
+        // Stand just above the trigger's maxs.z so CalcDistanceFromPoint * 3 is small positive (< 150).
+        let near_feet = origin
+            + glam::Vec3::new(
+                (bm.mins.x + bm.maxs.x) * 0.5,
+                (bm.mins.y + bm.maxs.y) * 0.5,
+                bm.maxs.z - 20.,
+            );
+        let mut physics = hl2_simulation::physics::Physics::new(&canals.gameplay.world);
+        let mut player = modkit_core::movement::Player::new(near_feet + glam::Vec3::Z * 64.);
+        canals.gameplay.inventory.suit = true;
+        for _ in 0..40 {
+            canals.gameplay.tick(
+                &mut physics,
+                &player,
+                near_feet + glam::Vec3::Z * 64.,
+                glam::Vec3::X,
+                false,
+            );
+            canals.gameplay.player_outcome(&mut player);
+        }
+        assert!(
+            canals.gameplay.scene.geiger.range() > 0 && canals.gameplay.scene.geiger.range() < 200,
+            "unexpected geiger range: {}",
+            canals.gameplay.scene.geiger.range()
+        );
+        assert!(canals.gameplay.sound_requests.iter().any(|r| {
+            hl2_simulation::geiger::SOUNDS.contains(&r.name.as_str())
+                && plan
+                    .library
+                    .all_alternatives(&r.name)
+                    .is_ok_and(|alts| alts.iter().all(|w| plan.paths.contains(w)))
+        }));
     }
 }

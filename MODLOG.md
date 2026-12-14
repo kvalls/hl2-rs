@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-14 — Geiger counter (`HudGeiger` radiation proximity and clicking)
+
+- Agent/model — Antigravity, Gemini 4 Neon.
+- Changed — Added `crates/hl2-simulation/src/geiger.rs` (`Geiger`, `SOUNDS = ["Geiger.BeepLow", "Geiger.BeepHigh"]`, `has_radiation_trigger`) implementing `CTriggerHurt::RadiationThink` OBB distance (`CalcDistanceFromPoint * 3.0`), `0.25` s `UpdateGeigerCounter` quantization (`clamp(floor(range / 4), 1, 255) << 2` while inside range, `1000` when clear), and `CHudGeiger::Paint` (`0.06` s interval, exact piecewise click probabilities `2..95 / 128`, randomized volume `base * rand(0..127) / 255 + 0.25`, and suit/alive gating). Extracted shared `Scene::brush_model` helper in `entities/triggers.rs` and wired `trigger_radiation_range` + `Scene::geiger.update_range` (`entities.rs`, `entities/touch.rs`), host click emission in `crates/hl2-bevy/src/gameplay/player_outcome.rs`, and conditional map preloading in `crates/hl2-bevy/src/audio/preparation.rs`.
+- Why — `trigger_hurt` with `DMG_RADIATION` previously only triggered damage without proximity Geiger counter clicks.
+- Tested how — `hl2-simulation` unit tests (`geiger` `4/4`: SDK threshold table, quantization/cooldown, click rates, `Scene` OBB + disable behavior), owned-install `d1_canals_05` test (`cargo test -p hl2-bevy --lib -- --ignored geiger_beep_cues_are_prepared_and_emit_near_radiation_trigger`), `bash scripts/checks/validate.sh` (architecture guardrails, `151` Python tests, `4` plugin builds, full workspace test suite, strict Clippy, `rustfmt`), and isolation check.
+- Result — All unit tests, owned `d1_canals_05` audio preload + radiation trigger click check, `validate.sh`, and isolation check pass.
+- Still broken or not tested — Airboat 4x range suppression (`IsInAVehicle`), live interactive unmuted audio playthrough, and Windows **not tested**.
+- Next — Pick the next open retail-fidelity gap from `docs/retail-differences.md`.
+
 ## 2026-12-14 — Common console commands and Keyboard-page actions (`god`, `buddha`, `kill`, `cl_drawhud`, `changelevel`, `cvarlist`, `incrementvar`, `bind`/`unbind`/`unbindall`, `phys_swap`, `jpeg`, `pause`)
 
 - Agent/model — Antigravity, Gemini 4 Neon.

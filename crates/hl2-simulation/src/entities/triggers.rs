@@ -142,15 +142,33 @@ impl Scene {
         self.touches(world, id, feet + Vec3::Z * 36., Vec3::new(16., 16., 36.))
     }
 
-    /// A box (center, half extents) overlapping the entity's brush model.
-    pub(super) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
-        let e = self.ent(world, id);
-        let Some(model) = e
+    fn brush_model<'a>(&self, world: &'a World, id: usize) -> Option<&'a modkit_core::BrushModel> {
+        self.ent(world, id)
             .get("model")
             .and_then(|s| s.strip_prefix('*'))
             .and_then(|s| s.parse::<usize>().ok())
-            .and_then(|id| world.brush_models.iter().find(|m| m.id == id))
-        else {
+            .and_then(|model_id| world.brush_models.iter().find(|m| m.id == model_id))
+    }
+
+    /// `CTriggerHurt::RadiationThink`: notifies the player's Geiger counter of `CalcDistanceFromPoint * 3.0`.
+    pub(super) fn trigger_radiation_range(&mut self, world: &World, id: usize) {
+        let kind = number(self.ent(world, id), "damagetype", 0.) as u32;
+        if kind & crate::player_damage::DMG_RADIATION == 0 {
+            return;
+        }
+        let Some(model) = self.brush_model(world, id) else {
+            return;
+        };
+        let state = &self.states[id];
+        let center = self.player_feet + Vec3::Z * 36.;
+        let local = state.rotation.inverse() * (center - state.origin);
+        let dist = (local - local.clamp(model.mins, model.maxs)).length();
+        self.geiger.notify(dist * 3.);
+    }
+
+    /// A box (center, half extents) overlapping the entity's brush model.
+    pub(super) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
+        let Some(model) = self.brush_model(world, id) else {
             return false;
         };
         let state = &self.states[id];

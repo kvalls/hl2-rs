@@ -1,5 +1,9 @@
 # STATUS
 
+## Geiger counter (`HudGeiger`) (2026-12-14)
+
+Added `crates/hl2-simulation/src/geiger.rs` and wired `CTriggerHurt::RadiationThink` OBB distance `× 3.0` (`brush_model` helper shared with `touches`), `0.25` s range quantization, `0.06` s `CHudGeiger` click probability/volume emission (`Geiger.BeepLow` / `Geiger.BeepHigh` while suited and alive), and radiation-map cue preloading (`audio/preparation.rs`). Verified via `hl2-simulation geiger` (`4/4`), owned `d1_canals_05` audio+trigger test (`geiger_beep_cues_are_prepared_and_emit_near_radiation_trigger`), `bash scripts/checks/validate.sh`, and isolation check. Vehicle 4x suppression, live unmuted audio playtest, and Windows **not tested**.
+
 ## Common console commands and Keyboard actions (2026-12-14)
 
 Implemented `god`, `buddha`, `kill`, `cl_drawhud` (`cvars.golden`), `changelevel`, `cvarlist`, `incrementvar`, `bind`/`unbind`/`unbindall` (`commands/binds.rs`), `phys_swap` (toggling `weapon_physcannon` <-> `previous`), `jpeg` (`F5` -> screenshot), and `pause` (`Pause` -> pause menu toggle), moving `console_effects` into `simulation/scripts.rs` and `apply_active_controls` in `input.rs` to stay under file/function size limits. Verified via `bash scripts/checks/validate.sh` (including `hl2-ui`, `hl2-bevy`, `hl2-debug` `107/107`, `4` plugin builds, `151` Python tests, strict Clippy, `rustfmt`) and isolation check. `save`/`load`, `impulse 50`, `+moveup`, `+klook`, caption toggle keybind, live interactive `cl_drawhud 0`/`F5`/`Pause` captures, and Windows **not tested**.

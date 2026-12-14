@@ -119,6 +119,9 @@ impl Gameplay {
             self.player_dies(player, suit);
         }
         self.suit_speech(suit && !player.dead, now);
+        self.scene
+            .geiger
+            .tick_clicks(suit, !player.dead, now, &mut self.scene.sounds);
         if let Some(message) = self.player_damage.client_message() {
             self.damage_messages.push(message);
         }

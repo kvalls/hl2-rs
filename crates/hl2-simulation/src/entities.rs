@@ -571,6 +571,8 @@ pub struct Scene {
     pub npc_knows_player: std::collections::BTreeSet<usize>,
     /// When the sequence the AI started last ends, per actor.
     ai_sequence_end: BTreeMap<usize, f64>,
+    /// Player Geiger counter proximity state (`CTriggerHurt` / `CHudGeiger`).
+    pub geiger: crate::geiger::Geiger,
 }
 /// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
 /// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).
@@ -876,6 +878,7 @@ impl Scene {
             }
         }
         self.remember_touch_origins();
+        self.geiger.update_range(self.time);
         self.advance_func_trains(world);
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);

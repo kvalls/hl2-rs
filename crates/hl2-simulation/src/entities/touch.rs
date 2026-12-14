@@ -98,6 +98,7 @@ impl Scene {
             }
         }
         if enabled && e.class() == "trigger_hurt" {
+            self.trigger_radiation_range(world, id);
             // Every touching player/NPC, before the trigger filters (Touch).
             self.refresh_candidates(world);
             let mut touching: Vec<usize> = self
