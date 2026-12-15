@@ -431,32 +431,21 @@
     },
     {
       "id": "strip_on",
-      "title": "Check inventory removal",
+      "title": "Check inventory removal and blocked pickups",
       "on_start": [
-        "setpos 7725 -1337 2153",
-        "setang 0 0 0",
         "ent_fire weapon_strip Enable",
-        "caption The enabled field should clear inventory while preserving the suit and charge. Check that pickups remain blocked inside."
-      ]
-    },
-    {
-      "id": "blocked",
-      "title": "Check blocked pickups",
-      "on_start": [
-        "setpos 7725 -1337 2153",
-        "setang 0 0 0",
-        "ent_fire weapon_strip Enable",
-        "caption Stay inside the enabled field. Check that nearby pickups cannot refill the inventory."
+        "caption The enabled field should clear inventory while preserving the suit and charge. Stay inside and check that nearby pickups cannot refill the inventory."
       ]
     },
     {
       "id": "strip_exit",
       "title": "Check pickup recovery",
       "on_start": [
-        "setpos 7688 -1178 2216",
+        "setpos 7675 -1800 2140",
         "setang 0 -90 0",
-        "ent_fire weapon_strip Disable",
-        "caption The field is disabled again. Leave its bounds and check that pickups work again."
+        "spawn_at weapon_crowbar pos 7675 -1900 2140",
+        "spawn_at weapon_smg1 pos 7675 -1980 2140",
+        "caption The field is still enabled, but you are outside the strip room. Walk forward and pick up the crowbar and SMG in front of you: pickups work outside the enabled field."
       ]
     },
     {
