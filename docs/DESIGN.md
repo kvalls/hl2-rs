@@ -3960,3 +3960,36 @@ The owned engine registers pause as a server toggle (10078120, 101c9330).
 Single-player GameUI issues setpause on activation and unpause on hide
 (100b7c20, 100b7cc0). Closing the console and returning to gameplay cannot
 verify an independent pause. Replace that step with unbinding the test key.
+
+## Playtest spawn grounding (2026-12-16)
+
+The December plan's 2026-12-15 failure sequence (22 of 52 cards re-placed the same
+day; inside solid, sunk below the local floor, facing a wall or the wrong pitch,
+subject absent, redundant teleports) traced to coordinates composed from round-number
+templates before consulting per-card ground truth, verified only as runner mechanics.
+The recurring mechanical trap is the coordinate convention: `setpos` sets the feet
+while retail `getpos` prints the eye, so a pasted `getpos` lifts the player 64 units
+(inside a ceiling, or standing on the wrong surface). Bounded steps, cheap first, each
+independently reversible:
+(1) Done here: `getpos_feet` in hl2-debug prints the feet origin in the same
+paste-ready form (`setpos x y z; setang pitch yaw 0`), and the F1 footer prints that
+feet line instead of the eye line, so plan harvesting needs no mental conversion.
+Core keeps retail `getpos` only; the plugin owns the twin (plugin rules: a core-only
+build gains no command). Validation: plugin unit tests for the command reaching the
+host and the footer line, strict Clippy, fmt. Packaged round-trip (run
+`getpos_feet`, paste into `setpos`, settle, `getpos_feet` again unchanged) is the
+remaining measure and stays **not tested** until a packaged run records it.
+(2) Backlog (`docs/objectives-backlog.md`): the anchor authoring rule in the objectives
+user guide — name the subject before the place, teleport only from an authored spawn,
+a BSP entity origin, a harvested `getpos_feet` pair or a computed subject offset,
+compute `setang` from eye to subject, always give all three coordinates, and delete
+teleports the previous card makes redundant. Measure: audit of the December plan
+counting unanchored `setpos` cards.
+(3) Backlog: strengthen the workspace spawn check's report — assert settled feet
+within tolerance of the commanded `setpos`, sample cards that inherit the previous
+position (no own `setpos`), and report the floor it settled on; measure against
+synthetic bad spawns (inside solid, sunk, floating) plus the current plan passing.
+(4) Backlog: one screenshot per card from the same packaged run, reviewed for subject
+framed and not clipped; the PNG is evidence for eyes, the report fields stay the gate.
+(5) Deferred: a candidate sampler or auto-aim helper in hl2-debug, only if steps
+2–4 still need retries; external Source MCP cross-checks are optional and last.

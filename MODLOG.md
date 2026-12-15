@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — getpos_feet and a feet footer for playtest spawn authoring
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `plugins/hl2-debug/src/commands.rs`: new `getpos_feet` command (spec, handler and `Request::GetposFeet`; specs 20 -> 21). `plugins/hl2-debug/src/bevy/host.rs`: the host logs `getpos_text` over the player feet origin with the current view angles. `plugins/hl2-debug/src/overlay.rs`: `DeveloperFrame.eye` renamed to `feet` and the F1 location line prints the feet through `getpos_text`; `bevy/host/draw.rs` passes `sim.player.feet`. Tests in `ui_tests.rs` and `overlay.rs`. Docs: the bounded plan in `docs/DESIGN.md`, the command and spawn-authoring rules in `docs/non-retail-features.md`, backlog rows in `docs/objectives-backlog.md` (also dropping the merged `blocked` card), the plugin row in `docs/plugins.md`, and STATUS. No core (`crates/`) change.
+- Why — The December plan's 2026-12-15 spawn failures (inside solid, sunk, wrong facing, redundant teleports) kept hitting one mechanical trap: retail `getpos` prints the eye while `setpos` sets the feet, so harvesting a position by eye lifts the next spawn by 64 units. `getpos_feet` is the paste-ready twin for plan authors, and the F1 footer — the numbers actually copied while standing in a map — now prints feet instead of the eye line it matched to retail `getpos` since 2026-11-27. It lives in the plugin, not core: a core-only build must gain no command (plugin omission rule), and retail `getpos` stays eye-based.
+- Tested how — On macOS: `cargo test -p hl2-debug --features bevy` (152 passed, including `getpos_feet_comes_from_the_debug_plugin`, which also asserts core alone has no `getpos_feet`, and `the_last_line_names_the_feet_as_getpos_feet_prints_it`), `cargo clippy -p hl2-debug --features bevy --all-targets -- -D warnings` clean, `cargo fmt -p hl2-debug -- --check` clean, `scripts/checks/architecture.py` ok (the new spec initially pushed `specs()` to 106 lines; three entries moved to `*_spec` helpers).
+- Result — `getpos_feet` in a debug-tools build prints `setpos x y z; setang pitch yaw 0` over the feet origin; pasting it back needs no conversion. The F1 footer shows the same feet line. Core-only builds are unchanged.
+- Still broken or not tested — Packaged round-trip (build, run `getpos_feet` in a map, paste into `setpos`, settle, `getpos_feet` again unchanged) **not tested**; under a `point_viewcontrol` the line pairs player feet with camera angles, as the old footer paired the eye with camera angles; Windows **not tested**.
+- Next — Owner packaged check of the round-trip; then the DESIGN backlog steps 2–4 (anchor audit, spawn-check feet tolerance and inherited-card sampling, screenshot per card).
+
 ## 2026-12-15 — Drop redundant playtest suit gives; suit darkness verified retail self-illumination
 
 - Agent/model — OpenCode, muse-ember-1.1-free (investigation, captures, plan edit, tests, docs); explore subagent, model not recorded (failed on usage limit, traced directly instead).

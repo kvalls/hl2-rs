@@ -208,6 +208,14 @@ impl RuntimeExtension for State {
                 self.viewmodel_tweak_reset(context.simulation, ui)
             }
             crate::commands::Request::UiDump => super::agent::ui_dump(context.simulation, ui),
+            crate::commands::Request::GetposFeet => {
+                let (yaw, pitch) = context.simulation.view_angles();
+                ui.source.log(hl2_ui::console::getpos_text(
+                    context.simulation.player.feet.to_array(),
+                    -pitch.to_degrees(),
+                    yaw.to_degrees(),
+                ));
+            }
             crate::commands::Request::MapDump(query) => {
                 super::map_dump::dump(context.simulation, context.gameplay.as_deref(), ui, query)
             }

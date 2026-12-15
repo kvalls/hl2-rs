@@ -167,6 +167,7 @@ When built with `hl2-debug` (`debug-tools`, on by default), HL2-RS exposes agent
 commands over the retail `-condebug` console log and `-usercon` Source RCON server:
 
 - `ui_dump`: prints UI state (mode, open windows, menus, pending map, loaded map, eye position, angles, paused/loading state) as one `ui_dump {json}` line.
+- `getpos_feet` (debug tools only): prints the player feet origin as `setpos x y z; setang pitch yaw 0`, paste-ready for playtest plans. Retail `getpos` prints the eye, so pasting it into `setpos` lifts the player by the eye height; the F1 overlay footer prints the feet line.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
 - `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
   The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the
@@ -236,6 +237,15 @@ displays distance from the start and the radius to leave, such as `120/180 u`. T
 separate countdown. Captions emitted directly by objective hooks last 1.5 times as
 long as a regular runtime caption. Named agent chat and gameplay status captions
 last twice as long.
+
+Authoring spawns: `setpos` sets the feet and retail `getpos` prints the eye, so harvest
+positions with `getpos_feet` (the F1 footer prints the same feet line) instead of
+converting by hand. Anchor each teleport to a named subject or a harvested position,
+compute `setang` from eye to subject (`yaw = atan2(dy,dx)` degrees,
+`pitch = -asin(dz/len)`, positive pitch looks down), always give all three `setpos`
+coordinates (an omitted z keeps the previous height), and delete the teleport when the
+previous card already ends in the right place. See the spawn-grounding plan in
+[DESIGN](DESIGN.md#playtest-spawn-grounding-2026-12-16).
 
 A task with several mutually exclusive ways to complete it gives its `condition` as
 `{"one_of": [{"id": "crowbar", "title": "...", "condition": {...}, "on_complete": [...]},

@@ -25,6 +25,7 @@ pub enum Request {
     BackgroundBlurOpacity(u8),
     BackgroundMapFov(Option<f32>),
     UiDump,
+    GetposFeet,
     NpcDump(NpcDumpQuery),
     MapDump(MapDumpQuery),
     AgentResume,
@@ -232,7 +233,34 @@ const fn map_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 20] {
+const fn ui_dump_spec<C: Host>() -> Spec<C> {
+    command(
+        "ui_dump",
+        "ui_dump: print the UI state (windows, focus, menus, map, position) as one JSON line",
+        &[],
+        ui_dump,
+    )
+}
+
+const fn getpos_feet_spec<C: Host>() -> Spec<C> {
+    command(
+        "getpos_feet",
+        "getpos_feet: print the player feet origin as setpos/setang (paste-ready for playtest plans; retail getpos prints the eye)",
+        &[],
+        getpos_feet,
+    )
+}
+
+const fn npc_dump_spec<C: Host>() -> Spec<C> {
+    command(
+        "npc_dump",
+        "npc_dump [radius|id <entity>]: print nearby (default 512 u) or one entity's NPC AI and goal state as one JSON line",
+        &[Arg::Free, Arg::Free],
+        npc_dump,
+    )
+}
+
+pub const fn specs<C: Host>() -> [Spec<C>; 21] {
     [
         command(
             "viewmodel_debug_mode",
@@ -264,19 +292,10 @@ pub const fn specs<C: Host>() -> [Spec<C>; 20] {
             &[Arg::Free],
             background_map_fov,
         ),
-        command(
-            "ui_dump",
-            "ui_dump: print the UI state (windows, focus, menus, map, position) as one JSON line",
-            &[],
-            ui_dump,
-        ),
+        ui_dump_spec::<C>(),
+        getpos_feet_spec::<C>(),
         map_dump_spec::<C>(),
-        command(
-            "npc_dump",
-            "npc_dump [radius|id <entity>]: print nearby (default 512 u) or one entity's NPC AI and goal state as one JSON line",
-            &[Arg::Free, Arg::Free],
-            npc_dump,
-        ),
+        npc_dump_spec::<C>(),
         command(
             "spawn_at",
             "spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname name] [model path] [additionalequipment weapon] [clearance ground|air]: one spawn per pos, up to 32",
@@ -433,6 +452,16 @@ fn background_map_fov<C: Host>(
 fn ui_dump<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     if args.is_empty() {
         Ok(Some(C::effect(Request::UiDump)))
+    } else {
+        Err(spec.usage())
+    }
+}
+
+/// `getpos_feet`: the feet-origin twin of retail `getpos`, for copying into a plan's
+/// `setpos` without the eye-height lift.
+fn getpos_feet<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    if args.is_empty() {
+        Ok(Some(C::effect(Request::GetposFeet)))
     } else {
         Err(spec.usage())
     }

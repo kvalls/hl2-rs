@@ -1,5 +1,17 @@
 # STATUS
 
+## Playtest spawn grounding: getpos_feet and feet footer (2026-12-16)
+
+On `a9264fc6` plus this change, hl2-debug gains `getpos_feet`, printing the player
+feet origin as a paste-ready `setpos`/`setang` line, and the F1 footer prints that
+feet line instead of the retail eye line it matched since 2026-11-27 (retail
+`getpos` in core is unchanged). This removes the eye-height conversion when harvesting
+spawn positions for playtest plans. Plugin tests (152, bevy feature), strict Clippy
+and fmt pass; the packaged paste-back round-trip is **not tested** yet. Bounded plan
+and backlog: [DESIGN](docs/DESIGN.md#playtest-spawn-grounding-2026-12-16) and
+[objectives backlog](docs/objectives-backlog.md). Next: owner packaged check, then
+the anchor audit and spawn-check strengthening in the backlog.
+
 ## Playtest suit gives cleaned; suit brightness is retail self-illumination (2026-12-15)
 
 On `c8bd8ff4` plus this change: the December plan keeps only its plan-level

@@ -131,7 +131,8 @@ pub struct DeveloperFrame<'a> {
     pub flying: bool,
     pub fps: f64,
     pub friendly_fire: bool,
-    pub eye: [f32; 3],
+    /// Player feet origin (what `setpos` sets); retail `getpos` prints the eye instead.
+    pub feet: [f32; 3],
     /// View pitch and yaw in degrees, in Source's `setang` convention (positive pitch looks down).
     pub angles: [f32; 2],
     pub frame_ms: f64,
@@ -225,7 +226,8 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
-/// Where the view is, as `getpos` prints it, and the frame's physics and material counts.
+/// Where the feet are, as `getpos_feet` prints it (paste-ready for `setpos`), and the
+/// frame's physics and material counts.
 fn location_line(frame: &DeveloperFrame<'_>) -> String {
     let [pitch, yaw] = frame.angles;
     let frame_ms = if frame.frame_ms > 0. {
@@ -235,7 +237,7 @@ fn location_line(frame: &DeveloperFrame<'_>) -> String {
     };
     format!(
         "{}  |  {frame_ms:05.2} ms  |  {} materials / {} colliders / {} bodies",
-        hl2_ui::console::getpos_text(frame.eye, pitch, yaw),
+        hl2_ui::console::getpos_text(frame.feet, pitch, yaw),
         frame.materials,
         frame.colliders,
         frame.bodies
@@ -302,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_line_names_the_view_as_getpos_prints_it() {
+    fn the_last_line_names_the_feet_as_getpos_feet_prints_it() {
         let lines = developer_lines(DeveloperFrame {
             map: "d1_canals_01a",
             triangles: 1,
@@ -311,7 +313,7 @@ mod tests {
             flying: false,
             fps: 80.,
             friendly_fire: false,
-            eye: [360.5, 6259.75, -33.25],
+            feet: [360.5, 6259.75, -33.25],
             angles: [4.5, 61.25],
             frame_ms: 12.5,
             materials: 4,
@@ -339,7 +341,7 @@ mod tests {
                 flying: false,
                 fps: 80.,
                 friendly_fire: false,
-                eye: [360.4, 6259.6, -33.2],
+                feet: [360.4, 6259.6, -33.2],
                 angles: [4.6, 61.3],
                 frame_ms,
                 materials: 4,

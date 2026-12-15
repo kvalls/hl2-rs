@@ -131,6 +131,20 @@ fn ai_enable_comes_from_the_debug_plugin() {
 }
 
 #[test]
+fn getpos_feet_comes_from_the_debug_plugin() {
+    let mut console = console();
+    assert_eq!(
+        console.submit("getpos_feet"),
+        vec![effect(Request::GetposFeet)]
+    );
+    assert!(console.submit("getpos_feet 1").is_empty());
+    assert!(
+        Console::default().submit("getpos_feet").is_empty(),
+        "core has no getpos_feet"
+    );
+}
+
+#[test]
 fn npc_dump_parses_default_radius_and_entity_id() {
     use crate::commands::{DEFAULT_NPC_DUMP_RADIUS, NpcDumpQuery};
     let mut console = console();

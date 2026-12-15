@@ -26,7 +26,7 @@ impl State {
         if self.dev_overlay {
             self.profiling_lines = profiling_rows(hud.profiling());
             let (triangles, materials, textures) = status.geometry_statistics();
-            let eye = sim.eye();
+            let feet = sim.player.feet;
             let (yaw, pitch) = sim.view_angles();
             self.lines = crate::overlay::developer_lines(crate::overlay::DeveloperFrame {
                 map: &game.world.name,
@@ -36,7 +36,7 @@ impl State {
                 flying: sim.flying(),
                 fps: hud.frame_statistics().0,
                 friendly_fire: game.scene.player_hurts_friendlies,
-                eye: eye.to_array(),
+                feet: feet.to_array(),
                 angles: [-pitch.to_degrees(), yaw.to_degrees()],
                 frame_ms: hud.frame_statistics().1,
                 materials,
