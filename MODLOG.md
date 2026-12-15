@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Keep a reflection PVS point in solid from lifting culling
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — A view that borrows a point's PVS (the water reflection) adds no row when that point lies in solid; ordinary cameras in solid still see everything.
+- Why — On d1_canals_01 the project buildings appeared or vanished as the player turned. The reflection's point (eye clamped into the water bounds) fell into a wall, so culling failed open whenever the reflection was active. The SDK reflection view forces the visible water leaf (viewrender.cpp DrawSetup), never the mirrored eye.
+- Tested how — Unit test for both cases. The map's own vis data from cluster 431 (setpos 475.6 -5410.7 576.8) excludes all eight leaves of project_building03 at (-404, -1688, 649). Muted packaged captures at yaw 128.2 and 142.8, macOS (Apple M1 Pro).
+- Result — Before: yaw 128.2 views [431, -1] culled 0 draws, 142.8 culled 145. After: both cull 145, so the towers stay hidden from that spot as the vis data says.
+- Still broken or not tested — The reflection still has no water-leaf PVS of its own, so things only its view would see can be missing from it. Retail comparison and Windows **not tested**.
+- Next — Floating prop tilt.
+
 ## 2026-12-15 — Play unmarked waves once on looping channels; drop the debug G push
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

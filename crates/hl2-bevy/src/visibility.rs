@@ -242,7 +242,10 @@ pub fn present(
             };
             match visibility.row(at) {
                 Ok(Some(row)) => rows.push(row),
-                Ok(None) => unrestricted = true,
+                // A camera in solid (noclip) sees everything. A view that borrows a point's PVS
+                // (the water reflection uses the water's leaf, SDK viewrender.cpp DrawSetup with
+                // the visible fog volume leaf) adds nothing when that point misses every leaf.
+                Ok(None) => unrestricted |= eye.is_none(),
                 Err(error) => {
                     visibility.error = Some(format!("{error:#}"));
                     unrestricted = true;
@@ -365,6 +368,37 @@ mod tests {
     fn tree(front: i16) -> VisibilityIndex {
         test_index(front)
     }
+    #[test]
+    fn a_borrowed_pvs_point_in_solid_adds_no_view_but_a_camera_in_solid_fails_open() {
+        let mut app = App::new();
+        app.insert_resource(crate::gameplay::Gameplay::synthetic(default()))
+            .insert_resource(SourceVisibility::new(Ok(tree(-1)), false));
+        app.world_mut().spawn((
+            Camera::default(),
+            GlobalTransform::from_translation(-Vec3::X * 100.),
+            RenderLayers::layer(0),
+        ));
+        let helper = app
+            .world_mut()
+            .spawn((
+                Camera::default(),
+                GlobalTransform::IDENTITY,
+                RenderLayers::layer(0),
+                PvsEye(glam::Vec3::X * 100.),
+            ))
+            .id();
+        app.world_mut().run_system_once(present).unwrap();
+        let state = app.world().resource::<SourceVisibility>();
+        assert!(!state.unrestricted);
+        assert_eq!(state.views.len(), 1);
+        app.world_mut()
+            .entity_mut(helper)
+            .remove::<PvsEye>()
+            .insert(GlobalTransform::from_translation(Vec3::X * 100.));
+        app.world_mut().run_system_once(present).unwrap();
+        assert!(app.world().resource::<SourceVisibility>().unrestricted);
+    }
+
     #[test]
     fn active_view_union_uses_current_bounds_preserves_script_visibility_and_fails_open() {
         let mut app = App::new();
