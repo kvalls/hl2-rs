@@ -72,7 +72,7 @@ fn a_dense_block_sinks_and_water_drag_bounds_its_speed() {
 fn a_tilted_crate_rights_itself() {
     let mut physics = Physics::new(&World::default());
     let handle = cube(&mut physics, 30., 16., 14., 30.);
-    float(&mut physics, handle, 6., None);
+    float(&mut physics, handle, 10., None);
     let up = physics.bodies[handle].rotation() * Vec3::Z;
     let tilt = up.dot(Vec3::Z).clamp(-1., 1.).acos().to_degrees();
     // A cube floats stably on any face: from 30 degrees to within a few of one (the
@@ -153,17 +153,17 @@ fn step_with_player_weight(
 fn floating_plank_sinks_under_centered_player_weight_proportional_to_buoyancy() {
     let mut heavy_phys = Physics::new(&World::default());
     let wide = plank(&mut heavy_phys, 40., Vec3::new(36., 36., 6.), 0.);
-    step_with_player_weight(&mut heavy_phys, wide, 3., None, None, 6.);
+    step_with_player_weight(&mut heavy_phys, wide, 8., None, None, 6.);
     let unloaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
-    step_with_player_weight(&mut heavy_phys, wide, 3., Some(Vec2::ZERO), None, 6.);
+    step_with_player_weight(&mut heavy_phys, wide, 8., Some(Vec2::ZERO), None, 6.);
     let loaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
     let sink_wide = unloaded_wide - loaded_wide;
 
     let mut light_phys = Physics::new(&World::default());
     let small = plank(&mut light_phys, 40., Vec3::new(20., 20., 6.), 0.);
-    step_with_player_weight(&mut light_phys, small, 3., None, None, 6.);
+    step_with_player_weight(&mut light_phys, small, 8., None, None, 6.);
     let unloaded_small = light_phys.bodies[small].translation().z / SCALE;
-    step_with_player_weight(&mut light_phys, small, 3., Some(Vec2::ZERO), None, 6.);
+    step_with_player_weight(&mut light_phys, small, 8., Some(Vec2::ZERO), None, 6.);
     let loaded_small = light_phys.bodies[small].translation().z / SCALE;
     let sink_small = unloaded_small - loaded_small;
 

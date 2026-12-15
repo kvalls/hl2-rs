@@ -110,6 +110,19 @@ pub fn step_factor(query: f32, scale: f32, density: f32, dt: f32) -> f32 {
     }
 }
 
+/// Water drag's step multiplier: the drag-controller product taken implicitly,
+/// `-f / (1 + f)`, so a light, broad body loses most of its speed in a step but never
+/// all of it. The explicit form clamps at -1 and zeroed such a body every step, so
+/// buoyancy could never move it (owner report 2026-12-15: props stuck in water).
+pub fn implicit_step_factor(query: f32, scale: f32, density: f32, dt: f32) -> f32 {
+    let f = -scale * query * density * dt;
+    if f > 0. {
+        -f / (1. + f)
+    } else {
+        0.
+    }
+}
+
 /// Area of the convex hull of 2D points (monotone chain).
 fn convex_area(points: &[Vec2]) -> f32 {
     let mut p: Vec<Vec2> = points.to_vec();

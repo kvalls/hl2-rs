@@ -12,8 +12,10 @@
 //!   by the fluid's density. Vertical motion meets the full density, as the bottom of a
 //!   floating body is wholly in water; sideways motion and spin meet it in proportion to
 //!   the submerged volume.
-use super::{apply_drag, body_bounds, Physics, SCALE};
-use crate::drag::{angular_query, linear_query, step_factor, DragGeometry, DEFAULT_COEFFICIENT};
+use super::{apply_water_drag, body_bounds, Physics, SCALE};
+use crate::drag::{
+    angular_query, implicit_step_factor, linear_query, DragGeometry, DEFAULT_COEFFICIENT,
+};
 use glam::{Mat3, Vec3};
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
@@ -150,7 +152,7 @@ impl Physics {
             if let (Some(geometry), true) = (item.shape.geometry, submerged > 0.) {
                 water_drag(body, &geometry, submerged, dt);
                 let angular = !self.angular_drag_disabled.contains(&item.body);
-                apply_drag(body, &geometry, WATER_DENSITY * submerged, dt, angular);
+                apply_water_drag(body, &geometry, WATER_DENSITY * submerged, dt, angular);
             }
         }
     }
@@ -203,7 +205,7 @@ fn water_drag(body: &mut RigidBody, geometry: &DragGeometry, submerged: f32, dt:
         DEFAULT_COEFFICIENT,
     );
     // Not more than the submerged part can push: a barely wet body is barely held.
-    let factor = step_factor(query, -0.5, WATER_DENSITY, dt) * submerged.sqrt().min(1.);
+    let factor = implicit_step_factor(query, -0.5, WATER_DENSITY, dt) * submerged.sqrt().min(1.);
     body.set_linvel(Vec3::new(v.x, v.y, v.z * (1. + factor)), false);
 }
 

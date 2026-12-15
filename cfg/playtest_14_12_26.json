@@ -346,9 +346,13 @@
       "id": "density",
       "title": "Compare floating and sinking props",
       "on_start": [
+        "sv_cheats 1",
         "setpos 650 0 -149",
-        "setang 0 90 0",
-        "caption Compare wood, a tire or basket and ordinary metal in water. Check that different props settle at different depths."
+        "setang 10 90 0",
+        "spawn_at prop_physics model models/props_junk/CinderBlock01a.mdl pos 610 96 -60",
+        "spawn_at prop_physics model models/props_junk/metal_paintcan001a.mdl pos 650 96 -60",
+        "spawn_at prop_physics model models/props_junk/MetalBucket01a.mdl pos 690 96 -60",
+        "caption A cinder block, paint can and bucket drop ahead. They should sink, unlike the floating wood. Check that different props settle at different depths."
       ]
     },
     {

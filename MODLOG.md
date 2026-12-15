@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Let floating props tilt and move in water; sinking props on the density card
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — (1) The player shadow skips contact with the floating body under the feet (`update_player_shadow` adds it to `shadow_excluded`); `apply_player_floating_weight` now skips only held bodies (`drag_disabled`). (2) Water drag (`water_drag`, `apply_water_drag`) uses `drag::implicit_step_factor`, `-f / (1 + f)`, instead of the drag controller's clamp at -1; air drag is unchanged. (3) The December playtest density card spawns a cinder block, paint can and metal bucket (`spawn_at prop_physics`) above the water ahead of the player.
+- Why — Owner playtest: floating props only sank and rose under the player, never tilted, and some props stopped dead in water when released or punted. The flat, rotation-locked 85 kg shadow box resting on a pallet held it level whatever the weight point. The explicit drag product at water density reaches -1 for light, broad props, which zeroed their velocity every step, so buoyancy could never move them. d1_canals_01 has only floating props.
+- Tested how — Unit test diagnostics (a 20 kg, density-700 pallet tilts about 60 degrees under weight 20 units off-centre); hl2-simulation tests (1132); muted packaged captures on d1_canals_01: standing at 22 units off-centre on the pallet tilts it steeply (before: it sank flat); the three spawned props lie on the canal floor after 5 s. Workspace validation on macOS (Apple M1 Pro).
+- Result — Fluid tests pass after lengthening two settle times (10 s for the tilted crate, 8 s for the loaded planks): with weaker drag, bodies bob longer before settling.
+- Still broken or not tested — Native comparison of tilt angle, bob decay and drift speed **not tested**; the fluid controller's own damping (`damping` 0.01) is still not traced, so the drag strength is a stand-in.
+- Next — Owner check on the Canals 01 pallets, crates and the density card.
+
 ## 2026-12-15 — Press floating props with the player's full weight
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

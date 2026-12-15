@@ -149,6 +149,19 @@ impl Physics {
     /// Pushes down and torques a dynamic floating prop beneath the player's feet with the
     /// player's full weight (the engine's player shadow has no buoyancy), skipping
     /// bottomed-out or excluded props.
+    /// The bodies the shadow must not touch: the held one, and a floating body under
+    /// the feet. That one takes the player's weight at the feet
+    /// ([`Self::apply_player_floating_weight`]); the flat, rotation-locked shadow on it
+    /// would hold it level, so it only sank and never tilted (owner report 2026-12-15).
+    pub(super) fn shadow_exclusions(
+        &self,
+        held: Option<RigidBodyHandle>,
+        ground: Option<RigidBodyHandle>,
+    ) -> Vec<RigidBodyHandle> {
+        let floor = ground.filter(|b| self.fluids.bodies.contains(b));
+        held.into_iter().chain(floor).collect()
+    }
+
     pub fn apply_player_floating_weight(&mut self, feet: Vec3, grounded: bool, dt: f32) {
         if !grounded || dt <= 0. || self.fluids.bodies.is_empty() {
             return;
@@ -157,8 +170,7 @@ impl Physics {
         let skip = |c: ColliderHandle, collider: &Collider| {
             !self.world_sides.shadow.contains(&c)
                 && collider.parent().is_some_and(|b| {
-                    !self.world_sides.shadow_excluded.contains(&b)
-                        && self.fluids.bodies.contains(&b)
+                    !self.drag_disabled.contains(&b) && self.fluids.bodies.contains(&b)
                 })
         };
         let filter = Self::movable_filter().predicate(&skip);

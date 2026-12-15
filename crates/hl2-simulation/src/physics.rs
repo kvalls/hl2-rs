@@ -26,7 +26,7 @@ mod player_convex;
 mod player_trace;
 mod rays;
 mod shadow_push;
-use drag_step::{apply_drag, drag_geometry};
+use drag_step::{apply_drag, apply_water_drag, drag_geometry};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -2223,7 +2223,7 @@ impl Physics {
         if touched {
             target = center(feet) * 0.5 + center(old_feet + planar * dt) * 0.5;
         }
-        self.world_sides.shadow_excluded = excluded.into_iter().collect();
+        self.world_sides.shadow_excluded = self.shadow_exclusions(excluded, ground);
         // The controller's contact-plane limits (retail player controller callback):
         // into each touching object's contact normal the shadow may move at most the
         // push speed limit (50) when the object is movable within the push mass limit,
