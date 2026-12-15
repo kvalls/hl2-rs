@@ -238,7 +238,9 @@ separate countdown. Captions emitted directly by objective hooks last 1.5 times 
 long as a regular runtime caption. Named agent chat and gameplay status captions
 last twice as long.
 
-Authoring spawns: `setpos` sets the feet and retail `getpos` prints the eye, so harvest
+### Authoring spawns
+
+`setpos` sets the feet and retail `getpos` prints the eye, so harvest
 positions with `getpos_feet` (the F1 footer prints the same feet line) instead of
 converting by hand. Anchor each teleport to a named subject or a harvested position,
 compute `setang` from eye to subject (`yaw = atan2(dy,dx)` degrees,

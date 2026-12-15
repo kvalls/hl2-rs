@@ -4,7 +4,7 @@
 Usage:
     python3 rcon.py "say hello"
     python3 rcon.py --wait 30 ui_dump
-    RCON_COMMAND='getpos' python3 rcon.py
+    RCON_COMMAND='getpos_feet' python3 rcon.py
 
 Settings (environment or flags): RCON_COMMAND / positional command, RCON_PASSWORD or
 RCON_PASSWORD_FILE (defaults to <session>/rcon_password, then <temp>/hl2rs-rcon-password),
