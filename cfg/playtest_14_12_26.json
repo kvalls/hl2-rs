@@ -55,9 +55,9 @@
       "id": "reflection",
       "title": "Strafe past shiny plaza props",
       "on_start": [
-        "setpos -4256 -224 -63",
-        "setang 0 90 0",
-        "caption Look for reflections that move with your view. Watch for black surfaces or abrupt changes."
+        "setpos -1856 -920 0",
+        "setang -12 90 0",
+        "caption Face the shield barricade. Strafe and watch the metal plates for moving highlights, black patches or sudden changes."
       ]
     },
     {
@@ -97,9 +97,16 @@
     },
     {
       "id": "bind",
-      "title": "Verify a temporary key binding",
+      "title": "Bind and test cvarlist",
       "on_start": [
-        "caption Only on an unused key, try bind F8 jpeg, inspect bind F8, then unbind F8. Leave existing keys alone. Skip unbindall on your normal profile."
+        "caption Check bind F8 first. If free, run bind F8 cvarlist. Close the console, press F8, then reopen it to find the list. Use a free key if F8 is taken."
+      ]
+    },
+    {
+      "id": "unbind",
+      "title": "Remove the temporary binding",
+      "on_start": [
+        "caption Only for the key you just assigned, run unbind F8 then bind F8. Check that it is unbound. Substitute your chosen key."
       ]
     },
     {
@@ -107,13 +114,6 @@
       "title": "Hide and restore the HUD",
       "on_start": [
         "caption Run cl_drawhud 0, close the console, then run cl_drawhud 1 before pressing 0."
-      ]
-    },
-    {
-      "id": "pause",
-      "title": "Pause and resume",
-      "on_start": [
-        "caption Use Pause or the pause command twice. Check that movement stops and resumes."
       ]
     },
     {
@@ -152,8 +152,12 @@
       "id": "god",
       "title": "Check god mode feedback",
       "on_start": [
+        "sv_cheats 1",
+        "give item_suit",
         "caption Run god twice. Check both console messages and leave it off."
-      ]
+      ],
+      "map": "d1_canals_01",
+      "map_force_reload": true
     },
     {
       "id": "buddha",
@@ -165,13 +169,11 @@
     {
       "id": "yard",
       "title": "Inspect the sunlit drum",
-      "map": "d1_canals_01",
-      "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
         "give item_suit",
-        "setpos 704 -5876 476",
-        "setang 5 270 0",
+        "setpos 704 -5876 514",
+        "setang 32 270 0",
         "caption Look between the two rings. Dents should catch the light without plastic shine."
       ]
     },
@@ -179,8 +181,8 @@
       "id": "angle",
       "title": "Compare the drum from the side",
       "on_start": [
-        "setpos 748 -5892 476",
-        "setang 5 225 0",
+        "setpos 748 -5892 514",
+        "setang 32 225 0",
         "caption Check the same dents from this angle. Watch the bright edge for washed-out detail."
       ]
     },
@@ -188,8 +190,8 @@
       "id": "scrape",
       "title": "Push a drum along the ground",
       "on_start": [
-        "setpos 748 -5892 476",
-        "setang 5 225 0",
+        "setpos 748 -5892 514",
+        "setang 32 225 0",
         "caption Listen for a continuous scrape while it slides. It should stop at rest, without repeated impact clicks."
       ]
     },
@@ -249,19 +251,19 @@
       "title": "Walk across the submerged floor",
       "on_start": [
         "give item_suit",
-        "setpos 610 90 -242",
+        "setpos 610 90 -126",
         "setang 0 0 0",
         "caption Hold crouch to descend. Walk forward and sideways without stuttering. Surface for air."
       ]
     },
     {
       "id": "rise",
-      "title": "Swim up beneath the overhang",
+      "title": "Swim up from the canal bed",
       "on_start": [
         "give item_suit",
-        "setpos 610 90 -242",
+        "setpos 610 90 -126",
         "setang 0 0 0",
-        "caption Hold Jump from the bottom, release beneath cover, then swim clear. Check recovery and oxygen."
+        "caption Hold crouch until you reach the bed. Hold Jump to surface. Check that you rise cleanly and recover oxygen."
       ]
     },
     {
@@ -364,7 +366,7 @@
       "title": "Check submerged action restrictions",
       "on_start": [
         "give item_suit",
-        "setpos 650 0 -219",
+        "setpos 650 1400 -126",
         "setang 0 0 0",
         "impulse 101",
         "caption Compare submerged SMG feedback to waist depth. Blocked actions should not spend ammo. Surface for air."

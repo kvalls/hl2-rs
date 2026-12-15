@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Fix December playtest console, capture and spawn issues
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded (investigation, fixes, captures); Claude Code desktop, claude-opus-5-5 (plugin-binding fix, validation, commit).
+- Changed — Console `toggle_zoom` and `phys_swap` survive the pause capture and apply once on resume. Single-press custom binds such as `bind F8 cvarlist` run through the console executor in focused gameplay. Built-in actions and plugin-declared bindings keep their own routes. Screenshots save as `<map>_NNNN.png` and continue numbering past older `<map>NNNN.png` files. The objectives HUD uses `[x]` instead of a check mark missing from the font. The playtest plan moves god and buddha to d1_canals_01. It puts the reflection task at the plaza shield barricade, places the barrel views on the yard floor at Z 514 and the underwater tasks above the canal bed. Bind and unbind tasks replace the console pause task.
+- Why — Owner playtest report: zoom did nothing, binds never ran, the screenshot name lacked a separator, the HUD showed a missing-glyph box, and players got invulnerable or stuck on several cards. Retail single-player GameUI pauses on activation and unpauses on hide, so a console pause step cannot be observed.
+- Tested how — On macOS (Apple M1 Pro) the workspace validation ran: tests, strict Clippy, fmt, architecture and isolation. New tests cover zoom across the pause capture, bind dispatch and unbind, plugin bindings staying with their plugin (fails without the filter), and capture numbering. Muted packaged captures on Station 02 and Canals 01 checked the barricade view, zoom on and off across console toggles, `_NNNN` capture names, both barrel views, the canal-bed start and the submerged SMG spot.
+- Result — All checks passed. Barricade and barrel views land on solid ground with the intended subject in view. No new per-frame work: bind routing returns before allocating unless an input was just pressed.
+- Still broken or not tested — god, buddha, the bind and unbind cards and key presses, listening and Windows are **not tested**.
+- Next — Owner replays the plan with sound on and reports by task id.
+
 ## 2026-12-15 — Guide the December playtest and retain objectives after death
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

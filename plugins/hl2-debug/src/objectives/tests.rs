@@ -1760,7 +1760,7 @@ fn a_one_of_card_lists_its_cases_as_bullets_then_only_the_matched_one() {
     rig.counters.shots = 1;
     rig.frame(0.1);
     assert_eq!(report_case(&rig, "win"), "shot");
-    assert_eq!(rows(&rig), ["[✓] Win:", "• Shoot once"]);
+    assert_eq!(rows(&rig), ["[x] Win:", "• Shoot once"]);
 }
 
 #[test]

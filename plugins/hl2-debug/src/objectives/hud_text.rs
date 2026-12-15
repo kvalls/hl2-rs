@@ -243,7 +243,7 @@ pub fn step_row(out: &mut String, words: &Words, label: &str, step: &StepRow<'_>
     );
 }
 
-pub const TASK_MARKERS: [&str; 3] = ["[ ]", "[✓]", "[!]"];
+pub const TASK_MARKERS: [&str; 3] = ["[ ]", "[x]", "[!]"];
 
 pub struct TaskText {
     pub urgency: Urgency,

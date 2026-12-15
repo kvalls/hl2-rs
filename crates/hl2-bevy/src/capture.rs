@@ -98,7 +98,7 @@ pub(crate) fn installed_frame(commands: &mut bevy::prelude::Commands, capture: O
 }
 
 /// `screenshot`: captures the next game frame (the window without one) and saves it on a
-/// thread as `<map>NNNN.png` in `screenshots/` beside the settings file (retail writes into the
+/// thread as `<map>_NNNN.png` in `screenshots/` beside the settings file (retail writes into the
 /// game folder, which stays read-only here).
 pub(crate) fn console_screenshot(
     mut commands: bevy::prelude::Commands,
@@ -131,16 +131,13 @@ pub(crate) fn console_screenshot(
         });
 }
 
-/// Saves `image` as the first free `<stem>NNNN.png` in `folder`.
+/// Saves `image` as the first free `<stem>_NNNN.png` in `folder`.
 fn save_numbered(image: Image, folder: &std::path::Path, stem: &str) {
     if let Err(error) = std::fs::create_dir_all(folder) {
         bevy::log::warn!("screenshot: {error}");
         return;
     }
-    let Some(path) = (0..10_000)
-        .map(|n| folder.join(format!("{stem}{n:04}.png")))
-        .find(|path| !path.exists())
-    else {
+    let Some(path) = numbered_path(folder, stem, |path| path.exists()) else {
         bevy::log::warn!("screenshot: {} is full", folder.display());
         return;
     };
@@ -148,4 +145,26 @@ fn save_numbered(image: Image, folder: &std::path::Path, stem: &str) {
         Some(error) => bevy::log::warn!("screenshot {}: {error}", path.display()),
         None => bevy::log::info!("Wrote {}", path.display()),
     }
+}
+
+fn numbered_path(
+    folder: &std::path::Path,
+    stem: &str,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Option<PathBuf> {
+    // Old captures reserve their number too, so upgrading continues the sequence.
+    (0..10_000).find_map(|n| {
+        let path = folder.join(format!("{stem}_{n:04}.png"));
+        (!exists(&path) && !exists(&folder.join(format!("{stem}{n:04}.png")))).then_some(path)
+    })
+}
+
+#[test]
+fn capture_numbers_continue_across_legacy_and_separated_names() {
+    let folder = std::path::Path::new("screenshots");
+    let next = numbered_path(folder, "d1_trainstation_02", |path| {
+        path.ends_with("d1_trainstation_020000.png")
+            || path.ends_with("d1_trainstation_02_0001.png")
+    });
+    assert_eq!(next, Some(folder.join("d1_trainstation_02_0002.png")));
 }

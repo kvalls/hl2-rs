@@ -3934,3 +3934,18 @@ On a death reload of the same gameplay map keep the live session and its
 progress, reapply active setup and refresh map-local references. Ordinary map
 changes retain their cancellation semantics. Check parsing, skip, rewind,
 map crossing, respawn, routing outside the mode and the bundled plan.
+
+## December playtest follow-up (2026-12-15)
+
+Verify each corrected spawn with a standing player hull and a settled view.
+Keep explicit zoom and swap requests across console focus changes while dropping
+transient input. Route single-press command binds through the existing console
+executor only in focused gameplay. Keep native input actions on their current
+paths. Check the numbered capture path against existing files and the HUD
+marker against the active font. Test console focus, command dispatch, positions
+and screenshots independently.
+
+The owned engine registers pause as a server toggle (10078120, 101c9330).
+Single-player GameUI issues setpause on activation and unpause on hide
+(100b7c20, 100b7cc0). Closing the console and returning to gameplay cannot
+verify an independent pause. Replace that step with unbinding the test key.

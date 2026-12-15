@@ -139,7 +139,7 @@ fn trilogy_card_shows_the_current_step_and_all_task_counts() {
             "The Manhack Trilogy",
             "Step 1 of 3 · 0:32",
             "Attack of the Manhacks · 1 of 3 done",
-            "[✓] Kill a manhack with the crowbar (optional)",
+            "[x] Kill a manhack with the crowbar (optional)",
             "[ ] Kill 5 manhacks with the .357 · 3/5   0:08 left!",
             "[ ] Kill all 10 manhacks · 4/10",
         ]
@@ -235,7 +235,7 @@ fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_a
         if survivors != 0 {
             let rows = live_text(runner.session().unwrap(), now, &words());
             assert_eq!(rows[1], "Step 2 of 3 · 0:05");
-            assert!(rows[3].starts_with("[✓] Throw 2 manhack gibs"));
+            assert!(rows[3].starts_with("[x] Throw 2 manhack gibs"));
             assert_eq!(rows[4], "[ ] Kill the remaining manhacks");
             assert!(
                 !runner

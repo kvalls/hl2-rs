@@ -297,6 +297,38 @@ pub(crate) fn action_pressed(
     held_devices(keys, buttons).pressed(action, config)
 }
 
+/// Other single-press bindings use the console buffer. Built-in gameplay actions
+/// already have dedicated routing, including held input and selection, and plugin
+/// bindings are read by the plugins that declare them.
+fn route_command_keys(ui: &mut hl2_ui::console::Console, devices: &Devices<'_>) {
+    if ui.paused()
+        || (devices.keys.get_just_pressed().next().is_none()
+            && devices.buttons.get_just_pressed().next().is_none()
+            && devices.wheel == 0.)
+    {
+        return;
+    }
+    let commands: Vec<_> = ui
+        .config
+        .keys
+        .iter()
+        .filter(|(cmd, binding)| {
+            !binding.is_empty()
+                && !cmd.starts_with('+')
+                && *cmd != "phys_swap"
+                && !DEFAULTS.keys.contains_key(*cmd)
+                && !ui.extensions.bindings.iter().any(|(owned, _)| owned == cmd)
+                && devices.just_pressed(cmd, Some(&ui.config))
+        })
+        .map(|(cmd, _)| cmd.clone())
+        .collect();
+    for command in commands {
+        for effect in ui.execute(&command) {
+            ui.defer(effect);
+        }
+    }
+}
+
 fn route_action_keys(
     game: &mut crate::gameplay::Gameplay,
     devices: &Devices<'_>,
@@ -374,12 +406,22 @@ pub(crate) fn controls(
     let typing = sim.input_claims.keyboard;
     let wheel = free_wheel(overlay_open, scroll.as_deref().map_or(0., |s| s.delta.y));
     let (pause_pressed, jpeg_pressed) = {
-        let cfg = ui.as_ref().map(|u| &u.source.config);
         let devices = Devices {
             keys: &keys,
             buttons: &buttons,
             wheel,
         };
+        if input.focused
+            && input.cursor_grabbed
+            && !typing
+            && !overlay_open
+            && !sim.paused()
+            && !sim.transition
+            && let Some(ui) = ui.as_deref_mut()
+        {
+            route_command_keys(&mut ui.source, &devices);
+        }
+        let cfg = ui.as_ref().map(|u| &u.source.config);
         let pause_pressed =
             !typing && !sim.loading && !sim.transition && devices.just_pressed("pause", cfg);
         let jpeg_pressed = !typing && devices.just_pressed("jpeg", cfg);
@@ -568,6 +610,72 @@ mod tests {
         );
         assert_eq!(parse_binding(source_ui::keys::UNBOUND), None);
         assert_eq!(parse_binding("JOY1"), None);
+    }
+
+    #[test]
+    fn custom_binding_runs_once_in_gameplay_and_stops_after_unbind() {
+        let mut ui = hl2_ui::console::Console::default();
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::F8);
+        let run = |ui: &mut hl2_ui::console::Console, keys: &ButtonInput<KeyCode>| {
+            route_command_keys(
+                ui,
+                &Devices {
+                    keys,
+                    buttons: &Default::default(),
+                    wheel: 0.,
+                },
+            );
+        };
+        ui.config
+            .keys
+            .insert("cvarlist toggle_zoom".into(), "F8".into());
+        ui.set_mode(hl2_ui::console::Mode::Console);
+        run(&mut ui, &keys);
+        ui.set_mode(hl2_ui::console::Mode::Gameplay);
+        let output = |ui: &hl2_ui::console::Console| {
+            ui.shell
+                .panel
+                .output
+                .iter()
+                .filter(|line| line.text.contains("toggle_zoom"))
+                .count()
+        };
+        assert_eq!(output(&ui), 0);
+        run(&mut ui, &keys);
+        let printed = output(&ui);
+        assert!(printed > 0);
+        keys.clear();
+        run(&mut ui, &keys);
+        keys.release(KeyCode::F8);
+        keys.press(KeyCode::F8);
+        ui.config
+            .keys
+            .get_mut("cvarlist toggle_zoom")
+            .unwrap()
+            .clear();
+        run(&mut ui, &keys);
+        assert_eq!(output(&ui), printed);
+    }
+
+    #[test]
+    fn plugin_bindings_stay_with_their_plugin() {
+        let mut ui = hl2_ui::console::Console::default();
+        ui.extensions.bindings.push(("push", "KeyG"));
+        ui.config.keys.insert("push".into(), "KeyG".into());
+        ui.set_mode(hl2_ui::console::Mode::Gameplay);
+        let before = ui.shell.panel.output.len();
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::KeyG);
+        route_command_keys(
+            &mut ui,
+            &Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            },
+        );
+        assert_eq!(ui.shell.panel.output.len(), before);
     }
 
     #[test]

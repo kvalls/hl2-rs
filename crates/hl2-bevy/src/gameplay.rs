@@ -768,7 +768,9 @@ impl Gameplay {
         self.use_held = false;
         self.queued_primary = false;
         self.queued_secondary = false;
-        self.actions.clear();
+        // Explicit console toggles must reach the next live tick after closing the UI.
+        self.actions
+            .retain(|action| matches!(action, Action::ToggleZoom | Action::PhysSwap));
     }
     pub fn buttons(&mut self, primary: bool, secondary: bool) {
         self.queued_primary |=
@@ -1041,6 +1043,19 @@ mod tests {
         game.buttons(true, false);
         step(&mut game, &mut physics, &player);
         assert_eq!(game.inventory.shots, 1);
+    }
+    #[test]
+    fn console_zoom_survives_pause_capture_and_toggles_once_on_resume() {
+        let (mut game, mut physics, player) = armed();
+        game.inventory.suit = true;
+        for expected in [true, false] {
+            game.actions.push(Action::ToggleZoom);
+            game.consume_attacks();
+            game.consume_attacks();
+            step(&mut game, &mut physics, &player);
+            step(&mut game, &mut physics, &player);
+            assert_eq!(game.inventory.is_suit_zooming(), expected);
+        }
     }
     #[test]
     fn pause_capture_consumes_click_and_discards_queued_actions() {
