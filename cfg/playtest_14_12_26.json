@@ -153,7 +153,6 @@
       "title": "Check god mode feedback",
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "caption Run god twice. Check both console messages and leave it off."
       ],
       "map": "d1_canals_01",
@@ -171,7 +170,6 @@
       "title": "Inspect the sunlit drum",
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "setpos 704 -5876 514",
         "setang 32 270 0",
         "caption Look between the two rings. Dents should catch the light without plastic shine."
@@ -222,7 +220,6 @@
       "id": "sprint",
       "title": "Sprint back along the bank",
       "on_start": [
-        "give item_suit",
         "setpos 850 260 -114",
         "setang 0 -90 0",
         "caption Compare walking and sprinting. Watch for a catch at shallow steps."
@@ -250,7 +247,6 @@
       "id": "bottom",
       "title": "Walk across the submerged floor",
       "on_start": [
-        "give item_suit",
         "setpos 610 90 -126",
         "setang 0 0 0",
         "caption Hold crouch to descend. Walk forward and sideways without stuttering. Surface for air."
@@ -260,7 +256,6 @@
       "id": "rise",
       "title": "Swim up from the canal bed",
       "on_start": [
-        "give item_suit",
         "setpos 610 90 -126",
         "setang 0 0 0",
         "caption Hold crouch until you reach the bed. Hold Jump to surface. Check that you rise cleanly and recover oxygen."
@@ -324,7 +319,6 @@
       "id": "carry",
       "title": "Carry and release floating debris",
       "on_start": [
-        "give item_suit",
         "setpos 620 1060 -100",
         "setang 0 125 0",
         "give weapon_physcannon",
@@ -335,7 +329,6 @@
       "id": "wake",
       "title": "Check the fixed pallet",
       "on_start": [
-        "give item_suit",
         "setpos 580 2898 -60",
         "setang 0 0 0",
         "give weapon_physcannon",
@@ -369,7 +362,6 @@
       "id": "water_gate",
       "title": "Check submerged action restrictions",
       "on_start": [
-        "give item_suit",
         "setpos 650 1400 -126",
         "setang 0 0 0",
         "impulse 101",
@@ -400,7 +392,6 @@
       "id": "pulse",
       "title": "Watch the vortigaunt lab's pulsing glow",
       "on_start": [
-        "give item_suit",
         "setpos 940 2637 -60",
         "setang 0 180 0",
         "ent_fire boxcar_human StartScripting",
@@ -414,7 +405,6 @@
       "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "setpos 4224 3880 -473",
         "setang 20 270 0",
         "caption Walk to the glowing pool ahead and back away. Clicks should become more frequent nearby and stop at distance."
@@ -427,7 +417,6 @@
       "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "setpos 913 7583 -240",
         "setang 0 90 0",
         "caption Look straight ahead for several cycles. Check irregular flicker rather than a solid rectangle. Skip if obscured."
@@ -440,7 +429,6 @@
       "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "setpos 7725 -1337 2153",
         "setang 0 0 0",
         "give item_battery",
@@ -473,7 +461,6 @@
       "id": "strip_exit",
       "title": "Check pickup recovery",
       "on_start": [
-        "give item_suit",
         "setpos 7725 -1000 2160",
         "setang 0 90 0",
         "ent_fire weapon_strip Disable",
@@ -487,7 +474,6 @@
       "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "setpos -1724 -11804 476",
         "setang 0 90 0",
         "caption Listen for the leech loop and watch health. Press 0 promptly to exit the hazard."
@@ -500,7 +486,6 @@
       "map_force_reload": true,
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "ent_fire point_viewcontrol Disable",
         "ent_fire point_viewcontrol Disable 0 1",
         "setpos -8798 5772 -192",
@@ -513,7 +498,6 @@
       "title": "Check the distant Citadel",
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "ent_fire point_viewcontrol Disable",
         "setpos -8798 5772 -192",
         "setang -70 16.5 0",
@@ -525,7 +509,6 @@
       "title": "Watch the rotating sky glow",
       "on_start": [
         "sv_cheats 1",
-        "give item_suit",
         "ent_fire point_viewcontrol Disable",
         "setpos -8798 5772 -192",
         "setang -70 16.5 0",

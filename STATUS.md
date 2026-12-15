@@ -1,5 +1,17 @@
 # STATUS
 
+## Playtest suit gives cleaned; suit brightness is retail self-illumination (2026-12-15)
+
+On `c8bd8ff4` plus this change: the December plan keeps only its plan-level
+`give item_suit` (17 redundant per-card lines removed). `give item_suit` was
+already idempotent (flag only, no entity; retail `EquipSuit` special case).
+The suit visible at the canals spawn is the map-authored pickup left untouched
+because the suit is equipped at spawn, as retail `MyTouch` also refuses it.
+Its diffuse lighting verifies dark (presented ambient ≈0.0007; new owned
+test); the faint visibility in darkness is the installed `$selfillum 1` alpha
+mask (mean 25/255, armor up to 255), matching the SDK shader. Native
+side-by-side and Windows **not tested**. Next: owner check on the `god` card.
+
 ## Baked static-prop vertex lighting closed (2026-12-15)
 
 On `331ba860` plus this change, the map loader now reads each prop's VHV file

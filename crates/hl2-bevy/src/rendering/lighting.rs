@@ -1457,4 +1457,78 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    #[ignore = "requires owned Half-Life 2 installation"]
+    fn owned_canals_item_suit_draw_gets_dark_lighting() {
+        use bevy::{
+            app::{App, TaskPoolPlugin, Update},
+            asset::{AssetApp, AssetPlugin},
+            prelude::*,
+        };
+        use source_assets::{bsp::Bsp, install, vpk::Vfs};
+
+        let install = install::discover().unwrap();
+        let vfs = Vfs::mount_game(&install, "hl2").unwrap();
+        let map = vfs.read("maps/d1_canals_01.bsp").unwrap().unwrap();
+        let bsp = Bsp::parse(&map).unwrap();
+        let mut world = bsp.world("d1_canals_01").unwrap();
+        let report = source_assets::models::append_models_lod(&mut world, &vfs, 0);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let id = world
+            .entities
+            .iter()
+            .position(|e| e.class() == "item_suit")
+            .expect("canals_01 has an item_suit");
+        let instance = world
+            .model_instances
+            .iter()
+            .find(|i| i.entity == Some(id))
+            .expect("suit model instance")
+            .clone();
+        let sim = crate::simulation::Simulation::new(
+            &world,
+            glam::Vec3::new(1050., -8382., 170.),
+            117.,
+            -45.,
+            false,
+            vec![],
+        );
+        let game = crate::gameplay::Gameplay::synthetic(world);
+
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<SourceMaterial>()
+            .init_resource::<crate::material_slots::MaterialSlots>()
+            .add_systems(Update, present_lighting);
+
+        let mut mat = crate::material_slots::test_material();
+        mat.lighting = crate::rendering::ModelLighting::fallback(false);
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<SourceMaterial>>()
+            .add(mat);
+        app.world_mut().spawn((
+            ModelLit::new(Some(id), instance.asset_key(), instance.scale, false),
+            MeshMaterial3d(handle.clone()),
+            InheritedVisibility::VISIBLE,
+        ));
+
+        app.insert_resource(game)
+            .insert_resource(sim)
+            .init_resource::<crate::flashlight::HostFlashlight>();
+        app.update();
+        app.update();
+
+        let slots = app
+            .world()
+            .resource::<crate::material_slots::MaterialSlots>();
+        let mats = app.world().resource::<Assets<SourceMaterial>>();
+        let lighting = slots.draw_lighting(0, mats.get(&handle).unwrap(), handle.id());
+        let amb = lighting.ambient.iter().map(|c| c.x).sum::<f32>() / 6.;
+        assert!(
+            amb < 0.05,
+            "suit in the dark corridor must stay dark, got {amb}"
+        );
+    }
 }

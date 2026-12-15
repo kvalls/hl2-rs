@@ -1,5 +1,40 @@
 # Local validation — 2026-10-05
 
+## HEV suit pickup lighting in darkness (2026-12-15)
+
+Owner report (card 17, `god`): the suit at the `d1_canals_01` spawn looks
+bright in a dark corridor, unlike other props, and `give item_suit` looks
+non-idempotent. Investigation on Apple M1 Pro (Metal), muted packaged
+captures from fly eye `(1050,-8382,170)`, yaw 117, pitch -45
+(`artifacts/suit_final.png`, `artifacts/battery_view2.png`):
+
+- `give item_suit` is idempotent in HL2-RS as in retail. Retail special-cases
+  it to `EquipSuit(false)` (Source SDK `game/server/client.cpp`); HL2-RS only
+  sets the suit flag through `Inventory::take_item`, which returns
+  `Some(false)` when already suited (`take_item_follows_the_touch_rules`
+  covers the second call). No entity is spawned. The plan now keeps only its
+  plan-level give; the 17 per-card repeats are removed (the plan-level line
+  reruns on respawn/reload, and `trigger_weapon_strip` preserves the suit).
+  The visible suit is the map-authored pickup: with the suit equipped at
+  spawn, touch refuses it, exactly like retail `CItemSuit::MyTouch`.
+- The suit's diffuse lighting is dark where it should be: the illumination
+  point `(1003,-8291,41)` has up-facing vertex light ≈0.00005, and the new
+  owned test `owned_canals_item_suit_draw_gets_dark_lighting` asserts the
+  presented ambient mean <0.05 (measured 0.0007) through the real
+  `present_lighting` path. Both map and `ent_create` suits present dark.
+- Remaining visibility is retail self-illumination: `hevsuit_sheet` is
+  VertexLitGeneric with `$selfillum 1` and no mask texture, so the SDK mask
+  is the base alpha (`vertexlit_and_unlit_generic_ps2x.fxc`:
+  `lerp(diffuse, tint*albedo, baseAlpha)`). Installed alpha over 512x512:
+  buckets `[0-63, 64-127, 128-191, 192-255]` = `[228189, 15816, 6940, 11199]`,
+  mean 25/255 — a faint lift overall, full albedo only on sparse armor
+  highlights. A temporary mask-debug capture confirmed the sampled mask
+  follows that alpha. An `item_battery` control in the same corridor renders
+  dim (no self-illum), as expected.
+- The recompiled retail build's textureless dark suit is broken-materials
+  evidence and was not used as a reference. Native side-by-side comparison
+  and Windows **not tested**.
+
 ## Baked static-prop vertex lighting (2026-12-15)
 
 Reference: Source SDK `utils/vrad/vradstaticprops.cpp` writes one VHV record
