@@ -1,5 +1,19 @@
 # STATUS
 
+## Baked static-prop vertex lighting closed (2026-12-15)
+
+On `331ba860` plus this change, the map loader now reads each prop's VHV file
+from the pak, matches its studio checksum and applies the baked colours using
+the VTX strip-group association recorded at geometry load. The light-cache
+probe stays as the fallback for missing or mismatched VHV. Unit tests, three
+owned `ep1_background01` association/application tests, `validate.sh`, the
+isolation check and a matched muted `bg_compare` replay pass. The before/after
+menu capture changes 90,439 of 786,432 pixels, mostly darker; the VHV-bearing
+`model_props` load stage did not regress (14.30 -> 10.91 ms). The `total` load
+stage rose 154.62 -> 212.56 ms on a `materials` outlier, not VHV work. Native
+side-by-side, HDR `sp_hdr_` selection, a no-VHV capture and Windows are
+**not tested**. Next: owner visual check of the menu Citadel and baked maps.
+
 ## Guided playtest (2026-12-15)
 
 On `012cd179` plus this debug plugin change, run

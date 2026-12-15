@@ -3820,6 +3820,17 @@ prop versions 4–6 and the map-to-world transfer using owned maps.
 2. Match the VHV checksum to the MDL and associate each mesh's colors with its VTX strip-group vertex order. Handle missing files or mismatches with the existing probe lighting. Integrate on the map loader worker after the shared loader and renderer scope is clear. Verify color association before testing the render path.
 3. Check the visible result in a packaged HDR and LDR capture, including a map with no VHV files. Capture map-load and frame timing before marking the rendering gap done.
 
+Status (2026-12-15): steps 1 and 2 are done. Step 3 has a matched muted
+`ep1_background01` menu capture and map-load timing (validation.md
+"Baked static-prop vertex lighting"), but no native side-by-side, no HDR
+`sp_hdr_` selection and no packaged capture of a map without VHV files;
+those remain **not tested**. The loader takes the studio checksum from the
+already-read MDL header and applies VHV RGB bytes directly as gamma-space
+vertex colours; probe lighting (including the flagged lighting origin) is the
+fallback. The VHV association uses the flat strip-group ordinal, which the
+geometry reader records per emitted vertex alongside the existing mesh-local
+`vertex_ids` used for flexes.
+
 ## env_fire: heat model and fire particles (done 2026-12-12, MODLOG "env_fire")
 
 Retail (Source SDK `game/server/fire.cpp`, `game/client/c_fire_smoke.cpp`): `env_fire` is an invisible server entity with a heat model; the client draws one particle system from `particles/fire_01.pcf` chosen at ignition by `floor(firesize / 36)` (tiny, small, medium, large; `_smoke` unless spawnflag 2) at the dropped origin, and stops its emission when the fire goes out. No sound (maps place their own `ambient_generic`), no light (maps drive lights from `OnIgnited` / `OnExtinguished`), no scale with heat. hl2: 450 fires on 35 maps, every one natural (`firetype` 0); most are lit by spread or inputs, not at spawn.

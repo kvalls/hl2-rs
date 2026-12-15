@@ -80,6 +80,14 @@ pub struct FlexSource {
     pub model: usize,
     pub mesh: usize,
     pub vertex_ids: Vec<u16>,
+    /// Baked static-prop lighting (VHV) stores one colour record per VTX strip
+    /// group, in strip-group vertex order. For every emitted vertex this holds
+    /// the flat record ordinal (body part -> submodel -> LOD -> mesh -> strip
+    /// group) and the index into that strip group's vertex list. Empty until a
+    /// studio mesh is read; `append_static_prop_surfaces` uses it to look up
+    /// baked vertex colours.
+    #[serde(default)]
+    pub baked_vertices: Vec<(u32, u16)>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {

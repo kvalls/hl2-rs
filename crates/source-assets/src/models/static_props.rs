@@ -18,14 +18,46 @@ pub(super) fn nearest_cubemap(origins: &[Vec3], point: Vec3) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// Flatten a VHV's strip-group records into owned gamma-space RGBA colors.
+fn baked_color_table(lighting: &crate::vhv::VertexLighting<'_>) -> Vec<Vec<[u8; 4]>> {
+    lighting
+        .meshes
+        .iter()
+        .map(|mesh| mesh.colors().map(|[r, g, b]| [r, g, b, 255]).collect())
+        .collect()
+}
+
+/// Look up one baked vertex color. `source` is the (VHV record ordinal,
+/// strip-group vertex index) pair recorded by the geometry reader. Anything
+/// missing falls back to the probe light cache.
+fn baked_color(table: Option<&[Vec<[u8; 4]>]>, source: Option<(u32, u16)>) -> Option<[u8; 4]> {
+    let (ordinal, index) = source?;
+    let table = table?;
+    let mesh = table.get(usize::try_from(ordinal).ok()?)?;
+    mesh.get(usize::from(index)).copied()
+}
+
+/// The per-model geometry and VHV lookup context for one static prop.
+pub(super) struct StaticPropGeometry<'a> {
+    pub illumination: modkit_core::lighting::ModelIllumination,
+    pub checksum: u32,
+    pub vfs: &'a Vfs,
+    pub root: &'a [Surface],
+}
+
 pub(super) fn append_static_prop_surfaces(
     world: &World,
     index: usize,
     instance: &ModelInstance,
-    illumination: modkit_core::lighting::ModelIllumination,
-    root: &[Surface],
+    geometry: StaticPropGeometry<'_>,
     batches: &mut BTreeMap<PropBatchKey, Surface>,
 ) {
+    let StaticPropGeometry {
+        illumination,
+        checksum,
+        vfs,
+        root,
+    } = geometry;
     let rotate = rotation(instance.angles);
     let probe = prop_probe_origin(world, index, rotate, illumination.position);
     let cubemap = nearest_cubemap(&world.cubemap_origins, probe);
@@ -38,6 +70,14 @@ pub(super) fn append_static_prop_surfaces(
         }
         state
     });
+    // The pak-mounted VFS holds one VHV per BSP static-prop ordinal. Both
+    // locals live for this call so the parsed records can borrow the bytes.
+    let vhv_bytes = vfs.read(&format!("sp_{index}.vhv")).ok().flatten();
+    let baked = vhv_bytes
+        .as_deref()
+        .and_then(|data| crate::vhv::parse(data).ok())
+        .filter(|lighting| lighting.checksum == checksum);
+    let baked_colors = baked.as_ref().map(baked_color_table);
     for surface in root {
         let out = batches
             .entry((
@@ -55,18 +95,26 @@ pub(super) fn append_static_prop_surfaces(
                 indices: Vec::new(),
             });
         let base = out.vertices.len() as u32;
-        out.vertices.extend(surface.vertices.iter().map(|v| {
-            let position = instance.origin + rotate * (v.position * instance.scale);
-            let normal = (rotate * v.normal).normalize_or_zero();
-            Vertex {
-                position,
-                normal,
-                color: light
+        out.vertices
+            .extend(surface.vertices.iter().enumerate().map(|(vi, v)| {
+                let position = instance.origin + rotate * (v.position * instance.scale);
+                let normal = (rotate * v.normal).normalize_or_zero();
+                let source = surface
+                    .flex_source
                     .as_ref()
-                    .map_or(v.color, |state| lit_color(state, position, normal)),
-                ..v.clone()
-            }
-        }));
+                    .and_then(|flex| flex.baked_vertices.get(vi).copied());
+                let color = baked_color(baked_colors.as_deref(), source).unwrap_or_else(|| {
+                    light
+                        .as_ref()
+                        .map_or(v.color, |state| lit_color(state, position, normal))
+                });
+                Vertex {
+                    position,
+                    normal,
+                    color,
+                    ..v.clone()
+                }
+            }));
         out.indices.extend(surface.indices.iter().map(|i| base + i));
     }
 }
@@ -110,4 +158,126 @@ pub fn read_illumination(
 ) -> Result<modkit_core::lighting::ModelIllumination> {
     let mdl = vfs.read(model)?.context("model missing")?;
     super::geometry::studio_illumination(&mdl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{baked_color, baked_color_table};
+
+    #[test]
+    fn baked_color_looks_up_strip_group_records() {
+        let table = vec![vec![[1, 2, 3, 255], [4, 5, 6, 255]], vec![[7, 8, 9, 255]]];
+        assert_eq!(
+            baked_color(Some(&table), Some((0, 0))),
+            Some([1, 2, 3, 255])
+        );
+        assert_eq!(
+            baked_color(Some(&table), Some((0, 1))),
+            Some([4, 5, 6, 255])
+        );
+        assert_eq!(
+            baked_color(Some(&table), Some((1, 0))),
+            Some([7, 8, 9, 255])
+        );
+    }
+
+    #[test]
+    fn baked_color_falls_back_on_missing_or_out_of_range_sources() {
+        let table = vec![vec![[1, 2, 3, 255]]];
+        for source in [None, Some((u32::MAX, 0)), Some((1, 0)), Some((0, 1))] {
+            assert_eq!(baked_color(Some(&table), source), None);
+            assert_eq!(baked_color(None, source), None);
+        }
+    }
+
+    #[test]
+    fn baked_color_table_flattens_vhv_records_in_file_order() {
+        // The synthetic file in vhv.rs holds records with 1, 2 and 0 colors.
+        let data = crate::vhv::tests::synthetic_file();
+        let lighting = crate::vhv::parse(&data).unwrap();
+        assert_eq!(
+            baked_color_table(&lighting),
+            vec![
+                vec![[3, 2, 1, 255]],
+                vec![[6, 5, 4, 255], [9, 8, 7, 255]],
+                vec![],
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires owned Half-Life 2 installation"]
+    fn owned_background_static_prop_baked_colors_reach_batch_vertices() {
+        use crate::{bsp::Bsp, install, vpk::Vfs};
+        use modkit_core::World;
+        use std::collections::BTreeMap;
+
+        let install = install::discover().unwrap();
+        let mut vfs = Vfs::mount_game(&install, "episodic").unwrap();
+        let map = vfs.read("maps/ep1_background01.bsp").unwrap().unwrap();
+        let bsp = Bsp::parse(&map).unwrap();
+        vfs.mount_pak(bsp.lump(40)).unwrap();
+
+        let mut checked = 0usize;
+        for (index, prop) in bsp.static_props.iter().enumerate().take(6) {
+            let data = vfs.read(&format!("sp_{index}.vhv")).unwrap().unwrap();
+            let lighting = crate::vhv::parse(&data).unwrap();
+            let levels = super::super::geometry::read_model_levels(
+                &vfs,
+                &prop.model,
+                prop.skin,
+                prop.body,
+                0,
+            )
+            .unwrap();
+            assert_eq!(lighting.checksum, levels.checksum, "sp_{index}");
+
+            let mut expected: BTreeMap<String, Vec<[u8; 4]>> = BTreeMap::new();
+            for surface in &levels.root {
+                let flex = surface.flex_source.as_ref().unwrap();
+                let colors = flex.baked_vertices.iter().map(|&(ordinal, group)| {
+                    let lookup = || {
+                        let mesh = lighting.meshes.get(usize::try_from(ordinal).ok()?)?;
+                        let [r, g, b] = mesh.colors().nth(usize::from(group))?;
+                        Some([r, g, b, 255])
+                    };
+                    lookup().unwrap_or([180, 180, 180, 255])
+                });
+                expected
+                    .entry(surface.material.clone())
+                    .or_default()
+                    .extend(colors);
+            }
+
+            let world = World {
+                model_instances: vec![prop.clone()],
+                static_prop_lighting_origins: [(index, prop.origin)].into_iter().collect(),
+                ..Default::default()
+            };
+            let mut batches = BTreeMap::new();
+            super::append_static_prop_surfaces(
+                &world,
+                index,
+                prop,
+                super::StaticPropGeometry {
+                    illumination: levels.illumination,
+                    checksum: levels.checksum,
+                    vfs: &vfs,
+                    root: &levels.root,
+                },
+                &mut batches,
+            );
+            assert!(!batches.is_empty(), "sp_{index}");
+            for batch in batches.values() {
+                assert_eq!(
+                    batch.vertices.iter().map(|v| v.color).collect::<Vec<_>>(),
+                    expected[&batch.material],
+                    "sp_{index} {}",
+                    batch.material,
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 0);
+    }
 }

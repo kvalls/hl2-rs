@@ -495,6 +495,79 @@ fn record_npc_mass(
     }
 }
 
+/// Static-prop render collision: unsupported solid modes warn once; a proved
+/// identity-root transform (mode 6) loads its .phy convex pieces.
+fn append_static_collision(
+    collision: &mut BTreeMap<String, Vec<modkit_core::ConvexPiece>>,
+    surfaceprops: &mut BTreeMap<String, String>,
+    vfs: &Vfs,
+    instance: &ModelInstance,
+    report: &mut ModelReport,
+    collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
+    collision_attempted: &mut BTreeSet<String>,
+) {
+    if !instance.solid || instance.kind != "static_prop" || instance.background {
+        return;
+    }
+    if instance.solid_mode != Some(6) {
+        if collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
+            report.collision_warnings.push(format!(
+                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
+                instance.model, instance.solid_mode
+            ));
+        }
+        return;
+    }
+    if !collision_attempted.insert(instance.asset_key()) {
+        return;
+    }
+    if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
+        collision.insert(instance.asset_key(), pieces);
+        surfaceprops.insert(instance.asset_key(), prop);
+    }
+}
+
+/// VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
+/// the authored convex pieces as stored (PhysModelCreate: entity space, any root).
+fn append_instance_physics(
+    physics: &mut BTreeMap<String, modkit_core::PhysicsSolid>,
+    collision: &mut BTreeMap<String, Vec<modkit_core::ConvexPiece>>,
+    vfs: &Vfs,
+    instance: &ModelInstance,
+    report: &mut ModelReport,
+    physics_attempted: &mut BTreeSet<String>,
+    physics_report: &mut (usize, Vec<String>),
+) {
+    if !has_model_physics(&instance.kind)
+        || physics.contains_key(&instance.asset_key())
+        || !physics_attempted.insert(instance.asset_key())
+    {
+        return;
+    }
+    match read_physics(vfs, &instance.model) {
+        Ok(Some((solid, pieces))) => {
+            physics_report.0 += 1;
+            physics.insert(instance.asset_key(), solid);
+            match pieces {
+                Ok(pieces) => {
+                    report.collision_models_loaded += 1;
+                    report.collision_pieces_loaded += pieces.len();
+                    collision.insert(instance.asset_key(), pieces);
+                }
+                Err(error) => physics_report.1.push(format!(
+                    "{}: {error:#}; dynamic prop uses its render hull",
+                    instance.model
+                )),
+            }
+        }
+        Ok(None) if physical_pickup(&instance.kind) => (),
+        Ok(None) => report.collision_models_missing += 1,
+        Err(error) => physics_report
+            .1
+            .push(format!("{}: {error:#}", instance.model)),
+    }
+}
+
 pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
     let mut physics_report = (0usize, Vec::new());
     let prop_data = vfs
@@ -559,30 +632,15 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             continue;
         };
         model.store(instance, (&mut world.model_assets, &mut world.model_lods));
-        // Only static props with a proved identity-root transform use PHY yet.
-        // Animated doors, dynamic props and ragdolls retain explicit fallback.
-        if instance.solid
-            && instance.kind == "static_prop"
-            && !instance.background
-            && instance.solid_mode != Some(6)
-            && collision_modes_reported.insert((instance.asset_key(), instance.solid_mode))
-        {
-            report.collision_warnings.push(format!(
-                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
-                instance.model, instance.solid_mode
-            ));
-        }
-        if instance.solid
-            && instance.kind == "static_prop"
-            && !instance.background
-            && instance.solid_mode == Some(6)
-            && collision_attempted.insert(instance.asset_key())
-        {
-            if let Some((pieces, prop)) = static_collision(vfs, &instance.model, &mut report) {
-                world.model_collision.insert(instance.asset_key(), pieces);
-                world.model_surfaceprops.insert(instance.asset_key(), prop);
-            }
-        }
+        append_static_collision(
+            &mut world.model_collision,
+            &mut world.model_surfaceprops,
+            vfs,
+            instance,
+            &mut report,
+            &mut collision_modes_reported,
+            &mut collision_attempted,
+        );
         record_npc_mass(&world.entities, &mut world.model_mass, instance, model.mass);
         // Breakable props: prop_data health from the MDL keyvalues, plus .phy break blocks
         // when either prop_data or Hammer `health` makes an instance breakable.
@@ -598,35 +656,15 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             instance,
             model.keyvalues.as_deref(),
         );
-        // VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
-        // the authored convex pieces as stored (PhysModelCreate: entity space, any root).
-        if has_model_physics(&instance.kind)
-            && !world.model_physics.contains_key(&instance.asset_key())
-            && physics_attempted.insert(instance.asset_key())
-        {
-            match read_physics(vfs, &instance.model) {
-                Ok(Some((solid, pieces))) => {
-                    physics_report.0 += 1;
-                    world.model_physics.insert(instance.asset_key(), solid);
-                    match pieces {
-                        Ok(pieces) => {
-                            report.collision_models_loaded += 1;
-                            report.collision_pieces_loaded += pieces.len();
-                            world.model_collision.insert(instance.asset_key(), pieces);
-                        }
-                        Err(error) => physics_report.1.push(format!(
-                            "{}: {error:#}; dynamic prop uses its render hull",
-                            instance.model
-                        )),
-                    }
-                }
-                Ok(None) if physical_pickup(&instance.kind) => (),
-                Ok(None) => report.collision_models_missing += 1,
-                Err(error) => physics_report
-                    .1
-                    .push(format!("{}: {error:#}", instance.model)),
-            }
-        }
+        append_instance_physics(
+            &mut world.model_physics,
+            &mut world.model_collision,
+            vfs,
+            instance,
+            &mut report,
+            &mut physics_attempted,
+            &mut physics_report,
+        );
         report.instances_loaded += 1;
         if let Some((model, loaded)) = rigs.remove(&index) {
             match loaded {
@@ -671,14 +709,13 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         if instance.entity.is_some() {
             continue;
         }
-        append_static_prop_surfaces(
-            world,
-            index,
-            instance,
+        let geometry = static_props::StaticPropGeometry {
             illumination,
-            &model.root,
-            &mut batches,
-        );
+            checksum: model.checksum,
+            vfs,
+            root: &model.root,
+        };
+        append_static_prop_surfaces(world, index, instance, geometry, &mut batches);
     }
     world.surface_cubemap_probes.clear();
     world.surfaces = Vec::with_capacity(batches.len());
@@ -1811,8 +1848,12 @@ mod body_tests {
                 &world,
                 index,
                 &world.model_instances[index],
-                Default::default(),
-                &root,
+                static_props::StaticPropGeometry {
+                    illumination: Default::default(),
+                    checksum: 0,
+                    vfs: &Vfs::default(),
+                    root: &root,
+                },
                 &mut batches,
             );
         }

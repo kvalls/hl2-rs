@@ -1,5 +1,38 @@
 # Local validation — 2026-10-05
 
+## Baked static-prop vertex lighting (2026-12-15)
+
+Reference: Source SDK `utils/vrad/vradstaticprops.cpp` writes one VHV record
+per VTX strip group, in body part -> submodel -> LOD -> mesh -> strip group
+order, with colours indexed by the strip-group vertex. The geometry reader
+now records that ordinal and index for every emitted vertex; the loader reads
+`sp_<n>.vhv` from the pak and applies its gamma-space RGB bytes.
+
+Association was checked before rendering: `owned_vhv_ordinals_match_installed_vhv_records`
+walks every VTX strip group of six `ep1_background01` props and asserts the
+computed ordinal equals the file order and that the VHV record count matches.
+`owned_background_static_prop_baked_colors_reach_batch_vertices` recomputes
+each emitted vertex's expected colour from the VHV and asserts the batch
+vertices carry exactly those colours. All three owned VHV tests pass (3/3).
+
+Packaged evidence on Apple M1 Pro Metal, `ep1_background01` menu background,
+1024x768, FOV 75, 307 frames, muted, one build per side with matched settings:
+`ONLY="bg_compare" python3 scripts/checks/replays.py` passed before and after.
+Captures are in `artifacts/baked_prop_before.png` and `artifacts/baked_prop_after.png`.
+`pixel_changes(threshold=8)` reports 90,439 of 786,432 pixels changed
+(78,620 darker, 11,820 brighter, maximum channel delta 100), spread over the
+Citadel prop and sky geometry; the menu text and HUD stayed legible. The
+change is a visible, mostly darkening shift on the static-prop surfaces, which
+is the expected effect of baked vertex lighting on this map.
+
+Map-load timing from the same two reports: `model_props` 14.30 -> 10.91 ms,
+`install_draws` 61.95 -> 63.31 ms, `world` 7.01 -> 6.20 ms, `total`
+154.62 -> 212.56 ms. The increase is a +50.48 ms `materials` outlier in the
+after run, which VHV does not touch; the VHV-bearing stage did not regress.
+There is no per-frame VHV work: reads, parsing and colour lookup happen at
+map load. One run per build, so repeated-load variance is **not measured**.
+Native side-by-side comparison and Windows **not tested**.
+
 ## Canals studio normals (2026-12-14)
 
 Fidelity pilot 1 of 3. The sunlit yard drum in `d1_canals_01` uses

@@ -86,10 +86,10 @@ pub fn parse(data: &[u8]) -> Result<VertexLighting<'_>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{parse, HEADER_SIZE, MESH_SIZE};
 
-    fn file() -> Vec<u8> {
+    pub(crate) fn synthetic_file() -> Vec<u8> {
         let start = (HEADER_SIZE + 3 * MESH_SIZE) as u32;
         let words = [
             2,
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn reads_bgra_in_file_mesh_and_lod_order() {
-        let data = file();
+        let data = synthetic_file();
         let lighting = parse(&data).unwrap();
         assert_eq!(lighting.checksum, 0x1234abcd);
         assert_eq!(lighting.meshes[0].lod, 1);
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn rejects_truncation_and_invalid_headers_and_spans() {
-        let data = file();
+        let data = synthetic_file();
         for end in [0, HEADER_SIZE - 1, HEADER_SIZE + MESH_SIZE, data.len() - 1] {
             assert!(parse(&data[..end]).is_err());
         }
