@@ -336,7 +336,7 @@
       "title": "Check the fixed pallet",
       "on_start": [
         "give item_suit",
-        "setpos 580 2898 -115",
+        "setpos 580 2898 -60",
         "setang 0 0 0",
         "give weapon_physcannon",
         "caption Check pickup before and after waking the pallet. It should respond once released from its motion lock."
@@ -401,9 +401,10 @@
       "title": "Watch the vortigaunt lab's pulsing glow",
       "on_start": [
         "give item_suit",
-        "setpos 650 2620 -58",
-        "setang -25 180 0",
-        "caption Inside the boxcar, watch the small blue glow beside the wall map for several seconds. It should pulse softly rather than show an opaque square."
+        "setpos 940 2637 -60",
+        "setang 0 180 0",
+        "ent_fire boxcar_human StartScripting",
+        "caption Wait for the citizen to open the boxcar door, then step inside. Watch the small blue glow beside the wall map for several seconds: it should pulse softly rather than show an opaque square."
       ]
     },
     {
@@ -473,7 +474,7 @@
       "title": "Check pickup recovery",
       "on_start": [
         "give item_suit",
-        "setpos 7725 -1070 2153",
+        "setpos 7725 -1000 2160",
         "setang 0 90 0",
         "ent_fire weapon_strip Disable",
         "caption The field is disabled again. Leave its bounds and check that pickups work again."
