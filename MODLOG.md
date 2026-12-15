@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Clear standing spawns for every December playtest card
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `cfg/playtest_14_12_26.json`: `carry` starts at (620, 1060, -100) and `flicker` at (913, 7583, -240); both started inside solid.
+- Why — Owner request: never start the player stuck in the floor, a wall or the ceiling. Retail `setpos` does not unstick either (Source SDK `game/server/client.cpp` only prints "setpos into world"), so the fix is in the plan, not the command.
+- Tested how — A local workspace check runs every card's on_start commands in the packaged game (muted, one run per stretch of cards on one map) and samples the player twice about a second later; a card fails when the player is stuck in solid or neither standing nor swimming. Before: `carry` and `flicker` stuck (`bank` and `wade` were mid-slide down the bank and pass with the second sample). After: all 37 cards clear. Workspace validation now runs that check whenever a playtest plan changes.
+- Result — All cards start the player standing or swimming.
+- Still broken or not tested — The check does not judge whether a card faces its subject; that stays an owner check.
+- Next — Owner playtest.
+
 ## 2026-12-15 — Let floating props tilt and move in water; sinking props on the density card
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.

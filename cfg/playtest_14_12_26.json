@@ -325,7 +325,7 @@
       "title": "Carry and release floating debris",
       "on_start": [
         "give item_suit",
-        "setpos 650 1060 -149",
+        "setpos 620 1060 -100",
         "setang 0 125 0",
         "give weapon_physcannon",
         "caption Check Gravity Gun pickup of a crate or box. Held props should follow smoothly. Release and watch buoyancy return."
@@ -428,7 +428,7 @@
       "on_start": [
         "sv_cheats 1",
         "give item_suit",
-        "setpos 913 7583 -285",
+        "setpos 913 7583 -240",
         "setang 0 90 0",
         "caption Look straight ahead for several cycles. Check irregular flicker rather than a solid rectangle. Skip if obscured."
       ]
