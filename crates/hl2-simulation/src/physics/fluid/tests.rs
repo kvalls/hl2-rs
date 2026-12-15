@@ -143,7 +143,7 @@ fn step_with_player_weight(
         if let Some(offset) = feet_offset {
             let pos = physics.bodies[handle].translation() / SCALE;
             let feet = Vec3::new(offset.x, offset.y, pos.z + half_z);
-            physics.apply_player_floating_weight(feet, true, 0, 0.015);
+            physics.apply_player_floating_weight(feet, true, 0.015);
         }
         physics.tick(0.015);
     }

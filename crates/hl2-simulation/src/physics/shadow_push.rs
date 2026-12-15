@@ -146,15 +146,10 @@ impl Physics {
         }
     }
 
-    /// Pushes down and torques a dynamic floating prop beneath the player's feet,
-    /// scaling weight by water buoyancy and skipping bottomed-out or excluded props.
-    pub fn apply_player_floating_weight(
-        &mut self,
-        feet: Vec3,
-        grounded: bool,
-        water_level: u8,
-        dt: f32,
-    ) {
+    /// Pushes down and torques a dynamic floating prop beneath the player's feet with the
+    /// player's full weight (the engine's player shadow has no buoyancy), skipping
+    /// bottomed-out or excluded props.
+    pub fn apply_player_floating_weight(&mut self, feet: Vec3, grounded: bool, dt: f32) {
         if !grounded || dt <= 0. || self.fluids.bodies.is_empty() {
             return;
         }
@@ -181,13 +176,7 @@ impl Physics {
         if self.blocked_along(body, -Vec3::Z) {
             return;
         }
-        let buoyancy_scale = match water_level {
-            0 => 1.0,
-            1 => 0.75,
-            2 => 0.4,
-            _ => 0.15,
-        };
-        let impulse = PLAYER_SHADOW_MASS * buoyancy_scale * (600. * SCALE) * dt;
+        let impulse = PLAYER_SHADOW_MASS * (600. * SCALE) * dt;
         let at = feet * SCALE;
         if let Some(rb) = self.bodies.get_mut(body) {
             rb.apply_impulse_at_point(Vec3::NEG_Z * impulse, at, true);

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Press floating props with the player's full weight
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — `apply_player_floating_weight` no longer scales the player's weight down by the player's own water level (0.75 at feet, 0.4 at waist, 0.15 under).
+- Why — Owner playtest: floating props tilt far slower under the player than in retail. The scaling engaged exactly when a prop dipped and wet the player's feet. The engine presses props through the player's physics shadow, which no fluid controller holds; the SDK has no such scaling.
+- Tested how — Fluid unit tests (12) and workspace validation on macOS (Apple M1 Pro).
+- Result — Tests pass; they place dry feet and do not exercise the removed scaling.
+- Still broken or not tested — Tilt rate in play, a packaged boarding replay and a native comparison **not tested**; if props still respond slowly, the next suspect is water angular drag on the loaded body.
+- Next — Owner check on the Canals 01 pallets and crates.
+
 ## 2026-12-15 — Keep a reflection PVS point in solid from lifting culling
 
 - Agent/model — Claude Code desktop, claude-opus-5-5.
