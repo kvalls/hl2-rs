@@ -395,10 +395,7 @@ fn mainmenu_and_debug_bindings_come_from_the_plugin() {
         "not a core command"
     );
     let key = |action: &str| console.config.keys.get(action).map(String::as_str);
-    assert_eq!(
-        (key("push"), key("debug_quit")),
-        (Some("KeyG"), Some("F10"))
-    );
+    assert_eq!((key("push"), key("debug_quit")), (None, Some("F10")));
     assert_eq!(
         console.extensions.script_folders,
         [std::path::PathBuf::from(".")]

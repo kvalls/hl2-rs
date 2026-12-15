@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Play unmarked waves once on looping channels; drop the debug G push
+
+- Agent/model — Claude Code desktop, claude-opus-5-5.
+- Changed — Decoded audio records whether a wave has a `cue ` point or `smpl` loop; a looping channel replays only such waves (MP3 still loops). The debug plugin no longer binds G to a prop push, drops a saved `push` binding and no longer lists it in the F1 overlay.
+- Why — Carrying the Station 02 bottle crate broke its bottles. Scrape patches then drew one-shot glass impact waves (`GlassBottle.ScrapeSmooth`) and repeated them as a loop of bangs; the engine plays an unmarked wave once. Owner asked to remove the G push.
+- Tested how — On macOS (Apple M1 Pro): new `loop_marker` unit test; owned files show the scrape, hall, shield and fire loops carry `smpl` or `cue ` markers and every `physics/glass` wave none. Muted packaged replay on d1_trainstation_02: +use the crate at (-3224, -2488, 72), swing, drop, idle to tick 1500. Workspace validation.
+- Result — Before: seven glass impact voices still playing 16 s after the last glass cue. After: none; bottles still break during the carry (five Break cues), 315 requests both runs.
+- Still broken or not tested — Listening, other one-shot waves used on looping channels and Windows **not tested**.
+- Next — Floating prop tilt and the d1_canals_01 building visibility report.
+
 ## 2026-12-15 — Fix December playtest console, capture and spawn issues
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded (investigation, fixes, captures); Claude Code desktop, claude-opus-5-5 (plugin-binding fix, validation, commit).

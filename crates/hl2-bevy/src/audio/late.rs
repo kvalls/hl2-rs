@@ -202,6 +202,7 @@ mod tests {
             sample_rate: super::super::BACKEND_RATE,
             frames,
             seconds: f64::from(frames) / f64::from(super::super::BACKEND_RATE),
+            loops: true,
         }
     }
 

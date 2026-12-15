@@ -329,6 +329,14 @@ impl Audio {
     ) -> Option<String> {
         let spatial = spatial.map(|(at, level)| (at, request.soundlevel.unwrap_or(level)));
         let (path, dry_mix, pcm, trace_key) = self.resolve_wave_pcm(request, spatial)?;
+        // A looping channel replays only a wave that marks its loop (scrape patches can draw
+        // one-shot impact waves).
+        let looped = looped
+            && self
+                .library
+                .decoded
+                .get(&path)
+                .is_none_or(|wave| wave.loops);
         self.start_wave(
             commands,
             request,

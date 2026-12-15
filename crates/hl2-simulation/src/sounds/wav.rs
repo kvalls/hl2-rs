@@ -167,6 +167,9 @@ pub struct AudioSummary {
     pub sample_rate: u32,
     pub frames: u32,
     pub seconds: f64,
+    /// A `cue ` point or `smpl` loop marks a looping wave; the engine plays any other wave once,
+    /// even on a looping channel. Unreadable containers (MP3) count as looping.
+    pub loops: bool,
 }
 impl AudioSummary {
     pub fn seconds(&self) -> f64 {
@@ -342,6 +345,7 @@ fn decode_wav_pcm(data: &[u8]) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
         sample_rate: spec.sample_rate,
         frames,
         seconds: f64::from(frames) / f64::from(spec.sample_rate),
+        loops: true,
     };
     Ok((spec.channels, spec.sample_rate, samples, summary))
 }
@@ -362,6 +366,7 @@ fn decode_compressed_pcm(
         sample_rate,
         frames,
         seconds: f64::from(frames) / f64::from(sample_rate),
+        loops: true,
     };
     Ok((channels, sample_rate, samples, summary))
 }
@@ -395,11 +400,41 @@ fn classify_audio(path: &str, data: &[u8]) -> Result<AudioKind> {
 /// Decode bounded owned audio directly into interleaved normalized f32 samples and metadata:
 /// `(channels, sample_rate, samples, summary)`.
 pub fn decode_pcm(path: &str, data: Vec<u8>) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
-    match classify_audio(path, &data)? {
+    let loops = loop_marker(&data);
+    let decoded = match classify_audio(path, &data)? {
         AudioKind::PcmWav => decode_wav_pcm(&data),
         AudioKind::MsAdpcm(header) => decode_compressed_pcm(data, "wav", Some(header), "ms-adpcm"),
         AudioKind::Mp3 => decode_compressed_pcm(data, "mp3", None, "mp3"),
+    };
+    decoded.map(|(channels, rate, samples, summary)| {
+        (channels, rate, samples, AudioSummary { loops, ..summary })
+    })
+}
+
+/// Whether a RIFF wave carries a `cue ` point or an `smpl` loop; true for other containers.
+pub(super) fn loop_marker(data: &[u8]) -> bool {
+    if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return true;
     }
+    let mut at = 12;
+    while let Some(header) = data.get(at..at + 8) {
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        let body = data.get(at + 8..).unwrap_or_default();
+        let count = |offset: usize| {
+            body.get(offset..offset + 4)
+                .is_some_and(|n| u32::from_le_bytes([n[0], n[1], n[2], n[3]]) > 0)
+        };
+        match &header[..4] {
+            b"cue " if count(0) => return true,
+            b"smpl" if count(28) => return true,
+            _ => {}
+        }
+        at = at
+            .saturating_add(8)
+            .saturating_add(size)
+            .saturating_add(size & 1);
+    }
+    false
 }
 
 pub(super) fn playback_bytes(path: &str, data: Vec<u8>) -> Result<(Vec<u8>, &'static str)> {
@@ -550,5 +585,23 @@ mod tests {
         writer.write_sample(f32::NAN).unwrap();
         writer.finalize().unwrap();
         assert!(decode_pcm("nan.wav", cursor.into_inner()).is_err());
+    }
+
+    #[test]
+    fn only_cue_points_and_sample_loops_mark_a_looping_wave() {
+        let riff = |tag: &[u8], body: Vec<u8>| {
+            let mut data = b"RIFF\0\0\0\0WAVE".to_vec();
+            data.extend_from_slice(tag);
+            data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            data.extend(body);
+            data
+        };
+        let mut smpl = vec![0; 36];
+        smpl[28] = 1;
+        assert!(super::loop_marker(&riff(b"smpl", smpl)));
+        assert!(super::loop_marker(&riff(b"cue ", vec![1, 0, 0, 0])));
+        assert!(!super::loop_marker(&riff(b"cue ", vec![0; 4])));
+        assert!(!super::loop_marker(&riff(b"LIST", vec![0; 8])));
+        assert!(super::loop_marker(b"ID3 mp3 frames"));
     }
 }

@@ -778,6 +778,7 @@ pub fn wav_samples(data: &[u8]) -> Result<(u16, u32, Vec<f32>)> {
 
 /// Decode bounded owned audio into backend-independent WAV bytes and metadata.
 pub fn decode(path: &str, encoded: Vec<u8>) -> Result<(Vec<u8>, AudioSummary)> {
+    let loops = wav::loop_marker(&encoded);
     let (data, codec) = playback_bytes(path, encoded)?;
     let wav = hound::WavReader::new(Cursor::new(&data))?;
     let spec = wav.spec();
@@ -787,6 +788,7 @@ pub fn decode(path: &str, encoded: Vec<u8>) -> Result<(Vec<u8>, AudioSummary)> {
         sample_rate: spec.sample_rate,
         frames: wav.duration(),
         seconds: f64::from(wav.duration()) / f64::from(spec.sample_rate),
+        loops,
     };
     Ok((data, summary))
 }

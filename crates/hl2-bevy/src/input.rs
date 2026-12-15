@@ -661,12 +661,12 @@ mod tests {
     #[test]
     fn plugin_bindings_stay_with_their_plugin() {
         let mut ui = hl2_ui::console::Console::default();
-        ui.extensions.bindings.push(("push", "KeyG"));
-        ui.config.keys.insert("push".into(), "KeyG".into());
+        ui.extensions.bindings.push(("loadout", "F3"));
+        ui.config.keys.insert("loadout".into(), "F3".into());
         ui.set_mode(hl2_ui::console::Mode::Gameplay);
         let before = ui.shell.panel.output.len();
         let mut keys = ButtonInput::default();
-        keys.press(KeyCode::KeyG);
+        keys.press(KeyCode::F3);
         route_command_keys(
             &mut ui,
             &Devices {

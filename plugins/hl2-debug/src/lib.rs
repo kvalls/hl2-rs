@@ -13,9 +13,13 @@ pub mod spawn_panel;
 pub mod standard_background;
 pub mod viewmodel;
 /// Additional default bindings installed only by the debug feature.
-/// `push` shoves the physics object in front of the player; `debug_quit` exits at once.
-pub const DEFAULT_BINDINGS: &[(&str, &str)] =
-    &[("loadout", "F3"), ("push", "KeyG"), ("debug_quit", "F10")];
+/// `debug_quit` exits at once.
+pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[("loadout", "F3"), ("debug_quit", "F10")];
+
+/// Earlier builds saved a `push` binding (a G-key prop shove) that no longer exists.
+fn drop_retired_bindings(console: &mut hl2_ui::console::Console) {
+    console.config.keys.remove("push");
+}
 
 pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), String> {
     extensions.localization.extend([
@@ -44,6 +48,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         Some(console_editing::CONSOLE_REVERSE_SEARCH),
     )?;
     extensions.bindings.extend_from_slice(DEFAULT_BINDINGS);
+    extensions.initialize.push(drop_retired_bindings);
     // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.
     extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.

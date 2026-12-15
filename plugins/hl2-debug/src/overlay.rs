@@ -143,7 +143,7 @@ pub fn developer_lines(frame: DeveloperFrame<'_>) -> Vec<String> {
     vec![
             format!("HL2-RS  /  Rust runtime  /  {}", frame.map),
             format!("{} triangles  |  {} textures  |  {} entities  |  {}  |  {:.0} fps", frame.triangles, frame.textures, frame.entities, if frame.flying { "FLY" } else { "WALK" }, frame.fps),
-            "WASD / click: mouse / Esc pause / tilde console / F2 fly / Space,Ctrl vertical in fly / G prop impulse".into(),
+            "WASD / click: mouse / Esc pause / tilde console / F2 fly / Space,Ctrl vertical in fly".into(),
             "E use / Ctrl crouch / Space jump / R reload / 1-6 / wheel: weapon menu / Q last / F3 dev loadout / F1 overlay / F4 NPC spawn".into(),
             format!("Player hurts friendlies: {} (F4 options, debug)", if frame.friendly_fire { "ON" } else { "off" }),
             location_line(&frame),
