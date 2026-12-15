@@ -27,6 +27,7 @@ type PendingPlan = Arc<OnceLock<Result<Plan, String>>>;
 #[derive(Default)]
 pub struct Objectives {
     runner: Runner,
+    death_reload: bool,
     /// A plan file being read off the frame thread.
     pending: Option<(String, PendingPlan)>,
     /// A standalone plan waiting for its declared `map` to finish loading before arming.
@@ -83,7 +84,41 @@ fn installed_map<'a>(sim: &Simulation, game: Option<&'a Gameplay>) -> Option<&'a
         .map(|game| game.world.name.as_str())
 }
 
+fn navigation_key(phase: Phase, input: &hl2_bevy::extensions::Input<'_>) -> Option<Command> {
+    use bevy::prelude::KeyCode;
+    if phase != Phase::Running || !input.focused || !input.cursor_grabbed {
+        return None;
+    }
+    if input.keys.just_pressed(KeyCode::Digit9) {
+        Some(Command::Previous)
+    } else if input.keys.just_pressed(KeyCode::Digit0) {
+        Some(Command::Skip(None))
+    } else {
+        None
+    }
+}
+
 impl Objectives {
+    pub(super) fn navigation(
+        &mut self,
+        context: &mut Context<'_>,
+        input: &hl2_bevy::extensions::Input<'_>,
+    ) {
+        let Some(command) = navigation_key(self.runner.phase(), input) else {
+            return;
+        };
+        let Some(ui) = context.console.as_deref_mut() else {
+            return;
+        };
+        let Some(game) = context.gameplay.as_deref_mut() else {
+            return;
+        };
+        if !snapshot::live(context.simulation, game, Some(ui)) {
+            return;
+        }
+        context.simulation.input_claims.keyboard = true;
+        self.command(context.simulation, Some(game), ui, command);
+    }
     /// One frame: adopts a finished plan read, samples the world and advances the session.
     pub fn input(&mut self, context: &mut Context<'_>) {
         if self.runner.is_idle() && self.pending.is_none() {
@@ -222,10 +257,20 @@ impl Objectives {
         };
         ui.source.log(line);
     }
+    pub(super) fn loading_started(&mut self, dead: bool) {
+        self.death_reload = dead && self.transition_map.is_none() && self.awaiting_map.is_none();
+    }
     /// A replaced gameplay map takes its plan along unless it is the incoming map requested
     /// by the active plan itself. A plan file still being read is kept so `load` survives.
     pub fn map_unloaded(&mut self, ui: &mut Console, incoming_gameplay_map: Option<&str>) {
         if self.runner.is_idle() {
+            return;
+        }
+        if std::mem::take(&mut self.death_reload)
+            && let Some(map) = incoming_gameplay_map
+            && self.runner.respawn(map, stamp(self.frame))
+        {
+            self.recent.clear();
             return;
         }
         if incoming_gameplay_map.is_some_and(|map| {
@@ -327,6 +372,10 @@ impl Objectives {
             Command::Start => self.runner.start().map(|()| None),
             Command::Pause => self.runner.set_paused(true).map(|()| None),
             Command::Resume => self.runner.set_paused(false).map(|()| None),
+            Command::Previous => self.runner.previous(stamp).map(|()| {
+                self.recent.clear();
+                None
+            }),
             Command::Skip(target) => self
                 .runner
                 .skip(target.as_deref(), stamp)

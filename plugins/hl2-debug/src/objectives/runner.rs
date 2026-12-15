@@ -68,6 +68,7 @@ impl Slot {
 
 pub(super) struct TaskState {
     pub spec: Task,
+    pub entered_map: String,
     pub node: usize,
     pub parent: Option<usize>,
     pub optional: bool,
@@ -95,6 +96,7 @@ pub(super) struct PendingMap {
 
 pub(super) struct GroupState {
     pub spec: Group,
+    pub entered_map: String,
     pub members: Vec<Member>,
     pub parent: Option<usize>,
     pub optional: bool,
@@ -121,6 +123,7 @@ impl Members {
                 let index = self.groups.len();
                 let children = std::mem::take(&mut spec.tasks);
                 self.groups.push(GroupState {
+                    entered_map: String::new(),
                     spec,
                     members: Vec::new(),
                     parent,
@@ -149,6 +152,7 @@ impl Members {
             Node::Task(spec) => {
                 let index = self.tasks.len();
                 self.tasks.push(TaskState {
+                    entered_map: String::new(),
                     spec,
                     node,
                     parent,
@@ -502,7 +506,7 @@ impl Runner {
             session.update(stamp, world);
         }
     }
-    fn live_session(&mut self) -> Result<&mut Session, String> {
+    pub(super) fn live_session(&mut self) -> Result<&mut Session, String> {
         match self.session.as_mut() {
             None => Err(NO_PLAN.into()),
             Some(s) if s.clock.is_none() => Err("objectives: the session has not started".into()),

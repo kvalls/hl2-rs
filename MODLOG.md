@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-15 — Guide the December playtest and retain objectives after death
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Added 52 cards across seven maps, conditionless manual tasks, previous, focused 9/0 shortcuts, same-map respawn recovery and a prioritized objectives backlog.
+- Why — Keep one observation in view and let the tester revisit it without restarting the route.
+- Tested how — On macOS ran `cargo test --locked -p hl2-debug` with and without `--features bevy`, strict plugin Clippy with Bevy, formatting and a muted packaged load, previous, death, Jump and skip replay.
+- Result — 110 default and 151 Bevy tests passed with loopback available. The timeline returned from handles to fonts, reopened handles, recorded respawn and skipped handles before finishing the route. Adjusted camera setup after an initial frozen view.
+- Still broken or not tested — Respawn rebuilds the world. Interactive keys, listening, visual parity and Windows are **not tested**.
+- Next — Play with sound on and record discrepancies by task id.
+
 ## 2026-12-14 — Use normal maps for studio diffuse lighting
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

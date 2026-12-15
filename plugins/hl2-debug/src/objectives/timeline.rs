@@ -15,6 +15,8 @@ pub enum Event {
     Timeout,
     Fail,
     Skip,
+    Previous,
+    Respawn,
     Drop,
     /// A group closed without meeting its completion rule.
     Incomplete,

@@ -9,6 +9,7 @@ pub mod command;
 pub mod condition;
 mod graph;
 pub mod hud_text;
+mod navigation;
 pub mod plan;
 pub mod report;
 pub mod runner;

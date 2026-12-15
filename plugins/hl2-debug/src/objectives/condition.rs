@@ -246,6 +246,14 @@ impl Tracker {
         self.cleared = Progress::None;
         met_any
     }
+    fn flashlight(&mut self, index: usize, current: bool, on: bool, require_change: bool) -> bool {
+        let NodeState::Flashlight { seen_other } = &mut self.states[index] else {
+            unreachable!("flashlight state")
+        };
+        *seen_other |= current != on;
+        current == on && (!require_change || *seen_other)
+    }
+
     fn leaf(
         &mut self,
         condition: &Condition,
@@ -261,13 +269,10 @@ impl Tracker {
             done >= of
         };
         match condition {
+            Condition::Manual => false,
             Condition::Reach { .. } => reach(condition, world, progress),
             Condition::Flashlight { on, require_change } => {
-                let NodeState::Flashlight { seen_other } = &mut self.states[index] else {
-                    unreachable!("flashlight state")
-                };
-                *seen_other |= world.flashlight != *on;
-                world.flashlight == *on && (!require_change || *seen_other)
+                self.flashlight(index, world.flashlight, *on, *require_change)
             }
             Condition::WeaponEquipped { class } => world.active_weapon.eq_ignore_ascii_case(class),
             Condition::LoadoutOwned { min_count } => {

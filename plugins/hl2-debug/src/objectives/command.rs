@@ -15,6 +15,7 @@ pub enum Command {
     Resume,
     /// Every active task, or one task or group by id.
     Skip(Option<String>),
+    Previous,
     Stop,
     Clear,
     Status,
@@ -37,6 +38,10 @@ const OPS: &[(&str, &str)] = &[
         "skip",
         "skip [id]: close every active task, or one task or group, as skipped",
     ),
+    (
+        "previous",
+        "reopen the preceding step of the active sequence",
+    ),
     ("stop", "finish the plan now"),
     ("clear", "drop the plan and its card"),
     ("status", "print every step, group and task with its state"),
@@ -45,7 +50,7 @@ const OPS: &[(&str, &str)] = &[
 pub const fn spec<C: Host>() -> Spec<C> {
     Spec {
         name: "objectives",
-        help: "objectives <load|push|start|pause|resume|skip|stop|clear|status> [path|json|id]: run a timed objectives plan",
+        help: "objectives <load|push|start|pause|resume|skip|previous|stop|clear|status> [path|json|id]: run a timed objectives plan",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -66,6 +71,7 @@ pub fn parse(args: &[String]) -> Option<Command> {
         ("start", []) => Command::Start,
         ("pause", []) => Command::Pause,
         ("resume", []) => Command::Resume,
+        ("previous", []) => Command::Previous,
         ("skip", []) => Command::Skip(None),
         ("skip", [id]) => Command::Skip(Some(id.clone())),
         ("stop", []) => Command::Stop,

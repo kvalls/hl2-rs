@@ -1,0 +1,17 @@
+# Objectives backlog
+
+The [December playtest](non-retail-features.md#debug-objectives-timed-playtests)
+covers playable changes from `968d4c3c` through `012cd179` inclusive. Its 47 manual
+cards and five automatic checks run in route order to limit map changes.
+Keep visual and audio judgments manual even when a predicate can verify setup.
+
+| Priority | Cards | Smallest useful check |
+| --- | --- | --- |
+| P1 | All manual cards | Keep the current caption available on demand after it fades. Let testers record pass or fail separately from skip in the timeline. |
+| P2 | bank, wade, drop, bottom, rise | Match player water level and count entry and exit transitions. |
+| P2 | motion, wake, carry | Check motion enabled and held prop identity before and after release. |
+| P2 | zoom, toggle | Match suit zoom state and return to the original field of view. |
+| P2 | strip_on, blocked, strip_exit, coast | Compare suit charge, inventory and health against the task baseline. |
+| P2 | scrape, geiger, coast | Report loop start and stop or click counts separately from perceived loudness. |
+| P3 | cloud, fx, flicker | Locate repeatable views for single-strength Modulate, depth writes, strobe, fade, distort and hologram variants. |
+| P3 | bind | Test unbindall only with isolated disposable bindings and verify restoration. |

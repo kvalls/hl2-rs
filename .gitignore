@@ -39,6 +39,7 @@
 !/cfg/manhack_trilogy.json
 !/cfg/3crowds_spawn.json
 !/cfg/hl2_walkthrough.json
+!/cfg/playtest_14_12_26.json
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png
 !/plugins/*/Cargo.toml

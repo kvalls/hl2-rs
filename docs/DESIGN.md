@@ -3924,3 +3924,13 @@ uses a transformed normal for ambient and local lighting. The native
 Canals yard drum changes under mat_bumpmap with specular disabled.
 Use the shared linear mask slot and derivative frame on lit models only.
 Keep the self-illumination Fresnel parameters independent of normal presence.
+
+## Guided playtest navigation (2026-12-15)
+
+Keep navigation in hl2-debug. Omitted leaf conditions wait for manual skip.
+Use the same command path for focused gameplay shortcuts and the console.
+Reopen the preceding sequential step with fresh baselines and its original map.
+On a death reload of the same gameplay map keep the live session and its
+progress, reapply active setup and refresh map-local references. Ordinary map
+changes retain their cancellation semantics. Check parsing, skip, rewind,
+map crossing, respawn, routing outside the mode and the bundled plan.

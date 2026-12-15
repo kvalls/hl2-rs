@@ -148,6 +148,9 @@ impl RuntimeExtension for State {
         }
         self.adopt_finished_usable();
         self.adopt_finished_props();
+        if !self.overlay.open && !self.viewmodel_debug.enabled && !self.background_debug.enabled {
+            self.objectives.navigation(context, input);
+        }
         self.objectives.input(context);
         self.perf_record.input(context);
         input::debug_keys(context, input);
@@ -280,7 +283,11 @@ impl RuntimeExtension for State {
     fn loading(&mut self, context: &mut Context<'_>, event: &hl2_bevy::extensions::MapLoad<'_>) {
         if let Some(ui) = context.console.as_deref_mut() {
             match event.result {
-                None => loading::log_debug_load_start(event, self, ui),
+                None => {
+                    self.objectives
+                        .loading_started(context.simulation.player.dead);
+                    loading::log_debug_load_start(event, self, ui);
+                }
                 Some(success) => {
                     loading::log_debug_load_finish(event, success, self, ui);
                     // Quitting to the menu, `map`, a reload or a level change ends the plan of

@@ -1,5 +1,17 @@
 # STATUS
 
+## Guided playtest (2026-12-15)
+
+On `012cd179` plus this debug plugin change, run
+`objectives load cfg/playtest_14_12_26.json` with sound on in a disposable session.
+Use 9 to revisit and 0 to skip. [Instructions](docs/non-retail-features.md#debug-objectives-timed-playtests)
+and [follow-ups](docs/objectives-backlog.md). The packaged macOS replay returned
+to the handles card after death and reached the end of the 52-card route.
+The first Episode One pass had no active time under the map camera. The plan
+now disables that camera and tests death on Station 02. The sandbox blocked
+the UDP test twice. The loopback-enabled suite passed.
+Next, judge the picture and sound in person. Manual skips do not prove fidelity.
+
 ## Studio diffuse lighting pilot (2026-12-14)
 
 On `4f8d4c8b` with the lighting change, [two Canals views and a plain control](docs/validation.md#canals-studio-normals-2026-12-14)

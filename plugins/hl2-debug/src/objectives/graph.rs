@@ -51,16 +51,25 @@ impl Session {
             self.pending_map = None;
             return false;
         }
-        let (map, force_reload) = match member {
+        let (map, force_reload, entered) = match member {
             Member::Task(task) => {
-                let spec = &self.tasks[task].spec;
-                (spec.map.as_deref(), spec.map_force_reload)
+                let state = &self.tasks[task];
+                (
+                    state.spec.map.as_deref(),
+                    state.spec.map_force_reload,
+                    &state.entered_map,
+                )
             }
             Member::Group(group) => {
-                let spec = &self.groups[group].spec;
-                (spec.map.as_deref(), spec.map_force_reload)
+                let state = &self.groups[group];
+                (
+                    state.spec.map.as_deref(),
+                    state.spec.map_force_reload,
+                    &state.entered_map,
+                )
             }
         };
+        let map = map.or_else(|| (!entered.is_empty()).then_some(entered.as_str()));
         let Some(map) = map_to_load(map, force_reload, Some(current_map)) else {
             return false;
         };
@@ -109,6 +118,7 @@ impl Session {
             Slot::Locked => {
                 let unlocked = self.active.elapsed(stamp.now);
                 let group = &mut self.groups[index];
+                world.map.clone_into(&mut group.entered_map);
                 group.slot = Slot::Active { unlocked };
                 self.outputs
                     .commands
@@ -151,6 +161,7 @@ impl Session {
         }
         let spec = &state.spec;
         let active = self.active.elapsed(stamp.now);
+        world.map.clone_into(&mut state.entered_map);
         state.baseline = Baseline::capture(world);
         let mut tracker = Tracker::new(&spec.condition, world);
         if spec.complete_if_met_on_unlock
@@ -346,7 +357,10 @@ impl Session {
             let outcome = self.member_slot(child).outcome();
             completed += usize::from(outcome == Some(Outcome::Completed));
             all_closed &= outcome.is_some();
+            let manual_skip = outcome == Some(Outcome::Skipped)
+                && matches!(child, Member::Task(i) if matches!(self.tasks[i].spec.condition, Condition::Manual));
             interrupted |= group.spec.sequential
+                && !manual_skip
                 && !group.spec.continue_on_failure
                 && outcome.is_some_and(|o| o != Outcome::Completed);
             if !self.member_optional(child) {

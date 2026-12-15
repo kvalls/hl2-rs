@@ -190,14 +190,35 @@ The name labels the message in the console and captions. Plain remote `say` uses
 
 ## Debug objectives (timed playtests)
 
+With debug tools enabled, run `objectives load cfg/playtest_14_12_26.json` in the
+console for the [December playtest](objectives-backlog.md). It reloads Station 02,
+enables cheats, moves the player and changes maps. Use a disposable session with
+sound on. Restore the previous cheat setting afterwards.
+
+During focused gameplay with a running plan, press **9** for `objectives previous`
+or **0** for `objectives skip` on the number row. Each press moves once. The shortcuts
+leave saved bindings alone and yield to the console, menus and debug modes.
+Previous restarts the preceding step of the current sequence with fresh checks,
+returning to its map if needed. A parallel group is one step. The timeline keeps
+earlier attempts. At the first step there is no previous step.
+
+On death, release the controls and press Jump to respawn. A same-map death reload
+keeps the objective clock, active tasks and accumulated counters. It reruns active
+`on_start` commands for that map, so use repeatable setup. The map rebuilds its
+world and inventory. Earlier physics state and player position are not saved.
+Ordinary map changes outside the plan still clear it.
+
 `hl2-debug` runs timed playtest plans for guided profiling captures. A plan is a JSON file
 of tasks: walk to a point, toggle the flashlight, equip or fire a weapon, throw a grenade,
 break props, spawn entities, open a door (`entity_moved` with `min_angle` for rotating
 doors), or hold a view for N seconds. The root and each child use `id` and `title`
-with exactly one of `condition`, a nonempty `sequence`, or a nonempty `parallel`.
-Empty child arrays are ignored. A leaf needs a condition. Children can be leaves or
+and can be a leaf, a nonempty `sequence` or a nonempty `parallel`.
+Omit `condition` on a leaf for manual inspection. It waits for skip and accepts
+neither a task deadline nor `fail_if`. Group and session limits still apply.
+A manual skip advances the sequence and is recorded as skipped. It earns no
+completion credit. Children can be leaves or
 more groups, up to 16 group levels below the root. A sequence runs its children in
-array order. It stops on an unsuccessful child unless `continue_on_failure` is true.
+array order. Apart from manual skips, it stops on an unsuccessful child unless `continue_on_failure` is true.
 Parallel children start together. A child task or group can be `optional`, and
 `min_completed` counts completed direct children. Deadlines apply to all descendants.
 `objectives skip <group-id>` skips that group's remaining descendants. Only top-level
@@ -230,7 +251,7 @@ and its `complete` timeline entry carry `case`.
   relative to the working directory.
 - `objectives push <json>` arms an inline plan. Write it with `'` quotes, because the
   console strips `"`.
-- `objectives start | pause | resume | skip [id] | stop | clear | status`: `skip` with no
+- `objectives start | pause | resume | skip [id] | previous | stop | clear | status`: `skip` with no
   id skips every active task, so a blocked door never stalls a capture.
   `status` lists every step, group and task with its state (active, done, skipped,
   dropped, timed out, failed). Completion shows what each operation does.

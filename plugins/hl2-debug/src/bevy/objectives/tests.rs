@@ -335,3 +335,39 @@ fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
     objectives.map_unloaded(&mut ui, None);
     assert_eq!(objectives.runner.phase(), Phase::Idle);
 }
+
+#[test]
+fn navigation_requires_a_running_plan_and_focused_gameplay_key_edge() {
+    use super::{Command, navigation_key};
+    use bevy::prelude::{ButtonInput, KeyCode};
+    use hl2_bevy::extensions::Input;
+
+    for (key, command) in [
+        (KeyCode::Digit9, Command::Previous),
+        (KeyCode::Digit0, Command::Skip(None)),
+    ] {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        let check = |keys: &ButtonInput<KeyCode>, phase, focused, cursor_grabbed| {
+            navigation_key(
+                phase,
+                &Input {
+                    keys,
+                    buttons: &Default::default(),
+                    focused,
+                    cursor_grabbed,
+                    aspect: 1.,
+                    time: None,
+                },
+            )
+        };
+        for phase in [Phase::Idle, Phase::Armed, Phase::Paused, Phase::Finished] {
+            assert_eq!(check(&keys, phase, true, true), None);
+        }
+        assert_eq!(check(&keys, Phase::Running, false, true), None);
+        assert_eq!(check(&keys, Phase::Running, true, false), None);
+        assert_eq!(check(&keys, Phase::Running, true, true), Some(command));
+        keys.clear();
+        assert_eq!(check(&keys, Phase::Running, true, true), None);
+    }
+}

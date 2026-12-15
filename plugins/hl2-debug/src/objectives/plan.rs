@@ -57,6 +57,9 @@ pub enum ProjectileKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Condition {
+    /// An omitted leaf condition waits for explicit navigation.
+    #[serde(skip)]
+    Manual,
     All(Vec<Condition>),
     Any(Vec<Condition>),
     Not(Box<Condition>),
@@ -199,6 +202,12 @@ pub struct Case {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_complete: Vec<String>,
 }
+fn manual() -> Condition {
+    Condition::Manual
+}
+fn is_manual(condition: &Condition) -> bool {
+    matches!(condition, Condition::Manual)
+}
 fn one_remain() -> u64 {
     1
 }
@@ -239,6 +248,7 @@ pub struct Task {
     pub on_timed_out: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_dropped: Vec<String>,
+    #[serde(default = "manual", skip_serializing_if = "is_manual")]
     pub condition: Condition,
     /// Credit a condition already met at unlock without starting or displaying the task.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -495,6 +505,11 @@ fn validate_task(task: &Task) -> Result<(), String> {
     {
         return Err(context(
             "progress_label needs nonempty single-line text".into(),
+        ));
+    }
+    if is_manual(&task.condition) && (task.fail_if.is_some() || task.deadline_s.is_some()) {
+        return Err(context(
+            "manual tasks cannot have a deadline or fail_if".into(),
         ));
     }
     positive(task.deadline_s, "deadline_s").map_err(context)?;

@@ -107,11 +107,14 @@ impl Rig {
     }
     /// Advances `dt` seconds, then runs one frame.
     fn frame(&mut self, dt: f64) {
+        self.frame_on(dt, "d1_trainstation_02");
+    }
+    fn frame_on(&mut self, dt: f64, map: &str) {
         self.seconds += dt;
         self.frame += 1;
         let stamp = self.stamp();
         let world = WorldSnapshot {
-            map: "d1_trainstation_02",
+            map,
             live: self.live,
             eye: self.eye,
             yaw: self.yaw,
@@ -191,6 +194,8 @@ impl<'de> serde::Deserialize<'de> for Event {
             "timeout" => Event::Timeout,
             "fail" => Event::Fail,
             "skip" => Event::Skip,
+            "previous" => Event::Previous,
+            "respawn" => Event::Respawn,
             "drop" => Event::Drop,
             "incomplete" => Event::Incomplete,
             _ => Event::Finish,
@@ -1956,3 +1961,6 @@ fn leaving_a_radius_reports_distance_from_the_start() {
 
 #[path = "reach_tests.rs"]
 mod reach_tests;
+
+#[path = "navigation_tests.rs"]
+mod navigation_tests;

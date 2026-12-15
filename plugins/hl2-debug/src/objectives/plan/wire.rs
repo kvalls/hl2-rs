@@ -29,9 +29,13 @@ fn parse_node(value: Value, path: &str) -> Result<Node, String> {
         Some(id) => format!("{path} (id {id:?})"),
         None => path.to_owned(),
     };
+    let manual = !object.contains_key("sequence")
+        && !object.contains_key("parallel")
+        && object.contains_key("id")
+        && object.contains_key("title");
     let sequence = children(&mut object, "sequence", &context)?;
     let parallel = children(&mut object, "parallel", &context)?;
-    let condition = object.contains_key("condition");
+    let condition = manual || object.contains_key("condition");
     let shapes = [
         ("condition", condition),
         ("sequence", !sequence.is_empty()),
