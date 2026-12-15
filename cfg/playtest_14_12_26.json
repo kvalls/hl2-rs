@@ -394,12 +394,12 @@
     },
     {
       "id": "pulse",
-      "title": "Watch the lab glow",
+      "title": "Watch the vortigaunt lab's pulsing glow",
       "on_start": [
         "give item_suit",
-        "setpos 540 2520 -75",
-        "setang 0 90 0",
-        "caption Watch the light for several seconds. Look for a pulse or fade rather than an opaque square."
+        "setpos 650 2620 -58",
+        "setang -25 180 0",
+        "caption Inside the boxcar, watch the small blue glow beside the wall map for several seconds. It should pulse softly rather than show an opaque square."
       ]
     },
     {
@@ -410,9 +410,9 @@
       "on_start": [
         "sv_cheats 1",
         "give item_suit",
-        "setpos 4224 3584 -345",
-        "setang 45 90 0",
-        "caption Approach the pool and back away. Clicks should become more frequent nearby and stop at distance."
+        "setpos 4224 3880 -473",
+        "setang 20 270 0",
+        "caption Walk to the glowing pool ahead and back away. Clicks should become more frequent nearby and stop at distance."
       ]
     },
     {
