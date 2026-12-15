@@ -13,8 +13,6 @@
       "id": "fonts",
       "title": "Read HUD and caption text",
       "on_start": [
-        "setpos -3125 -2048 64",
-        "setang 0 180 0",
         "caption Sound on. Check upright letters, numbers and descenders: Gordon, oxygen, 0123456789. 9 goes back. Press 0 or run objectives skip to advance."
       ]
     },
@@ -31,14 +29,12 @@
       "id": "open",
       "title": "Open the double door with %+use%",
       "on_start": [
-        "setpos -3125 -2048 64",
-        "setang 0 180 0",
         "caption Walk up and use the door. Rotation advances this step. If stuck, run objectives skip."
       ],
       "condition": {
         "entity_moved": {
           "targetname": "station_entrance",
-          "min_angle": 15
+          "min_angle": 40
         }
       }
     },
@@ -188,8 +184,6 @@
       "id": "scrape",
       "title": "Push a drum along the ground",
       "on_start": [
-        "setpos 748 -5892 514",
-        "setang 32 225 0",
         "caption Listen for a continuous scrape while it slides. It should stop at rest, without repeated impact clicks."
       ]
     },
@@ -197,22 +191,18 @@
       "id": "bank",
       "title": "Walk straight along the bank",
       "on_start": [
-        "setpos 850 100 -114",
+        "setpos 742 -1000 -82",
         "setang 0 90 0",
         "caption Keep walking forward through shallow water. Check for hitches. If blocked use objectives skip."
       ],
       "condition": {
         "reach": {
-          "mins": [
-            790,
-            240,
-            -115
+          "pos": [
+            620,
+            80,
+            -90
           ],
-          "maxs": [
-            915,
-            355,
-            30
-          ]
+          "radius": 180
         }
       }
     },
@@ -220,17 +210,27 @@
       "id": "sprint",
       "title": "Sprint back along the bank",
       "on_start": [
-        "setpos 850 260 -114",
-        "setang 0 -90 0",
+        "setpos 742 -1000 -82",
+        "setang 0 90 0",
         "caption Compare walking and sprinting. Watch for a catch at shallow steps."
-      ]
+      ],
+      "condition": {
+        "reach": {
+          "pos": [
+            620,
+            80,
+            -90
+          ],
+          "radius": 180
+        }
+      }
     },
     {
       "id": "wade",
       "title": "Wade in and back out",
       "on_start": [
-        "setpos 855 100 -114",
-        "setang 0 180 0",
+        "setpos 925 2345 22",
+        "setang 16 244 0",
         "caption Walk down the bank and back. Look for a small ripple on gentle entry and an exit splash."
       ]
     },
@@ -239,16 +239,16 @@
       "title": "Watch and listen on landing",
       "on_start": [
         "setpos 650 0 56",
-        "setang 45 0 0",
-        "caption A fast drop should produce spray and a splash sound. Surface before continuing."
+        "setang 60 90 0",
+        "caption A fast drop should produce spray and a splash sound."
       ]
     },
     {
       "id": "bottom",
       "title": "Walk across the submerged floor",
       "on_start": [
-        "setpos 610 90 -126",
-        "setang 0 0 0",
+        "setpos 595 420 -85",
+        "setang 20 65 0",
         "caption Hold crouch to descend. Walk forward and sideways without stuttering. Surface for air."
       ]
     },
@@ -256,8 +256,8 @@
       "id": "rise",
       "title": "Swim up from the canal bed",
       "on_start": [
-        "setpos 610 90 -126",
-        "setang 0 0 0",
+        "setpos 650. 568 -158",
+        "setang 0 90 0",
         "caption Hold crouch until you reach the bed. Hold Jump to surface. Check that you rise cleanly and recover oxygen."
       ]
     },
@@ -310,7 +310,7 @@
       "condition": {
         "entity_moved": {
           "targetname": "canal_boat_boat",
-          "min_dist": 20,
+          "min_dist": 80,
           "min_angle": 8
         }
       }
@@ -323,16 +323,6 @@
         "setang 0 125 0",
         "give weapon_physcannon",
         "caption Check Gravity Gun pickup of a crate or box. Held props should follow smoothly. Release and watch buoyancy return."
-      ]
-    },
-    {
-      "id": "wake",
-      "title": "Check the fixed pallet",
-      "on_start": [
-        "setpos 580 2898 -60",
-        "setang 0 0 0",
-        "give weapon_physcannon",
-        "caption Check pickup before and after waking the pallet. It should respond once released from its motion lock."
       ]
     },
     {
@@ -364,7 +354,6 @@
       "on_start": [
         "setpos 650 1400 -126",
         "setang 0 0 0",
-        "impulse 101",
         "caption Compare submerged SMG feedback to waist depth. Blocked actions should not spend ammo. Surface for air."
       ]
     },
@@ -372,9 +361,6 @@
       "id": "water_speed",
       "title": "Compare underwater projectile timing",
       "on_start": [
-        "setpos 650 0 -149",
-        "setang 0 0 0",
-        "impulse 101",
         "caption Check the in-game crossbow effect in deep and waist-deep water. Travel should look slower underwater. Skip if unavailable."
       ]
     },
@@ -382,9 +368,6 @@
       "id": "swap",
       "title": "Check phys_swap and return",
       "on_start": [
-        "setpos 650 0 -149",
-        "setang 0 0 0",
-        "impulse 101",
         "caption Try phys_swap twice. Check that the previous selection returns after the temporary physics tool."
       ]
     },
@@ -392,10 +375,19 @@
       "id": "pulse",
       "title": "Watch the vortigaunt lab's pulsing glow",
       "on_start": [
-        "setpos 940 2637 -60",
-        "setang 0 180 0",
-        "ent_fire boxcar_human StartScripting",
-        "caption Wait for the citizen to open the boxcar door, then step inside. Watch the small blue glow beside the wall map for several seconds: it should pulse softly rather than show an opaque square."
+        "setpos 620 2200 -80",
+        "setang -10 85 0",
+        "caption Get inside the boxcar. Watch the small blue glow beside the wall map for several seconds: it should pulse softly rather than show an opaque square."
+      ]
+    },
+    {
+      "id": "wake",
+      "title": "Check the fixed pallet",
+      "on_start": [
+        "setpos 580 2898 -60",
+        "setang 0 0 0",
+        "give weapon_physcannon",
+        "caption Check pickup before and after waking the pallet. It should respond once released from its motion lock."
       ]
     },
     {
@@ -461,8 +453,8 @@
       "id": "strip_exit",
       "title": "Check pickup recovery",
       "on_start": [
-        "setpos 7725 -1000 2160",
-        "setang 0 90 0",
+        "setpos 7688 -1178 2216",
+        "setang 0 -90 0",
         "ent_fire weapon_strip Disable",
         "caption The field is disabled again. Leave its bounds and check that pickups work again."
       ]
