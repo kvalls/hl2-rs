@@ -3,14 +3,15 @@
 //! CNPC_PlayerCompanion + CNPC_Citizen (npc_citizen17.cpp, npc_playercompanion.cpp;
 //! npc_barney and npc_alyx inherit the companion layer) and CNPC_Combine
 //! (npc_combine.cpp; npc_combine_s). Both host the assault behavior and aiscripted
-//! schedules like the metrocop. Not modeled yet: squads and squad slots (every slot is
-//! free, as for an NPC without a squad), grenades and the AR2 alt-fire, the combine
-//! kick, crouching, readiness, the follow/lead/actbusy/standoff/functank behaviors,
-//! speech (response rules, COMBINE_* sentences), medic heals, mortars and the RPG
-//! schedules. SDK behavior; retail not compared.
+//! schedules like the metrocop. Not modeled yet: player-squad commands and HUD,
+//! grenades and the AR2 alt-fire, the combine kick, crouching, readiness, the
+//! lead/standoff/functank behaviors, speech (response rules, COMBINE_*
+//! sentences), medic heals, mortars and the RPG schedules. SDK behavior; retail
+//! not compared.
 mod behaviors;
 
 mod announce;
+pub mod follow;
 pub(crate) mod train;
 use super::assault::Assault;
 use super::conditions::{
@@ -265,6 +266,11 @@ pub struct Humanoid {
     pub actbusy: super::actbusy::ActBusy,
     /// The actbusy behavior selected the current schedule.
     pub running_actbusy: bool,
+    /// CAI_FollowBehavior toward the player (player-squad members and
+    /// `SF_CITIZEN_FOLLOW` citizens); None when not following.
+    pub follow: Option<follow::Follow>,
+    /// The follow behavior selected the current schedule.
+    pub running_follow: bool,
     /// The time of this think (custom interrupts read it).
     #[serde(skip)]
     pub now: f64,
@@ -354,6 +360,8 @@ impl Humanoid {
             assault: None,
             actbusy: Default::default(),
             running_actbusy: false,
+            follow: None,
+            running_follow: false,
             script_goal: None,
             running_assault: false,
             now: 0.,
@@ -466,6 +474,7 @@ impl Humanoid {
         }
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
+        std::mem::take(&mut self.running_follow);
         let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {
@@ -767,6 +776,11 @@ impl Behavior for Humanoid {
         self.select(npc, ctx)
     }
     fn select_fail_schedule(&mut self, npc: &AiNpc, failed: &str) -> String {
+        if self.running_follow && matches!(failed, "SCHED_FOLLOWER_WALK" | "SCHED_FOLLOWER_RUN") {
+            if let Some(follow) = &mut self.follow {
+                follow.note_failure(self.now);
+            }
+        }
         if self.running_assault && npc.fail_schedule.is_none() {
             return "SCHED_FAIL".into();
         }

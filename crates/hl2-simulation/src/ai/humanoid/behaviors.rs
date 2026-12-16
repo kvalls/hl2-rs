@@ -5,9 +5,16 @@ use crate::ai::schedule::{
 };
 
 impl Humanoid {
-    /// BehaviorSelectSchedule: the assault behavior when it can select (its base
+    /// BehaviorSelectSchedule: the follow behavior toward the player when it
+    /// can select, else the assault behavior when it can select (its base
     /// selection is CAI_BaseNPC's).
     pub(super) fn behavior_select(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
+        if let Some(follow) = self.follow.as_mut() {
+            if let Some(schedule) = follow.select(npc, ctx) {
+                self.running_follow = true;
+                return Some(schedule);
+            }
+        }
         let assault = self.assault.as_mut()?;
         if !assault.can_select(npc, ctx) {
             return None;

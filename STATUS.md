@@ -1,5 +1,19 @@
 # STATUS
 
+## Player squad slice 1: membership and follow (2026-12-16)
+
+On `959cc189` plus this change: `player_squad` membership landed —
+authored members and `SF_CITIZEN_FOLLOW` citizens follow the player
+(run/walk to the follow point, stand facing at range, yield to combat),
+and eligible citizens autosquad every 2 s (join gates, distance/recency
+tiers, second tier, cap 4 with eviction, straggler removal). A latent
+`npc_disposition` PLAYER-sentinel bug (table row read as `Class::None`
+→ NU) was fixed on the way, which also repairs packaged aim-assist
+hostility. Synthetic tests pass; a packaged `d3_c17_10a` report samples
+`SCHED_FOLLOWER_RUN` from authored squad citizens; a packaged visual
+follow check is **not tested**. Next: slice 2 (`impulse 50` commands),
+then the squad HUD.
+
 ## Canister skybox flight phase (2026-12-16)
 
 On `4841c2b6` plus this change: canisters whose flight overruns

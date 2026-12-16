@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Player squad slice 1: membership and follow behavior
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-simulation/src/ai/humanoid/follow.rs` (new: `Follow` state + AIF_SIMPLE schedule choice), `humanoid.rs`/`behaviors.rs` wiring (follow selected before assault, path failures counted), `ai/follow_schedules.rs` (new schedule data module), `ai/runtime/squads.rs` (autosquad evaluation every 2 s: join gates, recency/distance tiers, second-tier candidates, cap-4 sort/eviction, straggler removal), `ai/runtime.rs` (follow target in Context; squad update folded into `update_squads`), `ai/runtime/equipment.rs` (citizen follow state at spawn, `SF_CITIZEN_FOLLOW`), `ai/runtime/requests.rs` (fix: `npc_disposition` vs the player sentinel now resolves the SDK table row instead of `Class::None` → NU — this also repairs packaged aim-assist hostility, which read the same path).
+- Why — Backlog row "No squad HUD or squad command" (P2) slice 1: authored `player_squad` citizens now follow, `SF_CITIZEN_FOLLOW` citizens follow without membership, and eligible citizens autosquad near the player (max 4) with straggler eviction.
+- Tested how — On macOS: follow select unit tests (run/walk/stand by distance, combat yield), runtime synthetic tests (autosquad join + follow state + ctx target, out-of-range refusal, SF follow without membership, authored member init); packaged `d3_c17_10a` report samples `SCHED_FOLLOWER_RUN` from authored squad citizens; workspace validation + isolation pass. Packaged visual follow check **not tested** (staging repeatedly landed inside geometry; report schedule samples are the evidence); Windows **not tested**.
+- Result — Player-squad citizens follow the player through combat-free movement and stop/face at range; membership lifecycle matches the SDK evaluation shape.
+- Still broken or not tested — `impulse 50` commands and +USE toggle (slice 2), `HudSquadStatus` (slice 3), join speech, medic sort preference, path-to-player requirement (LOS approximation), repath tolerances, Barney/Alyx vital-ally joins; packaged visual **not tested**.
+- Next — Squad slice 2: impulse 50 queue + CommanderExecute commands.
+
 ## 2026-12-16 — Canister skybox flight phase and refires
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

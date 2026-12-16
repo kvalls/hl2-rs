@@ -4199,6 +4199,43 @@ beyond max distance stay straight; .357 radius shrinks), host wiring covered
 by the existing weapons tests, workspace validation. A packaged aim feel
 check against retail is **not tested** in this slice.
 
+## Player squad slice 1: membership and follow (2026-12-16)
+
+Backlog row "No squad HUD or squad command" (P2), split into slices.
+Slice 1 is membership + following; slice 2 is `impulse 50` queue/commands
+(+USE squad toggle behind its cvar); slice 3 is `HudSquadStatus`.
+
+Membership sources (SDK `CNPC_Citizen`): authored `squadname =
+player_squad` at spawn (the runtime's named-squad join already handles
+it), `SF_CITIZEN_FOLLOW` follow-only citizens, and autosquad evaluation
+every 2 s (`npc_citizen_auto_player_squad`, default on): candidates are
+same-class citizens passing `CanJoinPlayerSquad` (not script/prone,
+commandable, friendly disposition), within 432 units 2D (with the
+60 s join / 15 s last-close recency gates), seeing or hearing the player
+or unconditionally close; second-tier candidates near a first-tier one;
+sorted medics/armed/members/newer/closer, capped at
+`MAX_PLAYER_SQUAD` (4) with overflow eviction. Stragglers leave after
+20 s of failed following while far and unseen, unless
+`neverleaveplayersquad`. All of this lands in
+`AiRuntime::update_player_squad` reusing the named-squad infrastructure.
+
+Following: a `Follow` state on `Humanoid` and a follow behavior selected
+in `behavior_select` (yielding to combat/script): move to the player's
+feet (AIF_SIMPLE slots are all zero-offset) running beyond 190 units,
+walking inside it, standing and facing the player within the 168-unit
+follow-point tolerance; path failures count toward straggler removal.
+The runtime supplies the follow point as `Context::target`.
+
+Recorded simplifications: join speech (`TLK_JOINPLAYER`,
+`TLK_STARTFOLLOW`) deferred; path-to-player requirement approximated by
+the LOS trace; medic preference in the sort skipped; formation-slot
+offsets (all zero in AIF_SIMPLE) collapsed to the player position;
+repath-on-target-move (36/60 tolerances) deferred (re-selection at
+schedule end covers it coarsely); Barney/Alyx companion-class squad
+rules (vital-ally joins) deferred. Verification: select unit tests,
+synthetic runtime membership tests, an owned-map follow check, workspace
+validation; packaged follow feel check is **not tested** in this slice.
+
 ## Canister skybox flight phase (2026-12-16)
 
 Slice 2 of the canister deferrals (the broken-model swap, hatch animation

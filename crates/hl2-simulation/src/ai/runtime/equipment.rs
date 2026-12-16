@@ -45,6 +45,36 @@ impl AiRuntime {
             .filter(|m| !m.is_empty())
     }
 
+    /// A humanoid actor's class state from its entity (spawn keyvalues).
+    fn humanoid_for(
+        kind: humanoid::Kind,
+        e: &modkit_core::Entity,
+        flags: u32,
+        armed: bool,
+        id: usize,
+    ) -> Humanoid {
+        let mut h = Humanoid::new(kind, armed, 0x6a09_e667_f3bc_c909 ^ id as u64);
+        h.grenades = e
+            .get("NumGrenades")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        h.elite = kind == humanoid::Kind::Combine && is_elite_model(e.get("model"));
+        h.train = humanoid::train::TrainRide::at_spawn(e);
+        // Citizens carry follow state from spawn (autosquad timers);
+        // SF_CITIZEN_FOLLOW (1<<16) makes it follow without membership
+        // (CNPC_Citizen::Spawn).
+        if kind == (humanoid::Kind::Companion { citizen: true }) {
+            h.follow = Some(humanoid::follow::Follow {
+                never_leave: e
+                    .get("neverleaveplayersquad")
+                    .is_some_and(|v| v.trim() == "1"),
+                sf_follow: flags & (1 << 16) != 0,
+                ..Default::default()
+            });
+        }
+        h
+    }
+
     /// The AI actor of an entity whose class has a behavior (npc_metropolice and the
     /// humanoids).
     pub(super) fn actor_for(
@@ -87,17 +117,13 @@ impl AiRuntime {
                 z.torso = e.class().ends_with("_torso");
                 AiClass::Zombie(Box::new(z))
             }
-            Some(kind) => {
-                let mut h =
-                    Humanoid::new(kind, weapon.is_some(), 0x6a09_e667_f3bc_c909 ^ id as u64);
-                h.grenades = e
-                    .get("NumGrenades")
-                    .and_then(|v| v.trim().parse().ok())
-                    .unwrap_or(0);
-                h.elite = kind == humanoid::Kind::Combine && is_elite_model(e.get("model"));
-                h.train = humanoid::train::TrainRide::at_spawn(e);
-                AiClass::Humanoid(Box::new(h))
-            }
+            Some(kind) => AiClass::Humanoid(Box::new(Self::humanoid_for(
+                kind,
+                e,
+                flags,
+                weapon.is_some(),
+                id,
+            ))),
             None => AiClass::Metropolice(Box::new(Metropolice::new(flags, baton))),
         };
         Some(AiActor {

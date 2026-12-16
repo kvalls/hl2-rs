@@ -93,9 +93,13 @@ pub struct Schedules(pub BTreeMap<String, Schedule>);
 impl Default for Schedules {
     fn default() -> Self {
         let mut map = BTreeMap::new();
-        for (name, tasks, interrupts) in super::default_schedules::DEFAULT_SCHEDULES {
+        for (name, tasks, interrupts) in super::default_schedules::DEFAULT_SCHEDULES
+            .iter()
+            .chain(super::follow_schedules::FOLLOW_SCHEDULES)
+            .copied()
+        {
             let mut set = Conditions::default();
-            for c in *interrupts {
+            for c in interrupts.iter() {
                 if let Some(c) = Cond::from_name(c) {
                     set.set(c);
                 }

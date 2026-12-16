@@ -5,8 +5,8 @@ use super::super::host::ActivityRules;
 use super::super::manhack::{self, Manhack};
 use super::super::scanner::{self, Scanner};
 use super::{
-    assault, headcrab, humanoid, zombie, Behavior, CopRequest, Headcrab, Humanoid, Metropolice,
-    Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
+    assault, headcrab, humanoid, zombie, AiActor, Behavior, CopRequest, Headcrab, Humanoid,
+    Metropolice, Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
 };
 use glam::Vec3;
 use serde::Serialize;
@@ -21,6 +21,17 @@ pub enum AiClass {
     Bird(Box<Bird>),
     Scanner(Box<Scanner>),
     Manhack(Box<Manhack>),
+}
+
+impl AiActor {
+    /// Following the player: a player-squad member or an `SF_CITIZEN_FOLLOW`
+    /// citizen (the follow behavior's target is then supplied).
+    pub fn follows_player(&self) -> bool {
+        if self.squad.as_deref() == Some("player_squad") {
+            return true;
+        }
+        matches!(&self.class, AiClass::Humanoid(h) if h.follow.as_ref().is_some_and(|f| f.sf_follow))
+    }
 }
 
 impl AiClass {

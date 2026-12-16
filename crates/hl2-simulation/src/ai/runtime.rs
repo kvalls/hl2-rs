@@ -869,7 +869,7 @@ impl AiRuntime {
         let now = scene.time;
         self.sounds.purge(now);
         let precriminal = scene.globals.is_on("gordon_precriminal");
-        self.update_squads(world, scene);
+        self.update_squads(world, scene, physics, player);
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         let sight = PhysicsSight { physics, world };
@@ -1098,7 +1098,7 @@ impl AiRuntime {
             .and_then(|d| d.fire);
         let weapon_range = fire.map(|f| (f.min_range, f.max_range));
         let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
-        let is_cop = actor.class.cop().is_some();
+        let is_cop = actor.class.cop().is_some() || actor.follows_player();
         let cop_target = actor.class.cop().and_then(|c| c.target_entity);
         let airborne = !actor.on_ground();
         let innate_range = matches!(actor.class, AiClass::Headcrab(_))
@@ -1110,7 +1110,7 @@ impl AiRuntime {
             origin: scene.states[id].origin,
             enemy,
             // SetTarget(player): the cop's target is the player while precriminal; an
-            // NPC enemy after SetTarget(GetEnemy()) in combat.
+            // NPC enemy after SetTarget(GetEnemy()) in combat; a follower's is the player.
             target: match cop_target {
                 Some(t) if t != PLAYER => scene.states.get(t).map(|s| s.origin),
                 _ => (is_cop && !player.noclip).then_some(player.feet),

@@ -715,6 +715,15 @@ impl AiRuntime {
         if let Some(&d) = self.relationship_overrides.get(&(subject, target)) {
             return d;
         }
+        // The player sentinel has no entity class: its disposition is the SDK
+        // table row against CLASS_PLAYER (citizens like the player, combines
+        // hate them), with class overrides (`!player` relationships) first.
+        if target == PLAYER {
+            if let Some(d) = self.class_override(subject, Class::Player, precriminal) {
+                return d;
+            }
+            return self.relationships.get(class(subject), Class::Player).0;
+        }
         if let Some(d) = self.class_override(subject, class(target), precriminal) {
             return d;
         }

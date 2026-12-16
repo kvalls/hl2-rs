@@ -1729,3 +1729,86 @@ fn leaping_headcrabs_stop_at_the_player_box_instead_of_entering_it() {
     ai.step_falls(&world, &mut scene, &physics, player_at(50.));
     assert!(scene.states[0].origin.z < 71.9);
 }
+
+#[test]
+fn citizen_autosquads_to_a_close_player_and_gains_follow_state() {
+    let mut r = npc_rig("npc_citizen", &[]);
+    run(&mut r, 10, player_at(50.));
+    assert_eq!(r.ai.actors[&0].squad.as_deref(), Some("player_squad"));
+    assert!(r.ai.squads["player_squad"].members.contains(&0));
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    let follow = h.follow.as_ref().expect("follow state");
+    assert!(follow.joined_at > 0. && follow.was_in_squad);
+    // The follow point is supplied as the think's target.
+    let ctx =
+        r.ai.context(0, &r.world, &r.scene, player_at(50.), r.scene.time, 0.);
+    assert_eq!(ctx.target, Some(Vec3::new(50., 0., 0.)));
+}
+
+#[test]
+fn citizen_beyond_join_range_never_joins() {
+    let mut world = World {
+        entities: vec![entity(&[
+            ("classname", "npc_citizen"),
+            ("origin", "2000 0 0"),
+        ])],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world: std::mem::take(&mut world),
+        ai,
+    };
+    run(&mut r, 200, player_at(0.));
+    assert_eq!(r.ai.actors[&0].squad, None);
+}
+
+#[test]
+fn sf_citizen_follow_follows_without_membership() {
+    let mut world = World {
+        entities: vec![entity(&[
+            ("classname", "npc_citizen"),
+            ("origin", "500 0 0"),
+            ("spawnflags", "65536"),
+        ])],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world: std::mem::take(&mut world),
+        ai,
+    };
+    run(&mut r, 200, player_at(0.));
+    assert_eq!(
+        r.ai.actors[&0].squad, None,
+        "follow-only: no membership at 500 units"
+    );
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    assert!(h.follow.as_ref().is_some_and(|f| f.sf_follow));
+    let ctx =
+        r.ai.context(0, &r.world, &r.scene, player_at(0.), r.scene.time, 0.);
+    assert_eq!(ctx.target, Some(Vec3::ZERO));
+}
+
+#[test]
+fn authored_player_squad_member_gains_follow_at_once() {
+    let mut r = npc_rig("npc_citizen", &[("squadname", "player_squad")]);
+    run(&mut r, 5, player_at(2000.));
+    assert_eq!(r.ai.actors[&0].squad.as_deref(), Some("player_squad"));
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    assert!(h.follow.as_ref().is_some_and(|f| f.joined_at > 0.));
+}

@@ -11,6 +11,7 @@ pub mod conditions;
 pub mod default_schedules;
 pub mod efficiency;
 pub mod enemy_choice;
+pub mod follow_schedules;
 pub mod headcrab;
 pub mod host;
 pub mod hover;
