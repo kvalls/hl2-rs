@@ -405,19 +405,22 @@ fn phong_resolve(albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32, uv: vec2
     let spec = material.phong_spec;
     let flags = u32(spec.w + 0.5);
     let tex_bound = (flags & 1u) != 0u;
-    let bumped = studio_normal_bound() && tex_bound;
-    var texel = vec4(0.0);
+    // SDK fast path (FASTPATH_NOBUMP) needs no bump map, no exponent texture and none of
+    // the extra features (flag 4); off it the exponent sampler is always read, bound to
+    // TEXTURE_WHITE when the material has no exponent texture (skin_dx9_helper.cpp).
+    let textured = tex_bound || studio_normal_bound() || (flags & 4u) != 0u;
+    var texel = vec4(1.0);
     if tex_bound {
         texel = textureSample(phong_exponent_texture, phong_exponent_sampler, uv);
     }
     var exponent = spec.x;
     if spec.y != 0.0 {
-        exponent = select(max(spec.y, 0.0), 1.0 + spec.y * texel.r, bumped);
+        exponent = select(max(spec.y, 0.0), 1.0 + spec.y * texel.r, textured);
     } else if spec.x < 0.0 {
-        exponent = select(0.0, 1.0 + 149.0 * texel.r, bumped);
+        exponent = select(0.0, 1.0 + 149.0 * texel.r, textured);
     }
     var mask = base_alpha;
-    if (flags & 2u) == 0u && studio_normal_bound() {
+    if (flags & 2u) == 0u && textured {
         mask = normal_alpha;
     }
     let f = saturate(1.0 - dot(n, v));
@@ -426,7 +429,7 @@ fn phong_resolve(albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32, uv: vec2
     let fresnel = ranges.y + select(ranges.x, ranges.z, g >= 0.0) * g;
     var tint = material.phong_tint.rgb;
     if material.phong_tint.x < 0.0 {
-        tint = select(vec3(1.0), mix(vec3(1.0), albedo, texel.g), bumped);
+        tint = select(vec3(1.0), mix(vec3(1.0), albedo, texel.g), textured);
     }
     return PhongTerms(exponent, mask * fresnel * spec.z, tint);
 }
@@ -764,9 +767,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
                 rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam.rgb;
             }
             // SDK DoSpecularFlashlight: the same beam times pow(R·L) (in beam.a), not
-            // multiplied by the albedo.
+            // multiplied by the albedo. Lit models only: brush draws have no skin
+            // flashlight specular, and their exponent texture is never bound.
             @if(SOURCE_PHONG) {
-                rgb += beam.rgb * beam.a * phong_spec_scale;
+                if lit {
+                    rgb += beam.rgb * beam.a * phong_spec_scale;
+                }
             }
         }
     }

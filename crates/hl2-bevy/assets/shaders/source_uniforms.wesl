@@ -34,7 +34,7 @@ struct SourceUniforms {
     // xy = TextureScroll on $basetexturetransform, texture units a second.
     base_scroll: vec4<f32>,
     // $phong: x exponent constant (-1 = texture), y exponent factor, z boost,
-    // w flags (1 exponent texture bound, 2 base-alpha spec mask).
+    // w flags (1 exponent texture bound, 2 base-alpha spec mask, 4 fast-path extras).
     phong_spec: vec4<f32>,
     // Resolved $phongtint (negative x = albedo tint by exponent texture green).
     phong_tint: vec4<f32>,

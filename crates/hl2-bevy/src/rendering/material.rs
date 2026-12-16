@@ -322,7 +322,7 @@ pub(crate) fn make_material(
                 p.exponent,
                 p.exponent_factor,
                 p.boost,
-                f32::from(p.base_alpha_mask) * 2.,
+                f32::from(p.base_alpha_mask) * 2. + f32::from(p.fastpath_extras) * 4.,
             )
         }),
         phong_tint: definition
@@ -1454,6 +1454,7 @@ mod tests {
                 boost: 5.,
                 fresnel_ranges: [0.8, 0.5, 1.],
                 base_alpha_mask: true,
+                fastpath_extras: true,
                 exponent_texture: None,
                 exponent_texture_path: Some("materials/models/phong.vtf".into()),
             }),
@@ -1467,17 +1468,17 @@ mod tests {
             (&white, &cube, &cookie),
         );
         assert!(MaterialKey::from(&mat).phong);
-        assert_eq!(mat.phong_spec, Vec4::new(15., 0., 5., 2.));
+        assert_eq!(mat.phong_spec, Vec4::new(15., 0., 5., 6.));
         assert_eq!(mat.phong_tint, Vec4::new(-1., 0., 0., 0.));
         assert_eq!(mat.phong_fresnel, Vec4::new(0.8, 0.5, 1., 0.));
         // Plain materials leave the texture unbound; a bind sets it once (flag bit 0).
         bind_phong_exponent(&mut mat, &def, Some(&tex), true);
         assert_eq!(mat.phong_exponent, white);
-        assert_eq!(mat.phong_spec.w, 2.);
+        assert_eq!(mat.phong_spec.w, 6.);
         bind_phong_exponent(&mut mat, &def, Some(&tex), false);
         bind_phong_exponent(&mut mat, &def, Some(&tex), false);
         assert_eq!(mat.phong_exponent, tex);
-        assert_eq!(mat.phong_spec.w, 3.);
+        assert_eq!(mat.phong_spec.w, 7.);
         // Without $phong the uniforms stay zero and the key stays off.
         let plain = make_material(
             &MaterialData::default(),

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Phong fast-path gating matches the SDK skin shader
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, validation, docs); reviewer subagent, model not recorded (diff review against the SDK).
+- Changed — `source.wesl` `phong_resolve`: the exponent texture is now read whenever the material is off the SDK fast path (`FASTPATH_NOBUMP` requires no bump map, no exponent texture and none of detail/self-illum/phongwarp/rim/blend-tint — the last now travels as `phong_spec` flag bit 4 from `phong.rs` `fastpath_extras`), with the white fallback texel bound in place of a missing exponent texture (SDK `TEXTURE_WHITE`), so bumped-but-textureless materials get exponent 150/factor instead of a flat sheen, texture-only materials read their exponent/tint map, and the mask falls to the flat-normal alpha (1) off the fast path. The world-space flashlight specular is gated to lit draws (brush draws have no skin flashlight term and never bind the exponent texture).
+- Why — Reviewer MAJOR-1: the previous gate conflated bump-bound, texture-bound and fast-path, giving exponent 0 (flat sheen) or base-alpha masks where retail reads the texture/white fallback.
+- Tested how — On macOS: `phong` unit tests 4/4 (new fastpath-extras parse case; material flags test updated for bit 4), strict Clippy clean; matched sun-door capture vs the pre-fix capture shows no systematic change on Station 02's bumped/constant-exponent materials (diff is sky-scroll noise only), as expected.
+- Result — Exponent/mask/tint resolution matches the skin shader for texture-only, bump-only and extras materials, not just bumped+textured ones.
+- Still broken or not tested — `$phongwarptexture`, `$rimlight`, `$lightwarptexture` remain; a texture-only phong material's visual change is **not tested** against a retail capture (none of Station 02's four phong materials is in that class; the strider sheet is bumped+textured and unchanged); Windows **not tested**.
+- Next — Maker minors (gate atomicity, missing-template output), then O52 witnesses.
+
 ## 2026-12-16 — Canister review fixes: FireCanister on pre-landed pods, hatch retry, REMOVE_ON_IMPACT
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs); reviewer subagent, model not recorded (diff review against the SDK).

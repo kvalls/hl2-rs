@@ -28,6 +28,10 @@ pub struct PhongData {
     pub fresnel_ranges: [f32; 3],
     /// `$basemapalphaphongmask`: the spec mask is the base alpha.
     pub base_alpha_mask: bool,
+    /// A feature that forces the skin shader's non-fast path even without a bump map or
+    /// exponent texture (`$detail`, `$selfillum`, `$phongwarptexture`, `$rimlight`,
+    /// `$blendtintbybasealpha`; SDK `skin_dx9_helper.cpp` fast-path conditions).
+    pub fastpath_extras: bool,
     /// The `$phongexponenttexture` image (red exponent, green albedo-tint mask).
     pub exponent_texture: Option<Arc<GpuImage>>,
     pub exponent_texture_path: Option<String>,
@@ -92,6 +96,11 @@ pub(super) fn parse(definition: &Definition) -> Result<Option<PhongData>> {
         boost,
         fresnel_ranges,
         base_alpha_mask: scalar(p, "$basemapalphaphongmask", 0.)?.trunc() != 0.,
+        fastpath_extras: defined("$detail")
+            || defined("$selfillum")
+            || defined("$phongwarptexture")
+            || defined("$rimlight")
+            || defined("$blendtintbybasealpha"),
         exponent_texture: None,
         exponent_texture_path,
     }))
@@ -134,7 +143,13 @@ mod tests {
         assert_eq!(phong.boost, 1.);
         assert_eq!(phong.fresnel_ranges, [1., 0.5, 1.]);
         assert!(!phong.base_alpha_mask);
+        assert!(!phong.fastpath_extras);
         assert_eq!(phong.exponent_texture_path, None);
+        // Any of detail/selfillum/warp/rim/blend-tint forces the non-fast path.
+        let extras = parse(&definition(&[("$phong", "1"), ("$selfillum", "1")]))
+            .unwrap()
+            .unwrap();
+        assert!(extras.fastpath_extras);
         // A zero exponent is the sentinel, not a constant (the helper requires > 0).
         let zero = parse(&definition(&[("$phong", "1"), ("$phongexponent", "0")]))
             .unwrap()
