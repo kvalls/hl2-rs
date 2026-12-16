@@ -1,5 +1,23 @@
 # Performance measurements - 2026-10-05
 
+## O55 transmission copy cost (2026-12-16)
+
+Apple M1 Pro, macOS Metal, release `dfd8b7a0` at 3456x2168. A 15 s Metal
+System Trace attached to a live `door-glass` view (`d1_trainstation_03`,
+456 frames; unfocused window, so absolute times run ~2x the focused
+figures and only ratios carry): `main_transmissive_pass_3d` fragment
+**1.190 ms/frame** (the refract draws shading against the transmission
+copy) against the framebuffer copy blit at **0.200 ms/frame**
+(`Blit Command 0`), plus 0.035 ms pending-writes. A half-resolution copy
+would save at most ~0.1 ms of the blit; the transmissive fragment cost is
+the refract shading itself over the pane's screen area, which retail also
+pays. The cheaper-copy experiment is therefore not worth its render-graph
+risk and fidelity exposure at current evidence; O55 stays open at P3 for
+the screen-rectangle copy idea only if a focused capture shows the copy
+materially larger. Trace: `artifacts/perf-traces/o55-door-metal/`
+(`gpu_passes.txt`). Displayed-surface pacing **not tested** (unfocused
+window); Windows **not tested**.
+
 ## HEAD baseline reprofile (2026-12-16, O1/O4)
 
 Apple M1 Pro, macOS Metal, release `dfd8b7a0` (plugins advanced-options,debug-tools),
