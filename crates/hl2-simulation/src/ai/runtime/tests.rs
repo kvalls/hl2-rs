@@ -1802,6 +1802,100 @@ fn sf_citizen_follow_follows_without_membership() {
     assert_eq!(ctx.target, Some(Vec3::ZERO));
 }
 
+fn squad_rig() -> Rig {
+    let ground = modkit_core::Brush {
+        contents: 1,
+        planes: [
+            (Vec3::X, 10000.),
+            (-Vec3::X, 10000.),
+            (Vec3::Y, 10000.),
+            (-Vec3::Y, 10000.),
+            (Vec3::Z, 0.),
+            (-Vec3::Z, 10000.),
+        ]
+        .into_iter()
+        .map(|(normal, distance)| modkit_core::Plane { normal, distance })
+        .collect(),
+    };
+    let world = World {
+        entities: vec![
+            entity(&[("classname", "worldspawn"), ("origin", "0 0 0")]),
+            entity(&[("classname", "npc_citizen"), ("origin", "0 0 0")]),
+        ],
+        brushes: vec![ground],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world,
+        ai,
+    }
+}
+
+fn player_aiming_down() -> PlayerState {
+    PlayerState {
+        feet: Vec3::new(50., 0., 0.),
+        facing: Vec3::new(0.7, 0., -0.7).normalize(),
+        on_ground: true,
+        ..Default::default()
+    }
+}
+
+fn command_goal_of(r: &Rig, id: usize) -> Option<Vec3> {
+    let AiClass::Humanoid(h) = &r.ai.actors[&id].class else {
+        panic!("humanoid");
+    };
+    h.follow.as_ref().and_then(|f| f.command_goal)
+}
+
+#[test]
+fn impulse50_sends_the_squad_to_the_aimed_ground() {
+    let mut r = squad_rig();
+    run(&mut r, 70, player_aiming_down());
+    assert_eq!(r.ai.actors[&1].squad.as_deref(), Some("player_squad"));
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    let goal = command_goal_of(&r, 1).expect("squad sent to the aimed ground");
+    assert!(goal.x > 90. && goal.x < 150. && goal.z.abs() < 1., "{goal}");
+}
+
+#[test]
+fn impulse50_double_press_recalls_the_squad() {
+    let mut r = squad_rig();
+    run(&mut r, 70, player_aiming_down());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    assert!(command_goal_of(&r, 1).is_some());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 2, player_aiming_down());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 5, player_aiming_down());
+    assert_eq!(
+        command_goal_of(&r, 1),
+        None,
+        "double press recalls to follow"
+    );
+}
+
+#[test]
+fn impulse50_without_a_squad_is_denied() {
+    let mut r = npc_rig("npc_citizen", &[("spawnflags", "1048576")]);
+    run(&mut r, 70, player_aiming_down());
+    assert_eq!(r.ai.actors[&0].squad, None);
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    assert!(
+        r.scene.sounds.iter().any(|s| s.name == "HL2Player.UseDeny"),
+        "denied without a representative: {:?}",
+        r.scene.sounds
+    );
+    assert_eq!(command_goal_of(&r, 0), None);
+}
+
 #[test]
 fn authored_player_squad_member_gains_follow_at_once() {
     let mut r = npc_rig("npc_citizen", &[("squadname", "player_squad")]);

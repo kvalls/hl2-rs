@@ -87,6 +87,7 @@ impl Simulation {
                 | Effect::Kill
                 | Effect::Noclip
                 | Effect::Flashlight
+                | Effect::Commander
                 | Effect::ToggleZoom
                 | Effect::PhysSwap => self.player_effect(ui, game, effect),
                 // `impulse 101`: quiet like retail (CBasePlayer::CheatImpulseCommands prints nothing).
@@ -160,6 +161,7 @@ impl Simulation {
                     .log(if self.fly { "noclip ON" } else { "noclip OFF" });
             }
             Effect::Flashlight => self.flashlight_toggles += 1,
+            Effect::Commander => self.commander_toggles += 1,
             Effect::ToggleZoom => game.actions.push(crate::gameplay::Action::ToggleZoom),
             Effect::God => {
                 game.god_mode = !game.god_mode;

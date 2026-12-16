@@ -46,6 +46,7 @@ mod birds;
 mod class;
 mod crabs;
 mod decisions;
+mod diagnostics;
 mod equipment;
 mod events;
 mod gather;
@@ -339,46 +340,7 @@ pub struct AiActor {
     /// burning zombie's walk.
     pub panic_locomotion: bool,
 }
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct Diagnostics {
-    pub thinks: u64,
-    /// Barnacle tongues that took hold, bites at the mouth and prey let go.
-    pub barnacle_grabs: u32,
-    pub barnacle_bites: u32,
-    pub barnacle_releases: u32,
-    /// NPC falls that ended (entity, z, what the trace hit, start solid, fraction); the
-    /// last 16.
-    pub fall_landings: Vec<(usize, f32, Option<usize>, bool, f32)>,
-    /// Falling NPCs pushed out of the player's box before their step (tick-order overlap).
-    pub player_box_pushouts: u32,
-    /// SCHED_ZOMBIE_ATTACKITEM claws that struck their obstructor.
-    pub obstructor_swats: u32,
-    /// CNPC_Combine flush-grenade checks by outcome (out_of_range, moving, no_toss, ready).
-    pub grenade_checks: BTreeMap<String, u32>,
-    /// Melee swings that struck an NPC.
-    pub npc_melee_hits: u64,
-    pub scripted_skips: u64,
-    pub sentences: u64,
-    /// Sentences FOkToMakeSound refused (equal or lower priority while speaking).
-    pub culled_sentences: u64,
-    pub player_hits: u64,
-    pub unknown_goals: BTreeMap<String, u32>,
-    /// AI move requests the npc Controller refused, by reason.
-    pub blocked_moves: BTreeMap<String, u32>,
-    /// NPC weapon shots fired and pellets that struck the player (host-counted).
-    pub shots_fired: u64,
-    pub bullet_hits_on_player: u64,
-    /// Player-ally concepts by outcome ("TLK_WOUND:spoken", "TLK_STARTCOMBAT:semaphore").
-    pub ally_speech: BTreeMap<String, u32>,
-    /// Sentence groups spoken, and those MatchesCriteria refused (e.g. IN_SQUAD lines of
-    /// an NPC without a squad of two).
-    pub sentence_groups: BTreeMap<String, u32>,
-    pub criteria_refused: BTreeMap<String, u32>,
-    /// Squad events: joins, deaths, SquadNewEnemy enemies given, memories shared.
-    pub squad_events: BTreeMap<String, u32>,
-    /// g_interactionHitByPlayerThrownPhysObj dispatches.
-    pub thrown_object_hits: u64,
-}
+pub use diagnostics::Diagnostics;
 #[derive(Serialize)]
 pub struct AiRuntime {
     /// The AI switch (`ai_disable`; the host turns it on by default, like Source).
@@ -506,6 +468,9 @@ pub struct AiRuntime {
     applied_relationships: goal_inputs::AppliedRelationships,
     /// CAI_SquadManager: squads by name.
     pub squads: BTreeMap<String, super::squad::Squad>,
+    /// CHL2_Player commander mode (impulse 50 queue/anchor/update timer).
+    #[serde(skip)]
+    commander: squads::CommanderState,
     /// scripts/actbusy.txt busy animations (activity entries).
     #[serde(skip)]
     busy_anims: Vec<super::actbusy::BusyAnim>,
@@ -750,6 +715,7 @@ impl AiRuntime {
             relationship_overrides: BTreeMap::new(),
             applied_relationships: Default::default(),
             squads: BTreeMap::new(),
+            commander: Default::default(),
             busy_anims,
             busy_hints,
             hint_locks: BTreeMap::new(),
@@ -1099,6 +1065,10 @@ impl AiRuntime {
         let weapon_range = fire.map(|f| (f.min_range, f.max_range));
         let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
         let is_cop = actor.class.cop().is_some() || actor.follows_player();
+        let command_goal = match &actor.class {
+            AiClass::Humanoid(h) => h.follow.as_ref().and_then(|f| f.command_goal),
+            _ => None,
+        };
         let cop_target = actor.class.cop().and_then(|c| c.target_entity);
         let airborne = !actor.on_ground();
         let innate_range = matches!(actor.class, AiClass::Headcrab(_))
@@ -1113,7 +1083,7 @@ impl AiRuntime {
             // NPC enemy after SetTarget(GetEnemy()) in combat; a follower's is the player.
             target: match cop_target {
                 Some(t) if t != PLAYER => scene.states.get(t).map(|s| s.origin),
-                _ => (is_cop && !player.noclip).then_some(player.feet),
+                _ => command_goal.or((is_cop && !player.noclip).then_some(player.feet)),
             },
             best_sound: None,
             player: (!player.noclip).then_some(player.feet),

@@ -181,6 +181,8 @@ pub struct Gameplay {
     skill_config: Option<String>,
     /// Step 14 NPC AI (on unless `--no-ai` or `ai_disable`).
     pub ai: hl2_simulation::ai::runtime::AiRuntime,
+    /// Queued `impulse 50` presses for the AI's commander queue.
+    pub commander_presses: u32,
     /// Velocity impulses on the player from NPC hits (ApplyAbsVelocityImpulse), applied
     /// before the next player move.
     pub player_impulse: glam::Vec3,
@@ -889,6 +891,9 @@ impl Gameplay {
             physics.refresh_entity_queries()
         });
         // NPC stage: the AI thinks (when enabled) before the movement controller tick.
+        for _ in 0..std::mem::take(&mut self.commander_presses) {
+            self.ai.queue_commander_press(self.scene.time);
+        }
         let ai_player = self.ai_player_state(player, fly, direction);
         timed(performance, "sim_ai", || {
             self.ai.tick(

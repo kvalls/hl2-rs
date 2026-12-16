@@ -31,6 +31,10 @@ pub struct Follow {
     /// Every citizen carries this state (the autosquad recency timers live
     /// here); the runtime only aims the behavior at members and SF followers.
     pub sf_follow: bool,
+    /// The current `impulse 50` move order (SDK command goal); while set the
+    /// citizen moves to it instead of following the player.
+    #[serde(skip)]
+    pub command_goal: Option<glam::Vec3>,
 }
 
 impl Follow {
@@ -51,6 +55,23 @@ impl Follow {
     pub fn select(&mut self, npc: &AiNpc, ctx: &Context) -> Option<String> {
         if !self.can_select(npc, ctx) {
             return None;
+        }
+        if let Some(goal) = self.command_goal {
+            // Move order: walk/run to the goal, clear it on arrival (the SDK
+            // clears the command goal when the citizen reaches it).
+            let dist = (goal.truncate() - ctx.origin.truncate()).length();
+            if dist <= 120. {
+                self.command_goal = None;
+                return Some("SCHED_FOLLOWER_STAND".into());
+            }
+            return Some(
+                if dist <= WALK_TOLERANCE {
+                    "SCHED_FOLLOWER_WALK"
+                } else {
+                    "SCHED_FOLLOWER_RUN"
+                }
+                .into(),
+            );
         }
         let target = ctx.target?;
         let dist = (target.truncate() - ctx.origin.truncate()).length();

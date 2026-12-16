@@ -488,6 +488,7 @@ fn apply_active_controls(
             game.use_held = devices.pressed("+use", cfg);
             game.zoom_held = devices.pressed("+zoom", cfg);
             sim.flashlight_toggles += u32::from(devices.just_pressed("impulse 100", cfg));
+            sim.commander_toggles += u32::from(devices.just_pressed("impulse 50", cfg));
         } else {
             game.use_held = false;
             game.zoom_held = false;

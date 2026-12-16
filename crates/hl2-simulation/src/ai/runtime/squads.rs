@@ -49,6 +49,7 @@ impl AiRuntime {
             }
         }
         self.update_player_squad(world, scene, physics, player);
+        self.commander_update(scene, physics, player);
     }
 
     /// CAI_Squad::AddToSquad: join in order; a later member learns the first member's
@@ -203,6 +204,33 @@ impl AiRuntime {
             }
         }
     }
+}
+
+/// `player_squad_double_tap_time` (SDK default): a second press inside it
+/// recalls the squad instead of sending them.
+const DOUBLE_TAP_TIME: f64 = 0.25;
+/// `player_squad_transient_commands` (SDK default 1): single press sends
+/// (toggle mode follows when the cvar is off; not stored as a cvar here).
+const TRANSIENT_COMMANDS: bool = true;
+/// `player_squad_autosummon_move_tolerance` (SDK default 20, ×12): the
+/// player moving twice this far from the anchor recalls a transient squad.
+const AUTOSUMMON_MOVE_TOLERANCE: f32 = 20. * 12.;
+
+/// A queued `impulse 50` order (SDK CommanderCommand_t).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CommanderCommand {
+    Send,
+    Follow,
+    Toggle,
+}
+
+/// CHL2_Player commander state (m_QueuedCommand and friends).
+#[derive(Clone, Debug, Default)]
+pub(super) struct CommanderState {
+    queued: Option<CommanderCommand>,
+    last_press_at: f64,
+    anchor: Vec3,
+    update_at: f64,
 }
 
 /// One autosquad candidate (SDK SquadCandidate_t).
@@ -559,6 +587,161 @@ impl AiRuntime {
                 dist_sq,
                 squad_index: -1,
             });
+        }
+    }
+
+    /// CHL2_Player::CommanderMode: queue a squad order. A press inside the
+    /// double-tap window queues FOLLOW; otherwise SEND (transient) or TOGGLE.
+    pub fn queue_commander_press(&mut self, now: f64) {
+        let interval = now - self.commander.last_press_at;
+        self.commander.last_press_at = now;
+        self.commander.queued = Some(if interval < DOUBLE_TAP_TIME {
+            CommanderCommand::Follow
+        } else if TRANSIENT_COMMANDS {
+            CommanderCommand::Send
+        } else {
+            CommanderCommand::Toggle
+        });
+    }
+
+    /// CHL2_Player::CommanderUpdate: execute a queued order once the
+    /// double-tap window passes (FOLLOW immediately), else the transient
+    /// autosummon check on its 2.5 s cadence (simplified: player far from
+    /// the anchor recalls the squad; enemy/visibility tests deferred).
+    fn commander_update(&mut self, scene: &mut Scene, physics: &Physics, player: PlayerState) {
+        let now = scene.time;
+        if let Some(command) = self.commander.queued {
+            if command == CommanderCommand::Follow
+                || now - self.commander.last_press_at >= DOUBLE_TAP_TIME
+            {
+                self.commander.queued = None;
+                self.commander_execute(scene, physics, &player, command);
+                return;
+            }
+            return;
+        }
+        if !TRANSIENT_COMMANDS || now < self.commander.update_at {
+            return;
+        }
+        self.commander.update_at = now + 2.5;
+        let Some(rep) = self.squad_representative(scene) else {
+            return;
+        };
+        if self.command_goal_of(rep).is_none() {
+            return;
+        }
+        let moved = player
+            .feet
+            .truncate()
+            .distance(self.commander.anchor.truncate());
+        if moved > AUTOSUMMON_MOVE_TOLERANCE * 2. {
+            self.commander_execute(scene, physics, &player, CommanderCommand::Follow);
+        }
+    }
+
+    fn command_goal_of(&self, id: usize) -> Option<Vec3> {
+        match &self.actors[&id].class {
+            AiClass::Humanoid(h) => h.follow.as_ref().and_then(|f| f.command_goal),
+            _ => None,
+        }
+    }
+
+    /// GetSquadCommandRepresentative: the first commandable squad member
+    /// (the SDK chains squad leaders; citizens here have no sub-squads).
+    fn squad_representative(&self, scene: &Scene) -> Option<usize> {
+        let members = &self.squads.get(PLAYER_SQUAD_NAME)?.members;
+        members.iter().copied().find(|id| {
+            !scene.states[*id].killed
+                && self.actors[id].npc.state != NpcState::Script
+                && matches!(&self.actors[id].class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Companion { citizen: true })
+        })
+    }
+
+    fn deny_command(&self, scene: &mut Scene, player: &PlayerState) {
+        let mut deny: crate::sounds::SoundRequest = "HL2Player.UseDeny".into();
+        deny.origin = Some(player.eye());
+        scene.sounds.push(deny);
+    }
+
+    /// CHL2_Player::CommanderExecute: SEND the squad to the aimed goal,
+    /// FOLLOW recalls them; TOGGLE resolves against the representative.
+    fn commander_execute(
+        &mut self,
+        scene: &mut Scene,
+        physics: &Physics,
+        player: &PlayerState,
+        mut command: CommanderCommand,
+    ) {
+        let Some(rep) = self.squad_representative(scene) else {
+            self.deny_command(scene, player);
+            return;
+        };
+        if command == CommanderCommand::Toggle {
+            command = if self.command_goal_of(rep).is_some() {
+                CommanderCommand::Follow
+            } else {
+                CommanderCommand::Send
+            };
+        } else if command == CommanderCommand::Follow && self.command_goal_of(rep).is_none() {
+            return;
+        }
+        let members: Vec<usize> = self
+            .squads
+            .get(PLAYER_SQUAD_NAME)
+            .map(|s| s.members.clone())
+            .unwrap_or_default();
+        if command == CommanderCommand::Follow {
+            for id in members {
+                if let Some(AiClass::Humanoid(h)) = self.actors.get_mut(&id).map(|a| &mut a.class) {
+                    if let Some(follow) = &mut h.follow {
+                        follow.command_goal = None;
+                    }
+                }
+            }
+            return;
+        }
+        let Some(goal) = self.commander_goal(scene, physics, player) else {
+            self.deny_command(scene, player);
+            return;
+        };
+        self.commander.anchor = player.feet;
+        for id in members {
+            if self.actors[&id].npc.state == NpcState::Script || scene.states[id].killed {
+                continue;
+            }
+            if let Some(AiClass::Humanoid(h)) = self.actors.get_mut(&id).map(|a| &mut a.class) {
+                if let Some(follow) = &mut h.follow {
+                    follow.command_goal = Some(goal);
+                }
+            }
+        }
+    }
+
+    /// CHL2_Player::CommanderFindGoal, simplified: the aimed NPC's origin, or
+    /// the ground point under the aimed surface point. No hit (sky) denies.
+    /// The SDK's per-member valid-goal adjustment is not modeled (shared goal).
+    fn commander_goal(
+        &self,
+        scene: &Scene,
+        physics: &Physics,
+        player: &PlayerState,
+    ) -> Option<Vec3> {
+        let eye = player.eye();
+        let dir = player.facing.normalize_or_zero();
+        if dir == Vec3::ZERO {
+            return None;
+        }
+        // No exclusions: the PLAYER sentinel collides with the world brushes'
+        // user_data wrapping in bullet_ray's predicate; a sentinel hit below
+        // is read as world geometry.
+        let hit = physics.bullet_ray(eye, dir, 8192., &[])?;
+        if hit.entity != PLAYER && self.actors.contains_key(&hit.entity) {
+            return Some(scene.states[hit.entity].origin);
+        }
+        let start = hit.position + hit.normal * 24.;
+        match physics.ground_ray(start, Vec3::NEG_Z, 8192.) {
+            Some(down) => Some(down.position),
+            None => Some(hit.position),
         }
     }
 }

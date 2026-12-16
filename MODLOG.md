@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Player squad slice 2: impulse 50 commands
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-ui` (`Effect::Commander`, `impulse 50` in the impulse handler/help), `crates/hl2-bevy` (`commander_toggles` counting on both the console-effect and key-binding paths, transfer into `Gameplay::commander_presses`, queued into the AI each tick), `crates/hl2-simulation/src/ai/runtime/squads.rs` (`CommanderState`, `queue_commander_press` double-tap/transient logic, `commander_update` execution gate + simplified transient autosummon, `commander_execute` SEND/FOLLOW/TOGGLE with `HL2Player.UseDeny`), `ai/humanoid/follow.rs` (command-goal movement/arrival clearing), `ai/runtime.rs` (command goal wins the think target).
+- Why — Backlog row "No squad HUD or squad command" (P2) slice 2: `impulse 50` did nothing; players could not send or recall their squad.
+- Tested how — On macOS: synthetic tests (SEND sets the aimed-ground goal, double-press recalls, no-squad deny sound); workspace validation + isolation pass. Packaged SEND staging **not tested** (three attempts landed in geometry/void); Windows **not tested**.
+- Result — `impulse 50` (key or console) sends the squad to the aimed point, double-press recalls them to follow, transient autosummon recalls a squad left far behind.
+- Still broken or not tested — TargetOrder entity semantics (aimed NPC = move-to its origin), per-member valid-goal adjustment, autosummon enemy/visibility tests, order speech, +USE squad toggle, the squad cvars (SDK defaults as constants), squad HUD (slice 3); packaged SEND **not tested**.
+- Next — Squad slice 3: HudSquadStatus.
+
 ## 2026-12-16 — Player squad slice 1: membership and follow behavior
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

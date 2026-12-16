@@ -43,6 +43,8 @@ pub enum Effect {
     MainMenuMap(GameMap),
     /// `impulse 100`: the flashlight toggles (CBasePlayer::ImpulseCommands).
     Flashlight,
+    /// `impulse 50`: the squad commander press (CHL2_Player::CommanderMode).
+    Commander,
     /// `toggle_zoom`: toggle HEV suit zoom (`CHL2_Player::ToggleZoom`).
     ToggleZoom,
     /// `god`: toggle player invulnerability (`CC_God_f`).

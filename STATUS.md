@@ -1,5 +1,16 @@
 # STATUS
 
+## Player squad slice 2: impulse 50 commands (2026-12-16)
+
+On the slice-1 commit plus this change: `impulse 50` (key bind or
+console) queues squad commands with the SDK double-tap rule — single
+press SENDs the squad to the aimed ground point (or aimed NPC origin),
+double-press recalls to follow, no squad or sky aim denies with
+`HL2Player.UseDeny`; transient autosummon recalls a squad left far
+behind. Synthetic tests pass (send goal, recall, deny); packaged SEND
+staging is **not tested** (three attempts landed in geometry). Next:
+slice 3, the squad HUD.
+
 ## Player squad slice 1: membership and follow (2026-12-16)
 
 On `959cc189` plus this change: `player_squad` membership landed —

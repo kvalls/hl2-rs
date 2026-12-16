@@ -4236,6 +4236,25 @@ rules (vital-ally joins) deferred. Verification: select unit tests,
 synthetic runtime membership tests, an owned-map follow check, workspace
 validation; packaged follow feel check is **not tested** in this slice.
 
+### Slice 2: impulse 50 commands (2026-12-16)
+
+`Impulse 50` queues exactly like SDK `CommanderMode`: a press inside
+`player_squad_double_tap_time` (0.25 s) queues FOLLOW, else SEND
+(transient default) or TOGGLE; execution waits out the window except
+FOLLOW. SEND resolves the goal from the eye trace
+(`CommanderFindGoal` shape: aimed NPC origin, else the ground point
+under the aimed surface; sky/no-hit denies with `HL2Player.UseDeny`),
+sets every commandable member's command goal, and anchors autosummon.
+Members move to the goal instead of following (arrival within 120
+clears it). Transient autosummon is the simplified far-from-anchor
+recall on the 2.5 s cadence. Deferred: TargetOrder entity semantics,
+per-member valid-goal adjustment (shared goal here), autosummon
+enemy/visibility tests, order speech, +USE toggle behind
+`npc_citizen_auto_player_squad_allow_use` (default 0), and the cvars
+themselves (SDK defaults as constants). Verification: synthetic tests
+(send goal point, double-press recall, deny without squad); packaged
+SEND staging **not tested**.
+
 ## Canister skybox flight phase (2026-12-16)
 
 Slice 2 of the canister deferrals (the broken-model swap, hatch animation

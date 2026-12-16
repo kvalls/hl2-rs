@@ -65,6 +65,7 @@ impl Gameplay {
             skill: 2,
             skill_config: prepared.skill_config,
             ai: prepared.ai,
+            commander_presses: 0,
             player_impulse: glam::Vec3::ZERO,
             spawn_console: Default::default(),
             spawn_log: Vec::new(),

@@ -230,9 +230,11 @@ pub(super) fn cl_drawhud_value(console: &Console) -> Option<String> {
     Some(u8::from(console.draw_hud).to_string())
 }
 
-/// `impulse 100` toggles the flashlight (not a cheat); `impulse 101` grants the loadout (a cheat).
+/// `impulse 50` queues a squad command and `impulse 100` toggles the flashlight
+/// (neither is a cheat); `impulse 101` grants the loadout (a cheat).
 pub(super) fn impulse(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     match args {
+        [n] if n == "50" => Ok(Some(Effect::Commander)),
         [n] if n == "100" => Ok(Some(Effect::Flashlight)),
         [n] if n == "101" => {
             cheat(console, spec)?;

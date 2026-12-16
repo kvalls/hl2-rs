@@ -117,6 +117,8 @@ pub struct Simulation {
     death_buttons_released: bool,
     /// `impulse 100` presses and commands since the flashlight last read them.
     pub flashlight_toggles: u32,
+    /// `impulse 50` presses and commands since the AI last read them.
+    pub commander_toggles: u32,
     /// Set to finish this run's trace file now; the profiling status finishes it once, as at its
     /// size limit (no effect without a trace; while the trace waits for gameplay, it finishes on
     /// its first recording frame).
@@ -174,6 +176,7 @@ impl Simulation {
             viewmodel_fov: hl2_simulation::viewmodel_effects::VIEWMODEL_FOV,
             death_buttons_released: true,
             flashlight_toggles: 0,
+            commander_toggles: 0,
             finish_trace: false,
         }
     }
@@ -619,6 +622,7 @@ impl Simulation {
                     glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
                 // GetDefaultFOV for SetFOV ramps (the `fov` command / fixture FOV).
                 game.inventory.fov.default_fov = self.fov;
+                game.commander_presses += std::mem::take(&mut self.commander_toggles);
                 game.tick_with(
                     &mut self.physics,
                     &self.player,
