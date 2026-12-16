@@ -1,5 +1,17 @@
 # STATUS
 
+## Flashlight specular on $phong materials (2026-12-16)
+
+On `4b16cee7` plus this change, `$phong` materials also take the SDK
+flashlight specular term (`DoSpecularFlashlight`: beam diffuse ×
+pow(R·L, exponent), same mask/fresnel/boost/tint) on world models and the
+viewmodel. A matched before/after flashlight capture on Station 02
+localizes the new highlights to the SMG viewmodel; `frame_total` unchanged
+(44.78 → 44.45 ms mean). `$phongwarptexture`, `$rimlight` and
+`$lightwarptexture` remain (no installed material sets them); native
+side-by-side and Windows **not tested**. Next in the spawners row: the
+canister broken-model swap, then `npc_launcher`.
+
 ## env_headcrabcanister flights and crab release (2026-12-16)
 
 On `b07a3e7d` plus this change, `env_headcrabcanister` flies its parametric

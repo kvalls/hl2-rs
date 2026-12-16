@@ -392,12 +392,16 @@ fn model_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent:
     }
     return sum;
 }
-// The $phong term: exponent and tint from the exponent texture when bumped (the skin fast
-// path otherwise reads neither), mask from the bump alpha or the base alpha, fresnel ranges
-// and boost from the material constants. The viewmodel camera is at the origin of its draw
-// space, so view.world_position serves both draw kinds.
-@if(SOURCE_MODEL_LIT)
-fn phong_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32) -> vec3<f32> {
+// The resolved $phong constants for one fragment: the exponent, the combined
+// mask × fresnel-ranges × boost scale, and the specular tint.
+struct PhongTerms {
+    exponent: f32,
+    scale: f32,
+    tint: vec3<f32>,
+}
+// Exponent and tint come from the exponent texture when bumped (the skin fast path
+// otherwise reads neither); the mask is the bump alpha or the base alpha.
+fn phong_resolve(albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32, uv: vec2<f32>, n: vec3<f32>, v: vec3<f32>) -> PhongTerms {
     let spec = material.phong_spec;
     let flags = u32(spec.w + 0.5);
     let tex_bound = (flags & 1u) != 0u;
@@ -416,7 +420,6 @@ fn phong_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, albedo: 
     if (flags & 2u) == 0u && studio_normal_bound() {
         mask = normal_alpha;
     }
-    let v = normalize(view.world_position.xyz - p);
     let f = saturate(1.0 - dot(n, v));
     let g = f * f - 0.5;
     let ranges = material.phong_fresnel;
@@ -425,7 +428,23 @@ fn phong_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, albedo: 
     if material.phong_tint.x < 0.0 {
         tint = select(vec3(1.0), mix(vec3(1.0), albedo, texel.g), bumped);
     }
-    return model_specular(slot, p, n, v, exponent) * mask * fresnel * spec.z * tint;
+    return PhongTerms(exponent, mask * fresnel * spec.z, tint);
+}
+// SDK DoSpecularFlashlight: the flashlight's diffuse term times pow(saturate(R·L),
+// exponent), scaled by the same mask/fresnel/boost/tint as the direct lights.
+@if(SOURCE_MODEL_LIT)
+fn viewmodel_flashlight_specular(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, terms: PhongTerms) -> vec3<f32> {
+    if material.viewmodel_flashlight.limits.z < 0.5 { return vec3(0.0); }
+    let origin = material.viewmodel_flashlight.origin_linear.xyz;
+    let to = p - origin;
+    let beam = flashlight_base(to, n,
+        (material.viewmodel_flashlight.world_to_beam * vec4(p, 1.0)).xyz,
+        material.viewmodel_flashlight.limits.x, material.viewmodel_flashlight.limits.y,
+        material.viewmodel_flashlight.origin_linear.w).rgb;
+    let l = normalize(-to);
+    let r = 2.0 * n * dot(n, v) - v;
+    let spec = pow(max(saturate(dot(r, l)), 1e-5), terms.exponent);
+    return beam * spec * terms.scale * terms.tint;
 }
 // Direct world-space beam data for the origin-based viewmodel camera.
 
@@ -487,14 +506,14 @@ fn flashlight_shadow(id: u32, delta: vec3<f32>, direction: vec3<f32>, pixel: vec
 // uses the cookie's square projection (the round cookie fits the cone), its radius is the
 // linear attenuation, its range the far plane, its near-plane field the near plane. The projected
 // cookie times saturate(linear / d), the Lambert term and the far fade (from 60 % of far).
-fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) -> vec3<f32> {
+fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>, eye_dir: vec3<f32>, exponent: f32) -> vec4<f32> {
     let view_z = (view.view_from_world * vec4(world_position.xyz, 1.0)).z;
     let cluster = clustered_forward::view_fragment_cluster_index(frag_coord, view_z, false);
     let ranges = clustered_forward::unpack_clusterable_object_index_ranges(cluster);
     for (var i = ranges.first_spot_light_index_offset; i < ranges.first_reflection_probe_index_offset; i++) {
         let light_id = clustered_forward::get_clusterable_object_id(i);
         let light = &clustered_lights.data[light_id];
-        if (*light).position_radius.w <= 0.0 { return vec3(0.0); }
+        if (*light).position_radius.w <= 0.0 { return vec4(0.0); }
         var d = vec3((*light).light_custom_data.x, 0.0, (*light).light_custom_data.y);
         d.y = sqrt(max(0.0, 1.0 - d.x * d.x - d.z * d.z));
         if ((*light).flags & 2u) != 0u { d.y = -d.y; }
@@ -507,16 +526,21 @@ fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) ->
         let projected = vec3(dot(to, right) / tan_half, dot(to, up) / tan_half, dot(to, d));
         let beam = flashlight_base(to, n, projected, (*light).shadow_map_near_z, (*light).range, (*light).position_radius.w);
         // Avoid all shadow taps for fragments receiving no flashlight contribution.
-        if all(beam.rgb <= vec3(0.0)) { return vec3(0.0); }
+        if all(beam.rgb <= vec3(0.0)) { return vec4(0.0); }
         var shadow = 1.0;
         if ((*light).flags & 1u) != 0u {
             let visibility = flashlight_shadow(light_id, to, d, frag_coord);
             // SDK DoFlashlight: the 0.35 fill light is reduced with distance attenuation.
             shadow = mix(mix(visibility, 1.0, 0.35), visibility, beam.a);
         }
-        return beam.rgb * shadow;
+        // w: pow(saturate(R·L), exponent) for the $phong flashlight specular (SDK
+        // DoSpecularFlashlight multiplies it into the diffuse term).
+        let l = normalize(-to);
+        let r = 2.0 * n * dot(n, eye_dir) - eye_dir;
+        let spec = pow(max(saturate(dot(r, l)), 1e-5), exponent);
+        return vec4(beam.rgb * shadow, spec);
     }
-    return vec3(0.0);
+    return vec4(0.0);
 }
 fn has_spot_lights() -> bool {
     if lights.cluster_dimensions.w != 1u { return true; }
@@ -696,7 +720,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let n = normalize((basis * vec4(surface, 0.0)).xyz);
             rgb = linear_base * model_light(lslot, p, n);
             @if(SOURCE_PHONG) {
-                rgb += phong_specular(lslot, p, n, mesh.uv, linear_base, base_alpha, normal_alpha);
+                let v = normalize(view.world_position.xyz - p);
+                let terms = phong_resolve(linear_base, base_alpha, normal_alpha, mesh.uv, n, v);
+                rgb += model_specular(lslot, p, n, v, terms.exponent) * terms.scale * terms.tint;
+                if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
+                    rgb += viewmodel_flashlight_specular(p, n, v, terms);
+                }
             }
         }
         if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
@@ -713,14 +742,31 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
             face = bump_normal(mesh, face, tangent_normal(first.rgb, -1.0));
         }
-        let beam = flashlight(mesh.world_position, face, mesh.position.xy);
-        if any(beam > vec3(0.0)) {
+        let eye_dir = normalize(view.world_position.xyz - mesh.world_position.xyz);
+        var phong_exponent = 0.0;
+        var phong_spec_scale = vec3(0.0);
+        @if(SOURCE_PHONG) {
+            var phong_normal_alpha = 1.0;
+            if studio_normal_bound() {
+                phong_normal_alpha = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).a;
+            }
+            let terms = phong_resolve(linear_base, base_alpha, phong_normal_alpha, mesh.uv, face, eye_dir);
+            phong_exponent = terms.exponent;
+            phong_spec_scale = terms.tint * terms.scale;
+        }
+        let beam = flashlight(mesh.world_position, face, mesh.position.xy, eye_dir, phong_exponent);
+        if any(beam.rgb > vec3(0.0)) {
             // The flashlight adds light to albedo. Baked vertex light only affects the base pass.
             @if(SOURCE_DETAIL) {
-                rgb += detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))) * beam;
+                rgb += detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))) * beam.rgb;
             }
             @if(!SOURCE_DETAIL) {
-                rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam;
+                rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam.rgb;
+            }
+            // SDK DoSpecularFlashlight: the same beam times pow(R·L) (in beam.a), not
+            // multiplied by the albedo.
+            @if(SOURCE_PHONG) {
+                rgb += beam.rgb * beam.a * phong_spec_scale;
             }
         }
     }

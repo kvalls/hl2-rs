@@ -3852,7 +3852,10 @@ report (the term runs only in the new pipeline variant). Native side-by-side
 is **not tested** (no native macOS build). Remaining after this slice:
 flashlight specular, `$rimlight`, `$lightwarptexture`, `$phongwarptexture`.
 
-Status (2026-12-16): slices 1–3 done (MODLOG "Phong specular on lit models").
+Status (2026-12-16): slices 1–3 done (MODLOG "Phong specular on lit models"),
+plus the flashlight specular term (`DoSpecularFlashlight` diffuse ×
+pow(R·L, exponent), same mask/fresnel/boost/tint) on world models and the
+viewmodel (MODLOG "Flashlight specular on $phong materials").
 Station 02 loads four `$phong` materials (viewmodel hands/SMG1, the Breen
 sheet, strider decals with an exponent texture), not the citizens, so the
 visible subjects are the viewmodel and Breen screens. The capture diff

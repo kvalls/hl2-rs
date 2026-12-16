@@ -1,5 +1,24 @@
 # Local validation — 2026-10-05
 
+## Flashlight specular on $phong materials (2026-12-16)
+
+Expected retail behavior: the skin shader's flashlight pass
+(`DoSpecularFlashlight`, Source SDK `common_flashlight_fxc.h`) adds
+`diffuseLighting · pow(saturate(R·L), exponent)` to the specular term,
+scaled by the same spec mask, fresnel ranges and boost as the direct
+lights, so `$phong` surfaces sheen in the HEV beam.
+
+Evidence on Apple M1 Pro (Metal): matched muted release captures on
+`d1_trainstation_02` (eye `[-3104,-2018,128]`, yaw 180, pitch −8, SMG1
+raised, `impulse 100`, 150 ticks) before/after by shader stash cycle. The
+amplified diff localizes the new specular to the viewmodel (rail, sight
+and receiver highlights); the remaining frame diff is flashlight shadow
+jitter between runs. `frame_total` mean 44.78 → 44.45 ms, p95 50.33 →
+50.68 ms (32–33 samples), unchanged within noise. Workspace validation
+passes. Native side-by-side comparison and Windows **not tested**;
+`$phongwarptexture`, `$rimlight` and `$lightwarptexture` remain
+unimplemented (no installed base material sets them).
+
 ## env_headcrabcanister flights, landings and crab release (2026-12-16)
 
 Expected retail behavior (Source SDK `game/server/hl2/

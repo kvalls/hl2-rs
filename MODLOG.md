@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Flashlight specular on $phong materials
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, validation, docs).
+- Changed — `crates/hl2-bevy/assets/shaders/source.wesl` only: the phong resolution (exponent, mask × fresnel × boost, tint) is factored into `phong_resolve`/`PhongTerms`; `flashlight()` also returns `pow(saturate(R·L), exponent)` and the world flashlight path adds `beam · pow · scale · tint` under `SOURCE_PHONG` (SDK `DoSpecularFlashlight`: diffuse term × specular pow, then the same mask/fresnel/boost/tint as the direct lights); the viewmodel beam gets the twin term in `viewmodel_flashlight_specular`. Non-phong materials are unchanged (the pow is computed but unused outside `SOURCE_PHONG`).
+- Why — Completes the flashlight leg of the P1 `$phong` row: retail's skin flashlight path adds this specular term, so phong surfaces (viewmodel hands/SMG1, character gear) sheen under the HEV light.
+- Tested how — On macOS (Apple M1 Pro, Metal): workspace validation + isolation pass; matched muted release captures on `d1_trainstation_02` (SMG raised, `impulse 100`, door view) before/after by shader stash cycle — the amplified diff localizes new specular highlights to the viewmodel rail/sight/receiver (the rest is flashlight shadow jitter between runs); `frame_total` mean 44.78 → 44.45 ms, p95 50.33 → 50.68 ms (32–33 samples, unchanged within noise). Native side-by-side and Windows **not tested**.
+- Result — Phong materials sheen under the flashlight on world models and the viewmodel, with the same exponent/mask/fresnel/boost/tint resolution as their direct-light specular.
+- Still broken or not tested — `$phongwarptexture`, `$rimlight` and `$lightwarptexture` remain (no installed base material sets them); specular warp in the flashlight path rides along with the warp texture slice.
+- Next — The canister broken-model swap, or `npc_launcher`.
+
 ## 2026-12-16 — env_headcrabcanister flights, landings and crab release
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, validation, docs).
