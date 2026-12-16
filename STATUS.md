@@ -10,8 +10,10 @@ issues about 700 draws per frame with material and mesh changing on
 almost every sorted draw, and even removing every binned switch would
 save tens of microseconds against the 8.33 ms budget, so no batching
 change is worth its cost. Metal System Trace state-change counts are
-**not tested**. Next from the optimisation backlog: O40's scene-tick
-scan or O33's AI intervals.
+**not tested**. O40's `Scene::tick` was sampled next: animation pose
+composition for parented children dominates, not the entity scan, so
+its sleep restructure stays deferred (docs/performance.md). Next from
+the optimisation backlog: O33's AI intervals.
 
 ## O31: hitbox poses quantized to 30 Hz (2026-12-16)
 

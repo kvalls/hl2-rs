@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O40: Scene::tick sampled, scan restructure deferred
+
+- Agent/model — OpenCode, subq-savant-1.4-free (measurement, docs).
+- Changed — docs/performance.md O40 section and the O40 row's Next field. No code change.
+- Why — O40 (P3) proposes letting idle entities sleep in `Scene::tick`; before any restructure, attribute the stage's cost.
+- Tested how — On macOS (Apple M1 Pro, Metal): headless `mixed-crowd.json` run sampled 8 s with macOS `sample` (1 ms, 2,276 main-thread samples), leaves aggregated from the call graph; stage profiler `sim_scene` 0.57 ms/tick (p95 0.74, 1,030 samples) of `fixed_simulation` 3.35.
+- Result — Inside `Scene::tick` the leaves are animation pose composition for parented children (`attachment_frames_for_instance` -> `compose_actor` -> `compose_blended_of` -> `Rig::accumulate` -> `Clip::sample_posed_of`), then `Entity::class` comparisons and `memcmp`; no single per-entity scan hotspot. The idle-sleep restructure would target the smaller share, so O40 stays deferred; a `fixed_simulation` A/B was not run (no code change).
+- Still broken or not tested — Windows **not tested**.
+- Next — O33 AI efficiency intervals or another backlog item.
+
 ## 2026-12-16 — O53: render-state switch counter
 
 - Agent/model — OpenCode, subq-savant-1.4-free (implementation, measurement, docs).

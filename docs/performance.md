@@ -1,5 +1,24 @@
 # Performance measurements - 2026-10-05
 
+## O40 Scene::tick attribution (2026-12-16)
+
+Apple M1 Pro, macOS Metal, release build, headless `mixed-crowd.json` run
+sampled for 8 s with macOS `sample` (1 ms interval; 2,276 samples on the
+main thread). The stage profiler puts `sim_scene` at **0.57 ms/tick**
+(p95 0.74, 1,030 samples; `fixed_simulation` 3.35), so the scan is a real
+share of the fixed tick. Inside `Scene::tick` the sample leaves are
+dominated by animation pose composition for parented children
+(`Scene::attachment_frames_for_instance` -> `Scene::compose_actor` ->
+`GestureLayers::compose_blended_of` -> `Rig::accumulate` ->
+`Clip::sample_posed_of`, 44 leaf samples of the largest interpolation
+iterator alone), then `Entity::class` string comparisons and `memcmp`
+(35 together), with the rest spread thin over triggers, filters and
+touch. There is no single per-entity scan hotspot: the backlog row's
+idle-entity sleep restructure would target the smaller share, while the
+attachment posing is inherent to recomposing a parent's skeleton per
+child. Raw sample: `artifacts/perf-traces/o40-sample/sample.txt`.
+Windows **not tested**.
+
 ## O53 render-state switches (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build with `--profile`, headless
