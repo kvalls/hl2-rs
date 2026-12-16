@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O4 render-thread attribution
+
+- Agent/model — OpenCode, subq-savant-1.4-free (trace capture, analysis, docs).
+- Changed — docs/performance.md O4 section and the O4 row's Next field. No production code change.
+- Why — O4's remaining measure: attribute `render_graph` CPU on static spawn and the crowd before choosing another render-thread change.
+- Tested how — On macOS (Apple M1 Pro, Metal): trace build (`--profile` plus `trace-chrome`), headless captures at 3456x2168 (static spawn 177 frames; `mixed-crowd.json` 297), analyzed with the trace summary and waste reports. Trace spans inflate absolutes; shares only.
+- Result — The GPU fence wait dominates (`14.31 ms` of `17.96` static, `20.66` of `26.64` crowd). Excluding it, render CPU is about `1.45`/`6.0 ms`, spread over `submit_pending_command_buffers` (0.59/1.07), `camera_driver` (0.66/1.04), encoder finishing (0.39/0.82), extraction (0.56/0.76) and the main pass (0.29/0.72). Both scenes are GPU-bound at maxed Retina, so no HL2RS-side CPU render-thread lever remains; O4 stays open for a Bevy encoder-finishing change (O48) or GPU work (O1).
+- Still broken or not tested — Windowed live pacing (owner-present foreground session); Windows **not tested**.
+- Next — O6 pose sharing (P2) or O33 native AI cadence.
+
 ## 2026-12-16 — Documentation and backlog audits
 
 - Agent/model — OpenCode, subq-savant-1.4-free, with two general subagents (documentation audit; backlog maturity refresh); the parent reviewed, corrected and committed.

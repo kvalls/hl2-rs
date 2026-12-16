@@ -1,5 +1,38 @@
 # Performance measurements - 2026-10-05
 
+## O4 render-thread attribution (2026-12-16)
+
+Apple M1 Pro, macOS Metal, trace build (`--profile` plus `trace-chrome`),
+headless `stages` at 3456x2168: static spawn (177 frames) and
+`mixed-crowd.json` (297 frames; the script does not finish in 300). Trace
+spans inflate absolute times, so read the shares.
+
+| Span per frame | Static | Crowd |
+|---|---|---|
+| `Render` schedule | 17.96 ms | 26.64 ms |
+| GPU fence wait (`gpu_completion::wait`) | 14.31 | 20.66 |
+| Render CPU without the wait | ~1.45 | ~6.0 |
+| `submit_pending_command_buffers` | 0.59 | 1.07 |
+| `camera_driver` | 0.66 | 1.04 |
+| `finish_command_buffers` | 0.39 | 0.82 |
+| `ExtractSchedule` | 0.56 | 0.76 |
+| `main_pass_3d` finish | 0.29 | 0.72 |
+| `shadows::update` | — | 0.58 |
+| `studio_decals::present` | — | 0.53 |
+| mesh allocator | 0.16 | 0.74 |
+| `PostUpdate` (main world) | 2.15 | 6.37 |
+| `fixed_step` per tick | 0.96 | 5.79 |
+
+The GPU wait dominates both scenes: at maxed Retina these captures are
+GPU-bound (O1), so the CPU render thread has slack and no further CPU
+render-thread cut moves their frame. Without the wait, what remains is
+Bevy's per-system encoder finishing and submission (O48: bounded by the
+heaviest encoder, merging passes would serialize them), the per-camera
+driver and extraction - no HL2RS-side lever. Windowed 120 Hz pacing
+remains an owner-present measurement. Captures:
+`artifacts/perf-traces/20261216-102359-o4-trace-static`,
+`20261216-102418-o4-trace-crowd`. Windows **not tested**.
+
 ## O40 Scene::tick attribution (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build, headless `mixed-crowd.json` run

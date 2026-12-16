@@ -11,7 +11,10 @@ sharing, O33 AI cadence, O9 compiles, O4 render thread, O10 load transient).
 Docs were refreshed against the code (README through validation); historical
 `.wesl` shader names were restored after a bad rename. Metal state-change
 counts, focused GPU pass times and live pacing remain blocked on an
-owner-present foreground session.
+owner-present foreground session. O4's render-thread attribution is
+recorded: at maxed Retina the GPU fence wait dominates both the static
+and crowd traces, so no HL2RS-side CPU render-thread lever remains
+(docs/performance.md).
 
 ## O53: render-state switch counter (2026-12-16)
 
