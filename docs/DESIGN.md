@@ -4165,3 +4165,37 @@ synthetic bad spawns (inside solid, sunk, floating) plus the current plan passin
 framed and not clipped; the PNG is evidence for eyes, the report fields stay the gate.
 (5) Deferred: a candidate sampler or auto-aim helper in hl2-debug, only if steps
 2–4 still need retries; external Source MCP cross-checks are optional and last.
+
+## Aim assist bounded plan (2026-12-16)
+
+Retail backlog row "Aim assist" (P2): on Easy and Normal, player shots bend
+toward nearby hostile NPCs. SDK semantics (`CBasePlayer::GetAutoaimVector` /
+`AutoaimDeflection`, player.cpp): active unless skill is Hard
+(`ShouldAutoaim`); scale is `AUTOAIM_SCALE_DEFAULT` (1.0) — `sk_autoaim_scale1/2`
+have no caller in this path. Candidates are living hostile NPCs (`D_HT` toward
+the player) within `autoaim_max_dist` (2160, 2D distance), in front, inside the
+weapon's max deflection (cosine 0.99; the `FL_FLY` exemption is not modeled),
+scored by perpendicular distance from the NPC's autoaim center
+(`BodyTarget(false)`: halfway between the lowered world-space center and the
+eye) to the view line against radius 24 × weapon scale (`weapon_357`: 0.6),
+with a clear `MASK_SHOT` line to the center. The winning deflection clamps to
+pitch ±25° / yaw ±12° and the shot direction takes 90% of it
+(`EyeAngles + punch + deflection*0.9`; our host direction carries no punch —
+camera-only — so punch is 0 in our maths, a recorded simplification).
+
+Slice 1: a pure `autoaim_direction` in hl2-simulation (`autoaim.rs` at the crate root)
+over world/scene/physics plus a hostility closure (the host's `AiRuntime`
+supplies `npc_disposition` vs the player, including `ai_relationship`
+overrides), applied in `weapons_stage` only on ticks where a bullet primary
+attack (pistol, SMG1, AR2, shotgun, .357) or the RPG actually fires — the
+weapons whose SDK fire paths call `GetAutoaimVector`. Crossbow (scale 0 =
+direct only), crowbar, grenade/ball launches and secondaries keep the raw
+direction. Deferred: the natural-on-target params (no behavioural difference),
+vehicle/console sticky autoaim, physcannon prop-launch assist, water
+look-through rules, and the on-target crosshair state.
+
+Verification: synthetic-scene unit tests (target inside radius bends 90% of
+the clamped deflection; outside radius / hard skill / friendly / blocked LOS /
+beyond max distance stay straight; .357 radius shrinks), host wiring covered
+by the existing weapons tests, workspace validation. A packaged aim feel
+check against retail is **not tested** in this slice.

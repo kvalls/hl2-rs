@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Aim assist for bullet weapons and the RPG
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — New `crates/hl2-simulation/src/autoaim.rs`: `autoaim_direction` implements SDK `GetAutoaimVector`/`AutoaimDeflection` for PC non-vehicle fire (candidate scan over living player-hostile NPCs, 2160 range, 0.99 deflection gate, perpendicular-disc scoring against `BodyTarget(false)`, clear bullet trace, deflection clamped pitch ±25°/yaw ±12° and applied at 90%). `crates/hl2-bevy/src/gameplay/weapons_stage.rs`: `fire_direction` applies it on ticks where a bullet primary (pistol, SMG1, AR2, shotgun, .357) or the RPG fires, with hostility from `AiRuntime::npc_disposition` (ai_relationship overrides included).
+- Why — Backlog row "Aim assist" (P2): shots went straight on Easy/Normal where retail bends them. SDK reading settled the scale question: the fire path passes `AUTOAIM_SCALE_DEFAULT` (1.0) and gates on skill ≠ Hard; `sk_autoaim_scale1/2` have no caller there, so they stay stored-only.
+- Tested how — On macOS: four synthetic unit tests (90% clamped bend, outside-disc/hard/friendly/blocked-LOS straight, .357 disc shrink, max range); workspace validation + isolation pass. Packaged aim-feel check vs retail **not tested**; Windows **not tested**. Hot path: the scan runs only on ticks where a listed weapon actually fires; first tick over a dense map is one entity pass plus at most one trace per scoring candidate.
+- Result — Easy/Normal shots magnetize toward hostile NPCs near the reticle with retail scoring; Hard stays direct.
+- Still broken or not tested — Vehicle/console sticky autoaim, `FL_FLY` gate exemption, physcannon launch assist, water look-through rules, on-target crosshair state, punch-angle term (host punch is camera-only); packaged feel check **not tested**.
+- Next — Player squad slice (membership + follow + HUD) or `npc_launcher`.
+
 ## 2026-12-16 — Keyboard look, swim up/down, and the engine toggle command
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

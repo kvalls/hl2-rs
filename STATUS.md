@@ -1,5 +1,32 @@
 # STATUS
 
+## Aim assist (2026-12-16)
+
+On `040fbfbb` plus this change: Easy/Normal bullet fire (pistol, SMG1, AR2,
+shotgun, .357) and the RPG bend toward hostile NPCs per SDK
+`GetAutoaimVector` — disc scoring from `BodyTarget(false)`, LOS trace,
+deflection clamped ±25°/±12° applied at 90%, Hard skill direct. Four
+synthetic unit tests and workspace validation pass. Packaged feel check
+against retail **not tested**; vehicle/console sticky autoaim, `FL_FLY`
+exemption, physcannon assist and water rules deferred. Bounded plan:
+[DESIGN](docs/DESIGN.md#aim-assist-bounded-plan-2026-12-16). Next: player
+squad or `npc_launcher`.
+
+## Keyboard look, swim up/down and toggle (2026-12-16)
+
+On `30ba17de` plus this change: the kb_act.lst keyboard actions act when
+bound — `+left`/`+right` turn at `cl_yawspeed` (210°/s), `+lookup`/
+`+lookdown` pitch at `cl_pitchspeed` (225°/s), `+klook` suppresses mouse
+look while held, `+strafe` turns the arrows into strafe steps, and
+`+moveup`/`+movedown` drive swim rise/sink and fly vertical. The engine
+`toggle <cvar> [values...]` command landed, so
+`bind <key> "toggle closecaption"` toggles captions. Unit tests in
+modkit-core, hl2-bevy input and hl2-ui pass; workspace validation passes.
+Packaged playtest **not tested**; Windows **not tested**. The
+Keyboard-page backlog row stays partial: `impulse 50` (player squad,
+separate row) and `save quick`/`load quick` (no save system) remain.
+Next: aim assist (P2).
+
 ## O52 replay witnesses (2026-12-16)
 
 On `684bec65` plus this change, the console-map and Station 02 → 03
