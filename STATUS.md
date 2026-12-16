@@ -1,5 +1,18 @@
 # STATUS
 
+## Optimisation-maturity triage (2026-12-16)
+
+Both backlogs were re-audited: all 49 open or partial fidelity rows are classified
+(gap/minor/stale) and none is P0, so optimisation work may proceed, keeping
+Vehicles, Level transitions, AI coordinators, Set-piece spawners,
+Water/Refraction and NPC decision timing ahead when it touches their area. The
+optimisation backlog is re-ranked from the 2026-12-16 baselines (top: O6 pose
+sharing, O33 AI cadence, O9 compiles, O4 render thread, O10 load transient).
+Docs were refreshed against the code (README through validation); historical
+`.wesl` shader names were restored after a bad rename. Metal state-change
+counts, focused GPU pass times and live pacing remain blocked on an
+owner-present foreground session.
+
 ## O53: render-state switch counter (2026-12-16)
 
 A main-pass switch counter (`rendering::switches`) now reports per-frame

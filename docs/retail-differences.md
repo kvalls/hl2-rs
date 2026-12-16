@@ -5,7 +5,8 @@ found by one read-only pass over HL2-RS code against the Source SDK and the inst
 second pass then tried to refute it by searching HL2-RS for an implementation. Items marked
 **partial** survived that check only in part, and the "HL2-RS today" column says which part
 exists. Content counts come from the installed `hl2/maps/*.bsp` entity lumps and VPK
-directories (79 HL2 maps).
+directories (79 HL2 maps). The [2026-12-16 triage](#optimisation-maturity-triage-2026-12-16)
+classifies every open or partial row for optimisation maturity.
 
 Scope and limits: this list compares code, files and two screenshots of one
 d1_trainstation_02 plaza view. It is **not** a playthrough comparison. Episodic, Episode Two
@@ -15,10 +16,14 @@ named in the docs before this sweep.
 
 ## Selecting work
 
-Use [task priority](DESIGN.md#task-priority) across sections. In the current
-graphics scope, continue P1 baked static-prop vertex association after the
-[studio pilot](validation.md#canals-studio-normals-2026-12-14). Keep the
-Station 02 lamp and yard fence at P3 unless wider evidence changes their reach.
+Use [task priority](DESIGN.md#task-priority) across sections. Baked static-prop
+vertex lighting and the [studio pilot](validation.md#canals-studio-normals-2026-12-14)
+are done (2026-12-15). The remaining P1 rendering rows are Bumped diffuse
+lighting, Model envmaps and lighting and Water; the `$phong` extras no installed
+content uses are classified stale in the triage; keep
+the Station 02 lamp and yard fence at P3 unless wider evidence changes their
+reach. The 2026-12-16 triage below decides which open rows stay ahead of
+optimisation.
 
 Follow [Fidelity before optimization](DESIGN.md#fidelity-before-optimization).
 The effort table estimates implementation size. Prioritize visible or behavioral
@@ -37,6 +42,64 @@ This file is the backlog of retail differences. Every agent keeps it current:
 - Partly fixed: `partial (<date>): <what is left>`. Owner decided against it:
   `won't fix (owner, <date>)`.
 - A new difference found while working on something else gets an `open` row with evidence and priority. Resume the active task.
+
+## Optimisation-maturity triage (2026-12-16)
+
+Every open or partial row was re-read against the code and its recorded evidence to decide whether the [optimisation backlog](optimization-backlog.md) can proceed. No row is P0. Class: **gap** = a real player-visible retail difference, kept ahead of optimisation when the work touches its area; **minor** = a minor deferral that can wait behind optimisation; **stale** = already fixed, no longer relevant, or unused by installed content. "Ahead" is per area, not a global gate: the owner runs fidelity and performance work together (2026-12-05 focus), and [Fidelity before optimization](DESIGN.md#fidelity-before-optimization) already requires a matched reference, a representative workload and profiling evidence for each tuning item.
+
+| Row | P | Class | Evidence note (2026-12-16) |
+|---|---|---|---|
+| Most Keyboard-page actions | P2 | minor | Only `save quick` / `load quick` remain, blocked on the save system; the other listed actions route through the console. |
+| No squad HUD or squad command | P2 | gap | HUD panel and `impulse 50` landed; join/order speech, +USE toggle, TargetOrder semantics and autosummon enemy tests remain. |
+| No outro credits | P3 | minor | `RollOutroCredits` absent; the credits map only. |
+| Load/Save Game and Achievements are placeholders | P3 | gap | No save system, so death restarts the map; quick save/load actions and achievements depend on it. |
+| Vehicle hints | P3 | minor | Code-driven jeep and airboat hints are missing; the vehicles themselves are the Vehicles row. |
+| Common console commands | P2 | minor | `bind`, `god`, `kill`, `changelevel`, `cvarlist`, `incrementvar` and others landed; `save` / `load` remain with the save system. |
+| Aim assist | P2 | gap | Five weapons plus the RPG implemented; packaged feel check, vehicle/console sticky aim, the `FL_FLY` exemption, physcannon assist and water rules remain. |
+| Gamepad input and rumble | P2 | gap | No gamepad input: the Gamepad page stores settings with no effect and shakes do not rumble. |
+| Station 02 lamp intensity | P3 | minor | One fixture's brightness and cage; the door stays too bright independently. |
+| Detail props | P2 | minor | Upright sprites draw on 78 maps; model records, fixed and aligned cards, cross/tri shapes, sway and lightstyles remain. |
+| Water | P1 | gap | Full water shading is in; the underwater overlay and 3D-sky reflections remain. Keep ahead of water and refraction tuning. |
+| Ropes and cables | P2 | minor | Sag, parenting and gusts draw; `env_wind`, world collision, `ScrollSpeed` and `Breakable` remain, and motion is not tested. |
+| Bumped diffuse lighting | P1 | gap | 4-page directional lightmaps and flashlight bump are in; animated tangent seams and residual brightness are unverified. |
+| Canals yard fence | P3 | minor | Speckled cutout edges; cause unresolved. |
+| `$phong`, `$rimlight`, `$lightwarptexture` | P1 | stale | `$phong` and the flashlight term landed; no installed base material sets `$rimlight` or a warp texture, so the remainder has no content to show. |
+| Material proxies | P2 | minor | Scrolls and flipbooks landed; the remaining proxies touch few installed materials (some episodic-only or in no installed map). |
+| Refraction | P2 | gap | The main Refract path is in; `$refracttinttextureframe`, `$normalmap2`, `$vertexcolormodulate`, `$masked` and `$fadeoutonsilhouette` remain. Keep ahead of O55 tuning. |
+| Model envmaps and lighting | P1 | gap | Reflections landed; the plaza green light source is open and a native side-by-side is not tested. |
+| Sun and light glows | P2 | minor | Proxy fades, materials and sun occlusion landed; LOD, body, flex and mip differences remain. |
+| Smoke, steam, dust | P2 | minor | The main particle entities are done; heatwave steam, map-wide smoke volumes and precipitation remain. |
+| Sparks and splashes | P2 | minor | Main effects are done; sprite and flaming gibs, gib body groups, impact materials and spark collision remain. |
+| Map-authored env_sprite materials | P2 | minor | Modes 3, 5 and 9 are resolved; opaque/blended modes, frame animation and HDR scale remain. |
+| Eyes and teeth | P2 | gap | EyeRefract uses its Eyes_dx8 fallback; no Teeth shader. |
+| Precipitation | P3 | minor | Absent; the ash around ep1_background01's menu camera is not visible in the owner's retail capture. |
+| Vehicles | P1 | gap | None implemented; airboat in 10 maps, jeep 10, pod 4. Campaign reach. |
+| Saves | P3 | gap | No save system; death restarts the map. 131 autosave triggers in 40 maps. |
+| Level transitions | P1 | gap | Landmark, inventory and global state carry; entities in `trigger_transition` volumes do not (119 in 51 maps). |
+| Mounted guns | P2 | gap | The `func_tank` family is absent; 31 in 11 maps. |
+| Push, teleport and hazard triggers | P2 | minor | Push, teleport, gravity, remove, weapon strip and waterydeath work; leech models and NPC stripping remain. |
+| Fire | P2 | minor | `env_fire`, firesource, firesensor and burning props work; code-made fires, extinguishers, plasma fires and companion fire avoidance remain. |
+| Set-piece spawners | P1 | gap | `env_entity_maker` and canisters are done; launcher smoke trails, canister player impulse and parented crawl-out, and sense-based targeting remain; template-internal I/O is not remapped. |
+| Combine effects | P2 | gap | None of `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner` or `point_hurt`. |
+| Ally and AI coordinators | P1 | gap | `ai_goal_follow`/`lead`/`standoff`, battle lines, the ally manager, the speech filter and `logic_compare` are absent; squad work is active. |
+| Achievements | P3 | minor | None; 83 entities in 50 maps. |
+| Speed and client commands | P2 | minor | `player_speedmod` and `point_clientcommand` work; spawnflags are unset by installed maps and the live check is not tested. |
+| DSP room effects | P2 | minor | Room DSP parses and applies; explosion ear ringing remains; not tested by ear. |
+| Occlusion | P3 | minor | Distance gain only. |
+| Water steps | P2 | minor | Wade steps and swim strokes use owned cues; audible timing needs comparison. |
+| Facing without a `move_yaw` blend | P2 | minor | Only classes that today have no facing target show it (turn lag). |
+| Turn rate per class | P2 | minor | Only `run_all` and `walk_all` are keyed; everything else turns at 450°/s. |
+| Weighted walk/run choice | P3 | minor | The first sequence of an activity always plays. |
+| Blended-motor playback easing | P3 | minor | Not modeled. |
+| Gun aim pose | P2 | minor | Aim/relax landed for Combine, cops and companions; companion aim targets, agitated aim-down and `m_flInteractionYaw` remain; not checked by eye. |
+| Foot IK | P2 | gap | No IK, so feet can float or clip on slopes and stairs; whether installed models carry IK chains is unchecked. |
+| Lowered weapon posture | P2 | gap | Only the RPG lowers out of ammo; friendly-NPC and `LowerWeapon` lowering are absent. |
+| Pistol empty idle and draw | P3 | minor | The SDK never sends these; keep until a retail check. |
+| Holster sequences | P3 | minor | Not loaded; normal switches match. |
+| Viewmodel and NPC shell ejection | P2 | minor | Viewmodel and NPC world weapons eject; floor bounce audio and some NPC captures are not tested. |
+| Explosion scorch marks | P3 | minor | Grenade, SMG1 and RPG scorches landed; explosive-prop and SmallScorch/model captures are not tested. |
+
+Result: the backlog is not fully closed (Vehicles, Level transitions, the AI coordinator family, the remaining set-piece and Water/Refraction work are open), but no open row invalidates the optimisation scenes or the refreshed HEAD baselines. Keep ahead of optimisation where the work touches them: Vehicles, Level transitions, Ally and AI coordinators, Set-piece spawners, Water and Refraction, and the NPC decision rows (O33 must establish retail timing first). Saves and achievements stay P3 by owner priority.
 
 ## Reported in play on 2026-12-06
 
@@ -82,13 +145,13 @@ implemented. The water and grass entries here cover their remaining work.
 | 11 | Pickup history, wall chargers, crates, and resupply | **Done (2026-12-07)**: `HudHistoryResource` pickup history, `item_healthcharger` / `item_suitcharger` wall chargers, and `item_ammo_crate` / `item_item_crate` / `item_dynamic_resupply` (live in-map verification **not tested**). |
 | 12 | Sparks, shooter debris and fire | **Partly done (2026-12-12)**: `env_spark` (SDK think timing, Start/Stop/Toggle/SparkOnce, `DoSpark`, OnSpark, FX_ElectricSpark by magnitude, trail and direction, `sprites/glow01`) and `env_shooter` physics gibs; `env_fire` (heat, spread, fuel, burn damage, inputs and outputs, `fire_01.pcf` systems), `env_firesource`, `env_firesensor`. Remaining: code-made fires (`FireSystem_StartFire`, molotovs), extinguishers, plasma fires. |
 | 13 | Ropes and cables | **Partly done (2026-12-06)**: sagging cables, gusts and parented endpoints. Verify gusts and moving endpoints in motion. Remaining: `env_wind`, world collision, `ScrollSpeed` and `Breakable`. |
-| 14 | Model lighting, `$phong`, rim light and lightwarp | Add the material inputs in separate passes. Keep each variant opt-in and check character and viewmodel lighting. |
+| 14 | Model lighting, `$phong`, rim light and lightwarp | **Partly done (2026-12-16)**: `$phong` on lit models and the flashlight term landed; `$rimlight` and `$lightwarptexture` have no installed base material (see the `$phong`, `$rimlight`, `$lightwarptexture` row). |
 | 15 | Animated material proxies and terrain blends | **Partly done (2026-12-12)**: TextureScroll on `$basetexturetransform`, water normal-map flipbooks, UnlitTwoTexture flipbooks on brushes, generic-shader base flipbooks. Next: MaterialModifyAnimated (docs/DESIGN.md "Material proxies: scrolls and flipbooks"). Terrain blends now support both `$blendmodulatetexture` and `$bumpmap2` (2026-12-13). |
 | 16 | Steam, dust and smoke | **Partly done (2026-12-12)**: `env_steam`, `env_steamjet`, `env_smokestack`, `func_dustmotes` and `func_dustcloud`. Remaining: heatwave steam, map-wide smoke volumes and precipitation. |
 | 17 | Generic glass refraction, then breakable glass | **Partly done (2026-12-05)**: transmission-copy refraction, including frosted glass and tint-textured shields. See Refraction below for the remaining shader features. Breakable pane damage, collision changes and shards remain open. |
-| 18 | Baked static-prop vertex lighting and bumped world lightmaps | Port the VHV decode and vertex association as one slice. Keep directional lightmap decode and shading in another. |
+| 18 | Baked static-prop vertex lighting and bumped world lightmaps | **Static-prop VHV slice done (2026-12-15)**: see the Static prop baked vertex lighting row. Remaining: directional bumped world lightmap verification (the Bumped diffuse lighting row). |
 | 19 | Underwater rendering and planar water reflections | **Partly done (2026-12-13)**: planar world/entity reflections follow the Water detail setting and the material keys. Submerged player views use BSP volume fog with gamma-2.2 distance blending and fog-attenuated projected shadows (`shadow.wesl`). Above-water refractive water (`water.wesl`) uses `CalcWaterFogAlpha` depth encoding from `SOURCE_OPAQUE` opaque geometry and shoreline Fresnel ramping (`$fogenable`). Full underwater overlay and 3D-sky reflections remain. |
-| 20 | Campaign set-piece spawners | Start with the available `env_headcrabcanister` and `env_entity_maker` patterns. Fit them to campaign NPC spawning and entity I/O. |
+| 20 | Campaign set-piece spawners | **Partly done (2026-12-16)**: `env_entity_maker`, `env_headcrabcanister` (flight, skybox phase, smoke trail, landing) and `npc_launcher` pathfollower and homing missiles are implemented; the Set-piece spawners row lists what remains. |
 
 `env_sun` samples static meshes, cutouts and miniature sky geometry, with timed fades and linear HDR scaling. HDR bloom already runs, so any
 bloom changes should come from a native scene comparison. General DSP and sound-mixer
@@ -102,7 +165,7 @@ font scheme and existing command bindings are independent of this port order.
 |---|---|---|---|---|---|
 | HUD and caption fonts come from the wrong scheme | — | The anniversary game reads `hl2_complete/resource/clientscheme.res`: `CloseCaption_Italic` is GorDIN, weight 600. | `hud/font.rs`, `hud.rs`, `hud/key_hint.rs`, and `closecaption.rs` now read `ClientScheme.res` and custom font files through `gameui::resources::Reader` (`hl2_complete` overlay first) and apply `FontInfo.kv` FreeType baseline metrics (`console::fonts::baseline_for`), resolving retail GorDIN weights across HUD labels, weapon selection, key hints, and closed captions. Verified via owned-install font tests and `captions` / `hud` / `power_hud` / `hud_aspect` captures. | Every caption and HUD label; MODLOG 2026-12-14 | done (2026-12-14) |
 | Pickup history (`HudHistoryResource`) | — | `HudHistoryResource` shows fading weapon, ammo and item icons with counts (and `#hl2_AmmoFull` on denied ammo) on each pickup. | Implemented (`crates/hl2-simulation/src/gameplay/pickups.rs`, `crates/hl2-ui/src/hud/history.rs`, `hud_drawhistory_time`): emits `PickupEvent`s, parses `scripts/HudLayout.res`, `scripts/hud_textures.txt`, `scripts/weapon_*.txt` and `#hl2_AmmoFull`, handles 5-row bottom-up wrap, `AmmoDenied` half-life/replacement and fade; live visual pickup overlay capture **not tested**. | Every pickup; README "History ... panels"; MODLOG "Pickup history HUD (`HudHistoryResource`, `PickupEvent`, `hud_drawhistory_time`)" | done (2026-12-07) |
-| Most Keyboard-page actions do nothing when bound (**partial**) | P2 | `kb_act.lst` actions run as console commands: `+zoom`, `phys_swap`, `impulse 50`, caption toggle, `jpeg`, `save quick` / `load quick`, `pause`, `+moveup`, `+klook`. | `input.rs` and console commands now route `+zoom`, `phys_swap`, `jpeg` (`F5`), and `pause` (`Pause`) alongside movement, jump, duck, sprint, walk, use, reload, last weapon, weapon cycling, slots, attacks, and `impulse 100`. The keyboard-look set landed 2026-12-16: `+moveup`/`+movedown` swim/fly vertical, `+left`/`+right` turn at `cl_yawspeed`, `+lookup`/`+lookdown` pitch at `cl_pitchspeed`, `+klook` suppresses mouse look while held, `+strafe` makes the arrows strafe, and the engine `toggle` command makes `bind <key> "toggle closecaption"` work. `impulse 50` landed with the player-squad slice (row below). Remaining `save quick` / `load quick` remain open (no save system). | Options > Keyboard; MODLOG 2026-12-14 | partial (2026-12-14) |
+| Most Keyboard-page actions do nothing when bound (**partial**) | P2 | `kb_act.lst` actions run as console commands: `+zoom`, `phys_swap`, `impulse 50`, caption toggle, `jpeg`, `save quick` / `load quick`, `pause`, `+moveup`, `+klook`. | `input.rs` and console commands now route `+zoom`, `phys_swap`, `jpeg` (`F5`), and `pause` (`Pause`) alongside movement, jump, duck, sprint, walk, use, reload, last weapon, weapon cycling, slots, attacks, and `impulse 100`. The keyboard-look set landed 2026-12-16: `+moveup`/`+movedown` swim/fly vertical, `+left`/`+right` turn at `cl_yawspeed`, `+lookup`/`+lookdown` pitch at `cl_pitchspeed`, `+klook` suppresses mouse look while held, `+strafe` makes the arrows strafe, and the engine `toggle` command makes `bind <key> "toggle closecaption"` work. `impulse 50` landed with the player-squad slice (row below). Remaining `save quick` / `load quick` remain open (no save system). | Options > Keyboard; MODLOG 2026-12-14 | partial (2026-12-16): only `save quick` / `load quick` remain, with the save system |
 | Suit zoom (`+zoom`, `HudZoom`) | — | `+zoom` / `toggle_zoom` with the suit narrows FOV to `25°` (`0.4` s in / `0.2` s out), suppresses attacks, scales zoomed mouse sensitivity, fades QuickInfo out (`0.25` s), and draws `HudZoom` darkened `vgui/zoom` corners, concentric circles, and dashes. | Implemented across `crates/hl2-simulation/src/gameplay/suit_zoom.rs`, `crates/hl2-ui/src/{config.rs,console/commands/cheats.rs,hud/quick_info.rs,hud/zoom.rs}`, and `crates/hl2-bevy/src/{input.rs,gameplay/weapons_stage.rs,canvas_renderer/game_hud.rs}` (default `+zoom -> KeyZ`, `toggle_zoom` console command, unit + owned-asset tests + `d1_trainstation_02` visual capture `[59.84°, 41.83°] -> [18.88°, 3.00°]`). | MODLOG 2026-12-14 | done (2026-12-14) |
 | No squad HUD or squad command | P2 | `HudSquadStatus` shows followers; `impulse 50` sends or recalls the player squad. | Slice 1 (2026-12-16): player-squad membership (authored `player_squad`, `SF_CITIZEN_FOLLOW`, autosquad evaluation with cap/stragglers) and the follow behavior landed (`ai/humanoid/follow.rs`, `ai/runtime/squads.rs`). Slice 2: `impulse 50` queues SEND/FOLLOW/TOGGLE with the double-tap window, transient autosummon (simplified), and the `UseDeny` denial. Slice 3: `HudSquadStatus` panel (member/medic icons, FOLLOWING line, fades). Remaining: join/order speech, +USE toggle, TargetOrder semantics, autosummon enemy tests. | `player_squad` in 8 maps; [bounded plan](DESIGN.md#player-squad-slice-1-membership-and-follow-2026-12-16) | partial (2026-12-16) |
 | No outro credits | P3 | `env_credits` `RollOutroCredits` scrolls `scripts/credits.txt` in `HudCredits`. | Only intro credits and the logo (`entities/inputs/env.rs` notes "RollOutroCredits is not in"). | d3_breen_01, credits; code comment only | open |

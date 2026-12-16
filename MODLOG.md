@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Documentation and backlog audits
+
+- Agent/model — OpenCode, subq-savant-1.4-free, with two general subagents (documentation audit; backlog maturity refresh); the parent reviewed, corrected and committed.
+- Changed — README.md, AGENTS.md (Rapier 0.36.1) and 13 docs: stale paths, commands, versions and statuses corrected; docs/retail-differences.md gains a 49-row optimisation-maturity triage; docs/optimization-backlog.md gains a 2026-12-16 re-rank (O6 and O4 to P2, O48 to P3, O31 partly done, blocked/deferred lists); DESIGN records squad slice 3 and the canister status updates; gameui, bevy-migration, features, chapter-selection, plugins, non-retail-features, performance, validation and objectives-backlog refreshed.
+- Why — Keep the docs relevant after the recent fidelity slices, and confirm the fidelity backlog is mature enough to proceed with optimisation work.
+- Tested how — Text-only checks on macOS: `scripts/checks/architecture.py` and repository validation (tests, strict Clippy, fmt, isolation, AGENTS.md budget). No game run; Windows **not tested**.
+- Result — No P0 fidelity row; optimisation can proceed per area, with Vehicles, Level transitions, AI coordinators, Set-piece spawners, Water/Refraction and NPC decision timing kept ahead when the work touches them. Review rejected one class of edits: historical `.wesl` shader names had been renamed to `.wgsl`, and were restored (the shaders became `.wesl` on 2026-11-23).
+- Still broken or not tested — Metal state-change counts, focused GPU pass times and live pacing still need an owner-present foreground session; docs/validation.md has no entries yet for the newest slices.
+- Next — O6 pose sharing (now P2) or O33 native AI cadence.
+
 ## 2026-12-16 — O40: Scene::tick sampled, scan restructure deferred
 
 - Agent/model — OpenCode, subq-savant-1.4-free (measurement, docs).

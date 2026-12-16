@@ -11,7 +11,9 @@ vertical and viewmodel FOV sliders, viewmodel tweak controls and menu background
 debug controls. It is the user-facing reference; the sections below retain the
 implementation detail and historical validation. Those features have since moved to
 optional plugins ([plugins](plugins.md)), so older sections may name core types and paths
-that now differ, such as `AspectRatio::Flexible` and `video.flexible_aspect`.
+that now differ, such as `AspectRatio::Flexible` and `video.flexible_aspect`. A
+section's present-tense statements describe the state at its date; current behavior is
+in README.md and [retail differences](retail-differences.md).
 
 ## 0. Conventions for UI, HUD and localization work
 
@@ -775,11 +777,12 @@ Not tested: live keyboard/mouse play in the packaged build (movement scripts byp
 so the binding path is covered by unit tests only), hearing the music volume and focus mute,
 startup in full screen or No Border, Windows and Linux.
 
-## 9. Unfinished work (paused 2026-10-11)
+## 9. Unfinished work
 
-The ordered list of remaining GameUI work (gamma, HDR modes, captions,
-audio setup/language, gamepad, placeholders, untested platforms) is kept in
-[STATUS.md](../STATUS.md) under "Current session: GameUI".
+Remaining GameUI work is tracked by the Options development-status hints in this file and by
+[retail differences](retail-differences.md); the earlier session list in STATUS.md is no longer
+maintained. Open items include gamepad input, some stored-only audio settings, chapter
+progress locking and intro movies; platform behavior not exercised here stays **not tested**.
 
 ## 10. Resolution, display mode and scaling (2026-10-11)
 
@@ -1768,7 +1771,8 @@ Aim-Assist: the SDK has the old single-player autoaim (`sk_autoaim_mode`, `sk_au
 and `server.dll` also carry `m_autoaim_mode`, `m_autoaim_scale`, magnetism and dampening cvars
 (`m_autoaim_magnetism`, `m_autoaimdampen*`) that the SDK does not have, and the Options page writes
 those. How Basic and Enhanced map onto them, and their defaults, cannot be read from the SDK or the
-layouts, so the option stays unimplemented. It is also gameplay work outside the current UI scope.
+layouts, so this slider stays unimplemented. The SDK's single-player bullet/RPG autoaim is
+implemented separately from this slider (`crates/hl2-simulation/src/autoaim.rs`, 2026-12-16).
 
 ### 23a. Video > HDR (`mat_hdr_level`) implemented (2026-10-24)
 
@@ -2027,5 +2031,5 @@ material thumbnails supply its content through the HL2 adapter. The reusable
 `source_ui::card_browser` owns paging, selection, focus, placement and drawing. Start New Game submits the selected
 chapter's first map with explicit game identity to the asynchronous loader.
 Cancel/Escape preserve the menu category/background. All discovered chapters are
-selectable; progress locking, commentary and intro movies are unfinished. Detailed
+selectable; progress locking and intro movies are unfinished. Detailed
 evidence, resource precedence, controls and limitations: [chapter-selection.md](chapter-selection.md).

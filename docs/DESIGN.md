@@ -4255,6 +4255,20 @@ themselves (SDK defaults as constants). Verification: synthetic tests
 (send goal point, double-press recall, deny without squad); packaged
 SEND staging **not tested**.
 
+### Slice 3: HudSquadStatus (2026-12-16)
+
+`hl2-ui::hud::squad` draws the SDK `HudSquadStatus` panel while the player is suited and
+alive, after the numeric panels: 'M' medic glyphs then 'C' member glyphs in HudNumbers at
+the class-default insets (no installed `.res` override), the localized FOLLOWING line
+(`#Valve_Hud_SQUAD_FOLLOWING`), 0.4 s fades and a departed-member ghost. The stationed line
+stays hidden because transient commands are on (`player_squad_transient_commands`, SDK
+default 1, held constant). Inputs are `player_squad_status`'s commandable/medic counts and
+representative follow mode; colors are the class defaults (255 220 0 160). Verification:
+a synthetic status-count test, packaged `d3_c17_10a` captures showing the panel at the
+top-left SDK position, workspace validation. Add/leave flash animations, the
+SquadMemberDied message distinction, medic behavior and the stationed-line cvar remain
+deferred.
+
 ## Canister skybox flight phase (2026-12-16)
 
 Slice 2 of the canister deferrals (the broken-model swap, hatch animation
@@ -4279,12 +4293,12 @@ the world model swap through the existing `model_swaps` queue; a new
 system that toggles the draws between the miniature-sky layer (4,
 `SkyDraw`) and the world layer (`PvsDraw`) after the swap rebuild. Strikes,
 incoming sound and the proximity detonate run only in the world segment.
-Deferred as before: smoke trails (the SDK trail's skybox hand-off comes
-with them), the parabola orientation basis, player impulse, parented
-crawl-out, detonation effects. Verification: synthetic-scene tests for the
+Deferred as before: the parabola orientation basis, player impulse,
+parented crawl-out, detonation effects (smoke trails landed afterwards,
+2026-12-16). Verification: synthetic-scene tests for the
 phase timings/model swaps/refire count, the owned Canals 05 test extended
 for the phase flags, workspace validation; a packaged skybox streak
-capture is **not tested** in this slice.
+capture passed later (2026-12-16).
 
 ## npc_launcher bounded plan (2026-12-16)
 

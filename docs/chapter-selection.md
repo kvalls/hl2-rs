@@ -95,6 +95,7 @@ release. Chapter labels and textures persist while closed; ellipsized titles are
 prepared once, and input/draw do no asset reads or chapter-list allocations.
 
 Resource-driven controls and thumbnails are implemented. Retail scrolling animation,
-progress locking, commentary options, intro movies, save overwrite confirmation
-and controller/GamepadUI variants are **not implemented** by this change. Chapter
+progress locking, intro movies, save overwrite confirmation
+and controller/GamepadUI variants are **not implemented** by this change (commentary
+options were added later; see [gameui.md](gameui.md)). Chapter
 start selection does not establish campaign playthrough parity.

@@ -25,7 +25,8 @@ Apple M1 Pro, macOS Metal, release build with `--profile`, headless
 `stages` captures at 3456x2168 with the installation's remembered
 (maxed) settings, one view per frame: static spawn (900 frames),
 `mixed-crowd.json` (574 frames, the script ends first) and
-`plaza-crowd.json` (360). The new switch counter walks the main 3D pass
+`plaza-crowd.json` (360). The new switch counter (`rendering::switches`, reported as
+`render_switches` in the `--profile` diagnostics JSON) walks the main 3D pass
 phases after sorting and batching and counts per frame, exactly where
 the tracked pass would issue them, the binned phases' batch sets and
 bins (opaque, alpha mask) and the sorted phases' draws and pipeline,

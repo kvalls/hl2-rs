@@ -1,8 +1,9 @@
 # Objectives backlog
 
 The [December playtest](non-retail-features.md#debug-objectives-timed-playtests)
-covers playable changes from `968d4c3c` through `012cd179` inclusive. Its 47 manual
-cards and five automatic checks run in route order to limit map changes.
+covers playable changes from `968d4c3c` through `012cd179` inclusive. The current plan
+(`cfg/playtest_14_12_26.json`) has 45 manual cards and six automatic checks; they run
+in route order to limit map changes.
 Keep visual and audio judgments manual even when a predicate can verify setup.
 
 | Priority | Cards | Smallest useful check |
