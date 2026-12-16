@@ -33,9 +33,13 @@ pub fn physical_pickup(class: &str) -> bool {
     (class.starts_with("weapon_") && class != "weapon_bugbait") || supply_model(class).is_some()
 }
 
-/// The canister's world model (SDK `ENV_HEADCRABCANISTER_MODEL`, set at launch).
+/// The canister's world model (SDK `ENV_HEADCRABCANISTER_MODEL`, set at launch) and the
+/// broken model it swaps to on landing (SDK `ENV_HEADCRABCANISTER_BROKEN_MODEL`).
+pub const CANISTER_MODEL: &str = "models/props_combine/headcrabcannister01a.mdl";
+pub const BROKEN_CANISTER_MODEL: &str = "models/props_combine/headcrabcannister01b.mdl";
+
 pub fn canister_model(class: &str) -> Option<&'static str> {
-    (class == "env_headcrabcanister").then_some("models/props_combine/headcrabcannister01a.mdl")
+    (class == "env_headcrabcanister").then_some(CANISTER_MODEL)
 }
 
 /// Default world models for wall-mounted chargers (`MOVETYPE_NONE`, `SOLID_VPHYSICS`).

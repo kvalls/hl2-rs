@@ -4,9 +4,10 @@
 
 Apple M1 Pro, macOS Metal. Muted `--profile` release captures on
 `d1_trainstation_02` (SMG raised, flashlight on, 150 ticks), before/after
-by shader stash cycle. The term runs only inside `SOURCE_PHONG` draws
-(four Station 02 materials) plus one pow per beam-lit fragment while the
-flashlight is on.
+by shader stash cycle. The specular add runs only inside `SOURCE_PHONG`
+draws (four Station 02 materials); the shared `flashlight()` computes the
+pow for beam-lit fragments generally but only `SOURCE_PHONG` consumption
+uses it.
 
 | Run | Mean / p95 `frame_total` (ms) | Samples |
 |---|---|---|

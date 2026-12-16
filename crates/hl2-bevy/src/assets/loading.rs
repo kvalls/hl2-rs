@@ -425,7 +425,7 @@ fn prepare_models(
         .iter()
         .any(|e| e.class() == "env_headcrabcanister")
     {
-        let broken = "models/props_combine/headcrabcannister01b.mdl";
+        let broken = source_assets::models::BROKEN_CANISTER_MODEL;
         let key = format!("{broken}#0");
         if !world.rigs.contains_key(&key) {
             let wanted: std::collections::BTreeSet<String> = ["open", "idle_open", "idle_closed"]

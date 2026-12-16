@@ -3,9 +3,9 @@
 //! entry point to a traced impact point, an explosive landing, the `open` hatch sequence,
 //! and headcrabs leaving one by one. Inputs queue on `Scene::canister_inputs` and run in
 //! [`tick`] with physics; crab spawns queue as `CrabRequest`s for the host's maker creation
-//! flow. Deferred (recorded in docs/DESIGN.md): the skybox flight phase, smoke trails, the
-//! broken-model swap and landed collision, the player velocity impulse, and the parented
-//! CrawlFromCanister.
+//! flow. Deferred (recorded in docs/DESIGN.md): the skybox flight phase, smoke trails,
+//! landed collision, the player velocity impulse, the parented CrawlFromCanister, and
+//! detonation effects.
 use crate::entities::{named, number, Scene, State};
 use crate::physics::Physics;
 use crate::projectiles::{Attacker, Damage, DamageTarget};
@@ -360,11 +360,10 @@ impl HeadcrabCanisters {
             )
         };
         scene.states[id].origin = impact;
-        // SDK SetLanded swaps to the broken model.
+        // SDK SetLanded swaps to the broken model; AfterLanding is a looping patch.
         scene
             .model_swaps
-            .insert(id, "models/props_combine/headcrabcannister01b.mdl".into());
-        Self::sound(scene, id, "HeadcrabCanister.AfterLanding", impact);
+            .insert(id, source_assets::models::BROKEN_CANISTER_MODEL.into());
         let mut landing: SoundRequest = "HeadcrabCanister.AfterLanding".into();
         landing.origin = Some(impact);
         landing.emitter = Some(crate::sounds::entity_emitter(id));
@@ -501,7 +500,7 @@ impl HeadcrabCanisters {
             // Pre-landed at spawn: the broken model from the first tick (SDK Landed).
             scene
                 .model_swaps
-                .insert(id, "models/props_combine/headcrabcannister01b.mdl".into());
+                .insert(id, source_assets::models::BROKEN_CANISTER_MODEL.into());
             self.finish_opening(world, scene, id);
         }
         if let Some(at) = self.canisters[&id].open_done_at {

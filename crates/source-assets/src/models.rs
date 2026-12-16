@@ -323,7 +323,10 @@ mod entity_rigs;
 mod geometry;
 mod pickups;
 mod prefetch;
-pub use pickups::{canister_model, charger_model, crate_model, physical_pickup, supply_model};
+pub use pickups::{
+    BROKEN_CANISTER_MODEL, CANISTER_MODEL, canister_model, charger_model, crate_model,
+    physical_pickup, supply_model,
+};
 mod prop_data;
 mod root_motion;
 mod static_props;
