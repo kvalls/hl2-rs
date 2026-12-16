@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — HEAD baseline reprofile for O1/O4/O55 (measurement only)
+
+- Agent/model — OpenCode, muse-ember-1.1-free (captures, docs).
+- Changed — Documentation only: `docs/performance.md` gains the 2026-12-16 HEAD baseline section (static spawn, `quiet.json`, `mixed-crowd.json`, plus O55's `door-glass`/`shield-barricade` scenes) from stamped `capture.py headless` runs at `dfd8b7a0` (maxed Retina 3456x2168, `--item O1`/`O4`/`O55`). No code change.
+- Why — Optimisation maturity: the last full baselines date from late November; every tuning decision now measures against these numbers first (fidelity-before-optimization: no tuning without a matched baseline and the item's Measure scene).
+- Tested how — `capture.py headless --mode pacing/stages` at maxed Retina: static spawn `frame_total` 17.32 ms mean (449 samples, `render_graph` 15.33 — includes the profiler GPU fence wait, see O48), quiet 17.32/15.30, mixed-crowd 33.02/29.65 with `fixed_simulation` 3.53 ms/tick at ≈2.3 ticks/frame, door-glass 37.80/35.62, shield-barricade 30.73/28.25. Idle GPU at capture 4% (stamp). GPU per-pass times **not tested** (headless pacing attached no Metal intervals; live `pacing` needs an owner-present foreground session); Windows **not tested**.
+- Result — Current-HEAD baselines for O1/O4/O55 recorded with capture stamps (`executable_sha256`, args, backlog item/measure) under `artifacts/perf-traces/20261216-*`.
+- Still broken or not tested — GPU per-pass attribution (Metal trace attach to a headless run is the next measurement step for O55), live pacing, Windows.
+- Next — O55 GPU copy-cost measurement (Metal attach), then the cheaper-copy experiment if the cost confirms; landed canister collision in parallel scope.
+
 ## 2026-12-16 — O52 replay witnesses for console-map and campaign transitions
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

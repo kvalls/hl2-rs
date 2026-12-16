@@ -1,5 +1,28 @@
 # Performance measurements - 2026-10-05
 
+## HEAD baseline reprofile (2026-12-16, O1/O4)
+
+Apple M1 Pro, macOS Metal, release `dfd8b7a0` (plugins advanced-options,debug-tools),
+`capture.py headless` at 3456x2168 stamped `--item O1`/`O4`. Headless
+`render_graph` includes the profiler's GPU fence wait (see O48), so these CPU
+stage means are not directly comparable with the windowed history; they are
+the consistent baseline for future A/B on this capture path. Idle GPU at
+capture: 4% device (stamp), swap 932 MB.
+
+| Scene | frame_total mean/p95 (ms) | render_graph mean | fixed_simulation mean | Samples |
+|---|---|---|---|---|
+| Static spawn (pacing mode) | 17.32 / 18.11 | 15.33 | 0.99 (525) | 449 |
+| quiet.json | 17.32 / 18.21 | 15.30 | 0.97 (430) | 368 |
+| mixed-crowd.json | 33.02 / 35.61 | 29.65 | 3.53 (1034, ≈2.3 ticks/frame) | 458 |
+
+Crowd detail: `sim_ai` 0.66 ms/tick, `animation` 1.10, `shadows` 0.79,
+`render_assets` 0.83, `render_prepare` 1.03, `sim_physics` 1.02/tick.
+Captures: `artifacts/perf-traces/20261216-024919-baseline-static-20261216`,
+`20261216-025026-baseline-quiet-20261216`,
+`20261216-025039-baseline-crowd-20261216`. GPU per-pass times **not tested**
+(headless pacing produced no Metal intervals; live `pacing` needs an
+owner-present foreground session). Windows runtime **not tested**.
+
 ## Flashlight specular term (2026-12-16)
 
 Apple M1 Pro, macOS Metal. Muted `--profile` release captures on
