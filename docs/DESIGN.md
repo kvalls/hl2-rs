@@ -3914,6 +3914,54 @@ retail too), and a packaged `ent_fire` run creates exactly one runtime
 entity over control with the crate visible below the maker. Remaining in
 the row: `env_headcrabcanister` and `npc_launcher`.
 
+### env_headcrabcanister (bounded plan, 2026-12-16)
+
+Slice 1 of the remaining spawners. Installed census: 27 canisters in 6
+maps (FlightSpeed 2000–4000, FlightTime 0.5–5 s, HeadcrabCount 0–6,
+Damage/DamageRadius, SmokeLifetime); about ten are START_IMPACTED
+(pre-landed set pieces whose crabs leave on map I/O). Retail (Source SDK
+`game/server/hl2/env_headcrabcanister.cpp` + `game/shared/hl2/
+env_headcrabcanister_shared.cpp`): at spawn the impact point is traced from
+the entity (or its own origin with LAND_AT_INITIAL_POSITION, or the
+LaunchPositionName target); FireCanister places it at the world-entry
+point (up-forward trace) and flies a parametric course — straight at
+FlightSpeed, or a solved parabola from a launch position — spinning at
+90°/s, with a smoke trail, an incoming whistle inside one second of
+impact, swept entity strikes, then Detonate (blast damage with the
+inner-radius falloff, physics force, player impulse, screen shake,
+explosion effects, `OnImpacted`), Landed (broken model, static physics,
+smoke, AfterLanding sound), the `open` sequence to `idle_open`
+(`OnOpened`), and headcrabs crawling from the `headcrab` attachment one
+every 1–2 s after a 3 s delay.
+
+Slice 1 implements the flight, impact damage, landing, opening and crab
+spawning in a `headcrab_canisters` subsystem ticked with physics from the
+host (inputs queued on the scene, like the makers): entry/impact traces,
+straight and parabola courses with spin, swept-strike damage/force,
+detonate damage/shake/outputs, the open animation timed by the model's
+`open` sequence, and headcrab copies through the maker creation flow
+(parented crawl-out deferred: crabs spawn at the attachment with
+FALL_TO_GROUND). Deferred and recorded: the skybox flight phase (canisters
+pop in at the world-entry point instead of streaking in the 3D sky; the
+skybox-only refire loop is not implemented), smoke trails and landed
+smoke, the broken-model swap and landed static collision, the player
+velocity impulse (no simulation→host channel), CrawlFromCanister parenting,
+and the explosion/Dust effects at detonation.
+
+Verification: synthetic-scene tests (flight lands on the traced impact at
+FlightTime, detonate damage falloff, open output, crab count) and an owned
+test over a real START_IMPACTED canister (`d2_coast_01` shanty pods) plus a
+packaged `ent_fire … FireCanister` capture. `npc_launcher` (6 entities in
+2 maps, missile turrets) stays open behind this row.
+
+Status (2026-12-16): slice 1 done (MODLOG "env_headcrabcanister flights,
+landings and crab release"). The owned staging is `d1_canals_05` (14
+canisters; shanty_3 releases on input, shanty_1 completes the full
+FireCanister→Open→SpawnHeadcrabs loop). The `open`/`idle_open` sequences
+live on the broken model `headcrabcannister01b.mdl`, so the hatch
+animation waits on the model-swap slice (precache 01b at map load, swap
+instance and rebuild the draw at landing, wanted clips for 01b).
+
 ## Studio lighting reference selection (2026-12-14)
 
 For the first fidelity pilot, verify the inputs before drawing conclusions from

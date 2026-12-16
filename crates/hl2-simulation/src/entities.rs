@@ -493,6 +493,10 @@ pub struct Scene {
     pub entity_maker_inputs: Vec<(usize, String, String)>,
     /// env_entity_makers and their queued template copies.
     pub entity_makers: entity_maker::EntityMakers,
+    /// env_headcrabcanister inputs for `headcrab_canisters` (target, lowercase input).
+    pub canister_inputs: Vec<(usize, String)>,
+    /// env_headcrabcanisters in flight, landed and opening.
+    pub canisters: crate::headcrab_canisters::HeadcrabCanisters,
     /// point_spotlights: which are lit and their beams (DESIGN 14t).
     pub spotlights: crate::point_spotlight::Spotlights,
     pub shakes: crate::screen_shake::ScreenShakes,

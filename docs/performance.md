@@ -1,5 +1,19 @@
 # Performance measurements - 2026-10-05
 
+## env_headcrabcanister tick (2026-12-16)
+
+Apple M1 Pro, macOS Metal. Muted `--profile` release captures on
+`d1_canals_05` (eye `[5068,900,-200]`, 220 ticks), control vs
+`ent_fire cannister_shanty_3 SpawnHeadcrabs`. The subsystem scans its
+canister map per tick (14 entries) and traces only on fire/impact ticks.
+
+| Run | Mean / p95 `frame_total` (ms) | Samples |
+|---|---|---|
+| Control | 20.61 / 25.50 | 19 |
+| SpawnHeadcrabs | 20.57 / 25.17 | 17 |
+
+Sample counts are small; recorded as no large regression only.
+
 ## env_entity_maker tick (2026-12-16)
 
 Apple M1 Pro, macOS Metal. Muted `--profile` release captures on

@@ -33,6 +33,11 @@ pub fn physical_pickup(class: &str) -> bool {
     (class.starts_with("weapon_") && class != "weapon_bugbait") || supply_model(class).is_some()
 }
 
+/// The canister's world model (SDK `ENV_HEADCRABCANISTER_MODEL`, set at launch).
+pub fn canister_model(class: &str) -> Option<&'static str> {
+    (class == "env_headcrabcanister").then_some("models/props_combine/headcrabcannister01a.mdl")
+}
+
 /// Default world models for wall-mounted chargers (`MOVETYPE_NONE`, `SOLID_VPHYSICS`).
 pub fn charger_model(class: &str) -> Option<&'static str> {
     Some(match class {

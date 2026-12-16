@@ -1,5 +1,47 @@
 # Local validation — 2026-10-05
 
+## env_headcrabcanister flights, landings and crab release (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/hl2/
+env_headcrabcanister.cpp` + shared flight): FireCanister places the
+canister at the world-entry point and flies the parametric course to the
+traced impact in FlightTime (spin 90°/s, incoming whistle inside one
+second, swept entity strikes), detonates (`OnImpacted`, blast damage with
+the 0.25 inner-radius falloff, physics force, shake), lands (broken
+model, static, smoke), plays `open` to `idle_open` (`OnOpened`), and
+releases headcrabs from the `headcrab` attachment after 3 s, then every
+1–2 s. START_IMPACTED canisters are already landed; WAIT_FOR_INPUT flags
+gate opening and crab release behind map inputs.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`headcrab_canisters`, 2/2): FlightTime-1 s flight from z 800
+  lands on the traced ground impact with OnImpacted counted, opens after
+  the sequence-length fallback, and releases both crabs (class
+  npc_headcrab); the START_IMPACTED | WAIT_FOR_INPUT_TO_SPAWN test holds
+  its crab until the input.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `d1_canals_05` loads 14 canisters, all with the world model instance;
+  pre-landed `cannister_shanty_3` is visible and releases a crab on
+  SpawnHeadcrabs; `cannister_shanty_1` completes
+  FireCanister→land→Open→SpawnHeadcrabs with launched/detonated counted.
+- Packaged: muted release runs on `d1_canals_05` from eye
+  `[5068,900,-200]`, yaw 90, pitch −20, with and without
+  `sv_cheats 1; ent_fire cannister_shanty_3 SpawnHeadcrabs` (220 ticks):
+  the ent_fire run queues and creates both crabs (diagnostics crabs=2,
+  runtime ids allocated) and the landed canister is visible in the shanty;
+  `frame_total` mean 20.61 → 20.57 ms, p95 25.50 → 25.17 ms on 17–19
+  samples (inconclusive beyond no large regression).
+
+Remaining unknowns: the skybox flight phase and skybox-only refires are
+not implemented (canisters pop in at the entry point); smoke trails and
+landed smoke, the broken-model swap (the `open` sequences live on
+`headcrabcannister01b.mdl`, so the hatch animation is not yet shown —
+opening still runs on the timing fallback), landed static collision, the
+player velocity impulse, the parented CrawlFromCanister (crabs spawn at
+the attachment instead), and detonation effects; native side-by-side and
+Windows **not tested**.
+
 ## env_entity_maker template spawns (2026-12-16)
 
 Expected retail behavior (Source SDK `game/server/env_entity_maker.cpp`):

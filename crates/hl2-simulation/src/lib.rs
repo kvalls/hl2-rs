@@ -40,6 +40,7 @@ pub mod gibs;
 pub mod globals;
 pub mod grab;
 pub mod halo_visibility;
+pub mod headcrab_canisters;
 pub mod impact_damage;
 pub mod lightstyles;
 pub mod muzzle_effects;

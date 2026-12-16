@@ -1548,6 +1548,93 @@ mod owned_frag_replay {
 
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_canals05_canisters_open_and_release() {
+        use glam::Vec3;
+        use hl2_simulation::headcrab_canisters;
+        use hl2_simulation::physics::Physics;
+        let root = source_assets::install::discover().unwrap();
+        let mut loaded = super::load(&root, "hl2", "d1_canals_05").unwrap();
+        let world = loaded.world.clone();
+        let mut physics = Physics::new(&world);
+        let by_name = |name: &str| {
+            world
+                .entities
+                .iter()
+                .position(|e| {
+                    e.get("targetname")
+                        .is_some_and(|t| t.eq_ignore_ascii_case(name))
+                })
+                .unwrap_or_else(|| panic!("{name} in d1_canals_05"))
+        };
+        let mut run = |scene: &mut hl2_simulation::entities::Scene, ticks: usize| {
+            for _ in 0..ticks {
+                scene.tick(&world, Vec3::splat(9999.), 0.015);
+                headcrab_canisters::tick(&world, scene, &mut physics, Vec3::splat(9999.), 0.015);
+            }
+        };
+        run(&mut loaded.gameplay.scene, 5);
+        // Every canister carries the world model (hidden until launched or pre-landed).
+        let canisters: Vec<usize> = world
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.class() == "env_headcrabcanister")
+            .map(|(id, _)| id)
+            .collect();
+        assert!(canisters.len() >= 10, "{} canisters", canisters.len());
+        for &id in &canisters {
+            let model = world
+                .model_instances
+                .iter()
+                .find(|i| i.entity == Some(id))
+                .map(|i| i.model.as_str());
+            assert_eq!(
+                model,
+                Some("models/props_combine/headcrabcannister01a.mdl"),
+                "canister {id} model"
+            );
+        }
+        let scene = &loaded.gameplay.scene;
+        assert!(
+            scene.canisters.requests.is_empty(),
+            "gated canisters hold their crabs"
+        );
+        // cannister_shanty_3 is START_IMPACTED + WAIT_FOR_INPUT_TO_SPAWN_HEADCRABS.
+        let shanty3 = by_name("cannister_shanty_3");
+        assert!(scene.states[shanty3].visible, "pre-landed canister shows");
+        let scene = &mut loaded.gameplay.scene;
+        scene.send_named("cannister_shanty_3", "SpawnHeadcrabs", "", 0.);
+        run(scene, 5);
+        let requests = &scene.canisters.requests;
+        assert_eq!(requests.len(), 1, "{requests:?}");
+        assert_eq!(requests[0].class, "npc_headcrab");
+        assert_eq!(requests[0].canister, shanty3);
+        // cannister_shanty_1 (WAIT_FOR_INPUT_TO_OPEN | WAIT_FOR_INPUT_TO_SPAWN_HEADCRABS)
+        // flies on FireCanister, then needs Open and SpawnHeadcrabs inputs in order.
+        let shanty1 = by_name("cannister_shanty_1");
+        let flight: f32 = world.entities[shanty1]
+            .get("FlightTime")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(5.);
+        scene.send_named("cannister_shanty_1", "FireCanister", "", 0.);
+        run(scene, ((flight + 2.0) / 0.015) as usize);
+        assert!(scene.states[shanty1].visible, "launched canister shows");
+        scene.send_named("cannister_shanty_1", "OpenCanister", "", 0.);
+        run(scene, 100);
+        let before = scene.canisters.requests.len();
+        scene.send_named("cannister_shanty_1", "SpawnHeadcrabs", "", 0.);
+        run(scene, 10);
+        assert!(
+            scene.canisters.requests.len() > before,
+            "crabs released after open + spawn inputs: {:?}",
+            scene.canisters.requests
+        );
+        assert!(scene.canisters.diagnostics.launched >= 1);
+        assert!(scene.canisters.diagnostics.detonated >= 1);
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_frag_throws_follow_native_samples() {
         let root = source_assets::install::discover().unwrap();
         let loaded = super::load(&root, "hl2", "d1_trainstation_02").unwrap();

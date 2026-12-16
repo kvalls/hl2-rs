@@ -323,7 +323,7 @@ mod entity_rigs;
 mod geometry;
 mod pickups;
 mod prefetch;
-pub use pickups::{charger_model, crate_model, physical_pickup, supply_model};
+pub use pickups::{canister_model, charger_model, crate_model, physical_pickup, supply_model};
 mod prop_data;
 mod root_motion;
 mod static_props;
@@ -386,6 +386,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
             && !matches!(
                 entity.class(),
                 "cycler_actor"
+                    | "env_headcrabcanister"
                     | "prop_physics"
                     | "prop_physics_multiplayer"
                     | "prop_physics_override"
@@ -418,6 +419,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
             .or_else(|| supply_model(entity.class()))
             .or_else(|| charger_model(entity.class()))
             .or_else(|| crate_model(entity))
+            .or_else(|| canister_model(entity.class()))
             .or(default_model)
         {
             let model_path = model.replace('\\', "/");
@@ -451,6 +453,8 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     || physical_pickup(entity.class())
                     || charger_model(entity.class()).is_some()
                     || crate_model(entity).is_some())
+                    // Dormant canisters are SOLID_NONE until launched (SDK Spawn).
+                    && entity.class() != "env_headcrabcanister"
                     && entity.class() != "prop_ragdoll"
                     // CRagGib::Spawn: FSOLID_NOT_SOLID, then a client ragdoll.
                     && entity.class() != "raggib"

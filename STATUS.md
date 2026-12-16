@@ -1,5 +1,21 @@
 # STATUS
 
+## env_headcrabcanister flights and crab release (2026-12-16)
+
+On `b07a3e7d` plus this change, `env_headcrabcanister` flies its parametric
+course (entry/impact traces, straight or solved-parabola, 90°/s spin),
+detonates with the inner-radius blast falloff, lands, opens on the `open`
+sequence timing and releases headcrabs through the maker creation flow;
+pre-landed (START_IMPACTED) canisters finish opening at spawn and hold
+their crabs behind the map's SpawnHeadcrabs inputs. Owned Canals 05 test
+passes (14 canisters carry the model; shanty_3 releases on input,
+shanty_1 completes FireCanister→Open→SpawnHeadcrabs). Deferred: skybox
+flight phase and refires, smoke trails, the broken-model swap (so the
+hatch animation is not yet shown), landed collision, player impulse and
+the parented crawl-out. `npc_launcher` remains. Bounded plan:
+[DESIGN](docs/DESIGN.md#env_headcrabcanister-bounded-plan-2026-12-16).
+Next: the broken-model swap slice, then `npc_launcher`.
+
 ## env_entity_maker template spawns (2026-12-16)
 
 On `5d3a24a4` plus this change, `env_entity_maker` creates its named

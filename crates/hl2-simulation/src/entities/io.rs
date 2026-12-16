@@ -259,6 +259,10 @@ impl Scene {
                 .push((id, input, p.parameter.clone()));
             return;
         }
+        if class == "env_headcrabcanister" {
+            self.canister_inputs.push((id, input));
+            return;
+        }
         if is_ai_input(class, &input) {
             self.ai_inputs
                 .push((id, input, p.parameter.clone(), p.activator));
