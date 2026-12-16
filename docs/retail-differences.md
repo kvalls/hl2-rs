@@ -6,7 +6,9 @@ second pass then tried to refute it by searching HL2-RS for an implementation. I
 **partial** survived that check only in part, and the "HL2-RS today" column says which part
 exists. Content counts come from the installed `hl2/maps/*.bsp` entity lumps and VPK
 directories (79 HL2 maps). The [2026-12-16 triage](#optimisation-maturity-triage-2026-12-16)
-classifies every open or partial row for optimisation maturity.
+classifies every open or partial row for optimisation maturity; the
+optimisation items waiting on these rows are listed in the
+[optimization backlog's fidelity gates](optimization-backlog.md#fidelity-gates).
 
 Scope and limits: this list compares code, files and two screenshots of one
 d1_trainstation_02 plaza view. It is **not** a playthrough comparison. Episodic, Episode Two

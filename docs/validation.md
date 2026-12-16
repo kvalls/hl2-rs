@@ -1,5 +1,14 @@
 # Local validation — 2026-10-05
 
+## Running the checks
+
+- `scripts/checks/all.sh` runs every local check.
+- `scripts/checks/validate.sh`: architecture check, tests, strict Clippy, fmt.
+- `scripts/checks/check_windows.sh`: strict Clippy for the Windows target from macOS/Linux.
+- `scripts/checks/replays.py`: packaged checks (muted, each check from its own settings; `ONLY=`, `JOBS=`, `WINDOWED=1`).
+- Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
+- New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
+
 ## Canister skybox flight phase (2026-12-16)
 
 Expected retail behavior: a canister whose flight doesn't fit inside

@@ -1,5 +1,13 @@
 # STATUS
 
+## Fidelity gates between the backlogs (2026-12-16)
+
+Every optimisation item that touches an area kept ahead by the fidelity
+triage now names its retail-differences row and current class: O1/O3
+and O55 (Water, Refraction, lighting), O33 (AI coordinators), O49 (Level
+transitions). The "Fidelity gates" table in docs/optimization-backlog.md
+is the single place to update when a row closes or changes class.
+
 ## Optimisation-maturity triage (2026-12-16)
 
 Both backlogs were re-audited: all 49 open or partial fidelity rows are classified

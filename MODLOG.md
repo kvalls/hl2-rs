@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Explicit fidelity gates between the backlogs
+
+- Agent/model — OpenCode, subq-savant-1.4-free (docs, structure).
+- Changed — docs/optimization-backlog.md: a new "Fidelity gates" table maps O1/O3, O55, O33 and O49 to their retail-differences rows with class and priority, and each item's Next now carries "Gated by fidelity: ...". docs/retail-differences.md's triage intro points to it. AGENTS.md gains the upkeep rule and moves the local-check commands into docs/validation.md to stay under its 20 KB limit.
+- Why — The owner asked for explicit optimisation-item-to-retail-gap links, with their status kept current whenever a gap closes.
+- Tested how — Text-only changes: `scripts/checks/architecture.py` and repository validation (document checks, isolation, AGENTS.md size).
+- Result — Gates are explicit in both directions and the update convention is stated in the optimization backlog, retail differences and AGENTS.md.
+- Still broken or not tested — Rows outside the table (simulation, memory, UI items) are not gated; the table follows the triage as rows close.
+- Next — The next fidelity row that closes updates the table and the naming items' Next.
+
 ## 2026-12-16 — Refract: `$vertexcolormodulate`
 
 - Agent/model — OpenCode, subq-savant-1.4-free (implementation, content census, docs).
