@@ -1,5 +1,17 @@
 # STATUS
 
+## Player squad slice 3: HudSquadStatus (2026-12-16)
+
+On the slice-2 commit plus this change: the squad HUD panel draws
+member/medic icons (HudNumbers 'M'/'C') and the localized FOLLOWING
+line at the SDK class-default insets whenever the player squad is
+non-empty, with 0.4 s fades and a departed-member ghost. Synthetic
+status tests pass; packaged `d3_c17_10a` captures show the panel
+drawing at top-left; workspace validation passes (architecture
+baseline tightened). The squad row is now partial with only speech,
++USE toggle, TargetOrder semantics and autosummon refinements open.
+Next: `npc_launcher` or canister trails/smoke.
+
 ## Player squad slice 2: impulse 50 commands (2026-12-16)
 
 On the slice-1 commit plus this change: `impulse 50` (key bind or

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Player squad slice 3: HudSquadStatus panel
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-ui/src/hud/squad.rs` (new: `SquadStatus` inputs, `SquadHud` state, `WeaponHud::draw_squad` — HudNumbers 'M'/'C' icons at the class-default insets, FOLLOWING line from `#Valve_Hud_SQUAD_FOLLOWING`, 0.4 s fades and departed-member ghost), `crates/hl2-ui/src/hud/scheme.rs` (new: scheme color/number helpers moved out of `hud.rs`, which also brings `load` back under its baseline), `crates/hl2-simulation/src/ai/runtime/squads.rs` (`player_squad_status`: commandable/medic counts + representative follow mode), host wiring in `canvas_renderer` (drawn while suited and alive, after the numeric panels).
+- Why — Backlog row "No squad HUD or squad command" (P2) slice 3: players got no visual confirmation of squad size or follow/stationed state.
+- Tested how — On macOS: synthetic status-count test (member+medic counts, follow-mode flip on command goal); packaged `d3_c17_10a` captures show the icons and FOLLOWING text drawing at the top-left SDK position (partially under the debug overlay at capture sizes); workspace validation + isolation pass, architecture baseline tightened (`hud.rs` back within limit, `load` 136 → 134). Windows **not tested**.
+- Result — The squad panel shows member/medic icons and the FOLLOWING line whenever the player squad is non-empty; stationed shows no line under transient defaults, as in retail.
+- Still broken or not tested — Add/leave flash animations (simplified to the ghost fade), SquadMemberDied message distinction, medic icons only via `SF_CITIZEN_MEDIC` (no medic-behavior code), stationed line behind the transient cvar (constant here); Windows **not tested**.
+- Next — `npc_launcher` (P1 row remainder) or canister trails/smoke.
+
 ## 2026-12-16 — Player squad slice 2: impulse 50 commands
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

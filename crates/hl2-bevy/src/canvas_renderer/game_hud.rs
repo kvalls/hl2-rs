@@ -19,6 +19,18 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
         &game.selection,
         game.scene.time,
     );
+    // HudSquadStatus hides with health/suit/death (HIDEHUD bits).
+    if game.inventory.suit && game.inventory.health > 0. {
+        let (members, medics, following) = game.ai.player_squad_status(&game.world, &game.scene);
+        hud.source.draw_squad(
+            hl2_ui::hud::SquadStatus {
+                members,
+                medics,
+                following,
+            },
+            game.scene.time,
+        );
+    }
     hud.source.draw_selection(
         &game.selection,
         &game.inventory,

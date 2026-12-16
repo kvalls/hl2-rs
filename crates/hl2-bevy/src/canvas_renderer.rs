@@ -186,6 +186,11 @@ impl HudSource {
             weapon.draw_status(inv, weapons, selection, time);
         }
     }
+    pub fn draw_squad(&self, status: hl2_ui::hud::SquadStatus, time: f64) {
+        if let Some(weapon) = &self.weapon {
+            weapon.draw_squad(status, time);
+        }
+    }
     pub fn draw_selection(
         &self,
         selection: &hl2_simulation::selection::Selection,

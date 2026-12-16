@@ -1897,6 +1897,21 @@ fn impulse50_without_a_squad_is_denied() {
 }
 
 #[test]
+fn squad_status_counts_members_medics_and_follow_mode() {
+    let mut r = npc_rig(
+        "npc_citizen",
+        &[("spawnflags", "131072"), ("squadname", "player_squad")],
+    );
+    run(&mut r, 5, player_at(2000.));
+    assert_eq!(r.ai.player_squad_status(&r.world, &r.scene), (1, 1, true));
+    // A command goal flips the representative out of follow mode.
+    if let Some(AiClass::Humanoid(h)) = r.ai.actors.get_mut(&0).map(|a| &mut a.class) {
+        h.follow.as_mut().unwrap().command_goal = Some(Vec3::X * 300.);
+    }
+    assert_eq!(r.ai.player_squad_status(&r.world, &r.scene), (1, 1, false));
+}
+
+#[test]
 fn authored_player_squad_member_gains_follow_at_once() {
     let mut r = npc_rig("npc_citizen", &[("squadname", "player_squad")]);
     run(&mut r, 5, player_at(2000.));

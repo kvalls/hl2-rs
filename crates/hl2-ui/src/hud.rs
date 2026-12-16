@@ -11,6 +11,9 @@ mod overlays;
 mod power;
 mod quick_info;
 mod rules;
+mod scheme;
+pub mod squad;
+pub use squad::SquadStatus;
 mod vitals;
 mod zoom;
 use effects::{
@@ -20,6 +23,7 @@ use effects::{
 use font::HudFont;
 use quick_info::QuickInfoHud;
 use rules::{animations, event_rules};
+use scheme::{alpha, color, number, rgba, uses_secondary_ammo};
 
 use anyhow::{Context, Result};
 use glam::{vec2, Vec2};
@@ -42,37 +46,6 @@ use std::collections::BTreeMap;
 
 fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
     entries.iter().find(|e| e.key.eq_ignore_ascii_case(name))
-}
-fn number(entry: &Entry, key: &str, fallback: f32) -> f32 {
-    entry
-        .get(key)
-        .and_then(Entry::text)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(fallback)
-}
-fn rgba(value: &str) -> Option<Color> {
-    let components = value
-        .split_whitespace()
-        .map(str::parse::<u8>)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .ok()?;
-    (components.len() == 4)
-        .then(|| Color::from_rgba(components[0], components[1], components[2], components[3]))
-}
-fn color(settings: &Entry, name: &str, fallback: Color) -> Color {
-    settings
-        .get(name)
-        .and_then(Entry::text)
-        .and_then(rgba)
-        .unwrap_or(fallback)
-}
-fn alpha(mut color: Color, amount: f32) -> Color {
-    color.a *= amount;
-    color
-}
-fn uses_secondary_ammo(weapon: &Weapon) -> bool {
-    !weapon.secondary_ammo_type.is_empty()
-        && !weapon.secondary_ammo_type.eq_ignore_ascii_case("none")
 }
 
 #[derive(Clone)]
@@ -253,6 +226,7 @@ pub struct WeaponHud {
     suit_label: String,
     ammo_label: String,
     alt_label: String,
+    squad: squad::SquadHud,
     /// The closed caption panel (HudCloseCaption).
     pub captions: crate::closecaption::CaptionHud,
 }
@@ -382,7 +356,6 @@ impl WeaponHud {
             layout,
             (fonts, &settings, &loc, face.clone(), bold.clone()),
         )?;
-        let secondary = layout.get("HudAmmoSecondary");
         Ok(Self {
             power,
             commentary,
@@ -404,9 +377,7 @@ impl WeaponHud {
             health_panel: PanelLayout::read(layout.get("HudHealth").context("HudHealth missing")?),
             suit_panel: PanelLayout::read(layout.get("HudSuit").context("HudSuit missing")?),
             ammo_panel: PanelLayout::read(layout.get("HudAmmo").context("HudAmmo missing")?),
-            secondary_ammo_panel: PanelLayout::read(
-                secondary.context("Secondary ammo HUD layout missing")?,
-            ),
+            secondary_ammo_panel: scheme::secondary_panel(layout)?,
             poison_panel: poison_entry.map(|e| (PanelLayout::read(e), number(e, "text_ygap", 14.))),
             poison_lines,
             overlays: overlays::Overlays::load(
@@ -432,6 +403,7 @@ impl WeaponHud {
             suit_label: loc.text("#Valve_Hud_SUIT"),
             ammo_label: loc.text("#Valve_Hud_AMMO"),
             alt_label: loc.text("#Valve_Hud_AMMO_ALT"),
+            squad: squad::SquadHud::new(&loc),
             captions,
             key_hint: key_hint::KeyHintHud::load(
                 layout.get("HudHintKeyDisplay"),

@@ -20,6 +20,8 @@ const MAX_PLAYER_SQUAD: usize = 4;
 const SF_CITIZEN_NOT_COMMANDABLE: u32 = 1 << 20;
 /// SF_CITIZEN_FOLLOW (npc_citizen17.h).
 const SF_CITIZEN_FOLLOW: u32 = 1 << 16;
+/// SF_CITIZEN_MEDIC (npc_citizen17.h).
+const SF_CITIZEN_MEDIC: u32 = 1 << 17;
 
 impl AiRuntime {
     /// CAI_BaseNPC::InitSquad for NPCs in the world (map NPCs on the first tick, maker
@@ -588,6 +590,37 @@ impl AiRuntime {
                 squad_index: -1,
             });
         }
+    }
+
+    /// The HUD's squad fields (SDK `m_HL2Local`): commandable member and
+    /// medic (`SF_CITIZEN_MEDIC`) counts and whether the representative is
+    /// following (no command goal). No representative: (0, 0, true).
+    pub fn player_squad_status(&self, world: &World, scene: &Scene) -> (usize, usize, bool) {
+        let Some(squad) = self.squads.get(PLAYER_SQUAD_NAME) else {
+            return (0, 0, true);
+        };
+        let mut count = 0;
+        let mut medics = 0;
+        let mut following = true;
+        let mut first = true;
+        for id in &squad.members {
+            if scene.states[*id].killed || self.actors[id].npc.state == NpcState::Script {
+                continue;
+            }
+            count += 1;
+            let flags: u32 = world.entities[*id]
+                .get("spawnflags")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+            if flags & SF_CITIZEN_MEDIC != 0 {
+                medics += 1;
+            }
+            if first {
+                following = self.command_goal_of(*id).is_none();
+                first = false;
+            }
+        }
+        (count, medics, following)
     }
 
     /// CHL2_Player::CommanderMode: queue a squad order. A press inside the
