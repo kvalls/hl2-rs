@@ -317,6 +317,37 @@ fn ambient_light(slot: i32, n: vec3<f32>) -> vec3<f32> {
     let z = select(light_ambient(slot, 4u).xyz, light_ambient(slot, 5u).xyz, s.z < 0.0);
     return n2.x * x + n2.y * y + n2.z * z;
 }
+// One local light's geometry: direction to the light, combined distance/spot
+// attenuation, and its colour (shared by the diffuse and specular loops).
+struct LightGeom {
+    dir: vec3<f32>,
+    atten: f32,
+    color: vec3<f32>,
+}
+@if(SOURCE_MODEL_LIT)
+fn light_geom(slot: i32, p: vec3<f32>, i: u32) -> LightGeom {
+    let pos = light_position(slot, i);
+    let kind = pos.w;
+    let to_light = pos.xyz - p;
+    let d2 = max(dot(to_light, to_light), 1e-6);
+    let d = sqrt(d2);
+    var l = to_light / d;
+    var atten = 1.0;
+    let dir = light_direction(slot, i).xyz;
+    if kind > 1.5 {
+        l = -dir;
+    } else {
+        atten = 1.0 / dot(light_attenuation(slot, i).xyz, vec3(1.0, d, d2));
+        if kind > 0.5 {
+            let spot_terms = light_spot(slot, i);
+            let cos_theta = dot(dir, -l);
+            var spot = max((cos_theta - spot_terms.y) * spot_terms.z, 0.0001);
+            spot = clamp(pow(spot, spot_terms.x), 0.0, 1.0);
+            atten *= spot;
+        }
+    }
+    return LightGeom(l, atten, light_color(slot, i).xyz);
+}
 // SDK DoLighting: per light color * cosine (or half-Lambert) * distance/spot attenuation.
 @if(SOURCE_MODEL_LIT)
 fn model_light(slot: i32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -325,34 +356,15 @@ fn model_light(slot: i32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let count = i32(params.y);
     for (var i = 0; i < 4; i++) {
         if i >= count { break; }
-        let pos = light_position(slot, u32(i));
-        let kind = pos.w;
-        let to_light = pos.xyz - p;
-        let d2 = max(dot(to_light, to_light), 1e-6);
-        let d = sqrt(d2);
-        var l = to_light / d;
-        var atten = 1.0;
-        let dir = light_direction(slot, u32(i)).xyz;
-        if kind > 1.5 {
-            l = -dir;
-        } else {
-            atten = 1.0 / dot(light_attenuation(slot, u32(i)).xyz, vec3(1.0, d, d2));
-            if kind > 0.5 {
-                let spot_terms = light_spot(slot, u32(i));
-                let cos_theta = dot(dir, -l);
-                var spot = max((cos_theta - spot_terms.y) * spot_terms.z, 0.0001);
-                spot = clamp(pow(spot, spot_terms.x), 0.0, 1.0);
-                atten *= spot;
-            }
-        }
-        var cosine = dot(n, l);
+        let g = light_geom(slot, p, u32(i));
+        var cosine = dot(n, g.dir);
         if params.z > 0.5 {
             let h = cosine * 0.5 + 0.5;
             cosine = h * h;
         } else {
             cosine = max(cosine, 0.0);
         }
-        sum += light_color(slot, u32(i)).xyz * cosine * atten;
+        sum += g.color * cosine * g.atten;
     }
     return sum;
 }
@@ -367,28 +379,9 @@ fn model_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent:
     let count = i32(params.y);
     for (var i = 0; i < 4; i++) {
         if i >= count { break; }
-        let pos = light_position(slot, u32(i));
-        let kind = pos.w;
-        let to_light = pos.xyz - p;
-        let d2 = max(dot(to_light, to_light), 1e-6);
-        let d = sqrt(d2);
-        var l = to_light / d;
-        var atten = 1.0;
-        let dir = light_direction(slot, u32(i)).xyz;
-        if kind > 1.5 {
-            l = -dir;
-        } else {
-            atten = 1.0 / dot(light_attenuation(slot, u32(i)).xyz, vec3(1.0, d, d2));
-            if kind > 0.5 {
-                let spot_terms = light_spot(slot, u32(i));
-                let cos_theta = dot(dir, -l);
-                var spot = max((cos_theta - spot_terms.y) * spot_terms.z, 0.0001);
-                spot = clamp(pow(spot, spot_terms.x), 0.0, 1.0);
-                atten *= spot;
-            }
-        }
-        let ldotr = saturate(dot(r, l));
-        sum += light_color(slot, u32(i)).xyz * pow(max(ldotr, 1e-5), exponent) * saturate(dot(n, l)) * atten;
+        let g = light_geom(slot, p, u32(i));
+        let ldotr = saturate(dot(r, g.dir));
+        sum += g.color * pow(max(ldotr, 1e-5), exponent) * saturate(dot(n, g.dir)) * g.atten;
     }
     return sum;
 }
@@ -538,9 +531,12 @@ fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>, ey
         }
         // w: pow(saturate(R·L), exponent) for the $phong flashlight specular (SDK
         // DoSpecularFlashlight multiplies it into the diffuse term).
-        let l = normalize(-to);
-        let r = 2.0 * n * dot(n, eye_dir) - eye_dir;
-        let spec = pow(max(saturate(dot(r, l)), 1e-5), exponent);
+        var spec = 0.0;
+        @if(SOURCE_PHONG) {
+            let l = normalize(-to);
+            let r = 2.0 * n * dot(n, eye_dir) - eye_dir;
+            spec = pow(max(saturate(dot(r, l)), 1e-5), exponent);
+        }
         return vec4(beam.rgb * shadow, spec);
     }
     return vec4(0.0);

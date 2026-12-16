@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Shared light-geometry helper for model diffuse/specular loops
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, validation, docs); architect subagent, model not recorded (flagged the duplication).
+- Changed — `crates/hl2-bevy/assets/shaders/source.wesl` only: `model_light` and `model_specular` now share `light_geom` (direction, attenuation, colour per light) instead of two verbatim copies of the slot-fetch/attenuation/spot-cone maths; the flashlight specular pow is computed only under `SOURCE_PHONG` (previously computed for every beam-lit fragment and discarded).
+- Why — Architect finding: the duplicated attenuation maths had already needed a second touch (flashlight specular), so divergence risk was concrete; the unconditional pow was work done while the option is off.
+- Tested how — On macOS (Apple M1 Pro, Metal): matched sun-door capture before/after (phong fastpath build vs this build) diffs at temporal-noise level (mean abs 0.52/channel, viewmodel unchanged), as expected for identical math; workspace validation passes.
+- Result — One definition of the per-light geometry; diffuse/specular/flashlight terms unchanged.
+- Still broken or not tested — Native side-by-side and Windows **not tested**; no frame-time claim (one pow per beam-lit fragment removed outside `SOURCE_PHONG`, below run noise).
+- Next — O55 GPU copy-cost measurement (Metal attach), then the cheaper-copy experiment if the cost confirms.
+
 ## 2026-12-16 — Landed canisters gain static collision
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
