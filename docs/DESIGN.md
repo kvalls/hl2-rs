@@ -3860,6 +3860,60 @@ localizes to the SMG viewmodel at the sun-facing angle; the plaza angle is
 dominated by sky-scroll temporal noise. Remaining: flashlight specular,
 `$phongwarptexture`, `$rimlight`, `$lightwarptexture`.
 
+## env_entity_maker (bounded plan, 2026-12-16)
+
+P1 "Set-piece spawners" row of docs/retail-differences.md (with
+`env_headcrabcanister` and `npc_launcher`, which stay open). Installed HL2
+census: 70 makers in 30 maps, none with the AUTOSPAWN flag; spawnflags are
+0 (44), WAITFORDESTRUCTION (6, inert without AUTOSPAWN), CHECK_FOR_SPACE (5)
+and one stray 256. Maps drive them with `ForceSpawn` inputs (plus
+`OnEntitySpawned` outputs); `PostSpawnDirection` is `0 0 0` and no maker sets
+a post-spawn speed in the base game, so the campaign-critical path is
+ForceSpawn with the space/looking gates. The AUTOSPAWN respawn think is
+implemented for SDK completeness (mods), not because a campaign map uses it.
+
+Retail (Source SDK `game/server/env_entity_maker.cpp`): the maker names a
+`point_template` (`EntityTemplate`); with no template name it removes itself
+at Activate. `ForceSpawn` optionally checks room (hull trace at the maker
+with the first instance's relative bounds; an unmoved current instance
+blocks) and the player's gaze, firing `OnEntityFailedSpawn` when gated, then
+creates template copies at the maker's origin/angles (the template's
+`CreateInstance` transform: spawn matrix × stored entity-to-template matrix),
+fires `OnEntitySpawned`, and adds post-spawn velocity (direction angles, an
+optional inherit-angles offset, per-axis variance, speed) to physics objects.
+`ForceSpawnAtEntityOrigin <name>` spawns at another entity's pose with no
+gates. With AUTOSPAWN it also thinks every 0.5 s to keep an instance alive
+along the same gates. Its VScript entry points have no campaign users and
+stay out (no VScript in this rewrite).
+
+Implementation mirrors `npc_template_maker`'s copy flow (DESIGN 14r):
+simulation state in `entities/entity_maker.rs` collects copy requests; the
+host instantiates them (`create_from_template_angles` over
+`ai::spawn::instantiate_angles`, full pitch/yaw/roll instead of yaw only),
+registers physics/actors through the existing runtime-entity path, applies
+the post-spawn velocity and reports the created ids back (`adopt`, which
+records the current instance and its bounds). Template name fixup follows
+the template's PRESERVE_NAMES flag: copies get an empty targetname unless
+the template preserves names (internal template I/O is not remapped, as
+recorded there). The hull trace for CHECK_FOR_SPACE and the AUTOSPAWN think
+run in the maker tick (physics + viewer), so a ForceSpawn fires its outputs
+in the same host tick it arrives.
+
+Verification: synthetic-scene unit tests (ForceSpawn copies with the
+transform, gates and failed-spawn output, at-entity-origin, post-spawn
+velocity values, autospace respawn after the instance dies) and an owned
+test over a real maker (the `d1_canals_06` ragdoll shower's
+`spawner_ragdollstuff` or the Station 01 crate maker) asserting the copy
+appears through the host path. No new per-frame work beyond the maker tick's
+existing stage slot.
+
+Status (2026-12-16): done (MODLOG "env_entity_maker template spawns"). The
+owned staging uses `d1_canals_06`'s `eem_crate` (the Station 05 physgun
+maker's template exists only in `d3_breen_01`, so that maker is inert in
+retail too), and a packaged `ent_fire` run creates exactly one runtime
+entity over control with the crate visible below the maker. Remaining in
+the row: `env_headcrabcanister` and `npc_launcher`.
+
 ## Studio lighting reference selection (2026-12-14)
 
 For the first fidelity pilot, verify the inputs before drawing conclusions from

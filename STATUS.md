@@ -1,5 +1,21 @@
 # STATUS
 
+## env_entity_maker template spawns (2026-12-16)
+
+On `5d3a24a4` plus this change, `env_entity_maker` creates its named
+`point_template`'s copies: ForceSpawn (with CHECK_FOR_SPACE /
+CHECK_PLAYER_LOOKING gates and `OnEntityFailedSpawn`), ForceSpawnAtEntityOrigin,
+`OnEntitySpawned`, post-spawn velocity, and the AUTOSPAWN respawn think —
+through the shared maker copy-request flow (`instantiate_angles` +
+`create_from_template_angles`), so each fire creates fresh runtime entities.
+Packaged `ent_fire eem_crate ForceSpawn` on `d1_canals_06` creates exactly
+one runtime entity over control (15 → 16) with the crate visible below the
+maker; `frame_total` unchanged (8.62 ms mean). Census: 70 makers in 30 HL2
+maps, none AUTOSPAWN. Template-internal I/O remapping and the VScript entry
+points are not implemented; `env_headcrabcanister` and `npc_launcher`
+remain. Bounded plan: [DESIGN](docs/DESIGN.md#env_entity_maker-bounded-plan-2026-12-16).
+Next: headcrab canisters, or aim assist (P2).
+
 ## Phong specular on lit models (2026-12-16)
 
 On `8f0e78a0` plus this change, VertexLitGeneric materials with `$phong 1`

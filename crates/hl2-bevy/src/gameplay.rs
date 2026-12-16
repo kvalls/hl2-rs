@@ -552,6 +552,35 @@ impl Gameplay {
         self.scene.ai_set_yaw(id, yaw);
         Ok(id)
     }
+    /// An `env_entity_maker` copy: the template child's keyvalues at `origin` with full
+    /// pitch/yaw/roll angles. Unless the template preserves names, the copy's targetname
+    /// is cleared (point_template name fixup gives copies unique names).
+    pub fn create_from_template_angles(
+        &mut self,
+        template: usize,
+        origin: Vec3,
+        angles: Vec3,
+        preserve_name: bool,
+        physics: &mut Physics,
+    ) -> Result<usize, String> {
+        use hl2_simulation::ai::spawn;
+        let id = self.world.entities.len();
+        let (mut new_entity, instance) =
+            spawn::instantiate_angles(&self.world, template, id, origin, angles);
+        if !preserve_name {
+            new_entity
+                .properties
+                .retain(|(k, _)| !k.eq_ignore_ascii_case("targetname"));
+            new_entity
+                .properties
+                .push(("targetname".into(), String::new()));
+        }
+        let id = self.insert_entity(new_entity, instance, physics)?;
+        self.npcs.copy_actor(template, id);
+        self.render_spawns.push((template, id));
+        self.scene.ai_set_yaw(id, angles.y);
+        Ok(id)
+    }
     /// CreateEntityByName + DispatchSpawn's simulation part for any runtime entity:
     /// append it (and its model instance, whose id must be the next entity id) to the
     /// map's World in place, its spawn state, colliders and AI actor. The host draws it.

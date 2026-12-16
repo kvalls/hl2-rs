@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod choreography;
+pub mod entity_maker;
 mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
@@ -488,6 +489,10 @@ pub struct Scene {
     logic_auto_at: Option<(f64, bool)>,
     /// Template NPCs and npc_template_makers (DESIGN 14s).
     pub makers: crate::npc_makers::NpcMakers,
+    /// env_entity_maker inputs for `entity_maker` (target, lowercase input, parameter).
+    pub entity_maker_inputs: Vec<(usize, String, String)>,
+    /// env_entity_makers and their queued template copies.
+    pub entity_makers: entity_maker::EntityMakers,
     /// point_spotlights: which are lit and their beams (DESIGN 14t).
     pub spotlights: crate::point_spotlight::Spotlights,
     pub shakes: crate::screen_shake::ScreenShakes,

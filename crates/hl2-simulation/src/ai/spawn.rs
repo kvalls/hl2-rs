@@ -403,11 +403,23 @@ pub fn instantiate(
     origin: Vec3,
     yaw: f32,
 ) -> (modkit_core::Entity, Option<modkit_core::ModelInstance>) {
+    instantiate_angles(world, template, id, origin, Vec3::new(0., yaw, 0.))
+}
+
+/// [`instantiate`] with full pitch/yaw/roll angles (an `env_entity_maker` copy carries the
+/// template child's composed angles, not just a yaw).
+pub fn instantiate_angles(
+    world: &modkit_core::World,
+    template: usize,
+    id: usize,
+    origin: Vec3,
+    angles: Vec3,
+) -> (modkit_core::Entity, Option<modkit_core::ModelInstance>) {
     let mut entity = world.entities[template].clone();
     entity.properties.retain(|(k, _)| k != POOL_KEY);
     for (key, value) in [
         ("origin", format!("{} {} {}", origin.x, origin.y, origin.z)),
-        ("angles", format!("0 {yaw} 0")),
+        ("angles", format!("{} {} {}", angles.x, angles.y, angles.z)),
     ] {
         entity
             .properties
@@ -420,7 +432,7 @@ pub fn instantiate(
         .find(|i| i.entity == Some(template))
         .map(|i| modkit_core::ModelInstance {
             origin,
-            angles: Vec3::new(0., yaw, 0.),
+            angles,
             entity: Some(id),
             background: false,
             ..i.clone()

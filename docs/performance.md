@@ -1,5 +1,21 @@
 # Performance measurements - 2026-10-05
 
+## env_entity_maker tick (2026-12-16)
+
+Apple M1 Pro, macOS Metal. Muted `--profile` release captures on
+`d1_canals_06` (eye `[-335,3592,231]`, 150 ticks), control vs
+`ent_fire eem_crate ForceSpawn` at tick 1. The maker tick scans the maker
+map each tick (empty on most maps) and drains queued copy requests only
+when a maker fires.
+
+| Run | Mean / p95 `frame_total` (ms) | Samples |
+|---|---|---|
+| Control | 8.62 / 9.74 | 118 |
+| ForceSpawn | 8.62 / 9.56 | 113 |
+
+Unchanged within noise; the spawn itself is a one-off runtime-entity
+creation on the existing maker path.
+
 ## Phong specular variant (2026-12-16)
 
 Apple M1 Pro, macOS Metal. Muted `--profile` release captures on

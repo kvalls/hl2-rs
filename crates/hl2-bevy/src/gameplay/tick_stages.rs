@@ -252,20 +252,15 @@ impl Gameplay {
         eye: Vec3,
         direction: Vec3,
     ) {
+        let viewer = (!player.dead).then_some(hl2_simulation::npc_makers::Viewer {
+            eye,
+            forward: direction,
+            feet: player.feet,
+            crouched: player.crouched,
+            notarget: self.ai.ignore_player,
+        });
         // npc_template_maker spawns and CAI_BaseNPC::StartNPC floor drops (DESIGN 14s).
-        hl2_simulation::npc_makers::tick(
-            &self.world,
-            &mut self.scene,
-            physics,
-            (!player.dead).then_some(hl2_simulation::npc_makers::Viewer {
-                eye,
-                forward: direction,
-                feet: player.feet,
-                crouched: player.crouched,
-                notarget: self.ai.ignore_player,
-            }),
-            TICK,
-        );
+        hl2_simulation::npc_makers::tick(&self.world, &mut self.scene, physics, viewer, TICK);
         // Maker spawns after the first: new entities copied from the held template.
         for request in std::mem::take(&mut self.scene.makers.copy_requests) {
             let child = self
@@ -281,6 +276,34 @@ impl Gameplay {
             let mut makers = std::mem::take(&mut self.scene.makers);
             makers.adopt(&world, &mut self.scene, &request, child);
             self.scene.makers = makers;
+        }
+        // env_entity_maker spawns: template copies at the maker's (or target's) pose.
+        hl2_simulation::entities::entity_maker::tick(
+            &self.world,
+            &mut self.scene,
+            physics,
+            viewer,
+            TICK,
+        );
+        for request in std::mem::take(&mut self.scene.entity_makers.requests) {
+            let child = self
+                .create_from_template_angles(
+                    request.source,
+                    request.origin,
+                    request.angles,
+                    request.preserve_name,
+                    physics,
+                )
+                .ok();
+            if let (Some(child), velocity) = (child, request.velocity)
+                && velocity != Vec3::ZERO
+            {
+                physics.add_entity_velocity(child, velocity, Vec3::ZERO);
+            }
+            let world = self.world.clone();
+            let mut makers = std::mem::take(&mut self.scene.entity_makers);
+            makers.adopt(&world, &self.scene, &request, child);
+            self.scene.entity_makers = makers;
         }
     }
 

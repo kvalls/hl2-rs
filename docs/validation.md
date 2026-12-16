@@ -1,5 +1,46 @@
 # Local validation — 2026-10-05
 
+## env_entity_maker template spawns (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/env_entity_maker.cpp`):
+`ForceSpawn` creates the named `point_template`'s entities at the maker's
+pose (template `CreateInstance` transform), gated by CHECK_FOR_SPACE
+(0x8, hull trace with the first instance's relative bounds; an unmoved
+current instance blocks) and CHECK_PLAYER_LOOKING (0x10), firing
+`OnEntitySpawned`/`OnEntityFailedSpawn`; `ForceSpawnAtEntityOrigin` spawns
+at a named entity's pose ungated; AUTOSPAWN (0x1) additionally respawns
+every 0.5 s when the instance is gone or moved and the player is not
+looking (IGNORE_FACING 0x4 overrides); a maker with no `EntityTemplate`
+removes itself at Activate.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`entities::entity_maker`, 6/6): two-child transform (offsets
+  and yaw sums), looking gate with the failed output counted at a
+  `math_counter`, at-entity-origin ignoring the gate, post-spawn velocity
+  (100 u/s along +X bare, +Y with inherit-angles at maker yaw 90),
+  autospace respawn after killing the adopted instance while the unmoved
+  instance blocks, and template-less removal.
+- Owned (`owned_canals06_crate_maker_spawns_its_template`, `--ignored`):
+  the real `eem_crate` maker in `d1_canals_06` queues the `pt_crate` copy
+  at the independently recomputed transform.
+- Packaged: muted release runs on `d1_canals_06` from eye
+  `[-235,3592,231]`, yaw 0, pitch −32, with and without
+  `sv_cheats 1; ent_fire eem_crate ForceSpawn` at tick 1 (150 ticks). The
+  ent_fire run creates 16 runtime entities against the control's 15 (both
+  camera pairs), and the spawned supply crate rests on the steel frame
+  below the maker in the final capture (`artifacts/maker_after2.png`).
+  `frame_total` mean 8.62 → 8.62 ms, p95 9.74 → 9.56 ms (113/118 samples).
+- The `d1_trainstation_05` physgun maker's template exists only in
+  `d3_breen_01`, so it is inert in retail and here (diagnosed, not a gap).
+
+Remaining unknowns: CHECK_FOR_SPACE's trace-negative path is not staged
+(the blocker shortcut and the trace reuse are unit-covered; the five
+installed check-space makers are Citadel elevator soldiers); template
+internal I/O between copies is not remapped (copy targetnames are cleared
+unless the template preserves names, where retail assigns unique names);
+the VScript spawn functions have no campaign user; Windows **not tested**.
+
 ## Phong specular on lit models (2026-12-16)
 
 Expected retail behavior: a VertexLitGeneric material with `$phong 1` adds

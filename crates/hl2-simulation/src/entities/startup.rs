@@ -129,6 +129,7 @@ impl Scene {
         self.hold_template_children(world);
         // MapEntity_ParseAllEntities removes SF_NPC_TEMPLATE NPCs (npc_template_maker).
         self.makers = crate::npc_makers::NpcMakers::new(world, &mut self.states);
+        self.entity_makers = super::entity_maker::EntityMakers::new(world, &mut self.states);
         self.spotlights = crate::point_spotlight::Spotlights::new(world);
         self.ambient = crate::ambient::AmbientManager::spawn(world, self.time);
         self.spawn_chargers(world);

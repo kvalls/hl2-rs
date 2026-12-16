@@ -254,6 +254,11 @@ impl Scene {
             self.maker_inputs.push((id, input, p.parameter.clone()));
             return;
         }
+        if class == "env_entity_maker" {
+            self.entity_maker_inputs
+                .push((id, input, p.parameter.clone()));
+            return;
+        }
         if is_ai_input(class, &input) {
             self.ai_inputs
                 .push((id, input, p.parameter.clone(), p.activator));

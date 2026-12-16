@@ -1469,6 +1469,85 @@ mod owned_frag_replay {
 
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_canals06_crate_maker_spawns_its_template() {
+        use glam::{Quat, Vec3};
+        use hl2_simulation::entities::entity_maker;
+        use hl2_simulation::physics::Physics;
+        let root = source_assets::install::discover().unwrap();
+        let mut loaded = super::load(&root, "hl2", "d1_canals_06").unwrap();
+        let world = loaded.world.clone();
+        let maker_id = world
+            .entities
+            .iter()
+            .position(|e| {
+                e.get("targetname")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("eem_crate"))
+            })
+            .expect("station 05 crate maker");
+        let template_id = world
+            .entities
+            .iter()
+            .position(|e| {
+                e.get("targetname")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("pt_crate"))
+            })
+            .expect("crate template");
+        let template = &world.entities[template_id];
+        let mut children = Vec::new();
+        for slot in 1..=16 {
+            let Some(name) = template
+                .get(&format!("Template{slot:02}"))
+                .filter(|n| !n.is_empty())
+            else {
+                continue;
+            };
+            children.extend(
+                world
+                    .entities
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| e.get("targetname") == Some(name))
+                    .map(|(id, _)| id),
+            );
+        }
+        assert!(!children.is_empty(), "crate template has children");
+        let physics = Physics::new(&world);
+        let scene = &mut loaded.gameplay.scene;
+        assert!(
+            scene.send_named("eem_crate", "ForceSpawn", "", 0.),
+            "maker found by name"
+        );
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        entity_maker::tick(&world, scene, &physics, None, 0.015);
+        let requests = &scene.entity_makers.requests;
+        assert_eq!(requests.len(), children.len(), "{requests:?}");
+        let angles = |id: usize| {
+            hl2_simulation::physics::angles(
+                modkit_core::parse_vec3(world.entities[id].get("angles").unwrap_or("0 0 0"))
+                    .unwrap_or(Vec3::ZERO),
+            )
+        };
+        let delta = angles(maker_id) * angles(template_id).inverse();
+        for (request, &child) in requests.iter().zip(&children) {
+            assert_eq!(request.source, child);
+            let expected = world.entities[maker_id].origin()
+                + delta * (world.entities[child].origin() - world.entities[template_id].origin());
+            assert!(
+                (request.origin - expected).length() < 0.01,
+                "copy of {child} at {:?}, expected {expected:?}",
+                request.origin
+            );
+            let expected_q: Quat = delta * angles(child);
+            let (yaw, pitch, roll) = expected_q.to_euler(glam::EulerRot::ZYX);
+            assert!((request.angles.y - yaw.to_degrees()).abs() < 0.01);
+            assert!((request.angles.x - pitch.to_degrees()).abs() < 0.01);
+            assert!((request.angles.z - roll.to_degrees()).abs() < 0.01);
+        }
+        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_frag_throws_follow_native_samples() {
         let root = source_assets::install::discover().unwrap();
         let loaded = super::load(&root, "hl2", "d1_trainstation_02").unwrap();
