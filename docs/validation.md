@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Canister broken-model swap and hatch animation (2026-12-16)
+
+Expected retail behavior: `Landed()` swaps the canister to
+`headcrabcannister01b` (SDK `SetLanded`), then `OpenCanister` plays that
+model's `open` sequence to `idle_open`. The unbroken `01a` model has only
+an `idle` sequence, so the swap is required for the hatch to move.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`): the
+  precached 01b rig carries `open` and `idle_open` clips; both the
+  pre-landed `cannister_shanty_3` and the flown `cannister_shanty_1`
+  queue the model swap to 01b.
+- Packaged: muted release run on `d1_canals_05` (`ent_fire
+  cannister_shanty_3 SpawnHeadcrabs`) shows the opened hatch fins on the
+  broken model in the shanty (`artifacts/canister_swap2.png`).
+- Canister darkness check (owner report): fin pixels in the shanty
+  measure (5,5,3); the base texture's mean albedo is 26/255 sRGB and the
+  ambient cube at `cannister_shanty_3` averages 0.058, so faces turned
+  from every light are near-black in the same math retail uses. The same
+  canister in direct sun measures (66–133) with panel detail visible, so
+  the lighting/material path is intact; no code change followed from this
+  check.
+
+Remaining unknowns: skybox phase/refires, trails and landed smoke,
+landed static collision, player impulse, parented crawl-out, detonation
+effects; Windows **not tested**.
+
 ## Flashlight specular on $phong materials (2026-12-16)
 
 Expected retail behavior: the skin shader's flashlight pass

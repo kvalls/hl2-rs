@@ -360,6 +360,10 @@ impl HeadcrabCanisters {
             )
         };
         scene.states[id].origin = impact;
+        // SDK SetLanded swaps to the broken model.
+        scene
+            .model_swaps
+            .insert(id, "models/props_combine/headcrabcannister01b.mdl".into());
         Self::sound(scene, id, "HeadcrabCanister.AfterLanding", impact);
         let mut landing: SoundRequest = "HeadcrabCanister.AfterLanding".into();
         landing.origin = Some(impact);
@@ -494,6 +498,10 @@ impl HeadcrabCanisters {
         id: usize,
     ) {
         if self.canisters[&id].finish_open_pending {
+            // Pre-landed at spawn: the broken model from the first tick (SDK Landed).
+            scene
+                .model_swaps
+                .insert(id, "models/props_combine/headcrabcannister01b.mdl".into());
             self.finish_opening(world, scene, id);
         }
         if let Some(at) = self.canisters[&id].open_done_at {

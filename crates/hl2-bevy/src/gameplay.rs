@@ -8,6 +8,8 @@ mod npc_spawn;
 mod player_outcome;
 mod shot_effect;
 mod tick_stages;
+mod timing;
+use timing::timed;
 mod weapon_loads;
 mod weapons_stage;
 mod zombies;
@@ -219,6 +221,8 @@ pub struct Gameplay {
     /// Runtime SetBodygroup (Scene::bodies): the body each entity is drawn with, the draw
     /// rebuilds done and the ones refused (`rendering::swap_runtime_bodies`).
     pub drawn_bodies: std::collections::BTreeMap<usize, i32>,
+    /// Model path each entity's draws were last built with (runtime model swaps).
+    pub drawn_models: std::collections::BTreeMap<usize, String>,
     pub body_swaps: u32,
     pub body_swap_failures: Vec<String>,
     /// Diagnostics: the first collision of each gravity gun launch (time, prop, other
@@ -982,19 +986,6 @@ impl Gameplay {
             .unwrap_or(serde_json::Value::Null);
         report
     }
-}
-
-fn timed<R>(
-    performance: Option<&crate::performance::Performance>,
-    name: &'static str,
-    f: impl FnOnce() -> R,
-) -> R {
-    let started = performance.map(|_| std::time::Instant::now());
-    let result = f();
-    if let (Some(p), Some(t)) = (performance, started) {
-        p.record_ms(name, t.elapsed().as_secs_f64() * 1000.);
-    }
-    result
 }
 
 #[cfg(test)]

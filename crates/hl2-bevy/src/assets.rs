@@ -1599,6 +1599,25 @@ mod owned_frag_replay {
             scene.canisters.requests.is_empty(),
             "gated canisters hold their crabs"
         );
+        // The broken model is precached with its open sequences, and pre-landed
+        // canisters have queued the swap to it.
+        let broken_rig = world
+            .rigs
+            .get("models/props_combine/headcrabcannister01b.mdl#0")
+            .expect("broken canister rig precached");
+        assert!(
+            broken_rig.clips.contains_key("open"),
+            "{:?}",
+            broken_rig.clips.keys().collect::<Vec<_>>()
+        );
+        assert!(broken_rig.clips.contains_key("idle_open"));
+        assert_eq!(
+            scene
+                .model_swaps
+                .get(&by_name("cannister_shanty_3"))
+                .map(String::as_str),
+            Some("models/props_combine/headcrabcannister01b.mdl")
+        );
         // cannister_shanty_3 is START_IMPACTED + WAIT_FOR_INPUT_TO_SPAWN_HEADCRABS.
         let shanty3 = by_name("cannister_shanty_3");
         assert!(scene.states[shanty3].visible, "pre-landed canister shows");
@@ -1631,6 +1650,11 @@ mod owned_frag_replay {
         );
         assert!(scene.canisters.diagnostics.launched >= 1);
         assert!(scene.canisters.diagnostics.detonated >= 1);
+        assert_eq!(
+            scene.model_swaps.get(&shanty1).map(String::as_str),
+            Some("models/props_combine/headcrabcannister01b.mdl"),
+            "landing queues the broken-model swap"
+        );
     }
 
     #[test]

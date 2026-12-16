@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Canister broken-model swap and hatch animation
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, validation, docs).
+- Changed — Landed canisters now swap to `headcrabcannister01b` (SDK `SetLanded`): the map loader precaches the broken model's rig (with `open`/`idle_open` clips) and surfaces when the map has canisters; the simulation queues the swap on `Scene::model_swaps` at landing (and at spawn for START_IMPACTED); the host's runtime swap system (`rendering/runtime/swaps.rs`, extracted with the bodygroup swap) replaces the instance model in the world and rebuilds the draws, so the `open`→`idle_open` hatch animation plays on the broken rig. Extractions at unchanged behavior: body/model swap loops share one rebuild helper in the new module, and `gameplay::timed` moved to `gameplay/timing.rs`. Docs: DESIGN/retail status, validation.
+- Why — Slice 2 of the canister row: the open sequences live on the broken model, so without the swap the hatch never visibly opened (the open timing ran on a fallback duration).
+- Tested how — On macOS (Apple M1 Pro, Metal): owned `owned_canals05_canisters_open_and_release` (`--ignored`, 1/1, now also asserting the precached broken rig carries `open`/`idle_open` clips and that both shanty_3 and the flown shanty_1 queue the swap); workspace validation + isolation pass (after extracting the swap system to stay under the line/duplication limits). Packaged: muted release run on `d1_canals_05` (`ent_fire cannister_shanty_3 SpawnHeadcrabs`) shows the opened hatch fins on the broken model in the shanty. One-off rebuild at landing; no frame timing taken for this slice.
+- Result — Landed and pre-landed canisters render the broken model with the hatch opening animation; crabs still release on the same schedule.
+- Still broken or not tested — Skybox flight phase and refires, smoke trails/landed smoke, landed static collision, player velocity impulse, parented crawl-out, detonation effects; Windows **not tested**. Note on canister darkness: in the dark shanty corner the fins measure (5,5,3) — the texture's mean albedo is 26/255 sRGB and the ambient there is 0.06, so shade-facing panels are near-black in retail math too; the same canister reads (66–133) in direct sun.
+- Next — `npc_launcher`, or the remaining canister deferrals (skybox phase first).
+
 ## 2026-12-16 — Flashlight specular on $phong materials
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, validation, docs).

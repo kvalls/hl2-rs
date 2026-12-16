@@ -530,6 +530,9 @@ pub struct Scene {
     /// Studio body values changed at runtime (CBaseAnimating::SetBodygroup), by entity;
     /// the host draws the matching preloaded variant. Others keep their spawn body.
     pub bodies: BTreeMap<usize, i32>,
+    /// Runtime model swaps queued by simulation (entity -> model path), applied by the
+    /// host's draw rebuild (canister landing swaps to the broken model).
+    pub model_swaps: BTreeMap<usize, String>,
     /// Render colors changed at runtime (CBaseEntity::SetRenderColor, e.g. a burning
     /// zombie's Scorch), by entity; the host tints the entity's model (and its client
     /// ragdoll, which keeps the entity id) with it. Others keep their keyvalue color.

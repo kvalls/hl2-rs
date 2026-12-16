@@ -1,5 +1,19 @@
 # STATUS
 
+## Canister broken-model swap and hatch animation (2026-12-16)
+
+On `9488a8ff` plus this change, landed and pre-landed canisters swap to
+`headcrabcannister01b` (precached at map load with its `open`/`idle_open`
+clips) through the runtime swap system, so the hatch visibly opens. The
+owned Canals 05 test asserts the precached rig clips and both swap
+requests; a packaged run shows the opened fins in the shanty. Remaining
+canister deferrals: skybox flight phase and refires, smoke trails and
+landed smoke, landed static collision, player impulse, parented
+crawl-out, detonation effects. Shanty fin faces measure (5,5,3) — dark
+texture (mean 26/255) × dark-corner ambient (0.06) in retail math; the
+same canister reads (66–133) in direct sun. Next: `npc_launcher`, or the
+skybox phase.
+
 ## Flashlight specular on $phong materials (2026-12-16)
 
 On `4b16cee7` plus this change, `$phong` materials also take the SDK

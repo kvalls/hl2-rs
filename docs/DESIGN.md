@@ -3958,12 +3958,14 @@ packaged `ent_fire … FireCanister` capture. `npc_launcher` (6 entities in
 2 maps, missile turrets) stays open behind this row.
 
 Status (2026-12-16): slice 1 done (MODLOG "env_headcrabcanister flights,
-landings and crab release"). The owned staging is `d1_canals_05` (14
+landings and crab release"), and the broken-model swap slice is done too
+(MODLOG "Canister broken-model swap and hatch animation"): the loader
+precaches `headcrabcannister01b` (rig with `open`/`idle_open` clips plus
+surfaces) on maps with canisters, landing queues a swap on
+`Scene::model_swaps`, and the runtime swap system replaces the instance
+model and rebuilds the draws. The owned staging is `d1_canals_05` (14
 canisters; shanty_3 releases on input, shanty_1 completes the full
-FireCanister→Open→SpawnHeadcrabs loop). The `open`/`idle_open` sequences
-live on the broken model `headcrabcannister01b.mdl`, so the hatch
-animation waits on the model-swap slice (precache 01b at map load, swap
-instance and rebuild the draw at landing, wanted clips for 01b).
+FireCanister→Open→SpawnHeadcrabs loop).
 
 ## Studio lighting reference selection (2026-12-14)
 

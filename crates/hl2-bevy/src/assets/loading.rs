@@ -418,6 +418,36 @@ fn prepare_models(
 ) -> (models::ModelReport, Vec<String>) {
     let model_report = source_assets::models::append_models_lod(world, vfs, root_lod);
     timing.mark("model_props");
+    // Landed canisters swap to the broken model (SDK SetLanded): preload its rig (with the
+    // open sequences) and surfaces when the map has any canister.
+    if world
+        .entities
+        .iter()
+        .any(|e| e.class() == "env_headcrabcanister")
+    {
+        let broken = "models/props_combine/headcrabcannister01b.mdl";
+        let key = format!("{broken}#0");
+        if !world.rigs.contains_key(&key) {
+            let wanted: std::collections::BTreeSet<String> = ["open", "idle_open", "idle_closed"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            match source_assets::animation::load(vfs, broken, &wanted) {
+                Ok(rig) => {
+                    world.rigs.insert(key.clone(), rig);
+                }
+                Err(error) => world.warnings.push(format!("{broken}: {error:#}")),
+            }
+        }
+        if let std::collections::btree_map::Entry::Vacant(entry) = world.model_assets.entry(key) {
+            match source_assets::models::read_model_lod(vfs, broken, 0, root_lod) {
+                Ok(surfaces) => {
+                    entry.insert(surfaces);
+                }
+                Err(error) => world.warnings.push(format!("{broken}: {error:#}")),
+            }
+        }
+    }
     let _gibs_without_physics = source_assets::models::append_break_physics(world, vfs);
     timing.mark("model_gibs");
     // NPC weapon world models: only those used by map/pooled NPCs or scripts (DESIGN 14w).
