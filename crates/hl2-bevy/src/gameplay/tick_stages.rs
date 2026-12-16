@@ -315,6 +315,24 @@ impl Gameplay {
         for request in std::mem::take(&mut self.scene.canisters.requests) {
             self.spawn_canister_crab(&request, physics);
         }
+        // Landed canisters become solid static obstacles (SDK VPhysicsInitStatic).
+        for id in self.scene.canisters.take_landed_bodies() {
+            if let Some(mut instance) = self
+                .world
+                .model_instances
+                .iter()
+                .find(|i| i.entity == Some(id))
+                .cloned()
+            {
+                instance.model = source_assets::models::BROKEN_CANISTER_MODEL.into();
+                instance.solid = true;
+                instance.origin = self.scene.states[id].origin;
+                instance.angles = hl2_simulation::headcrab_canisters::quat_to_angles(
+                    self.scene.states[id].rotation,
+                );
+                physics.add_spawned_instance(&self.world, &instance);
+            }
+        }
     }
 
     /// One crab leaving a landed canister: a copy of the class's pool template at the

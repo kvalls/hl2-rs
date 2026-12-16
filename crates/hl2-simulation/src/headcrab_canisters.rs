@@ -105,7 +105,10 @@ struct Canister {
     /// (the broken-model swap lands in PostUpdate, a tick after landing).
     open_pending: bool,
     idle_open_pending: bool,
+    open_requested_at: Option<f64>,
+    idle_requested_at: Option<f64>,
     swap_queued: bool,
+    body_queued: bool,
     strike_dir: Vec3,
     last_strike_at: f64,
     last_strike_pos: Vec3,
@@ -167,7 +170,10 @@ impl HeadcrabCanisters {
                     finish_open_pending: started_impacted && flags & SF_WAIT_FOR_INPUT_TO_OPEN == 0,
                     open_pending: false,
                     idle_open_pending: false,
+                    open_requested_at: None,
+                    idle_requested_at: None,
                     swap_queued: false,
+                    body_queued: false,
                     strike_dir: Vec3::ZERO,
                     last_strike_at: 0.,
                     last_strike_pos: Vec3::ZERO,
@@ -419,6 +425,7 @@ impl HeadcrabCanisters {
             return;
         }
         canister.open_pending = true;
+        canister.open_requested_at = Some(scene.time);
         let origin = scene.states[id].origin;
         Self::sound(scene, id, "HeadcrabCanister.Open", origin);
     }
@@ -438,7 +445,9 @@ impl HeadcrabCanisters {
         }
         let started =
             rig_has_clip(world, id, "idle_open") && scene.animate(world, id, "idle_open", true);
-        self.canisters.get_mut(&id).unwrap().idle_open_pending = !started;
+        let canister = self.canisters.get_mut(&id).unwrap();
+        canister.idle_open_pending = !started;
+        canister.idle_requested_at = (!started).then_some(scene.time);
         scene.fire(id, "OnOpened", id);
         let canister = self.canisters.get_mut(&id).unwrap();
         if canister.want_crabs {
@@ -525,7 +534,17 @@ impl HeadcrabCanisters {
     /// (or immediately when the entity has no instance at all, as in synthetic tests).
     fn retry_open_animations(&mut self, world: &World, scene: &mut Scene, id: usize) {
         let has_instance = world.model_instances.iter().any(|i| i.entity == Some(id));
-        if self.canisters[&id].open_pending && (!has_instance || rig_has_clip(world, id, "open")) {
+        // A clip that never arrives (host swap failed or absent in a simulation-only
+        // run) must not wedge the canister shut: after 2 s proceed on the fallback.
+        let open_timed_out = self.canisters[&id]
+            .open_requested_at
+            .is_some_and(|t| scene.time - t > 2.0);
+        let idle_timed_out = self.canisters[&id]
+            .idle_requested_at
+            .is_some_and(|t| scene.time - t > 2.0);
+        if self.canisters[&id].open_pending
+            && (!has_instance || rig_has_clip(world, id, "open") || open_timed_out)
+        {
             if rig_has_clip(world, id, "open") {
                 scene.animate(world, id, "open", false);
             }
@@ -535,7 +554,7 @@ impl HeadcrabCanisters {
             canister.open_done_at = Some(scene.time + f64::from(duration));
         }
         if self.canisters[&id].idle_open_pending
-            && (!has_instance || rig_has_clip(world, id, "idle_open"))
+            && (!has_instance || rig_has_clip(world, id, "idle_open") || idle_timed_out)
         {
             if rig_has_clip(world, id, "idle_open") {
                 scene.animate(world, id, "idle_open", true);
@@ -663,6 +682,26 @@ impl HeadcrabCanisters {
             self.tick_one(world, scene, physics, player_feet, id);
         }
     }
+
+    /// Landed canisters whose static collision body the host has not added yet (SDK
+    /// `VPhysicsInitStatic` at landing): drained once per canister.
+    pub fn take_landed_bodies(&mut self) -> Vec<usize> {
+        let mut landed = Vec::new();
+        for (id, canister) in &mut self.canisters {
+            if canister.landed && !canister.body_queued {
+                canister.body_queued = true;
+                landed.push(*id);
+            }
+        }
+        landed
+    }
+}
+
+/// A rotation as Source angles (pitch, yaw, roll in degrees), the inverse of
+/// `physics::angles` (ZYX: yaw, pitch, roll).
+pub fn quat_to_angles(rotation: Quat) -> Vec3 {
+    let (yaw, pitch, roll) = rotation.to_euler(glam::EulerRot::ZYX);
+    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees())
 }
 
 /// One host tick of `env_headcrabcanister` (after the scene tick's inputs).

@@ -3949,9 +3949,11 @@ detonate damage/shake/outputs, the open animation timed by the model's
 FALL_TO_GROUND). Deferred and recorded: the skybox flight phase (canisters
 pop in at the world-entry point instead of streaking in the 3D sky; the
 skybox-only refire loop is not implemented), smoke trails and landed
-smoke, the broken-model swap and landed static collision, the player
-velocity impulse (no simulation→host channel), CrawlFromCanister parenting,
-and the explosion/Dust effects at detonation.
+smoke, the player velocity impulse (no simulation→host channel),
+CrawlFromCanister parenting, and the explosion/Dust effects at
+detonation. The broken-model swap and landed static collision landed
+after this plan was written (MODLOG "Canister broken-model swap and hatch
+animation" and "Landed canisters gain static collision").
 
 Verification: synthetic-scene tests (flight lands on the traced impact at
 FlightTime, detonate damage falloff, open output, crab count) and an owned

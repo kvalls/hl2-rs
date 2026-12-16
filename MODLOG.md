@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Landed canisters gain static collision
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-simulation/src/headcrab_canisters.rs`: `take_landed_bodies` drains each landed canister once; `crates/hl2-bevy/src/gameplay/tick_stages.rs`: the host adds the broken model's static colliders (`add_spawned_instance` with `solid = true` at the landed pose, SDK `VPhysicsInitStatic`) in the canister drain. The colliders are the model-mesh fallback shapes (the authored `.phy` pieces path is gated to dynamic props in `prop_motion`, so landed canisters use the mesh hull).
+- Why — Landed canisters were non-solid (props/NPCs passed through them); retail makes them static obstacles at landing.
+- Tested how — On macOS: owned `owned_canals05_canisters_open_and_release` (`--ignored`) now also drains the landed bodies, adds them through the host path and asserts the canister has queryable collision (`entity_closest_point`); workspace validation + isolation pass. A packaged collision walk **not tested**.
+- Result — Landed and pre-landed canisters are solid static obstacles from their first tick/landing.
+- Still broken or not tested — Authored `.phy` convex pieces for the landed body (needs a `prop_motion` static-with-authored case); skybox phase, trails/smoke, player impulse, parented crawl-out, detonation effects; Windows **not tested**.
+- Next — O55 GPU copy-cost measurement, then the cheaper-copy experiment if the cost confirms.
+
 ## 2026-12-16 — HEAD baseline reprofile for O1/O4/O55 (measurement only)
 
 - Agent/model — OpenCode, muse-ember-1.1-free (captures, docs).

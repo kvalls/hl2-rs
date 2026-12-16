@@ -1639,7 +1639,7 @@ mod owned_frag_replay {
         run(scene, ((flight + 2.0) / 0.015) as usize);
         assert!(scene.states[shanty1].visible, "launched canister shows");
         scene.send_named("cannister_shanty_1", "OpenCanister", "", 0.);
-        run(scene, 100);
+        run(scene, 260);
         let before = scene.canisters.requests.len();
         scene.send_named("cannister_shanty_1", "SpawnHeadcrabs", "", 0.);
         run(scene, 10);
@@ -1654,6 +1654,30 @@ mod owned_frag_replay {
             scene.model_swaps.get(&shanty1).map(String::as_str),
             Some("models/props_combine/headcrabcannister01b.mdl"),
             "landing queues the broken-model swap"
+        );
+        // Landed canisters gain static collision (SDK VPhysicsInitStatic): the drained
+        // bodies raycast-hit their own entity.
+        let landed = scene.canisters.take_landed_bodies();
+        assert!(landed.contains(&shanty3), "{landed:?}");
+        assert!(scene.canisters.take_landed_bodies().is_empty());
+        for &id in &landed {
+            if let Some(mut instance) = world
+                .model_instances
+                .iter()
+                .find(|i| i.entity == Some(id))
+                .cloned()
+            {
+                instance.model = source_assets::models::BROKEN_CANISTER_MODEL.into();
+                instance.solid = true;
+                instance.origin = scene.states[id].origin;
+                instance.angles = headcrab_canisters::quat_to_angles(scene.states[id].rotation);
+                physics.add_spawned_instance(&world, &instance);
+            }
+        }
+        let spot = scene.states[shanty3].origin;
+        assert!(
+            physics.entity_closest_point(shanty3, spot).is_some(),
+            "landed canister has queryable collision"
         );
     }
 
