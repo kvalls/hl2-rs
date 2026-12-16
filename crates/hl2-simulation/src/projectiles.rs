@@ -50,6 +50,26 @@ pub enum ProjectileKind {
     /// CGrenadePathfollower (grenade_pathfollower.cpp): follows a path_corner
     /// chain at a constant fly speed, then falls and explodes on touch.
     PathMissile,
+    /// CGrenadeHomer (grenade_homer.cpp): steers toward its target through
+    /// the delay/ramp envelope, with spin impulse and gravity scale.
+    Homer,
+}
+
+/// CGrenadeHomer steering parameters (SDK SetHoming/SetSpin values).
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Homing {
+    /// 0..1 blend strength at sustain (0.01 × HomingStrength keyvalue).
+    pub strength: f32,
+    pub delay: f32,
+    pub ramp_up: f32,
+    pub duration: f32,
+    pub ramp_down: f32,
+    /// Sustain flight speed (HomingSpeed keyvalue).
+    pub speed: f32,
+    pub launched_at: f64,
+    pub spin_magnitude: f32,
+    pub spin_speed: f32,
+    pub spin_offset: f32,
 }
 /// npc_grenade_frag timer state (CGrenadeFrag::SetTimer / DelayThink).
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -85,6 +105,12 @@ pub struct ProjectileSpawn {
     pub speed: f32,
     /// Looping fly sound name (path missiles), re-emitted each second.
     pub fly_sound: Option<String>,
+    /// Steering parameters (Homer only).
+    pub homing: Option<Homing>,
+    /// Homing target entity (usize::MAX = the player); Homer only.
+    pub target: Option<usize>,
+    /// Gravity scale for Homer (the launcher's Gravity keyvalue).
+    pub gravity_scale: f32,
 }
 
 /// The damage-side spawn parameters grouped (damage, blast/physical radius,
@@ -121,6 +147,9 @@ impl ProjectileSpawn {
             path: Vec::new(),
             speed: 0.,
             fly_sound: None,
+            homing: None,
+            target: None,
+            gravity_scale: 1.,
         }
     }
 }
@@ -170,6 +199,10 @@ pub struct Projectile {
     pub fly_speed: f32,
     /// Looping fly sound (path missiles).
     pub fly_sound: Option<String>,
+    /// Steering parameters (Homer only).
+    pub homing: Option<Homing>,
+    /// Homing target entity (usize::MAX = the player).
+    pub target: Option<usize>,
 }
 impl Projectile {
     /// The NPC that launched this projectile, if not the player.
@@ -191,7 +224,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => crate::weapon_rpg::MISSILE_MODEL,
             ProjectileKind::RpgMissile => crate::weapon_rpg::MISSILE_LAUNCH_MODEL,
             ProjectileKind::BugBait => crate::weapon_bugbait::BAIT_MODEL,
-            ProjectileKind::PathMissile => "models/Weapons/W_missile.mdl",
+            ProjectileKind::PathMissile | ProjectileKind::Homer => "models/Weapons/W_missile.mdl",
         }
     }
     pub fn physical_radius(&self) -> f32 {
@@ -204,7 +237,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => 0.,
             ProjectileKind::RpgMissile => 4.,
             ProjectileKind::BugBait => 2.,
-            ProjectileKind::PathMissile => 4.,
+            ProjectileKind::PathMissile | ProjectileKind::Homer => 4.,
         }
     }
 }
@@ -461,76 +494,10 @@ impl Projectiles {
                     }
                 }
                 ProjectileKind::FragGrenade => {
-                    let mut fuse = projectile.fuse.expect("frag fuse");
-                    // Think times are whole ticks (TIME_TO_TICKS); compare without float drift.
-                    let think = scene.time + 1e-6 >= fuse.next_think;
-                    if think {
-                        fuse.next_think = scene.time + 0.1;
-                    }
-                    if think && scene.time > fuse.detonate {
-                        detonated = Some(Vec3::Z);
-                    } else {
-                        fuse.warned |= think && scene.time >= fuse.warn;
-                        if think && scene.time > fuse.next_blip {
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(projectile.position),
-                                .."Grenade.Blip".into()
-                            });
-                            fuse.next_blip = scene.time
-                                + if fuse.warned {
-                                    FRAG_BLIP_FAST
-                                } else {
-                                    FRAG_BLIP
-                                };
-                        }
-                        projectile.fuse = Some(fuse);
-                        let npc = |id: usize| {
-                            world
-                                .entities
-                                .get(id)
-                                .is_some_and(|e| e.class().starts_with("npc_"))
-                        };
-                        if world.model_physics.contains_key(&frag_key()) {
-                            // VPhysics body: contacts, sounds (physics collision events)
-                            // and rotation come from the rigid-body step.
-                            let body = *projectile.body.get_or_insert_with(|| {
-                                let body = physics.add_projectile_body(
-                                    world,
-                                    &frag_key(),
-                                    Vec3::splat(4.),
-                                    projectile.position,
-                                    crate::physics::angles(projectile.angles),
-                                    projectile.velocity,
-                                    projectile.angular_velocity,
-                                );
-                                // CBaseGrenade: FCAP_IMPULSE_USE | FCAP_USE_IN_RADIUS, and
-                                // Use(USE_TOGGLE) -> PickupObject; gravity guns hold it too.
-                                physics.bind_projectile_entity(
-                                    body,
-                                    crate::physics::projectile_entity(projectile.id),
-                                );
-                                body
-                            });
-                            frag_vphysics_update(&mut projectile, body, physics, dt, &npc);
-                            projectile.fuse = Some(fuse);
-                            if alive {
-                                survivors.push(projectile);
-                            }
-                            continue;
-                        }
-                        let impact = frag_motion(&mut projectile, physics, dt, &npc);
-                        // PhysCollisionSound: >= 70 u/s and 0.05 s since the last collision,
-                        // volume (speed / 320)^2; the grenade surfaceprop always picks its
-                        // ImpactHard sound (hardness 1.0, no hard thresholds).
-                        if impact >= 70. && scene.time - projectile.last_bounce >= 0.05 {
-                            projectile.last_bounce = scene.time;
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(projectile.position),
-                                volume: Some((impact / 320.).powi(2).min(1.)),
-                                .."Grenade.ImpactHard".into()
-                            });
-                        }
-                    }
+                    let (frag_alive, frag_detonated) =
+                        detonation::frag_tick(&mut projectile, world, scene, physics, dt);
+                    alive = frag_alive;
+                    detonated = frag_detonated;
                 }
                 ProjectileKind::CrossbowBolt => {
                     let outcome = crate::weapon_crossbow::bolt_tick(
@@ -615,6 +582,17 @@ impl Projectiles {
                 }
                 ProjectileKind::PathMissile => {
                     detonated = detonation::path_missile_tick(&mut projectile, scene, physics, dt);
+                }
+                ProjectileKind::Homer => {
+                    detonated = detonation::homer_tick(
+                        &mut projectile,
+                        world,
+                        scene,
+                        physics,
+                        player_feet,
+                        player_ducked,
+                        dt,
+                    );
                 }
                 ProjectileKind::CombineBall => {
                     alive = self.ball_tick(
@@ -1081,6 +1059,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1164,6 +1145,8 @@ mod tests {
             path: Vec::new(),
             fly_speed: 0.,
             fly_sound: None,
+            homing: None,
+            target: None,
         };
         let physics = Physics::new(&World::default());
         let mut t = 0.045;
@@ -1202,6 +1185,9 @@ mod tests {
             path: Vec::new(),
             speed: 0.,
             fly_sound: None,
+            homing: None,
+            target: None,
+            gravity_scale: 1.,
         }
     }
     fn cube(physics: &mut Physics, center: Vec3, half: Vec3, entity: Option<usize>) {
@@ -1259,6 +1245,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1313,6 +1302,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1406,6 +1398,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1850,6 +1845,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );

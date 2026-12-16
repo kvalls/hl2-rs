@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-16 — npc_launcher slice 2: homing missiles
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `ProjectileKind::Homer` + `Homing` steering params on spawns/projectiles (`projectiles.rs`), `homer_tick`/`homing_envelope` in `projectiles/detonation.rs` (delay/ramp-up/sustain/ramp-down envelope, 50-unit obstacle bounce, spin impulse, gravity scale, touch detonation), shared fly-sound/sweep helpers deduped, frag/ball tick bodies extracted to detonation.rs (`frag_tick`, `ball_tick`); launcher homer branch (up-vector launch, keyvalues, spin offset roll, explicit-enemy thinks). `ProjectileSpawn::basic` regroups ballistics into a `Ballistics` struct (no new allowance).
+- Why — The d3_c17_06b launcher and generic enemy launchers fire homing grenades; slice 1 left them silent.
+- Tested how — On macOS: synthetic tests (strength-0 straight shot detonates on the ground, envelope steering turns velocity toward the target, think launch at explicit enemy); workspace validation + isolation pass, architecture baseline tightened (`tick` 243 → 188). Packaged homer flight **not tested**; Windows **not tested**.
+- Result — Homing launchers fire up-vector missiles that steer through the SDK envelope and detonate on touch.
+- Still broken or not tested — Sense-based enemy acquisition (explicit SetEnemy only), smoke trails, spin visual (impulse only), sky-touch removal, damagefilter hand-off, copter-parented origins; packaged **not tested**.
+- Next — Canister trails/smoke, or the optimisation backlog from the HEAD baselines.
+
+Plugin rules read: yes; exceptions: none (hl2-debug kind index gains the Homer arm; no core plugin knowledge added).
+
 ## 2026-12-16 — npc_launcher slice 1: pathfollower missiles
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

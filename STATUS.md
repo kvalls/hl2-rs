@@ -1,5 +1,16 @@
 # STATUS
 
+## npc_launcher slice 2: homing missiles (2026-12-16)
+
+On the slice-1 commit plus this change: launchers without a path fire
+`CGrenadeHomer`-style missiles along their up vector — envelope steering
+(delay/ramp-up/sustain/ramp-down), obstacle bounce, spin impulse,
+gravity scale, touch detonation — covering the d3_c17_06b launcher and
+generic enemy launchers. Synthetic tests pass (strength-0 straight
+shot, envelope steering, think launch); packaged flight **not tested**.
+The spawners row is now complete except canister trails/smoke, player
+impulse and parented crawl-out. Next: canister trails/smoke.
+
 ## npc_launcher slice 1: pathfollower missiles (2026-12-16)
 
 On the squad-slice-3 commit plus this change: `npc_launcher` entities

@@ -700,6 +700,9 @@ mod tests {
                 path: Vec::new(),
                 speed: 0.,
                 fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );

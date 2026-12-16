@@ -30,7 +30,7 @@ fn kind(kind: ProjectileKind) -> usize {
     match kind {
         ProjectileKind::SmgGrenade | ProjectileKind::FragGrenade | ProjectileKind::BugBait => 0,
         ProjectileKind::CrossbowBolt => 1,
-        ProjectileKind::RpgMissile | ProjectileKind::PathMissile => 2,
+        ProjectileKind::RpgMissile | ProjectileKind::PathMissile | ProjectileKind::Homer => 2,
         ProjectileKind::CombineBall => 3,
     }
 }

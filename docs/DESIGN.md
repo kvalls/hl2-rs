@@ -4306,3 +4306,19 @@ Verification: synthetic tests (chain following/detonation, FireOnce
 rest timing, enemy think launch, missing path), an owned d1_eli_02
 check (rocketlauncher fires on script), workspace validation; packaged
 flight capture **not tested** in this slice.
+
+### Slice 2: homing missiles (2026-12-16)
+
+`CGrenadeHomer` for launchers without a path (the d3_c17_06b launcher:
+strength 0, so a straight gravity-free shot; generic enemy launchers
+steer). Launch velocity is the launcher's up vector × `LaunchSpeed`;
+steering follows `AimThink`: target eye position, 50-unit obstacle
+bounce beyond 200 units, and the delay/ramp-up/sustain/ramp-down
+strength envelope blending velocity toward the target at
+`MAX(targetSpeed, currentSpeed)`, plus the spin impulse and gravity
+scale per think. Touch detonates (sky-touch removal deferred).
+Deferred as slice 1: smoke trail particle visuals (the trail type is
+still recorded on the spawn), fly-sound loop fidelity beyond the 1 s
+re-emit, `damagefilter` hand-off, sense-based enemy acquisition.
+Verification: synthetic tests (strength-0 straight flight, envelope
+steering into the target); packaged check **not tested**.

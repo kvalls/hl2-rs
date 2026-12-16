@@ -3,7 +3,7 @@
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
 use super::{
-    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse,
+    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse, Homing,
     Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
 };
 use crate::{
@@ -268,6 +268,8 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         }),
         gravity: if bolt {
             crate::weapon_crossbow::INITIAL_GRAVITY
+        } else if launch.kind == ProjectileKind::Homer {
+            launch.gravity_scale
         } else {
             1.
         },
@@ -297,6 +299,8 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         path: launch.path.clone(),
         fly_speed: launch.speed,
         fly_sound: launch.fly_sound.clone(),
+        homing: launch.homing,
+        target: launch.target,
     }
 }
 
@@ -310,16 +314,7 @@ pub(super) fn path_missile_tick(
     physics: &Physics,
     dt: f32,
 ) -> Option<Vec3> {
-    if scene.time >= projectile.next_think {
-        projectile.next_think = scene.time + 1.0;
-        if let Some(sound) = &projectile.fly_sound {
-            scene.sounds.push(crate::sounds::SoundRequest {
-                origin: Some(projectile.position),
-                emitter: Some(crate::sounds::projectile_emitter(projectile.id)),
-                ..sound.clone().into()
-            });
-        }
-    }
+    fly_sound_tick(projectile, scene);
     while projectile
         .path
         .first()
@@ -335,6 +330,25 @@ pub(super) fn path_missile_tick(
     } else {
         projectile.velocity.z -= 600. * dt;
     }
+    sweep_move(projectile, physics, dt)
+}
+
+/// The 1 s fly-sound re-emission both missile kinds share (next_think gate).
+fn fly_sound_tick(projectile: &mut Projectile, scene: &mut Scene) {
+    if scene.time >= projectile.next_think {
+        projectile.next_think = scene.time + 1.0;
+        if let Some(sound) = &projectile.fly_sound {
+            scene.sounds.push(crate::sounds::SoundRequest {
+                origin: Some(projectile.position),
+                emitter: Some(crate::sounds::projectile_emitter(projectile.id)),
+                ..sound.clone().into()
+            });
+        }
+    }
+}
+
+/// Face the velocity and sweep-move one step; the impact normal when hit.
+fn sweep_move(projectile: &mut Projectile, physics: &Physics, dt: f32) -> Option<Vec3> {
     projectile.angles = crate::weapon_crossbow::velocity_angles(projectile.velocity);
     let end = projectile.position + projectile.velocity * dt;
     match physics.projectile_sweep(projectile.position, end, ProjectileHull::Sphere(4.), &[]) {
@@ -451,6 +465,168 @@ impl Projectiles {
         }
         true
     }
+}
+
+/// The homing strength/speed envelope at missile age `age` (SDK AimThink
+/// delay/ramp-up/sustain/ramp-down phases).
+fn homing_envelope(h: &Homing, age: f32) -> (f32, f32) {
+    let ramp_up_start = h.delay;
+    let sustain_start = ramp_up_start + h.ramp_up;
+    let ramp_down_start = sustain_start + h.duration;
+    let end = ramp_down_start + h.ramp_down;
+    if age < ramp_up_start {
+        (0., 0.)
+    } else if age < sustain_start {
+        let strength = h.strength * (age - ramp_up_start) / h.ramp_up.max(1e-4);
+        (strength, strength * h.speed)
+    } else if age < ramp_down_start {
+        (h.strength, h.speed)
+    } else if age < end {
+        (
+            h.strength * (1. - (age - ramp_down_start) / h.ramp_down.max(1e-4)),
+            h.speed,
+        )
+    } else {
+        (0., 0.)
+    }
+}
+
+/// One homer tick (CGrenadeHomer::AimThink at our tick rate): envelope
+/// steering toward the target eye (with the 50-unit obstacle bounce),
+/// spin impulse, gravity, then a swept move. Returns the impact normal
+/// when the missile detonates this tick.
+pub(super) fn homer_tick(
+    projectile: &mut Projectile,
+    world: &World,
+    scene: &mut Scene,
+    physics: &Physics,
+    player_feet: Vec3,
+    player_ducked: bool,
+    dt: f32,
+) -> Option<Vec3> {
+    fly_sound_tick(projectile, scene);
+    if let Some(h) = projectile.homing {
+        if let Some(target) = projectile.target {
+            let target_pos = if target == usize::MAX {
+                player_feet + Vec3::Z * if player_ducked { 36. } else { 64. }
+            } else {
+                match scene.states.get(target) {
+                    Some(state) => {
+                        state.origin
+                            + Vec3::Z * crate::ai_hull::eye_height(world.entities[target].class())
+                    }
+                    None => projectile.position,
+                }
+            };
+            let to_target = target_pos - projectile.position;
+            let dist = to_target.length();
+            let mut dir = to_target.normalize_or_zero();
+            // Primitive obstacle avoidance beyond 200 units (AimThink).
+            if dist > 200. {
+                if let Some(travel) = projectile.velocity.try_normalize() {
+                    if let Some(hit) = physics.bullet_ray(projectile.position, travel, 50., &[]) {
+                        let dot = travel.dot(hit.normal);
+                        let mut bounce = -dot * hit.normal;
+                        bounce.z = 0.;
+                        if let Some(b) = bounce.try_normalize() {
+                            dir = (dir + b).normalize_or_zero();
+                        }
+                    }
+                }
+            }
+            let age = (scene.time - h.launched_at).max(0.) as f32;
+            let (strength, target_speed) = homing_envelope(&h, age);
+            if strength > 0. {
+                let cur_dir = projectile.velocity.normalize_or_zero();
+                let cur_speed = projectile.velocity.length();
+                let blended = (dir * strength + cur_dir * (1. - strength)).normalize_or_zero();
+                projectile.velocity = blended * target_speed.max(cur_speed);
+            }
+        }
+        if h.spin_magnitude > 0. {
+            let phase = h.spin_speed * scene.time as f32 + h.spin_offset;
+            projectile.velocity.x += h.spin_magnitude * phase.sin();
+            projectile.velocity.y += h.spin_magnitude * phase.cos();
+            projectile.velocity.z -= h.spin_magnitude * phase.cos();
+        }
+    }
+    projectile.velocity.z -= projectile.gravity * 600. * dt;
+    sweep_move(projectile, physics, dt)
+}
+
+/// One frag-grenade tick (extracted from `tick`): fuse blips, then VPhysics
+/// or swept motion. Returns (alive, detonation normal if it went off).
+pub(super) fn frag_tick(
+    projectile: &mut Projectile,
+    world: &World,
+    scene: &mut Scene,
+    physics: &mut Physics,
+    dt: f32,
+) -> (bool, Option<Vec3>) {
+    let mut fuse = projectile.fuse.expect("frag fuse");
+    // Think times are whole ticks (TIME_TO_TICKS); compare without float drift.
+    let think = scene.time + 1e-6 >= fuse.next_think;
+    if think {
+        fuse.next_think = scene.time + 0.1;
+    }
+    if think && scene.time > fuse.detonate {
+        return (false, Some(Vec3::Z));
+    }
+    fuse.warned |= think && scene.time >= fuse.warn;
+    if think && scene.time > fuse.next_blip {
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(projectile.position),
+            .."Grenade.Blip".into()
+        });
+        fuse.next_blip = scene.time
+            + if fuse.warned {
+                super::FRAG_BLIP_FAST
+            } else {
+                FRAG_BLIP
+            };
+    }
+    projectile.fuse = Some(fuse);
+    let npc = |id: usize| {
+        world
+            .entities
+            .get(id)
+            .is_some_and(|e| e.class().starts_with("npc_"))
+    };
+    if world.model_physics.contains_key(&super::frag_key()) {
+        // VPhysics body: contacts, sounds (physics collision events)
+        // and rotation come from the rigid-body step.
+        let body = *projectile.body.get_or_insert_with(|| {
+            let body = physics.add_projectile_body(
+                world,
+                &super::frag_key(),
+                Vec3::splat(4.),
+                projectile.position,
+                crate::physics::angles(projectile.angles),
+                projectile.velocity,
+                projectile.angular_velocity,
+            );
+            // CBaseGrenade: FCAP_IMPULSE_USE | FCAP_USE_IN_RADIUS, and
+            // Use(USE_TOGGLE) -> PickupObject; gravity guns hold it too.
+            physics.bind_projectile_entity(body, crate::physics::projectile_entity(projectile.id));
+            body
+        });
+        super::frag_vphysics_update(projectile, body, physics, dt, &npc);
+        projectile.fuse = Some(fuse);
+        return (true, None);
+    }
+    let impact = super::frag_motion(projectile, physics, dt, &npc);
+    // PhysCollisionSound: >= 70 u/s and 0.05 s since the last collision,
+    // volume (speed / 320)^2; the grenade surfaceprop always picks its
+    // ImpactHard sound (hardness 1.0, no hard thresholds).
+    if impact >= 70. && scene.time - projectile.last_bounce >= 0.05 {
+        projectile.last_bounce = scene.time;
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(projectile.position),
+            volume: Some((impact / 320.).powi(2).min(1.)),
+            .."Grenade.ImpactHard".into()
+        });
+    }
+    (true, None)
 }
 
 /// A grenade's detonation shake for the player standing at `player_feet`.

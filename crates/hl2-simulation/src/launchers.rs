@@ -41,6 +41,15 @@ struct Launcher {
     damage: f32,
     damage_radius: f32,
     smoke_launch: bool,
+    homing_strength: f32,
+    homing_delay: f32,
+    homing_ramp_up: f32,
+    homing_duration: f32,
+    homing_ramp_down: f32,
+    homing_speed: f32,
+    gravity_scale: f32,
+    spin_magnitude: f32,
+    spin_speed: f32,
 }
 
 /// All `npc_launcher` states by entity id.
@@ -86,6 +95,15 @@ impl Launchers {
                     damage: number(e, "Damage", 0.),
                     damage_radius: number(e, "DamageRadius", 0.),
                     smoke_launch: number(e, "LaunchSmoke", 0.) != 0.,
+                    homing_strength: (number(e, "HomingStrength", 0.) * 0.01).min(1.),
+                    homing_delay: number(e, "HomingDelay", 0.),
+                    homing_ramp_up: number(e, "HomingRampUp", 0.),
+                    homing_duration: number(e, "HomingDuration", 0.),
+                    homing_ramp_down: number(e, "HomingRampDown", 0.),
+                    homing_speed: number(e, "HomingSpeed", 0.),
+                    gravity_scale: number(e, "Gravity", 1.),
+                    spin_magnitude: number(e, "SpinMagnitude", 0.),
+                    spin_speed: number(e, "SpinSpeed", 0.),
                 },
             );
         }
@@ -153,8 +171,8 @@ impl Launchers {
         (!corners.is_empty()).then_some(corners)
     }
 
-    /// SDK LaunchGrenade for the pathfollower kind. `rest` is the post-launch
-    /// cooldown (LaunchDelay from the think, REST_TIME from FireOnce).
+    /// SDK LaunchGrenade. `rest` is the post-launch cooldown (LaunchDelay
+    /// from the think, REST_TIME from FireOnce).
     fn launch(
         &mut self,
         world: &World,
@@ -165,34 +183,66 @@ impl Launchers {
     ) {
         let launcher = self.launchers[&id].clone();
         let origin = scene.states[id].origin;
-        let Some(corner_name) = launcher.path_corner.clone() else {
-            return;
+        let flight = if let Some(corner_name) = launcher.path_corner.clone() {
+            let Some(corners) = self.path_corners(world, &corner_name) else {
+                self.diagnostics.missing_path += 1;
+                return;
+            };
+            let to_first = (corners[0] - origin).normalize_or_zero();
+            let total: f32 = corners.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>()
+                + origin.distance(corners[0]);
+            (
+                ProjectileKind::PathMissile,
+                to_first * launcher.launch_speed,
+                corners,
+                None,
+                None,
+                total / launcher.launch_speed.max(1.) + 10.,
+            )
+        } else {
+            // Homing missile: launched along the launcher's up vector.
+            let up = scene.states[id].rotation * Vec3::Z;
+            (
+                ProjectileKind::Homer,
+                up * launcher.launch_speed,
+                Vec::new(),
+                Some(crate::projectiles::Homing {
+                    strength: launcher.homing_strength,
+                    delay: launcher.homing_delay,
+                    ramp_up: launcher.homing_ramp_up,
+                    duration: launcher.homing_duration,
+                    ramp_down: launcher.homing_ramp_down,
+                    speed: launcher.homing_speed,
+                    launched_at: scene.time,
+                    spin_magnitude: launcher.spin_magnitude,
+                    spin_speed: launcher.spin_speed,
+                    spin_offset: scene.random_range(-launcher.spin_speed, launcher.spin_speed),
+                }),
+                enemy,
+                0.,
+            )
         };
-        let Some(corners) = self.path_corners(world, &corner_name) else {
-            self.diagnostics.missing_path += 1;
-            return;
-        };
-        let to_first = (corners[0] - origin).normalize_or_zero();
-        let speed = launcher.launch_speed;
-        let total: f32 = corners.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>()
-            + origin.distance(corners[0]);
+        let (kind, velocity, path, homing, target, lifetime) = flight;
         scene.launcher_shots.push((
             id,
             ProjectileSpawn {
                 angles: None,
-                kind: ProjectileKind::PathMissile,
+                kind,
                 position: origin,
-                velocity: to_first * speed,
+                velocity,
                 angular_velocity: Vec3::ZERO,
                 at: scene.time,
                 damage: launcher.damage,
                 radius: launcher.damage_radius,
                 mass: 1.,
-                lifetime: total / speed.max(1.) + 10.,
+                lifetime,
                 model: Some(launcher.missile_model.clone()),
-                path: corners,
-                speed,
+                path,
+                speed: launcher.launch_speed,
                 fly_sound: Some(launcher.fly_sound.clone()).filter(|s| !s.is_empty()),
+                homing,
+                target,
+                gravity_scale: launcher.gravity_scale,
             },
         ));
         if !launcher.launch_sound.is_empty() {
@@ -203,7 +253,6 @@ impl Launchers {
         }
         // LaunchSmoke (UTIL_Smoke puffs) is deferred with the smoke systems.
         let _ = launcher.smoke_launch;
-        let _ = enemy;
         self.diagnostics.launched += 1;
         self.launchers.get_mut(&id).unwrap().next_attack = scene.time + rest;
     }
@@ -433,6 +482,147 @@ mod tests {
             "missile detonated at the path end"
         );
         assert!(damaged, "blast reached the player standing at the path end");
+    }
+
+    fn homer_world() -> World {
+        World {
+            brushes: vec![ground()],
+            entities: vec![
+                entity(&[
+                    ("classname", "worldspawn"),
+                    ("origin", "0 0 0"),
+                    ("angles", "0 0 0"),
+                ]),
+                entity(&[
+                    ("classname", "npc_launcher"),
+                    ("targetname", "launcher"),
+                    ("origin", "0 0 100"),
+                    ("angles", "100 0 0"),
+                    ("MissileModel", "models/Weapons/flare.mdl"),
+                    ("LaunchSpeed", "800"),
+                    ("Gravity", "0"),
+                    ("HomingStrength", "0"),
+                    ("HomingSpeed", "2000"),
+                    ("HomingDuration", "0.5"),
+                    ("Damage", "100"),
+                    ("DamageRadius", "100"),
+                    ("MinRange", "100"),
+                    ("MaxRange", "7000"),
+                    ("StartOn", "1"),
+                ]),
+                entity(&[
+                    ("classname", "npc_citizen"),
+                    ("targetname", "enemy"),
+                    ("origin", "1500 0 0"),
+                ]),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn homer_launcher_fires_a_straight_strength_zero_missile() {
+        let world = homer_world();
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene
+            .launcher_inputs
+            .push((1, "setenemyentity".into(), Some(2)));
+        run(&world, &mut scene, &physics, 10);
+        assert!(!scene.launcher_shots.is_empty(), "think fired at the enemy");
+        let (owner, shot) = &scene.launcher_shots[0];
+        assert_eq!(*owner, 1);
+        assert_eq!(shot.kind, ProjectileKind::Homer);
+        assert_eq!(shot.target, Some(2));
+        assert!(
+            shot.velocity.x > 700.,
+            "launched along the launcher's up: {:?}",
+            shot.velocity
+        );
+        assert_eq!(shot.homing.expect("homing params").strength, 0.);
+        assert_eq!(shot.gravity_scale, 0.);
+
+        // Straight flight (no gravity, no homing) into the citizen: detonates.
+        let mut projectiles = crate::projectiles::Projectiles::default();
+        let shot = scene.launcher_shots.drain(..).next().unwrap().1;
+        projectiles.spawn_npc(shot, 1, &mut scene);
+        for _ in 0..300 {
+            scene.time += 0.015;
+            projectiles.tick(
+                &world,
+                &mut scene,
+                &mut physics,
+                Vec3::splat(9999.),
+                false,
+                0.015,
+            );
+            if projectiles.active.is_empty() {
+                break;
+            }
+        }
+        assert!(
+            projectiles.active.is_empty(),
+            "strength-0 missile detonated on the citizen"
+        );
+    }
+
+    #[test]
+    fn homer_envelope_steers_velocity_toward_the_target() {
+        let world = homer_world();
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        let mut projectiles = crate::projectiles::Projectiles::default();
+        projectiles.spawn_npc(
+            crate::projectiles::ProjectileSpawn {
+                angles: None,
+                kind: ProjectileKind::Homer,
+                position: Vec3::new(0., 0., 100.),
+                velocity: Vec3::Z * 800.,
+                angular_velocity: Vec3::ZERO,
+                at: 0.,
+                damage: 10.,
+                radius: 100.,
+                mass: 1.,
+                lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: Some(crate::projectiles::Homing {
+                    strength: 0.5,
+                    delay: 0.,
+                    ramp_up: 0.,
+                    duration: 10.,
+                    ramp_down: 0.,
+                    speed: 400.,
+                    launched_at: 0.,
+                    spin_magnitude: 0.,
+                    spin_speed: 0.,
+                    spin_offset: 0.,
+                }),
+                target: Some(2),
+                gravity_scale: 0.,
+            },
+            1,
+            &mut scene,
+        );
+        for _ in 0..100 {
+            scene.time += 0.015;
+            projectiles.tick(
+                &world,
+                &mut scene,
+                &mut physics,
+                Vec3::splat(9999.),
+                false,
+                0.015,
+            );
+        }
+        let missile = &projectiles.active[0];
+        assert!(
+            missile.velocity.x > 100.,
+            "steered east toward the citizen: {:?}",
+            missile.velocity
+        );
     }
 
     #[test]
