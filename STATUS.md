@@ -1,5 +1,17 @@
 # STATUS
 
+## O52 replay witnesses (2026-12-16)
+
+On `684bec65` plus this change, the console-map and Station 02 → 03
+transition replays assert through pure witness predicates
+(`console_map_witnesses`/`campaign_witnesses` in `scripts/checks/replays.py`):
+named snapshots must exist, each transition records its committed
+target+landmark at the exit trigger, arrivals restart the clock with the
+inventory carried across, and the rejected map keeps its own failure
+witness. Nine negative-control unit tests prove removed evidence fails.
+Both replays pass. O52 is done in the optimization backlog; next is the
+O1/O4 baseline reprofile at HEAD, then O55/O53 from that evidence.
+
 ## Canister broken-model swap and hatch animation (2026-12-16)
 
 On `9488a8ff` plus this change, landed and pre-landed canisters swap to

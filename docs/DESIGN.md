@@ -114,6 +114,8 @@ This is a documentation and review checkpoint. Work starts with a measurement or
    existing missing-map case and a negative control that removes a required witness. An empty
    sample can be valid for an explicit negative case. Use the owning test for any host state
    that the packaged report cannot observe. Keep this check independently revertible.
+   Status (2026-12-16): done — `console_map_witnesses`/`campaign_witnesses` pure predicates
+   plus negative-control unit tests (`test_replays_evidence.py`); both replays pass.
 2. **Foreground baseline (O51, medium).** Capture the physical input indicator and display on
    one timebase with a high-speed camera or sensor. Calibrate sampling resolution and document
    how the first changed frame is identified. Use a visible pistol response and a fixed scene

@@ -855,22 +855,55 @@ def check_console_map():
         holds(what, ok, detail)
 
 
+def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
+    """Positive evidence for both level transitions (O52): each exit-trigger snapshot
+    records the committed transition (target map + landmark), each arrival restarts the
+    clock with the inventory carried across, and the campaign ends ready on station 03
+    with no failures. Missing snapshots or fields read as False."""
+    def transition(label: str):
+        return _gameplay(samples, label).get("transition")
+
+    def time(label: str):
+        return _gameplay(samples, label).get("time")
+
+    def crossed(label: str) -> bool:
+        inventory = _gameplay(samples, label).get("inventory") or {}
+        return inventory.get("suit") is True and "weapon_pistol" in (inventory.get("owned") or {})
+
+    def restarted(exit_label: str, arrival_label: str) -> bool:
+        before, after = time(exit_label), time(arrival_label)
+        return before is not None and after is not None and after < before
+
+    return [
+        ("loaded", loaded[-3:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
+                                    "hl2/d1_trainstation_03"], loaded[-3:]),
+        ("first transition committed at the exit trigger",
+         transition("station01-exit-trigger") == ["d1_trainstation_02", "trainstation_01_to_02"],
+         transition("station01-exit-trigger")),
+        ("second transition committed at the exit trigger",
+         transition("station02-exit-trigger") == ["d1_trainstation_03", "landmark_trainstation_02-03"],
+         transition("station02-exit-trigger")),
+        ("the clock restarts at station 02",
+         restarted("station01-exit-trigger", "station02-arrival"),
+         (time("station01-exit-trigger"), time("station02-arrival"))),
+        ("the clock restarts at station 03",
+         restarted("station02-exit-trigger", "station03-arrival"),
+         (time("station02-exit-trigger"), time("station03-arrival"))),
+        ("the inventory crosses to station 02", crossed("station02-arrival"), ""),
+        ("the inventory crosses to station 03", crossed("station03-arrival"), ""),
+        ("ends on station 03 without failures",
+         campaign.get("active_map") == "d1_trainstation_03" and not campaign.get("failures")
+         and campaign.get("loading") is None and campaign.get("gameplay_ready") is True,
+         {k: campaign.get(k) for k in ("active_map", "failures", "loading", "gameplay_ready")}),
+    ]
+
+
 def check_campaign():
     """Level transitions d1_trainstation_01 > 02 > 03 through their triggers, inventory kept."""
     run = game("campaign", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-campaign.json")
-    s = run.samples()
-    expect("loaded", run.loaded()[-3:], ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
-                                         "hl2/d1_trainstation_03"])
-    campaign = run.campaign()
-    holds("ends on station 03 without failures",
-          campaign["active_map"] == "d1_trainstation_03" and not campaign["failures"]
-          and campaign["loading"] is None, campaign)
-    holds("the inventory crosses the transitions",
-          s["station03-final"]["gameplay"]["inventory"]["suit"]
-          and "weapon_pistol" in s["station03-final"]["gameplay"]["inventory"]["owned"])
-    holds("the clock restarts on the new map",
-          s["station02-fire-after-reset"]["gameplay"]["time"] < s["station01-exit-trigger"]["gameplay"]["time"])
+    for what, ok, detail in campaign_witnesses(run.samples(), run.campaign(), run.loaded()):
+        holds(what, ok, detail)
 
 
 def check_dev_overlay():

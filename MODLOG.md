@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O52 replay witnesses for console-map and campaign transitions
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `scripts/checks/replays.py`: `console_map_witnesses` and `campaign_witnesses` pure predicates (named snapshots must exist; each transition's exit-trigger snapshot records the committed target map + landmark; each arrival restarts the clock with the suit/inventory carried across; the rejected map keeps its own witness — one explicit `Map_IsValid` failure, no loading dialog, player/scene kept, console state survives; the campaign ends ready on station 03 with no failures). Both checks now assert through the predicates via `holds`. Missing snapshots/fields read as failed witnesses, never crashes. New `scripts/checks/test_replays_evidence.py` (9 tests): faithful evidence passes; removed transition evidence, a missing snapshot, wrong final map, wrong error text, a loading dialog, and a moved player each fail their witness. Docs: O52 done in the optimization backlog, DESIGN responsiveness plan status.
+- Why — O52: an empty event collection could satisfy an all-events assertion, leaving a transition unexercised. The predicates make the required evidence explicit and unit-testable without launching the game.
+- Tested how — On macOS: `test_replays_evidence` 9/9; `NO_BUILD=1 ONLY="console_map campaign"` replays 2/2 with the new witnesses; negative controls run as part of the unit suite in `validate.sh` discovery.
+- Result — Both transition checks now fail loudly when their evidence is absent, and the failure mode is pinned by tests that run in milliseconds.
+- Still broken or not tested — O51 (physical input latency) and the O49 responsiveness matrix remain open; Windows runtime **not tested**.
+- Next — Baseline reprofile at HEAD (O1/O4 scenes), then O55 or O53 from the evidence.
+
 ## 2026-12-16 — Maker gate atomicity, missing-template output, spawn output at adoption
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs); reviewer subagent, model not recorded (diff review against the SDK).
