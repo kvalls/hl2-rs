@@ -65,7 +65,7 @@ Every open or partial row was re-read against the code and its recorded evidence
 | Canals yard fence | P3 | minor | Speckled cutout edges; cause unresolved. |
 | `$phong`, `$rimlight`, `$lightwarptexture` | P1 | stale | `$phong` and the flashlight term landed; no installed base material sets `$rimlight` or a warp texture, so the remainder has no content to show. |
 | Material proxies | P2 | minor | Scrolls and flipbooks landed; the remaining proxies touch few installed materials (some episodic-only or in no installed map). |
-| Refraction | P2 | gap | The main Refract path is in; `$vertexcolormodulate` was added 2026-12-16 (its in-game draw is not tested), and `$refracttinttextureframe`, `$normalmap2`, `$masked` and `$fadeoutonsilhouette` remain (no installed hl2 material uses them). Keep ahead of O55 tuning. |
+| Refraction | P2 | gap | The main Refract path is in; `$vertexcolormodulate` was added 2026-12-16 (its in-game draw is not tested). Of the rest, only `$masked` has installed content (`models/effects/intro_tearshape.vmt` in the anniversary materials); `$refracttinttextureframe`, `$normalmap2` and `$fadeoutonsilhouette` have no users in any installed game. Keep ahead of O55 tuning. |
 | Model envmaps and lighting | P1 | gap | Reflections landed; the plaza green light source is open and a native side-by-side is not tested. |
 | Sun and light glows | P2 | minor | Proxy fades, materials and sun occlusion landed; LOD, body, flex and mip differences remain. |
 | Smoke, steam, dust | P2 | minor | The main particle entities are done; heatwave steam, map-wide smoke volumes and precipitation remain. |
