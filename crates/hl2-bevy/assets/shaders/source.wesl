@@ -239,8 +239,17 @@ fn refract(mesh: VertexOutput) -> vec4<f32> {
     let uv = mesh.uv + fract(material.self_illum.zw * scene_time());
     let normal = textureSample(base_texture, base_sampler, uv);
     let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
-    let warp = screen + (normal.xy * 2.0 - 1.0) * (normal.a * material.self_illum.x);
+    var scale = normal.a * material.self_illum.x;
     var tint = material_tint().rgb;
+    @if(VERTEX_COLORS) {
+        // $vertexcolormodulate: the vertex color tints the refraction and its alpha
+        // scales the warp (refract_ps2x.fxc COLORMODULATE).
+        if (flags & 8u) != 0u {
+            tint *= mesh.color.rgb;
+            scale *= mesh.color.a;
+        }
+    }
+    let warp = screen + (normal.xy * 2.0 - 1.0) * scale;
     if (flags & 2u) != 0u {
         // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB). The second slot clamps,
         // so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.

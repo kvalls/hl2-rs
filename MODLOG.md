@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Refract: `$vertexcolormodulate`
+
+- Agent/model — OpenCode, subq-savant-1.4-free (implementation, content census, docs).
+- Changed — `assets/refract.rs` parses `$vertexcolormodulate`; `rendering/material/refract.rs` sets flag bit 8; `source.wesl` multiplies the refraction tint by the vertex color rgb and the warp scale by its alpha (guarded by `VERTEX_COLORS`), per `refract_ps2x.fxc` COLORMODULATE.
+- Why — It is the only remaining Refract key used by installed HL2 content: 10 materials (warp and water-splash/drop particles). `$refracttinttextureframe`, `$normalmap2`, `$masked` and `$fadeoutonsilhouette` have no installed hl2 users.
+- Tested how — On macOS (Apple M1 Pro, Metal): unit tests for the flag bits (blur, tint texture, vertex color, `$nowritez`) and the full material suite; release build. The in-game draw was **not reached**: the effect-burst scene loads no warp material, and no recorded capture has ever loaded one.
+- Result — The material flag and shader branch are implemented and unit-tested; the warp-particle visual is **not tested**.
+- Still broken or not tested — In-game warp/water-splash draw; the four unused Refract keys; Windows **not tested**.
+- Next — O6 pose sharing (optimisation phase) or another fidelity row with owned-content reach.
+
 ## 2026-12-16 — O40: cached per-entity tick flags
 
 - Agent/model — OpenCode, subq-savant-1.4-free (implementation, measurement, docs).

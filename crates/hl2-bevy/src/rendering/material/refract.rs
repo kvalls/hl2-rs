@@ -8,13 +8,15 @@ use bevy::math::Vec4;
 /// `parameters.z` of a Refract material (0 normal, 1 additive and 2 DecalModulate output).
 pub(crate) const REFRACT_OUTPUT: f32 = 3.;
 const WRITE_DEPTH: u8 = 4;
+const COLOR_MODULATE: u8 = 8;
 
 /// Marks `material` as Refract when `definition` is one.
 pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
     if let Some(refract) = definition.refract {
         let flags = u8::from(refract.blur)
             + 2 * u8::from(refract.tinted)
-            + WRITE_DEPTH * u8::from(refract.write_depth);
+            + WRITE_DEPTH * u8::from(refract.write_depth)
+            + COLOR_MODULATE * u8::from(refract.color_modulate);
         material.parameters.z = REFRACT_OUTPUT;
         // The second slot holds the tint texture, not an iris: no eye lighting.
         material.parameters.w = 0.;

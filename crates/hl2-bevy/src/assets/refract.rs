@@ -64,6 +64,9 @@ pub struct Refract {
     pub write_depth: bool,
     /// `$bumptransform` scroll, texture units a second.
     pub scroll: [f32; 2],
+    /// `$vertexcolormodulate`: the vertex color tints the refraction and its alpha
+    /// scales the warp.
+    pub color_modulate: bool,
 }
 
 /// The Refract parameters of a material, setting its tint, translucency and envmap fresnel the
@@ -89,6 +92,7 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
         tinted: p.contains_key("$refracttinttexture"),
         write_depth: scalar(p, "$nowritez", 0.).unwrap_or(0.) == 0.,
         scroll: super::water::bump_scroll(def).to_array(),
+        color_modulate: scalar(p, "$vertexcolormodulate", 0.).unwrap_or(0.) != 0.,
     })
 }
 

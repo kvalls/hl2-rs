@@ -1372,6 +1372,7 @@ mod tests {
                 tinted: false,
                 write_depth: true,
                 scroll: [0., 0.],
+                color_modulate: false,
             }),
             ..Default::default()
         });
@@ -1497,6 +1498,28 @@ mod tests {
         assert!(!MaterialKey::from(&mat).bump_lightmap);
         mat.lighting.params.y = 1.;
         assert!(MaterialKey::from(&mat).bump_lightmap);
+    }
+
+    #[test]
+    fn refract_flags_carry_blur_tint_vertex_color_and_depth() {
+        let mut material = SourceMaterial::default();
+        refract::apply(
+            &mut material,
+            &MaterialData {
+                refract: Some(crate::assets::refract::Refract {
+                    amount: 2.,
+                    blur: true,
+                    tinted: true,
+                    write_depth: false,
+                    scroll: [0.25, -0.5],
+                    color_modulate: true,
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(material.parameters.z, refract::REFRACT_OUTPUT);
+        // blur 1 + $refracttinttexture 2 + $vertexcolormodulate 8; `$nowritez 1` leaves 4 clear.
+        assert_eq!(material.self_illum, Vec4::new(2., 11., 0.25, -0.5));
     }
 
     #[test]
