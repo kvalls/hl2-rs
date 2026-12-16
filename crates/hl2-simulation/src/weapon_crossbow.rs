@@ -334,18 +334,18 @@ impl Inventory {
         } else {
             BOLT_AIR_VELOCITY
         };
-        self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::CrossbowBolt,
-            position: eye,
-            velocity: aim * speed,
-            angular_velocity: Vec3::ZERO,
-            at: time,
-            damage: weapon.damage,
-            radius: 0.,
-            mass: 0.,
-            lifetime: 0.,
-        });
+        self.projectile_spawns.push(ProjectileSpawn::basic(
+            ProjectileKind::CrossbowBolt,
+            eye,
+            aim * speed,
+            time,
+            crate::projectiles::Ballistics {
+                damage: weapon.damage,
+                radius: 0.,
+                mass: 0.,
+                lifetime: 0.,
+            },
+        ));
         play_sound(scene, weapon, "single_shot", world, "");
         // FireBolt: ViewPunch(-2, 0, 0).
         self.punch.punch(Vec3::new(-2., 0., 0.));
@@ -772,6 +772,10 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             scene,
         );
@@ -895,6 +899,10 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );
@@ -925,6 +933,10 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );

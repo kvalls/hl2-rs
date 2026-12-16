@@ -1,6 +1,6 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
-use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
+use super::{glob, inputs, named, number, Pending, PhysGunPickup, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -261,6 +261,13 @@ impl Scene {
         }
         if class == "env_headcrabcanister" {
             self.canister_inputs.push((id, input));
+            return;
+        }
+        if class == "npc_launcher" {
+            let enemy = (input == "setenemyentity")
+                .then(|| named(world, &p.parameter))
+                .flatten();
+            self.launcher_inputs.push((id, input, enemy));
             return;
         }
         if is_ai_input(class, &input) {

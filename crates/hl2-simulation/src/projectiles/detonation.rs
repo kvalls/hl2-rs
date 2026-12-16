@@ -2,7 +2,10 @@
 //! (CBaseGrenade::Detonate, which npc_grenade_frag inherits, and CGrenadeAR2::Detonate both
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
-use super::{Projectile, ProjectileKind, Projectiles};
+use super::{
+    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse,
+    Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
+};
 use crate::{
     entities::Scene,
     physics::{is_projectile_entity, Physics, RayHit},
@@ -207,6 +210,246 @@ impl Projectiles {
                 attacker,
             });
         }
+    }
+}
+
+/// Build the live projectile from a spawn request (CBaseGrenade::Spawn state).
+pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
+    let ball = launch.kind == ProjectileKind::CombineBall;
+    let bolt = launch.kind == ProjectileKind::CrossbowBolt;
+    let frag = launch.kind == ProjectileKind::FragGrenade;
+    // CMissile::Create keeps the aim angles while the launch velocity is
+    // forward x 300 + 128 up; recover forward from that.
+    let direction = if launch.kind == ProjectileKind::RpgMissile {
+        ((launch.velocity - Vec3::Z * 128.) / 300.).normalize_or_zero()
+    } else {
+        launch.velocity.normalize_or_zero()
+    };
+    Projectile {
+        id,
+        kind: launch.kind,
+        position: launch.position,
+        previous_position: launch.position,
+        velocity: launch.velocity,
+        angles: if let Some(angles) = launch.angles {
+            angles
+        } else {
+            Vec3::new(
+                (-direction.z)
+                    .atan2(direction.truncate().length())
+                    .to_degrees(),
+                direction.y.atan2(direction.x).to_degrees(),
+                0.,
+            )
+        },
+        angular_velocity: launch.angular_velocity,
+        spawned_at: launch.at,
+        radius: if ball {
+            launch.radius.clamp(1., 12.)
+        } else {
+            launch.radius.max(0.)
+        },
+        mass: launch.mass,
+        expires_at: ball.then_some(launch.at + launch.lifetime.max(0.) as f64),
+        damage: launch.damage.max(0.),
+        last_bounce: -1.,
+        struck_entity: false,
+        next_whiz: launch.at + 0.03,
+        hit_entities: Vec::new(),
+        fuse: frag.then(|| {
+            let detonate = launch.at + f64::from(launch.lifetime.max(0.));
+            Fuse {
+                detonate,
+                warn: detonate - FRAG_WARN,
+                next_blip: launch.at + FRAG_BLIP,
+                warned: false,
+                next_think: launch.at,
+            }
+        }),
+        gravity: if bolt {
+            crate::weapon_crossbow::INITIAL_GRAVITY
+        } else {
+            1.
+        },
+        // CCrossbowBolt::Spawn: BubbleThink 0.1 s after spawn; CMissile::Spawn:
+        // IgniteThink after 0.3 s.
+        next_think: launch.at
+            + if launch.kind == ProjectileKind::RpgMissile {
+                0.3
+            } else {
+                0.1
+            },
+        ignited: false,
+        // The missile's grace period travels in `lifetime`.
+        solid_at: if matches!(
+            launch.kind,
+            ProjectileKind::RpgMissile | ProjectileKind::BugBait
+        ) {
+            launch.at + f64::from(launch.lifetime.max(0.))
+        } else {
+            launch.at
+        },
+        body: None,
+        grounded: false,
+        owner: crate::projectiles::Attacker::Player,
+        npc_dot: None,
+        model_path: launch.model.clone(),
+        path: launch.path.clone(),
+        fly_speed: launch.speed,
+        fly_sound: launch.fly_sound.clone(),
+    }
+}
+
+/// One path-missile tick (CGrenadePathfollower::AimThink at our tick rate):
+/// steer at the fly speed toward the current corner (300-unit advance
+/// tolerance); past the last corner the missile falls under gravity.
+/// Returns the impact normal when the missile detonates this tick.
+pub(super) fn path_missile_tick(
+    projectile: &mut Projectile,
+    scene: &mut Scene,
+    physics: &Physics,
+    dt: f32,
+) -> Option<Vec3> {
+    if scene.time >= projectile.next_think {
+        projectile.next_think = scene.time + 1.0;
+        if let Some(sound) = &projectile.fly_sound {
+            scene.sounds.push(crate::sounds::SoundRequest {
+                origin: Some(projectile.position),
+                emitter: Some(crate::sounds::projectile_emitter(projectile.id)),
+                ..sound.clone().into()
+            });
+        }
+    }
+    while projectile
+        .path
+        .first()
+        .is_some_and(|c| projectile.position.distance(*c) < 300.)
+    {
+        projectile.path.remove(0);
+    }
+    if let Some(corner) = projectile.path.first().copied() {
+        let to = corner - projectile.position;
+        if let Some(dir) = to.try_normalize() {
+            projectile.velocity = dir * projectile.fly_speed.max(1.);
+        }
+    } else {
+        projectile.velocity.z -= 600. * dt;
+    }
+    projectile.angles = crate::weapon_crossbow::velocity_angles(projectile.velocity);
+    let end = projectile.position + projectile.velocity * dt;
+    match physics.projectile_sweep(projectile.position, end, ProjectileHull::Sphere(4.), &[]) {
+        Some(hit) => {
+            projectile.position = hit.position;
+            Some(hit.normal)
+        }
+        None => {
+            projectile.position = end;
+            None
+        }
+    }
+}
+
+/// The world-side inputs of one combine-ball tick.
+pub(super) struct BallTick<'a> {
+    pub world: &'a World,
+    pub physics: &'a mut Physics,
+    pub player_feet: Vec3,
+    pub dt: f32,
+}
+
+impl Projectiles {
+    /// One combine-ball tick (extracted from `tick`): elastic sweeps with
+    /// NPC dissolution hits, impact effects, guidance and whiz audio.
+    /// Returns false when the ball is spent.
+    pub(super) fn ball_tick(
+        &mut self,
+        projectile: &mut Projectile,
+        scene: &mut Scene,
+        ctx: BallTick<'_>,
+        damage: &mut Vec<Damage>,
+    ) -> bool {
+        let BallTick {
+            world,
+            physics,
+            player_feet,
+            dt,
+        } = ctx;
+        let mut remaining = dt;
+        let mut excluded = projectile.hit_entities.clone();
+        for attempt in 0..8 {
+            let end = projectile.position + projectile.velocity * remaining;
+            let Some(hit) = physics.projectile_sweep(
+                projectile.position,
+                end,
+                ProjectileHull::Sphere(projectile.radius),
+                &excluded,
+            ) else {
+                projectile.position = end;
+                break;
+            };
+            projectile.position = hit.position;
+            let entity = world.entities.get(hit.entity);
+            if let Some(entity) = entity.filter(|e| {
+                e.class().starts_with("npc_") && !projectile.hit_entities.contains(&hit.entity)
+            }) {
+                excluded.push(hit.entity);
+                if self.ball_hit_npc(projectile, entity, hit.entity, world, scene, damage) {
+                    return false;
+                }
+            }
+            physics.impulse(
+                hit.entity,
+                projectile.velocity.normalize_or_zero(),
+                projectile.mass * projectile.velocity.length() / 39.37,
+            );
+            // Elastic reflection preserves the reviewed desired speed.
+            // Full VPhysics post-collision velocity/materials are absent.
+            let normal = hit.normal.normalize_or_zero();
+            let reflected = projectile.velocity - 2. * projectile.velocity.dot(normal) * normal;
+            if reflected.length_squared() < 1e-6 {
+                self.ball_explosion(projectile, scene, false);
+                return false;
+            }
+            projectile.velocity = reflected.normalize() * projectile.velocity.length();
+            projectile.position += normal * 0.03125;
+            remaining *= 1. - hit.fraction.clamp(0., 1.);
+            // Movable props/characters return after OnHitEntity;
+            // world and non-damageable push brushes dispatch effects.
+            if !entity.is_some_and(ball_hittable_entity) {
+                self.effect(Effect {
+                    id: 0,
+                    magnitude: 0.,
+                    kind: EffectKind::BallImpact,
+                    position: projectile.position,
+                    normal,
+                    at: scene.time,
+                    radius: 16.,
+                });
+                scene.sounds.push("NPC_CombineBall.Impact".into());
+                if scene.time - projectile.last_bounce >= 0.25 {
+                    projectile.last_bounce = scene.time;
+                    self.diagnostics.ball_bounces += 1;
+                    guide_ball(projectile, world, scene, physics);
+                }
+            }
+            if remaining <= 1e-6 {
+                break;
+            }
+            if attempt == 7 {
+                self.diagnostics.collision_budget_exhaustions += 1;
+            }
+        }
+        // Whiz audio is not emitted every frame; one nearby pass has
+        // the native half-second sound throttle. Mixing is still 2D.
+        if scene.time >= projectile.next_whiz {
+            if whiz_near_player(projectile.position, projectile.velocity, player_feet) {
+                scene.sounds.push("NPC_CombineBall.WhizFlyby".into());
+                projectile.next_whiz = scene.time + 0.5;
+            } else {
+                projectile.next_whiz = scene.time + 0.03;
+            }
+        }
+        true
     }
 }
 

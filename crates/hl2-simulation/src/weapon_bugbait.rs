@@ -264,17 +264,20 @@ impl Inventory {
         };
         let spin = (self.random() * 1200.).round();
         self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::BugBait,
-            position: eye + forward * 18. + right * 12.,
-            velocity: velocity + forward * 1000.,
             angular_velocity: Vec3::new(600., spin, 0.),
-            at: time,
-            damage: 0.,
-            radius: 0.,
-            mass: 0.,
-            // The grace period travels in `lifetime` (as for missiles).
-            lifetime: grace,
+            ..ProjectileSpawn::basic(
+                ProjectileKind::BugBait,
+                eye + forward * 18. + right * 12.,
+                velocity + forward * 1000.,
+                time,
+                crate::projectiles::Ballistics {
+                    damage: 0.,
+                    radius: 0.,
+                    mass: 0.,
+                    // The grace period travels in `lifetime` (as for missiles).
+                    lifetime: grace,
+                },
+            )
         });
     }
 }
@@ -431,6 +434,10 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.1,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );

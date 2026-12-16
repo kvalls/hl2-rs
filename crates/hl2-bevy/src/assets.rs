@@ -1804,15 +1804,19 @@ mod owned_frag_replay {
                 projectiles.spawn(
                     ProjectileSpawn {
                         angles: Some(angles),
-                        kind: ProjectileKind::FragGrenade,
-                        position,
-                        velocity,
                         angular_velocity: angular,
-                        at: 0.,
-                        damage: 125.,
-                        radius: 250.,
-                        mass: 0.,
-                        lifetime: 3.2,
+                        ..ProjectileSpawn::basic(
+                            ProjectileKind::FragGrenade,
+                            position,
+                            velocity,
+                            0.,
+                            hl2_simulation::projectiles::Ballistics {
+                                damage: 125.,
+                                radius: 250.,
+                                mass: 0.,
+                                lifetime: 3.2,
+                            },
+                        )
                     },
                     &mut scene,
                 );

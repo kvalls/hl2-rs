@@ -47,6 +47,9 @@ pub enum ProjectileKind {
     RpgMissile,
     /// npc_grenade_bugbait (weapon_bugbait.rs).
     BugBait,
+    /// CGrenadePathfollower (grenade_pathfollower.cpp): follows a path_corner
+    /// chain at a constant fly speed, then falls and explodes on touch.
+    PathMissile,
 }
 /// npc_grenade_frag timer state (CGrenadeFrag::SetTimer / DelayThink).
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -59,7 +62,7 @@ pub struct Fuse {
     pub next_think: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ProjectileSpawn {
     /// Spawn orientation (Source angles); None faces the launch direction.
     pub angles: Option<Vec3>,
@@ -74,6 +77,52 @@ pub struct ProjectileSpawn {
     pub radius: f32,
     pub mass: f32,
     pub lifetime: f32,
+    /// Model path override (path missiles: the launcher's MissileModel).
+    pub model: Option<String>,
+    /// Path-corner waypoints for PathMissile, in flight order.
+    pub path: Vec<Vec3>,
+    /// Constant fly speed for PathMissile.
+    pub speed: f32,
+    /// Looping fly sound name (path missiles), re-emitted each second.
+    pub fly_sound: Option<String>,
+}
+
+/// The damage-side spawn parameters grouped (damage, blast/physical radius,
+/// mass, lifetime/grace period).
+#[derive(Clone, Copy, Debug)]
+pub struct Ballistics {
+    pub damage: f32,
+    pub radius: f32,
+    pub mass: f32,
+    pub lifetime: f32,
+}
+
+impl ProjectileSpawn {
+    /// A plain spawn with no path, model override or fly sound.
+    pub fn basic(
+        kind: ProjectileKind,
+        position: Vec3,
+        velocity: Vec3,
+        at: f64,
+        ballistics: Ballistics,
+    ) -> Self {
+        Self {
+            angles: None,
+            kind,
+            position,
+            velocity,
+            angular_velocity: Vec3::ZERO,
+            at,
+            damage: ballistics.damage,
+            radius: ballistics.radius,
+            mass: ballistics.mass,
+            lifetime: ballistics.lifetime,
+            model: None,
+            path: Vec::new(),
+            speed: 0.,
+            fly_sound: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -113,6 +162,14 @@ pub struct Projectile {
     pub owner: Attacker,
     /// That NPC's guiding laser dot (TASK_CIT_RPG_AUGER), set by the host each tick.
     pub npc_dot: Option<crate::weapon_rpg::LaserDot>,
+    /// Model path override (path missiles).
+    pub model_path: Option<String>,
+    /// Remaining path corners (path missiles).
+    pub path: Vec<Vec3>,
+    /// Constant fly speed (path missiles).
+    pub fly_speed: f32,
+    /// Looping fly sound (path missiles).
+    pub fly_sound: Option<String>,
 }
 impl Projectile {
     /// The NPC that launched this projectile, if not the player.
@@ -122,7 +179,10 @@ impl Projectile {
             _ => None,
         }
     }
-    pub fn model(&self) -> &'static str {
+    pub fn model(&self) -> &str {
+        if let Some(model) = &self.model_path {
+            return model;
+        }
         match self.kind {
             ProjectileKind::SmgGrenade => GRENADE_MODEL,
             ProjectileKind::CombineBall => BALL_MODEL,
@@ -131,6 +191,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => crate::weapon_rpg::MISSILE_MODEL,
             ProjectileKind::RpgMissile => crate::weapon_rpg::MISSILE_LAUNCH_MODEL,
             ProjectileKind::BugBait => crate::weapon_bugbait::BAIT_MODEL,
+            ProjectileKind::PathMissile => "models/Weapons/W_missile.mdl",
         }
     }
     pub fn physical_radius(&self) -> f32 {
@@ -143,6 +204,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => 0.,
             ProjectileKind::RpgMissile => 4.,
             ProjectileKind::BugBait => 2.,
+            ProjectileKind::PathMissile => 4.,
         }
     }
 }
@@ -272,82 +334,8 @@ impl Projectiles {
                 .."Grenade.Blip".into()
             });
         }
-        // CMissile::Create keeps the aim angles while the launch velocity is
-        // forward x 300 + 128 up; recover forward from that.
-        let direction = if launch.kind == ProjectileKind::RpgMissile {
-            ((launch.velocity - Vec3::Z * 128.) / 300.).normalize_or_zero()
-        } else {
-            launch.velocity.normalize_or_zero()
-        };
-        self.active.push(Projectile {
-            id: self.next_id,
-            kind: launch.kind,
-            position: launch.position,
-            previous_position: launch.position,
-            velocity: launch.velocity,
-            angles: if let Some(angles) = launch.angles {
-                angles
-            } else {
-                Vec3::new(
-                    (-direction.z)
-                        .atan2(direction.truncate().length())
-                        .to_degrees(),
-                    direction.y.atan2(direction.x).to_degrees(),
-                    0.,
-                )
-            },
-            angular_velocity: launch.angular_velocity,
-            spawned_at: launch.at,
-            radius: if ball {
-                launch.radius.clamp(1., 12.)
-            } else {
-                launch.radius.max(0.)
-            },
-            mass: launch.mass,
-            expires_at: ball.then_some(launch.at + launch.lifetime.max(0.) as f64),
-            damage: launch.damage.max(0.),
-            last_bounce: -1.,
-            struck_entity: false,
-            next_whiz: launch.at + 0.03,
-            hit_entities: Vec::new(),
-            fuse: frag.then(|| {
-                let detonate = launch.at + f64::from(launch.lifetime.max(0.));
-                Fuse {
-                    detonate,
-                    warn: detonate - FRAG_WARN,
-                    next_blip: launch.at + FRAG_BLIP,
-                    warned: false,
-                    next_think: launch.at,
-                }
-            }),
-            gravity: if bolt {
-                crate::weapon_crossbow::INITIAL_GRAVITY
-            } else {
-                1.
-            },
-            // CCrossbowBolt::Spawn: BubbleThink 0.1 s after spawn; CMissile::Spawn:
-            // IgniteThink after 0.3 s.
-            next_think: launch.at
-                + if launch.kind == ProjectileKind::RpgMissile {
-                    0.3
-                } else {
-                    0.1
-                },
-            ignited: false,
-            // The missile's grace period travels in `lifetime`.
-            solid_at: if matches!(
-                launch.kind,
-                ProjectileKind::RpgMissile | ProjectileKind::BugBait
-            ) {
-                launch.at + f64::from(launch.lifetime.max(0.))
-            } else {
-                launch.at
-            },
-            body: None,
-            grounded: false,
-            owner: Attacker::Player,
-            npc_dot: None,
-        });
+        self.active
+            .push(detonation::projectile_from(launch, self.next_id));
     }
     /// A projectile an NPC launched (Fraggrenade_Create's thrower, CMissile::Create's
     /// owner). Returns the projectile id.
@@ -625,93 +613,21 @@ impl Projectiles {
                         alive = false;
                     }
                 }
+                ProjectileKind::PathMissile => {
+                    detonated = detonation::path_missile_tick(&mut projectile, scene, physics, dt);
+                }
                 ProjectileKind::CombineBall => {
-                    let mut remaining = dt;
-                    let mut excluded = projectile.hit_entities.clone();
-                    for attempt in 0..8 {
-                        let end = projectile.position + projectile.velocity * remaining;
-                        let Some(hit) = physics.projectile_sweep(
-                            projectile.position,
-                            end,
-                            ProjectileHull::Sphere(projectile.radius),
-                            &excluded,
-                        ) else {
-                            projectile.position = end;
-                            break;
-                        };
-                        projectile.position = hit.position;
-                        let entity = world.entities.get(hit.entity);
-                        if let Some(entity) = entity.filter(|e| {
-                            e.class().starts_with("npc_")
-                                && !projectile.hit_entities.contains(&hit.entity)
-                        }) {
-                            excluded.push(hit.entity);
-                            if self.ball_hit_npc(
-                                &mut projectile,
-                                entity,
-                                hit.entity,
-                                world,
-                                scene,
-                                &mut damage,
-                            ) {
-                                alive = false;
-                                break;
-                            }
-                        }
-                        physics.impulse(
-                            hit.entity,
-                            projectile.velocity.normalize_or_zero(),
-                            projectile.mass * projectile.velocity.length() / 39.37,
-                        );
-                        // Elastic reflection preserves the reviewed desired speed.
-                        // Full VPhysics post-collision velocity/materials are absent.
-                        let normal = hit.normal.normalize_or_zero();
-                        let reflected =
-                            projectile.velocity - 2. * projectile.velocity.dot(normal) * normal;
-                        if reflected.length_squared() < 1e-6 {
-                            self.ball_explosion(&projectile, scene, false);
-                            alive = false;
-                            break;
-                        }
-                        projectile.velocity = reflected.normalize() * projectile.velocity.length();
-                        projectile.position += normal * 0.03125;
-                        remaining *= 1. - hit.fraction.clamp(0., 1.);
-                        // Movable props/characters return after OnHitEntity;
-                        // world and non-damageable push brushes dispatch effects.
-                        if !entity.is_some_and(ball_hittable_entity) {
-                            self.effect(Effect {
-                                id: 0,
-                                magnitude: 0.,
-                                kind: EffectKind::BallImpact,
-                                position: projectile.position,
-                                normal,
-                                at: scene.time,
-                                radius: 16.,
-                            });
-                            scene.sounds.push("NPC_CombineBall.Impact".into());
-                            if scene.time - projectile.last_bounce >= 0.25 {
-                                projectile.last_bounce = scene.time;
-                                self.diagnostics.ball_bounces += 1;
-                                guide_ball(&mut projectile, world, scene, physics);
-                            }
-                        }
-                        if remaining <= 1e-6 {
-                            break;
-                        }
-                        if attempt == 7 {
-                            self.diagnostics.collision_budget_exhaustions += 1;
-                        }
-                    }
-                    // Whiz audio is not emitted every frame; one nearby pass has
-                    // the native half-second sound throttle. Mixing is still 2D.
-                    if alive && scene.time >= projectile.next_whiz {
-                        if whiz_near_player(projectile.position, projectile.velocity, player_feet) {
-                            scene.sounds.push("NPC_CombineBall.WhizFlyby".into());
-                            projectile.next_whiz = scene.time + 0.5;
-                        } else {
-                            projectile.next_whiz = scene.time + 0.03;
-                        }
-                    }
+                    alive = self.ball_tick(
+                        &mut projectile,
+                        scene,
+                        detonation::BallTick {
+                            world,
+                            physics,
+                            player_feet,
+                            dt,
+                        },
+                        &mut damage,
+                    );
                 }
             }
             if let Some(normal) = detonated {
@@ -1161,6 +1077,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );
@@ -1240,6 +1160,10 @@ mod tests {
             grounded: false,
             owner: Attacker::Player,
             npc_dot: None,
+            model_path: None,
+            path: Vec::new(),
+            fly_speed: 0.,
+            fly_sound: None,
         };
         let physics = Physics::new(&World::default());
         let mut t = 0.045;
@@ -1274,6 +1198,10 @@ mod tests {
             },
             mass: 150.,
             lifetime: 2.,
+            model: None,
+            path: Vec::new(),
+            speed: 0.,
+            fly_sound: None,
         }
     }
     fn cube(physics: &mut Physics, center: Vec3, half: Vec3, entity: Option<usize>) {
@@ -1327,6 +1255,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );
@@ -1377,6 +1309,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );
@@ -1466,6 +1402,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );
@@ -1906,6 +1846,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );

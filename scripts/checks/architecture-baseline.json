@@ -126,10 +126,9 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2273,
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
-  "crates/hl2-simulation/src/gameplay.rs": 2389,
+  "crates/hl2-simulation/src/gameplay.rs": 2346,
   "crates/hl2-simulation/src/npc.rs": 1088,
   "crates/hl2-simulation/src/physics.rs": 2673,
-  "crates/hl2-simulation/src/projectiles.rs": 1069,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
  },
@@ -239,11 +238,8 @@
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    198
   ],
-  "crates/hl2-simulation/src/projectiles.rs::spawn": [
-   114
-  ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   315
+   243
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126
@@ -313,7 +309,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 423,
   "hl2-debug": 152,
-  "hl2-simulation": 1157,
+  "hl2-simulation": 1160,
   "hl2-ui": 384,
   "modkit-core": 97,
   "source-assets": 168,

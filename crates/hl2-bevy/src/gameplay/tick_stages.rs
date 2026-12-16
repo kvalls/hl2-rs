@@ -315,6 +315,11 @@ impl Gameplay {
         for request in std::mem::take(&mut self.scene.canisters.requests) {
             self.spawn_canister_crab(&request, physics);
         }
+        // npc_launcher missiles (path followers) spawn into the projectile world.
+        hl2_simulation::launchers::tick(&self.world, &mut self.scene, physics);
+        for (owner, launch) in std::mem::take(&mut self.scene.launcher_shots) {
+            self.projectiles.spawn_npc(launch, owner, &mut self.scene);
+        }
         // Landed canisters become solid static obstacles (SDK VPhysicsInitStatic).
         for id in self.scene.canisters.take_landed_bodies() {
             if let Some(mut instance) = self
@@ -431,18 +436,18 @@ impl Gameplay {
             let forward = shot.directions.first().copied().unwrap_or(glam::Vec3::X);
             let at = self.scene.time;
             self.projectiles.spawn_npc_missile(
-                hl2_simulation::projectiles::ProjectileSpawn {
-                    angles: None,
-                    kind: hl2_simulation::projectiles::ProjectileKind::RpgMissile,
-                    position: shot.origin,
-                    velocity: forward * 300. + glam::Vec3::Z * 128.,
-                    angular_velocity: glam::Vec3::ZERO,
+                hl2_simulation::projectiles::ProjectileSpawn::basic(
+                    hl2_simulation::projectiles::ProjectileKind::RpgMissile,
+                    shot.origin,
+                    forward * 300. + glam::Vec3::Z * 128.,
                     at,
-                    damage: hl2_simulation::weapon_rpg::MISSILE_DAMAGE,
-                    radius: hl2_simulation::weapon_rpg::EXPLOSION_RADIUS,
-                    mass: 0.,
-                    lifetime: 0.5,
-                },
+                    hl2_simulation::projectiles::Ballistics {
+                        damage: hl2_simulation::weapon_rpg::MISSILE_DAMAGE,
+                        radius: hl2_simulation::weapon_rpg::EXPLOSION_RADIUS,
+                        mass: 0.,
+                        lifetime: 0.5,
+                    },
+                ),
                 shot.attacker,
                 &mut self.scene,
             );

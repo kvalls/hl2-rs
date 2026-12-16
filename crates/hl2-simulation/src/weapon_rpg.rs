@@ -352,20 +352,20 @@ impl Inventory {
         } else {
             0.
         };
-        self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::RpgMissile,
-            position: muzzle,
+        self.projectile_spawns.push(ProjectileSpawn::basic(
+            ProjectileKind::RpgMissile,
+            muzzle,
             // CMissile::Create: forward x 300 + 128 up until IgniteThink.
-            velocity: forward * 300. + Vec3::Z * 128.,
-            angular_velocity: Vec3::ZERO,
-            at: time,
-            damage: MISSILE_DAMAGE,
-            radius: EXPLOSION_RADIUS,
-            mass: 0.,
-            // Used as the grace period for missiles.
-            lifetime: grace,
-        });
+            forward * 300. + Vec3::Z * 128.,
+            time,
+            crate::projectiles::Ballistics {
+                damage: MISSILE_DAMAGE,
+                radius: EXPLOSION_RADIUS,
+                mass: 0.,
+                // Used as the grace period for missiles.
+                lifetime: grace,
+            },
+        ));
         self.rpg.missile_out = true;
         let ammo = self.ammo(&weapon.ammo_type);
         self.set_ammo(&weapon.ammo_type, ammo - 1);
@@ -696,6 +696,10 @@ mod tests {
                 radius: EXPLOSION_RADIUS,
                 mass: 0.,
                 lifetime: grace,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );

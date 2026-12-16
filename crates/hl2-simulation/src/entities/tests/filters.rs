@@ -151,6 +151,10 @@ fn set_damage_filter_overrides_and_clears_and_smg_grenade_respects_filter_multi(
             radius: 200.,
             mass: 0.,
             lifetime: 1.,
+            model: None,
+            path: Vec::new(),
+            speed: 0.,
+            fly_sound: None,
         },
         &mut scene,
     );

@@ -25,7 +25,7 @@ mod strip;
 mod suit_zoom;
 mod viewmodel;
 pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
-pub use hits::{breakable_health, prop_data_of};
+pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of};
 pub use pickups::PickupEvent;
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
 pub(crate) use viewmodel::activity_sequence;
@@ -254,56 +254,6 @@ pub(crate) struct EmptyFire {
 pub enum BloodColor {
     Red,
     Yellow,
-}
-pub fn blood_color(class: &str) -> Option<BloodColor> {
-    match class {
-        "npc_cscanner"
-        | "npc_clawscanner"
-        | "npc_manhack"
-        | "npc_rollermine"
-        | "npc_turret_floor"
-        | "npc_turret_ceiling"
-        | "npc_turret_ground"
-        | "npc_combine_camera"
-        | "npc_strider"
-        | "npc_helicopter"
-        | "npc_combinegunship"
-        | "npc_combinedropship"
-        | "npc_dog"
-        | "npc_bullseye"
-        | "npc_enemyfinder"
-        | "npc_apcdriver" => None,
-        "npc_antlion"
-        | "npc_antlionguard"
-        | "npc_headcrab"
-        | "npc_headcrab_fast"
-        | "npc_headcrab_black"
-        | "npc_headcrab_poison"
-        | "npc_zombie"
-        | "npc_zombie_torso"
-        | "npc_fastzombie"
-        | "npc_fastzombie_torso"
-        | "npc_poisonzombie"
-        | "npc_zombine"
-        | "npc_barnacle"
-        | "npc_houndeye"
-        | "npc_vortigaunt" => Some(BloodColor::Yellow),
-        _ => Some(BloodColor::Red),
-    }
-}
-/// CAmmoDef DamageForce of the player's bullet ammo (hl2_gamerules.cpp BULLET_IMPULSE:
-/// ft/s x 12 x the grains' mass in kg x 3.5), kg in/s.
-pub fn bullet_impulse(ammo_type: &str) -> f32 {
-    let impulse = |grains: f32, feet_per_second: f32| {
-        let pounds = 0.002285 * grains / 16.;
-        feet_per_second * 12. * pounds * 0.453_592 * 3.5
-    };
-    match ammo_type.to_ascii_lowercase().as_str() {
-        "357" => impulse(800., 5000.),
-        "buckshot" => impulse(400., 1200.),
-        // Pistol, SMG1, AR2.
-        _ => impulse(200., 1225.),
-    }
 }
 /// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,
 /// func_breakdmg_explosive 1.25 (props.cpp convar defaults).
@@ -1301,20 +1251,23 @@ impl Inventory {
             Vec3::new(self.random(), self.random(), self.random()) * 400.
         };
         self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: if ball {
-                crate::projectiles::ProjectileKind::CombineBall
-            } else {
-                crate::projectiles::ProjectileKind::SmgGrenade
-            },
-            position: eye,
-            velocity: direction.normalize_or_zero() * 1000.,
             angular_velocity,
-            at: scene.time,
-            damage: weapon.secondary_damage,
-            radius: weapon.secondary_radius,
-            mass: weapon.secondary_mass,
-            lifetime: weapon.secondary_lifetime,
+            ..ProjectileSpawn::basic(
+                if ball {
+                    crate::projectiles::ProjectileKind::CombineBall
+                } else {
+                    crate::projectiles::ProjectileKind::SmgGrenade
+                },
+                eye,
+                direction.normalize_or_zero() * 1000.,
+                scene.time,
+                crate::projectiles::Ballistics {
+                    damage: weapon.secondary_damage,
+                    radius: weapon.secondary_radius,
+                    mass: weapon.secondary_mass,
+                    lifetime: weapon.secondary_lifetime,
+                },
+            )
         });
     }
     pub fn apply_projectile_damage(
@@ -1757,17 +1710,21 @@ impl Inventory {
             let (position, throw, angular, angles) =
                 frag_launch(physics, kind, eye, forward, velocity, feet, ground, random);
             self.projectile_spawns.push(ProjectileSpawn {
-                kind: crate::projectiles::ProjectileKind::FragGrenade,
                 angles: Some(angles),
-                position,
-                velocity: throw,
                 angular_velocity: angular,
-                at: time,
-                damage: weapon.damage,
-                radius: weapon.secondary_radius,
-                mass: 0.,
-                // GRENADE_TIMER
-                lifetime: 3.,
+                ..ProjectileSpawn::basic(
+                    crate::projectiles::ProjectileKind::FragGrenade,
+                    position,
+                    throw,
+                    time,
+                    crate::projectiles::Ballistics {
+                        damage: weapon.damage,
+                        radius: weapon.secondary_radius,
+                        mass: 0.,
+                        // GRENADE_TIMER
+                        lifetime: 3.,
+                    },
+                )
             });
         }
     }

@@ -43,6 +43,7 @@ pub mod grab;
 pub mod halo_visibility;
 pub mod headcrab_canisters;
 pub mod impact_damage;
+pub mod launchers;
 pub mod lightstyles;
 pub mod muzzle_effects;
 pub mod npc;

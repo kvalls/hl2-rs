@@ -1,8 +1,60 @@
 //! Stages of the damage paths: what a lethal or splitting hit leaves behind.
-use super::{npc_spawn_health, Attacker, Physics, Scene, World};
+use super::{npc_spawn_health, Attacker, BloodColor, Physics, Scene, World};
 use crate::projectiles::Damage;
 use glam::Vec3;
 use modkit_core::{Entity, PropData};
+
+pub fn blood_color(class: &str) -> Option<BloodColor> {
+    match class {
+        "npc_cscanner"
+        | "npc_clawscanner"
+        | "npc_manhack"
+        | "npc_rollermine"
+        | "npc_turret_floor"
+        | "npc_turret_ceiling"
+        | "npc_turret_ground"
+        | "npc_combine_camera"
+        | "npc_strider"
+        | "npc_helicopter"
+        | "npc_combinegunship"
+        | "npc_combinedropship"
+        | "npc_dog"
+        | "npc_bullseye"
+        | "npc_enemyfinder"
+        | "npc_apcdriver" => None,
+        "npc_antlion"
+        | "npc_antlionguard"
+        | "npc_headcrab"
+        | "npc_headcrab_fast"
+        | "npc_headcrab_black"
+        | "npc_headcrab_poison"
+        | "npc_zombie"
+        | "npc_zombie_torso"
+        | "npc_fastzombie"
+        | "npc_fastzombie_torso"
+        | "npc_poisonzombie"
+        | "npc_zombine"
+        | "npc_barnacle"
+        | "npc_houndeye"
+        | "npc_vortigaunt" => Some(BloodColor::Yellow),
+        _ => Some(BloodColor::Red),
+    }
+}
+
+/// CAmmoDef DamageForce of the player's bullet ammo (hl2_gamerules.cpp BULLET_IMPULSE:
+/// ft/s x 12 x the grains' mass in kg x 3.5), kg in/s.
+pub fn bullet_impulse(ammo_type: &str) -> f32 {
+    let impulse = |grains: f32, feet_per_second: f32| {
+        let pounds = 0.002285 * grains / 16.;
+        feet_per_second * 12. * pounds * 0.453_592 * 3.5
+    };
+    match ammo_type.to_ascii_lowercase().as_str() {
+        "357" => impulse(800., 5000.),
+        "buckshot" => impulse(400., 1200.),
+        // Pistol, SMG1, AR2.
+        _ => impulse(200., 1225.),
+    }
+}
 
 /// A prop_physics or item_item_crate's prop_data, from its model.
 pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {

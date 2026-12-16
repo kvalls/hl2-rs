@@ -84,6 +84,8 @@ impl PreparedEffects {
             .iter()
             .any(|e| e.class() == "npc_combine_s")
             .then_some(hl2_simulation::projectiles::FRAG_MODEL);
+        // npc_launcher missiles (their MissileModel keyvalues).
+        let launcher_models = hl2_simulation::launchers::missile_models(world);
         let npc_shells = hl2_simulation::npc_weapons::required_npc_weapons(
             world,
             &std::collections::BTreeSet::new(),
@@ -101,6 +103,7 @@ impl PreparedEffects {
                     .filter_map(|c| hl2_simulation::shells::npc_weapon_shell(c).map(|k| k.model())),
             )
             .chain(combine_frag)
+            .chain(launcher_models.iter().map(String::as_str))
             .map(|path| (path.to_string(), 0));
         for (path, skin) in fixed.chain(gibs) {
             let key = hl2_simulation::gibs::render_key(&path, skin);

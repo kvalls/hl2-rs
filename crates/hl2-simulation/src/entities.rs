@@ -497,6 +497,12 @@ pub struct Scene {
     pub canister_inputs: Vec<(usize, String)>,
     /// env_headcrabcanisters in flight, landed and opening.
     pub canisters: crate::headcrab_canisters::HeadcrabCanisters,
+    /// npc_launcher inputs (target, lowercase input, resolved enemy entity).
+    pub launcher_inputs: Vec<(usize, String, Option<usize>)>,
+    /// Missile spawns queued by `launchers` for the host's projectile spawn.
+    pub launcher_shots: Vec<(usize, crate::projectiles::ProjectileSpawn)>,
+    /// npc_launchers and their think state.
+    pub launchers: crate::launchers::Launchers,
     /// point_spotlights: which are lit and their beams (DESIGN 14t).
     pub spotlights: crate::point_spotlight::Spotlights,
     pub shakes: crate::screen_shake::ScreenShakes,

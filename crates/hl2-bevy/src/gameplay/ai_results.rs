@@ -75,29 +75,7 @@ impl Gameplay {
             }
             // ViewPunch needs the punch-angle path of the arsenal branch (not here).
         }
-        // Combine grenade tosses: Fraggrenade_Create (NPC damage, 3.5 s fuse; the soldier
-        // is the thrower and the blast's attacker).
-        for (thrower, position, velocity, spin) in std::mem::take(&mut self.ai.grenade_tosses) {
-            let damage = self.scene.skill.get("sk_npc_dmg_fraggrenade", 75.);
-            let radius = self.scene.skill.get("sk_fraggrenade_radius", 250.);
-            let at = self.scene.time;
-            self.projectiles.spawn_npc(
-                hl2_simulation::projectiles::ProjectileSpawn {
-                    angles: Some(glam::Vec3::ZERO),
-                    kind: hl2_simulation::projectiles::ProjectileKind::FragGrenade,
-                    position,
-                    velocity,
-                    angular_velocity: spin,
-                    at,
-                    damage,
-                    radius,
-                    mass: 0.,
-                    lifetime: 3.5,
-                },
-                thrower,
-                &mut self.scene,
-            );
-        }
+        self.throw_ai_frags();
         // NPC melee (stunstick swings on hated NPCs): DMG_CLUB through the shared hit path.
         for melee in std::mem::take(&mut self.ai.melee_hits) {
             let mut blood = Vec::new();
@@ -137,20 +115,50 @@ impl Gameplay {
             let Some(ar2) = self.weapons.get("weapon_ar2") else {
                 continue;
             };
-            let launch = hl2_simulation::projectiles::ProjectileSpawn {
-                angles: None,
-                kind: hl2_simulation::projectiles::ProjectileKind::CombineBall,
+            let launch = hl2_simulation::projectiles::ProjectileSpawn::basic(
+                hl2_simulation::projectiles::ProjectileKind::CombineBall,
                 position,
                 velocity,
-                angular_velocity: glam::Vec3::ZERO,
-                at: self.scene.time,
-                damage: ar2.secondary_damage,
-                radius: ar2.secondary_radius,
-                mass: ar2.secondary_mass,
-                lifetime: ar2.secondary_lifetime,
-            };
+                self.scene.time,
+                hl2_simulation::projectiles::Ballistics {
+                    damage: ar2.secondary_damage,
+                    radius: ar2.secondary_radius,
+                    mass: ar2.secondary_mass,
+                    lifetime: ar2.secondary_lifetime,
+                },
+            );
             self.projectiles
                 .spawn_npc_ball(launch, owner, &mut self.scene);
+        }
+    }
+
+    /// Combine grenade tosses: Fraggrenade_Create (NPC damage, 3.5 s fuse; the soldier
+    /// is the thrower and the blast's attacker).
+    fn throw_ai_frags(&mut self) {
+        for (thrower, position, velocity, spin) in std::mem::take(&mut self.ai.grenade_tosses) {
+            let damage = self.scene.skill.get("sk_npc_dmg_fraggrenade", 75.);
+            let radius = self.scene.skill.get("sk_fraggrenade_radius", 250.);
+            let at = self.scene.time;
+            self.projectiles.spawn_npc(
+                hl2_simulation::projectiles::ProjectileSpawn {
+                    angles: Some(glam::Vec3::ZERO),
+                    angular_velocity: spin,
+                    ..hl2_simulation::projectiles::ProjectileSpawn::basic(
+                        hl2_simulation::projectiles::ProjectileKind::FragGrenade,
+                        position,
+                        velocity,
+                        at,
+                        hl2_simulation::projectiles::Ballistics {
+                            damage,
+                            radius,
+                            mass: 0.,
+                            lifetime: 3.5,
+                        },
+                    )
+                },
+                thrower,
+                &mut self.scene,
+            );
         }
     }
 }

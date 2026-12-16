@@ -503,6 +503,10 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
             },
             &mut scene,
         );

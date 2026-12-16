@@ -4285,3 +4285,24 @@ crawl-out, detonation effects. Verification: synthetic-scene tests for the
 phase timings/model swaps/refire count, the owned Canals 05 test extended
 for the phase flags, workspace validation; a packaged skybox streak
 capture is **not tested** in this slice.
+
+## npc_launcher bounded plan (2026-12-16)
+
+Slice 1 (pathfollower missiles): a `launchers` subsystem mirroring
+`headcrab_canisters` (queued inputs, per-entity state from keyvalues,
+0.1 s think cadence). `FireOnce` in path mode launches immediately;
+think launches need an explicit enemy (sense-based `BestEnemy` deferred
+with slice 2). The path missile follows the `path_corner` chain at
+`LaunchSpeed` (300-unit corner tolerance), explodes on touch or at the
+last corner's fall (SDK gravity hand-off approximated), with the shared
+grenade detonation (blast, scorch, shake). Missile model comes from the
+`MissileModel` keyvalue and is precached with the other projectile
+models. Deferred: homing missiles (slice 2; the one installed homer,
+d3_c17_06b, also flies them), smoke trails and launch smoke (trail
+system not yet built), fly-sound loop, spin, `damagefilter` hand-off,
+copter-parented launcher origins (hierarchy motion unfinished).
+
+Verification: synthetic tests (chain following/detonation, FireOnce
+rest timing, enemy think launch, missing path), an owned d1_eli_02
+check (rocketlauncher fires on script), workspace validation; packaged
+flight capture **not tested** in this slice.

@@ -1,5 +1,18 @@
 # STATUS
 
+## npc_launcher slice 1: pathfollower missiles (2026-12-16)
+
+On the squad-slice-3 commit plus this change: `npc_launcher` entities
+fire pathfollower missiles along their `path_corner` chains
+(`FireOnce` immediate in path mode, think launches at an explicit
+enemy, `OnLaunch` output, launch/fly sounds, shared grenade
+detonation). Synthetic tests cover chain launch, enemy think launch
+and full flight-to-detonation; a packaged d1_eli_02 run spawns the
+missile on `ent_fire … FireOnce` (visual capture **not tested** —
+vantage landed underground). Homing missiles, smoke trails and
+parented origins remain. Next: the homing slice or canister
+trails/smoke.
+
 ## Player squad slice 3: HudSquadStatus (2026-12-16)
 
 On the slice-2 commit plus this change: the squad HUD panel draws

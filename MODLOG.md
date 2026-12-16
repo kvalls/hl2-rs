@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-16 — npc_launcher slice 1: pathfollower missiles
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — New `crates/hl2-simulation/src/launchers.rs` (launcher state/think/inputs, path_corner chain resolution, launch sounds, OnLaunch); `projectiles.rs` gains `PathMissile` (corner steering at fly speed with the 300-unit tolerance, gravity fall after the last corner, touch detonation through the shared grenade blast/scorch/shake, fly-sound re-emission, model override) plus a `Ballistics`-grouped `ProjectileSpawn::basic` constructor (also drops the new `too_many_arguments` allowance); spawn/tick bodies extracted to `projectiles/detonation.rs` (`projectile_from`, `path_missile_tick`, `ball_tick`); Scene/I/O wiring (`launcher_inputs`, `launcher_shots`, npc_launcher dispatch), host drain in tick_stages, missile-model precache from `MissileModel` keyvalues in effects loading.
+- Why — P1 spawners row remainder: the 5 installed path launchers (d1_eli_02) fired nothing; retail sends rocket-path missiles that explode at the path end.
+- Tested how — On macOS: synthetic tests (FireOnce chain launch + spawn fields, think enemy-in-range launch, full flight to ground detonation with blast damage); packaged `d1_eli_02` run: `ent_fire rocketlauncher_A_1 FireOnce` spawns the missile (`grenades_spawned=1` in the report; visual capture landed underground and shows no missile — **not tested** visually); workspace validation + isolation pass, architecture baseline tightened. Windows **not tested**.
+- Result — Path launchers fire missiles along their corner chains and detonate at the path end or on touch.
+- Still broken or not tested — Homing missiles (slice 2, incl. the d3_c17_06b launcher), sense-based enemy acquisition (explicit SetEnemy only), smoke trail/launch smoke, fly-sound looping fidelity (1 s re-emit), spin, damagefilter hand-off, copter-parented origins, sky-touch removal; packaged visual **not tested**.
+- Next — Homing slice, or canister trails/smoke.
+
+Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains the new core enum arm; core holds no plugin-specific code).
+
 ## 2026-12-16 — Player squad slice 3: HudSquadStatus panel
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
