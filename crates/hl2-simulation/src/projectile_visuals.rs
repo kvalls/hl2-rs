@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use glam::Vec3;
 use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
+mod canister_trails;
 mod electric_spark;
 mod eyes;
 pub const SPRITES: &[&str] = &[
@@ -33,6 +34,8 @@ pub const SPRITES: &[&str] = &[
     "sprites/glow1",
     // weapon_rpg (RocketTrail puffs; the dot uses redglow1; RPG_BEAM_SPRITE).
     "particle/particle_smokegrenade",
+    // env_headcrabcanister flight trail (CSpriteTrail smoke.vmt).
+    "sprites/smoke",
     "effects/laser1_noz",
     // FX_ElectricSpark (crossbow bolt sparks, env_spark) and env_spark's glow.
     "effects/spark",
@@ -83,6 +86,10 @@ pub struct ProjectileVisuals {
     /// RocketTrail emitter position per missile and its live puffs.
     rocket_emitters: HashMap<u64, Vec3>,
     puffs: Vec<Puff>,
+    /// Canister flight-trail points (time, world position) per canister.
+    canister_points: HashMap<usize, std::collections::VecDeque<(f64, Vec3)>>,
+    /// Landed-smoke next spawn time per canister.
+    smoke_next: HashMap<usize, f64>,
     last_frame: f64,
     /// FX_ElectricSpark trail particles and glows, and the Sparks effects already spawned.
     sparks: Vec<Spark>,
@@ -273,6 +280,8 @@ impl ProjectileVisuals {
             trails: HashMap::new(),
             rocket_emitters: HashMap::new(),
             puffs: Vec::new(),
+            canister_points: HashMap::new(),
+            smoke_next: HashMap::new(),
             last_frame: 0.,
             sparks: Vec::new(),
             spark_glows: Vec::new(),
@@ -450,7 +459,11 @@ impl ProjectileVisuals {
             .collect::<std::collections::BTreeSet<_>>()
         {
             match load_sprite(vfs, name) {
-                Ok(sprite) => {
+                Ok(mut sprite) => {
+                    // CSpriteTrail renders kRenderTransAdd (the canister smoke).
+                    if *name == "sprites/smoke" {
+                        sprite.kind = 3;
+                    }
                     result.sprites.insert((*name).into(), sprite);
                 }
                 Err(error) => {
@@ -660,8 +673,8 @@ impl ProjectileVisuals {
     /// C_SpriteTrail::DrawModel through CBeamSegDraw: one camera-facing strip whose
     /// points share their edge vertices (normal from the neighbouring points), alpha
     /// and width follow each point's remaining life (width end..start), u spans the
-    /// width and v is the point's texture coordinate. grenade_frag never sets a
-    /// texture resolution (zeroed entity field), so v stays 0 along the whole trail.
+    /// width and v is the point's texture coordinate (`v_resolution` x cumulative
+    /// distance; grenade_frag never sets a texture resolution, so v stays 0 there).
     fn sprite_trail(
         &mut self,
         material: &str,
@@ -669,7 +682,7 @@ impl ProjectileVisuals {
         points: &[(f64, Vec3)],
         eye: Vec3,
         time: f64,
-        (life, start_width, end_width): (f64, f32, f32),
+        (life, start_width, end_width, v_resolution): (f64, f32, f32, f32),
     ) {
         let n = points.len();
         if n < 2 {
@@ -685,6 +698,12 @@ impl ProjectileVisuals {
                 (side * width * 0.5, perc)
             })
             .collect();
+        let mut along = 0.;
+        let mut v = vec![0.; n];
+        for i in 1..n {
+            along += points[i].1.distance(points[i - 1].1);
+            v[i] = along * v_resolution;
+        }
         for i in 0..n - 1 {
             let ((a, ea), (b, eb)) = ((points[i].1, edge[i]), (points[i + 1].1, edge[i + 1]));
             if ea.0 == Vec3::ZERO && eb.0 == Vec3::ZERO {
@@ -695,8 +714,53 @@ impl ProjectileVisuals {
                 material: material.into(),
                 positions: [a - ea.0, b - eb.0, b + eb.0, a + ea.0],
                 color: [color[0], color[1], color[2], alpha],
-                uv: [[0., 0.], [0., 0.], [1., 0.], [1., 0.]],
+                uv: [[0., v[i]], [0., v[i + 1]], [1., v[i + 1]], [1., v[i]]],
             });
+        }
+    }
+
+    /// CGrenadeFrag::CreateEffects: redglow1 (kRenderGlow, alpha 200, scale 0.2) and a
+    /// bluelaser1 trail (additive red, width 8 to 1, 0.5 s) at the fuse attachment.
+    fn frag_trails(
+        &mut self,
+        projectiles: &Projectiles,
+        axes: (Vec3, Vec3),
+        eye: Vec3,
+        time: f64,
+        paused: bool,
+    ) {
+        self.trails
+            .retain(|id, _| projectiles.active.iter().any(|p| p.id == *id));
+        for frag in projectiles
+            .active
+            .iter()
+            .filter(|p| p.kind == ProjectileKind::FragGrenade)
+        {
+            let fuse = frag.position + crate::physics::angles(frag.angles) * self.fuse_offset;
+            let glow = self
+                .sprites
+                .get("sprites/redglow1")
+                .map_or(0., |s| s.image.width as f32 * 0.5 * 0.2);
+            self.quad("sprites/redglow1", fuse, axes, glow, 0., 200. / 255.);
+            let trail = self.trails.entry(frag.id).or_default();
+            if !paused && trail.back().is_none_or(|(at, _)| *at < time) {
+                trail.push_back((time, fuse));
+            }
+            while trail.front().is_some_and(|(at, _)| time - at > 0.5) {
+                trail.pop_front();
+            }
+            if !self.sprites.contains_key("sprites/bluelaser1") {
+                continue;
+            }
+            let points: Vec<(f64, Vec3)> = trail.iter().copied().collect();
+            self.sprite_trail(
+                "sprites/bluelaser1",
+                [255, 0, 0],
+                &points,
+                eye,
+                time,
+                (0.5, 8., 1., 0.),
+            );
         }
     }
 
@@ -764,41 +828,7 @@ impl ProjectileVisuals {
             );
             self.ball_frames += 1;
         }
-        // CGrenadeFrag::CreateEffects: redglow1 (kRenderGlow, alpha 200, scale 0.2) and a
-        // bluelaser1 trail (additive red, width 8 to 1, 0.5 s) at the fuse attachment.
-        self.trails
-            .retain(|id, _| projectiles.active.iter().any(|p| p.id == *id));
-        for frag in projectiles
-            .active
-            .iter()
-            .filter(|p| p.kind == ProjectileKind::FragGrenade)
-        {
-            let fuse = frag.position + crate::physics::angles(frag.angles) * self.fuse_offset;
-            let glow = self
-                .sprites
-                .get("sprites/redglow1")
-                .map_or(0., |s| s.image.width as f32 * 0.5 * 0.2);
-            self.quad("sprites/redglow1", fuse, axes, glow, 0., 200. / 255.);
-            let trail = self.trails.entry(frag.id).or_default();
-            if !paused && trail.back().is_none_or(|(at, _)| *at < time) {
-                trail.push_back((time, fuse));
-            }
-            while trail.front().is_some_and(|(at, _)| time - at > 0.5) {
-                trail.pop_front();
-            }
-            if !self.sprites.contains_key("sprites/bluelaser1") {
-                continue;
-            }
-            let points: Vec<(f64, Vec3)> = trail.iter().copied().collect();
-            self.sprite_trail(
-                "sprites/bluelaser1",
-                [255, 0, 0],
-                &points,
-                eye,
-                time,
-                (0.5, 8., 1.),
-            );
-        }
+        self.frag_trails(projectiles, axes, eye, time, paused);
         self.rocket_trails(projectiles, axes, time, paused);
         // CLaserDot: redglow1, kRenderGlow 255 with kRenderFxNoDissipation, LaserThink
         // scale. Glow sprites ignore the depth buffer; the client's pixel-visibility
@@ -968,7 +998,7 @@ mod tests {
             &points,
             Vec3::new(40., -200., 0.),
             0.4,
-            (0.5, 8., 1.),
+            (0.5, 8., 1., 0.),
         );
         assert_eq!(visuals.quads.len(), 4);
         for pair in visuals.quads.windows(2) {

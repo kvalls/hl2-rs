@@ -233,6 +233,21 @@ pub(super) fn water_splashes(game: &Gameplay, effects: &mut Effects, view: ([f32
 }
 
 /// env_beam segments this frame, facing [`effect_view`].
+/// Env-headcrabcanister flight trails and landed smoke, after the
+/// projectile frame (their puffs join the next frame's rocket-puff draw).
+pub(super) fn canister_visuals(
+    game: &Gameplay,
+    effects: &mut Effects,
+    eye: glam::Vec3,
+    paused: bool,
+) {
+    let flights = game.scene.canisters.flight_points(&game.world, &game.scene);
+    let smokes = game.scene.canisters.smoke_sources(&game.world, &game.scene);
+    effects
+        .source
+        .frame_canisters(&flights, &smokes, eye, game.scene.time, paused);
+}
+
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
     let states = &scene.states;

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Canister flight trails and landed smoke
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — Sim: canister landed-smoke state (`SmokeLifetime` clock, `StopSmoke` input) plus `flight_points` (skybox segment pre-converted to world points) and `smoke_sources` (attachment pos/forward, origin fallback when unrigged) queries. Visuals: `frame_canisters` in `projectile_visuals/canister_trails.rs` (CSpriteTrail smoke strip, 3 s life, widths 32→200, texture resolution 0.002; landed puffs at 8/s with directed drift, drawn with the rocket puffs), `sprite_trail` gains the v-resolution parameter (frag trail keeps v=0), `sprites/smoke` precached additive. Host calls it from `frame_quads::canister_visuals` after the projectile frame.
+- Why — Canister deferrals: flights had no smoke trail and landed canisters did not smoke.
+- Tested how — On macOS (Apple M1 Pro, Metal): synthetic test (flight points track the pose, landed smoke source present until `StopSmoke`); packaged `d1_canals_05` capture shows the smoke arc trailing the miniature canister through its skybox segment; workspace validation passes (architecture baseline tightened). Windows **not tested**.
+- Result — Canisters leave a fading smoke trail in flight (continuous across skybox conversion) and puff smoke while landed until stopped or the lifetime ends.
+- Still broken or not tested — Player velocity impulse, parented CrawlFromCanister, detonation effects, parabola orientation basis, trail width-variance/min-fade-length details, landed-smoke end-color lerp; Windows **not tested**.
+- Next — Optimisation backlog from the HEAD baselines (O53/O1), or the remaining canister deferrals.
+
 ## 2026-12-16 — npc_launcher slice 2: homing missiles
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

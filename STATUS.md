@@ -1,5 +1,17 @@
 # STATUS
 
+## Canister flight trails and landed smoke (2026-12-16)
+
+On the launcher-slice-2 commit plus this change: canisters leave an
+additive smoke sprite trail through flight (continuous across the
+skybox conversion) and puff landed smoke at the `smoke` attachment
+until `StopSmoke` or the `SmokeLifetime` clock runs out. Synthetic
+tests and a packaged Canals 05 capture (smoke arc behind the miniature
+canister) pass; workspace validation passes. Remaining canister
+deferrals: player impulse, parented crawl-out, detonation effects,
+parabola orientation basis. Next: optimisation backlog from the HEAD
+baselines.
+
 ## npc_launcher slice 2: homing missiles (2026-12-16)
 
 On the slice-1 commit plus this change: launchers without a path fire

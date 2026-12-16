@@ -770,14 +770,16 @@ pub fn present(
         .particles
         .glass_bursts(&game.scene.breakable_surfs);
     effects.source.env_sparks(&game.scene.env_sparks.bursts);
+    let view_origin = glam::Vec3::from_array(sim.view_origin().to_array());
     effects.source.frame(
         &game.projectiles,
-        glam::Vec3::from_array(sim.view_origin().to_array()),
+        view_origin,
         direction,
         (game.scene.time, game.scene.intro.starfield()),
         !sim.world_running(),
         &sim.physics,
     );
+    frame_quads::canister_visuals(&game, &mut effects, view_origin, !sim.world_running());
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
     let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());

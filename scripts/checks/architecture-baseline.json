@@ -236,7 +236,7 @@
    193
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
-   198
+   164
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
    188
@@ -309,7 +309,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 423,
   "hl2-debug": 152,
-  "hl2-simulation": 1162,
+  "hl2-simulation": 1163,
   "hl2-ui": 384,
   "modkit-core": 97,
   "source-assets": 168,

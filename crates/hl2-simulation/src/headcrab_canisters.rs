@@ -135,6 +135,11 @@ struct Canister {
     min_refire: f32,
     max_refire: f32,
     next_refire_at: Option<f64>,
+    /// Landed smoke (SDK SmokeTrail): the SmokeLifetime keyvalue clocks it,
+    /// 0 means until StopSmoke.
+    smoke_lifetime: f32,
+    smoke_until: Option<f64>,
+    smoke_stopped: bool,
 }
 
 /// All `env_headcrabcanister` states by entity id.
@@ -211,6 +216,13 @@ impl HeadcrabCanisters {
                     min_refire: number(e, "MinSkyboxRefireTime", -1.),
                     max_refire: number(e, "MaxSkyboxRefireTime", -1.),
                     next_refire_at: None,
+                    smoke_lifetime: number(e, "SmokeLifetime", 0.),
+                    // Pre-landed canisters start their smoke at spawn (SDK Landed).
+                    smoke_until: (started_impacted
+                        && flags & SF_NO_SMOKE == 0
+                        && number(e, "SmokeLifetime", 0.) > 0.)
+                        .then_some(f64::from(number(e, "SmokeLifetime", 0.))),
+                    smoke_stopped: false,
                 },
             );
         }
@@ -415,6 +427,10 @@ impl HeadcrabCanisters {
             let canister = self.canisters.get_mut(&id).unwrap();
             canister.landed = true;
             canister.phase = Phase::Landed;
+            // Landed smoke (SDK SmokeTrail at the `smoke` attachment).
+            if canister.flags & SF_NO_SMOKE == 0 && canister.smoke_lifetime > 0. {
+                canister.smoke_until = Some(scene.time + f64::from(canister.smoke_lifetime));
+            }
             (
                 canister.impact,
                 canister.flags & SF_WAIT_FOR_INPUT_TO_OPEN != 0,
@@ -540,6 +556,11 @@ impl HeadcrabCanisters {
                     if c.landed && !c.opened && c.flags & SF_WAIT_FOR_INPUT_TO_OPEN != 0 {
                         self.begin_open(scene, id);
                     }
+                }
+            }
+            "stopsmoke" => {
+                if let Some(c) = self.canisters.get_mut(&id) {
+                    c.smoke_stopped = true;
                 }
             }
             "spawnheadcrabs" => {
@@ -731,6 +752,57 @@ impl HeadcrabCanisters {
             }
         }
         changed
+    }
+
+    /// In-flight canisters with their trail point in world coordinates (the
+    /// miniature-skybox segment maps back through the sky camera, so the
+    /// flight trail is continuous across conversion; SDK SpriteTrail).
+    pub fn flight_points(&self, world: &World, scene: &Scene) -> Vec<(usize, Vec3)> {
+        self.canisters
+            .iter()
+            .filter(|(_, c)| c.phase == Phase::Flying)
+            .map(|(id, c)| {
+                let origin = scene.states[*id].origin;
+                let point = if c.in_skybox {
+                    match &world.background_camera {
+                        Some(bg) => (origin - bg.origin) * bg.scale,
+                        None => origin,
+                    }
+                } else {
+                    origin
+                };
+                (*id, point)
+            })
+            .collect()
+    }
+
+    /// Landed-smoke emitters: (canister, attachment position, attachment
+    /// forward) for canisters still smoking (SDK SmokeTrail at `smoke`).
+    pub fn smoke_sources(&self, world: &World, scene: &Scene) -> Vec<(usize, Vec3, Vec3)> {
+        self.canisters
+            .iter()
+            .filter(|(_, c)| {
+                c.landed
+                    && !c.smoke_stopped
+                    && c.flags & SF_NO_SMOKE == 0
+                    && c.smoke_until.is_none_or(|until| scene.time < until)
+            })
+            .map(|(id, _)| {
+                // The `smoke` attachment when the rig is loaded; the origin
+                // raised a little when it is not (synthetic scenes).
+                match scene
+                    .attachment_frames(world, *id, &["smoke"])
+                    .first()
+                    .and_then(|f| *f)
+                {
+                    Some(frame) => (*id, frame.w_axis.truncate(), frame.x_axis.truncate()),
+                    None => {
+                        let state = &scene.states[*id];
+                        (*id, state.origin + Vec3::Z * 24., state.rotation * Vec3::X)
+                    }
+                }
+            })
+            .collect()
     }
 
     /// Landed canisters whose static collision body the host has not added yet (SDK
@@ -992,6 +1064,30 @@ mod tests {
         );
         assert_eq!(scene.canisters.requests[0].class, "npc_headcrab");
         assert_eq!(scene.canisters.diagnostics.crabs, 2);
+    }
+
+    #[test]
+    fn landed_canister_smokes_until_stopped_and_flight_points_track() {
+        let world = canister_world(&[]);
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene.send_named("canister", "FireCanister", "", 0.);
+        run(&world, &mut scene, &mut physics, 10);
+        let flights = scene.canisters.flight_points(&world, &scene);
+        assert_eq!(flights.len(), 1);
+        assert_eq!(flights[0].0, 1);
+        assert_eq!(
+            flights[0].1, scene.states[1].origin,
+            "trail point is the flight pose"
+        );
+        run(&world, &mut scene, &mut physics, 80);
+        assert!(scene.canisters.canisters[&1].landed);
+        let sources = scene.canisters.smoke_sources(&world, &scene);
+        assert_eq!(sources.len(), 1, "landed smoke at the smoke attachment");
+        assert_eq!(sources[0].0, 1);
+        scene.send_named("canister", "StopSmoke", "", 0.);
+        run(&world, &mut scene, &mut physics, 3);
+        assert!(scene.canisters.smoke_sources(&world, &scene).is_empty());
     }
 
     #[test]
