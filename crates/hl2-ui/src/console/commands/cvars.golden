@@ -191,11 +191,11 @@ closecaption
   1: ApplyConfig [audio.captions: "none" -> "closed_captions"]
     | closecaption 1
     value Some("1")
-  x: error "closecaption [0|1]: query or toggle closed captioning"
+  x: error "closecaption [0|1]: query or set closed captioning (flip with `toggle closecaption`)"
     value Some("0")
-  9: error "closecaption [0|1]: query or toggle closed captioning"
+  9: error "closecaption [0|1]: query or set closed captioning (flip with `toggle closecaption`)"
     value Some("0")
-  1 1: error "closecaption [0|1]: query or toggle closed captioning"
+  1 1: error "closecaption [0|1]: query or set closed captioning (flip with `toggle closecaption`)"
     value Some("0")
 cc_subtitles
   query: no effect

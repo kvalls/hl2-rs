@@ -35,6 +35,10 @@ pub struct Command {
     #[serde(default)]
     pub(crate) crouch: bool,
     #[serde(default)]
+    pub(crate) up: bool,
+    #[serde(default)]
+    pub(crate) down: bool,
+    #[serde(default)]
     pub(crate) sprint: bool,
     #[serde(default)]
     pub(crate) slow: bool,

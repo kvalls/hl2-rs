@@ -520,6 +520,8 @@ impl Simulation {
             yaw: self.yaw,
             jump: c.jump,
             crouch: c.crouch,
+            up: c.up,
+            down: c.down,
             sprint: c.sprint,
             slow: c.slow,
             max_speed: None,
@@ -676,7 +678,8 @@ impl Simulation {
             }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
-            let vertical = f32::from(self.input.jump) - f32::from(self.input.crouch);
+            let vertical = f32::from(self.input.jump || self.input.up)
+                - f32::from(self.input.crouch || self.input.down);
             let direction =
                 (forward * self.input.forward + right * self.input.side + glam::Vec3::Z * vertical)
                     .normalize_or_zero();

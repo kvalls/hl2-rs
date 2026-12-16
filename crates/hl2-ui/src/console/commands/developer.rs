@@ -229,6 +229,30 @@ pub(super) fn incrementvar(console: &mut Console, spec: &Spec, args: &[String]) 
     Ok(None)
 }
 
+/// `toggle <cvar> [values...]`: cycle a cvar through its values (the engine command;
+/// without values it flips between 0 and 1).
+pub(super) fn toggle(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    let [name, rest @ ..] = args else {
+        return Err(spec.usage());
+    };
+    let Some(current) = console.cvar_value(name) else {
+        console.log(format!("toggle: cvar {name} not found"));
+        return Ok(None);
+    };
+    let values: Vec<String> = if rest.is_empty() {
+        vec!["0".to_string(), "1".to_string()]
+    } else {
+        rest.to_vec()
+    };
+    let next = match values.iter().position(|v| v == &current) {
+        Some(index) => &values[(index + 1) % values.len()],
+        None => &values[0],
+    };
+    let effects = console.submit(&format!("{name} {next}"));
+    console.deferred.extend(effects);
+    Ok(None)
+}
+
 /// `pause`: toggles pause between gameplay and the pause menu.
 pub(super) fn pause(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     if !args.is_empty() {
@@ -267,5 +291,34 @@ mod tests {
         assert_eq!(console.cvar_value("sv_cheats").as_deref(), Some("1"));
         console.submit("incrementvar sv_cheats 0 1 1");
         assert_eq!(console.cvar_value("sv_cheats").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn toggle_cycles_values_and_defaults_to_zero_one() {
+        let mut console = Console::default();
+        assert_eq!(console.cvar_value("closecaption").as_deref(), Some("0"));
+        console.submit("toggle closecaption");
+        assert_eq!(console.cvar_value("closecaption").as_deref(), Some("1"));
+        console.submit("toggle closecaption");
+        assert_eq!(console.cvar_value("closecaption").as_deref(), Some("0"));
+
+        console.submit("sensitivity 1");
+        console.submit("toggle sensitivity 1.00 2.00 3.00");
+        assert_eq!(console.cvar_value("sensitivity").as_deref(), Some("2.00"));
+        console.submit("toggle sensitivity 1.00 2.00 3.00");
+        assert_eq!(console.cvar_value("sensitivity").as_deref(), Some("3.00"));
+        console.submit("toggle sensitivity 1.00 2.00 3.00");
+        assert_eq!(console.cvar_value("sensitivity").as_deref(), Some("1.00"));
+        // A current value outside the list starts from the first value.
+        console.submit("toggle sensitivity 2.00 3.00");
+        assert_eq!(console.cvar_value("sensitivity").as_deref(), Some("2.00"));
+
+        console.submit("toggle nosuchcvar");
+        assert!(console
+            .shell
+            .panel
+            .output
+            .iter()
+            .any(|l| l.text.contains("toggle: cvar nosuchcvar not found")));
     }
 }

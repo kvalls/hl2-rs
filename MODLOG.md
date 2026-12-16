@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Keyboard look, swim up/down, and the engine toggle command
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-bevy/src/input.rs`: `+left`/`+right` turn at `cl_yawspeed` (210°/s), `+lookup`/`+lookdown` pitch at `cl_pitchspeed` (225°/s), `+klook` held suppresses mouse look, `+strafe` held turns the arrows into strafe steps, and `+moveup`/`+movedown` feed the movement input; `crates/modkit-core/src/movement.rs`: `Input::up`/`Input::down` drive swim rise/sink (SDK `m_flUpMove`); `crates/hl2-bevy/src/simulation.rs`: fly vertical follows up/down too, and movement scripts accept `up`/`down` keys. `crates/hl2-ui/src/console/commands/developer.rs`: the engine `toggle <cvar> [values...]` command (cycles values, defaults 0/1), so `bind <key> "toggle closecaption"` works; closecaption help text corrected to match.
+- Why — Retail backlog row "Most Keyboard-page actions do nothing when bound": the kb_act.lst keyboard actions (`+moveup`, `+movedown`, `+klook`, arrows, `+strafe`) were unhandled, and the caption keybind had no working command (retail's engine `toggle` was missing; verified present in the installed engine binary).
+- Tested how — On macOS: new unit tests — `moveup_and_movedown_swim_vertically` (modkit-core), `keyboard_look_turns_pitches_and_strafes_and_klook_suppresses_mouse` and `closecaption_bound_to_a_key_toggles_the_stored_cvar` (hl2-bevy input), `toggle_cycles_values_and_defaults_to_zero_one` (hl2-ui); `cvars.golden` regenerated for the one help-text line. Workspace validation + isolation pass. Packaged playtest of arrow turning **not tested**; Windows **not tested**.
+- Result — All kb_act.lst keyboard actions now act; caption toggle binds via `toggle closecaption`.
+- Still broken or not tested — `impulse 50` and `save quick`/`load quick` keybinds (same backlog row); `cl_yawspeed`/`cl_pitchspeed` are constants, not cvars (SDK declares them cvars; no retail mismatch observed at defaults).
+- Next — `impulse 50` (commander mode) or aim assist.
+
 ## 2026-12-16 — Shared light-geometry helper for model diffuse/specular loops
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, validation, docs); architect subagent, model not recorded (flagged the duplication).

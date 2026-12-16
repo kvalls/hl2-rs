@@ -425,6 +425,12 @@ pub const COMMANDS: &[Spec] = &[
         developer::incrementvar,
     ),
     command(
+        "toggle",
+        "toggle <cvar> [values...]: cycle a cvar through its values (0 and 1 by default)",
+        &[Arg::Command, Arg::Free],
+        developer::toggle,
+    ),
+    command(
         "bind",
         "bind <key> [command]: bind a key or query its binding",
         &[Arg::Free, Arg::Free],
@@ -501,7 +507,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     setting(
         "closecaption",
-        "closecaption [0|1]: query or toggle closed captioning",
+        "closecaption [0|1]: query or set closed captioning (flip with `toggle closecaption`)",
         BOOLEAN,
         audio::closecaption_value,
         audio::set_closecaption,
@@ -1010,7 +1016,11 @@ mod tests {
                 Ok(Some(Effect::NpcCommand(line))) if free.contains(&spec.name) => {
                     assert!(line.starts_with(&format!("{} x", spec.name)), "{line}");
                 }
-                Ok(None) if matches!(spec.name, "echo" | "say" | "gamemenucommand" | "alias") => {}
+                Ok(None)
+                    if matches!(
+                        spec.name,
+                        "echo" | "say" | "gamemenucommand" | "alias" | "toggle"
+                    ) => {}
                 Ok(Some(Effect::PlayVideo {
                     exit_command: Some(_),
                     ..

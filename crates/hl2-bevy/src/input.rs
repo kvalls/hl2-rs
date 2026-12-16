@@ -449,6 +449,7 @@ pub(crate) fn controls(
                 (&mouse, &mut mouse_filter),
                 &mut sim,
                 game.as_deref_mut(),
+                real_time.as_deref().map_or(0., Time::delta_secs),
             );
             (pause_pressed, jpeg_pressed)
         }
@@ -468,6 +469,10 @@ pub(crate) fn controls(
     }
 }
 
+/// Retail keyboard-look rates (`cl_yawspeed`/`cl_pitchspeed`, in_main.cpp).
+const CL_YAWSPEED: f32 = 210.0;
+const CL_PITCHSPEED: f32 = 225.0;
+
 fn apply_active_controls(
     devices: &Devices<'_>,
     cfg: Option<&Config>,
@@ -475,6 +480,7 @@ fn apply_active_controls(
     (mouse, mouse_filter): (&AccumulatedMouseMotion, &mut hl2_ui::input::MouseFilter),
     sim: &mut crate::simulation::Simulation,
     mut game: Option<&mut crate::gameplay::Gameplay>,
+    dt: f32,
 ) {
     if let Some(game) = game.as_deref_mut() {
         if !typing {
@@ -490,7 +496,11 @@ fn apply_active_controls(
     if typing {
         return;
     }
-    if mouse_look_allowed(overlay_open, devices.buttons) {
+    // +klook suppresses mouse look while held (Source keyboard-look modifier); the
+    // arrow actions then turn/pitch at the cl_yawspeed/cl_pitchspeed rates, and
+    // +strafe turns those arrows into strafe steps instead.
+    let klook = devices.pressed("+klook", cfg);
+    if mouse_look_allowed(overlay_open, devices.buttons) && !klook {
         let settings = cfg.map_or(&DEFAULTS.mouse, |c| &c.mouse);
         let [dx, dy] = mouse_filter.apply([mouse.delta.x, mouse.delta.y], settings);
         let radians = hl2_ui::input::MOUSE_DEGREES_PER_COUNT.to_radians()
@@ -499,14 +509,26 @@ fn apply_active_controls(
         let pitch_sign = if settings.invert { -1.0 } else { 1.0 };
         sim.pitch = (sim.pitch - dy * radians * pitch_sign).clamp(-1.55, 1.55);
     }
+    let turn = f32::from(devices.pressed("+right", cfg)) - f32::from(devices.pressed("+left", cfg));
+    let look =
+        f32::from(devices.pressed("+lookup", cfg)) - f32::from(devices.pressed("+lookdown", cfg));
+    let strafe = devices.pressed("+strafe", cfg);
+    if !strafe {
+        sim.yaw -= turn * CL_YAWSPEED.to_radians() * dt;
+    }
+    sim.pitch = (sim.pitch + look * CL_PITCHSPEED.to_radians() * dt).clamp(-1.55, 1.55);
     sim.input = Input {
         forward: f32::from(devices.pressed("+forward", cfg))
             - f32::from(devices.pressed("+back", cfg)),
-        side: f32::from(devices.pressed("+moveright", cfg))
-            - f32::from(devices.pressed("+moveleft", cfg)),
+        side: (f32::from(devices.pressed("+moveright", cfg))
+            - f32::from(devices.pressed("+moveleft", cfg))
+            + if strafe { turn } else { 0. })
+        .clamp(-1., 1.),
         yaw: sim.yaw,
         jump: devices.pressed("+jump", cfg) && !sim.jump_suppressed,
         crouch: devices.pressed("+duck", cfg),
+        up: devices.pressed("+moveup", cfg),
+        down: devices.pressed("+movedown", cfg),
         sprint: devices.pressed("+speed", cfg),
         slow: devices.pressed("+walk", cfg),
         // max_speed and the ground surface are set per fixed step by the simulation.
@@ -679,6 +701,46 @@ mod tests {
     }
 
     #[test]
+    fn closecaption_bound_to_a_key_toggles_the_stored_cvar() {
+        let mut ui = hl2_ui::console::Console::default();
+        ui.config
+            .keys
+            .insert("toggle closecaption".into(), "F4".into());
+        ui.set_mode(hl2_ui::console::Mode::Gameplay);
+        assert_eq!(ui.config.audio.captions, hl2_ui::config::Captions::None);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::F4);
+        route_command_keys(
+            &mut ui,
+            &Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            },
+        );
+        assert_eq!(
+            ui.config.audio.captions,
+            hl2_ui::config::Captions::ClosedCaptions,
+            "key press toggles captions on"
+        );
+        keys.release(KeyCode::F4);
+        keys.press(KeyCode::F4);
+        route_command_keys(
+            &mut ui,
+            &Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            },
+        );
+        assert_eq!(
+            ui.config.audio.captions,
+            hl2_ui::config::Captions::None,
+            "second press toggles them off"
+        );
+    }
+
+    #[test]
     fn every_default_binding_parses() {
         for (action, name) in &DEFAULTS.keys {
             assert!(parse_binding(name).is_some(), "{action} -> {name}");
@@ -723,6 +785,109 @@ mod tests {
         assert!(
             devices.pressed("+forward", None),
             "defaults without a config"
+        );
+    }
+
+    #[test]
+    fn keyboard_look_turns_pitches_and_strafes_and_klook_suppresses_mouse() {
+        let mut config = Config::default();
+        for (action, key) in [
+            ("+right", "ArrowRight"),
+            ("+left", "ArrowLeft"),
+            ("+lookup", "ArrowUp"),
+            ("+lookdown", "ArrowDown"),
+            ("+strafe", "KeyX"),
+            ("+klook", "KeyV"),
+            ("+moveup", "KeyE"),
+            ("+movedown", "KeyQ"),
+        ] {
+            config.keys.insert(action.into(), key.into());
+        }
+        let mut keys = ButtonInput::<KeyCode>::default();
+        let buttons = ButtonInput::<MouseButton>::default();
+        let mouse = AccumulatedMouseMotion { delta: Vec2::ZERO };
+        let mut mouse_filter = hl2_ui::input::MouseFilter::default();
+        let mut sim = crate::simulation::Simulation::new(
+            &modkit_core::World::default(),
+            glam::Vec3::ZERO,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+
+        keys.press(KeyCode::ArrowRight);
+        keys.press(KeyCode::ArrowUp);
+        apply_active_controls(
+            &Devices {
+                keys: &keys,
+                buttons: &buttons,
+                wheel: 0.,
+            },
+            Some(&config),
+            (false, false),
+            (&mouse, &mut mouse_filter),
+            &mut sim,
+            None,
+            0.1,
+        );
+        assert!(
+            (sim.yaw - (-CL_YAWSPEED.to_radians() * 0.1)).abs() < 1e-5,
+            "yaw {}",
+            sim.yaw
+        );
+        assert!(
+            (sim.pitch - CL_PITCHSPEED.to_radians() * 0.1).abs() < 1e-5,
+            "pitch {}",
+            sim.pitch
+        );
+
+        keys = ButtonInput::default();
+        keys.press(KeyCode::ArrowRight);
+        keys.press(KeyCode::KeyX);
+        keys.press(KeyCode::KeyE);
+        keys.press(KeyCode::KeyQ);
+        let yaw_before = sim.yaw;
+        apply_active_controls(
+            &Devices {
+                keys: &keys,
+                buttons: &buttons,
+                wheel: 0.,
+            },
+            Some(&config),
+            (false, false),
+            (&mouse, &mut mouse_filter),
+            &mut sim,
+            None,
+            0.1,
+        );
+        assert_eq!(sim.yaw, yaw_before, "+strafe arrows must not turn");
+        assert_eq!(sim.input.side, 1.);
+        assert!(sim.input.up && sim.input.down);
+
+        keys = ButtonInput::default();
+        keys.press(KeyCode::KeyV);
+        keys.press(KeyCode::ArrowRight);
+        let mouse = AccumulatedMouseMotion {
+            delta: Vec2::new(100., 0.),
+        };
+        apply_active_controls(
+            &Devices {
+                keys: &keys,
+                buttons: &buttons,
+                wheel: 0.,
+            },
+            Some(&config),
+            (false, false),
+            (&mouse, &mut mouse_filter),
+            &mut sim,
+            None,
+            0.1,
+        );
+        assert!(
+            (sim.yaw - (yaw_before - CL_YAWSPEED.to_radians() * 0.1)).abs() < 1e-5,
+            "+klook must suppress mouse look, yaw {}",
+            sim.yaw
         );
     }
 

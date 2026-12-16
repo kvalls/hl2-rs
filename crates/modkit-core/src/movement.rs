@@ -43,6 +43,10 @@ pub struct Input {
     pub yaw: f32,
     pub jump: bool,
     pub crouch: bool,
+    /// `+moveup` (swim/fly up; Source `m_flUpMove`).
+    pub up: bool,
+    /// `+movedown` (swim/fly down).
+    pub down: bool,
     pub sprint: bool,
     pub slow: bool,
     /// CBasePlayer::SetMaxSpeed from gameplay (e.g. the gravity gun's load); it also
@@ -296,7 +300,7 @@ impl Player {
         let bottom = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         let on_bottom = bottom.fraction < 1. && bottom.normal.z >= 0.7 && self.velocity.z <= 140.;
         self.swim_accelerate(input, pitch, slime, on_bottom, dt);
-        let rising = input.jump;
+        let rising = input.jump || input.up;
         self.grounded = !rising && on_bottom;
         self.velocity.z += self.base_velocity.z;
         self.slide_step(world, dt, mins, maxs);
@@ -411,8 +415,10 @@ impl Player {
         if input.jump && wish.z < 0. {
             self.velocity.z = if slime { 80. } else { 100. };
         }
-        let rise = if input.jump {
+        let rise = if input.jump || input.up {
             max_speed
+        } else if input.down {
+            -max_speed
         } else if wish == Vec3::ZERO {
             -60.
         } else {
@@ -1976,6 +1982,50 @@ mod tests {
         assert!(
             !p.grounded && p.feet.z > start_z + 2.,
             "steep upward pitch failed to swim off bottom: {p:?}"
+        );
+    }
+
+    #[test]
+    fn moveup_and_movedown_swim_vertically() {
+        let w = floor();
+        let mut up_player = Player::new(Vec3::Z * 200.);
+        let start_z = up_player.feet.z;
+        for _ in 0..15 {
+            up_player.water_move(
+                3,
+                false,
+                Input {
+                    up: true,
+                    ..Default::default()
+                },
+                0.,
+                &w,
+                TICK,
+            );
+        }
+        assert!(
+            up_player.velocity.z > 0. && up_player.feet.z > start_z,
+            "+moveup should swim up: {up_player:?}"
+        );
+
+        let mut down_player = Player::new(Vec3::Z * 200.);
+        let start_z = down_player.feet.z;
+        for _ in 0..15 {
+            down_player.water_move(
+                3,
+                false,
+                Input {
+                    down: true,
+                    ..Default::default()
+                },
+                0.,
+                &w,
+                TICK,
+            );
+        }
+        assert!(
+            down_player.velocity.z < 0. && down_player.feet.z < start_z,
+            "+movedown should swim down: {down_player:?}"
         );
     }
 
