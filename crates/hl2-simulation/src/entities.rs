@@ -19,6 +19,8 @@ mod io;
 mod io_trace;
 pub use io_trace::IoTrace;
 mod movers;
+mod tick_flags;
+pub use tick_flags::TickFlags;
 mod next_script;
 mod parenting;
 mod sequences;
@@ -207,6 +209,9 @@ struct Pending {
 #[derive(Clone)]
 pub struct State {
     pub origin: Vec3,
+    /// The per-tick work this entity's class can have, fixed at spawn: the tick
+    /// loop tests bits instead of comparing class strings for every entity.
+    tick_flags: TickFlags,
     pub rotation: Quat,
     pub visible: bool,
     /// NPC sleep suppresses drawing and sight without changing its solid body.
@@ -859,6 +864,7 @@ impl Scene {
             if self.states[id].killed {
                 continue;
             }
+            let flags = self.states[id].tick_flags;
             if let Some((due, actor)) = self.states[id].post_idle_done {
                 if due <= self.time {
                     self.states[id].post_idle_done = None;
@@ -871,7 +877,7 @@ impl Scene {
                     self.fire(id, "OnPostIdleEndSequence", actor);
                 }
             }
-            if e.class() == "scripted_sequence" {
+            if flags.scripted_sequence() {
                 self.finish_script_move(world, id);
                 self.script_events(world, id);
             }
@@ -891,12 +897,11 @@ impl Scene {
                     self.camera_activity(world, id, false);
                 }
             }
-            if movers::moves(e.class()) {
+            if flags.mover() {
                 self.advance_mover(world, id, dt);
             }
-            self.think_timer(world, id);
-            if e.class().starts_with("trigger_")
-                && (self.states[id].enabled || !self.states[id].touchers.is_empty())
+            self.think_timer(world, id, flags.logic_timer());
+            if flags.trigger() && (self.states[id].enabled || !self.states[id].touchers.is_empty())
             {
                 self.tick_trigger(world, id);
             }

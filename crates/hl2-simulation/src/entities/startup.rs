@@ -1,5 +1,5 @@
 //! The last steps of a scene's construction at map start.
-use super::{number, output, parse_vec3, Diagnostics, Scene, State};
+use super::{number, output, parse_vec3, Diagnostics, Scene, State, TickFlags};
 use crate::physics;
 use crate::player_damage::{ScreenFade, FFADE_IN, FFADE_OUT, FFADE_PURGE, FFADE_STAYOUT};
 use glam::{Quat, Vec3};
@@ -219,10 +219,13 @@ impl Scene {
         self.think_logic_autos(world);
     }
     /// An enabled logic_timer whose time has come fires OnTimer and draws its next time.
-    pub(super) fn think_timer(&mut self, world: &World, id: usize) {
+    pub(super) fn think_timer(&mut self, world: &World, id: usize, logic_timer: bool) {
+        if !logic_timer {
+            return;
+        }
         let e = &world.entities[id];
         let state = &self.states[id];
-        if e.class() == "logic_timer" && state.enabled && state.timer_at <= self.time {
+        if state.enabled && state.timer_at <= self.time {
             self.states[id].timer_at = self.time + self.timer_interval(e);
             self.fire(id, "OnTimer", usize::MAX);
         }
@@ -332,6 +335,7 @@ impl Scene {
             parent: None,
             corpse: false,
             not_solid: false,
+            tick_flags: TickFlags::of(e.class()),
         };
         s.origin = s.base_origin + s.translation * s.fraction;
         s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);

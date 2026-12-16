@@ -52,6 +52,17 @@ attachment posing is inherent to recomposing a parent's skeleton per
 child. Raw sample: `artifacts/perf-traces/o40-sample/sample.txt`.
 Windows **not tested**.
 
+The class comparisons were then cached: each entity's `State` stores
+`TickFlags` computed once at spawn (scripted sequence, mover, trigger,
+logic timer), so the tick loop tests bits instead of comparing class
+strings per entity per tick. Crowd `stages` A-B-B-A at 3456x2168
+(`A`: `083542`, `105456`; `B`: `105217`, `105306`): `sim_scene`
+`0.570 / 0.555 -> 0.510 / 0.513 ms/tick` (means `0.563 -> 0.511`, p95
+`0.727 -> 0.673`) and `fixed_simulation` `3.35 / 3.24 -> 3.30 / 3.17`
+(means `3.29 -> 3.24`); both B runs are below both A runs, and the
+0.05 ms gap exceeds the 0.015 ms A spread. `1163` simulation tests pass;
+`campaign` and `console_map` replays ran on the change (see MODLOG).
+
 ## O53 render-state switches (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build with `--profile`, headless

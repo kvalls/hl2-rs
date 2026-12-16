@@ -14,7 +14,9 @@ counts, focused GPU pass times and live pacing remain blocked on an
 owner-present foreground session. O4's render-thread attribution is
 recorded: at maxed Retina the GPU fence wait dominates both the static
 and crowd traces, so no HL2RS-side CPU render-thread lever remains
-(docs/performance.md).
+(docs/performance.md). O40's per-entity class flags then cut `sim_scene`
+0.563 -> 0.511 ms/tick in an A-B-B-A crowd comparison, with the
+campaign and console_map replays passing.
 
 ## O53: render-state switch counter (2026-12-16)
 

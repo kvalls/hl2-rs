@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O40: cached per-entity tick flags
+
+- Agent/model — OpenCode, subq-savant-1.4-free (implementation, measurement, docs).
+- Changed — `crates/hl2-simulation/src/entities.rs` and `entities/startup.rs`: each `State` caches `TickFlags` computed once at spawn (scripted sequence, mover, `trigger_` prefix, logic timer), and the tick loop plus `think_timer` test bits instead of comparing class strings for every entity every tick.
+- Why — O40: `Scene::tick` costs 0.57 ms/tick in the crowd, and the sample showed `Entity::class` comparisons and `memcmp` among its leaves.
+- Tested how — On macOS (Apple M1 Pro, Metal): crowd `stages` A-B-B-A captures at 3456x2168, 1163 simulation tests, and the `campaign` and `console_map` replays. Windows **not tested**.
+- Result — `sim_scene` 0.570/0.555 -> 0.510/0.513 ms/tick (means 0.563 -> 0.511, p95 0.727 -> 0.673) and `fixed_simulation` means 3.29 -> 3.24; both B runs are below both A runs and the gap exceeds the A spread.
+- Still broken or not tested — The idle-entity sleep restructure stays deferred (O40 open).
+- Next — O6 pose sharing.
+
 ## 2026-12-16 — O4 render-thread attribution
 
 - Agent/model — OpenCode, subq-savant-1.4-free (trace capture, analysis, docs).
