@@ -200,6 +200,7 @@ pub fn install(app: &mut App) {
         );
     }
     fence_prepare_stages(render);
+    crate::rendering::switches::install(app);
 }
 
 /// Timings of the stages inside `Prepare`.

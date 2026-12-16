@@ -73,6 +73,7 @@ type RenderResources<'w> = (
     Res<'w, crate::material_slots::MaterialSlots>,
     crate::tick_blend::Blend<'w>,
     Option<Res<'w, rendering::water::WaterReflection>>,
+    Option<Res<'w, rendering::switches::RenderSwitches>>,
 );
 /// Exit writer and optional diagnostics read by `monitor`.
 type ExitResources<'w> = (
@@ -101,7 +102,7 @@ pub(super) fn monitor(
     ): HostResources,
     mut control: ResMut<CaptureControl>,
     status: Res<Status>,
-    (adapter, pvs, tonemap, source_materials, material_slots, blend, water): RenderResources,
+    (adapter, pvs, tonemap, source_materials, material_slots, blend, water, switches): RenderResources,
     (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures, flipbooks): DiagnosticQueries,
     (mut exit, performance, render_diagnostics, studio, frame): ExitResources,
 ) {
@@ -141,6 +142,9 @@ pub(super) fn monitor(
         report.presentation["breakable_surfs"] =
             serde_json::json!(game.scene.breakable_surfs.summaries());
         report.presentation["render_candidates"] = performance::render_candidates(geometry.iter());
+        if let Some(switches) = switches {
+            report.presentation["render_switches"] = switches.report();
+        }
         if let Some(performance) = performance.as_deref() {
             performance.write_report(&mut report.presentation, render_diagnostics.as_deref());
         }

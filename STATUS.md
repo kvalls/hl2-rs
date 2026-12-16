@@ -1,5 +1,18 @@
 # STATUS
 
+## O53: render-state switch counter (2026-12-16)
+
+A main-pass switch counter (`rendering::switches`) now reports per-frame
+binned and sorted draw counts with pipeline, material and mesh switches
+in the diagnostics JSON under `--profile`. Recorded for the static
+spawn, mixed crowd and plaza crowd (docs/performance.md): the crowd
+issues about 700 draws per frame with material and mesh changing on
+almost every sorted draw, and even removing every binned switch would
+save tens of microseconds against the 8.33 ms budget, so no batching
+change is worth its cost. Metal System Trace state-change counts are
+**not tested**. Next from the optimisation backlog: O40's scene-tick
+scan or O33's AI intervals.
+
 ## O31: hitbox poses quantized to 30 Hz (2026-12-16)
 
 On the canister-trails commit plus this change: studio hitbox posing

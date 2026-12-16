@@ -1,5 +1,42 @@
 # Performance measurements - 2026-10-05
 
+## O53 render-state switches (2026-12-16)
+
+Apple M1 Pro, macOS Metal, release build with `--profile`, headless
+`stages` captures at 3456x2168 with the installation's remembered
+(maxed) settings, one view per frame: static spawn (900 frames),
+`mixed-crowd.json` (574 frames, the script ends first) and
+`plaza-crowd.json` (360). The new switch counter walks the main 3D pass
+phases after sorting and batching and counts per frame, exactly where
+the tracked pass would issue them, the binned phases' batch sets and
+bins (opaque, alpha mask) and the sorted phases' draws and pipeline,
+material and mesh changes (transparent, transmissive, each batch
+counted once). Scope excludes shadows, 2D/HUD and the simple pass of
+sky and monitor cameras. Bins inside multidraw batch sets are not
+reachable from outside Bevy and are not counted, so binned bins are a
+lower bound.
+
+| Scene | Binned sets / bins | Binned pipeline / material switches | Sorted items / draws | Sorted pipeline / material / mesh switches | `render_prepare` mean |
+|---|---|---|---|---|---|
+| Static spawn | 61 / 61 | 9 / 59 | 31 / 31 | 4 / 30 / 30 | 0.71 ms |
+| `mixed-crowd.json` | 281.3 / 281.3 | 18.6 / 243.2 | 441.4 / 415.6 | 107.5 / 370.2 / 403.9 | 1.10 ms |
+| `plaza-crowd.json` | 139.5 / 139.5 | 11.1 / 137.5 | 69.8 / 69.8 | 13.8 / 65.9 / 65.1 | 0.78 ms |
+
+Reading: the binned phases already group by pipeline (few pipeline
+switches over many draws) but alternate material groups, since bins are
+drawn in queue order; the sorted phases change material and mesh almost
+every draw, which back-to-front transparent ordering cannot avoid.
+Even removing every binned switch (262 per frame in the crowd) saves
+tens of microseconds at typical bind-group costs against the 8.33 ms
+budget, so no batching or material-reuse change is justified on these
+counts. Metal System Trace state-change counts per scene are **not
+tested**: the trace tooling exports GPU intervals and display pacing,
+not encoder state changes, and validating them needs an owner-present
+window session. Captures:
+`artifacts/perf-traces/20261216-083517-o53-static-20261216`,
+`20261216-083542-o53-mixed-crowd-20261216`,
+`20261216-083611-o53-plaza-crowd-20261216`. Windows **not tested**.
+
 ## O31 hitbox posing at 30 Hz (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build, headless `stages` captures of

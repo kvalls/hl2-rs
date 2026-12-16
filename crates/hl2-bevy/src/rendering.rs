@@ -52,6 +52,7 @@ pub(crate) mod ropes;
 pub(crate) mod runtime;
 pub(crate) mod runtime_prebuilt;
 pub(crate) mod simple_pass;
+pub(crate) mod switches;
 pub mod variant_warmup;
 pub(crate) mod water;
 mod weapons;

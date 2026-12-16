@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O53: render-state switch counter
+
+- Agent/model — OpenCode, subq-savant-1.4-free (implementation, measurement, docs).
+- Changed — `crates/hl2-bevy/src/rendering/switches.rs` (new): counts the main 3D pass phases after sorting and batching every frame - binned batch sets and bins with pipeline/material switches (opaque, alpha mask), sorted draws with pipeline/material/mesh switches (transparent, transmissive) - in a resource shared by the render and main worlds and reported as `render_switches` in the diagnostics JSON; `monitor.rs` includes it and `performance::install` installs it with `--profile` only, skipping loading frames.
+- Why — O53 (P3): pipeline, bind-group and material switches were not counted, so whether batching or material reuse would cut CPU and driver cost was unknown.
+- Tested how — On macOS (Apple M1 Pro, Metal): unit tests (switch stream transitions, count merging, report means); headless `stages` captures at 3456x2168 of static spawn (900 frames), `mixed-crowd.json` (574) and `plaza-crowd.json` (360). Metal System Trace state-change counts **not tested**; Windows **not tested**.
+- Result — Counts in docs/performance.md: binned draws 61/281/140 with 9/19/11 pipeline and 59/243/138 material switches; sorted draws 31/416/70 with 4/108/14 pipeline, 30/370/66 material and 30/404/65 mesh switches; `render_prepare` 0.71/1.10/0.78 ms. No batching or material-reuse change is justified: the worst case (every binned switch removed in the crowd) is tens of microseconds against the 8.33 ms budget.
+- Still broken or not tested — Metal System Trace state-change counts per scene.
+- Next — O40's scene-tick scan or O33's AI efficiency intervals.
+
 ## 2026-12-16 — O31: hitbox poses quantized to 30 Hz
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, measurement, docs).
