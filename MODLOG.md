@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Maker gate atomicity, missing-template output, spawn output at adoption
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs); reviewer subagent, model not recorded (diff review against the SDK).
+- Changed — `crates/hl2-simulation/src/entities/entity_maker.rs`: a maker that spawned this tick blocks further gate evaluations in the same tick (`spawned_this_tick` consulted by `has_room`, cleared per tick), so a ForceSpawn plus a due AUTOSPAWN think — or two ForceSpawns — cannot double-spawn while the host adoption is still pending; `ForceSpawn` on a missing/empty template returns before the gates with no `OnEntityFailedSpawn` (SDK `FindTemplate` order); first-instance bounds fall back to a zero hull after three bodiless lookups instead of rescanning forever (the blocker shortcut still gates respawns); `OnEntitySpawned` now fires in `adopt` when the host reports the first copy created instead of at queue time (retail fires it only after a successful CreateInstance).
+- Why — Reviewer minors against `env_entity_maker.cpp`: the async copy queue broke the SDK's synchronous gate atomicity within a tick.
+- Tested how — On macOS: `entity_maker` unit tests 7/7, including the new same-tick double-ForceSpawn test (one spawn, one failure, both outputs counted once at a `math_counter`); workspace validation + isolation pass.
+- Result — Same-tick gate evaluations see the first spawn; missing templates fail silently as retail; the spawn output fires only on actual creation.
+- Still broken or not tested — Post-spawn velocity still applies only to physics bodies (SDK falls back to `SetAbsVelocity` for other movers; no simulation→AI impulse channel is wired for it); template-internal I/O remapping remains deferred; Windows **not tested**.
+- Next — O52 replay witnesses, then the canister landed collision.
+
 ## 2026-12-16 — Phong fast-path gating matches the SDK skin shader
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, validation, docs); reviewer subagent, model not recorded (diff review against the SDK).

@@ -300,9 +300,8 @@ impl Gameplay {
             {
                 physics.add_entity_velocity(child, velocity, Vec3::ZERO);
             }
-            let world = self.world.clone();
             let mut makers = std::mem::take(&mut self.scene.entity_makers);
-            makers.adopt(&world, &self.scene, &request, child);
+            makers.adopt(&mut self.scene, &request, child);
             self.scene.entity_makers = makers;
         }
         // env_headcrabcanister flights, landings and crab ejections.

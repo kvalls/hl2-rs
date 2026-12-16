@@ -57,6 +57,8 @@ struct Maker {
     blocker_origin: Vec3,
     /// The first instance's bounds relative to its origin (SDK m_vecEntityMins/Maxs).
     bounds: Option<(Vec3, Vec3)>,
+    /// Failed bounds lookups for the current instance (zero-size fallback after 3).
+    bounds_attempts: u32,
     post_dir: Vec3,
     post_variance: f32,
     post_speed: f32,
@@ -77,6 +79,9 @@ pub struct EntityMakers {
     makers: BTreeMap<usize, Maker>,
     pub requests: Vec<CopyRequest>,
     pub diagnostics: Diagnostics,
+    /// Makers that already spawned this tick: a second gate evaluation in the same tick
+    /// sees the first spawn (retail updates current/blocker synchronously).
+    spawned_this_tick: std::collections::BTreeSet<usize>,
 }
 
 impl EntityMakers {
@@ -115,6 +120,7 @@ impl EntityMakers {
                     blocker: None,
                     blocker_origin: Vec3::ZERO,
                     bounds: None,
+                    bounds_attempts: 0,
                     post_dir: e
                         .get("PostSpawnDirection")
                         .and_then(parse_vec3)
@@ -132,6 +138,9 @@ impl EntityMakers {
     /// Whether the template's first instance still sits unmoved where it can block a spawn
     /// (SDK HasRoomToSpawn's blocker shortcut), or the hull trace at `origin` is blocked.
     fn has_room(&self, scene: &Scene, physics: &Physics, maker_id: usize, origin: Vec3) -> bool {
+        if self.spawned_this_tick.contains(&maker_id) {
+            return false;
+        }
         let maker = &self.makers[&maker_id];
         if let Some(blocker) = maker.blocker {
             if !scene.states[blocker].killed
@@ -166,8 +175,9 @@ impl EntityMakers {
     }
 
     /// SDK SpawnEntity: queue a copy of every template child at `origin`/`rotation` (the
-    /// CreateInstance transform from the template's), fire OnEntitySpawned, and return
-    /// whether anything was queued.
+    /// CreateInstance transform from the template's) and return whether anything was
+    /// queued. `OnEntitySpawned` fires at adoption, when the host reports the first
+    /// copy actually created (retail fires it only after a successful CreateInstance).
     fn spawn_at(
         &mut self,
         scene: &mut Scene,
@@ -209,7 +219,7 @@ impl EntityMakers {
             first = false;
         }
         self.diagnostics.spawned += 1;
-        scene.fire(maker_id, "OnEntitySpawned", maker_id);
+        self.spawned_this_tick.insert(maker_id);
         true
     }
 
@@ -237,15 +247,9 @@ impl EntityMakers {
     }
 
     /// The host created (or failed to create) one queued copy: record the maker's current
-    /// instance and blocker from its first child.
-    pub fn adopt(
-        &mut self,
-        world: &World,
-        scene: &Scene,
-        request: &CopyRequest,
-        child: Option<usize>,
-    ) {
-        let _ = world;
+    /// instance and blocker from its first child, and fire OnEntitySpawned once the first
+    /// copy actually exists.
+    pub fn adopt(&mut self, scene: &mut Scene, request: &CopyRequest, child: Option<usize>) {
         let Some(child) = child else {
             return;
         };
@@ -256,6 +260,7 @@ impl EntityMakers {
                 maker.blocker = Some(child);
                 maker.blocker_origin = scene.states[child].origin;
             }
+            scene.fire(request.maker, "OnEntitySpawned", request.maker);
         }
     }
 
@@ -273,6 +278,11 @@ impl EntityMakers {
         };
         match input {
             "forcespawn" => {
+                // Retail returns on a missing template before either gate (no output).
+                if maker.template.is_none() || maker.children.is_empty() {
+                    self.diagnostics.missing_template += 1;
+                    return;
+                }
                 let origin = scene.states[id].origin;
                 let blocked = maker.flags & SF_CHECK_FOR_SPACE != 0
                     && !self.has_room(scene, physics, id, origin);
@@ -340,6 +350,15 @@ impl EntityMakers {
             if let Some((mins, maxs)) = physics.entity_world_bounds(current) {
                 let origin = scene.states[current].origin;
                 self.makers.get_mut(&id).unwrap().bounds = Some((mins - origin, maxs - origin));
+            } else {
+                // A bodiless first instance never yields bounds: fall back to a point
+                // hull instead of rescanning every tick forever (the blocker shortcut
+                // above still gates respawns while it sits unmoved).
+                let maker = self.makers.get_mut(&id).unwrap();
+                maker.bounds_attempts += 1;
+                if maker.bounds_attempts >= 3 {
+                    maker.bounds = Some((Vec3::ZERO, Vec3::ZERO));
+                }
             }
         }
     }
@@ -352,6 +371,7 @@ impl EntityMakers {
         viewer: Option<Viewer>,
         _dt: f32,
     ) {
+        self.spawned_this_tick.clear();
         for (id, input, parameter) in std::mem::take(&mut scene.entity_maker_inputs) {
             self.input(
                 world,
@@ -487,7 +507,7 @@ mod tests {
             );
             let id = scene.spawn_entity(world, copy);
             let mut makers = std::mem::take(&mut scene.entity_makers);
-            makers.adopt(world, scene, &request, Some(id));
+            makers.adopt(scene, &request, Some(id));
             scene.entity_makers = makers;
         }
     }
@@ -554,6 +574,31 @@ mod tests {
             0.015,
         );
         assert_eq!(scene.entity_makers.requests.len(), 2);
+    }
+
+    #[test]
+    fn two_force_spawns_in_one_tick_spawn_once_with_check_for_space() {
+        let mut world = maker_world(&[
+            ("spawnflags", "8"),
+            ("OnEntitySpawned", "counter,Add,1,0,-1"),
+            ("OnEntityFailedSpawn", "counter,Add,10,0,-1"),
+        ]);
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        scene.send_named("maker", "ForceSpawn", "", 0.);
+        scene.send_named("maker", "ForceSpawn", "", 0.);
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        tick(&world, &mut scene, &physics, None, 0.015);
+        assert_eq!(
+            scene.entity_makers.requests.len(),
+            2,
+            "one spawn of two children"
+        );
+        assert_eq!(scene.entity_makers.diagnostics.failed, 1);
+        fulfill(&mut world, &mut scene);
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        assert_eq!(scene.states[5].value, 11., "both outputs fired once each");
     }
 
     #[test]
