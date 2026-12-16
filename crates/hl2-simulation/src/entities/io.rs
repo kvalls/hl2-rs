@@ -442,6 +442,16 @@ impl Scene {
         }
     }
 
+    /// One draw from the scene's seeded stream (the timer LCG above): low..high.
+    pub(crate) fn random_range(&mut self, low: f32, high: f32) -> f32 {
+        self.random = self
+            .random
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1);
+        let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
+        low + (high - low) * unit
+    }
+
     /// CTimerEntity::ResetTimer: RandomFloat(LowerRandomBound, UpperRandomBound) with
     /// UseRandomTime, else RefireTime (at least LOGIC_TIMER_MIN_INTERVAL 0.01).
     pub(super) fn timer_interval(&mut self, e: &modkit_core::Entity) -> f64 {

@@ -129,15 +129,6 @@ impl EntityMakers {
         makers
     }
 
-    fn random(scene: &mut Scene, low: f32, high: f32) -> f32 {
-        scene.random = scene
-            .random
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1);
-        let unit = (scene.random >> 40) as f32 / (1u64 << 24) as f32;
-        low + (high - low) * unit
-    }
-
     /// Whether the template's first instance still sits unmoved where it can block a spawn
     /// (SDK HasRoomToSpawn's blocker shortcut), or the hull trace at `origin` is blocked.
     fn has_room(&self, scene: &Scene, physics: &Physics, maker_id: usize, origin: Vec3) -> bool {
@@ -239,9 +230,9 @@ impl EntityMakers {
         let (forward, right, up) = (q * Vec3::X, q * Vec3::NEG_Y, q * Vec3::Z);
         let variance = maker.post_variance;
         let shot = forward
-            + right * Self::random(scene, -1., 1.) * variance
-            + forward * Self::random(scene, -1., 1.) * variance
-            + up * Self::random(scene, -1., 1.) * variance;
+            + right * scene.random_range(-1., 1.) * variance
+            + forward * scene.random_range(-1., 1.) * variance
+            + up * scene.random_range(-1., 1.) * variance;
         shot.normalize_or_zero() * maker.post_speed
     }
 

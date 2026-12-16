@@ -748,39 +748,111 @@ def check_console():
     expect("1080p console ends the same", large.console()["mode"], run.console()["mode"])
 
 
+def _sample(samples: dict, label: str) -> dict:
+    """A labelled sample, or an empty dict: a missing snapshot reads as failed evidence,
+    never as a crash (O52)."""
+    return samples.get(label) or {}
+
+
+def _gameplay(samples: dict, label: str) -> dict:
+    return _sample(samples, label).get("gameplay") or {}
+
+
+def _console(samples: dict, label: str) -> dict:
+    return _sample(samples, label).get("console") or {}
+
+
+def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
+    """Positive evidence for the console-map check (O52): two direct loads commit, the
+    missing map is one explicit retail error with no loading dialog, the scene and player
+    survive it untouched, and console state survives a load. Each witness is
+    (what, ok, detail); missing snapshots or fields read as False."""
+    failures = campaign.get("failures") or []
+    recovered = _console(samples, "missing-map-recovered")
+
+    def kept(label: str) -> dict:
+        # The scene is kept, not reset: its time never goes back (it may still be in the
+        # spawn hold of the map loaded just before, which runs under the console with the
+        # player frozen; a frozen player still counts its ticks).
+        return {k: v for k, v in (_sample(samples, label).get("player") or {}).items() if k != "ticks"}
+
+    requested_time = _gameplay(samples, "missing-map-request").get("time")
+    recovered_time = _gameplay(samples, "missing-map-recovered").get("time")
+    second = _console(samples, "second-direct-arrival")
+    return [
+        ("loaded", loaded[-2:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"], loaded[-2:]),
+        ("a direct map starts without the old inventory",
+         not _gameplay(samples, "direct-map-arrival").get("inventory", {}).get("owned")
+         and _console(samples, "direct-map-arrival").get("mode") == "Gameplay", ""),
+        ("the missing map is one explicit error",
+         len(failures) == 1 and "hl2_rs_missing_test_map" in failures[0], failures),
+        ("missing map prints retail Map_IsValid error without opening a loading dialog",
+         not _console(samples, "missing-map-request").get("loading_dialog")
+         and not recovered.get("loading_dialog")
+         and recovered.get("mode") == "Console"
+         and "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'"
+             in (recovered.get("output") or []),
+         (recovered.get("loading_dialog"), recovered.get("mode"), (recovered.get("output") or [])[-3:])),
+        ("the failed load keeps the player and scene",
+         kept("missing-map-request") == kept("missing-map-recovered")
+         and recovered_time is not None and requested_time is not None
+         and recovered_time >= requested_time > 0,
+         (requested_time, recovered_time)),
+        ("console state survives a load",
+         bool(second.get("sv_cheats")) and "history-survives" in (second.get("output") or []), ""),
+        ("nothing is loading at the end", campaign.get("loading") is None, campaign.get("loading")),
+    ]
+
+
+def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
+    """Positive evidence for both level transitions (O52): each exit-trigger snapshot
+    records the committed transition (target map + landmark), each arrival restarts the
+    clock with the inventory carried across, and the campaign ends ready on station 03
+    with no failures. Missing snapshots or fields read as False."""
+    def transition(label: str):
+        return _gameplay(samples, label).get("transition")
+
+    def time(label: str):
+        return _gameplay(samples, label).get("time")
+
+    def crossed(label: str) -> bool:
+        inventory = _gameplay(samples, label).get("inventory") or {}
+        return inventory.get("suit") is True and "weapon_pistol" in (inventory.get("owned") or {})
+
+    def restarted(exit_label: str, arrival_label: str) -> bool:
+        before, after = time(exit_label), time(arrival_label)
+        return before is not None and after is not None and after < before
+
+    return [
+        ("loaded", loaded[-3:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
+                                    "hl2/d1_trainstation_03"], loaded[-3:]),
+        ("first transition committed at the exit trigger",
+         transition("station01-exit-trigger") == ["d1_trainstation_02", "trainstation_01_to_02"],
+         transition("station01-exit-trigger")),
+        ("second transition committed at the exit trigger",
+         transition("station02-exit-trigger") == ["d1_trainstation_03", "landmark_trainstation_02-03"],
+         transition("station02-exit-trigger")),
+        ("the clock restarts at station 02",
+         restarted("station01-exit-trigger", "station02-arrival"),
+         (time("station01-exit-trigger"), time("station02-arrival"))),
+        ("the clock restarts at station 03",
+         restarted("station02-exit-trigger", "station03-arrival"),
+         (time("station02-exit-trigger"), time("station03-arrival"))),
+        ("the inventory crosses to station 02", crossed("station02-arrival"), ""),
+        ("the inventory crosses to station 03", crossed("station03-arrival"), ""),
+        ("ends on station 03 without failures",
+         campaign.get("active_map") == "d1_trainstation_03" and not campaign.get("failures")
+         and campaign.get("loading") is None and campaign.get("gameplay_ready") is True,
+         {k: campaign.get(k) for k in ("active_map", "failures", "loading", "gameplay_ready")}),
+    ]
+
+
 def check_console_map():
     """`map` from the console: two direct loads, a missing map reported without losing the scene."""
     run = game("console_map", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-console-map.json")
-    s = run.samples()
-    expect("loaded", run.loaded()[-2:], ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"])
-    holds("a direct map starts without the old inventory",
-          not s["direct-map-arrival"]["gameplay"]["inventory"]["owned"]
-          and s["direct-map-arrival"]["console"]["mode"] == "Gameplay")
-    failures = run.campaign()["failures"]
-    holds("the missing map is one explicit error",
-          len(failures) == 1 and "hl2_rs_missing_test_map" in failures[0], failures)
-    holds("missing map prints retail Map_IsValid error without opening a loading dialog",
-          not s["missing-map-request"]["console"]["loading_dialog"]
-          and not s["missing-map-recovered"]["console"]["loading_dialog"]
-          and s["missing-map-recovered"]["console"]["mode"] == "Console"
-          and "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'"
-              in s["missing-map-recovered"]["console"]["output"],
-          (s["missing-map-recovered"]["console"]["loading_dialog"],
-           s["missing-map-recovered"]["console"]["mode"],
-           s["missing-map-recovered"]["console"]["output"][-3:]))
-    # The scene is kept, not reset: its time never goes back (it may still be in the spawn hold
-    # of the map loaded just before, which runs under the console with the player frozen; a
-    # frozen player still counts its ticks).
-    def kept(player: dict) -> dict:
-        return {k: v for k, v in player.items() if k != "ticks"}
-    holds("the failed load keeps the player and scene",
-          kept(s["missing-map-request"]["player"]) == kept(s["missing-map-recovered"]["player"])
-          and s["missing-map-recovered"]["gameplay"]["time"] >= s["missing-map-request"]["gameplay"]["time"] > 0)
-    holds("console state survives a load",
-          s["second-direct-arrival"]["console"]["sv_cheats"]
-          and "history-survives" in s["second-direct-arrival"]["console"]["output"])
-    holds("nothing is loading at the end", run.campaign()["loading"] is None)
+    for what, ok, detail in console_map_witnesses(run.samples(), run.campaign(), run.loaded()):
+        holds(what, ok, detail)
 
 
 def check_campaign():

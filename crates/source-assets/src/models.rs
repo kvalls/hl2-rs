@@ -324,8 +324,8 @@ mod geometry;
 mod pickups;
 mod prefetch;
 pub use pickups::{
-    BROKEN_CANISTER_MODEL, CANISTER_MODEL, canister_model, charger_model, crate_model,
-    physical_pickup, supply_model,
+    canister_model, charger_model, crate_model, physical_pickup, supply_model,
+    BROKEN_CANISTER_MODEL, CANISTER_MODEL,
 };
 mod prop_data;
 mod root_motion;

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Canister review fixes: FireCanister on pre-landed pods, hatch retry, REMOVE_ON_IMPACT
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs); reviewer subagent, model not recorded (diff review against the SDK).
+- Changed — `crates/hl2-simulation/src/headcrab_canisters.rs`: `launched` now starts false even for START_IMPACTED (SDK `m_bLaunched`), so `FireCanister` on a pre-landed canister releases its crabs again; pre-landed canisters with `SF_WAIT_FOR_INPUT_TO_OPEN` no longer finish opening on the first tick (they wait for the input, SDK `Landed`); the `open`/`idle_open` animations retry once the broken-model swap has been applied by the host (the clips live on 01b, so issuing them pre-swap silently dropped), with the real clip duration read after the swap; `SF_REMOVE_ON_IMPACT` now returns from detonate before damage/shake (SDK early return) and stops the incoming sound; `HeadcrabCanister.Open` is emitted at opening; entry/impact traces are world-only (`trace_brushes`); the origin snaps to the t=0 pose at launch; swept strikes run on the SDK's 0.2 s cadence over every entity in the path at full force; detonate skips non-solid entities; crab delays draw from `Scene::random_range` (new shared helper in `entities/io.rs`, also used by `entity_maker`). The broken-model path is single-sourced as `source_assets::models::BROKEN_CANISTER_MODEL` (with `CANISTER_MODEL`).
+- Why — Reviewer findings against the SDK on the two preceding canister commits: two shipped paths were dead (FireCanister on pre-landed pods, the hatch animation itself), one flag combination opened early, and REMOVE_ON_IMPACT wrongly dealt blast damage.
+- Tested how — On macOS: `headcrab_canisters` unit tests 2/2 (flight test now asserts the victim body's blast amount through the shared falloff helper; start-impacted test unchanged), `entity_maker` 6/6 after the RNG dedupe, strict Clippy clean. Owned/packaged re-verification of the hatch retry is in the validation entry.
+- Result — Pre-landed pods release on FireCanister, WAIT_OPEN pods wait for their input, the hatch animation actually plays after the swap, and REMOVE_ON_IMPACT pods no longer damage or shake.
+- Still broken or not tested — Skybox phase, trails/smoke, landed collision, player impulse, parented crawl-out, detonation effects; parabola orientation basis still uses the authored rotation + spin (SDK tilts by trajectory slope); Windows **not tested**.
+- Next — Phong fast-path gating fix (reviewer MAJOR-1), then maker minors and O52.
+
 ## 2026-12-16 — Canister broken-model swap and hatch animation
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, validation, docs).
