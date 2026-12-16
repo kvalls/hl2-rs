@@ -25,7 +25,7 @@ mod strip;
 mod suit_zoom;
 mod viewmodel;
 pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
-pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of};
+pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of, BloodColor};
 pub use pickups::PickupEvent;
 pub use precache::{extra_sound_cues, projectile_models, required_weapons};
 pub(crate) use viewmodel::activity_sequence;
@@ -247,14 +247,6 @@ pub(crate) struct EmptyFire {
     pub(crate) next_sound: f64,
 }
 
-/// BloodColor() of an NPC class (SDK SetBloodColor): red, any other color (drawn with
-/// the YellowBlood decal by UTIL_BloodDecalTrace), or None for DONT_BLEED /
-/// BLOOD_COLOR_MECH.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BloodColor {
-    Red,
-    Yellow,
-}
 /// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,
 /// func_breakdmg_explosive 1.25 (props.cpp convar defaults).
 const FUNC_BREAKABLE_DAMAGE: modkit_core::PropData = modkit_core::PropData {
@@ -1952,7 +1944,11 @@ pub struct NpcHitReport {
 /// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
 /// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
 pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
+    // Hitbox poses quantize to 30 Hz (retail poses on trace demand; our bulk
+    // Rapier posing cannot): the pose memo then hits on alternate ticks.
+    let hitbox_time = (scene.time as f32 * 30.).floor() / 30.;
     physics.pose_studio_hitboxes(
+        (scene.time * 30.).floor() as i64,
         |id| {
             let state = scene.states.get(id)?;
             Some((
@@ -1964,7 +1960,7 @@ pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
             world
                 .rigs
                 .get(key)
-                .map(|rig| scene.actor_matrices_of(rig, id, Some(bones)))
+                .map(|rig| scene.actor_matrices_of_at(rig, id, Some(bones), hitbox_time))
         },
     );
 }

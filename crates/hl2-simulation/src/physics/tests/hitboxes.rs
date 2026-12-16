@@ -167,9 +167,13 @@ fn pose_studio_hitboxes_uses_hitbox_bones_skips_repeat_disables_and_invalidates(
     let mut enabled = true;
     let mut skin_lift = 0.0f32;
     let skin_calls = std::cell::Cell::new(0usize);
+    let bucket = std::cell::Cell::new(0i64);
 
     let run = |physics: &mut Physics, origin: Vec3, enabled: bool, lift: f32| {
+        let b = bucket.get();
+        bucket.set(b + 1);
         physics.pose_studio_hitboxes(
+            b,
             |_| Some((Mat4::from_translation(origin), enabled)),
             |_, _, bones| {
                 skin_calls.set(skin_calls.get() + 1);

@@ -1,5 +1,26 @@
 # Performance measurements - 2026-10-05
 
+## O31 hitbox posing at 30 Hz (2026-12-16)
+
+Apple M1 Pro, macOS Metal, release build, headless `stages` captures of
+`mixed-crowd.json` at 3456x2168 (900 frames, `--item O31`), baseline
+`dfd8b7a0` capture vs this change. Hitbox poses quantize to 30 Hz
+buckets (retail poses on trace demand; our bulk Rapier posing cannot):
+`pose_studio_hitboxes` skips enabled NPCs already posed for the current
+bucket, and the pose memo retains the previous tick's entries so the
+quantized compositions hit across ticks.
+
+| Stage | Baseline mean | After mean |
+|---|---|---|
+| `sim_hitboxes` | 0.356 ms/tick | 0.184 ms/tick |
+| `fixed_simulation` | 3.528 ms/tick | 3.279 ms/tick |
+
+Crowd `frame_total` unchanged within noise (33.02 → 33.88 ms mean,
+headless present-bound). `test_manhacks`, `supply_physics` and
+`spawn_at` replays pass (hit outcomes within their assertions).
+Captures: `artifacts/perf-traces/20261216-025039-baseline-crowd-20261216`,
+`20261216-073628-crowd-hitbox-30hz-v3`. Windows **not tested**.
+
 ## O55 transmission copy cost (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release `dfd8b7a0` at 3456x2168. A 15 s Metal

@@ -22,7 +22,7 @@ fn memoized_partial_poses_equal_fresh_ones_and_follow_input_changes_within_a_tic
         scene.update_sequence_transitions(&world);
     }
     let part: &[bool] = &[true];
-    let entries = |scene: &Scene| scene.pose_memo.0.lock().unwrap().len();
+    let entries = |scene: &Scene| scene.pose_memo.inner.lock().unwrap().entries.len();
     // Repeated partial requests in one tick share one entry; whole skeletons skip the memo.
     let first = scene.actor_matrices_of(rig, 0, Some(part));
     assert_eq!(scene.actor_matrices_of(rig, 0, Some(part)), first);

@@ -1,8 +1,17 @@
 //! Stages of the damage paths: what a lethal or splitting hit leaves behind.
-use super::{npc_spawn_health, Attacker, BloodColor, Physics, Scene, World};
+use super::{npc_spawn_health, Attacker, Physics, Scene, World};
 use crate::projectiles::Damage;
 use glam::Vec3;
 use modkit_core::{Entity, PropData};
+
+/// BloodColor() of an NPC class (SDK SetBloodColor): red, any other color (drawn with
+/// the YellowBlood decal by UTIL_BloodDecalTrace), or None for DONT_BLEED /
+/// BLOOD_COLOR_MECH.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BloodColor {
+    Red,
+    Yellow,
+}
 
 pub fn blood_color(class: &str) -> Option<BloodColor> {
     match class {

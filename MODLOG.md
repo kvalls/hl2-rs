@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — O31: hitbox poses quantized to 30 Hz
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, measurement, docs).
+- Changed — `crates/hl2-simulation/src/physics/hitboxes.rs`: `pose_studio_hitboxes` takes a 30 Hz bucket and skips enabled NPCs already posed in it (per-set `posed_bucket`); `gameplay.rs`: bucket + quantized animation time; `entities/choreography/pose.rs`: `actor_matrices_of_at` and a two-epoch `PoseMemo` (entries survive one tick boundary so quantized compositions hit across ticks).
+- Why — O31 (P3): hitbox posing ran every tick (~0.36 ms/tick in the crowd baseline) whether or not anything traced the NPC; retail poses on trace demand, which our bulk Rapier posing cannot do per-trace.
+- Tested how — On macOS (Apple M1 Pro, Metal): headless crowd `stages` captures at HEAD baseline vs this build — `sim_hitboxes` 0.356 → 0.184 ms/tick, `fixed_simulation` 3.528 → 3.279 ms/tick, `frame_total` unchanged within noise; `test_manhacks`/`supply_physics`/`spawn_at` replays pass; sim tests pass. `sample`-based pose share **not tested**; Windows **not tested**.
+- Result — Hitbox posing costs half in the crowd; poses can be up to 33 ms stale for fast limbs (recorded deviation from retail's on-demand posing).
+- Still broken or not tested — True on-demand `TestHitboxes` posing; `sample` share recheck.
+- Next — O53 switch counter measurement, or O40 scene-tick scan.
+
 ## 2026-12-16 — Canister flight trails and landed smoke
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

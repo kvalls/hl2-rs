@@ -1,5 +1,15 @@
 # STATUS
 
+## O31: hitbox poses quantized to 30 Hz (2026-12-16)
+
+On the canister-trails commit plus this change: studio hitbox posing
+runs at 30 Hz buckets instead of every tick (retail poses on trace
+demand; bulk Rapier posing cannot). Crowd `sim_hitboxes` fell
+0.356 → 0.184 ms/tick and `fixed_simulation` 3.53 → 3.28 ms/tick in
+matched headless captures; combat replays pass. Poses can lag up to
+33 ms. Next from the optimisation backlog: O53 switch counting or
+O40's scene-tick scan, measured against the HEAD baselines.
+
 ## Canister flight trails and landed smoke (2026-12-16)
 
 On the launcher-slice-2 commit plus this change: canisters leave an

@@ -20,6 +20,8 @@ pub(super) struct StudioHitboxSet {
     pub(super) asset_key: String,
     pub(super) hitbox_bones: Vec<bool>,
     pub(super) disabled_applied: bool,
+    /// The 30 Hz pose bucket last applied (i64::MIN = never).
+    pub(super) posed_bucket: i64,
 }
 
 impl Physics {
@@ -157,13 +159,17 @@ impl Physics {
                 asset_key: instance.asset_key(),
                 hitbox_bones: rig.hitbox_bones(),
                 disabled_applied: false,
+                posed_bucket: i64::MIN,
             },
         );
     }
     /// Pose every NPC with studio hitboxes in place, skipping `skin_for` and collider writes
     /// once an NPC's hitboxes have been disabled until it re-enables or a helper overrides them.
+    /// `bucket` is the caller's 30 Hz pose bucket: an enabled NPC posed in the
+    /// same bucket keeps last bucket's colliders (retail poses on trace demand).
     pub fn pose_studio_hitboxes(
         &mut self,
+        bucket: i64,
         mut state_for: impl FnMut(usize) -> Option<(Mat4, bool)>,
         mut skin_for: impl FnMut(usize, &str, &[bool]) -> Option<Vec<Mat4>>,
     ) {
@@ -174,6 +180,10 @@ impl Physics {
             if !enabled && set.disabled_applied {
                 continue;
             }
+            if enabled && bucket == set.posed_bucket {
+                continue;
+            }
+            set.posed_bucket = bucket;
             let skin = if enabled {
                 skin_for(*id, &set.asset_key, &set.hitbox_bones).unwrap_or_default()
             } else {
