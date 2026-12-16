@@ -3,10 +3,11 @@
 //! entry point to a traced impact point, an explosive landing, the `open` hatch sequence,
 //! and headcrabs leaving one by one. Inputs queue on `Scene::canister_inputs` and run in
 //! [`tick`] with physics; crab spawns queue as `CrabRequest`s for the host's maker creation
-//! flow. Deferred (recorded in docs/DESIGN.md): the skybox flight phase, smoke trails,
-//! landed collision, the player velocity impulse, the parented CrawlFromCanister, and
-//! detonation effects.
-use crate::entities::{named, number, Scene, State};
+//! flow. Deferred (recorded in docs/DESIGN.md): smoke trails, the player velocity
+//! impulse, the parented CrawlFromCanister, and detonation effects.
+mod skybox;
+
+use crate::entities::{number, Scene, State};
 use crate::physics::Physics;
 use crate::projectiles::{Attacker, Damage, DamageTarget};
 use crate::sounds::{PatchOp, SoundRequest};
@@ -52,12 +53,17 @@ pub struct Diagnostics {
     pub crabs: u32,
     pub missing_launch_position: u32,
     pub missing_template: u32,
+    pub skybox_launches: u32,
+    pub skybox_conversions: u32,
+    pub skybox_refires: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Dormant,
     Flying,
+    /// A skybox-only canister between cycles, waiting out its refire delay.
+    SkyboxWait,
     Landed,
     Done,
 }
@@ -113,6 +119,22 @@ struct Canister {
     last_strike_at: f64,
     last_strike_pos: Vec3,
     radius: f32,
+    /// The miniature-skybox parabola segment (SDK InitInSkybox), when the flight
+    /// starts in the 3D skybox; `course` is then the world segment from the entry.
+    skybox_course: Option<Course>,
+    /// Launch-relative time the skybox segment ends and the world segment begins.
+    enter_world_time: f32,
+    /// Authored inside the skybox area: the whole flight stays miniature and the
+    /// canister refires instead of landing (SDK HeadcrabCanisterSkyboxOnlyThink).
+    skybox_only: bool,
+    in_skybox: bool,
+    skybox_reported: bool,
+    converted: bool,
+    skybox_ended: bool,
+    skybox_count: i32,
+    min_refire: f32,
+    max_refire: f32,
+    next_refire_at: Option<f64>,
 }
 
 /// All `env_headcrabcanister` states by entity id.
@@ -178,6 +200,17 @@ impl HeadcrabCanisters {
                     last_strike_at: 0.,
                     last_strike_pos: Vec3::ZERO,
                     radius: canister_radius(world, id),
+                    skybox_course: None,
+                    enter_world_time: 0.,
+                    skybox_only: false,
+                    in_skybox: false,
+                    skybox_reported: false,
+                    converted: false,
+                    skybox_ended: false,
+                    skybox_count: number(e, "SkyboxCannisterCount", 0.) as i32,
+                    min_refire: number(e, "MinSkyboxRefireTime", -1.),
+                    max_refire: number(e, "MaxSkyboxRefireTime", -1.),
+                    next_refire_at: None,
                 },
             );
         }
@@ -192,7 +225,7 @@ impl HeadcrabCanisters {
         });
     }
 
-    /// SDK InputFireCanister + PlaceCanisterInWorld (world courses only).
+    /// SDK InputFireCanister + PlaceCanisterInWorld.
     fn fire_canister(&mut self, world: &World, scene: &mut Scene, id: usize) {
         let Some(canister) = self.canisters.get_mut(&id) else {
             return;
@@ -208,63 +241,49 @@ impl HeadcrabCanisters {
             }
             return;
         }
-        let entity = &world.entities[id];
         let state = &scene.states[id];
         let (origin, rotation) = (state.origin, state.rotation);
         let forward = rotation * Vec3::X;
-        let launch_name = entity
-            .get("LaunchPositionName")
-            .map(str::trim)
-            .filter(|n| !n.is_empty());
-        let (course, impact) = if let Some(name) = launch_name {
-            let Some(launch_id) = named(world, name) else {
-                self.diagnostics.missing_launch_position += 1;
-                scene.states[id].killed = true;
-                return;
-            };
-            let start = scene.states[launch_id].origin;
-            let impact = origin;
-            (
-                parabola_course(start, impact, -forward, canister.flight_time),
-                impact,
-            )
-        } else {
-            let impact = if canister.flags & SF_LAND_AT_INITIAL_POSITION != 0 {
-                origin
-            } else {
-                trace_end(world, origin, -forward * 10000.)
-            };
-            let entry = trace_end(world, origin + forward * 100., forward * 9900.);
-            let delta = (entry - impact).normalize_or_zero();
-            let start = impact + delta * (canister.flight_time * canister.flight_speed);
-            (
-                Course::Straight {
-                    start,
-                    direction: -forward,
-                },
-                impact,
-            )
+        let Some(launch) = self.launch_courses(world, scene, id, origin, forward) else {
+            self.diagnostics.missing_launch_position += 1;
+            scene.states[id].killed = true;
+            return;
         };
-        let strike_dir = match &course {
-            Course::Straight { direction, .. } => *direction,
-            Course::Parabola {
+        let strike_dir = match &launch.course {
+            Some(Course::Straight { direction, .. }) => *direction,
+            Some(Course::Parabola {
                 horiz_dir,
                 horiz_speed,
                 initial_z_speed,
                 ..
-            } => (*horiz_dir * horiz_speed + Vec3::Z * initial_z_speed).normalize_or_zero(),
+            }) => (*horiz_dir * horiz_speed + Vec3::Z * initial_z_speed).normalize_or_zero(),
+            None => -forward,
         };
-        let no_launch_sound = {
+        let (no_launch_sound, entered_skybox) = {
             let canister = self.canisters.get_mut(&id).unwrap();
-            canister.course = Some(course);
-            canister.impact = impact;
+            canister.course = launch.course;
+            if let Some(segment) = launch.skybox {
+                canister.skybox_course = Some(segment.course);
+                canister.enter_world_time = segment.enter;
+                canister.skybox_only = segment.only;
+                canister.in_skybox = true;
+                canister.converted = false;
+                canister.skybox_ended = false;
+            }
+            canister.impact = launch.impact;
             canister.launch_time = scene.time;
             canister.start_rotation = rotation;
             canister.strike_dir = strike_dir;
             canister.last_strike_at = scene.time;
             canister.phase = Phase::Flying;
-            canister.flags & SF_NO_LAUNCH_SOUND != 0
+            (canister.flags & SF_NO_LAUNCH_SOUND != 0, canister.in_skybox)
         };
+        if entered_skybox {
+            scene
+                .model_swaps
+                .insert(id, source_assets::models::SKYBOX_CANISTER_MODEL.into());
+            self.diagnostics.skybox_launches += 1;
+        }
         // PlaceCanisterInWorld snaps the origin to the t=0 pose before the first think.
         let (start_pos, start_rot) = Self::flight_pose(&self.canisters[&id], 0.);
         scene.states[id].origin = start_pos;
@@ -276,30 +295,6 @@ impl HeadcrabCanisters {
             Self::sound(scene, id, "HeadcrabCanister.LaunchSound", origin);
         }
         scene.fire(id, "OnLaunched", id);
-    }
-
-    /// The SDK parametric position/rotation at flight time `t` (spin about local X).
-    fn flight_pose(canister: &Canister, t: f32) -> (Vec3, Quat) {
-        let t = t.min(canister.flight_time);
-        let position = match &canister.course {
-            Some(Course::Straight { start, direction }) => {
-                *start + *direction * canister.flight_speed * t
-            }
-            Some(Course::Parabola {
-                start,
-                horiz_dir,
-                horiz_speed,
-                initial_z_speed,
-                z_accel,
-            }) => {
-                let mut p = *start + *horiz_dir * horiz_speed * t;
-                p.z += initial_z_speed * t + 0.5 * z_accel * t * t;
-                p
-            }
-            None => Vec3::ZERO,
-        };
-        let spin = Quat::from_axis_angle(Vec3::X, (t * ROTATION_SPEED).to_radians());
-        (position, canister.start_rotation * spin)
     }
 
     /// SDK TestForCollisionsAgainstWorld: spherical blast damage/force at the impact.
@@ -385,6 +380,34 @@ impl HeadcrabCanisters {
                 scene.time,
             );
         }
+    }
+
+    /// SDK HeadcrabCanisterSkyboxOnlyThink at the end of the miniature flight:
+    /// plant at the end pose, play the skybox explosion, then wait out the
+    /// refire delay (or stop when the count runs out; 0 counts forever).
+    fn finish_skybox_only(&mut self, scene: &mut Scene, id: usize, canister: &Canister, t: f32) {
+        let (position, rotation) = Self::flight_pose(canister, t);
+        scene.states[id].origin = position;
+        scene.states[id].rotation = rotation;
+        if canister.skybox_ended {
+            return;
+        }
+        if canister.flags & SF_NO_IMPACT_SOUND == 0 {
+            Self::sound(scene, id, "HeadcrabCanister.SkyboxExplosion", position);
+        }
+        let canister = self.canisters.get_mut(&id).unwrap();
+        canister.skybox_ended = true;
+        if canister.skybox_count != 0 {
+            canister.skybox_count -= 1;
+            if canister.skybox_count <= 0 {
+                canister.phase = Phase::Done;
+                return;
+            }
+        }
+        let delay = f64::from(scene.random_range(canister.min_refire, canister.max_refire)) + 3.0;
+        canister.next_refire_at = Some(scene.time + delay);
+        canister.phase = Phase::SkyboxWait;
+        self.diagnostics.skybox_refires += 1;
     }
 
     fn landed(&mut self, scene: &mut Scene, id: usize) {
@@ -629,11 +652,25 @@ impl HeadcrabCanisters {
             }
         }
         self.spawn_due_crabs(world, scene, id);
+        if self.canisters[&id].phase == Phase::SkyboxWait {
+            // A skybox-only canister between cycles (SDK SkyboxRestartThink).
+            let due = self.canisters[&id]
+                .next_refire_at
+                .is_some_and(|at| scene.time >= at);
+            if !due {
+                return;
+            }
+            self.canisters.get_mut(&id).unwrap().launched = false;
+            self.fire_canister(world, scene, id);
+        }
         if self.canisters[&id].phase != Phase::Flying {
             return;
         }
         let canister = self.canisters[&id].clone();
         let t = (scene.time - canister.launch_time) as f32;
+        if self.tick_skybox_segment(scene, id, &canister, t) {
+            return;
+        }
         let (position, rotation) = Self::flight_pose(&canister, t);
         self.swept_strikes(scene, physics, id, &canister, position);
         if t >= canister.flight_time {
@@ -681,6 +718,19 @@ impl HeadcrabCanisters {
         for id in ids {
             self.tick_one(world, scene, physics, player_feet, id);
         }
+    }
+
+    /// Canisters whose miniature-skybox membership changed since the host last
+    /// applied it (SDK `EFL_IN_SKYBOX`): drained once per change.
+    pub fn take_skybox_changes(&mut self) -> Vec<(usize, bool)> {
+        let mut changed = Vec::new();
+        for (id, canister) in &mut self.canisters {
+            if canister.in_skybox != canister.skybox_reported {
+                canister.skybox_reported = canister.in_skybox;
+                changed.push((*id, canister.in_skybox));
+            }
+        }
+        changed
     }
 
     /// Landed canisters whose static collision body the host has not added yet (SDK
@@ -961,5 +1011,126 @@ mod tests {
         scene.send_named("canister", "SpawnHeadcrabs", "", 0.);
         run(&world, &mut scene, &mut physics, 10);
         assert_eq!(scene.canisters.requests.len(), 1);
+    }
+
+    fn sky_world(extra: &[(&str, &str)]) -> World {
+        let mut world = canister_world(extra);
+        world.background_camera = Some(modkit_core::BackgroundCamera {
+            origin: Vec3::new(0., 0., 96.),
+            scale: 16.,
+        });
+        world
+    }
+
+    fn solid_box(min: Vec3, max: Vec3) -> Brush {
+        Brush {
+            contents: 1,
+            planes: [
+                (Vec3::X, max.x),
+                (-Vec3::X, -min.x),
+                (Vec3::Y, max.y),
+                (-Vec3::Y, -min.y),
+                (Vec3::Z, max.z),
+                (-Vec3::Z, -min.z),
+            ]
+            .into_iter()
+            .map(|(normal, distance)| Plane { normal, distance })
+            .collect(),
+        }
+    }
+
+    #[test]
+    fn world_canister_flies_the_skybox_then_converts_and_lands() {
+        // FlightTime 4 at speed 1000: the horizontal flight does not fit, so
+        // the excess flies as a miniature parabola first (SDK InitInSkybox).
+        // A ceiling stops the entry trace near the canister (the gate the SDK
+        // uses for skybox entry), keeping dist2D(entry, impact) small.
+        let mut world = sky_world(&[("FlightTime", "4"), ("FlightSpeed", "1000")]);
+        world.brushes.push(solid_box(
+            Vec3::new(-500., -500., 2000.),
+            Vec3::new(500., 500., 2100.),
+        ));
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene.send_named("canister", "FireCanister", "", 0.);
+        run(&world, &mut scene, &mut physics, 10);
+        let canister = &scene.canisters.canisters[&1];
+        assert!(canister.in_skybox, "skybox phase after launch");
+        assert!(canister.skybox_course.is_some());
+        assert!(canister.enter_world_time > 0.5 && canister.enter_world_time < 4.);
+        assert_eq!(
+            scene.model_swaps.get(&1).map(String::as_str),
+            Some(source_assets::models::SKYBOX_CANISTER_MODEL)
+        );
+        // Miniature coordinates near the sky origin, not the world entry point.
+        assert!(
+            scene.states[1].origin.length() < 400.,
+            "{:?}",
+            scene.states[1].origin
+        );
+        assert_eq!(scene.canisters.take_skybox_changes(), vec![(1, true)]);
+        assert!(scene.canisters.take_skybox_changes().is_empty());
+
+        // Past the enter time (4 s total flight): converted, world model queued.
+        run(&world, &mut scene, &mut physics, 300);
+        let canister = &scene.canisters.canisters[&1];
+        assert!(canister.converted);
+        assert!(!canister.in_skybox);
+        assert_eq!(scene.canisters.diagnostics.skybox_conversions, 1);
+        assert_eq!(scene.canisters.take_skybox_changes(), vec![(1, false)]);
+
+        run(&world, &mut scene, &mut physics, 120);
+        let canister = &scene.canisters.canisters[&1];
+        assert!(canister.landed, "lands at FlightTime after conversion");
+        assert!(canister.detonated);
+        assert!(
+            scene.states[1].origin.z.abs() < 40.,
+            "{:?}",
+            scene.states[1].origin
+        );
+    }
+
+    #[test]
+    fn skybox_only_canister_cycles_and_stops_at_its_count() {
+        let mut world = sky_world(&[
+            ("FlightTime", "2"),
+            ("FlightSpeed", "1000"),
+            ("SkyboxCannisterCount", "2"),
+        ]);
+        world.background_entities = vec![1];
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene.send_named("canister", "FireCanister", "", 0.);
+        run(&world, &mut scene, &mut physics, 10);
+        assert!(scene.canisters.canisters[&1].skybox_only);
+        assert!(scene.canisters.canisters[&1].in_skybox);
+        assert_eq!(scene.canisters.diagnostics.skybox_launches, 1);
+
+        // First cycle ends at FlightTime; refire after RandomFloat(-1,-1)+3 = 2 s.
+        run(&world, &mut scene, &mut physics, 160);
+        assert_eq!(
+            scene.canisters.canisters[&1].phase,
+            Phase::SkyboxWait,
+            "waiting to refire"
+        );
+        assert_eq!(scene.canisters.diagnostics.skybox_refires, 1);
+        assert!(!scene.canisters.canisters[&1].landed);
+
+        run(&world, &mut scene, &mut physics, 400);
+        // Second cycle ran and the count (2) is exhausted: planted in the sky.
+        assert_eq!(scene.canisters.canisters[&1].phase, Phase::Done);
+        assert_eq!(scene.canisters.diagnostics.skybox_launches, 2);
+        assert!(scene.canisters.canisters[&1].in_skybox);
+        assert!(!scene.canisters.canisters[&1].landed);
+        assert!(
+            scene
+                .sounds
+                .iter()
+                .filter(|s| s.name == "HeadcrabCanister.SkyboxExplosion")
+                .count()
+                >= 1,
+            "skybox explosion played: {:?}",
+            scene.sounds
+        );
     }
 }

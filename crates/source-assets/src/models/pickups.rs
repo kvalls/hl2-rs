@@ -33,10 +33,12 @@ pub fn physical_pickup(class: &str) -> bool {
     (class.starts_with("weapon_") && class != "weapon_bugbait") || supply_model(class).is_some()
 }
 
-/// The canister's world model (SDK `ENV_HEADCRABCANISTER_MODEL`, set at launch) and the
-/// broken model it swaps to on landing (SDK `ENV_HEADCRABCANISTER_BROKEN_MODEL`).
+/// The canister's world model (SDK `ENV_HEADCRABCANISTER_MODEL`, set at launch), the
+/// broken model it swaps to on landing (SDK `ENV_HEADCRABCANISTER_BROKEN_MODEL`), and
+/// the miniature model flown in the 3D skybox (SDK `ENV_HEADCRABCANISTER_SKYBOX_MODEL`).
 pub const CANISTER_MODEL: &str = "models/props_combine/headcrabcannister01a.mdl";
 pub const BROKEN_CANISTER_MODEL: &str = "models/props_combine/headcrabcannister01b.mdl";
+pub const SKYBOX_CANISTER_MODEL: &str = "models/props_combine/headcrabcannister01a_skybox.mdl";
 
 pub fn canister_model(class: &str) -> Option<&'static str> {
     (class == "env_headcrabcanister").then_some(CANISTER_MODEL)

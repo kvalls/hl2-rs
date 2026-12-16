@@ -447,6 +447,26 @@ fn prepare_models(
                 Err(error) => world.warnings.push(format!("{broken}: {error:#}")),
             }
         }
+        // The miniature skybox model (SDK ENV_HEADCRABCANISTER_SKYBOX_MODEL): flown
+        // before world entry, static (the spin is the entity's rotation).
+        let skybox = source_assets::models::SKYBOX_CANISTER_MODEL;
+        let key = format!("{skybox}#0");
+        if !world.rigs.contains_key(&key) {
+            match source_assets::animation::load(vfs, skybox, &std::collections::BTreeSet::new()) {
+                Ok(rig) => {
+                    world.rigs.insert(key.clone(), rig);
+                }
+                Err(error) => world.warnings.push(format!("{skybox}: {error:#}")),
+            }
+        }
+        if let std::collections::btree_map::Entry::Vacant(entry) = world.model_assets.entry(key) {
+            match source_assets::models::read_model_lod(vfs, skybox, 0, root_lod) {
+                Ok(surfaces) => {
+                    entry.insert(surfaces);
+                }
+                Err(error) => world.warnings.push(format!("{skybox}: {error:#}")),
+            }
+        }
     }
     let _gibs_without_physics = source_assets::models::append_break_physics(world, vfs);
     timing.mark("model_gibs");

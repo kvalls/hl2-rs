@@ -1,5 +1,17 @@
 # STATUS
 
+## Canister skybox flight phase (2026-12-16)
+
+On `4841c2b6` plus this change: canisters whose flight overruns
+`FlightTime` now streak through the miniature 3D skybox first (SDK
+`InitInSkybox`), convert at the entry point, and land at `FlightTime`;
+skybox-authored canisters fly the whole miniature parabola and refire
+on their count. Synthetic tests, the owned Canals 05 test
+(`skybox_launches=1`, `skybox_conversions=1`) and a packaged capture of
+the miniature streak pass; workspace validation passes. Smoke trails,
+player impulse, parented crawl-out, detonation effects and the parabola
+orientation basis remain deferred. Next: player squad or `npc_launcher`.
+
 ## Aim assist (2026-12-16)
 
 On `040fbfbb` plus this change: Easy/Normal bullet fire (pistol, SMG1, AR2,

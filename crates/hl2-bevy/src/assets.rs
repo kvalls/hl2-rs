@@ -1611,6 +1611,19 @@ mod owned_frag_replay {
             broken_rig.clips.keys().collect::<Vec<_>>()
         );
         assert!(broken_rig.clips.contains_key("idle_open"));
+        // The miniature skybox model is precached too for the pre-entry flight.
+        assert!(
+            world
+                .rigs
+                .contains_key("models/props_combine/headcrabcannister01a_skybox.mdl#0"),
+            "skybox canister rig precached"
+        );
+        assert!(
+            world
+                .model_assets
+                .contains_key("models/props_combine/headcrabcannister01a_skybox.mdl#0"),
+            "skybox canister surfaces precached"
+        );
         assert_eq!(
             scene
                 .model_swaps
@@ -1650,6 +1663,10 @@ mod owned_frag_replay {
         );
         assert!(scene.canisters.diagnostics.launched >= 1);
         assert!(scene.canisters.diagnostics.detonated >= 1);
+        // shanty_1's flight starts in the miniature skybox and converts to the
+        // world course before landing (SDK InitInSkybox -> SkyboxThink).
+        assert_eq!(scene.canisters.diagnostics.skybox_launches, 1);
+        assert_eq!(scene.canisters.diagnostics.skybox_conversions, 1);
         assert_eq!(
             scene.model_swaps.get(&shanty1).map(String::as_str),
             Some("models/props_combine/headcrabcannister01b.mdl"),

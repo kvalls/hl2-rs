@@ -80,6 +80,36 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
     }
 }
 
+/// Miniature-skybox membership changes (SDK `EFL_IN_SKYBOX`): a canister in its
+/// skybox flight segment draws on the miniature-sky layer (4) with `SkyDraw` and
+/// no PVS culling; on conversion it returns to the world layer. Runs after
+/// `swap_runtime_bodies` so rebuilt draws get the corrected components.
+pub fn apply_skybox_layers(
+    mut commands: Commands,
+    mut game: ResMut<crate::gameplay::Gameplay>,
+    draws: DrawQuery<'_, '_>,
+) {
+    let changed = game.scene.canisters.take_skybox_changes();
+    for (id, in_skybox) in changed {
+        for draw in draws.iter().filter(|d| d.1.0 == id) {
+            let mut entity = commands.entity(draw.0);
+            if in_skybox {
+                entity
+                    .insert((
+                        bevy::camera::visibility::RenderLayers::layer(4),
+                        crate::sky::SkyDraw,
+                    ))
+                    .remove::<crate::visibility::PvsDraw>();
+            } else {
+                entity
+                    .insert(crate::visibility::PvsDraw::default())
+                    .remove::<crate::sky::SkyDraw>()
+                    .remove::<bevy::camera::visibility::RenderLayers>();
+            }
+        }
+    }
+}
+
 /// CBaseAnimating::SetBodygroup at runtime (DESIGN 14o session 38): an entity whose Scene
 /// body differs from the one it is drawn with gets its draws (and GPU skeleton) rebuilt
 /// from the preloaded variant. Entities with eye or bone-merged weapon draws, which

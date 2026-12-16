@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-16 — Canister skybox flight phase and refires
+
+- Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).
+- Changed — `crates/hl2-simulation/src/headcrab_canisters/skybox.rs` (new child module: SDK `InitInSkybox` miniature parabola, launch-course selection, segment ticking/conversion); `headcrab_canisters.rs`: `Phase::SkyboxWait`, skybox fields, skybox-only end/refire (`SkyboxExplosion`, count, `RandomFloat(Min/MaxSkyboxRefireTime)+3 s`), `take_skybox_changes` drain; `crates/source-assets/src/models/pickups.rs`: `SKYBOX_CANISTER_MODEL`; host precache (`assets/loading.rs`) and `apply_skybox_layers` PostUpdate system (`rendering/runtime/swaps.rs`, registered in `launch.rs`) toggling draws between miniature-sky layer 4 and the world layer after swap rebuilds.
+- Why — Canister deferral from slice 1: world canisters popped in at the entry point instead of streaking through the 3D sky, and skybox-authored canisters/refires were unimplemented.
+- Tested how — On macOS (Apple M1 Pro, Metal): two new synthetic tests (phase gate/conversion/landing; skybox-only count/stop/refire), owned Canals 05 test extended (`skybox_launches=1`, `skybox_conversions=1`, precached skybox rig), packaged muted capture shows the miniature canister streaking in the clouds mid-segment; workspace validation + isolation pass. Windows **not tested**.
+- Result — Long flights now cross the miniature sky before entering the world; skybox-only canisters cycle and stop at their count.
+- Still broken or not tested — Smoke trails/landed smoke (the SDK trail's skybox hand-off comes with them), player velocity impulse, parented crawl-out, detonation effects, parabola orientation basis; Windows **not tested**.
+- Next — Player squad slice (membership + follow + HUD) or `npc_launcher`.
+
 ## 2026-12-16 — Aim assist for bullet weapons and the RPG
 
 - Agent/model — OpenCode, muse-ember-1.1-free (implementation, tests, docs).

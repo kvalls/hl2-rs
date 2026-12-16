@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Canister skybox flight phase (2026-12-16)
+
+Expected retail behavior: a canister whose flight doesn't fit inside
+`FlightTime` first streaks through the 3D skybox in miniature
+(`InitInSkybox`), converts to the world course at the entry point, and
+impacts at `FlightTime`; canisters authored inside the skybox fly the
+whole miniature parabola and refire on a count.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Synthetic tests: phase engages only when the entry trace stops near
+  (SDK gate), miniature pose + skybox model swap at launch, conversion +
+  world model swap at the enter time, landing at `FlightTime`; skybox-only
+  refire count and stop.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `cannister_shanty_1` reports `skybox_launches=1`,
+  `skybox_conversions=1` and still lands, opens and releases crabs; the
+  skybox model rig/surfaces are precached.
+- Packaged: muted release run on `d1_canals_05` firing
+  `cannister_shanty_1` from a sky vantage shows the miniature canister
+  streaking in the clouds during the segment
+  (`artifacts/canister_skybox4.png`; report diagnostics
+  `launched=1, skybox_launches=1, skybox_conversions=0` at capture).
+
+Remaining unknowns: smoke trails/landed smoke, player impulse, parented
+crawl-out, detonation effects, parabola orientation basis; Windows
+**not tested**.
+
 ## Canister broken-model swap and hatch animation (2026-12-16)
 
 Expected retail behavior: `Landed()` swaps the canister to

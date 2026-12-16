@@ -12,7 +12,7 @@ use bevy::{
         Visibility,
     },
 };
-pub use swaps::swap_runtime_bodies;
+pub use swaps::{apply_skybox_layers, swap_runtime_bodies};
 
 type TemplateDraw<'a> = (
     &'a SourceEntity,

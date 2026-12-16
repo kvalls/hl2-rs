@@ -282,6 +282,12 @@ fn add_runtime_entity_systems(app: &mut App) {
     )
     .add_systems(
         PostUpdate,
+        rendering::apply_skybox_layers
+            .after(rendering::swap_runtime_bodies)
+            .before(rendering::present_entities),
+    )
+    .add_systems(
+        PostUpdate,
         rendering::present_ragdoll_fades.after(rendering::present_entities),
     )
     .add_systems(

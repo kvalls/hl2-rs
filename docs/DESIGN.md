@@ -3946,14 +3946,13 @@ straight and parabola courses with spin, swept-strike damage/force,
 detonate damage/shake/outputs, the open animation timed by the model's
 `open` sequence, and headcrab copies through the maker creation flow
 (parented crawl-out deferred: crabs spawn at the attachment with
-FALL_TO_GROUND). Deferred and recorded: the skybox flight phase (canisters
-pop in at the world-entry point instead of streaking in the 3D sky; the
-skybox-only refire loop is not implemented), smoke trails and landed
-smoke, the player velocity impulse (no simulation→host channel),
+FALL_TO_GROUND). Deferred and recorded at the time: smoke trails and
+landed smoke, the player velocity impulse (no simulation→host channel),
 CrawlFromCanister parenting, and the explosion/Dust effects at
-detonation. The broken-model swap and landed static collision landed
-after this plan was written (MODLOG "Canister broken-model swap and hatch
-animation" and "Landed canisters gain static collision").
+detonation. The broken-model swap, landed static collision and skybox
+flight phase landed after this plan was written (MODLOG "Canister
+broken-model swap and hatch animation", "Landed canisters gain static
+collision" and "Canister skybox flight phase and refires").
 
 Verification: synthetic-scene tests (flight lands on the traced impact at
 FlightTime, detonate damage falloff, open output, crab count) and an owned
@@ -4199,3 +4198,34 @@ the clamped deflection; outside radius / hard skill / friendly / blocked LOS /
 beyond max distance stay straight; .357 radius shrinks), host wiring covered
 by the existing weapons tests, workspace validation. A packaged aim feel
 check against retail is **not tested** in this slice.
+
+## Canister skybox flight phase (2026-12-16)
+
+Slice 2 of the canister deferrals (the broken-model swap, hatch animation
+and landed collision landed earlier). SDK `PlaceCanisterInWorld` +
+shared `InitInSkybox`: a world canister whose flight doesn't fit inside
+`FlightTime` at `FlightSpeed` first flies a parabola in miniature skybox
+space (`sky_camera` origin/scale) from the mapped entry point, converts at
+`worldEnterTime = (FlightTime*horizSpeed - dist2D(entry, impact)) /
+horizSpeed` to the straight world course, and impacts at `FlightTime` as
+before. A canister authored inside the skybox area (`DetectInSkybox`; our
+`background_entities`) flies the whole parabola in miniature, plays
+`HeadcrabCanister.SkyboxExplosion` at the end (unless `SF_NO_IMPACT_SOUND`)
+and refires after `RandomFloat(MinSkyboxRefireTime, MaxSkyboxRefireTime) +
+3 s`, decrementing `SkyboxCannisterCount` (0 = forever). Launch-position
+canisters never enter the skybox.
+
+Implementation: `Phase::SkyboxWait` plus skybox-course fields on the
+`Canister` state; the miniature model (`headcrabcannister01a_skybox.mdl`,
+new `SKYBOX_CANISTER_MODEL` precached with the other canister models) and
+the world model swap through the existing `model_swaps` queue; a new
+`State`-free change drain (`take_skybox_changes`) drives a host PostUpdate
+system that toggles the draws between the miniature-sky layer (4,
+`SkyDraw`) and the world layer (`PvsDraw`) after the swap rebuild. Strikes,
+incoming sound and the proximity detonate run only in the world segment.
+Deferred as before: smoke trails (the SDK trail's skybox hand-off comes
+with them), the parabola orientation basis, player impulse, parented
+crawl-out, detonation effects. Verification: synthetic-scene tests for the
+phase timings/model swaps/refire count, the owned Canals 05 test extended
+for the phase flags, workspace validation; a packaged skybox streak
+capture is **not tested** in this slice.
