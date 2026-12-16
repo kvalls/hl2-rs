@@ -1,4 +1,6 @@
 //! Three-pass parallel VMT/VTF material loader for map preparation.
+mod camera;
+mod layers;
 use super::{
     Definition, EnvmapMask, MAX_DECODED_BYTES, MAX_MATERIALS, MAX_TEXTURE_BYTES,
     MAX_TEXTURE_DIMENSION, MaterialData, TextureFrames, TwoTexture, asset_path, definition,
@@ -161,6 +163,8 @@ struct NormalPlan {
     mask: Option<(Result<String, String>, EnvmapMask)>,
     iris: Option<Result<String, String>>,
     detail: Option<Result<super::detail::DetailSpec, String>>,
+    phong_exponent: Option<Result<String, String>>,
+    phong_err: Option<String>,
 }
 
 enum PlannedKind {
@@ -298,7 +302,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         .get("$basetexture")
         .is_some_and(|base| base.eq_ignore_ascii_case("_rt_camera"))
     {
-        return plan_camera(name, &def, material, jobs);
+        return camera::plan_camera(name, &def, material, jobs);
     }
     if def.shader.eq_ignore_ascii_case("UnlitTwoTexture") {
         return plan_two_texture(name, &def, material, jobs);
@@ -347,19 +351,8 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         }
         res
     });
-    let detail =
-        if material.water.is_none() && material.refract.is_none() && !material.window_imposter {
-            match super::detail::parse(&def) {
-                Ok(Some(spec)) => {
-                    jobs.vtf_2d.insert(spec.path.clone());
-                    Some(Ok(spec))
-                }
-                Ok(None) => None,
-                Err(e) => Some(Err(format!("{name}: $detail: {e:#}"))),
-            }
-        } else {
-            None
-        };
+    let (phong_err, phong_exponent) = plan_phong(&def, name, &mut material, jobs);
+    let detail = plan_detail(&def, name, &material, jobs);
     PlannedMaterial {
         name: name.to_owned(),
         kind: PlannedKind::Normal(Box::new(NormalPlan {
@@ -376,53 +369,47 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
             mask,
             iris,
             detail,
+            phong_exponent,
+            phong_err,
         })),
     }
 }
 
-fn plan_camera(
-    name: &str,
+fn plan_phong(
     def: &Definition,
-    mut material: MaterialData,
+    name: &str,
+    material: &mut MaterialData,
     jobs: &mut JobPlan,
-) -> PlannedMaterial {
-    material.camera = true;
-    material.unlit = true;
-    material.base_path = Some("_rt_camera".into());
-    material.camera_vertex_color = scalar(&def.properties, "$vertexcolor", 0.).unwrap_or(0.) != 0.;
-    material.camera_animation = source_assets::monitor_material::Animation::parse_with_properties(
-        &def.proxies,
-        &def.properties,
-    );
-    let mut color2_err = None;
-    if let Some(color) = def.properties.get("$color2") {
-        let parsed = color
-            .trim()
-            .trim_matches(['[', ']'])
-            .split_whitespace()
-            .map(str::parse::<f32>)
-            .collect::<std::result::Result<Vec<_>, _>>();
-        match parsed {
-            Ok(c) if c.len() == 3 && c.iter().all(|v| v.is_finite()) => {
-                material.camera_color2.copy_from_slice(&c);
+) -> (Option<String>, Option<Result<String, String>>) {
+    match super::phong::parse(def) {
+        Ok(phong) => {
+            let key = phong.as_ref().and_then(|p| p.exponent_texture_path.clone());
+            material.phong = phong;
+            if let Some(path) = &key {
+                jobs.vtf_2d.insert(path.clone());
             }
-            _ => color2_err = Some(format!("{name}: invalid monitor $color2")),
+            (None, key.map(Ok))
         }
+        Err(e) => (Some(format!("{name}: phong: {e:#}")), None),
     }
-    let overlay = def.properties.get("$texture2").map(|second| {
-        let res = asset_path(second, ".vtf").map_err(|e| format!("{name}: monitor overlay: {e:#}"));
-        if let Ok(path) = &res {
-            jobs.vtf_2d.insert(path.clone());
+}
+
+fn plan_detail(
+    def: &Definition,
+    name: &str,
+    material: &MaterialData,
+    jobs: &mut JobPlan,
+) -> Option<Result<super::detail::DetailSpec, String>> {
+    if material.water.is_some() || material.refract.is_some() || material.window_imposter {
+        return None;
+    }
+    match super::detail::parse(def) {
+        Ok(Some(spec)) => {
+            jobs.vtf_2d.insert(spec.path.clone());
+            Some(Ok(spec))
         }
-        res
-    });
-    PlannedMaterial {
-        name: name.to_owned(),
-        kind: PlannedKind::Camera {
-            material,
-            color2_err,
-            overlay,
-        },
+        Ok(None) => None,
+        Err(e) => Some(Err(format!("{name}: $detail: {e:#}"))),
     }
 }
 
@@ -742,35 +729,6 @@ pub(super) fn apply_two_texture(material: &mut MaterialData, path: String, textu
     material.unlit = true;
 }
 
-fn assemble_camera(
-    name: &str,
-    mut material: MaterialData,
-    color2_err: Option<String>,
-    overlay: Option<Result<String, String>>,
-    decoded: &mut DecodedAssets,
-    cache: &mut AssemblyCache,
-    errors: &mut Vec<String>,
-) -> MaterialData {
-    if let Some(err) = color2_err {
-        errors.push(err);
-    }
-    if let Some(res) = overlay {
-        match res.and_then(|path| {
-            let img = cache
-                .take_2d(decoded, &path, "owned monitor overlay absent")
-                .map_err(|e| format!("{name}: monitor overlay: {e}"))?;
-            Ok((path, img))
-        }) {
-            Ok((path, img)) => {
-                material.camera_overlay_path = Some(path);
-                material.camera_overlay = Some(img);
-            }
-            Err(err) => errors.push(err),
-        }
-    }
-    material
-}
-
 fn assemble_two_texture(
     name: &str,
     mut material: MaterialData,
@@ -827,7 +785,7 @@ fn assemble_materials(
                 material,
                 color2_err,
                 overlay,
-            } => assemble_camera(
+            } => camera::assemble_camera(
                 &name, material, color2_err, overlay, decoded, &mut cache, errors,
             ),
             PlannedKind::TwoTexture { material, setup } => {
@@ -842,6 +800,63 @@ fn assemble_materials(
 
 fn has_reflection_layer(has_envmap: bool, from_sample: bool, material: &MaterialData) -> bool {
     has_envmap || from_sample || material.bump2.is_some() || material.diffuse_bump
+}
+
+fn assemble_reflection(
+    name: &str,
+    (err, key, from_sample, mask): ReflectionPlan,
+    material: &mut MaterialData,
+    decoded: &mut DecodedAssets,
+    cache: &mut AssemblyCache,
+    errors: &mut Vec<String>,
+) {
+    if let Some(err) = err {
+        errors.push(err);
+        return;
+    }
+    if !has_reflection_layer(key.is_some(), from_sample, material) {
+        return;
+    }
+    let cube = key
+        .map(|key| {
+            cache
+                .take_envmap(decoded, &key)
+                .map_err(|e| format!("{name}: envmap: {e}"))
+        })
+        .transpose();
+    let mask_res = cube.and_then(|cube| {
+        let loaded_mask = mask
+            .map(|(res, kind)| {
+                res.and_then(|path| {
+                    let img = cache
+                        .take_2d(decoded, &path, &format!("envmap mask absent: {path}"))
+                        .map_err(|e| format!("{name}: envmap: {e}"))?;
+                    Ok((path, img, kind))
+                })
+            })
+            .transpose()?;
+        Ok((cube, loaded_mask))
+    });
+    match mask_res {
+        Ok((cube, loaded_mask)) => {
+            if let Some((path, cube)) = cube {
+                material.envmap_path = Some(path);
+                material.envmap = Some(cube);
+            }
+            material.model_envmap = from_sample;
+            if let Some((path, img, kind)) = loaded_mask {
+                material.envmap_mask_path = Some(path);
+                material.envmap_mask = Some(img);
+                material.envmap_mask_alpha = kind.alpha;
+                material.envmap_bump = kind.bump;
+            }
+            // SDK ShaderInit: an opaque base texture clears BASEALPHAENVMAPMASK.
+            if !material.base.as_ref().is_some_and(|base| base.translucent) {
+                material.base_alpha_envmap_mask = false;
+            }
+        }
+        Err(err) => errors.push(err),
+    }
 }
 
 fn assemble_normal(
@@ -883,57 +898,33 @@ fn assemble_normal(
         material.aux = Some(img);
         material.aux_path = Some(path);
     }
+    layers::assemble_phong_exponent(
+        name,
+        plan.phong_err.take(),
+        plan.phong_exponent,
+        material,
+        decoded,
+        cache,
+        errors,
+    );
     match super::self_illum::parse(&plan.definition, material.base.as_deref()) {
         Ok(tint) => material.self_illum = tint,
         Err(err) => errors.push(format!("{name}: selfillum: {err:#}")),
     }
-    if let Some(err) = plan.envmap_err {
-        errors.push(err);
-    } else if has_reflection_layer(plan.envmap_key.is_some(), plan.from_sample, material) {
-        let cube = plan
-            .envmap_key
-            .map(|key| {
-                cache
-                    .take_envmap(decoded, &key)
-                    .map_err(|e| format!("{name}: envmap: {e}"))
-            })
-            .transpose();
-        let mask_res = cube.and_then(|cube| {
-            let loaded_mask = plan
-                .mask
-                .map(|(res, kind)| {
-                    res.and_then(|path| {
-                        let img = cache
-                            .take_2d(decoded, &path, &format!("envmap mask absent: {path}"))
-                            .map_err(|e| format!("{name}: envmap: {e}"))?;
-                        Ok((path, img, kind))
-                    })
-                })
-                .transpose()?;
-            Ok((cube, loaded_mask))
-        });
-        match mask_res {
-            Ok((cube, loaded_mask)) => {
-                if let Some((path, cube)) = cube {
-                    material.envmap_path = Some(path);
-                    material.envmap = Some(cube);
-                }
-                material.model_envmap = plan.from_sample;
-                if let Some((path, img, kind)) = loaded_mask {
-                    material.envmap_mask_path = Some(path);
-                    material.envmap_mask = Some(img);
-                    material.envmap_mask_alpha = kind.alpha;
-                    material.envmap_bump = kind.bump;
-                }
-                // SDK ShaderInit: an opaque base texture clears BASEALPHAENVMAPMASK.
-                if !material.base.as_ref().is_some_and(|base| base.translucent) {
-                    material.base_alpha_envmap_mask = false;
-                }
-            }
-            Err(err) => errors.push(err),
-        }
-    }
-    assemble_extra_layers(
+    assemble_reflection(
+        name,
+        (
+            plan.envmap_err,
+            plan.envmap_key,
+            plan.from_sample,
+            plan.mask,
+        ),
+        material,
+        decoded,
+        cache,
+        errors,
+    );
+    layers::assemble_extra_layers(
         name,
         material,
         (plan.iris, plan.detail),
@@ -942,46 +933,6 @@ fn assemble_normal(
         errors,
     );
     plan.material
-}
-
-type ExtraLayerPlans = (
-    Option<Result<String, String>>,
-    Option<Result<super::detail::DetailSpec, String>>,
-);
-
-fn assemble_extra_layers(
-    name: &str,
-    material: &mut MaterialData,
-    (iris, detail): ExtraLayerPlans,
-    decoded: &mut DecodedAssets,
-    cache: &mut AssemblyCache,
-    errors: &mut Vec<String>,
-) {
-    if let Some(res) = iris {
-        match res.and_then(|path| {
-            let img = cache
-                .take_2d(decoded, &path, &format!("VTF absent: {path}"))
-                .map_err(|e| format!("{name}: iris: {e}"))?;
-            Ok((path, img))
-        }) {
-            Ok((path, img)) => {
-                material.iris_path = Some(path);
-                material.iris = Some(img);
-            }
-            Err(err) => errors.push(err),
-        }
-    }
-    if let Some(res) = detail {
-        match res.and_then(|spec| {
-            let img = cache
-                .take_2d(decoded, &spec.path, &format!("VTF absent: {}", spec.path))
-                .map_err(|e| format!("{name}: $detail: {e}"))?;
-            Ok(spec.with_texture(img))
-        }) {
-            Ok(detail) => material.detail = Some(detail),
-            Err(err) => errors.push(err),
-        }
-    }
 }
 
 #[cfg(test)]

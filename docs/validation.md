@@ -1,5 +1,42 @@
 # Local validation — 2026-10-05
 
+## Phong specular on lit models (2026-12-16)
+
+Expected retail behavior: a VertexLitGeneric material with `$phong 1` adds
+per-light specular (Source SDK `skin_ps20b.fxc` via
+`vertexlitgeneric_dx9_helper.cpp`): `pow(saturate(R·L), exponent) ·
+saturate(N·L) · lightColor · atten` summed over the local lights, scaled by
+the spec mask (bump alpha, or base alpha with `$basemapalphaphongmask` or no
+bump map), the `$phongfresnelranges` ramp, `$phongboost` and the resolved
+`$phongtint` (albedo-tinted through the exponent texture's green channel when
+`$phongalbedotint` is set). The exponent comes from `$phongexponent`, else
+`1 + 149·r` (or `1 + factor·r`) of `$phongexponenttexture`, and the texture is
+ignored on the no-bump fast path.
+
+Evidence on Apple M1 Pro (Metal), muted release captures on
+`d1_trainstation_02` from eye `[-3104,-2018,128]` with the dev loadout's SMG1
+raised (`v_smg1_sheet`: exponent 45, boost 2; `v_hand_sheet`: exponent 25):
+
+- Sun-facing door view (yaw 200, pitch −5): before/after amplified diff
+  (256,690 of 6,836,928 pixels differ by more than 2, the rest temporal noise)
+  concentrates the change on the SMG viewmodel — rail, sight, receiver edges
+  and the hand gain the specular highlight; the door and walls are unchanged
+  apart from grain.
+- Plaza view (yaw 12, pitch 10): the same viewmodel edges change, but the
+  frame diff is dominated by the sky's scroll between the two runs, so it is
+  not used as pixel evidence.
+- Owned census (`owned_trainstation_phong_materials_parse`, `--ignored`):
+  Station 02 loads exactly four `$phong` materials with the constants above;
+  `striderdecalsheet` (exponent −1, boost 5) decodes its exponent texture.
+- Unit tests: `assets::phong` 3/3 (helper sentinels and defaults),
+  `phong_uniforms_and_exponent_binding_follow_the_definition` 1/1; workspace
+  validation, isolation and `bg_compare` + `hud` replays pass.
+
+Remaining unknowns: native side-by-side comparison **not tested** (no native
+macOS build); flashlight specular, `$phongwarptexture`, `$rimlight` and
+`$lightwarptexture` are unimplemented (no base-war materials set the last
+three); exponent-textured character sheets in motion have no capture.
+
 ## HEV suit pickup lighting in darkness (2026-12-15)
 
 Owner report (card 17, `god`): the suit at the `d1_canals_01` spawn looks

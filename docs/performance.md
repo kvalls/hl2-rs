@@ -1,5 +1,24 @@
 # Performance measurements - 2026-10-05
 
+## Phong specular variant (2026-12-16)
+
+Apple M1 Pro, macOS Metal. Muted `--profile` release captures on
+`d1_trainstation_02` (eye `[-3104,-2018,128]`, SMG1 raised, 150 ticks),
+before/after by stash cycle with identical settings; the term compiles only
+into the new `SOURCE_PHONG` variant (four Station 02 materials), so other
+draws are unchanged by construction.
+
+| View | Before mean / p95 `frame_total` (ms) | After | Samples |
+|---|---|---|---|
+| Sun-facing door (yaw 200) | 32.87 / 42.24 | 32.46 / 42.27 | 56 / 49 |
+| Plaza (yaw 12) | 50.00 / 50.73 | 23.42 / 33.25 | 21 / 74 |
+
+The door pair is unchanged within noise. The plaza pair's sample counts
+differ (short windowed runs; shared-host load unmeasured), so it is
+inconclusive and records no gain or regression. No per-frame CPU work was
+added: the constants are material uniforms and the exponent texture is
+sampled only by phong fragments.
+
 ## Canals studio normals (2026-12-14)
 
 Apple M1 Pro CPU/GPU, 16 GB, macOS Metal. [Profiled fixed cameras](validation.md#canals-studio-normals-2026-12-14)

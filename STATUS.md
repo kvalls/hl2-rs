@@ -1,5 +1,20 @@
 # STATUS
 
+## Phong specular on lit models (2026-12-16)
+
+On `8f0e78a0` plus this change, VertexLitGeneric materials with `$phong 1`
+render the Source skin shader's per-light specular term: SDK-resolved
+exponent (constant, `1 + 149·r` or `1 + factor·r` of `$phongexponenttexture`),
+albedo-tint sentinel, fresnel ranges, boost and bump/base-alpha spec mask,
+in a `SOURCE_PHONG` pipeline variant only. Station 02 loads four such
+materials (viewmodel hands/SMG1, Breen sheet, strider decals); a matched
+before/after sun-facing capture localizes the new highlight to the SMG
+viewmodel, and the door-angle `frame_total` is unchanged (32.87 → 32.46 ms
+mean). Flashlight specular, `$phongwarptexture`, `$rimlight` and
+`$lightwarptexture` remain; native side-by-side and Windows **not tested**.
+Bounded plan: [DESIGN](docs/DESIGN.md#phong-specular-on-lit-models-bounded-plan-2026-12-16).
+Next: the rim-light/lightwarp pass of the same row, or set-piece spawners.
+
 ## Playtest spawn grounding: getpos_feet and feet footer (2026-12-16)
 
 On `a9264fc6` plus this change, hl2-debug gains `getpos_feet`, printing the player

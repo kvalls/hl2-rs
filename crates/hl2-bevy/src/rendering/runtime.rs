@@ -590,6 +590,12 @@ pub(crate) fn draw_material(
     let mask = mask.and_then(|path| cache.textures.get(path));
     if lit {
         super::material::bind_studio_normal(&mut material, definition, mask, cache.plain);
+        let phong_tex = definition
+            .phong
+            .as_ref()
+            .and_then(|p| p.exponent_texture_path.as_ref())
+            .and_then(|path| cache.textures.get(path));
+        super::material::bind_phong_exponent(&mut material, definition, phong_tex, cache.plain);
     }
     if let Some(mask) = mask.filter(|_| lit && cache.reflects(definition)) {
         material.envmap_mask = mask.clone();

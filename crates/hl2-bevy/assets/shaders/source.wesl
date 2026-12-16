@@ -31,6 +31,9 @@ import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(21) var<storage, read> material_rows: array<vec4<f32>>;
 // Model lighting rows (material_slots::lighting, 31 rows per slot).
 @group(constants::MATERIAL_BIND_GROUP) @binding(22) var<storage, read> light_rows: array<vec4<f32>>;
+// $phongexponenttexture (red exponent, green albedo-tint mask); white when absent.
+@group(constants::MATERIAL_BIND_GROUP) @binding(23) var phong_exponent_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(24) var phong_exponent_sampler: sampler;
 // The scene clock in seconds: material_rows' last row (it pauses with the game).
 fn scene_time() -> f32 { return material_rows[arrayLength(&material_rows) - 1u].x; }
 fn material_tint() -> vec4<f32> {
@@ -353,6 +356,77 @@ fn model_light(slot: i32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     }
     return sum;
 }
+// SDK PixelShaderDoSpecularLighting (the skin path $phong VertexLitGeneric takes): per light
+// pow(saturate(R·L), exponent) * saturate(N·L) * color * atten, R the view ray reflected
+// about N. Only called under SOURCE_PHONG; dead in other lit variants.
+@if(SOURCE_MODEL_LIT)
+fn model_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent: f32) -> vec3<f32> {
+    let r = 2.0 * n * dot(n, v) - v;
+    var sum = vec3(0.0);
+    let params = light_params(slot);
+    let count = i32(params.y);
+    for (var i = 0; i < 4; i++) {
+        if i >= count { break; }
+        let pos = light_position(slot, u32(i));
+        let kind = pos.w;
+        let to_light = pos.xyz - p;
+        let d2 = max(dot(to_light, to_light), 1e-6);
+        let d = sqrt(d2);
+        var l = to_light / d;
+        var atten = 1.0;
+        let dir = light_direction(slot, u32(i)).xyz;
+        if kind > 1.5 {
+            l = -dir;
+        } else {
+            atten = 1.0 / dot(light_attenuation(slot, u32(i)).xyz, vec3(1.0, d, d2));
+            if kind > 0.5 {
+                let spot_terms = light_spot(slot, u32(i));
+                let cos_theta = dot(dir, -l);
+                var spot = max((cos_theta - spot_terms.y) * spot_terms.z, 0.0001);
+                spot = clamp(pow(spot, spot_terms.x), 0.0, 1.0);
+                atten *= spot;
+            }
+        }
+        let ldotr = saturate(dot(r, l));
+        sum += light_color(slot, u32(i)).xyz * pow(max(ldotr, 1e-5), exponent) * saturate(dot(n, l)) * atten;
+    }
+    return sum;
+}
+// The $phong term: exponent and tint from the exponent texture when bumped (the skin fast
+// path otherwise reads neither), mask from the bump alpha or the base alpha, fresnel ranges
+// and boost from the material constants. The viewmodel camera is at the origin of its draw
+// space, so view.world_position serves both draw kinds.
+@if(SOURCE_MODEL_LIT)
+fn phong_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32) -> vec3<f32> {
+    let spec = material.phong_spec;
+    let flags = u32(spec.w + 0.5);
+    let tex_bound = (flags & 1u) != 0u;
+    let bumped = studio_normal_bound() && tex_bound;
+    var texel = vec4(0.0);
+    if tex_bound {
+        texel = textureSample(phong_exponent_texture, phong_exponent_sampler, uv);
+    }
+    var exponent = spec.x;
+    if spec.y != 0.0 {
+        exponent = select(max(spec.y, 0.0), 1.0 + spec.y * texel.r, bumped);
+    } else if spec.x < 0.0 {
+        exponent = select(0.0, 1.0 + 149.0 * texel.r, bumped);
+    }
+    var mask = base_alpha;
+    if (flags & 2u) == 0u && studio_normal_bound() {
+        mask = normal_alpha;
+    }
+    let v = normalize(view.world_position.xyz - p);
+    let f = saturate(1.0 - dot(n, v));
+    let g = f * f - 0.5;
+    let ranges = material.phong_fresnel;
+    let fresnel = ranges.y + select(ranges.x, ranges.z, g >= 0.0) * g;
+    var tint = material.phong_tint.rgb;
+    if material.phong_tint.x < 0.0 {
+        tint = select(vec3(1.0), mix(vec3(1.0), albedo, texel.g), bumped);
+    }
+    return model_specular(slot, p, n, v, exponent) * mask * fresnel * spec.z * tint;
+}
 // Direct world-space beam data for the origin-based viewmodel camera.
 
 // Shared cookie, Lambert and distance calculation for world and viewmodel fragments.
@@ -613,12 +687,17 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let basis = light_basis(lslot);
             let p = (basis * vec4(mesh.world_position.xyz, 1.0)).xyz;
             var surface = mesh.world_normal;
+            var normal_alpha = 1.0;
             if studio_normal_bound() {
-                let normal = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).rgb;
-                surface = bump_normal(mesh, normalize(surface), normal * 2.0 - 1.0);
+                let normal = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+                normal_alpha = normal.a;
+                surface = bump_normal(mesh, normalize(surface), normal.rgb * 2.0 - 1.0);
             }
             let n = normalize((basis * vec4(surface, 0.0)).xyz);
             rgb = linear_base * model_light(lslot, p, n);
+            @if(SOURCE_PHONG) {
+                rgb += phong_specular(lslot, p, n, mesh.uv, linear_base, base_alpha, normal_alpha);
+            }
         }
         if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
             rgb += linear_base * viewmodel_flashlight_color(lslot, mesh.world_position.xyz, mesh.world_normal);

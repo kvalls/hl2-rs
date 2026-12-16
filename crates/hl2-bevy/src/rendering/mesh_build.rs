@@ -523,10 +523,11 @@ fn build_draw_material(
     }
     material.lightmap_bump = cx.bump_fallback.clone();
     if lit {
-        material::bind_studio_normal(
+        material::bind_lit_textures(
             &mut material,
             definition,
             cx.uploaded.envmap_masks.get(name),
+            cx.uploaded.phong_exponents.get(name),
             cx.plain_materials,
         );
     } else if let Some(mask) = cx

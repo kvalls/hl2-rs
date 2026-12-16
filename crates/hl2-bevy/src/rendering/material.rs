@@ -317,6 +317,23 @@ pub(crate) fn make_material(
         base_scroll: bevy::math::Vec2::from_array(definition.base_scroll)
             .extend(0.)
             .extend(0.),
+        phong_spec: definition.phong.as_ref().map_or(Vec4::ZERO, |p| {
+            Vec4::new(
+                p.exponent,
+                p.exponent_factor,
+                p.boost,
+                f32::from(p.base_alpha_mask) * 2.,
+            )
+        }),
+        phong_tint: definition
+            .phong
+            .as_ref()
+            .map_or(Vec4::ZERO, |p| Vec3::from_array(p.tint).extend(0.)),
+        phong_fresnel: definition.phong.as_ref().map_or(Vec4::ZERO, |p| {
+            Vec3::from_array(p.fresnel_ranges).extend(0.)
+        }),
+        phong_exponent: white.clone(),
+        phong: definition.phong.is_some(),
         envmap: black_cube.clone(),
         envmap_tint: Vec3::from_array(definition.envmap_tint).extend(0.),
         envmap_contrast: Vec3::from_array(definition.envmap_contrast)
@@ -392,6 +409,37 @@ pub(crate) fn bind_aux(
     if mode == Some(SelfIllumMode::EnvmapMaskAlpha) && material.envmap_mask == *white {
         material.self_illum.w = 0.;
     }
+}
+
+/// Binds the `$phongexponenttexture` and its bound flag, unless `plain_materials` (which leaves
+/// the fast-path exponent and mask, as it does for studio normals).
+pub(crate) fn bind_phong_exponent(
+    material: &mut SourceMaterial,
+    definition: &MaterialData,
+    handle: Option<&Handle<Image>>,
+    plain: bool,
+) {
+    if definition.phong.is_none() || plain {
+        return;
+    }
+    if let Some(handle) = handle {
+        material.phong_exponent = handle.clone();
+        if (material.phong_spec.w as i32 & 1) == 0 {
+            material.phong_spec.w += 1.;
+        }
+    }
+}
+
+/// The studio normal and the phong exponent texture on a lit model material.
+pub(crate) fn bind_lit_textures(
+    material: &mut SourceMaterial,
+    definition: &MaterialData,
+    normal: Option<&Handle<Image>>,
+    phong_tex: Option<&Handle<Image>>,
+    plain: bool,
+) {
+    bind_studio_normal(material, definition, normal, plain);
+    bind_phong_exponent(material, definition, phong_tex, plain);
 }
 
 /// Binds `$detail` texture and shader parameters onto `material` unless skipped by `plain_materials`.
@@ -511,6 +559,7 @@ pub struct MaterialKey {
     writes_depth: bool,
     detail: bool,
     bump_lightmap: bool,
+    phong: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -539,6 +588,7 @@ impl From<&SourceMaterial> for MaterialKey {
             writes_depth: refract::writes_depth(material) || material.write_z,
             detail: material.detail_params.w > 0.5,
             bump_lightmap: material.lighting.params.y > 0.5,
+            phong: material.phong,
         }
     }
 }
@@ -601,6 +651,9 @@ impl bevy::pbr::Material for SourceMaterial {
             if key.bind_group_data.envmap {
                 fragment.shader_defs.push("SOURCE_ENVMAP".into());
             }
+            if key.bind_group_data.phong {
+                fragment.shader_defs.push("SOURCE_PHONG".into());
+            }
             if key.bind_group_data.refract {
                 fragment.shader_defs.push("SOURCE_REFRACT".into());
             }
@@ -662,6 +715,7 @@ pub(super) struct UploadedTextures {
     pub auxes: std::collections::BTreeMap<String, Handle<Image>>,
     pub bumps2: std::collections::BTreeMap<String, Handle<Image>>,
     pub details: std::collections::BTreeMap<String, Handle<Image>>,
+    pub phong_exponents: std::collections::BTreeMap<String, Handle<Image>>,
 }
 
 type PendingGpuImages =
@@ -679,6 +733,7 @@ struct DrainedSlots {
     aux_keys: Vec<(String, String)>,
     bump_keys: Vec<(String, String)>,
     detail_keys: Vec<(String, String)>,
+    phong_keys: Vec<(String, String)>,
 }
 
 fn drain_material_gpu_images(
@@ -753,6 +808,16 @@ fn drain_material_gpu_images(
             queue(&key, arc, true, detail.srgb);
             slots.detail_keys.push((name.clone(), key));
         }
+        // The exponent texture is data (red exponent, green tint mask), read linearly.
+        if let Some(phong) = &mut material.phong
+            && let (Some(arc), Some(path)) = (
+                phong.exponent_texture.take(),
+                phong.exponent_texture_path.clone(),
+            )
+        {
+            queue(&path, arc, true, false);
+            slots.phong_keys.push((name.clone(), path));
+        }
     }
     slots
 }
@@ -800,6 +865,7 @@ pub(super) fn upload_map_textures(
     let auxes = resolve(drained.aux_keys);
     let bumps2 = resolve(drained.bump_keys);
     let details = resolve(drained.detail_keys);
+    let phong_exponents = resolve(drained.phong_keys);
     let two_textures = upload_two_textures(&loaded.materials, &mut handles, images, filtering);
     let envmaps = upload_envmaps(&loaded.materials, &mut handles, images, filtering);
     unfilter(images, handles.values(), nearest);
@@ -815,6 +881,7 @@ pub(super) fn upload_map_textures(
         auxes,
         bumps2,
         details,
+        phong_exponents,
     }
 }
 
@@ -1370,6 +1437,57 @@ mod tests {
         bind_detail(&mut wttb, &def, Some(&detail), true);
         assert!(MaterialKey::from(&wttb).detail);
         assert_eq!(wttb.detail_params.w, 21.0);
+    }
+
+    #[test]
+    fn phong_uniforms_and_exponent_binding_follow_the_definition() {
+        use crate::assets::phong::PhongData;
+        let mut images = Assets::<Image>::default();
+        let white = images.add(image(1, 1, vec![255; 4], false));
+        let tex = images.add(image(1, 1, vec![128; 4], false));
+        let (cube, cookie) = (Handle::default(), Handle::default());
+        let def = MaterialData {
+            phong: Some(PhongData {
+                exponent: 15.,
+                exponent_factor: 0.,
+                tint: [-1., 0., 0.],
+                boost: 5.,
+                fresnel_ranges: [0.8, 0.5, 1.],
+                base_alpha_mask: true,
+                exponent_texture: None,
+                exponent_texture_path: Some("materials/models/phong.vtf".into()),
+            }),
+            ..Default::default()
+        };
+        let mut mat = make_material(
+            &def,
+            white.clone(),
+            white.clone(),
+            None,
+            (&white, &cube, &cookie),
+        );
+        assert!(MaterialKey::from(&mat).phong);
+        assert_eq!(mat.phong_spec, Vec4::new(15., 0., 5., 2.));
+        assert_eq!(mat.phong_tint, Vec4::new(-1., 0., 0., 0.));
+        assert_eq!(mat.phong_fresnel, Vec4::new(0.8, 0.5, 1., 0.));
+        // Plain materials leave the texture unbound; a bind sets it once (flag bit 0).
+        bind_phong_exponent(&mut mat, &def, Some(&tex), true);
+        assert_eq!(mat.phong_exponent, white);
+        assert_eq!(mat.phong_spec.w, 2.);
+        bind_phong_exponent(&mut mat, &def, Some(&tex), false);
+        bind_phong_exponent(&mut mat, &def, Some(&tex), false);
+        assert_eq!(mat.phong_exponent, tex);
+        assert_eq!(mat.phong_spec.w, 3.);
+        // Without $phong the uniforms stay zero and the key stays off.
+        let plain = make_material(
+            &MaterialData::default(),
+            white.clone(),
+            white.clone(),
+            None,
+            (&white, &cube, &cookie),
+        );
+        assert!(!MaterialKey::from(&plain).phong);
+        assert_eq!(plain.phong_spec, Vec4::ZERO);
     }
 
     #[test]

@@ -33,5 +33,12 @@ struct SourceUniforms {
     detail_tint: vec4<f32>,
     // xy = TextureScroll on $basetexturetransform, texture units a second.
     base_scroll: vec4<f32>,
+    // $phong: x exponent constant (-1 = texture), y exponent factor, z boost,
+    // w flags (1 exponent texture bound, 2 base-alpha spec mask).
+    phong_spec: vec4<f32>,
+    // Resolved $phongtint (negative x = albedo tint by exponent texture green).
+    phong_tint: vec4<f32>,
+    // Encoded $phongfresnelranges ((mid-min)*2, mid, (max-mid)*2).
+    phong_fresnel: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> material: SourceUniforms;

@@ -150,6 +150,20 @@ pub struct SourceMaterial {
     /// xy = a TextureScroll on `$basetexturetransform`, texture units a second; zw unused.
     #[uniform(0)]
     pub(crate) base_scroll: Vec4,
+    /// `$phong`: x = exponent constant (−1 = texture), y = exponent factor, z = boost,
+    /// w = flags (1 = exponent texture bound, 2 = base-alpha spec mask). Zero without `$phong`.
+    #[uniform(0)]
+    pub(crate) phong_spec: Vec4,
+    /// `$phongtint` resolved (a negative red channel = albedo tint by exponent texture green).
+    #[uniform(0)]
+    pub(crate) phong_tint: Vec4,
+    /// Encoded `$phongfresnelranges` ((mid−min)·2, mid, (max−mid)·2).
+    #[uniform(0)]
+    pub(crate) phong_fresnel: Vec4,
+    /// The `$phongexponenttexture`; white when absent.
+    #[texture(23)]
+    #[sampler(24)]
+    pub(crate) phong_exponent: Handle<Image>,
     // The source fragment shader owns these buffers. Reserving them in the vertex stage
     // consumes Metal slots needed by skinned morph prepasses.
     /// Every eye's iris projection rows ([`crate::eyes::EYE_ROWS`]).
@@ -165,6 +179,8 @@ pub struct SourceMaterial {
     pub(crate) alpha: AlphaMode,
     pub(crate) two_sided: bool,
     pub(crate) write_z: bool,
+    /// `$phong` is defined: the material takes the `SOURCE_PHONG` pipeline variant.
+    pub(crate) phong: bool,
 }
 impl SourceMaterial {
     /// Returns a copy configured for alpha-blended `opacity` in `0.0..=1.0`.
@@ -228,6 +244,10 @@ impl Default for SourceMaterial {
             detail_params: Vec4::ZERO,
             detail_tint: Vec4::ONE,
             base_scroll: Vec4::ZERO,
+            phong_spec: Vec4::ZERO,
+            phong_tint: Vec4::ZERO,
+            phong_fresnel: Vec4::ZERO,
+            phong_exponent: Handle::default(),
             eye_rows: crate::eyes::EYE_ROWS,
             material_rows: crate::material_slots::MATERIAL_ROWS,
             light_rows: crate::material_slots::LIGHT_ROWS,
@@ -235,6 +255,7 @@ impl Default for SourceMaterial {
             alpha: AlphaMode::Opaque,
             two_sided: false,
             write_z: false,
+            phong: false,
         }
     }
 }

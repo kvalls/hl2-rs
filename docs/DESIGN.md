@@ -3799,6 +3799,67 @@ Not planned (recorded in the backlog row): GaussianNoise, Equals, ToggleTexture,
 
 Clock: `globals.time` keeps running while paused, as the water and refract scrolls already do; retail's curtime stops. Open question for the owner: bake every static `$basetexturetransform` into the shader instead of the mesh (fixes `$texture2transform` seeing the baked base transform, at the cost of a per-material uniform path for every material).
 
+## Phong specular on lit models (bounded plan, 2026-12-16)
+
+Backlog rank 14 and the "`$phong`, `$rimlight`, `$lightwarptexture`" row of
+docs/retail-differences.md (P1). Installed base-game census: 48 materials set
+`$phong 1`, with `$phongexponent`, `$phongboost`, `$phongtint`,
+`$phongfresnelranges`, `$phongalbedotint` and (4 materials)
+`$phongexponenttexture`. No base material sets `$rimlight`,
+`$diffusewarptexture` or `$lightwarptexture`, so those stay for a later pass.
+
+Retail path (Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp`
+routing `$phong` VertexLitGeneric to the skin shader, `skin_ps20b.fxc` and
+`common_vertexlitgeneric_dx9.h`): per light, `pow(saturate(R·L), exponent) *
+saturate(N·L) * color * atten` with R the view reflected about N, summed over
+the local lights, then `* specMask * fresnelRanges * phongBoost * tint`. The
+helper resolves the constants: exponent from `$phongexponent` (> 0) else the
+exponent texture's red channel (`1 + 149r`, or `1 + factor·r` with
+`$phongexponentfactor`); tint from `$phongtint`, where `[0 0 0]` means white,
+or the albedo lerped by the exponent texture's green channel when
+`$phongalbedotint` and a texture are present (sentinel −1); fresnel ranges
+encoded as `((mid−min)·2, mid, (max−mid)·2)` (default `[0 0.5 1]`); boost
+default 1. The spec mask is the bump normal texel's alpha, or the base alpha
+with `$basemapalphaphongmask` or no bump map (the skin fast path, which also
+ignores the exponent texture). The skin shader's flashlight specular, specular
+warp texture (`$phongwarptexture`, empty in the installed materials) and rim
+light are not in this slice.
+
+Slices:
+
+1. **Parse and upload.** `assets::phong::parse` resolves the SDK constants
+   into `MaterialData::phong` (plus the exponent texture image/path); the map
+   loader decodes the texture beside the envmap mask and the upload drains it
+   like the aux texture. Unit tests for every sentinel above.
+2. **Shader.** Three appended uniform vec4s (specular constants, tint, encoded
+   fresnel ranges), the exponent texture at bindings 23/24, and a
+   `SOURCE_PHONG` specialization added to `MaterialKey`, so non-phong lit
+   materials keep their existing pipelines. The fragment shader adds the
+   specular term in the lit-model branch only, with the eye vector from
+   `view.world_position` (the viewmodel camera sits at the origin in its draw
+   space, so the same vector serves both). No per-frame CPU work: all values
+   are material constants.
+3. **Bind on every path.** Map draws, late runtime models (`ModelCache`
+   upload/prebuild/strip) and the mesh-build lit branch bind the exponent
+   texture exactly like the studio normal; `plain_materials` leaves it unbound
+   (the fast-path exponent/mask then apply, as they do for normals).
+
+Verification: unit tests; an owned-install census test counting the materials
+that parse with phong on `d1_trainstation_02`; matched muted before/after
+captures of the plaza citizens (the visible `$phong` subjects) with the pixel
+diff confined to phong materials; frame-time comparison from the capture
+report (the term runs only in the new pipeline variant). Native side-by-side
+is **not tested** (no native macOS build). Remaining after this slice:
+flashlight specular, `$rimlight`, `$lightwarptexture`, `$phongwarptexture`.
+
+Status (2026-12-16): slices 1–3 done (MODLOG "Phong specular on lit models").
+Station 02 loads four `$phong` materials (viewmodel hands/SMG1, the Breen
+sheet, strider decals with an exponent texture), not the citizens, so the
+visible subjects are the viewmodel and Breen screens. The capture diff
+localizes to the SMG viewmodel at the sun-facing angle; the plaza angle is
+dominated by sky-scroll temporal noise. Remaining: flashlight specular,
+`$phongwarptexture`, `$rimlight`, `$lightwarptexture`.
+
 ## Studio lighting reference selection (2026-12-14)
 
 For the first fidelity pilot, verify the inputs before drawing conclusions from

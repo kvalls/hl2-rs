@@ -111,6 +111,7 @@ fn empty_uploaded() -> UploadedTextures {
         auxes: BTreeMap::new(),
         bumps2: BTreeMap::new(),
         details: BTreeMap::new(),
+        phong_exponents: BTreeMap::new(),
     }
 }
 

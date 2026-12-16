@@ -79,6 +79,21 @@ impl ModelCache {
             if let Some(p) = material.aux_path.as_deref() {
                 upload(material.aux.take(), p, true, false);
             }
+            let phong_path = material
+                .phong
+                .as_ref()
+                .and_then(|p| p.exponent_texture_path.clone());
+            if let Some(p) = phong_path {
+                upload(
+                    material
+                        .phong
+                        .as_mut()
+                        .and_then(|x| x.exponent_texture.take()),
+                    &p,
+                    true,
+                    false,
+                );
+            }
             if let Some(d) = &mut material.detail {
                 let key = d.gpu_key();
                 upload(d.texture.take(), &key, true, d.srgb);
@@ -185,6 +200,19 @@ pub(crate) fn prebuild_materials(
             true,
             false,
         );
+        let phong_path = material
+            .phong
+            .as_ref()
+            .and_then(|p| p.exponent_texture_path.clone());
+        convert(
+            material
+                .phong
+                .as_mut()
+                .and_then(|x| x.exponent_texture.take()),
+            phong_path.as_deref(),
+            true,
+            false,
+        );
         if let Some(d) = &mut material.detail {
             let key = d.gpu_key();
             convert(d.texture.take(), Some(&key), true, d.srgb);
@@ -210,6 +238,9 @@ pub(super) fn strip_pixels(material: &mut MaterialData) {
     }
     if let Some(d) = &mut material.detail {
         d.texture = None;
+    }
+    if let Some(p) = &mut material.phong {
+        p.exponent_texture = None;
     }
 }
 

@@ -13,6 +13,7 @@ mod loading_materials;
 pub(crate) mod modulate;
 pub use modulate::Modulate;
 pub(crate) mod names;
+pub(crate) mod phong;
 pub(crate) mod refract;
 pub(crate) mod reuse;
 pub(crate) mod self_illum;
@@ -186,6 +187,8 @@ pub struct MaterialData {
     pub base2: Option<(String, Arc<GpuImage>)>,
     /// `$detail` texture layer and blend mode/scale/factor/tint.
     pub detail: Option<detail::DetailData>,
+    /// VertexLitGeneric `$phong` specular constants and exponent texture (`phong`).
+    pub phong: Option<phong::PhongData>,
 }
 
 impl Default for MaterialData {
@@ -242,6 +245,7 @@ impl Default for MaterialData {
             two_texture: None,
             base2: None,
             detail: None,
+            phong: None,
         }
     }
 }
@@ -1414,6 +1418,55 @@ mod owned_frag_replay {
             );
         }
     }
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_trainstation_phong_materials_parse() {
+        let root = source_assets::install::discover().unwrap();
+        let loaded = super::load(&root, "hl2", "d1_trainstation_02").unwrap();
+        let phong = |name: &str| {
+            loaded
+                .materials
+                .get(name)
+                .and_then(|m| m.phong.as_ref())
+                .unwrap_or_else(|| panic!("{name} has no phong data"))
+        };
+        let names: Vec<&String> = loaded
+            .materials
+            .iter()
+            .filter(|(_, m)| m.phong.is_some())
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "models/Weapons/V_hand/v_hand_sheet",
+                "models/Weapons/V_smg1/v_smg1_sheet",
+                "models/breen/breen_sheet",
+                "models/combine_strider/striderdecalsheet",
+            ]
+        );
+        let hand = phong("models/Weapons/V_hand/v_hand_sheet");
+        assert_eq!(hand.exponent, 25.);
+        assert_eq!(hand.boost, 1.);
+        assert_eq!(hand.fresnel_ranges, [0.4, 0.4, 1.2]);
+        assert!(hand.exponent_texture_path.is_none());
+        let smg = phong("models/Weapons/V_smg1/v_smg1_sheet");
+        assert_eq!(smg.exponent, 45.);
+        assert_eq!(smg.boost, 2.);
+        assert_eq!(smg.fresnel_ranges, [7.6, 4., -6.]);
+        let strider = phong("models/combine_strider/striderdecalsheet");
+        assert_eq!(strider.exponent, -1.);
+        assert_eq!(strider.boost, 5.);
+        assert_eq!(
+            strider.exponent_texture_path.as_deref(),
+            Some("materials/models/combine_strider/striderphong.vtf")
+        );
+        assert!(
+            strider.exponent_texture.is_some(),
+            "exponent texture decoded"
+        );
+    }
+
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_frag_throws_follow_native_samples() {
