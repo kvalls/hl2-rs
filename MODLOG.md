@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-17 — O33 native timing and coordinator audit
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Corrected the O33 scheduler description and narrowed its fidelity
+  gate to NPC decision timing. No simulation changes.
+- Why — The quiet actor decision clock already exists. The previous gate
+  covered campaign coordinators without evidence of a scheduling dependency.
+- Tested how — Static PC server and SDK review, installed station BSP inspection,
+  [six macOS Metal diagnostics](docs/performance.md#o33-decision-timing-and-workload-audit-2026-12-17),
+  and `cargo test --locked -p hl2-simulation` with filters `ai::runtime::tests::`
+  and `ai::efficiency::` (73 passed, one ignored).
+- Result — No outstanding coordinator directly gates either fixture. Manhacks
+  made 142–143 decisions each across 995 ticks at all nonzero sweep counts.
+- Still broken or not tested — Native dispatch, Windows runtime, matched
+  profiling and O33 acceptance measures are **not tested**.
+- Next — Compare idle manhack wakeups, steering and first combat response.
+
 ## 2026-12-17 — Companion follow and lead
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

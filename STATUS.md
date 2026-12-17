@@ -12,9 +12,13 @@ ordinary campaign progression and Windows runtime are **not tested**.
 
 ## Optimisation readiness (2026-12-17)
 
-For O33, identify the coordinators exercised by the crowd and O32 sweep
-and compare native idle, distant and combat decision intervals. Retain the
-escort replay as a regression check. AI cadence remains unchanged.
+The [O33 timing audit](docs/performance.md#o33-decision-timing-and-workload-audit-2026-12-17)
+on `87056cb5` found no unfinished coordinator directly gating either workload.
+Quiet actors already defer decisions. All six packaged runs reached tick 1200.
+Only seven idle manhacks in the 100-spawn end sample mapped to slower base
+intervals before overrides. Compare native dispatch and wakeups through
+combat entry next. Native runtime and O33 performance measures are **not tested**.
+AI cadence remains unchanged.
 
 See the [dependency order](docs/optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
 A matched retail runtime is still needed for the O49 crossing comparison.

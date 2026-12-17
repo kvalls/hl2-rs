@@ -1,5 +1,121 @@
 # Performance measurements - 2026-10-05
 
+## O33 decision timing and workload audit (2026-12-17)
+
+**The remaining gate is NPC decision timing.** No unfinished map coordinator
+has a demonstrated effect on the decision clock in these two workloads.
+Keep ally behavior as a campaign gap and repeat the City 17 escort control
+after a scheduler change. O33 remains open.
+
+### Native timing evidence
+
+Static review of the owned PC server, cross-checked against Source SDK
+`game/server/ai_basenpc.cpp` (`NPCThink` and `UpdateEfficiency`), found
+two clocks. The manhack and base NPC virtual tables share the think,
+decision and efficiency entries. Manhacks have class-specific work inside
+the decision path. Citizens have an efficiency override.
+
+* A standard awake think checks a floating-point deadline before running
+  AI. Only a completed decision sets the next deadline. Movement, yaw and
+  animation work can continue between decisions. A custom next think
+  resets the standard decision deadline. Sleeping actors use a separate
+  dormant state.
+* The next standard think is scheduled for 100 ms if either movement or
+  decision efficiency is normal, otherwise 200 ms. Movement stays normal
+  in the potentially visible set (PVS) when facing the NPC or closer than
+  300 units, and with expanded client visibility.
+* The server rounds think times to the nearest tick. At 15 ms, 100 ms
+  rounds to seven ticks and 200 ms to thirteen. A 195 ms wake can still
+  be early for a 200 ms decision deadline. Rebalancing and the frame
+  budget can shift wakes further. The table gives requested delays,
+  **not measured retail decision rates**.
+
+Base decision delay in milliseconds, before overrides, from the server's
+27 entries. Each cell lists near / middle / far. Inside the PVS, ranges
+split at 600 and 2400 units with a normal floor below 180. Outside, they
+split at 300 and 1200. Facing means a positive forward dot product.
+
+| State | In PVS facing | In PVS turned away | Outside PVS |
+|---|---|---|---|
+| Idle | 100 / 200 / 200 | 200 / 200 / 400 | 400 / 600 / 600 |
+| Alert or script | 100 / 200 / 200 | 100 / 200 / 200 | 200 / 400 / 600 |
+| Combat | 100 / 100 / 200 | 100 / 200 / 200 | 100 / 200 / 400 |
+
+A recent attack under 150 ms forces normal. Attacks or damage under 200 ms,
+forced condition gathering, choreography, nearby danger sounds and visibility
+can further constrain the choice. The PC defaults enable efficiency, think
+rebalancing and frame limits with default-efficient off. Combat alone does
+not guarantee 100 ms. Live settings and actual native dispatch under load
+are **not tested**.
+
+### Packaged observations
+
+Revision `87056cb5`, Apple M1 Pro CPU/GPU, macOS Metal, 1920 × 1080,
+one muted background release run per fixture on `d1_trainstation_02`.
+All six reached tick 1200. These are simulation counts, with no performance
+comparison. The [quiet decision work](#source-style-npc-decision-cadence)
+already defers eligible stationary NPCs in `ai/runtime/decisions.rs`.
+Manhacks are excluded. Their steering has its own clock and their bodies
+advance every tick in `ai/runtime/manhacks.rs`.
+
+| O32 spawned | End idle / combat | Decisions per spawned actor, ticks 205–1200 | Slower base band at ready / end |
+|---|---|---|---|
+| 0 | 0 / 0 | — | 0 / 0 |
+| 10 | 2 / 8 | 142–143 | 3 / 2 |
+| 30 | 3 / 27 | 142–143 | 10 / 3 |
+| 60 | 10 / 50 | 142–143 | 20 / 7 |
+| 100 | 12 / 88 | 142–143 | 31 / 7 |
+
+All added manhacks were idle at ready. At 100, the 995-tick window
+contained 14,215 decisions. At end, all 88 combat actors mapped to 100 ms.
+Three idle actors mapped to 200 ms and four to 600 ms. These are snapshot
+candidates before overrides. They do not establish how long an actor was
+eligible or how much CPU time could be saved.
+
+The mixed fixture created 65 NPCs. Only 47 spawn IDs had decision records
+in the AI actor table. Of those, 37, 41 and 43 were in combat at ticks
+141, 670 and 1200. Only one actor in the entire AI table showed a longer
+interval at any of these samples, an alert headcrab at 200 ms at tick 670.
+Keep the 18 untracked spawns separate from decision-rate denominators.
+The mixed log also reported missing Barney and floor turret idle animations.
+
+### Coordinator scope
+
+* The installed map contains one `ai_speechfilter` targeting `npc_citizen`
+  with `NeverSayHello=1` and `IdleModifier=0`. Its native listener binds
+  talking NPCs. Ally speech events occurred, but the filter has no identified
+  role in choosing a decision interval. Retain speech as a regression check.
+* No `ai_goal_standoff`, `ai_battle_line`, `ai_ally_manager`, `ai_sound`,
+  `logic_compare`, follow or lead entities occur in the BSP or fixture
+  requests. No sampled escort was active. This does not exclude indirect
+  native creation. Danger sounds still matter independently of `ai_sound`.
+* Police goals, actbusy, a queue, relationships and script conditions are
+  present. All six reports register eight police goals and two actbusy
+  ranges. Keep those paths active. Registration alone cannot prove execution.
+
+### Reproduction and next check
+
+Use `scripts/checks/crowd_scaling.py` functions `fixture(count)` for each
+`COUNTS` value and `settings((1920, 1080))` for the settings file. Run each
+generated script and `test-inputs/performance-research/mixed-crowd.json`
+with the same settings via `HL2RS_SETTINGS` and the packaged executable
+using `--no-setup --background --mute --uncapped --map d1_trainstation_02
+--width 1920 --height 1080 --movement-script <script> --report <report>`.
+Join successful `gameplay.npc_spawns` requests by entity ID to each
+sample's `gameplay.ai.actors`. Exclude weapon drops. Subtract ready
+`decisions.count` from end for the same IDs. Reconstruct player-only
+visibility with the installed BSP visibility index from eye
+(-2020, -2680, 158), yaw 90, pitch -14, testing actor origin through
+origin +64 Z as in `eyes.rs`. Apply the base table to the sampled state.
+This estimate omits monitor views, expanded PVS and temporal overrides.
+
+Next compare native idle manhacks inside and outside PVS through the first
+combat transition. Record actual think and decision ticks, steering,
+damage and danger wakeups, first enemy acquisition and first hit. Preserve
+the escort control. Before accepting any O33 change, measure `npc_ai` per
+frame against population on both workloads and compare replay outcomes
+under matched host load. Those measures and Windows runtime are **not tested**.
+
 ## O4 render-thread attribution (2026-12-16)
 
 Apple M1 Pro, macOS Metal, trace build (`--profile` plus `trace-chrome`),
