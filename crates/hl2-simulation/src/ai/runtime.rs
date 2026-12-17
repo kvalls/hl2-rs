@@ -451,6 +451,7 @@ pub struct AiRuntime {
     /// StartActive ai_goal_assault entities were activated.
     #[serde(skip)]
     goals_started: bool,
+    escorts: goal_inputs::escort::Goals,
     /// aiscripted_schedule controllers that found their actor (m_bDidFireOnce).
     #[serde(skip)]
     scripted_fired: std::collections::BTreeSet<usize>,
@@ -709,6 +710,7 @@ impl AiRuntime {
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
             goals_started: false,
+            escorts: Default::default(),
             scripted_fired: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
@@ -812,7 +814,7 @@ impl AiRuntime {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
         self.play_delayed_sounds(scene);
-        self.inputs(world, scene, controller);
+        self.map_inputs(world, scene, controller, player);
         self.think_script_conditions(world, scene, physics, player);
         // PhysicsStep's gravity runs whether or not the NPC thinks (ai_disable).
         self.step_falls_and_links(world, scene, controller, physics, player);
@@ -1064,12 +1066,7 @@ impl AiRuntime {
             .and_then(|d| d.fire);
         let weapon_range = fire.map(|f| (f.min_range, f.max_range));
         let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
-        let is_cop = actor.class.cop().is_some() || actor.follows_player();
-        let command_goal = match &actor.class {
-            AiClass::Humanoid(h) => h.follow.as_ref().and_then(|f| f.command_goal),
-            _ => None,
-        };
-        let cop_target = actor.class.cop().and_then(|c| c.target_entity);
+        let target = actor.movement_target(scene, player);
         let airborne = !actor.on_ground();
         let innate_range = matches!(actor.class, AiClass::Headcrab(_))
             .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
@@ -1079,12 +1076,7 @@ impl AiRuntime {
             now,
             origin: scene.states[id].origin,
             enemy,
-            // SetTarget(player): the cop's target is the player while precriminal; an
-            // NPC enemy after SetTarget(GetEnemy()) in combat; a follower's is the player.
-            target: match cop_target {
-                Some(t) if t != PLAYER => scene.states.get(t).map(|s| s.origin),
-                _ => command_goal.or((is_cop && !player.noclip).then_some(player.feet)),
-            },
+            target,
             best_sound: None,
             player: (!player.noclip).then_some(player.feet),
             yaw: yaw_of(scene, id),

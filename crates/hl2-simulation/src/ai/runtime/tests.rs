@@ -1,6 +1,7 @@
 use super::*;
 use modkit_core::Entity;
 
+mod escort;
 mod scripting;
 mod squad_recall;
 

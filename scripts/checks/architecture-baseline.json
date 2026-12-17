@@ -124,7 +124,7 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2273,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2265,
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
   "crates/hl2-simulation/src/gameplay.rs": 2328,
   "crates/hl2-simulation/src/npc.rs": 1088,
@@ -303,7 +303,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 435,
   "hl2-debug": 152,
-  "hl2-simulation": 1196,
+  "hl2-simulation": 1207,
   "hl2-ui": 387,
   "modkit-core": 98,
   "source-assets": 168,

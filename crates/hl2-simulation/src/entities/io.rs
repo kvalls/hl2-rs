@@ -547,6 +547,10 @@ fn is_ai_input(class: &str, input: &str) -> bool {
                 | "inputshouldinspect"
                 | "disablespotlight"
         ),
+        "ai_goal_follow" | "ai_goal_lead" => {
+            matches!(input, "activate" | "deactivate" | "updateactors")
+                || (class == "ai_goal_lead" && matches!(input, "setsuccess" | "setfailure"))
+        }
         "ai_goal_assault" => matches!(
             input,
             "activate" | "deactivate" | "beginassault" | "updateactors"

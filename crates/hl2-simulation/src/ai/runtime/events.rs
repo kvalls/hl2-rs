@@ -57,10 +57,7 @@ impl AiRuntime {
             actor.npc.state = NpcState::Script;
             actor.npc.schedule = None;
         }
-        if let Some(key) = actor.goal.take() {
-            controller.cancel(key);
-            controller.forget(key);
-            scene.ai_forget_move(key);
+        if actor.stop_navigation(scene, controller) {
             // SCHED_SCENE_GENERIC's TASK_STOP_MOVING and TASK_SET_ACTIVITY ACT_IDLE: a scene
             // that takes a walking NPC without animating it itself leaves it idle.
             if !scene.script_animates(id) {

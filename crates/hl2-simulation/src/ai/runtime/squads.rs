@@ -32,7 +32,11 @@ impl AiActor {
     }
 
     fn citizen(&self) -> Option<&humanoid::follow::Follow> {
-        self.class.humanoid()?.follow.as_ref()
+        let h = self.class.humanoid()?;
+        if h.kind != (humanoid::Kind::Companion { citizen: true }) {
+            return None;
+        }
+        h.follow.as_ref()
     }
 
     fn order(&mut self, goal: Option<Vec3>) {

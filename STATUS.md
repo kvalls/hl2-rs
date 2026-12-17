@@ -1,13 +1,20 @@
 # STATUS
 
+## City 17 companion goals (2026-12-17)
+
+Release from `0424e8dd` plus this change, macOS Metal. Seven focused
+tests and five packaged checks passed. The [escort replay](docs/validation.md#companion-goals-2026-12-17)
+checks idle, approach, stop, cancellation, lead, arrival and explicit handoff.
+An isolated installed relay test on `d3_c17_10b` checks arrival deactivation.
+Earlier attempts retained the opening script or used obstructed or off-map
+positions. Use the checked y=7168 approach. Native comparison, dialogue,
+ordinary campaign progression and Windows runtime are **not tested**.
+
 ## Optimisation readiness (2026-12-17)
 
-Next P1 implementation is authored `ai_goal_follow` for O33. The installed
-`d3_c17_10a` and `d3_c17_09` both define `barney_follow_goal`. The latter
-also defines `barney_lead`. Extend the City 17 replay to check actual
-activation, follow distance, stopping and handoff against an inactive
-control. Squad membership alone cannot establish goal behavior. Compare
-native decision timing separately before changing AI intervals.
+For O33, identify the coordinators exercised by the crowd and O32 sweep
+and compare native idle, distant and combat decision intervals. Retain the
+escort replay as a regression check. AI cadence remains unchanged.
 
 See the [dependency order](docs/optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
 A matched retail runtime is still needed for the O49 crossing comparison.

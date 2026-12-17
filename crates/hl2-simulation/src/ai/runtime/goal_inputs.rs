@@ -8,6 +8,7 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
+pub(super) mod escort;
 pub(super) mod hint_groups;
 pub(super) use actbusy_queue::ActBusyGoals;
 mod set_relationship;
@@ -45,6 +46,10 @@ impl AiRuntime {
             }
             if e.class() == "ai_relationship" {
                 self.apply_relationship(world, scene, id, true);
+            }
+            // Spawn activation precedes any first-tick Deactivate from map I/O.
+            if matches!(e.class(), "ai_goal_follow" | "ai_goal_lead") {
+                self.escort_input(world, scene, id, "activate");
             }
             if matches!(
                 e.class(),
@@ -90,6 +95,10 @@ impl AiRuntime {
             }
             if input == "wake" && class.starts_with("npc_") {
                 self.wake_actor(target, scene);
+                continue;
+            }
+            if matches!(class, "ai_goal_follow" | "ai_goal_lead") {
+                self.escort_input(world, scene, target, &input);
                 continue;
             }
             if class == "ai_goal_assault" {

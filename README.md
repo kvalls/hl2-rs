@@ -341,6 +341,11 @@ physics. With cheats enabled, `ent_create item_battery`, `ent_create item_health
 `ent_create item_ammo_ar2` and `ent_create weapon_ar2` place them at the aim point.
 The plaza prop scaling runner and its measurements are in [docs/performance.md](docs/performance.md#o44-loose-props-on-the-train-station-plaza-2026-11-25).
 
+Companions can follow a player or named target and lead the player to a map
+goal. A [controlled City 17 replay](docs/validation.md#companion-goals-2026-12-17)
+covers Barney. Full formations, escort dialogue and ordinary campaign progression
+remain unverified.
+
 ## Fidelity work remaining
 
 This is not a completed rewrite of Source. [Retail differences](docs/retail-differences.md) lists what retail does that HL2-RS does not, by area, with content counts. Major gaps include squad strategy slots, AI gesture layers (move-and-shoot recoil, flinches), most other NPC classes and native-verified NPC navigation/combat, arsenal and prop-physics leftovers (STATUS "Deferred physics/arsenal leftovers": ropes, code-made fires (molotovs, extinguishers), ragdoll gibs, several native comparisons), recoil and muzzle-effect fidelity, exact prediction spread and shotgun pellet hull traces, drowning and the rest of the player damage pipeline (knockback, punch angles, time-based damage), vehicles, save/load, campaign state transfer, complete choreography movement/loops/subscenes/dialogue/lip sync, non-sound animation events/blends/layered gestures/IK/flexes, ragdoll fidelity (death animation velocity, prop_ragdoll map bodies, headcrab release, burning ragdolls), dynamic/animated PHY collision, moving-platform behavior and blocked-door handling. Scripted movement and parenting/attachments are incomplete. History/aux-power panels, zoom/convar gates and additional VGUI animation commands remain unfinished. Projectile collision/material response, relationship and damage filters, water rejection, guided targeting, dissolve visuals and explosion particles do not reproduce the full native behavior.

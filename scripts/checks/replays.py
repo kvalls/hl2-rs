@@ -951,6 +951,36 @@ def check_campaign_transfer():
         expect(f"{label} rounds", weapon["clip1"], 45)
 
 
+def check_escort():
+    """Exercise Barney's installed goals independently of the opening sequence."""
+    run = game("escort", "--map", "d3_c17_09", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-escort.json")
+
+    def sample(label, phase, schedule):
+        ai = run.sample(label)["gameplay"]["ai"]
+        actor = ai["actors"]["74"]
+        follow = actor["class"]["Humanoid"].get("follow") or {}
+        route = follow.get("authored") or {}
+        expect(label + " phase", route.get("phase"), phase)
+        expect(label + " schedule", actor["npc"]["schedule"], "SCHED_" + schedule)
+        if label == "handoff":
+            holds("lead released", "824" not in ai["escorts"]["active"])
+        return actor["origin"][:2]
+
+    start = sample("inactive", None, "IDLE_STAND")
+    moving = sample("following", "follow", "FOLLOWER_RUN")
+    close = sample("close", "follow", "FOLLOWER_STAND")
+    holds("approaches player", start[0] + 40 < moving[0] < close[0])
+    holds("stops in formation", 130 < math.dist(close, [8240, 7168]) <= 168)
+    cancelled = sample("cancelled", None, "IDLE_STAND")
+    holds("cancel stops navigation", math.dist(close, cancelled) < 1)
+    leading = sample("leading", "lead", "FOLLOWER_RUN")
+    arrived = sample("arrived", "arrived", "FOLLOWER_STAND")
+    holds("leads back to goal", arrived[0] < leading[0] < cancelled[0])
+    holds("within arrival radius", math.dist(arrived, [7808, 7232.46]) <= 64)
+    sample("handoff", "follow", "FOLLOWER_STAND")
+
+
 def check_campaign_squad():
     """Round trip with the map's own player squad and named companion."""
     run = game("campaign_squad", "--map", "d3_c17_10a", "--width", "1280", "--height", "720",
@@ -1373,7 +1403,7 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                     for suffix in ("", "-preview")) + ("bevy-menu-submenus", "bevy-menu-return", "bevy-menu-chapter-return",
                "bevy-menu-options-nonmodal", "bevy-menu-options-list",
                "bevy-menu-resolution-change", "bevy-options-keyboard-apply-resolution", "bevy-save-config",
-               "bevy-console", "bevy-console-map", "bevy-campaign", "bevy-campaign-transfer", "bevy-campaign-squad", "bevy-dev-overlay", "bevy-hud",
+               "bevy-console", "bevy-console-map", "bevy-escort", "bevy-campaign", "bevy-campaign-transfer", "bevy-campaign-squad", "bevy-dev-overlay", "bevy-hud",
                "bevy-menu-video-8k", "bevy-menu-resolution-stress",
                "bevy-menu-resolution-stress-windowed", "bevy-menu-video-portrait",
                "bevy-menu-video-keep-timeout", "bevy-menu-video-keep-ok", "bevy-menu-video-keep-escape",
@@ -2280,6 +2310,7 @@ CHECKS = [
     Check("console", check_console, "shared", real_time=True),
     Check("console_map", check_console_map, "shared"),
     Check("campaign", check_campaign, "shared"),
+    Check("escort", check_escort, "shared", "gameplay"),
     Check("campaign_squad", check_campaign_squad, "shared", "gameplay"),
     Check("campaign_transfer", check_campaign_transfer, "shared", "gameplay", real_time=True),
     Check("supply_physics", check_supply_physics, "shared", "gameplay", real_time=True),

@@ -34,6 +34,7 @@ REQUEST = REPO / "artifacts/replay-coords/request.txt"
 # The start map of the UI-check fixtures that place the player (replays.py runs them by hand);
 # `<game>:<map>` for a map outside hl2/.
 UI_MAPS = {
+    "bevy-escort": "d3_c17_09",
     "bevy-campaign-squad": "d3_c17_10a",
     "bevy-campaign-transfer": "d1_trainstation_01",
     "bevy-campaign": "d1_trainstation_01",

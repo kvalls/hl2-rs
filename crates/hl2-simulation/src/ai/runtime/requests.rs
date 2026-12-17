@@ -765,11 +765,7 @@ impl AiRuntime {
         controller: &mut Controller,
     ) {
         for (&id, actor) in self.actors.iter_mut() {
-            if let Some(key) = actor.goal.take() {
-                controller.cancel(key);
-                controller.forget(key);
-                scene.ai_forget_move(key);
-            }
+            actor.stop_navigation(scene, controller);
             actor.npc.schedule = None;
             actor.npc.enemy = None;
             if !scene.ai_scripted(id) {

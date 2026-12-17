@@ -1,0 +1,18 @@
+[
+ {"tick":1,"eye":[8240,7168,65],"yaw":180,"fly":false,"ui":[{"action":"command","command":"sv_cheats 1; notarget"}]},
+ {"tick":68,"ui":[{"action":"command","command":"ent_fire barney_seq CancelSequence; ent_fire barney_seq Kill"}]},
+ {"tick":75,"actions":[{"action":"actor_pose","target":"barney","origin":[7904,7168,1],"yaw":0}]},
+ {"tick":87,"label":"inactive"},
+ {"tick":90,"ui":[{"action":"command","command":"ent_fire barney_follow_goal Activate"}]},
+ {"tick":140,"label":"following"},
+ {"tick":240,"label":"close"},
+ {"tick":242,"ui":[{"action":"command","command":"ent_fire barney_follow_goal Deactivate"}]},
+ {"tick":260,"eye":[8144,7168,65],"label":"cancelled"},
+ {"tick":275,"ui":[{"action":"command","command":"ent_fire barney_lead Activate"}]},
+ {"tick":310,"label":"leading"},
+ {"tick":365,"eye":[8060,7168,65]},
+ {"tick":425,"eye":[7990,7168,65]},
+ {"tick":540,"label":"arrived"},
+ {"tick":550,"ui":[{"action":"command","command":"ent_fire barney_lead SetSuccess; ent_fire barney_follow_goal Activate"}]},
+ {"tick":575,"label":"handoff"}
+]

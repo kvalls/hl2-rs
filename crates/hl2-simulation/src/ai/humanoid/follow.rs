@@ -15,6 +15,7 @@ const WALK_TOLERANCE: f32 = 190.;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Follow {
+    pub authored: Option<Directive>,
     /// m_flTimeJoinedPlayerSquad; 0 for follow-only (`SF_CITIZEN_FOLLOW`) citizens.
     pub joined_at: f64,
     /// Whether the citizen has ever been in the player squad (m_bWasInPlayerSquad).
@@ -41,7 +42,24 @@ pub struct Follow {
     pub command_goal: Option<glam::Vec3>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Directive {
+    pub goal: usize,
+    pub phase: &'static str,
+    pub target: glam::Vec3,
+    pub tolerance: f32,
+    pub walk: f32,
+}
+
 impl Follow {
+    pub(crate) fn destination(&self) -> Option<glam::Vec3> {
+        self.command_goal
+            .or_else(|| self.authored.map(|d| d.target))
+    }
+    fn running(&self, distance: f32) -> bool {
+        self.command_goal.is_some() || distance > self.authored.map_or(WALK_TOLERANCE, |d| d.walk)
+    }
+
     /// CAI_FollowBehavior::CanSelectSchedule as citizens gate it
     /// (ShouldDeferToFollowBehavior): not in combat, no enemy in hand.
     pub fn can_select(&self, npc: &AiNpc, ctx: &Context) -> bool {
@@ -69,7 +87,7 @@ impl Follow {
             self.failed_attempts = 0;
             self.fail_started_at = None;
             Some("SCHED_FOLLOWER_STAND".into())
-        } else if self.command_goal.is_none() && dist <= WALK_TOLERANCE {
+        } else if !self.running(dist) {
             Some("SCHED_FOLLOWER_WALK".into())
         } else {
             Some("SCHED_FOLLOWER_RUN".into())
@@ -81,7 +99,8 @@ impl Follow {
             // AIF_COMMANDER slot, approximately one human hull radius.
             13. * 1.415
         } else {
-            FOLLOW_POINT_TOLERANCE
+            self.authored
+                .map_or(FOLLOW_POINT_TOLERANCE, |d| d.tolerance)
         }
     }
 
@@ -98,8 +117,7 @@ impl Follow {
         let close = target.distance(ctx.origin) <= self.tolerance();
         match (run, task) {
             (false, "TASK_GET_PATH_TO_TARGET") => {
-                let running =
-                    self.command_goal.is_some() || target.distance(ctx.origin) > WALK_TOLERANCE;
+                let running = self.running(target.distance(ctx.origin));
                 Some(if motor.path_to(target, running) {
                     TaskStatus::Complete
                 } else {

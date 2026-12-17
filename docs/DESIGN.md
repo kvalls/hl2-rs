@@ -1,5 +1,15 @@
 # Design
 
+## Authored follow and lead goals (2026-12-17)
+
+Use the AI input queue and existing actor matcher for activation, updates and
+cancellation. Keep authored movement separate from squad membership. Feed
+the current target and range into the existing follower schedules and navigator.
+Lead owns movement while active and yields it on completion. Separate arrival
+from success and retain local output wiring. Verify activation, moving targets,
+wait and retrieval, cancellation and output order with simulation tests and
+a packaged City 17 route. Keep decision intervals unchanged for O33.
+
 ## Campaign companion and prop transfer (2026-12-17)
 
 1. Snapshot live unparented companions and physics props only on a gameplay changelevel. Filter by the landmark PVS and the union of its named transition brushes. Require a positive volume test if visibility data is unavailable.

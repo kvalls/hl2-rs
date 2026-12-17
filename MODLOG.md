@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-17 — Companion follow and lead
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Routed authored companion goals through the existing navigator.
+  Added wait, retrieval, arrival, completion, cancellation and handoff checks.
+- Why — Map I/O dropped these goals, leaving an incomplete workload for O33.
+- Tested how — [Seven focused tests and five packaged checks](docs/validation.md#companion-goals-2026-12-17)
+  on macOS Metal, plus Windows cross-target Clippy.
+- Result — Barney stopped about 158 units from the player, then led to within
+  62 horizontal units of his goal. An installed arrival relay released the actor.
+- Still broken or not tested — Full formations, speech and visibility recovery
+  are incomplete. Ordinary play, native timing, Windows runtime and matched
+  before/after CPU timings are **not tested**. No cadence or rendering changes.
+- Next — Compare coordinator use and native decision timing for O33.
+
 ## 2026-12-17 — Prioritise direct optimisation dependencies
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

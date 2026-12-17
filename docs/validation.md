@@ -1,5 +1,44 @@
 # Local validation — 2026-10-05
 
+## Companion goals (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release from `0424e8dd` plus this change.
+Use the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation runtime::tests::escort -- --include-ignored
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='escort campaign_squad campaign_transfer campaign coverage' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,675 Rust tests (213 ignored), 169 Python
+tests, all four plugin selections, strict Clippy, formatting and architecture.
+Windows cross-target Clippy and all five packaged checks passed.
+Seven focused checks passed, including a ground sweep on `d3_c17_10b`.
+The isolated test uses the installed self-targeting `barney_lead_exit` and
+relay with a synthetic actor placed at the route end. One arrival and four
+relay connections fire, including the Deactivate that clears movement.
+The initial assertion counted only two outputs and missed three relay branches.
+
+The `escort` replay on `d3_c17_09` cancels the opening sequence and places
+Barney once at (7904, 7168, 1). Compare the idle control at tick 87 to the
+follow run at 140 and stop at 240 near x=8082, about 158 units from the
+player. Cancellation returns him to idle at 260. After lead activation he
+moves back toward (7808, 7232.46, 36) and stands within 64 horizontal units
+by 540. Manual success and explicit follow activation restore follow at 575.
+The replay moves the player in steps and suppresses enemy targeting.
+
+Rejected setups left Barney scripted, put the player outside at x=8360,
+started the gate scene at x=7840 or blocked the NPC hull near (7920, 7232).
+A ground sweep gave a clear start at y=7168. Ordinary play, native retail
+timing, full formation slots, speech, line-of-sight recovery and Windows
+runtime are **not tested**. No speech is queued, so OnArrivalDone fires with OnArrival.
+The packaged log still reports unrelated `point_hurt.Hurt`,
+`prop_dynamic.animation:idle_open` and `npc_sniper.EnableSniper` gaps
+and Bevy resource and audio probe warnings.
+
 ## Campaign entity transfer (2026-12-17)
 
 Apple M1 Pro CPU/GPU, macOS Metal, release build from `c3382375` plus this change.

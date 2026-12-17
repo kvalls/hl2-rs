@@ -181,7 +181,7 @@ impl Scene {
         })
     }
 
-    fn named_alive_entity(&self, world: &World, name: &str) -> Option<usize> {
+    pub(crate) fn named_alive_entity(&self, world: &World, name: &str) -> Option<usize> {
         if name.is_empty() {
             return None;
         }
