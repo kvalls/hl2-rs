@@ -896,6 +896,9 @@ def check_console_map():
     """`map` from the console: two direct loads, a missing map reported without losing the scene."""
     run = game("console_map", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-console-map.json")
+    history = run.campaign()["history"]
+    holds("direct loads start fresh", len(history) >= 3 and all(
+        h["direct"] is True and h["arrivals"] == [] for h in history))
     for what, ok, detail in console_map_witnesses(run.samples(), run.campaign(), run.loaded()):
         holds(what, ok, detail)
 
@@ -904,8 +907,77 @@ def check_campaign():
     """Level transitions d1_trainstation_01 > 02 > 03 through their triggers, inventory kept."""
     run = game("campaign", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-campaign.json")
+    first, second = (h for h in run.campaign()["history"] if not h["direct"])
+    holds("authored props crossed with bodies", any(a["class"] == "prop_physics" and a["active"]
+          and _vec3(a["velocity"]) for a in first["arrivals"]))
+    holds("first exit props stayed in station 02", all(
+        a["home"][0] != "d1_trainstation_01" for a in second["arrivals"]))
     for what, ok, detail in campaign_witnesses(run.samples(), run.campaign(), run.loaded()):
         holds(what, ok, detail)
+
+
+def check_campaign_transfer():
+    """Station 01 exit with a wounded citizen, a crate and two outside controls."""
+    run = game("campaign_transfer", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-campaign-transfer.json")
+    campaign = run.campaign()
+    expect("transition committed", run.sample("exit")["gameplay"]["transition"],
+           ["d1_trainstation_02", "trainstation_01_to_02"])
+    holds("station 02 installed", _ready_on(campaign, "d1_trainstation_02") and campaign["failures"] == [])
+    before = run.sample("before-change")["gameplay"]
+    spawned = {e.get("name") or e.get("request", {}).get("name"): e["entity"]
+               for e in before["npc_spawns"] if type(e.get("entity")) is int}
+    names = {"cross_ally", "cross_crate", "stay_ally", "stay_crate"}
+    expect("all four controls spawned", set(spawned) & names, names)
+    change, = (h for h in campaign["history"] if not h["direct"])
+    expect("correct landmark", change["landmark"], "trainstation_01_to_02")
+    arrivals = change["arrivals"]
+    expect("only inside controls arrived, once each",
+           sorted(a["name"] for a in arrivals if a["name"] in names), ["cross_ally", "cross_crate"])
+    by_name = {a["name"]: a for a in arrivals if a["name"] in names}
+    for name, position in (("cross_ally", [-4308, 4, -64]), ("cross_crate", [-4232, 12, -44])):
+        entity = by_name[name]
+        expect(f"{name} retained identity", entity["home"], ["d1_trainstation_01", spawned[name]])
+        holds(f"{name} active at landmark offset", entity["active"] is True and _vec3(entity["origin"])
+              and math.dist(entity["origin"], position) < 3, entity)
+    holds("crate has a physics body", _vec3(by_name["cross_crate"]["velocity"]))
+    ally = by_name["cross_ally"]
+    for label, actor in (("before-change", spawned["cross_ally"]), ("arrival", ally["id"]),
+                         ("after-change", ally["id"])):
+        game_state = run.sample(label)["gameplay"]
+        expect(f"{label} health", game_state["npc_health"][str(actor)], 17)
+        weapon = game_state["ai"]["actors"][str(actor)]["weapon"]
+        expect(f"{label} equipment", weapon["class"], "weapon_smg1")
+        expect(f"{label} rounds", weapon["clip1"], 45)
+
+
+def check_campaign_squad():
+    """Round trip with the map's own player squad and named companion."""
+    run = game("campaign_squad", "--map", "d3_c17_10a", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-campaign-squad.json")
+    campaign = run.campaign()
+    holds("returned without failures", _ready_on(campaign, "d3_c17_10a") and campaign["failures"] == [])
+    outward, back = (h for h in campaign["history"] if not h["direct"])
+    expect("out and back", [outward["to"], back["to"]], ["d3_c17_09", "d3_c17_10a"])
+    names = {"citizen1", "citizen2", "citizen3", "barney"}
+
+    def actors(change):
+        carried = [a for a in change["arrivals"] if a["name"] in names]
+        expect("each companion arrived once", sorted(a["name"] for a in carried), sorted(names))
+        holds("all companions active", all(a["active"] is True for a in carried))
+        return {a["name"]: a for a in carried}
+
+    away, home = actors(outward), actors(back)
+    for name in names:
+        expect(f"{name} original slot", away[name]["home"], ["d3_c17_10a", home[name]["id"]])
+        expect(f"{name} kept identity", home[name]["home"], away[name]["home"])
+    for label, ids in (("squad", home), ("in09", away), ("in10a", home), ("returned", home)):
+        state = run.sample(label)["gameplay"]
+        members = state["ai"]["squads"]["player_squad"]["members"]
+        expect(f"{label} player squad", sorted(members),
+               sorted(ids[n]["id"] for n in names if n != "barney"))
+        for name, hp in (("citizen1", 19), ("barney", 29)):
+            expect(f"{label} {name} health", state["npc_health"][str(ids[name]["id"])], hp)
 
 
 def check_dev_overlay():
@@ -1301,7 +1373,7 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                     for suffix in ("", "-preview")) + ("bevy-menu-submenus", "bevy-menu-return", "bevy-menu-chapter-return",
                "bevy-menu-options-nonmodal", "bevy-menu-options-list",
                "bevy-menu-resolution-change", "bevy-options-keyboard-apply-resolution", "bevy-save-config",
-               "bevy-console", "bevy-console-map", "bevy-campaign", "bevy-dev-overlay", "bevy-hud",
+               "bevy-console", "bevy-console-map", "bevy-campaign", "bevy-campaign-transfer", "bevy-campaign-squad", "bevy-dev-overlay", "bevy-hud",
                "bevy-menu-video-8k", "bevy-menu-resolution-stress",
                "bevy-menu-resolution-stress-windowed", "bevy-menu-video-portrait",
                "bevy-menu-video-keep-timeout", "bevy-menu-video-keep-ok", "bevy-menu-video-keep-escape",
@@ -2208,6 +2280,8 @@ CHECKS = [
     Check("console", check_console, "shared", real_time=True),
     Check("console_map", check_console_map, "shared"),
     Check("campaign", check_campaign, "shared"),
+    Check("campaign_squad", check_campaign_squad, "shared", "gameplay"),
+    Check("campaign_transfer", check_campaign_transfer, "shared", "gameplay", real_time=True),
     Check("supply_physics", check_supply_physics, "shared", "gameplay", real_time=True),
     Check("spawn_at", check_spawn_at, "shared", "gameplay", real_time=True),
     Check("debug_objectives", check_debug_objectives, "shared", "gameplay", real_time=True),

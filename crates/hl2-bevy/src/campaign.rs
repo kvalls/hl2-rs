@@ -24,6 +24,7 @@ struct Request {
     game: String,
     explicit_game: bool,
     landmark: String,
+    transfer: Option<hl2_simulation::campaign::Transfer>,
     direct: bool,
     /// Load as the main-menu background level (menu shown, HUD hidden).
     background: bool,
@@ -81,7 +82,8 @@ impl Campaign {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({"loading":self.job.as_ref().map(|j|&j.request.map),"loading_frames":self.loading_frames,"audio_reuse":self.audio_reuse.report(),
             "active_map":self.metadata["map"],"loaded_map":self.loaded_map.as_ref().map(|m| &m.map),"loaded_game":self.loaded_map.as_ref().map(|m| &m.game),"gameplay_ready":self.is_gameplay_ready(),"last_event":self.last_event.as_ref().map(|e| &e.map),"last_event_game":self.last_event.as_ref().map(|e| &e.game),"failures":self.failures,
-            "limitations":"landmark eye, inventory and global-state transfer; saved entity/AI state, full player transfer and complete campaign remain unfinished"})
+            "history":self.history,
+            "limitations":"Only companions and physics props transfer with the player. General save and restore and full campaign progression remain unfinished."})
     }
 }
 type Host<'w> = (
@@ -90,6 +92,7 @@ type Host<'w> = (
     ResMut<'w, ui_host::Console>,
     ResMut<'w, gameplay::Gameplay>,
     ResMut<'w, simulation::Simulation>,
+    Option<ResMut<'w, crate::visibility::SourceVisibility>>,
     Option<Res<'w, crate::audio::deferred::PendingAudio>>,
     Option<Res<'w, crate::audio::Audio>>,
     Option<Res<'w, crate::TextureCaps>>,
@@ -127,6 +130,7 @@ fn next_map_request(
                 explicit_game,
                 map,
                 landmark: String::new(),
+                transfer: None,
                 direct: true,
                 background,
             }
@@ -139,6 +143,7 @@ fn next_map_request(
                     .unwrap_or_else(|| source_assets::install::BASE_GAME.to_owned()),
                 explicit_game: true,
                 landmark,
+                transfer: None,
                 direct: false,
                 background: false,
             })
@@ -155,6 +160,7 @@ fn start_or_continue_job(
         &mut gameplay::Gameplay,
         &mut simulation::Simulation,
     ),
+    visibility: Option<&mut crate::visibility::SourceVisibility>,
     audio: (
         Option<&crate::audio::Audio>,
         Option<&crate::audio::deferred::PendingAudio>,
@@ -165,15 +171,95 @@ fn start_or_continue_job(
         loading::preserve_gameplay_request(&job.request, ui);
         return true;
     }
-    let Some(request) = next_map_request(options, campaign, ui, game) else {
+    let Some(mut request) = next_map_request(options, campaign, ui, game) else {
         return false;
     };
+    if !request.direct {
+        let mut visibility = visibility;
+        let rows = hl2_simulation::campaign::landmark(&game.world, &request.landmark)
+            .and_then(|p| visibility.as_deref_mut()?.actor_rows([p]));
+        request.transfer = hl2_simulation::campaign::Transfer::capture(
+            &game.world,
+            &game.scene,
+            &game.ai,
+            &sim.physics,
+            &request.landmark,
+            |low, high| {
+                Some(
+                    visibility
+                        .as_deref_mut()?
+                        .actor_visible(rows.as_ref()?, low, high),
+                )
+            },
+        );
+    }
     loading::activate_request(request, options, campaign, ui, game, sim, audio)
+}
+
+fn ready_map(
+    campaign: &mut Campaign,
+    ui: &mut ui_host::Console,
+    sim: &mut simulation::Simulation,
+    options: &Options,
+) -> Option<(Job, assets::LoadedMap)> {
+    let (job, result) = loading::completed(campaign, ui)?;
+    if job.result.cancel.cancelled() {
+        return None;
+    }
+    if loading::superseded(&job.request, ui) {
+        if let Err(error) = result {
+            ui.source.log(&error);
+            campaign.failures.push(error);
+        }
+        return None;
+    }
+    let loaded = match result {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            loading::failed(&job.request, error, options, campaign, ui, sim);
+            return None;
+        }
+    };
+    Some((job, loaded))
+}
+
+fn arrival_report(loaded: &assets::LoadedMap) -> Vec<serde_json::Value> {
+    let game = &loaded.gameplay;
+    game.scene
+        .arrivals
+        .iter()
+        .map(|(&id, home)| {
+            let entity = &loaded.world.entities[id];
+            let state = &game.scene.states[id];
+            let body = loaded
+                .physics
+                .as_ref()
+                .and_then(|p| p.body_state(p.entity_body(id)?));
+            serde_json::json!({
+                "id":id,"home":home,"class":entity.class(),"name":entity.get("targetname"),
+                "origin":body.as_ref().map_or(state.origin, |b| b.position).to_array(),
+                "velocity":body.map(|b| b.velocity.to_array()),"value":state.value,
+                "weapon":game.ai.weapon_class(id),"squad":game.ai.actors.get(&id).and_then(|actor| actor.squad.as_deref()),
+                "active":state.is_visible() && !state.dead()
+            })
+        })
+        .collect()
 }
 
 pub fn poll(
     mut commands: Commands,
-    (options, mut campaign, mut ui, mut game, mut sim, pending_audio, audio, texture_caps, backlog): Host,
+    (
+        options,
+        mut campaign,
+        mut ui,
+        mut game,
+        mut sim,
+        mut visibility,
+        pending_audio,
+        audio,
+        texture_caps,
+        backlog,
+    ): Host,
     mut assets: StartupAssets,
     old_draws: Query<Entity, With<MapOwned>>,
     mut windows: Query<&mut CursorOptions, With<PrimaryWindow>>,
@@ -197,36 +283,13 @@ pub fn poll(
     if !start_or_continue_job(
         &options,
         (&mut campaign, &mut ui, &mut game, &mut sim),
+        visibility.as_deref_mut(),
         audio,
     ) {
         return;
     }
-    let Some((job, result)) = loading::completed(&mut campaign, &mut ui) else {
+    let Some((job, mut loaded)) = ready_map(&mut campaign, &mut ui, &mut sim, &options) else {
         return;
-    };
-    if job.result.cancel.cancelled() {
-        return;
-    }
-    if loading::superseded(&job.request, &mut ui) {
-        if let Err(error) = result {
-            ui.source.log(&error);
-            campaign.failures.push(error);
-        }
-        return;
-    }
-    let mut loaded = match result {
-        Ok(loaded) => loaded,
-        Err(error) => {
-            loading::failed(
-                &job.request,
-                error,
-                &options,
-                &mut campaign,
-                &mut ui,
-                &mut sim,
-            );
-            return;
-        }
     };
     let previous_eye = glam::Vec3::from_array(sim.eye().to_array());
     let eye = arrival_eye(
@@ -239,7 +302,7 @@ pub fn poll(
     loading::carry_state(&job.request, &mut loaded, &mut game);
     loaded.gameplay.consume_attacks();
     campaign.history.push(serde_json::json!({"from":game.world.name,"to":loaded.world.name,"direct":job.request.direct,"landmark":job.request.landmark,
-        "previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));
+        "arrivals":arrival_report(&loaded),"previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));
     loading::record_loaded(&mut campaign, &loaded, &job);
     ui.exec_vfs = Some(loaded.vfs.clone());
     for entity in &old_draws {

@@ -50,6 +50,7 @@ pub(crate) struct LoadInput<'a> {
 }
 #[derive(Default)]
 pub(crate) struct LoadMode {
+    pub transfer: Option<hl2_simulation::campaign::Transfer>,
     pub background: bool,
     pub cancel: super::work::Cancellation,
     pub audio_reuse: Arc<crate::audio::reuse::AudioReuse>,
@@ -108,7 +109,7 @@ pub(super) fn load_with_extra_npcs(
     )
 }
 
-pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
+pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap> {
     let LoadInput {
         root,
         game,
@@ -126,12 +127,13 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     let vfs = Arc::new(vfs);
     progress.report(0.35, "LoadingProgress_PrecacheWorld");
     let PreparedWorld {
+        arrivals,
         world,
         decal_layers,
         model_report,
         weapon_models,
         decal_errors,
-    } = prepare_world(&bsp, &vfs, map, config, &mut timing, &mode)?;
+    } = prepare_world(&bsp, &vfs, map, config, &mut timing, &mut mode)?;
     progress.report(0.50, "LoadingProgress_SignonDataLocal");
     // The player weapons the map's NPCs carry load with the map, as retail creates (and
     // precaches, viewmodel included) their weapon entities then: a dropped one can be picked
@@ -151,7 +153,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         (cubemaps, cubemap_errors),
         mut effects,
         aux,
-        physics,
+        mut physics,
         (audio, pending_audio),
         shadow_receivers,
     ) = load_map_resources(
@@ -163,6 +165,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         progress,
         &mut timing,
     )?;
+    arrivals.restore(&world, &mut gameplay.scene, &mut gameplay.ai, &mut physics);
     let (details, ropes, water) =
         load_world_decor(&vfs, &mut bsp, &world, &materials, config, &mut timing);
     let volume_fog = super::water::volume_fog(&bsp, &vfs, &materials, hdr);
@@ -314,6 +317,7 @@ fn parallel_resources(
 }
 
 struct PreparedWorld {
+    arrivals: hl2_simulation::campaign::Arrivals,
     decal_layers: Vec<super::DecalLayer>,
     world: World,
     model_report: models::ModelReport,
@@ -326,7 +330,7 @@ fn prepare_world(
     map: &str,
     config: &hl2_ui::config::Config,
     timing: &mut Timings,
-    mode: &LoadMode,
+    mode: &mut LoadMode,
 ) -> Result<PreparedWorld> {
     mode.cancel.check()?;
     let mut world = bsp.world(map).context("decode Source world")?;
@@ -345,6 +349,11 @@ fn prepare_world(
     hl2_simulation::ai::spawn::append_required_pool(&mut world, extras);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
+    let arrivals = mode
+        .transfer
+        .take()
+        .map(|t| t.prepare(&mut world))
+        .unwrap_or_default();
     let commentary_enabled = config.gameplay.commentary;
     if commentary_enabled {
         hl2_simulation::commentary::append_world_commentary(&mut world, vfs, map);
@@ -362,6 +371,7 @@ fn prepare_world(
         .collect();
     timing.mark("models");
     Ok(PreparedWorld {
+        arrivals,
         decal_layers,
         world,
         model_report,

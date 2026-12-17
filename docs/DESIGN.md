@@ -1,5 +1,13 @@
 # Design
 
+## Campaign companion and prop transfer (2026-12-17)
+
+1. Snapshot live unparented companions and physics props only on a gameplay changelevel. Filter by the landmark PVS and the union of its named transition brushes. Require a positive volume test if visibility data is unavailable.
+2. Resolve the destination landmark on the map worker. Apply the same offset as the player before model and collision preparation. Reuse compatible global or returning authored identities and preserve destination wiring. Rebuild local references and restore health, equipment, squad and body motion. Discard the snapshot on failure or cancellation.
+3. Check positive and negative membership, missing landmarks, duplicate prevention on return, direct loads and a packaged crossing. Keep general save/restore, arbitrary parent graphs, native comparison and O49 performance measurements separate.
+
+A returning entity reuses its original map slot when the class and Hammer ID agree. A matching global needs a compatible destination. A uniquely named Barney or Alyx can reuse the destination actor and its local outputs. Release a returning point-template child independently so a new-game loadout stays dormant. The City 17 round trip exposed this distinction. See [validation](validation.md#campaign-entity-transfer-2026-12-17).
+
 ## NPC scripting state (2026-12-17)
 
 Keep map scripting and permission to speak on each scene entity. Source SDK

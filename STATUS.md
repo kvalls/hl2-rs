@@ -1,5 +1,19 @@
 # STATUS
 
+## Campaign entity transfer (2026-12-17)
+
+Release package from `c3382375` plus the transfer changes passed the
+[station and City 17 checks](docs/validation.md#campaign-entity-transfer-2026-12-17).
+The station test uses two inside and two outside controls. The City test uses
+three authored squad members and Barney in both directions. An early exit
+preceded startup and a later return left all four dormant until the loader
+released only their template slots. The final captures and state checks pass.
+
+Next P1 step is a native comparison of the same crossings, including a squad
+member outside the volume with and without a route to the player. Global
+ownership, parented props and full backtracking state remain open. O49 stays
+gated. Windows runtime, native retail and interactive play **not tested**.
+
 ## NPC scripting and review follow-up (2026-12-17)
 
 Integrated `23593236` and `f01198b5` after reviewing the overlapping draft.

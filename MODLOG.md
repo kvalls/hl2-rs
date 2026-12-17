@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-17 — Campaign companion and prop persistence
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Snapshot eligible entities at the exit landmark, prepare destination
+  models on the map worker and restore health, equipment, squads and body motion.
+  Reuse returning slots and release individual template children.
+- Why — Map replacement discarded companions and props. A round trip also left
+  the squad hidden behind new-game template logic.
+- Tested how — [Commands and evidence](docs/validation.md#campaign-entity-transfer-2026-12-17)
+  on Apple M1 Pro CPU/GPU, macOS Metal.
+- Result — Workspace validation, Windows cross-check and six packaged checks
+  passed. Three squad members and Barney returned with the original identities.
+  Outside controls stayed behind. No per-frame pass added.
+- Still broken or not tested — General saves, global ownership and special follower
+  routing remain open. Native comparison, Windows runtime, ordinary play and O49
+  timing **not tested**.
+- Next — Match both crossings to retail and check routed followers before O49.
+
 ## 2026-12-17 — NPC scripting and review follow-up
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

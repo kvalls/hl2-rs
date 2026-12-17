@@ -110,7 +110,7 @@ pub(super) fn activate_request(
 }
 
 pub(super) fn begin(
-    request: Request,
+    mut request: Request,
     options: &crate::Options,
     ui: &mut ui_host::Console,
     game: &crate::gameplay::Gameplay,
@@ -119,7 +119,7 @@ pub(super) fn begin(
 ) -> Result<super::Job, String> {
     sim.background_audio_pending = false;
     let started = std::time::Instant::now();
-    let result = spawn_worker(&request, options, ui, game, reuse, allow_bc_textures)?;
+    let result = spawn_worker(&mut request, options, ui, game, reuse, allow_bc_textures)?;
     sim.notify_loading(ui, &request.map, request.background, None);
     start(&request, ui);
     sim.loading = true;
@@ -131,13 +131,14 @@ pub(super) fn begin(
 }
 
 pub(super) fn spawn_worker(
-    request: &Request,
+    request: &mut Request,
     options: &crate::Options,
     ui: &ui_host::Console,
     game: &crate::gameplay::Gameplay,
     audio_reuse: std::sync::Arc<crate::audio::reuse::AudioReuse>,
     allow_bc_textures: bool,
 ) -> Result<super::ResultSlot, String> {
+    let transfer = request.transfer.take();
     let map = request.map.clone();
     let map_game = request.game.clone();
     let root = options.game.clone();
@@ -176,6 +177,7 @@ pub(super) fn spawn_worker(
                 cancel,
                 audio_reuse,
                 allow_bc_textures,
+                transfer,
                 extra_npc_classes,
                 extra_weapons,
                 extra_npc_weapons,
@@ -495,6 +497,7 @@ mod tests {
             game: "hl2".into(),
             explicit_game: true,
             landmark: String::new(),
+            transfer: None,
             direct: true,
             background,
         }

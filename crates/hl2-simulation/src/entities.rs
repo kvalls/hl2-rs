@@ -370,6 +370,8 @@ pub fn metropolice_idle_activity(entity: &Entity) -> &'static str {
 #[derive(Default)]
 pub struct Scene {
     pub states: Vec<State>,
+    /// Original map and slot for entities brought across a landmark.
+    pub arrivals: BTreeMap<usize, (String, usize)>,
     /// KeyValues set at runtime by AddOutput, by (entity, lowercase key).
     pub keyvalue_overrides: BTreeMap<(usize, String), String>,
     /// Bumped by each SetLightingOrigin/SetLightingOriginHack input that changes a model's

@@ -26,6 +26,11 @@ pub(super) const SF_CITIZEN_FOLLOW: u32 = 1 << 16;
 pub(super) const SF_CITIZEN_MEDIC: u32 = 1 << 17;
 
 impl AiActor {
+    /// Membership can change between spawn and a level transition.
+    pub(crate) fn transition_squad(&self) -> Option<&str> {
+        self.squad.as_deref().or(self.squad_name.as_deref())
+    }
+
     fn citizen(&self) -> Option<&humanoid::follow::Follow> {
         self.class.humanoid()?.follow.as_ref()
     }
@@ -83,18 +88,26 @@ impl AiRuntime {
                 }
                 continue;
             }
-            if actor.squad.is_none() && state.visible {
-                if let Some(name) = actor.squad_name.clone() {
-                    if name == PLAYER_SQUAD_NAME {
-                        self.join_player_squad(world, scene, id);
-                    } else {
-                        self.add_to_squad(id, &name, scene.time);
-                    }
-                }
-            }
+            self.init_squad(world, scene, id);
         }
         self.update_player_squad(world, scene, physics, player);
         self.commander_update(world, scene, physics, controller, player);
+    }
+
+    pub(crate) fn init_squad(&mut self, world: &World, scene: &mut Scene, id: usize) {
+        let Some(actor) = self.actors.get(&id) else {
+            return;
+        };
+        let state = &scene.states[id];
+        if actor.squad.is_none() && state.visible {
+            if let Some(name) = actor.squad_name.clone() {
+                if name == PLAYER_SQUAD_NAME {
+                    self.join_player_squad(world, scene, id);
+                } else {
+                    self.add_to_squad(id, &name, scene.time);
+                }
+            }
+        }
     }
 
     /// CAI_Squad::AddToSquad: join in order; a later member learns the first member's

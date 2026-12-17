@@ -34,6 +34,8 @@ REQUEST = REPO / "artifacts/replay-coords/request.txt"
 # The start map of the UI-check fixtures that place the player (replays.py runs them by hand);
 # `<game>:<map>` for a map outside hl2/.
 UI_MAPS = {
+    "bevy-campaign-squad": "d3_c17_10a",
+    "bevy-campaign-transfer": "d1_trainstation_01",
     "bevy-campaign": "d1_trainstation_01",
     "bevy-console": "d1_trainstation_02",
     "bevy-console-map": "d1_trainstation_02",
@@ -54,6 +56,8 @@ UI_MAPS = {
 # Level changes a fixture causes without a console `map` command: fixture -> {tick: map}; a
 # placement at or after the tick is on the new map.
 MAP_CHANGES: dict[str, dict[int, str]] = {
+    "bevy-campaign-squad": {55: "d3_c17_09", 83: "d3_c17_10a"},
+    "bevy-campaign-transfer": {101: "d1_trainstation_02"},
     "bevy-campaign": {101: "d1_trainstation_02", 151: "d1_trainstation_03"},
 }
 # Placements outside the playable space on purpose: (fixture, step tick) -> why.

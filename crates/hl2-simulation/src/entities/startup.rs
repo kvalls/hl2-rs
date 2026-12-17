@@ -383,6 +383,37 @@ impl Scene {
             }
         }
     }
+    /// A returning actor may occupy a slot normally released by OnNewGame. Do
+    /// not trigger the maker or spawn its other children during changelevel.
+    pub(crate) fn release_arrival(&mut self, world: &World, id: usize) {
+        let mut held = None;
+        for children in self.templates.values_mut() {
+            if let Some(index) = children.iter().position(|&(child, ..)| child == id) {
+                held.get_or_insert(children.remove(index));
+            }
+        }
+        if let Some(child) = held {
+            self.release_template_children(world, &[child]);
+        }
+    }
+
+    pub(super) fn release_template_children(
+        &mut self,
+        world: &World,
+        children: &[(usize, bool, bool)],
+    ) {
+        for &(child, visible, enabled) in children {
+            let state = &mut self.states[child];
+            state.killed = false;
+            state.visible = visible;
+            state.enabled = enabled;
+        }
+        for &(child, ..) in children {
+            self.spawn_set_piece(world, child);
+            self.setup_parent_for(world, child);
+        }
+    }
+
     /// CPointTemplate removes its Template01..16 entities at map spawn unless spawnflag 1
     /// ("don't remove template entities") is set; they are created by ForceSpawn.
     pub(super) fn hold_template_children(&mut self, world: &World) {

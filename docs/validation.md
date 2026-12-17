@@ -1,5 +1,57 @@
 # Local validation — 2026-10-05
 
+## Campaign entity transfer (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release build from `c3382375` plus this change.
+Reproduce with the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation campaign::
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='campaign_squad campaign_transfer campaign console_map coverage spawn_at' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,669 Rust tests (212 ignored), 169 Python tests,
+all four plugin selections, strict Clippy, formatting and architecture. Windows
+cross-target Clippy passed. The six campaign unit tests include matching brush
+union, unavailable visibility, missing landmarks, exclusion of dead actors,
+global matching, separate template children and a same-name prop round trip
+with damage, rotation, velocity, spin and disabled motion.
+
+All six selected checks passed. Read `render.presentation.campaign.history`
+for the installed entities and the labelled samples for subsequent AI state.
+
+- Station 01 to 02 at tick 100 moved the player and entities by (-1152, 0, 0).
+  The ordinary scripted route carried 38 authored props. None followed through
+  the distant station 03 exit. Direct console loads had no arrivals.
+  The controlled run added a citizen at (-3156, 4, -55) and a crate at
+  (-3080, 12, -40). They settled and arrived near (-4308, 4, -64) and
+  (-4232, 12, -44). The citizen retained 17 health and 45 SMG rounds through
+  tick 160. Both outside controls spawned and stayed behind. The final image
+  shows the armed citizen and crate.
+- City 17 used the map's own new-game template. At tick 54 the player entered
+  the exit at eye (-4192, 6788, 65) on `d3_c17_10a`. The squad moved from slots
+  258–260 to 1280–1282 on `d3_c17_09`. Barney moved from 849 to 74.
+  Crossing back at (9232, 7108, 65) on tick 82 restored the original slots.
+  At tick 140 the squad still had three members. Citizen 1 retained 19 health
+  and Barney 29. The image shows the three-member follow panel.
+
+Rejected evidence included a blurred station capture, two invalid spawn
+coordinates and an unsupported squad option that prevented the citizen spawn.
+The first City exit at tick 12 preceded the map's 0.2 s startup logic. Delaying
+it revealed all four actors stayed dormant on return until template release was
+fixed. The final fixtures allow startup and camera settling. Existing startup
+resource and unsupported animation and `point_hurt.Hurt` warnings remain.
+
+These were muted, scripted Rust runs. Native retail, interactive campaign play,
+Windows runtime, audible continuity and O49 performance measures **not tested**.
+The installed macOS retail launcher is 32-bit. Static server evidence and Source
+SDK `game/server/triggers.cpp` informed selection. Special outside-volume
+companion routing, parent graphs, arbitrary AI schedules and persistent changes
+to entities left behind are outside this implementation.
+
 ## NPC scripting and review follow-up (2026-12-17)
 
 On Apple M1 Pro CPU/GPU, macOS Metal, release package from `f01198b5`

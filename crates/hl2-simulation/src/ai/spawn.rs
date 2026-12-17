@@ -417,15 +417,7 @@ pub fn instantiate_angles(
 ) -> (modkit_core::Entity, Option<modkit_core::ModelInstance>) {
     let mut entity = world.entities[template].clone();
     entity.properties.retain(|(k, _)| k != POOL_KEY);
-    for (key, value) in [
-        ("origin", format!("{} {} {}", origin.x, origin.y, origin.z)),
-        ("angles", format!("{} {} {}", angles.x, angles.y, angles.z)),
-    ] {
-        entity
-            .properties
-            .retain(|(k, _)| !k.eq_ignore_ascii_case(key));
-        entity.properties.push((key.into(), value));
-    }
+    set_pose(&mut entity, origin, angles);
     let instance = world
         .model_instances
         .iter()
@@ -438,6 +430,17 @@ pub fn instantiate_angles(
             ..i.clone()
         });
     (entity, instance)
+}
+pub(crate) fn set_pose(entity: &mut modkit_core::Entity, origin: Vec3, angles: Vec3) {
+    for (key, value) in [
+        ("origin", format!("{} {} {}", origin.x, origin.y, origin.z)),
+        ("angles", format!("{} {} {}", angles.x, angles.y, angles.z)),
+    ] {
+        entity
+            .properties
+            .retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+        entity.properties.push((key.into(), value));
+    }
 }
 /// The first unused pooled entity of an overlay entry (a class or citizen variant).
 pub fn free_slot(

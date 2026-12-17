@@ -167,7 +167,7 @@ impl Scene {
     }
 
     /// A box (center, half extents) overlapping the entity's brush model.
-    pub(super) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
+    pub(crate) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
         let Some(model) = self.brush_model(world, id) else {
             return false;
         };
