@@ -1,5 +1,17 @@
 # STATUS
 
+## Optimisation readiness (2026-12-17)
+
+Next P1 implementation is authored `ai_goal_follow` for O33. The installed
+`d3_c17_10a` and `d3_c17_09` both define `barney_follow_goal`. The latter
+also defines `barney_lead`. Extend the City 17 replay to check actual
+activation, follow distance, stopping and handoff against an inactive
+control. Squad membership alone cannot establish goal behavior. Compare
+native decision timing separately before changing AI intervals.
+
+See the [dependency order](docs/optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
+A matched retail runtime is still needed for the O49 crossing comparison.
+
 ## Campaign entity transfer (2026-12-17)
 
 Release package from `c3382375` plus the transfer changes passed the
@@ -9,7 +21,7 @@ three authored squad members and Barney in both directions. An early exit
 preceded startup and a later return left all four dormant until the loader
 released only their template slots. The final captures and state checks pass.
 
-Next P1 step is a native comparison of the same crossings, including a squad
+Next check for O49 is a native comparison of the same crossings, including a squad
 member outside the volume with and without a route to the player. Global
 ownership, parented props and full backtracking state remain open. O49 stays
 gated. Windows runtime, native retail and interactive play **not tested**.

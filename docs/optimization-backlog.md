@@ -48,6 +48,23 @@ item that names it.
 Items not listed here (O6, O10, O40, O46, O53...) do not touch those areas;
 Vehicles, Set-piece spawners and NPC scripting state currently gate no optimisation item.
 
+### Fidelity work order for optimisation readiness (2026-12-17)
+
+Prioritise direct dependencies of measured candidates, then shared prerequisites.
+Keep the existing P levels. This order applies to fidelity work. Independent
+profiling can proceed whenever its own evidence requirements are met.
+
+| Order | Fidelity work | What it enables |
+|---|---|---|
+| 1 | Ally coordination and native AI decision timing. Start with authored follow and lead in City 17. Compare activation, movement, stopping and goal completion with an inactive control. Establish decision intervals for idle, distant and fighting NPCs separately. | **O33** is the only item in the measured top five with a listed fidelity gate. Verify which coordinators the crowd and O32 sweep actually exercise before tuning intervals. |
+| 2 | Water and refraction. Verify the underwater overlay and 3D sky reflections, then check glass and shield distortion in motion and the installed material variants they use. | **O55, O1, O3** share these prerequisites. O55 still needs focused GPU measurements. |
+| 3 | Bumped diffuse lighting and model reflections. Check animated seams, brightness and the plaza light against matched views. | **O1, O3** also depend on this work. Establish per-pass GPU cost for O1 before revisiting pacing in O3. |
+| 4 | Compare the station and City 17 crossings to native play. Resolve differences that change the carried population or the first playable frame. | **O49** gates only its changelevel measure on this comparison. Console loads can be measured independently. |
+
+The rendering items also need foreground captures. Move the O49 comparison up
+when native access is available. Vehicles and unrelated campaign work stay
+on the retail backlog. Revisit this order when evidence or dependencies change.
+
 ## 2026-12-16 re-rank
 
 The HEAD baselines were refreshed on 2026-12-16 (`dfd8b7a0`; [measurements](performance.md#head-baseline-reprofile-2026-12-16-o1o4)): static spawn `frame_total` 17.32 ms mean with `render_graph` 15.33; `quiet.json` 17.32 / 15.30; `mixed-crowd.json` 33.02 / 29.65 with `fixed_simulation` 3.53 ms (about 2.3 ticks a frame). Headless `render_graph` includes the profiler's GPU fence wait, so these CPU means are a consistent A/B baseline, not comparable with the windowed history. Crowd per-tick: `animation` 1.10 ms, `sim_physics` 1.02, `render_prepare` 1.03, `render_assets` 0.83, `shadows` 0.79, `sim_ai` 0.66, `sim_scene` 0.57, `sim_hitboxes` 0.18 after O31.

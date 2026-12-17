@@ -45,6 +45,13 @@ This file is the backlog of retail differences. Every agent keeps it current:
   `won't fix (owner, <date>)`.
 - A new difference found while working on something else gets an `open` row with evidence and priority. Resume the active task.
 
+## Fidelity work order (2026-12-17)
+
+Follow the [direct optimisation dependencies](optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
+Start with ally goals and AI timing for O33. Water and refraction are shared
+by three rendering items. Follow with lighting and a matched transition check.
+The triage below records severity independently of this scheduling order.
+
 ## Optimisation-maturity triage (2026-12-16)
 
 Every open or partial row was re-read against the code and its recorded evidence to decide whether the [optimisation backlog](optimization-backlog.md) can proceed. No row is P0. Class: **gap** = a real player-visible retail difference, kept ahead of optimisation when the work touches its area; **minor** = a minor deferral that can wait behind optimisation; **stale** = already fixed, no longer relevant, or unused by installed content. "Ahead" is per area, not a global gate: the owner runs fidelity and performance work together (2026-12-05 focus), and [Fidelity before optimization](DESIGN.md#fidelity-before-optimization) already requires a matched reference, a representative workload and profiling evidence for each tuning item.

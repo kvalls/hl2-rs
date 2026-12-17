@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-17 — Prioritise direct optimisation dependencies
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Ranked fidelity checks by the optimisation items they gate.
+- Why — O33 is the only measured top-five item with a listed fidelity gate.
+- Tested how — Checked the dependency table, measurement rows, installed
+  City 17 entity definitions and document structure.
+- Result — Authored follow goals come first. Water and refraction affect three items.
+- Still broken or not tested — Native AI timing and retail comparisons remain open.
+- Next — Exercise Barney's follow goal and an inactive control before changing cadence.
+
 ## 2026-12-17 — Campaign companion and prop persistence
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
