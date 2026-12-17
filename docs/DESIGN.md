@@ -4276,8 +4276,11 @@ Members hold the point until recalled. On a 2.5 s cadence, the representative's
 active approach can extend the 5 s grace period. After grace, approaching
 the visible point, breaking sight beyond 240 units, moving beyond 480 units
 or waiting another 10 s can trigger recall. A hostile tracking the player,
-squad or a vital ally within 8 s can delay it. Explicit recall bypasses
-that check. The timer is shared across the order. Deferred items include
+squad or a vital ally within 8 s can delay it, except past 2400 units
+(ten tolerances) inside the first 10 s, where the SDK skips the enemy test
+outright (`bTestEnemies = false` in `ShouldAutoSummon`); after the long
+wait the long-time branch pre-empts that branch and the test applies again.
+Explicit recall bypasses that check. The timer is shared across the order. Deferred items include
 TargetOrder entity semantics, per-member valid-goal adjustment (shared goal
 here), order speech, +USE toggle behind
 `npc_citizen_auto_player_squad_allow_use` (default 0), and the cvars

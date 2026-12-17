@@ -33,6 +33,9 @@ impl Gameplay {
         // first-child marker separates those distinct template instances.
         for group in requests.chunk_by(|_, next| !next.first) {
             if self.check_capacity(group.len(), limit).is_err() {
+                // No output here: retail fires OnEntityFailedSpawn only from the
+                // space and gaze gates (simulated sim-side); a failed
+                // CreateInstance returns silently (SDK env_entity_maker.cpp).
                 self.scene.entity_makers.diagnostics.failed += 1;
                 continue;
             }
@@ -192,6 +195,7 @@ mod tests {
                     ("classname", "env_entity_maker"),
                     ("EntityTemplate", "pair"),
                     ("OnEntitySpawned", "counter,Add,1,0,-1"),
+                    ("OnEntityFailedSpawn", "counter,Add,10,0,-1"),
                 ]),
                 entity(&[
                     ("classname", "point_template"),
@@ -224,6 +228,8 @@ mod tests {
         assert_eq!(game.scene.states[5].parent.as_ref().unwrap().entity, 6);
         assert_eq!(game.scene.entity_makers.diagnostics.spawned, 1);
         assert_eq!(game.scene.entity_makers.diagnostics.failed, 1);
+        // 1 from OnEntitySpawned; the capacity rejection fires no
+        // OnEntityFailedSpawn (retail: a failed CreateInstance is silent).
         assert_eq!(game.scene.states[4].value, 1.);
         assert!(
             game.scene.states[5]

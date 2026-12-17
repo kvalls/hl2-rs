@@ -283,8 +283,8 @@ pub(super) struct CommanderState {
     last_press_at: Option<f64>,
     evaluate_at: f64,
     anchor: Vec3,
-    recall_after: f64,
-    update_at: f64,
+    pub(super) recall_after: f64,
+    pub(super) update_at: f64,
 }
 
 /// One autosquad candidate (SDK SquadCandidate_t).

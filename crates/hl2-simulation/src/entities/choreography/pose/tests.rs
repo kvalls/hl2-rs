@@ -63,3 +63,20 @@ fn memoized_partial_poses_equal_fresh_ones_and_follow_input_changes_within_a_tic
         assert_eq!(entries(&scene), 1);
     }
 }
+
+#[test]
+fn hitbox_pose_token_ignores_playback_and_changes_on_restart() {
+    let world = turning_police_world();
+    let mut scene = Scene::new(&world);
+    assert!(scene.ai_set_activity(&world, 0, "ACT_IDLE"));
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    let token = scene.hitbox_pose_token(0);
+    // Ordinary playback keeps the 30 Hz hitbox bucket valid.
+    for _ in 0..20 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    assert_eq!(scene.hitbox_pose_token(0), token);
+    // A restart (new start stamp) must resample inside the same bucket.
+    assert!(scene.ai_set_activity(&world, 0, "ACT_IDLE"));
+    assert_ne!(scene.hitbox_pose_token(0), token);
+}

@@ -1939,10 +1939,8 @@ pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
         (scene.time * 30.).floor() as i64,
         |id| {
             let state = scene.states.get(id)?;
-            Some((
-                Mat4::from_rotation_translation(state.rotation, state.origin),
-                state.collides(),
-            ))
+            let frame = Mat4::from_rotation_translation(state.rotation, state.origin);
+            Some((frame, state.collides(), scene.hitbox_pose_token(id)))
         },
         |id, key, bones| {
             world

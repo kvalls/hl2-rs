@@ -86,6 +86,25 @@ impl Scene {
         self.tick_dt = dt;
         self.pose_memo.clear();
     }
+    /// Discrete identity of the sampled pose: base sequence and its start
+    /// stamp only, without playback position or the continuously changing
+    /// pose signature (gestures, head, aim). A restart or switch changes it
+    /// even inside one 30 Hz bucket; ordinary playback — gestures included —
+    /// does not, so the bucket budget holds.
+    pub fn hitbox_pose_token(&self, id: usize) -> u64 {
+        let Some(state) = self.states.get(id) else {
+            return 0;
+        };
+        state
+            .animation
+            .bytes()
+            .fold(state.animation_started.to_bits(), |hash, b| {
+                (hash ^ u64::from(b))
+                    .wrapping_mul(0x100000001b3)
+                    .rotate_left(11)
+            })
+    }
+
     fn pose_inputs(&self, id: usize, animation: &str, fades: &[(&str, f32, f32)]) -> u64 {
         let mix = |hash: u64, v: u64| (hash ^ v).wrapping_mul(0x100000001b3).rotate_left(11);
         let text = |hash: u64, s: &str| {

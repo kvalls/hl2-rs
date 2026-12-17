@@ -22,6 +22,14 @@ type DrawQuery<'w, 's> = Query<
     ),
 >;
 
+/// Why a rebuild refused: `Retry` is a transient preload miss (the late
+/// precache may still land it); `Permanent` failures are remembered so they
+/// are not retried and logged every frame.
+enum SwapError {
+    Retry(String),
+    Permanent(String),
+}
+
 /// The shared rebuild step: despawn the entity's own draws and rebuild them. Entities
 /// with eye or bone-merged weapon draws, which `build_model_draws` does not make, are
 /// refused before mutating the model instance.
@@ -55,7 +63,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
         game: &mut crate::gameplay::Gameplay,
         draws: &DrawQuery<'_, '_>,
         id: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), SwapError> {
         let body = game.scene.bodies.get(&id).copied();
         let model = game.scene.model_swaps.get(&id);
         let index = game
@@ -63,7 +71,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
             .model_instances
             .iter()
             .position(|i| i.entity == Some(id))
-            .ok_or_else(|| format!("{id}: no model instance"))?;
+            .ok_or_else(|| SwapError::Permanent(format!("{id}: no model instance")))?;
         let instance = &game.world.model_instances[index];
         let mut candidate = instance.clone();
         if let Some(body) = body {
@@ -74,11 +82,11 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
         }
         let key = candidate.asset_key();
         if !game.world.model_assets.contains_key(&key) {
-            return Err(format!("{id}: {key} not preloaded"));
+            return Err(SwapError::Retry(format!("{id}: {key} not preloaded")));
         }
         let own: Vec<_> = draws.iter().filter(|d| d.1.0 == id).collect();
         if own.iter().any(|d| d.2 || d.3) {
-            return Err(format!("{id}: eye or weapon draws"));
+            return Err(SwapError::Permanent(format!("{id}: eye or weapon draws")));
         }
         // Keep the spawn body for animation and apply the requested model only
         // after validation. Holding an Arc clone here forces a full map copy.
@@ -106,7 +114,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
             if let Some(model) = previous {
                 std::sync::Arc::make_mut(&mut game.world).model_instances[index].model = model;
             }
-            return Err(format!("{id}: no draws for {key}"));
+            return Err(SwapError::Permanent(format!("{id}: no draws for {key}")));
         }
         for draw in &own {
             self.commands.entity(draw.0).try_despawn();
@@ -186,17 +194,34 @@ pub fn swap_runtime_bodies(
         &cache,
     );
     for id in changed {
-        // Remember even a failed request to avoid retrying and logging it
-        // every frame. A different body or model rechecks the full pair.
-        if let Some(body) = game.scene.bodies.get(&id).copied() {
-            game.drawn_bodies.insert(id, body);
-        }
-        if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
-            game.drawn_models.insert(id, model);
-        }
+        // Remember a completed or permanently refused request so it is not
+        // retried (and logged) every frame; a different body or model rechecks
+        // the full pair. A not-yet-preloaded target stays unremembered, so the
+        // late precache retries it on a later frame (surfaced once, below).
+        let remember = |game: &mut crate::gameplay::Gameplay| {
+            if let Some(body) = game.scene.bodies.get(&id).copied() {
+                game.drawn_bodies.insert(id, body);
+            }
+            if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
+                game.drawn_models.insert(id, model);
+            }
+        };
         match rebuild.rebuild(&mut game, &draws, id) {
-            Ok(()) => game.body_swaps += 1,
-            Err(message) => game.body_swap_failures.push(message),
+            Ok(()) => {
+                remember(&mut game);
+                game.body_swaps += 1;
+            }
+            Err(SwapError::Permanent(message)) => {
+                remember(&mut game);
+                game.body_swap_failures.push(message);
+            }
+            Err(SwapError::Retry(message)) => {
+                // Surface a missing preload once; the silent retry itself
+                // stays free of per-frame logging.
+                if !game.body_swap_failures.contains(&message) {
+                    game.body_swap_failures.push(message);
+                }
+            }
         }
     }
 }
@@ -209,8 +234,27 @@ mod tests {
     use glam::{Vec2, Vec3};
     use modkit_core::{Surface, Vertex, World};
 
-    #[test]
-    fn simultaneous_model_and_body_changes_rebuild_once_without_copying_the_world() {
+    fn after_asset() -> Vec<Surface> {
+        vec![Surface {
+            background: false,
+            material: "test".into(),
+            vertices: [Vec3::ZERO, Vec3::X, Vec3::Y]
+                .map(|position| Vertex {
+                    position,
+                    uv: Vec2::ZERO,
+                    light_uv: Vec2::ZERO,
+                    normal: Vec3::Z,
+                    skin: None,
+                    color: [255; 4],
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            lightmap: None,
+            flex_source: None,
+        }]
+    }
+
+    fn swap_app(preloaded: bool) -> App {
         let mut world = World::default();
         world.entities.push(modkit_core::Entity {
             properties: vec![("classname".into(), "prop_dynamic".into())],
@@ -228,26 +272,11 @@ mod tests {
             solid: false,
             solid_mode: None,
         });
-        world.model_assets.insert(
-            "after.mdl#0@1".into(),
-            vec![Surface {
-                background: false,
-                material: "test".into(),
-                vertices: [Vec3::ZERO, Vec3::X, Vec3::Y]
-                    .map(|position| Vertex {
-                        position,
-                        uv: Vec2::ZERO,
-                        light_uv: Vec2::ZERO,
-                        normal: Vec3::Z,
-                        skin: None,
-                        color: [255; 4],
-                    })
-                    .to_vec(),
-                indices: vec![0, 1, 2],
-                lightmap: None,
-                flex_source: None,
-            }],
-        );
+        if preloaded {
+            world
+                .model_assets
+                .insert("after.mdl#0@1".into(), after_asset());
+        }
         let mut game = Gameplay::synthetic(world);
         game.scene.model_swaps.insert(0, "after.mdl".into());
         game.scene.bodies.insert(0, 1);
@@ -258,6 +287,12 @@ mod tests {
             .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
             .init_resource::<ModelCache>()
             .add_systems(Update, swap_runtime_bodies);
+        app
+    }
+
+    #[test]
+    fn simultaneous_model_and_body_changes_rebuild_once_without_copying_the_world() {
+        let mut app = swap_app(true);
         app.update();
         app.update();
         let game = app.world().resource::<Gameplay>();
@@ -272,5 +307,42 @@ mod tests {
         assert_eq!(game.world.model_instances[0].body, 0);
         let world = app.world_mut();
         assert_eq!(world.query::<&SourceEntity>().iter(world).count(), 1);
+    }
+
+    #[test]
+    fn a_swap_before_its_preload_retries_until_the_asset_lands() {
+        let mut app = swap_app(false);
+        app.update();
+        app.update();
+        app.update();
+        {
+            let game = app.world().resource::<Gameplay>();
+            assert_eq!(game.body_swaps, 0);
+            // The missing preload is surfaced exactly once, not per frame.
+            assert_eq!(
+                game.body_swap_failures.len(),
+                1,
+                "{:?}",
+                game.body_swap_failures
+            );
+            assert!(!game.drawn_models.contains_key(&0));
+            assert!(!game.drawn_bodies.contains_key(&0));
+        }
+        {
+            let mut game = app.world_mut().resource_mut::<Gameplay>();
+            std::sync::Arc::make_mut(&mut game.world)
+                .model_assets
+                .insert("after.mdl#0@1".into(), after_asset());
+        }
+        app.update();
+        let game = app.world().resource::<Gameplay>();
+        assert_eq!(game.body_swaps, 1);
+        assert_eq!(
+            game.body_swap_failures.len(),
+            1,
+            "{:?}",
+            game.body_swap_failures
+        );
+        assert_eq!(game.world.model_instances[0].model, "after.mdl");
     }
 }

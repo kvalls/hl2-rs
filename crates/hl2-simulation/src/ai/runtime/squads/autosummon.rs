@@ -27,13 +27,18 @@ impl AiRuntime {
         let anchor = self.commander.anchor;
         let moved = player.feet.distance(anchor);
         let actor = &self.actors[&rep];
-        // A long approach must not consume the time allowed at the destination.
+        // A long approach must not consume the time allowed at the destination
+        // (SDK IsCommandMoving: the follow behavior is still moving to its target,
+        // walking or running, repathing included).
         if moved < 10. * MOVE
             && scene.states[rep].origin.distance(goal) > NEAR
-            && actor.npc.schedule.as_deref() == Some("SCHED_FOLLOWER_RUN")
+            && matches!(
+                actor.npc.schedule.as_deref(),
+                Some("SCHED_FOLLOWER_RUN" | "SCHED_FOLLOWER_WALK")
+            )
             && matches!(
                 actor.goal.and_then(|key| controller.status(key)),
-                Some(GoalState::Moving)
+                Some(GoalState::Moving | GoalState::Blocked(_))
             )
         {
             self.commander.recall_after = scene.time + GRACE;
@@ -43,23 +48,24 @@ impl AiRuntime {
         if elapsed < 0. {
             return false;
         }
-        if elapsed <= 2. * GRACE {
-            if moved >= 10. * MOVE {
-                return true;
+        // SDK: beyond ten tolerances the extreme branch clears bTestEnemies —
+        // but only inside the first 2x grace. Past that, the long-time branch
+        // has already set bSetFollow, the extreme branch is guarded off, and
+        // the enemy test still applies.
+        if moved >= 10. * MOVE && elapsed <= 2. * GRACE {
+            return true;
+        }
+        if elapsed <= 2. * GRACE && moved <= 2. * MOVE {
+            let reached =
+                moved > 24. && player.feet.distance(goal) < NEAR && anchor.distance(goal) > NEAR;
+            if !reached && moved <= MOVE {
+                return false;
             }
-            if moved <= 2. * MOVE {
-                let reached = moved > 24.
-                    && player.feet.distance(goal) < NEAR
-                    && anchor.distance(goal) > NEAR;
-                if !reached && moved <= MOVE {
-                    return false;
-                }
-                let eye = player.eye();
-                let visible = sight.visible(eye, goal + (eye - player.feet), &[]);
-                let recall = if visible { reached } else { moved > MOVE };
-                if !recall {
-                    return false;
-                }
+            let eye = player.eye();
+            let visible = sight.visible(eye, goal + (eye - player.feet), &[]);
+            let recall = if visible { reached } else { moved > MOVE };
+            if !recall {
+                return false;
             }
         }
         !self.squad_under_fire(sight.world, scene)

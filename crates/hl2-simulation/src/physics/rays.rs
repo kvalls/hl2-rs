@@ -195,6 +195,12 @@ impl Physics {
                 .trace(start, end, Vec3::ZERO, Vec3::ZERO, super::MASK_SOLID);
         if trace.start_solid {
             trace.fraction = 0.;
+            // An embedded spawn still detonates at the start point; give the
+            // scorch/splash orientation the direction back along the travel.
+            let back = (start - end).normalize_or_zero();
+            if back.length_squared() > 0. {
+                trace.normal = back;
+            }
         } else if let Some(hit) =
             self.masked_ray(start, start.lerp(end, trace.fraction), 0, &|_| true)
         {

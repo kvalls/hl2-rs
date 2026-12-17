@@ -50,7 +50,20 @@ impl SquadHud {
         let value = |key, fallback| entry.map_or(fallback, |e| number(e, key, fallback));
         let default = Color::from_rgba(255, 220, 0, 160);
         Self {
-            panel: entry.map(PanelLayout::read),
+            // Without an installed layout entry, fall back to the installed
+            // panel's anchor (lower right), never the top-left origin.
+            panel: Some(entry.map_or_else(
+                || PanelLayout {
+                    x: "r80".into(),
+                    y: 432.,
+                    width: 102.,
+                    height: 36.,
+                    text: vec2(8., 20.),
+                    digit: vec2(50., 2.),
+                    secondary: vec2(98., 16.),
+                },
+                PanelLayout::read,
+            )),
             icon: vec2(value("IconInsetX", 8.), value("IconInsetY", 8.)),
             gap: value("IconGap", 20.),
             tint: entry.map_or(default, |e| color(e, "SquadIconColor", default)),
@@ -163,6 +176,17 @@ mod tests {
     use glam::vec2;
     use source_assets::{keyvalues, vpk::Vfs};
     use source_ui::canvas::{Canvas, Rect};
+
+    #[test]
+    fn squad_panel_without_a_layout_entry_falls_back_to_the_lower_right() {
+        let squad = SquadHud::new(&Localization::default(), None);
+        let panel = squad.panel.expect("fallback panel");
+        let rect = panel.rect_for(vec2(1280., 960.));
+        assert!(
+            rect.x > 640.,
+            "fallback must not anchor at the top-left: {rect:?}"
+        );
+    }
 
     #[test]
     fn squad_panel_uses_the_active_layout_and_icon_overrides() {

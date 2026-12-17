@@ -1,5 +1,17 @@
 # STATUS
 
+## Review fixes for the Dec 17 commits (2026-12-17)
+
+Independent review of `e0306f8e`+`6e084555` found four medium and four low
+issues; the fixes were re-reviewed and corrected (MODLOG "Review fixes:
+autosummon, swaps, hitbox token, replay witnesses"). Two findings were
+refuted by the SDK and left unchanged: Phong bump flattening
+(`skin_ps20b.fxc`) and an `OnEntityFailedSpawn` on the host capacity gate
+(retail is silent there). Workspace validation passes; packaged replays for
+this fix set are **not tested**. Residuals: a never-precached swap target
+retries every frame; the hitbox token hash is not measured. Next: the
+`StartScripting` slice (bounded plan in DESIGN), with its own review loop.
+
 ## Squad recall and launcher impacts (2026-12-17)
 
 Verified on `e0306f8e` with the follow-up fixes. The stationing replay now

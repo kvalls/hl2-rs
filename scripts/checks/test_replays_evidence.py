@@ -79,6 +79,15 @@ class CampaignWitnesses(unittest.TestCase):
         witnesses = by_what(campaign_witnesses(samples, campaign, loaded))
         self.assertFalse(witnesses["ends on station 03 without failures"])
 
+    def test_wrong_typed_owned_and_inventory_fail_without_raising(self):
+        samples, campaign, loaded = campaign_good()
+        samples["station02-arrival"]["gameplay"]["inventory"]["owned"] = ["weapon_pistol"]
+        samples["station03-final"]["gameplay"]["inventory"] = "carried"
+        witnesses = by_what(campaign_witnesses(samples, campaign, None))
+        self.assertFalse(witnesses["the inventory crosses to station 02"])
+        self.assertFalse(witnesses["the inventory remains at the final snapshot"])
+        self.assertFalse(witnesses["loaded"])
+
 
 def console_map_samples():
     player = {"feet": [0, 0, 0], "yaw": 10}
@@ -159,6 +168,26 @@ class ConsoleMapWitnesses(unittest.TestCase):
         del samples["second-direct-arrival"]
         witnesses = by_what(console_map_witnesses(samples, campaign, loaded))
         self.assertFalse(witnesses["console state survives a load"])
+
+    def test_wrong_typed_snapshots_fail_without_raising(self):
+        samples, campaign, loaded = console_map_good()
+        for label in ("missing-map-request", "missing-map-recovered"):
+            samples[label]["player"] = "preserved"
+        samples["initial-inventory"]["gameplay"] = "carried"
+        witnesses = by_what(console_map_witnesses(samples, campaign, None))
+        self.assertFalse(witnesses["the failed load keeps the player and scene"])
+        self.assertFalse(witnesses["loaded"])
+
+    def test_wrong_typed_feet_and_output_fail_without_raising(self):
+        samples, campaign, loaded = console_map_good()
+        for label in ("missing-map-request", "missing-map-recovered"):
+            samples[label]["player"]["feet"] = []
+        samples["missing-map-recovered"]["console"]["output"] = (
+            "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'")
+        witnesses = by_what(console_map_witnesses(samples, campaign, loaded))
+        self.assertFalse(witnesses["the failed load keeps the player and scene"])
+        self.assertFalse(
+            witnesses["missing map prints retail Map_IsValid error without opening a loading dialog"])
 
 
 if __name__ == "__main__":

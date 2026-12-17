@@ -174,7 +174,7 @@ fn pose_studio_hitboxes_uses_hitbox_bones_skips_repeat_disables_and_invalidates(
         bucket.set(b + 1);
         physics.pose_studio_hitboxes(
             b,
-            |_| Some((Mat4::from_translation(origin), enabled)),
+            |_| Some((Mat4::from_translation(origin), enabled, 0)),
             |_, _, bones| {
                 skin_calls.set(skin_calls.get() + 1);
                 assert_eq!(bones, &[true]);
@@ -241,7 +241,7 @@ fn one_bucket_reuses_only_the_skeleton_until_disabled_or_overridden() {
     let step = |physics: &mut Physics, z: f32, enabled| {
         physics.pose_studio_hitboxes(
             7,
-            |_| Some((Mat4::from_translation(Vec3::Z * z), enabled)),
+            |_| Some((Mat4::from_translation(Vec3::Z * z), enabled, 0)),
             |_, _, _| {
                 calls.set(calls.get() + 1);
                 Some(vec![Mat4::from_translation(Vec3::Z * 4.)])
@@ -261,6 +261,32 @@ fn one_bucket_reuses_only_the_skeleton_until_disabled_or_overridden() {
     physics.enable_hitboxes(0, false);
     assert_eq!(step(&mut physics, 12., true), Some(80));
     assert_eq!(calls.get(), 4);
+}
+
+#[test]
+fn a_sequence_change_resamples_within_one_bucket_at_the_same_frame() {
+    let mut physics = Physics::new(&hitbox_world());
+    physics.refresh_queries();
+    let calls = std::cell::Cell::new(0);
+    let step = |physics: &mut Physics, token: u64, lift: f32| {
+        physics.pose_studio_hitboxes(
+            7,
+            |_| Some((Mat4::IDENTITY, true, token)),
+            |_, _, _| {
+                calls.set(calls.get() + 1);
+                Some(vec![Mat4::from_translation(Vec3::Z * lift)])
+            },
+        );
+        physics.refresh_entity_queries();
+        shot_down(physics).map(|(height, ..)| height.round() as i32)
+    };
+    assert_eq!(step(&mut physics, 1, 4.), Some(68));
+    // Same bucket, same pose identity: the cached skin stays, new lift ignored.
+    assert_eq!(step(&mut physics, 1, 9.), Some(68));
+    assert_eq!(calls.get(), 1);
+    // A restart/switch inside the bucket changes the token: resample now.
+    assert_eq!(step(&mut physics, 2, 9.), Some(73));
+    assert_eq!(calls.get(), 2);
 }
 
 #[test]

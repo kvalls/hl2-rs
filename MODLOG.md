@@ -1,5 +1,55 @@
 # MODLOG
 
+## 2026-12-17 — Review fixes: autosummon, swaps, hitbox token, replay witnesses
+
+- Agent/model — OpenCode, muse-ember-1.1-free (lead, rounds 1–3; stopped on
+  its usage limit mid-round 3); two independent read-only reviewer
+  subagents (review of `e0306f8e`+`6e084555`, then re-review of the fix
+  set); finished, corrected and validated by Claude Code desktop,
+  claude-opus-5-5.
+- Changed — Autosummon: a walking or repathing approach extends the grace
+  period like a running one (`IsCommandMoving`); the ≥2400-unit enemy-test
+  bypass stays inside the first 10 s only (after the long wait the SDK
+  long-time branch pre-empts it and recent combat still delays recall).
+  Model/body swaps retry a not-yet-preloaded target instead of remembering
+  the failure forever (the miss is recorded once, not per frame). Hitbox
+  bucket reuse keys on a discrete pose token (base sequence + start stamp),
+  so a restart or switch resamples inside the 30 Hz bucket while ordinary
+  playback, gestures and aim keep the bucket. An embedded launcher spawn
+  detonates with a back-facing normal. The squad HUD without a layout entry
+  anchors lower right. Replay witnesses reject wrong-typed evidence
+  (`owned`, `feet`, `output`, `loaded`, `player`/`gameplay`/`console`
+  snapshots) instead of passing or crashing.
+- Why — Independent review of the two Dec 17 commits. Two findings were
+  refuted by the SDK and left unchanged: `$basemapalphaphongmask`
+  flattening the bump normal is literal `skin_ps20b.fxc` (the `[0 0 0]`
+  tint sentinel exists only with a bound tint map); and the host template
+  capacity gate stays silent, because retail fires `OnEntityFailedSpawn`
+  only from the space and gaze gates (a failed `CreateInstance` returns
+  silently, SDK `env_entity_maker.cpp`) — the capacity test now wires that
+  output and proves it does not fire. The ducked missile aim 28 is the duck
+  eye height.
+- Tested how — macOS (Apple M1 Pro): new Rust regressions for the long-wait
+  enemy test, the walking approach extension, the hitbox token (playback
+  stable, restart changes it) and in-bucket resample, swap retry until
+  preload, and the HUD fallback anchor; 3 new replay-evidence controls
+  (15 Python tests); full workspace validation (tests, strict Clippy, fmt,
+  architecture, isolation) passed. Packaged replays, native comparison and
+  Windows **not tested** for this fix set.
+- Result — Code, DESIGN and tests agree with the SDK on when the
+  autosummon enemy test is skipped; a swap whose model is later precached
+  is applied then; the hitbox bucket survives gestures and aim.
+- Still broken or not tested — A swap target that is never precached is
+  retried every frame (instance clone and key lookup; nothing in the swap
+  path requests the precache); the per-NPC per-tick token hash is **not
+  measured** (a byte fold over the sequence name, no allocation); the WALK
+  arm of the approach extension is unreachable in normal play (follow
+  selects WALK only without a command goal) and the `Blocked` arm has no
+  dedicated regression; world/brush flashlight shading still bump-normalizes
+  `$phong` materials with `$basemapalphaphongmask` (not proven reachable
+  with HL2 content); packaged replays **not tested**.
+- Next — NPC scripting state (`StartScripting`), bounded plan in DESIGN.
+
 ## 2026-12-17 — Fix automatic squad recall and launcher impacts
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

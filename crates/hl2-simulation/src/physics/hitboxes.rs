@@ -29,6 +29,9 @@ enum HitboxPose {
     Enabled {
         bucket: i64,
         frame: Mat4,
+        /// The sampled pose's identity (sequence and start stamp): a restart
+        /// or switch inside the bucket must resample even at the same frame.
+        token: u64,
         skin: Vec<Mat4>,
     },
 }
@@ -177,11 +180,11 @@ impl Physics {
     pub fn pose_studio_hitboxes(
         &mut self,
         bucket: i64,
-        mut state_for: impl FnMut(usize) -> Option<(Mat4, bool)>,
+        mut state_for: impl FnMut(usize) -> Option<(Mat4, bool, u64)>,
         mut skin_for: impl FnMut(usize, &str, &[bool]) -> Option<Vec<Mat4>>,
     ) {
         for (id, set) in &mut self.studio_hitboxes {
-            let Some((frame, enabled)) = state_for(*id) else {
+            let Some((frame, enabled, token)) = state_for(*id) else {
                 continue;
             };
             let skin = match (&mut set.pose, enabled) {
@@ -194,10 +197,11 @@ impl Physics {
                     Some(HitboxPose::Enabled {
                         bucket: last,
                         frame: previous,
+                        token: sampled,
                         skin,
                     }),
                     true,
-                ) if *last == bucket => {
+                ) if *last == bucket && *sampled == token => {
                     if *previous == frame {
                         continue;
                     }
@@ -209,6 +213,7 @@ impl Physics {
                     let HitboxPose::Enabled { skin, .. } = set.pose.insert(HitboxPose::Enabled {
                         bucket,
                         frame,
+                        token,
                         skin,
                     }) else {
                         unreachable!()
