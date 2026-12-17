@@ -276,7 +276,7 @@ impl Scene {
             input: &input,
             value,
         };
-        if inputs::handler(class).is_some_and(|handle| handle(self, &delivery)) {
+        if inputs::dispatch(self, &delivery) {
             return;
         }
         self.deliver_common(world, id, p, class, &input, value);

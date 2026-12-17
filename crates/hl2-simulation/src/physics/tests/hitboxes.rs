@@ -317,4 +317,8 @@ fn hitbox_samples_the_actors_sequence_clock_after_a_restart() {
     crate::gameplay::pose_npc_hitboxes(&world, &scene, &mut physics);
     physics.refresh_entity_queries();
     assert!(shot_down(&physics).is_some_and(|(z, ..)| (z - 74.).abs() < 0.01));
+    scene.states[0].animation_started = scene.time;
+    crate::gameplay::pose_npc_hitboxes(&world, &scene, &mut physics);
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some_and(|(z, ..)| (z - 64.).abs() < 0.01));
 }

@@ -748,31 +748,30 @@ def check_console():
     expect("1080p console ends the same", large.console()["mode"], run.console()["mode"])
 
 
-def _sample(samples: dict, label: str) -> dict:
-    """A labelled sample, or an empty dict: a missing snapshot reads as failed evidence,
-    never as a crash (O52)."""
-    value = samples.get(label)
+def _mapping(value) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _sample(samples: dict, label: str) -> dict:
+    """Missing or malformed snapshots cannot provide positive evidence (O52)."""
+    return _mapping(_mapping(samples).get(label))
 
 
 def _gameplay(samples: dict, label: str) -> dict:
-    value = _sample(samples, label).get("gameplay")
-    return value if isinstance(value, dict) else {}
+    return _mapping(_sample(samples, label).get("gameplay"))
 
 
 def _console(samples: dict, label: str) -> dict:
-    value = _sample(samples, label).get("console")
-    return value if isinstance(value, dict) else {}
+    return _mapping(_sample(samples, label).get("console"))
 
 
 def _inventory(samples: dict, label: str) -> dict:
-    value = _gameplay(samples, label).get("inventory")
-    return value if isinstance(value, dict) else {}
+    return _mapping(_gameplay(samples, label).get("inventory"))
 
 
-def _owned(inventory: dict) -> dict:
-    value = inventory.get("owned")
-    return value if isinstance(value, dict) else {}
+def _has_loadout(inventory: dict) -> bool:
+    pistol = _mapping(inventory.get("owned")).get("weapon_pistol")
+    return inventory.get("suit") is True and type(pistol) is int
 
 
 def _lines(snapshot: dict) -> list:
@@ -802,6 +801,7 @@ def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
     missing map is one explicit retail error with no loading dialog, the scene and player
     survive it untouched, and console state survives a load. Each witness is
     (what, ok, detail); missing snapshots or fields read as False."""
+    campaign = _mapping(campaign)
     failures = campaign.get("failures") or []
     loaded = loaded if isinstance(loaded, list) else []
     recovered = _console(samples, "missing-map-recovered")
@@ -810,8 +810,9 @@ def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
         # The scene is kept, not reset: its time never goes back (it may still be in the
         # spawn hold of the map loaded just before, which runs under the console with the
         # player frozen; a frozen player still counts its ticks).
-        raw = _sample(samples, label).get("player")
-        player = raw if isinstance(raw, dict) else {}
+        player = _mapping(_sample(samples, label).get("player"))
+        if not _vec3(player.get("feet")):
+            return {}
         return {k: v for k, v in player.items() if k != "ticks"}
 
     requested_time = _clock(samples, "missing-map-request")
@@ -824,7 +825,7 @@ def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
     return [
         ("loaded", loaded[-2:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"], loaded[-2:]),
         ("a direct map starts without the old inventory",
-         initial.get("suit") is True and "weapon_pistol" in _owned(initial)
+         _has_loadout(initial)
          and direct.get("owned") == {} and direct.get("suit") is False
          and _console(samples, "direct-map-arrival").get("mode") == "Gameplay", ""),
         ("the missing map is one explicit error",
@@ -836,7 +837,7 @@ def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
          and _lines(recovered).count(error) == 1,
          (recovered.get("loading_dialog"), recovered.get("mode"), _lines(recovered)[-3:])),
         ("the failed load keeps the player and scene",
-         _vec3(player.get("feet")) and player == kept("missing-map-recovered")
+         bool(player) and player == kept("missing-map-recovered")
          and recovered_time is not None and requested_time is not None
          and recovered_time >= requested_time > 0,
          (requested_time, recovered_time)),
@@ -857,11 +858,11 @@ def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
     def time(label: str):
         return _clock(samples, label)
 
+    campaign = _mapping(campaign)
     loaded = loaded if isinstance(loaded, list) else []
 
     def crossed(label: str) -> bool:
-        inventory = _inventory(samples, label)
-        return inventory.get("suit") is True and "weapon_pistol" in _owned(inventory)
+        return _has_loadout(_inventory(samples, label))
 
     def restarted(exit_label: str, arrival_label: str) -> bool:
         before, after = time(exit_label), time(arrival_label)

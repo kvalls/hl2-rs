@@ -102,13 +102,16 @@ impl AiRuntime {
         let in_radius = !player.noclip
             && sleep.radius > 0.
             && origin.distance_squared(player.feet) <= sleep.radius * sleep.radius;
-        if sleep.mode == Mode::AutoPvsAfterSeen && in_pvs == Some(true) {
+        // StartScripting only prevents entering sleep. An already sleeping
+        // actor still needs its ordinary wake condition.
+        let scripted = state.in_script || actor.npc.state == NpcState::Script;
+        if sleep.mode == Mode::AutoPvsAfterSeen && !scripted && in_pvs == Some(true) {
             sleep.mode = Mode::AutoPvs;
         }
         let should_sleep = match sleep.mode {
             Mode::AutoPvs => {
                 in_pvs == Some(false)
-                    && actor.npc.state != NpcState::Script
+                    && (state.ai_sleeping || !scripted)
                     && actor.damage_taken == 0.
             }
             Mode::Input => true,

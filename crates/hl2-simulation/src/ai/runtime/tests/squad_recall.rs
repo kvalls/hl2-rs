@@ -91,11 +91,44 @@ fn extreme_separation_still_waits_out_recent_combat_after_the_long_wait() {
 
 #[test]
 fn a_walking_approach_extends_the_grace_period() {
+    check_approach(false);
+}
+
+#[test]
+fn a_blocked_approach_extends_grace_before_the_actor_handles_failure() {
+    check_approach(true);
+}
+
+fn check_approach(blocked: bool) {
+    use crate::npc::{ActorPose, GoalState, MoveRequest, MoveStyle};
     let mut r = squad_rig();
     send(&mut r);
     // Still travelling to the command point, but on foot this time.
     r.scene.states[1].origin = Vec3::new(2000., 0., 0.);
     run(&mut r, 10, player_at(50.));
+    let key = r.ai.actors[&1].goal.expect("follower goal");
+    let feet = r.scene.states[1].origin;
+    // The elevated destination has no supporting floor, so the controller
+    // must retry the route. The level route is immediately available.
+    let request = MoveRequest {
+        target_entity: 1,
+        target_feet: feet + Vec3::new(100., 0., if blocked { 50. } else { 0. }),
+        style: MoveStyle::Walk,
+        event_distance: 0.,
+        force_short: false,
+    };
+    let pose = ActorPose {
+        entity: 1,
+        feet,
+        yaw_degrees: 0.,
+        scripted_by: None,
+    };
+    let status = r.controller.request(key, request, pose, &r.physics, &[]);
+    if blocked {
+        assert!(matches!(status, GoalState::Blocked(_)), "{status:?}");
+    } else {
+        assert_eq!(status, GoalState::Moving);
+    }
     r.ai.actors.get_mut(&1).unwrap().npc.schedule = Some("SCHED_FOLLOWER_WALK".into());
     r.scene.time = r.ai.commander.recall_after + 0.1;
     r.ai.commander.update_at = 0.;
@@ -107,5 +140,8 @@ fn a_walking_approach_extends_the_grace_period() {
         tick_time,
         r.ai.commander.recall_after
     );
-    assert!(!r.ai.player_squad_status(&r.scene).2);
+    // Squad review runs first. Later in the same tick a failed movement
+    // releases this actor's order independently (Follow::note_failure).
+    assert_eq!(r.ai.player_squad_status(&r.scene), (1, 0, blocked));
+    assert_eq!(command_goal_of(&r, 1).is_none(), blocked);
 }

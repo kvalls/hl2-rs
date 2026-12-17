@@ -79,6 +79,14 @@ class CampaignWitnesses(unittest.TestCase):
         witnesses = by_what(campaign_witnesses(samples, campaign, loaded))
         self.assertFalse(witnesses["ends on station 03 without failures"])
 
+    def test_malformed_reports_and_boolean_ammo_are_not_evidence(self):
+        for check in (campaign_witnesses, console_map_witnesses):
+            self.assertFalse(any(by_what(check([], None, None)).values()))
+        samples, campaign, loaded = campaign_good()
+        samples["station03-final"]["gameplay"]["inventory"]["owned"]["weapon_pistol"] = True
+        witnesses = by_what(campaign_witnesses(samples, campaign, loaded))
+        self.assertFalse(witnesses["the inventory remains at the final snapshot"])
+
     def test_wrong_typed_owned_and_inventory_fail_without_raising(self):
         samples, campaign, loaded = campaign_good()
         samples["station02-arrival"]["gameplay"]["inventory"]["owned"] = ["weapon_pistol"]
@@ -177,6 +185,12 @@ class ConsoleMapWitnesses(unittest.TestCase):
         witnesses = by_what(console_map_witnesses(samples, campaign, None))
         self.assertFalse(witnesses["the failed load keeps the player and scene"])
         self.assertFalse(witnesses["loaded"])
+
+    def test_recovered_boolean_coordinate_does_not_match_numeric_zero(self):
+        samples, campaign, loaded = console_map_good()
+        samples["missing-map-recovered"]["player"]["feet"] = [0, False, 0]
+        witnesses = by_what(console_map_witnesses(samples, campaign, loaded))
+        self.assertFalse(witnesses["the failed load keeps the player and scene"])
 
     def test_wrong_typed_feet_and_output_fail_without_raising(self):
         samples, campaign, loaded = console_map_good()

@@ -8,6 +8,16 @@ use modkit_core::{Entity, World};
 /// CLogicAuto::Activate's SetNextThink(curtime + 0.2) (Source SDK game/server/logicauto.cpp).
 const LOGIC_AUTO_THINK: f64 = 0.2;
 
+fn initial_animation(e: &Entity) -> String {
+    e.get("DefaultAnim")
+        .unwrap_or_else(|| match e.class() {
+            "npc_metropolice" => "idle_baton",
+            "npc_citizen" | "npc_barney" => "idle_subtle",
+            _ => "idle",
+        })
+        .to_lowercase()
+}
+
 /// How a door or other mover travels, from its keyvalues.
 struct Motion {
     direction: Vec3,
@@ -285,16 +295,7 @@ impl Scene {
                 ) || enabled),
             enabled,
             killed: false,
-            animation: e
-                .get("DefaultAnim")
-                .unwrap_or(if e.class() == "npc_metropolice" {
-                    "idle_baton"
-                } else if matches!(e.class(), "npc_citizen" | "npc_barney") {
-                    "idle_subtle"
-                } else {
-                    "idle"
-                })
-                .to_lowercase(),
+            animation: initial_animation(e),
             animation_started: 0.,
             animation_time_override: None,
             default_animation: e.get("DefaultAnim").unwrap_or("").into(),
@@ -307,6 +308,8 @@ impl Scene {
             ai_sleeping: false,
             script_actor: None,
             scripted_by: None,
+            in_script: false,
+            speak_while_scripting: false,
             script_post_idle: None,
             script_finish: None,
             script_move: None,

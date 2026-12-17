@@ -774,6 +774,10 @@ mod tests {
         world.brushes.push(wall);
         let mut physics = Physics::new(&world);
         physics.tick(0.015);
+        let embedded = physics.launcher_trace(Vec3::new(135., 0., 60.), Vec3::new(170., 0., 60.));
+        assert!(embedded.start_solid);
+        assert_eq!(embedded.fraction, 0.);
+        assert_eq!(embedded.normal, -Vec3::X);
         let mut scene = Scene::new(&world);
         scene.launcher_inputs.push((1, "fireonce".into(), None));
         run(&world, &mut scene, &physics, 1);

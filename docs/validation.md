@@ -1,5 +1,54 @@
 # Local validation — 2026-10-05
 
+## NPC scripting and review follow-up (2026-12-17)
+
+On Apple M1 Pro CPU/GPU, macOS Metal, release package from `f01198b5`
+with the follow-up changes. Reproduce with
+
+```sh
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+cargo test --locked -p hl2-simulation --lib -- runtime::tests::scripting squad_recall launchers::tests physics::tests::hitboxes
+cargo test --locked -p hl2-ui squad -- --include-ignored
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,664 Rust tests (212 ignored), 169 Python
+tests including 17 replay evidence controls, all four plugin selections,
+strict Clippy, formatting and architecture. The first sandboxed Python run
+could not bind loopback sockets. All five affected tests passed with local
+sockets available. Windows cross-target Clippy, 27 focused simulation tests,
+three squad HUD tests including the owned layout, five owned Bevy checks
+and eight packaged checks passed. Windows runtime **not tested**.
+
+Repeat the two [scripts below](#squad-recall-and-launcher-impacts-2026-12-17)
+with `--profile --io-trace <path>`. For a third run on `d1_eli_02`, use
+only labels at ticks 1, 45 and 400, without camera or console actions.
+The player remained at feet (-534.88, 1110.28, -2688) for six seconds.
+Both lab traces show the map firing at 0.21 s and delivering
+`alyx.StartScripting` at 0.42 s. The launcher replay went from one
+unsupported input on `6e084555` to zero. It still showed one missile at
+tick 95 and one detonation by tick 480 through 1050. The flight camera
+looks outside the playable space. The normal spawn faces a closed door.
+Neither image demonstrates ally speech or a completed encounter.
+
+At tick 620 of the squad replay the leader remained at (-4271.4, 6896,
+0.09). At tick 1470 the three distances were 153.4, 158.7 and 158.6 units
+in both packages. The final image shows the lower-right follow panel
+with three members including one medic. The missing LOOKAT target persists.
+
+All three new scripting tests failed before implementation. They exercise
+sleep, wake and the response-rule gate with synthetic actors. A blocked
+walk initially failed a test expecting the order to survive. Squad review
+extends grace first, then `Follow::note_failure` releases the failed order
+on the same tick. The test checks both outcomes. A commanded walk is
+synthetic because current selection prefers running for command goals.
+An earlier draft fired a capacity failure output. The integrated template
+test verifies a silent rejection per Source SDK `game/server/env_entity_maker.cpp`.
+Live combat, audible speech and native runtime comparison **not tested**.
+
 ## Squad recall and launcher impacts (2026-12-17)
 
 On macOS, Apple M1 Pro CPU/GPU, Metal, from `e0306f8e` with the follow-up fixes

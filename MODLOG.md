@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-17 — NPC scripting and review follow-up
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+  Earlier review contributors are listed below.
+- Changed — Implemented map scripting and independent ally speech
+  permission. Kept sleep, wake and scripted sequence ownership separate.
+  Pending swaps now wait for their asset key or a changed request. Fixed
+  fallback squad panel bounds and rejected malformed inventory and
+  coordinate evidence. Covered blocked orders, embedded launcher starts
+  and same-bucket animation restarts.
+- Why — The lab dropped an authored input. The draft also retried missing
+  models every frame and placed the fallback panel partly off screen.
+  Kept the reviewed silent template capacity failure.
+- Tested how — [Commands and results](docs/validation.md#npc-scripting-and-review-follow-up-2026-12-17)
+  include workspace, owned files, eight shared replays, lab and squad
+  captures and Windows cross-target Clippy.
+- Result — Zero unsupported inputs in both lab runs. Squad follow and
+  single missile detonation preserved. On Apple M1 Pro CPU/GPU, macOS
+  Metal, squad mean hitbox time was 0.02780 / 0.02871 ms per tick and
+  AI was 0.04708 / 0.04695 before / after. Both [timing attempts](docs/performance.md#squad-and-lab-replay-costs-2026-12-17)
+  failed host qualification. No performance claim.
+- Still broken or not tested — An absent model still needs a producer
+  to load it. Weapon and push interactions, retail comparison, ordinary
+  play and Windows runtime **not tested**.
+- Next — Verify one transition with a companion and a prop before tuning
+  map installation.
+
 ## 2026-12-17 — Review fixes: autosummon, swaps, hitbox token, replay witnesses
 
 - Agent/model — OpenCode, muse-ember-1.1-free (lead, rounds 1–3; stopped on

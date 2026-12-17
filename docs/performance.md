@@ -95,6 +95,37 @@ window session. Captures:
 `20261216-083542-o53-mixed-crowd-20261216`,
 `20261216-083611-o53-plaza-crowd-20261216`. Windows **not tested**.
 
+## Squad and lab replay costs (2026-12-17)
+
+Apple M1 Pro CPU and 16-core GPU, 16 GiB unified memory, macOS Metal,
+1024×768, muted release packages, background rendering. Used the
+[scripted checks](validation.md#npc-scripting-and-review-follow-up-2026-12-17)
+and `scripts/checks/benchmark_host.py run` with `--report` and `--out`.
+The initial comparison with a draft build had sampling gaps and browser
+activity on the lab run, plus concurrent compilation and pageouts on
+the squad run. The integrated lab replay ran alongside validation.
+Lab hitbox stage means were 0.02063 ms/tick on `6e084555` and 0.02238
+on the integrated build. Rejected for performance conclusions.
+
+Repeated the squad check sequentially once other checks finished. Local
+reports and host records are in `artifacts/dec17-close/{before,final}`
+under `recheck`. Means in ms per tick except the frame row.
+
+| Stage | 6e084555 | f01198b5 with follow-up |
+|---|---:|---:|
+| sim_hitboxes | 0.02780 | 0.02871 |
+| sim_ai | 0.04708 | 0.04695 |
+| fixed_simulation | 0.90618 | 0.89923 |
+| frame_total (ms/frame) | 3.59841 | 3.58670 |
+
+CPU idle averaged 53.45 / 56.61%, GPU busy 73.88 / 73.37%, estimated
+background CPU 16.85 / 13.58%. Memory pressure level 1, at least 6.26 GiB
+estimated available, 4.32–4.43 GiB swap used. No thermal limit reported.
+`benchmark_host.py compare` rejected this pair for sampling gaps and
+background CPU bursts despite quiet starting baselines. Treat both runs
+as shared-host observations. O31 crowd firefight sampling and isolated
+token cost **not tested**.
+
 ## O31 hitbox posing at 30 Hz (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build, headless `stages` captures of

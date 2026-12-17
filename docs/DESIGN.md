@@ -2,7 +2,19 @@
 
 ## NPC scripting state (2026-12-17)
 
-Ground every gate in Source SDK `CAI_BaseNPC` (`IsInAScript`): the `StartScripting`/`StopScripting` inputs set it, AUTO_PVS sleep waits for it, `CAI_PlayerAlly::IsOkToSpeak` refuses ally speech while it holds unless `EnableSpeakWhileScripting` was sent. Keep the two flags on the scene state beside `scripted_by` (map I/O sets them; the AI runtime reads them in sleep and speech). Gate only behaviors HL2-RS implements today: auto-PVS sleep (and the after-seen transition) and player-ally speech. Weapon holster/pickup, player-push reactions, get-off-companion and scripted NPC interactions have no HL2-RS counterpart yet, so their gates stay inert and are recorded as such. Alyx in the lab (`d1_eli_02`) is scripted this way; the unsupported-input count for `StartScripting` in packaged captures is the before/after measure. Verify with simulation regressions (sleep blocked while scripting, speech blocked and re-enabled, StopScripting restores) plus a packaged lab capture; native comparison **not tested**.
+Keep map scripting and permission to speak on each scene entity. Source SDK
+`game/server/ai_basenpc.h` and `ai_basenpc.cpp` distinguish the explicit
+`StartScripting` flag from ownership by a scripted sequence. An awake actor
+defers automatic PVS sleep and the after-seen transition until `StopScripting`.
+Starting a script leaves the normal wake conditions intact. Ordinary AI
+can keep running. Source SDK `game/server/ai_playerally.cpp` applies the
+speech override to both forms of scripting. Only the ally response path
+uses that override. Authored scene lines keep their own timing.
+
+Verify input delivery at lab startup, both automatic sleep modes and both
+speech overrides. Weapon handling, player push reactions, companion and
+scripted NPC interactions remain outside this slice. See
+[validation](validation.md#npc-scripting-and-review-follow-up-2026-12-17).
 
 ## Launcher impacts (2026-12-17)
 

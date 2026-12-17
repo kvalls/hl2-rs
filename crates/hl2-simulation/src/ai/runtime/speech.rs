@@ -250,12 +250,11 @@ impl AiRuntime {
                 "male"
             },
             gagged,
+            script_blocks_speech: !state.speak_while_scripting
+                && (state.in_script || actor.npc.state == NpcState::Script),
             now: scene.time,
         };
-        let mut rolls = [0f32; 8];
-        for r in &mut rolls {
-            *r = self.random();
-        }
+        let rolls: [f32; 8] = std::array::from_fn(|_| self.random());
         let mut next = rolls.into_iter().cycle();
         let mut random = move || next.next().unwrap_or(0.5);
         let sound = match self.ally.speak(concept, &speaker, &mut random) {

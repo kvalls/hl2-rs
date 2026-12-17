@@ -4,7 +4,7 @@ use super::scheme::{alpha, color, number};
 use super::{Entry, NumericPanel, NumericProperty, PanelEffects, PanelLayout, WeaponHud};
 use crate::gameui::localize::Localization;
 use glam::{vec2, Vec2};
-use source_ui::canvas::{Color, MutexCell, Rect};
+use source_ui::canvas::{Color, MutexCell};
 
 /// HudSquadStatus inputs for one frame (SDK HL2 local squad fields).
 #[derive(Clone, Copy, Debug, Default)]
@@ -36,7 +36,7 @@ impl Default for SquadAnim {
 }
 
 pub(super) struct SquadHud {
-    panel: Option<PanelLayout>,
+    panel: PanelLayout,
     icon: Vec2,
     gap: f32,
     tint: Color,
@@ -52,20 +52,20 @@ impl SquadHud {
         Self {
             // Without an installed layout entry, fall back to the installed
             // panel's anchor (lower right), never the top-left origin.
-            panel: Some(entry.map_or_else(
+            panel: entry.map_or_else(
                 || PanelLayout {
-                    x: "r80".into(),
-                    y: 432.,
-                    width: 102.,
-                    height: 36.,
-                    text: vec2(8., 20.),
+                    x: "r120".into(),
+                    y: 380.,
+                    width: 104.,
+                    height: 46.,
+                    text: vec2(8., 34.),
                     digit: vec2(50., 2.),
                     secondary: vec2(98., 16.),
                 },
                 PanelLayout::read,
-            )),
-            icon: vec2(value("IconInsetX", 8.), value("IconInsetY", 8.)),
-            gap: value("IconGap", 20.),
+            ),
+            icon: vec2(value("IconInsetX", 8.), value("IconInsetY", 0.)),
+            gap: value("IconGap", 24.),
             tint: entry.map_or(default, |e| color(e, "SquadIconColor", default)),
             rounded: value("PaintBackgroundType", 0.) == 2.,
             following_text: loc.text("#Valve_Hud_SQUAD_FOLLOWING"),
@@ -129,10 +129,7 @@ impl WeaponHud {
         let squad = &self.squad;
         let viewport = self.canvas_size();
         let scale = crate::proportional::scale(viewport);
-        let rect = squad
-            .panel
-            .as_ref()
-            .map_or(Rect::default(), |p| p.rect(scale, viewport));
+        let rect = squad.panel.rect(scale, viewport);
         if squad.rounded {
             self.rounded_box(
                 rect,
@@ -159,7 +156,7 @@ impl WeaponHud {
         }
         // Transient commands are on, so the stationed line is hidden.
         if anim.following && !squad.following_text.is_empty() {
-            let offset = squad.panel.as_ref().map_or(vec2(8., 20.), |p| p.text);
+            let offset = squad.panel.text;
             let text = origin + offset * scale;
             let tint = alpha(panel.color(NumericProperty::SquadTextColor), anim.alpha);
             self.labels
@@ -180,12 +177,8 @@ mod tests {
     #[test]
     fn squad_panel_without_a_layout_entry_falls_back_to_the_lower_right() {
         let squad = SquadHud::new(&Localization::default(), None);
-        let panel = squad.panel.expect("fallback panel");
-        let rect = panel.rect_for(vec2(1280., 960.));
-        assert!(
-            rect.x > 640.,
-            "fallback must not anchor at the top-left: {rect:?}"
-        );
+        let rect = squad.panel.rect_for(vec2(1280., 960.));
+        assert_eq!(rect, Rect::new(1040., 760., 208., 92.));
     }
 
     #[test]
@@ -199,7 +192,7 @@ mod tests {
         )
         .unwrap();
         let squad = SquadHud::new(&Localization::default(), layout[0].get("HudSquadStatus"));
-        let panel = squad.panel.unwrap();
+        let panel = squad.panel;
         assert_eq!(
             panel.rect_for(vec2(1280., 960.)),
             Rect::new(1120., 680., 144., 64.)
@@ -217,7 +210,7 @@ mod tests {
         let canvas = Canvas::default();
         canvas.resize(640., 480.);
         let hud = WeaponHud::load(&vfs, canvas.clone()).unwrap();
-        let panel = hud.squad.panel.as_ref().expect("desktop HudSquadStatus");
+        let panel = &hud.squad.panel;
         assert_eq!(
             panel.rect_for(vec2(640., 480.)),
             Rect::new(520., 380., 104., 46.)

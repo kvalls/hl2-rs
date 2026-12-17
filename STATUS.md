@@ -1,5 +1,25 @@
 # STATUS
 
+## NPC scripting and review follow-up (2026-12-17)
+
+Integrated `23593236` and `f01198b5` after reviewing the overlapping draft.
+Kept the silent template capacity rejection. The release build with the
+follow-up passed [workspace and packaged checks](docs/validation.md#npc-scripting-and-review-follow-up-2026-12-17).
+Alyx receives `StartScripting` at 0.42 s in both lab runs. All three squad
+members regroup within 168 units on `d3_c17_10a`. Both attempts at a
+qualified timing pair failed host checks. The second ran after builds and
+replays finished but still had background CPU bursts and sampling gaps.
+See [measurements](docs/performance.md#squad-and-lab-replay-costs-2026-12-17).
+
+Next P1 recommendation is to carry a companion and prop through one
+authored level transition. Verify identity, offsets and state on arrival
+against retail, with an outside-volume control. Then revisit O49 load
+recovery. Other paths are ally coordination and native AI timing before
+O33, or water and lighting comparisons before O1/O3. Keep the Bevy
+startup resource warning, missing squad LOOKAT target and manhack replay
+`npc_citizen.AddContext` on the investigation list. Native play, audible
+speech and Windows runtime **not tested**.
+
 ## Review fixes for the Dec 17 commits (2026-12-17)
 
 Independent review of `e0306f8e`+`6e084555` found four medium and four low

@@ -69,6 +69,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_entity_maker", spawners::entity_maker),
     ("env_headcrabcanister", spawners::canister),
     ("npc_launcher", spawners::launcher),
+    ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
@@ -146,6 +147,13 @@ pub(super) fn handler(class: &str) -> Option<Handler> {
         .iter()
         .find(|(name, _)| *name == class)
         .map(|&(_, handler)| handler)
+}
+
+/// Derived NPCs also inherit the base inputs, including classes with their own handler.
+pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
+    handler(d.class).is_some_and(|handle| handle(scene, d))
+        || (crate::npc_makers::is_npc_class(d.class)
+            && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

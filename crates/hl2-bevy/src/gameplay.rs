@@ -225,6 +225,8 @@ pub struct Gameplay {
     /// draws are kept on refusal (`rendering::swap_runtime_bodies`).
     pub drawn_bodies: std::collections::BTreeMap<usize, i32>,
     pub drawn_models: std::collections::BTreeMap<usize, String>,
+    /// Missing keys are retried only when the model is available or the request changes.
+    pub pending_swaps: std::collections::BTreeMap<usize, String>,
     pub body_swaps: u32,
     pub body_swap_failures: Vec<String>,
     /// Diagnostics: the first collision of each gravity gun launch (time, prop, other

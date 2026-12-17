@@ -82,7 +82,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
         }
         let key = candidate.asset_key();
         if !game.world.model_assets.contains_key(&key) {
-            return Err(SwapError::Retry(format!("{id}: {key} not preloaded")));
+            return Err(SwapError::Retry(key));
         }
         let own: Vec<_> = draws.iter().filter(|d| d.1.0 == id).collect();
         if own.iter().any(|d| d.2 || d.3) {
@@ -182,6 +182,11 @@ pub fn swap_runtime_bodies(
                 .filter(|(id, model)| game.drawn_models.get(*id) != Some(*model))
                 .map(|(&id, _)| id),
         )
+        .chain(
+            game.pending_swaps
+                .iter()
+                .filter_map(|(&id, key)| game.world.model_assets.contains_key(key).then_some(id)),
+        )
         .collect();
     if changed.is_empty() {
         return;
@@ -194,33 +199,21 @@ pub fn swap_runtime_bodies(
         &cache,
     );
     for id in changed {
-        // Remember a completed or permanently refused request so it is not
-        // retried (and logged) every frame; a different body or model rechecks
-        // the full pair. A not-yet-preloaded target stays unremembered, so the
-        // late precache retries it on a later frame (surfaced once, below).
-        let remember = |game: &mut crate::gameplay::Gameplay| {
-            if let Some(body) = game.scene.bodies.get(&id).copied() {
-                game.drawn_bodies.insert(id, body);
-            }
-            if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
-                game.drawn_models.insert(id, model);
-            }
-        };
+        // A new request supersedes any missing key for this entity.
+        game.pending_swaps.remove(&id);
+        if let Some(body) = game.scene.bodies.get(&id).copied() {
+            game.drawn_bodies.insert(id, body);
+        }
+        if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
+            game.drawn_models.insert(id, model);
+        }
         match rebuild.rebuild(&mut game, &draws, id) {
-            Ok(()) => {
-                remember(&mut game);
-                game.body_swaps += 1;
-            }
-            Err(SwapError::Permanent(message)) => {
-                remember(&mut game);
-                game.body_swap_failures.push(message);
-            }
-            Err(SwapError::Retry(message)) => {
-                // Surface a missing preload once; the silent retry itself
-                // stays free of per-frame logging.
-                if !game.body_swap_failures.contains(&message) {
-                    game.body_swap_failures.push(message);
-                }
+            Ok(()) => game.body_swaps += 1,
+            Err(SwapError::Permanent(message)) => game.body_swap_failures.push(message),
+            Err(SwapError::Retry(key)) => {
+                game.body_swap_failures
+                    .push(format!("{id}: {key} not preloaded"));
+                game.pending_swaps.insert(id, key);
             }
         }
     }
@@ -325,8 +318,7 @@ mod tests {
                 "{:?}",
                 game.body_swap_failures
             );
-            assert!(!game.drawn_models.contains_key(&0));
-            assert!(!game.drawn_bodies.contains_key(&0));
+            assert_eq!(game.pending_swaps[&0], "after.mdl#0@1");
         }
         {
             let mut game = app.world_mut().resource_mut::<Gameplay>();
@@ -344,5 +336,25 @@ mod tests {
             game.body_swap_failures
         );
         assert_eq!(game.world.model_instances[0].model, "after.mdl");
+        assert!(game.pending_swaps.is_empty());
+    }
+
+    #[test]
+    fn a_new_body_supersedes_an_outstanding_preload() {
+        let mut app = swap_app(false);
+        app.update();
+        {
+            let mut game = app.world_mut().resource_mut::<Gameplay>();
+            game.scene.bodies.insert(0, 2);
+            std::sync::Arc::make_mut(&mut game.world)
+                .model_assets
+                .insert("after.mdl#0@2".into(), after_asset());
+        }
+        app.update();
+        app.update();
+        let game = app.world().resource::<Gameplay>();
+        assert!(game.pending_swaps.is_empty());
+        assert_eq!(game.body_swaps, 1);
+        assert_eq!(game.drawn_bodies[&0], 2);
     }
 }

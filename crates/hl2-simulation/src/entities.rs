@@ -235,6 +235,9 @@ pub struct State {
     pub gun_aim: Option<GunAim>,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
+    /// Map I/O can suppress automatic sleep and chatter without taking over the actor.
+    pub(crate) in_script: bool,
+    pub(crate) speak_while_scripting: bool,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT
     /// (SDK SCRIPT_POST_IDLE: m_hCine stays set until PostIdleDone's CineCleanup; with
     /// SF_SCRIPT_LOOP_IN_POST_IDLE that is never, until cancelled or another script

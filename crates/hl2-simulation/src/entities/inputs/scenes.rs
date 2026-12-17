@@ -3,6 +3,23 @@
 use super::{Delivery, Scene};
 use crate::entities::ScenePause;
 
+/// Map scripting is independent of scripted_sequence ownership.
+pub(super) fn npc(scene: &mut Scene, d: &Delivery) -> bool {
+    use crate::ai::humanoid::Kind;
+    let state = &mut scene.states[d.id];
+    match d.input {
+        "startscripting" => state.in_script = true,
+        "stopscripting" => state.in_script = false,
+        "enablespeakwhilescripting" | "disablespeakwhilescripting"
+            if matches!(Kind::for_class(d.class), Some(Kind::Companion { .. })) =>
+        {
+            state.speak_while_scripting = d.input == "enablespeakwhilescripting";
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// Start, Pause, Resume, Cancel.
 pub(super) fn choreographed_scene(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;

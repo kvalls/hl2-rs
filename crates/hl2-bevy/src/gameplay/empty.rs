@@ -84,6 +84,7 @@ impl Gameplay {
             runtime_entities: Vec::new(),
             despawned_draws: Default::default(),
             world_copies: 0,
+            pending_swaps: Default::default(),
             drawn_bodies: Default::default(),
             drawn_models: Default::default(),
             body_swaps: 0,

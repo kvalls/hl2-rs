@@ -148,9 +148,6 @@
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
    199
   ],
-  "crates/hl2-simulation/src/ai/ally_speech.rs::speak": [
-   119
-  ],
   "crates/hl2-simulation/src/ai/enemy_choice.rs::best_enemy": [
    103
   ],
@@ -304,9 +301,9 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 434,
+  "hl2-bevy": 435,
   "hl2-debug": 152,
-  "hl2-simulation": 1192,
+  "hl2-simulation": 1196,
   "hl2-ui": 387,
   "modkit-core": 98,
   "source-assets": 168,

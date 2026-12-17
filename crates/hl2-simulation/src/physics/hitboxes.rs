@@ -29,7 +29,7 @@ enum HitboxPose {
     Enabled {
         bucket: i64,
         frame: Mat4,
-        /// The sampled pose's identity (sequence and start stamp): a restart
+        /// The sampled pose's identity (sequence and start time): a restart
         /// or switch inside the bucket must resample even at the same frame.
         token: u64,
         skin: Vec<Mat4>,
