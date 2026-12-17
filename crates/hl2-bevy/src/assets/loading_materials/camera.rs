@@ -1,17 +1,33 @@
-//! Monitor (`_rt_camera`) materials: plan the overlay texture and assemble it. Moved out of
-//! `loading_materials` unchanged when the phong exponent texture grew that file past its limit.
+//! Monitor (`_rt_camera`) materials share metadata across map and late loads.
 use super::{
     AssemblyCache, DecodedAssets, JobPlan, MaterialData, PlannedKind, PlannedMaterial, asset_path,
     scalar,
 };
-use crate::assets::Definition;
+use crate::assets::{Definition, blend};
+use source_assets::vpk::Vfs;
 
-pub(super) fn plan_camera(
+pub(in crate::assets) fn load_late(
     name: &str,
     def: &Definition,
     mut material: MaterialData,
-    jobs: &mut JobPlan,
-) -> PlannedMaterial {
+    vfs: &Vfs,
+    textures: blend::Textures,
+    quality: (i32, bool),
+    errors: &mut Vec<String>,
+) -> MaterialData {
+    errors.extend(configure(name, def, &mut material));
+    match blend::named_texture(vfs, def, "$texture2", textures, quality) {
+        Ok(Some((path, image))) => {
+            material.camera_overlay_path = Some(path);
+            material.camera_overlay = Some(image);
+        }
+        Ok(None) => {}
+        Err(e) => errors.push(format!("{name}: monitor overlay: {e:#}")),
+    }
+    material
+}
+
+fn configure(name: &str, def: &Definition, material: &mut MaterialData) -> Option<String> {
     material.camera = true;
     material.unlit = true;
     material.base_path = Some("_rt_camera".into());
@@ -35,6 +51,16 @@ pub(super) fn plan_camera(
             _ => color2_err = Some(format!("{name}: invalid monitor $color2")),
         }
     }
+    color2_err
+}
+
+pub(super) fn plan_camera(
+    name: &str,
+    def: &Definition,
+    mut material: MaterialData,
+    jobs: &mut JobPlan,
+) -> PlannedMaterial {
+    let color2_err = configure(name, def, &mut material);
     let overlay = def.properties.get("$texture2").map(|second| {
         let res = asset_path(second, ".vtf").map_err(|e| format!("{name}: monitor overlay: {e:#}"));
         if let Ok(path) = &res {

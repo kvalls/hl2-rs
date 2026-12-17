@@ -3,7 +3,7 @@
 //! entry point to a traced impact point, an explosive landing, the `open` hatch sequence,
 //! and headcrabs leaving one by one. Inputs queue on `Scene::canister_inputs` and run in
 //! [`tick`] with physics; crab spawns queue as `CrabRequest`s for the host's maker creation
-//! flow. Deferred (recorded in docs/DESIGN.md): smoke trails, the player velocity
+//! flow. Deferred (recorded in docs/DESIGN.md): the player velocity
 //! impulse, the parented CrawlFromCanister, and detonation effects.
 mod skybox;
 
@@ -25,6 +25,21 @@ pub const SF_NO_SMOKE: u32 = 0x10000;
 pub const SF_NO_SHAKE: u32 = 0x20000;
 pub const SF_REMOVE_ON_IMPACT: u32 = 0x40000;
 pub const SF_NO_IMPACT_EFFECTS: u32 = 0x80000;
+
+const LAUNCH_CUE: &str = "HeadcrabCanister.LaunchSound";
+const INCOMING_CUE: &str = "HeadcrabCanister.IncomingSound";
+const EXPLOSION_CUE: &str = "HeadcrabCanister.Explosion";
+const SKYBOX_CUE: &str = "HeadcrabCanister.SkyboxExplosion";
+const LANDING_CUE: &str = "HeadcrabCanister.AfterLanding";
+const OPEN_CUE: &str = "HeadcrabCanister.Open";
+pub const SOUNDS: [&str; 6] = [
+    LAUNCH_CUE,
+    INCOMING_CUE,
+    EXPLOSION_CUE,
+    SKYBOX_CUE,
+    LANDING_CUE,
+    OPEN_CUE,
+];
 
 const HEADCRAB_CLASSES: [&str; 3] = ["npc_headcrab", "npc_headcrab_fast", "npc_headcrab_poison"];
 /// SDK ROTATION_SPEED: the canister spins about its local X axis in flight.
@@ -151,82 +166,75 @@ pub struct HeadcrabCanisters {
 }
 
 impl HeadcrabCanisters {
-    /// Scan the map's canisters. Dormant ones start invisible (SDK sets no model until
-    /// launch); START_IMPACTED ones are landed and finish opening on the first tick.
-    pub fn new(world: &World, states: &mut [State]) -> Self {
-        let mut out = HeadcrabCanisters::default();
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "env_headcrabcanister" {
-                continue;
-            }
-            let flags = number(e, "spawnflags", 0.) as u32;
-            let started_impacted = flags & SF_START_IMPACTED != 0;
-            if !started_impacted {
-                states[id].visible = false;
-            }
-            out.canisters.insert(
-                id,
-                Canister {
-                    flags,
-                    phase: if started_impacted {
-                        Phase::Landed
-                    } else {
-                        Phase::Dormant
-                    },
-                    // m_bLaunched starts false even for START_IMPACTED (SDK Spawn);
-                    // FireCanister on a pre-landed canister releases its crabs.
-                    launched: false,
-                    landed: started_impacted,
-                    opened: false,
-                    detonated: started_impacted,
-                    incoming_started: started_impacted,
-                    want_crabs: false,
-                    impact: e.origin(),
-                    course: None,
-                    start_rotation: states[id].rotation,
-                    launch_time: 0.,
-                    flight_time: number(e, "FlightTime", 0.),
-                    flight_speed: number(e, "FlightSpeed", 0.),
-                    damage: number(e, "Damage", 0.),
-                    damage_radius: number(e, "DamageRadius", 0.),
-                    headcrab_type: (number(e, "HeadcrabType", 0.) as i32).clamp(0, 2) as usize,
-                    headcrabs_left: number(e, "HeadcrabCount", 0.) as i32,
-                    next_crab_at: None,
-                    open_done_at: None,
-                    // Landed() finishes opening at spawn unless WAIT_FOR_INPUT_TO_OPEN.
-                    finish_open_pending: started_impacted && flags & SF_WAIT_FOR_INPUT_TO_OPEN == 0,
-                    open_pending: false,
-                    idle_open_pending: false,
-                    open_requested_at: None,
-                    idle_requested_at: None,
-                    swap_queued: false,
-                    body_queued: false,
-                    strike_dir: Vec3::ZERO,
-                    last_strike_at: 0.,
-                    last_strike_pos: Vec3::ZERO,
-                    radius: canister_radius(world, id),
-                    skybox_course: None,
-                    enter_world_time: 0.,
-                    skybox_only: false,
-                    in_skybox: false,
-                    skybox_reported: false,
-                    converted: false,
-                    skybox_ended: false,
-                    skybox_count: number(e, "SkyboxCannisterCount", 0.) as i32,
-                    min_refire: number(e, "MinSkyboxRefireTime", -1.),
-                    max_refire: number(e, "MaxSkyboxRefireTime", -1.),
-                    next_refire_at: None,
-                    smoke_lifetime: number(e, "SmokeLifetime", 0.),
-                    // Pre-landed canisters start their smoke at spawn (SDK Landed).
-                    smoke_until: (started_impacted
-                        && flags & SF_NO_SMOKE == 0
-                        && number(e, "SmokeLifetime", 0.) > 0.)
-                        .then_some(f64::from(number(e, "SmokeLifetime", 0.))),
-                    smoke_stopped: false,
-                },
-            );
+    /// Dormant canisters start invisible. START_IMPACTED ones are already
+    /// landed and finish opening on their first tick.
+    pub(crate) fn spawn_one(&mut self, world: &World, states: &mut [State], id: usize, now: f64) {
+        let e = &world.entities[id];
+        let smoke_lifetime = number(e, "SmokeLifetime", 0.);
+        let flags = number(e, "spawnflags", 0.) as u32;
+        let started_impacted = flags & SF_START_IMPACTED != 0;
+        if !started_impacted {
+            states[id].visible = false;
         }
-        out
+        self.canisters.insert(
+            id,
+            Canister {
+                flags,
+                phase: if started_impacted {
+                    Phase::Landed
+                } else {
+                    Phase::Dormant
+                },
+                // m_bLaunched starts false even for START_IMPACTED (SDK Spawn);
+                // FireCanister on a pre-landed canister releases its crabs.
+                launched: false,
+                landed: started_impacted,
+                opened: false,
+                detonated: started_impacted,
+                incoming_started: started_impacted,
+                want_crabs: false,
+                impact: e.origin(),
+                course: None,
+                start_rotation: states[id].rotation,
+                launch_time: 0.,
+                flight_time: number(e, "FlightTime", 0.),
+                flight_speed: number(e, "FlightSpeed", 0.),
+                damage: number(e, "Damage", 0.),
+                damage_radius: number(e, "DamageRadius", 0.),
+                headcrab_type: (number(e, "HeadcrabType", 0.) as i32).clamp(0, 2) as usize,
+                headcrabs_left: number(e, "HeadcrabCount", 0.) as i32,
+                next_crab_at: None,
+                open_done_at: None,
+                // Landed() finishes opening at spawn unless WAIT_FOR_INPUT_TO_OPEN.
+                finish_open_pending: started_impacted && flags & SF_WAIT_FOR_INPUT_TO_OPEN == 0,
+                open_pending: false,
+                idle_open_pending: false,
+                open_requested_at: None,
+                idle_requested_at: None,
+                swap_queued: false,
+                body_queued: false,
+                strike_dir: Vec3::ZERO,
+                last_strike_at: 0.,
+                last_strike_pos: Vec3::ZERO,
+                radius: canister_radius(world, id),
+                skybox_course: None,
+                enter_world_time: 0.,
+                skybox_only: false,
+                in_skybox: false,
+                skybox_reported: false,
+                converted: false,
+                skybox_ended: false,
+                skybox_count: number(e, "SkyboxCannisterCount", 0.) as i32,
+                min_refire: number(e, "MinSkyboxRefireTime", -1.),
+                max_refire: number(e, "MaxSkyboxRefireTime", -1.),
+                next_refire_at: None,
+                smoke_lifetime,
+                // Pre-landed canisters start their smoke at spawn (SDK Landed).
+                smoke_until: (started_impacted && flags & SF_NO_SMOKE == 0 && smoke_lifetime > 0.)
+                    .then_some(now + f64::from(smoke_lifetime)),
+                smoke_stopped: false,
+            },
+        );
     }
 
     fn sound(scene: &mut Scene, id: usize, name: &str, origin: Vec3) {
@@ -258,7 +266,7 @@ impl HeadcrabCanisters {
         let forward = rotation * Vec3::X;
         let Some(launch) = self.launch_courses(world, scene, id, origin, forward) else {
             self.diagnostics.missing_launch_position += 1;
-            scene.states[id].killed = true;
+            scene.remove_entity(id);
             return;
         };
         let strike_dir = match &launch.course {
@@ -304,7 +312,7 @@ impl HeadcrabCanisters {
         scene.states[id].visible = true;
         self.diagnostics.launched += 1;
         if !no_launch_sound {
-            Self::sound(scene, id, "HeadcrabCanister.LaunchSound", origin);
+            Self::sound(scene, id, LAUNCH_CUE, origin);
         }
         scene.fire(id, "OnLaunched", id);
     }
@@ -324,11 +332,11 @@ impl HeadcrabCanisters {
         self.diagnostics.detonated += 1;
         scene.fire(id, "OnImpacted", id);
         if canister.flags & SF_NO_IMPACT_SOUND == 0 {
-            let mut stop: SoundRequest = "HeadcrabCanister.IncomingSound".into();
+            let mut stop: SoundRequest = INCOMING_CUE.into();
             stop.stop = true;
             stop.emitter = Some(crate::sounds::entity_emitter(id));
             scene.sounds.push(stop);
-            Self::sound(scene, id, "HeadcrabCanister.Explosion", impact);
+            Self::sound(scene, id, EXPLOSION_CUE, impact);
         }
         // SF_REMOVE_ON_IMPACT returns here in retail: no damage, no shake.
         if canister.flags & SF_REMOVE_ON_IMPACT != 0 {
@@ -405,7 +413,7 @@ impl HeadcrabCanisters {
             return;
         }
         if canister.flags & SF_NO_IMPACT_SOUND == 0 {
-            Self::sound(scene, id, "HeadcrabCanister.SkyboxExplosion", position);
+            Self::sound(scene, id, SKYBOX_CUE, position);
         }
         let canister = self.canisters.get_mut(&id).unwrap();
         canister.skybox_ended = true;
@@ -442,7 +450,7 @@ impl HeadcrabCanisters {
             .model_swaps
             .insert(id, source_assets::models::BROKEN_CANISTER_MODEL.into());
         self.canisters.get_mut(&id).unwrap().swap_queued = true;
-        let mut landing: SoundRequest = "HeadcrabCanister.AfterLanding".into();
+        let mut landing: SoundRequest = LANDING_CUE.into();
         landing.origin = Some(impact);
         landing.emitter = Some(crate::sounds::entity_emitter(id));
         landing.patch = Some(PatchOp::Play {
@@ -466,7 +474,7 @@ impl HeadcrabCanisters {
         canister.open_pending = true;
         canister.open_requested_at = Some(scene.time);
         let origin = scene.states[id].origin;
-        Self::sound(scene, id, "HeadcrabCanister.Open", origin);
+        Self::sound(scene, id, OPEN_CUE, origin);
     }
 
     /// SDK CanisterFinishedOpening: `idle_open`, OnOpened, then crabs after 3 s unless
@@ -526,10 +534,7 @@ impl HeadcrabCanisters {
             .map_or(scene.states[id].origin + Vec3::Z * 24., |m| {
                 m.w_axis.truncate()
             });
-        let yaw = {
-            let (_, yaw, _) = scene.states[id].rotation.to_euler(glam::EulerRot::ZYX);
-            yaw.to_degrees()
-        };
+        let yaw = quat_to_angles(scene.states[id].rotation).y;
         let class = HEADCRAB_CLASSES[canister.headcrab_type];
         self.requests.push(CrabRequest {
             canister: id,
@@ -666,7 +671,9 @@ impl HeadcrabCanisters {
         if self.canisters[&id].finish_open_pending {
             self.finish_opening(world, scene, id);
         }
-        self.retry_open_animations(world, scene, id);
+        if self.canisters[&id].open_pending || self.canisters[&id].idle_open_pending {
+            self.retry_open_animations(world, scene, id);
+        }
         if let Some(at) = self.canisters[&id].open_done_at {
             if scene.time >= at {
                 self.finish_opening(world, scene, id);
@@ -693,26 +700,30 @@ impl HeadcrabCanisters {
             return;
         }
         let (position, rotation) = Self::flight_pose(&canister, t);
-        self.swept_strikes(scene, physics, id, &canister, position);
+        // Conversion resets the sweep origin in the live state. Never
+        // connect a miniature-space position to a world-space position.
+        if !canister.in_skybox {
+            self.swept_strikes(scene, physics, id, &canister, position);
+        }
+        scene.states[id].origin = position;
+        scene.states[id].rotation = rotation;
         if t >= canister.flight_time {
             if !self.canisters[&id].detonated {
                 self.detonate(world, scene, physics, id, player_feet);
                 self.canisters.get_mut(&id).unwrap().detonated = true;
             }
             if self.canisters[&id].flags & SF_REMOVE_ON_IMPACT != 0 {
-                scene.states[id].visible = false;
+                scene.remove_entity(id);
                 self.canisters.get_mut(&id).unwrap().phase = Phase::Done;
             } else {
                 self.landed(scene, id);
             }
             return;
         }
-        scene.states[id].origin = position;
-        scene.states[id].rotation = rotation;
         if !canister.incoming_started && canister.flags & SF_NO_IMPACT_SOUND == 0 {
             let dist_sq = (INCOMING_SOUND_TIME * canister.flight_speed).powi(2);
             if position.distance_squared(canister.impact) <= dist_sq {
-                Self::sound(scene, id, "HeadcrabCanister.IncomingSound", position);
+                Self::sound(scene, id, INCOMING_CUE, position);
                 self.canisters.get_mut(&id).unwrap().incoming_started = true;
             }
         }
@@ -733,11 +744,31 @@ impl HeadcrabCanisters {
         _dt: f32,
     ) {
         for (id, input) in std::mem::take(&mut scene.canister_inputs) {
-            self.input(world, scene, id, &input);
+            if !scene.states[id].killed {
+                self.input(world, scene, id, &input);
+            }
         }
         let ids: Vec<usize> = self.canisters.keys().copied().collect();
         for id in ids {
-            self.tick_one(world, scene, physics, player_feet, id);
+            if !scene.states[id].killed {
+                self.tick_one(world, scene, physics, player_feet, id);
+            }
+            if scene.states[id].killed {
+                let canister = self.canisters.remove(&id).unwrap();
+                scene.model_swaps.remove(&id);
+                let emitter = crate::sounds::entity_emitter(id);
+                if canister.landed && canister.flags & SF_START_IMPACTED == 0 {
+                    scene
+                        .sounds
+                        .push(SoundRequest::patch(LANDING_CUE, emitter, PatchOp::Destroy));
+                } else if canister.incoming_started && !canister.detonated {
+                    scene.sounds.push(SoundRequest {
+                        stop: true,
+                        emitter: Some(emitter),
+                        ..INCOMING_CUE.into()
+                    });
+                }
+            }
         }
     }
 
@@ -819,12 +850,7 @@ impl HeadcrabCanisters {
     }
 }
 
-/// A rotation as Source angles (pitch, yaw, roll in degrees), the inverse of
-/// `physics::angles` (ZYX: yaw, pitch, roll).
-pub fn quat_to_angles(rotation: Quat) -> Vec3 {
-    let (yaw, pitch, roll) = rotation.to_euler(glam::EulerRot::ZYX);
-    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees())
-}
+pub use crate::projectiles::quat_angles as quat_to_angles;
 
 /// One host tick of `env_headcrabcanister` (after the scene tick's inputs).
 pub fn tick(world: &World, scene: &mut Scene, physics: &mut Physics, player_feet: Vec3, dt: f32) {
@@ -860,7 +886,6 @@ fn parabola_course(start: Vec3, impact: Vec3, direction: Vec3, flight_time: f32)
     }
 }
 
-/// A world trace's end position (the far point when nothing is hit).
 /// A world-only trace's end position (SDK MASK_NPCWORLDSTATIC / CONTENTS_SOLID traces):
 /// brushes only, so a dynamic prop in the path never truncates the entry or impact point.
 fn trace_end(world: &World, start: Vec3, delta: Vec3) -> Vec3 {
@@ -1095,7 +1120,7 @@ mod tests {
         let world = canister_world(&[
             ("spawnflags", "45058"),
             ("origin", "0 0 0"),
-            ("angles", "0 0 0"),
+            ("angles", "15 70 0"),
             ("HeadcrabCount", "1"),
         ]);
         let mut scene = Scene::new(&world);
@@ -1107,6 +1132,54 @@ mod tests {
         scene.send_named("canister", "SpawnHeadcrabs", "", 0.);
         run(&world, &mut scene, &mut physics, 10);
         assert_eq!(scene.canisters.requests.len(), 1);
+        assert!((scene.canisters.requests[0].yaw - 70.).abs() < 0.01);
+    }
+
+    #[test]
+    fn held_and_runtime_canisters_start_their_own_timers_and_stop_on_kill() {
+        let mut world = canister_world(&[("spawnflags", "4096"), ("SmokeLifetime", "1")]);
+        world.entities.push(entity(&[
+            ("classname", "point_template"),
+            ("targetname", "template"),
+            ("Template01", "canister"),
+        ]));
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        run(&world, &mut scene, &mut physics, 90);
+        assert!(scene.canisters.take_landed_bodies().is_empty());
+        assert!(scene.canisters.smoke_sources(&world, &scene).is_empty());
+        assert_eq!(scene.states[2].value, 0.);
+        scene.send_named("template", "ForceSpawn", "", 0.);
+        let copy = world.entities[1].clone();
+        let spawned = scene.spawn_entity(&mut world, copy);
+        run(&world, &mut scene, &mut physics, 2);
+        assert_eq!(scene.canisters.take_landed_bodies(), [1, spawned]);
+        assert_eq!(scene.canisters.smoke_sources(&world, &scene).len(), 2);
+        assert_eq!(scene.states[2].value, 2.);
+        scene.send(1, "Kill", "");
+        run(&world, &mut scene, &mut physics, 1);
+        assert!(scene.states[1].killed);
+        assert!(!scene.model_swaps.contains_key(&1));
+        let smoke = scene.canisters.smoke_sources(&world, &scene);
+        assert_eq!(smoke.len(), 1);
+        assert_eq!(smoke[0].0, spawned);
+        run(&world, &mut scene, &mut physics, 70);
+        assert!(scene.canisters.smoke_sources(&world, &scene).is_empty());
+    }
+
+    #[test]
+    fn kill_during_flight_cancels_think_and_trail() {
+        let world = canister_world(&[]);
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene.send(1, "FireCanister", "");
+        run(&world, &mut scene, &mut physics, 5);
+        scene.send(1, "Kill", "");
+        run(&world, &mut scene, &mut physics, 80);
+        assert!(scene.states[1].killed);
+        assert!(scene.canisters.flight_points(&world, &scene).is_empty());
+        assert_eq!(scene.states[2].value, 0.);
+        assert!(scene.canisters.take_landed_bodies().is_empty());
     }
 
     fn sky_world(extra: &[(&str, &str)]) -> World {
@@ -1219,12 +1292,7 @@ mod tests {
         assert!(scene.canisters.canisters[&1].in_skybox);
         assert!(!scene.canisters.canisters[&1].landed);
         assert!(
-            scene
-                .sounds
-                .iter()
-                .filter(|s| s.name == "HeadcrabCanister.SkyboxExplosion")
-                .count()
-                >= 1,
+            scene.sounds.iter().filter(|s| s.name == SKYBOX_CUE).count() >= 1,
             "skybox explosion played: {:?}",
             scene.sounds
         );

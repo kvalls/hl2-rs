@@ -300,7 +300,7 @@ impl Player {
         let bottom = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         let on_bottom = bottom.fraction < 1. && bottom.normal.z >= 0.7 && self.velocity.z <= 140.;
         self.swim_accelerate(input, pitch, slime, on_bottom, dt);
-        let rising = input.jump || input.up;
+        let rising = input.jump || (input.up && !input.down);
         self.grounded = !rising && on_bottom;
         self.velocity.z += self.base_velocity.z;
         self.slide_step(world, dt, mins, maxs);
@@ -407,7 +407,8 @@ impl Player {
         let forward = Vec3::new(cy * cp, sy * cp, sp);
         let side = Vec3::new(sy, -cy, 0.);
         let (_, max_speed) = self.command_max_speed(input, grounded);
-        let scale = max_speed / input.forward.hypot(input.side).max(1.);
+        let up = f32::from(input.up) - f32::from(input.down);
+        let scale = max_speed / input.forward.hypot(input.side).hypot(up).max(1.);
         let wish = (forward * input.forward + side * input.side) * scale;
         // Apply the SDK CheckJumpButton lift when diving input would cancel
         // the stroke. Keep ordinary swim acceleration on level approaches
@@ -415,14 +416,12 @@ impl Player {
         if input.jump && wish.z < 0. {
             self.velocity.z = if slime { 80. } else { 100. };
         }
-        let rise = if input.jump || input.up {
+        let rise = if input.jump {
             max_speed
-        } else if input.down {
-            -max_speed
-        } else if wish == Vec3::ZERO {
+        } else if wish == Vec3::ZERO && up == 0. {
             -60.
         } else {
-            (2. * wish.z).clamp(0., max_speed)
+            up * scale + (2. * wish.z).clamp(0., max_speed)
         };
         self.wish_velocity = (wish + Vec3::Z * rise).clamp_length_max(max_speed) * 0.8;
         self.velocity *= (1. - 4. * dt).max(0.);
@@ -1983,6 +1982,21 @@ mod tests {
             !p.grounded && p.feet.z > start_z + 2.,
             "steep upward pitch failed to swim off bottom: {p:?}"
         );
+    }
+
+    #[test]
+    fn opposing_swim_keys_cancel_and_allow_idle_sinking() {
+        let mut p = Player::new(Vec3::Z * 200.);
+        let mut idle = p.clone();
+        let input = Input {
+            up: true,
+            down: true,
+            ..Default::default()
+        };
+        p.water_move(3, false, input, 0., &floor(), TICK);
+        idle.water_move(3, false, Input::default(), 0., &floor(), TICK);
+        assert_eq!(p.velocity, idle.velocity);
+        assert!(p.velocity.z < 0.);
     }
 
     #[test]

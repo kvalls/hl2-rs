@@ -1,5 +1,22 @@
 # STATUS
 
+## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
+
+The review covers 32 commits, including the initial Phong change. The
+packaged macOS build includes the corrections described in MODLOG.
+See [validation](docs/validation.md#review-of-5d3a24a4-through-4b806ceb-2026-12-17)
+for commands and the scope of each check. The original top-left squad
+capture was rejected. The corrected panel uses the installed layout and
+appears at lower right on `d3_c17_10a`.
+
+The new O31 pair is unsuitable for timing claims due to host interference.
+See [performance](docs/performance.md#o31-hitbox-posing-at-30-hz-2026-12-16).
+Both packages logged a Bevy resource replacement warning on startup. Its
+impact is unresolved. The crowd script also logged unsupported animation
+inputs. Next, check normal squad orders and stationing against retail,
+including autosummon under fire. Native comparison, the Refract particle
+draw and Windows execution are **not tested**.
+
 ## Fidelity gates between the backlogs (2026-12-16)
 
 Every optimisation item that touches an area kept ahead by the fidelity
@@ -21,24 +38,20 @@ Docs were refreshed against the code (README through validation); historical
 counts, focused GPU pass times and live pacing remain blocked on an
 owner-present foreground session. O4's render-thread attribution is
 recorded: at maxed Retina the GPU fence wait dominates both the static
-and crowd traces, so no HL2RS-side CPU render-thread lever remains
+and crowd traces. Exclusive CPU cost is unresolved
 (docs/performance.md). O40's per-entity class flags then cut `sim_scene`
 0.563 -> 0.511 ms/tick in an A-B-B-A crowd comparison, with the
 campaign and console_map replays passing. Refract's
-`$vertexcolormodulate` (the only remaining Refract key used by installed
-HL2 content) is implemented and unit-tested; its in-game warp-particle
+`$vertexcolormodulate` is implemented. `$masked` remains open for the
+anniversary tear effect. The in-game warp-particle
 draw is **not tested**.
 
 ## O53: render-state switch counter (2026-12-16)
 
 A main-pass switch counter (`rendering::switches`) now reports per-frame
-binned and sorted draw counts with pipeline, material and mesh switches
-in the diagnostics JSON under `--profile`. Recorded for the static
-spawn, mixed crowd and plaza crowd (docs/performance.md): the crowd
-issues about 700 draws per frame with material and mesh changing on
-almost every sorted draw, and even removing every binned switch would
-save tens of microseconds against the 8.33 ms budget, so no batching
-change is worth its cost. Metal System Trace state-change counts are
+estimates of queued pipeline, material and mesh changes under
+`--profile`. The mixed crowd averaged 281 binned sets and 416 sorted
+draws. The driver call count and potential savings remain unknown. Metal System Trace state-change counts are
 **not tested**. O40's `Scene::tick` was sampled next: animation pose
 composition for parented children dominates, not the entity scan, so
 its sleep restructure stays deferred (docs/performance.md). Next from
@@ -97,7 +110,7 @@ member/medic icons (HudNumbers 'M'/'C') and the localized FOLLOWING
 line at the SDK class-default insets whenever the player squad is
 non-empty, with 0.4 s fades and a departed-member ghost. Synthetic
 status tests pass; packaged `d3_c17_10a` captures show the panel
-drawing at top-left; workspace validation passes (architecture
+drawing at top-left (incorrect fallback, corrected 2026-12-17). Workspace validation passes (architecture
 baseline tightened). The squad row is now partial with only speech,
 +USE toggle, TargetOrder semantics and autosummon refinements open.
 Next: `npc_launcher` or canister trails/smoke.
@@ -156,7 +169,7 @@ squad or `npc_launcher`.
 On `30ba17de` plus this change: the kb_act.lst keyboard actions act when
 bound — `+left`/`+right` turn at `cl_yawspeed` (210°/s), `+lookup`/
 `+lookdown` pitch at `cl_pitchspeed` (225°/s), `+klook` suppresses mouse
-look while held, `+strafe` turns the arrows into strafe steps, and
+look while held and now redirects forward/back to pitch, `+strafe` turns the arrows into strafe steps, and
 `+moveup`/`+movedown` drive swim rise/sink and fly vertical. The engine
 `toggle <cvar> [values...]` command landed, so
 `bind <key> "toggle closecaption"` toggles captions. Unit tests in
@@ -174,7 +187,7 @@ transition replays assert through pure witness predicates
 named snapshots must exist, each transition records its committed
 target+landmark at the exit trigger, arrivals restart the clock with the
 inventory carried across, and the rejected map keeps its own failure
-witness. Nine negative-control unit tests prove removed evidence fails.
+witness. The review expanded coverage to 10 negative controls and two passing cases.
 Both replays pass. O52 is done in the optimization backlog; next is the
 O1/O4 baseline reprofile at HEAD, then O55/O53 from that evidence.
 

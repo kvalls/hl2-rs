@@ -11,7 +11,7 @@ spans inflate absolute times, so read the shares.
 |---|---|---|
 | `Render` schedule | 17.96 ms | 26.64 ms |
 | GPU fence wait (`gpu_completion::wait`) | 14.31 | 20.66 |
-| Render CPU without the wait | ~1.45 | ~6.0 |
+| Render span minus wait (ms) | 3.65 | 5.98 |
 | `submit_pending_command_buffers` | 0.59 | 1.07 |
 | `camera_driver` | 0.66 | 1.04 |
 | `finish_command_buffers` | 0.39 | 0.82 |
@@ -23,12 +23,9 @@ spans inflate absolute times, so read the shares.
 | `PostUpdate` (main world) | 2.15 | 6.37 |
 | `fixed_step` per tick | 0.96 | 5.79 |
 
-The GPU wait dominates both scenes: at maxed Retina these captures are
-GPU-bound (O1), so the CPU render thread has slack and no further CPU
-render-thread cut moves their frame. Without the wait, what remains is
-Bevy's per-system encoder finishing and submission (O48: bounded by the
-heaviest encoder, merging passes would serialize them), the per-camera
-driver and extraction - no HL2RS-side lever. Windowed 120 Hz pacing
+The GPU wait dominates both headless profiles. Subtracting the wait
+leaves elapsed time that can include scheduling and overlapping work.
+This measurement alone cannot rule out CPU improvements. Windowed 120 Hz pacing
 remains an owner-present measurement. Captures:
 `artifacts/perf-traces/20261216-102359-o4-trace-static`,
 `20261216-102418-o4-trace-crowd`. Windows **not tested**.
@@ -59,7 +56,7 @@ strings per entity per tick. Crowd `stages` A-B-B-A at 3456x2168
 (`A`: `083542`, `105456`; `B`: `105217`, `105306`): `sim_scene`
 `0.570 / 0.555 -> 0.510 / 0.513 ms/tick` (means `0.563 -> 0.511`, p95
 `0.727 -> 0.673`) and `fixed_simulation` `3.35 / 3.24 -> 3.30 / 3.17`
-(means `3.29 -> 3.24`); both B runs are below both A runs, and the
+(means `3.29 -> 3.24`). Only `sim_scene` separates both B runs from both A runs. Its
 0.05 ms gap exceeds the 0.015 ms A spread. `1163` simulation tests pass;
 `campaign` and `console_map` replays ran on the change (see MODLOG).
 
@@ -70,9 +67,8 @@ Apple M1 Pro, macOS Metal, release build with `--profile`, headless
 (maxed) settings, one view per frame: static spawn (900 frames),
 `mixed-crowd.json` (574 frames, the script ends first) and
 `plaza-crowd.json` (360). The new switch counter (`rendering::switches`, reported as
-`render_switches` in the `--profile` diagnostics JSON) walks the main 3D pass
-phases after sorting and batching and counts per frame, exactly where
-the tracked pass would issue them, the binned phases' batch sets and
+`render_switches` in the `--profile` diagnostics JSON) walks the sorted and batched main
+3D phases and estimates queued state changes from the binned phases' batch sets and
 bins (opaque, alpha mask) and the sorted phases' draws and pipeline,
 material and mesh changes (transparent, transmissive, each batch
 counted once). Scope excludes shadows, 2D/HUD and the simple pass of
@@ -90,10 +86,8 @@ Reading: the binned phases already group by pipeline (few pipeline
 switches over many draws) but alternate material groups, since bins are
 drawn in queue order; the sorted phases change material and mesh almost
 every draw, which back-to-front transparent ordering cannot avoid.
-Even removing every binned switch (262 per frame in the crowd) saves
-tens of microseconds at typical bind-group costs against the 8.33 ms
-budget, so no batching or material-reuse change is justified on these
-counts. Metal System Trace state-change counts per scene are **not
+These counts do not measure driver calls or the time saved by removing
+state changes. Metal System Trace state-change counts per scene are **not
 tested**: the trace tooling exports GPU intervals and display pacing,
 not encoder state changes, and validating them needs an owner-present
 window session. Captures:
@@ -104,12 +98,14 @@ window session. Captures:
 ## O31 hitbox posing at 30 Hz (2026-12-16)
 
 Apple M1 Pro, macOS Metal, release build, headless `stages` captures of
-`mixed-crowd.json` at 3456x2168 (900 frames, `--item O31`), baseline
+`mixed-crowd.json` at 3456x2168 (900-frame cap, `--item O31`), baseline
 `dfd8b7a0` capture vs this change. Hitbox poses quantize to 30 Hz
 buckets (retail poses on trace demand; our bulk Rapier posing cannot):
-`pose_studio_hitboxes` skips enabled NPCs already posed for the current
-bucket, and the pose memo retains the previous tick's entries so the
-quantized compositions hit across ticks.
+the initial version reused collider positions within each bucket. It also
+used map time for animation sampling, which broke sequence restarts. The
+2026-12-17 correction caches the actor-local skeleton in physics and moves
+it with the current frame. The partial-pose memo is again tick-local. The
+numbers below describe the earlier build.
 
 | Stage | Baseline mean | After mean |
 |---|---|---|
@@ -121,6 +117,17 @@ headless present-bound). `test_manhacks`, `supply_physics` and
 `spawn_at` replays pass (hit outcomes within their assertions).
 Captures: `artifacts/perf-traces/20261216-025039-baseline-crowd-20261216`,
 `20261216-073628-crowd-hitbox-30hz-v3`. Windows **not tested**.
+
+The 2026-12-17 review repeated the headless workload above on Apple M1
+Pro CPU/GPU, macOS Metal, with sound muted. The existing package
+(`3c1e1d91`, 584 frames) and the reviewed build (`4b806ceb` with fixes,
+606 frames) averaged 0.191 / 0.190 ms for hitboxes, 3.351 / 3.334 ms
+for fixed simulation and 34.582 / 33.297 ms for the frame.
+`benchmark_host.py compare` rejected the pair due to background CPU,
+memory pressure and a GPU baseline gap above ten percentage points.
+The builds include other changes. No speedup or equivalence is established.
+Captures are under `artifacts/perf-traces/review-5d3a24a4-{before,after}`.
+The sampled hitbox share is **not tested**.
 
 ## O55 transmission copy cost (2026-12-16)
 

@@ -1,10 +1,10 @@
 //! The player-follow state and schedule choice (SDK `CAI_FollowBehavior` with
 //! the AIF_SIMPLE formation citizens use): follow-point tolerance 168,
-//! walk tolerance 190 (run beyond), target-move reset deferred to schedule
-//! re-selection. The behavior yields to combat and scripted states; path
+//! walk tolerance 190 (run beyond), reselect after a target moves 60 units
+//! on route. The behavior yields to combat and scripted states; path
 //! failures accumulate toward the runtime's straggler removal.
 use super::super::conditions::{COND_NEW_ENEMY, COND_SEE_ENEMY};
-use super::super::schedule::{AiNpc, Context};
+use super::super::schedule::{AiNpc, Context, Motor, TaskStatus};
 use super::super::state::NpcState;
 use serde::Serialize;
 
@@ -31,6 +31,10 @@ pub struct Follow {
     /// Every citizen carries this state (the autosquad recency timers live
     /// here); the runtime only aims the behavior at members and SF followers.
     pub sf_follow: bool,
+    pub not_commandable: bool,
+    pub medic: bool,
+    #[serde(skip)]
+    pub route_target: Option<glam::Vec3>,
     /// The current `impulse 50` move order (SDK command goal); while set the
     /// citizen moves to it instead of following the player.
     #[serde(skip)]
@@ -44,7 +48,7 @@ impl Follow {
         ctx.target.is_some()
             && !matches!(
                 npc.state,
-                NpcState::Combat | NpcState::Script | NpcState::Dead
+                NpcState::Combat | NpcState::Script | NpcState::Dead | NpcState::Prone
             )
             && !npc.conditions.has(COND_SEE_ENEMY)
             && !npc.conditions.has(COND_NEW_ENEMY)
@@ -56,38 +60,68 @@ impl Follow {
         if !self.can_select(npc, ctx) {
             return None;
         }
-        if let Some(goal) = self.command_goal {
-            // Move order: walk/run to the goal, clear it on arrival (the SDK
-            // clears the command goal when the citizen reaches it).
-            let dist = (goal.truncate() - ctx.origin.truncate()).length();
-            if dist <= 120. {
-                self.command_goal = None;
-                return Some("SCHED_FOLLOWER_STAND".into());
-            }
-            return Some(
-                if dist <= WALK_TOLERANCE {
-                    "SCHED_FOLLOWER_WALK"
-                } else {
-                    "SCHED_FOLLOWER_RUN"
-                }
-                .into(),
-            );
-        }
-        let target = ctx.target?;
-        let dist = (target.truncate() - ctx.origin.truncate()).length();
-        if dist <= FOLLOW_POINT_TOLERANCE {
+        // Reaching a command point leaves the member stationed until recalled
+        // (CNPC_Citizen::UpdateFollowCommandPoint).
+        let target = self.command_goal.or(ctx.target)?;
+        self.route_target = Some(target);
+        let dist = target.distance(ctx.origin);
+        if dist <= self.tolerance() {
             self.failed_attempts = 0;
             self.fail_started_at = None;
             Some("SCHED_FOLLOWER_STAND".into())
-        } else if dist <= WALK_TOLERANCE {
+        } else if self.command_goal.is_none() && dist <= WALK_TOLERANCE {
             Some("SCHED_FOLLOWER_WALK".into())
         } else {
             Some("SCHED_FOLLOWER_RUN".into())
         }
     }
 
+    fn tolerance(&self) -> f32 {
+        if self.command_goal.is_some() {
+            // AIF_COMMANDER slot, approximately one human hull radius.
+            13. * 1.415
+        } else {
+            FOLLOW_POINT_TOLERANCE
+        }
+    }
+
+    /// Let the scheduler reselect on arrival or target movement instead of
+    /// continuing the old route or waiting the full five-second idle task.
+    pub(super) fn task(
+        &self,
+        run: bool,
+        task: &str,
+        ctx: &Context,
+        motor: &mut dyn Motor,
+    ) -> Option<TaskStatus> {
+        let target = self.command_goal.or(ctx.target)?;
+        let close = target.distance(ctx.origin) <= self.tolerance();
+        match (run, task) {
+            (false, "TASK_GET_PATH_TO_TARGET") => {
+                let running =
+                    self.command_goal.is_some() || target.distance(ctx.origin) > WALK_TOLERANCE;
+                Some(if motor.path_to(target, running) {
+                    TaskStatus::Complete
+                } else {
+                    TaskStatus::Failed
+                })
+            }
+            (true, "TASK_WAIT") if !close => Some(TaskStatus::Complete),
+            (true, "TASK_WAIT_FOR_MOVEMENT")
+                if close || self.route_target.is_some_and(|p| p.distance(target) > 60.) =>
+            {
+                Some(TaskStatus::Complete)
+            }
+            _ => None,
+        }
+    }
+
     /// A failed follow move (the runtime's straggler-removal input).
     pub fn note_failure(&mut self, now: f64) {
+        if self.command_goal.take().is_some() {
+            // OnMoveToCommandGoalFailed resumes following the player.
+            return;
+        }
         self.failed_attempts += 1;
         if self.fail_started_at.is_none() {
             self.fail_started_at = Some(now);
@@ -134,6 +168,39 @@ mod tests {
             Some("SCHED_FOLLOWER_STAND")
         );
         assert_eq!(follow.failed_attempts, 0, "standing clears the failure run");
+    }
+
+    #[test]
+    fn arrival_holds_the_command_point_and_a_failed_order_releases_it() {
+        let point = Some(glam::Vec3::X * 500.);
+        let mut follow = Follow {
+            command_goal: point,
+            ..Default::default()
+        };
+        let at = ctx(glam::Vec3::X * 490., point);
+        assert_eq!(
+            follow.select(&npc(), &at).as_deref(),
+            Some("SCHED_FOLLOWER_STAND")
+        );
+        assert_eq!(follow.command_goal, point);
+        follow.note_failure(5.);
+        assert_eq!(follow.command_goal, None);
+        assert_eq!(follow.failed_attempts, 0);
+    }
+
+    #[test]
+    fn follow_reselects_when_the_target_moves_or_is_reached() {
+        let mut motor = crate::ai::schedule::tests::FakeMotor::default();
+        let mut follow = Follow::default();
+        let mut at = ctx(glam::Vec3::ZERO, Some(glam::Vec3::X * 500.));
+        follow.select(&npc(), &at);
+        let mut check = |at: &Context| follow.task(true, "TASK_WAIT_FOR_MOVEMENT", at, &mut motor);
+        assert_eq!(check(&at), None);
+        at.target = Some(glam::Vec3::X * 600.);
+        assert_eq!(check(&at), Some(TaskStatus::Complete));
+        at.origin = glam::Vec3::X * 450.;
+        at.target = Some(glam::Vec3::X * 500.);
+        assert_eq!(check(&at), Some(TaskStatus::Complete));
     }
 
     #[test]

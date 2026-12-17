@@ -4,8 +4,8 @@ use super::super::conditions::{COND_HEAR_PLAYER, COND_SEE_PLAYER};
 use super::super::relationships::Disposition;
 use super::super::state::NpcState;
 use super::{
-    humanoid, AiClass, AiRuntime, PlayerState, SquadEvent, COND_SEE_ENEMY,
-    COP_CHATTER_ASK_QUESTION, COP_CHATTER_WAIT_FOR_RESPONSE, PLAYER,
+    humanoid, AiActor, AiClass, AiRuntime, PhysicsSight, PlayerState, SightWorld, SquadEvent,
+    COND_SEE_ENEMY, COP_CHATTER_ASK_QUESTION, COP_CHATTER_WAIT_FOR_RESPONSE, PLAYER,
 };
 use crate::entities::Scene;
 use crate::physics::Physics;
@@ -17,11 +17,35 @@ const PLAYER_SQUAD_NAME: &str = "player_squad";
 /// MAX_PLAYER_SQUAD (npc_citizen17.cpp).
 const MAX_PLAYER_SQUAD: usize = 4;
 /// SF_CITIZEN_NOT_COMMANDABLE (npc_citizen17.h).
-const SF_CITIZEN_NOT_COMMANDABLE: u32 = 1 << 20;
+pub(super) const SF_CITIZEN_NOT_COMMANDABLE: u32 = 1 << 20;
 /// SF_CITIZEN_FOLLOW (npc_citizen17.h).
-const SF_CITIZEN_FOLLOW: u32 = 1 << 16;
+pub(super) const SF_CITIZEN_FOLLOW: u32 = 1 << 16;
 /// SF_CITIZEN_MEDIC (npc_citizen17.h).
-const SF_CITIZEN_MEDIC: u32 = 1 << 17;
+pub(super) const SF_CITIZEN_MEDIC: u32 = 1 << 17;
+
+impl AiActor {
+    fn citizen(&self) -> Option<&humanoid::follow::Follow> {
+        self.class.humanoid()?.follow.as_ref()
+    }
+
+    fn order(&mut self, goal: Option<Vec3>) {
+        let AiClass::Humanoid(h) = &mut self.class else {
+            return;
+        };
+        let Some(follow) = &mut h.follow else { return };
+        follow.command_goal = goal;
+        follow.failed_attempts = 0;
+        follow.fail_started_at = None;
+        // Reselect at the next decision. Never interrupt combat, scripted
+        // schedules or an actor that is currently performing another behavior.
+        if self.npc.schedule.as_deref().is_some_and(|s| {
+            s.starts_with("SCHED_FOLLOWER_")
+                || matches!(s, "SCHED_IDLE_STAND" | "SCHED_ALERT_STAND")
+        }) {
+            self.npc.schedule = None;
+        }
+    }
+}
 
 impl AiRuntime {
     /// CAI_BaseNPC::InitSquad for NPCs in the world (map NPCs on the first tick, maker
@@ -34,7 +58,19 @@ impl AiRuntime {
         physics: &Physics,
         player: PlayerState,
     ) {
-        let ids: Vec<usize> = self.actors.keys().copied().collect();
+        let ids: Vec<usize> = self
+            .actors
+            .iter()
+            .filter_map(|(&id, actor)| {
+                let state = &scene.states[id];
+                let changed = if state.killed {
+                    actor.squad.is_some()
+                } else {
+                    state.visible && actor.squad.is_none() && actor.squad_name.is_some()
+                };
+                changed.then_some(id)
+            })
+            .collect();
         for id in ids {
             let state = &scene.states[id];
             let actor = &self.actors[&id];
@@ -46,7 +82,11 @@ impl AiRuntime {
             }
             if actor.squad.is_none() && state.visible {
                 if let Some(name) = actor.squad_name.clone() {
-                    self.add_to_squad(id, &name, scene.time);
+                    if name == PLAYER_SQUAD_NAME {
+                        self.join_player_squad(world, scene, id);
+                    } else {
+                        self.add_to_squad(id, &name, scene.time);
+                    }
                 }
             }
         }
@@ -57,6 +97,14 @@ impl AiRuntime {
     /// CAI_Squad::AddToSquad: join in order; a later member learns the first member's
     /// enemies (UpdateEnemyMemory informed by it, not first-hand).
     fn add_to_squad(&mut self, id: usize, name: &str, now: f64) {
+        if let Some(old) = self.actors[&id].squad.as_deref() {
+            if old == name {
+                return;
+            }
+            if let Some(squad) = self.squads.get_mut(old) {
+                squad.remove(id);
+            }
+        }
         let squad = self
             .squads
             .entry(name.to_owned())
@@ -100,7 +148,9 @@ impl AiRuntime {
         let remaining = squad.num_members();
         if let Some(actor) = self.actors.get_mut(&id) {
             actor.squad = None;
-            actor.squad_name = None;
+            if death || actor.squad_name.as_deref() == Some(name) {
+                actor.squad_name = None;
+            }
         }
         if !death {
             return;
@@ -230,7 +280,8 @@ pub(super) enum CommanderCommand {
 #[derive(Clone, Debug, Default)]
 pub(super) struct CommanderState {
     queued: Option<CommanderCommand>,
-    last_press_at: f64,
+    last_press_at: Option<f64>,
+    evaluate_at: f64,
     anchor: Vec3,
     update_at: f64,
 }
@@ -256,38 +307,34 @@ impl AiRuntime {
         player: PlayerState,
     ) {
         let now = scene.time;
-        self.init_player_followers(now);
-        // gm_PlayerSquadEvaluateTimer (2 s), stateless on the fixed tick:
-        // scene time crosses a 2 s boundary once per evaluation window.
-        if now % 2.0 > 0.015 {
+        if player.dead || player.noclip || now < self.commander.evaluate_at {
             return;
         }
-        if player.dead || player.noclip {
-            return;
-        }
+        self.commander.evaluate_at = now + 2.;
         let precriminal = scene.globals.is_on("gordon_precriminal");
         self.track_last_close(scene, &player, now);
         self.remove_stragglers(world, scene, physics, &player, now);
         self.autosquad(world, scene, physics, &player, precriminal, now);
     }
 
-    /// FixupPlayerSquad's follow half: authored player-squad members start
-    /// following (joined_at stamped once).
-    fn init_player_followers(&mut self, now: f64) {
-        let ids: Vec<usize> = self.actors.keys().copied().collect();
-        for id in ids {
-            let Some(actor) = self.actors.get_mut(&id) else {
-                continue;
-            };
-            if actor.squad.as_deref() != Some(PLAYER_SQUAD_NAME) {
-                continue;
+    /// Both authored members and new recruits inherit the representative's order.
+    fn join_player_squad(&mut self, world: &World, scene: &mut Scene, id: usize) {
+        if let Some(squad) = self.squads.get(PLAYER_SQUAD_NAME) {
+            if squad.members.len() >= MAX_PLAYER_SQUAD {
+                self.leave_player_squad(world, scene, squad.members[0]);
             }
-            if let AiClass::Humanoid(h) = &mut actor.class {
-                if let Some(follow) = &mut h.follow {
-                    if follow.joined_at == 0. {
-                        follow.joined_at = now;
-                    }
-                    follow.was_in_squad = true;
+        }
+        let goal = self
+            .squad_representative(scene)
+            .and_then(|rep| self.command_goal_of(rep));
+        self.add_to_squad(id, PLAYER_SQUAD_NAME, scene.time);
+        let actor = self.actors.get_mut(&id).expect("player squad member");
+        if let AiClass::Humanoid(h) = &mut actor.class {
+            if let Some(follow) = &mut h.follow {
+                follow.joined_at = scene.time;
+                follow.was_in_squad = true;
+                if !follow.not_commandable {
+                    actor.order(goal);
                 }
             }
         }
@@ -297,15 +344,16 @@ impl AiRuntime {
     fn citizen_ids(&self) -> Vec<usize> {
         self.actors
             .iter()
-            .filter(|(_, a)| {
-                matches!(&a.class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Companion { citizen: true })
-            })
+            .filter(|(_, a)| a.citizen().is_some())
             .map(|(id, _)| *id)
             .collect()
     }
 
     fn track_last_close(&mut self, scene: &Scene, player: &PlayerState, now: f64) {
         for id in self.citizen_ids() {
+            if !scene.states[id].visible || scene.states[id].killed {
+                continue;
+            }
             let close = scene.states[id]
                 .origin
                 .truncate()
@@ -321,38 +369,31 @@ impl AiRuntime {
         }
     }
 
-    /// FVisible(player), approximated: a clear bullet trace to the player eye.
-    fn player_visible(&self, physics: &Physics, from: Vec3, player: &PlayerState) -> bool {
-        let eye = player.eye();
-        let to = eye - from;
-        let Some(dir) = to.try_normalize() else {
-            return false;
-        };
-        match physics.bullet_ray(from, dir, to.length(), &[]) {
-            None => true,
-            Some(hit) => hit.entity == PLAYER || hit.position.distance(from) >= to.length() - 32.,
-        }
-    }
-
-    fn citizen_eye(&self, world: &World, scene: &Scene, id: usize) -> Vec3 {
-        scene.states[id].origin + Vec3::Z * crate::ai_hull::eye_height(world.entities[id].class())
+    /// FVisible(player) uses the same line-of-sight filter as AI senses.
+    /// In particular, world geometry is a blocker even though the physics
+    /// world and the AI player use the same sentinel index.
+    fn player_visible(
+        &self,
+        world: &World,
+        scene: &Scene,
+        physics: &Physics,
+        id: usize,
+        player: &PlayerState,
+    ) -> bool {
+        let eye = scene.states[id].origin
+            + Vec3::Z * crate::ai_hull::eye_height(world.entities[id].class());
+        PhysicsSight { physics, world }.visible(eye, player.eye(), &[id])
     }
 
     /// RemoveFromPlayerSquad: leave the named squad and stop following
     /// (unless the citizen follows by spawnflag alone).
     fn leave_player_squad(&mut self, world: &World, scene: &mut Scene, id: usize) {
         self.remove_from_squad(id, PLAYER_SQUAD_NAME, false, world, scene);
-        let flags: u32 = world
-            .entities
-            .get(id)
-            .and_then(|e| e.get("spawnflags"))
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0);
-        if let Some(AiClass::Humanoid(h)) = self.actors.get_mut(&id).map(|a| &mut a.class) {
-            if let Some(follow) = &mut h.follow {
-                follow.joined_at = 0.;
-                follow.sf_follow = flags & SF_CITIZEN_FOLLOW != 0;
-            }
+        // Keep joined_at for the 60-second rejoin gate.
+        let actor = self.actors.get_mut(&id).expect("leaving member");
+        actor.order(None);
+        if let Some(original) = actor.squad_name.clone() {
+            self.add_to_squad(id, &original, scene.time);
         }
     }
 
@@ -390,7 +431,7 @@ impl AiRuntime {
             if dz <= 196. && dist_sq <= 600. * 600. {
                 continue;
             }
-            if self.player_visible(physics, self.citizen_eye(world, scene, id), player) {
+            if self.player_visible(world, scene, physics, id, player) {
                 continue;
             }
             self.leave_player_squad(world, scene, id);
@@ -399,23 +440,7 @@ impl AiRuntime {
 
     /// CNPC_Citizen::CanJoinPlayerSquad (single-player only here).
     fn citizen_can_join(&self, world: &World, scene: &Scene, id: usize, precriminal: bool) -> bool {
-        let Some(actor) = self.actors.get(&id) else {
-            return false;
-        };
-        if scene.states[id].killed || scene.states[id].scripted_by.is_some() {
-            return false;
-        }
-        if matches!(
-            actor.npc.state,
-            NpcState::Script | NpcState::Prone | NpcState::Dead
-        ) {
-            return false;
-        }
-        let flags: u32 = world.entities[id]
-            .get("spawnflags")
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0);
-        if flags & SF_CITIZEN_NOT_COMMANDABLE != 0 {
+        if !self.commandable(scene, id) {
             return false;
         }
         self.npc_disposition(world, id, PLAYER, precriminal) == Disposition::LI
@@ -435,21 +460,21 @@ impl AiRuntime {
             return;
         }
         self.add_tier2_candidates(world, scene, physics, player, precriminal, &mut candidates);
-        // PlayerSquadCandidateSortFunc (medic preference not modeled: citizens
-        // carry no medic flag here). Armed, then members, then newer members,
-        // then closer.
+        // PlayerSquadCandidateSortFunc: medics first, then armed, current
+        // members, newer members and finally the nearest candidates.
         candidates.sort_by(|a, b| {
-            let armed = |c: &SquadCandidate| self.actors[&c.id].weapon.is_some();
-            match (armed(a), armed(b)) {
-                (true, false) => std::cmp::Ordering::Less,
-                (false, true) => std::cmp::Ordering::Greater,
-                _ => match (a.in_squad, b.in_squad) {
-                    (true, false) => std::cmp::Ordering::Less,
-                    (false, true) => std::cmp::Ordering::Greater,
-                    (true, true) => b.squad_index.cmp(&a.squad_index),
-                    _ => a.dist_sq.total_cmp(&b.dist_sq),
-                },
-            }
+            let rank = |c: &SquadCandidate| {
+                let actor = &self.actors[&c.id];
+                (
+                    actor.citizen().is_some_and(|f| f.medic),
+                    actor.weapon.is_some(),
+                    c.in_squad,
+                    c.squad_index,
+                )
+            };
+            rank(b)
+                .cmp(&rank(a))
+                .then_with(|| a.dist_sq.total_cmp(&b.dist_sq))
         });
         if candidates.len() > MAX_PLAYER_SQUAD {
             let evicted: Vec<usize> = candidates[MAX_PLAYER_SQUAD..]
@@ -465,15 +490,7 @@ impl AiRuntime {
             if candidate.in_squad || scene.states[candidate.id].killed {
                 continue;
             }
-            self.add_to_squad(candidate.id, PLAYER_SQUAD_NAME, now);
-            if let Some(AiClass::Humanoid(h)) =
-                self.actors.get_mut(&candidate.id).map(|a| &mut a.class)
-            {
-                if let Some(follow) = &mut h.follow {
-                    follow.joined_at = now;
-                    follow.was_in_squad = true;
-                }
-            }
+            self.join_player_squad(world, scene, candidate.id);
         }
     }
 
@@ -528,7 +545,7 @@ impl AiRuntime {
             let actor = &self.actors[&id];
             let sees = actor.npc.conditions.has(COND_SEE_PLAYER);
             let should_add = sees
-                || (self.player_visible(physics, self.citizen_eye(world, scene, id), player)
+                || (self.player_visible(world, scene, physics, id, player)
                     && (actor.npc.conditions.has(COND_HEAR_PLAYER)
                         || (dist_sq < 144. * 144. && (origin.z - player.feet.z).abs() < 60.)));
             if !should_add {
@@ -569,7 +586,7 @@ impl AiRuntime {
             let origin = scene.states[id].origin;
             if origin.truncate().distance_squared(player.feet.truncate()) > 432. * 432.
                 || !self.citizen_can_join(world, scene, id, precriminal)
-                || !self.player_visible(physics, self.citizen_eye(world, scene, id), player)
+                || !self.player_visible(world, scene, physics, id, player)
             {
                 continue;
             }
@@ -592,33 +609,32 @@ impl AiRuntime {
         }
     }
 
-    /// The HUD's squad fields (SDK `m_HL2Local`): commandable member and
-    /// medic (`SF_CITIZEN_MEDIC`) counts and whether the representative is
-    /// following (no command goal). No representative: (0, 0, true).
-    pub fn player_squad_status(&self, world: &World, scene: &Scene) -> (usize, usize, bool) {
-        let Some(squad) = self.squads.get(PLAYER_SQUAD_NAME) else {
-            return (0, 0, true);
-        };
+    /// Use a single eligibility rule for joining, HUD counts, representative
+    /// selection and order dispatch. Hidden templates have no live citizen.
+    fn commandable(&self, scene: &Scene, id: usize) -> bool {
+        let state = &scene.states[id];
+        let actor = &self.actors[&id];
+        state.visible
+            && !state.killed
+            && state.scripted_by.is_none()
+            && !matches!(
+                actor.npc.state,
+                NpcState::Script | NpcState::Prone | NpcState::Dead
+            )
+            && actor.citizen().is_some_and(|f| !f.not_commandable)
+    }
+
+    /// Commandable member and medic counts, and the representative's follow mode.
+    pub fn player_squad_status(&self, scene: &Scene) -> (usize, usize, bool) {
         let mut count = 0;
         let mut medics = 0;
         let mut following = true;
-        let mut first = true;
-        for id in &squad.members {
-            if scene.states[*id].killed || self.actors[id].npc.state == NpcState::Script {
-                continue;
+        for id in self.commandable_members(scene) {
+            if count == 0 {
+                following = self.command_goal_of(id).is_none();
             }
             count += 1;
-            let flags: u32 = world.entities[*id]
-                .get("spawnflags")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(0);
-            if flags & SF_CITIZEN_MEDIC != 0 {
-                medics += 1;
-            }
-            if first {
-                following = self.command_goal_of(*id).is_none();
-                first = false;
-            }
+            medics += usize::from(self.actors[&id].citizen().is_some_and(|f| f.medic));
         }
         (count, medics, following)
     }
@@ -626,15 +642,16 @@ impl AiRuntime {
     /// CHL2_Player::CommanderMode: queue a squad order. A press inside the
     /// double-tap window queues FOLLOW; otherwise SEND (transient) or TOGGLE.
     pub fn queue_commander_press(&mut self, now: f64) {
-        let interval = now - self.commander.last_press_at;
-        self.commander.last_press_at = now;
-        self.commander.queued = Some(if interval < DOUBLE_TAP_TIME {
-            CommanderCommand::Follow
-        } else if TRANSIENT_COMMANDS {
-            CommanderCommand::Send
-        } else {
-            CommanderCommand::Toggle
-        });
+        let previous = self.commander.last_press_at.replace(now);
+        self.commander.queued = Some(
+            if previous.is_some_and(|last| now - last < DOUBLE_TAP_TIME) {
+                CommanderCommand::Follow
+            } else if TRANSIENT_COMMANDS {
+                CommanderCommand::Send
+            } else {
+                CommanderCommand::Toggle
+            },
+        );
     }
 
     /// CHL2_Player::CommanderUpdate: execute a queued order once the
@@ -645,7 +662,10 @@ impl AiRuntime {
         let now = scene.time;
         if let Some(command) = self.commander.queued {
             if command == CommanderCommand::Follow
-                || now - self.commander.last_press_at >= DOUBLE_TAP_TIME
+                || self
+                    .commander
+                    .last_press_at
+                    .is_some_and(|last| now - last >= DOUBLE_TAP_TIME)
             {
                 self.commander.queued = None;
                 self.commander_execute(scene, physics, &player, command);
@@ -673,21 +693,19 @@ impl AiRuntime {
     }
 
     fn command_goal_of(&self, id: usize) -> Option<Vec3> {
-        match &self.actors[&id].class {
-            AiClass::Humanoid(h) => h.follow.as_ref().and_then(|f| f.command_goal),
-            _ => None,
-        }
+        self.actors[&id].citizen()?.command_goal
     }
 
-    /// GetSquadCommandRepresentative: the first commandable squad member
-    /// (the SDK chains squad leaders; citizens here have no sub-squads).
+    fn commandable_members<'a>(&'a self, scene: &'a Scene) -> impl Iterator<Item = usize> + 'a {
+        self.squads
+            .get(PLAYER_SQUAD_NAME)
+            .into_iter()
+            .flat_map(|s| s.members.iter().copied())
+            .filter(|&id| self.commandable(scene, id))
+    }
+
     fn squad_representative(&self, scene: &Scene) -> Option<usize> {
-        let members = &self.squads.get(PLAYER_SQUAD_NAME)?.members;
-        members.iter().copied().find(|id| {
-            !scene.states[*id].killed
-                && self.actors[id].npc.state != NpcState::Script
-                && matches!(&self.actors[id].class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Companion { citizen: true })
-        })
+        self.commandable_members(scene).next()
     }
 
     fn deny_command(&self, scene: &mut Scene, player: &PlayerState) {
@@ -715,38 +733,23 @@ impl AiRuntime {
             } else {
                 CommanderCommand::Send
             };
-        } else if command == CommanderCommand::Follow && self.command_goal_of(rep).is_none() {
-            return;
         }
-        let members: Vec<usize> = self
-            .squads
-            .get(PLAYER_SQUAD_NAME)
-            .map(|s| s.members.clone())
-            .unwrap_or_default();
-        if command == CommanderCommand::Follow {
-            for id in members {
-                if let Some(AiClass::Humanoid(h)) = self.actors.get_mut(&id).map(|a| &mut a.class) {
-                    if let Some(follow) = &mut h.follow {
-                        follow.command_goal = None;
-                    }
-                }
-            }
-            return;
-        }
-        let Some(goal) = self.commander_goal(scene, physics, player) else {
-            self.deny_command(scene, player);
-            return;
+        let goal = if command == CommanderCommand::Follow {
+            None
+        } else {
+            let Some(goal) = self.commander_goal(scene, physics, player) else {
+                self.deny_command(scene, player);
+                return;
+            };
+            self.commander.anchor = player.feet;
+            Some(goal)
         };
-        self.commander.anchor = player.feet;
+        let members: Vec<_> = self.commandable_members(scene).collect();
         for id in members {
-            if self.actors[&id].npc.state == NpcState::Script || scene.states[id].killed {
-                continue;
-            }
-            if let Some(AiClass::Humanoid(h)) = self.actors.get_mut(&id).map(|a| &mut a.class) {
-                if let Some(follow) = &mut h.follow {
-                    follow.command_goal = Some(goal);
-                }
-            }
+            self.actors
+                .get_mut(&id)
+                .expect("commandable member")
+                .order(goal);
         }
     }
 

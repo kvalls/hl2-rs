@@ -232,3 +232,63 @@ fn pose_studio_hitboxes_uses_hitbox_bones_skips_repeat_disables_and_invalidates(
     physics.refresh_entity_queries();
     assert_eq!(shot_down(&physics), None);
 }
+
+#[test]
+fn one_bucket_reuses_only_the_skeleton_until_disabled_or_overridden() {
+    let mut physics = Physics::new(&hitbox_world());
+    physics.refresh_queries();
+    let calls = std::cell::Cell::new(0);
+    let step = |physics: &mut Physics, z: f32, enabled| {
+        physics.pose_studio_hitboxes(
+            7,
+            |_| Some((Mat4::from_translation(Vec3::Z * z), enabled)),
+            |_, _, _| {
+                calls.set(calls.get() + 1);
+                Some(vec![Mat4::from_translation(Vec3::Z * 4.)])
+            },
+        );
+        physics.refresh_entity_queries();
+        shot_down(physics).map(|(height, ..)| height.round() as i32)
+    };
+    assert_eq!(step(&mut physics, 0., true), Some(68));
+    physics.enable_hitboxes(0, true);
+    assert_eq!(step(&mut physics, 8., true), Some(76));
+    assert_eq!(calls.get(), 1);
+    assert_eq!(step(&mut physics, 8., false), None);
+    assert_eq!(step(&mut physics, 12., true), Some(80));
+    physics.set_npc_hitboxes(0, Mat4::IDENTITY, &[], false);
+    assert_eq!(step(&mut physics, 12., true), Some(80));
+    physics.enable_hitboxes(0, false);
+    assert_eq!(step(&mut physics, 12., true), Some(80));
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
+fn hitbox_samples_the_actors_sequence_clock_after_a_restart() {
+    let mut world = hitbox_world();
+    let rig = world.rigs.values_mut().next().unwrap();
+    let clip = modkit_core::animation::Clip {
+        layer: Default::default(),
+        events: Vec::new(),
+        fps: 1.,
+        looping: false,
+        frames: [0., 20.]
+            .map(|z| {
+                vec![modkit_core::animation::Pose {
+                    position: Vec3::Z * z,
+                    rotation: Quat::IDENTITY,
+                }]
+            })
+            .to_vec(),
+    };
+    rig.clips.insert("idle".into(), clip);
+    let mut scene = crate::entities::Scene::new(&world);
+    scene.time = 10.;
+    scene.states[0].animation = "idle".into();
+    scene.states[0].animation_started = 9.5;
+    let mut physics = Physics::new(&world);
+    physics.refresh_queries();
+    crate::gameplay::pose_npc_hitboxes(&world, &scene, &mut physics);
+    physics.refresh_entity_queries();
+    assert!(shot_down(&physics).is_some_and(|(z, ..)| (z - 74.).abs() < 0.01));
+}

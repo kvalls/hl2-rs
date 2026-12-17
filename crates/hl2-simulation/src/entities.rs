@@ -494,8 +494,8 @@ pub struct Scene {
     logic_auto_at: Option<(f64, bool)>,
     /// Template NPCs and npc_template_makers (DESIGN 14s).
     pub makers: crate::npc_makers::NpcMakers,
-    /// env_entity_maker inputs for `entity_maker` (target, lowercase input, parameter).
-    pub entity_maker_inputs: Vec<(usize, String, String)>,
+    /// env_entity_maker inputs for `entity_maker` (maker, optional spawn point).
+    entity_maker_inputs: Vec<(usize, Option<usize>)>,
     /// env_entity_makers and their queued template copies.
     pub entity_makers: entity_maker::EntityMakers,
     /// env_headcrabcanister inputs for `headcrab_canisters` (target, lowercase input).
@@ -754,6 +754,7 @@ impl Scene {
         self.crates
             .spawn_one(world, id, &mut self.states, self.time);
         self.render_fx.spawn_one(id, &world.entities[id]);
+        self.spawn_set_piece(world, id);
         id
     }
     pub fn animation_time(&self, id: usize) -> f32 {

@@ -751,6 +751,18 @@ fn load_extra_maps(
         (cache, decoded_bytes, errors),
         (picmip, allow_bc),
     );
+    match self_illum::parse(definition, material.base.as_deref()) {
+        Ok(tint) => material.self_illum = tint,
+        Err(error) => errors.push(format!("{name}: selfillum: {error:#}")),
+    }
+    errors.extend(phong::parse_into(name, definition, material));
+    phong::finish(material, name, errors, |path| {
+        cached_texture(cache, decoded_bytes, path, (picmip, allow_bc), || {
+            vfs.read(path)?
+                .with_context(|| format!("VTF absent: {path}"))
+        })
+        .map_err(|error| format!("{error:#}"))
+    });
 }
 
 pub(crate) fn load_material(
@@ -781,48 +793,15 @@ pub(crate) fn load_material(
         .get("$basetexture")
         .is_some_and(|base| base.eq_ignore_ascii_case("_rt_camera"))
     {
-        material.camera = true;
-        material.unlit = true;
-        material.base_path = Some("_rt_camera".into());
-        material.camera_vertex_color =
-            scalar(&definition.properties, "$vertexcolor", 0.).unwrap_or(0.) != 0.;
-        material.camera_animation =
-            source_assets::monitor_material::Animation::parse_with_properties(
-                &definition.proxies,
-                &definition.properties,
-            );
-        if let Some(color) = definition.properties.get("$color2") {
-            let color = color
-                .trim()
-                .trim_matches(['[', ']'])
-                .split_whitespace()
-                .map(str::parse::<f32>)
-                .collect::<std::result::Result<Vec<_>, _>>();
-            match color {
-                Ok(color) if color.len() == 3 && color.iter().all(|v| v.is_finite()) => {
-                    material.camera_color2.copy_from_slice(&color)
-                }
-                _ => errors.push(format!("{name}: invalid monitor $color2")),
-            }
-        }
-        if let Some(second) = definition.properties.get("$texture2") {
-            let texture = (|| -> Result<_> {
-                let path = asset_path(second, ".vtf")?;
-                let image =
-                    cached_texture(cache, decoded_bytes, &path, (picmip, allow_bc), || {
-                        vfs.read(&path)?.context("owned monitor overlay absent")
-                    })?;
-                Ok((path, image))
-            })();
-            match texture {
-                Ok((path, image)) => {
-                    material.camera_overlay_path = Some(path);
-                    material.camera_overlay = Some(image);
-                }
-                Err(e) => errors.push(format!("{name}: monitor overlay: {e:#}")),
-            }
-        }
-        return material;
+        return loading_materials::camera::load_late(
+            name,
+            &definition,
+            material,
+            vfs,
+            (cache, decoded_bytes),
+            (picmip, allow_bc),
+            errors,
+        );
     }
     if definition.shader.eq_ignore_ascii_case("UnlitTwoTexture") {
         load_two_texture_material(
@@ -857,10 +836,6 @@ pub(crate) fn load_material(
         (cache, decoded_bytes, errors),
         (picmip, allow_bc),
     );
-    match self_illum::parse(&definition, material.base.as_deref()) {
-        Ok(tint) => material.self_illum = tint,
-        Err(error) => errors.push(format!("{name}: selfillum: {error:#}")),
-    }
     if let Err(error) = reflection(
         vfs,
         &definition,
@@ -1483,7 +1458,7 @@ mod owned_frag_replay {
                 e.get("targetname")
                     .is_some_and(|t| t.eq_ignore_ascii_case("eem_crate"))
             })
-            .expect("station 05 crate maker");
+            .expect("Canals 06 crate maker");
         let template_id = world
             .entities
             .iter()
@@ -1515,7 +1490,7 @@ mod owned_frag_replay {
         let scene = &mut loaded.gameplay.scene;
         assert!(
             scene.send_named("eem_crate", "ForceSpawn", "", 0.),
-            "maker found by name"
+            "ForceSpawn queued"
         );
         scene.tick(&world, Vec3::splat(9999.), 0.015);
         entity_maker::tick(&world, scene, &physics, None, 0.015);
@@ -1543,7 +1518,10 @@ mod owned_frag_replay {
             assert!((request.angles.x - pitch.to_degrees()).abs() < 0.01);
             assert!((request.angles.z - roll.to_degrees()).abs() < 0.01);
         }
-        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
+        assert_eq!(
+            scene.entity_makers.diagnostics.spawned, 0,
+            "pending host adoption"
+        );
     }
 
     #[test]

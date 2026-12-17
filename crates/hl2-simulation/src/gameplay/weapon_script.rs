@@ -218,3 +218,23 @@ impl super::Inventory {
         }
     }
 }
+
+impl super::Inventory {
+    pub(super) fn primary_spread(&mut self) -> f32 {
+        let spread_cone = match self.active.as_str() {
+            "weapon_pistol" => {
+                let ramp = (self.penalty / 1.5).clamp(0., 1.);
+                // Source VectorLerp interpolates cone components, not angles.
+                cone(1.) + (cone(6.) - cone(1.)) * ramp
+            }
+            "weapon_smg1" => cone(5.),
+            "weapon_ar2" => cone(3.),
+            "weapon_shotgun" => cone(10.),
+            _ => 0.,
+        };
+        if self.active == "weapon_pistol" {
+            self.penalty += 0.2;
+        }
+        spread_cone
+    }
+}

@@ -9,8 +9,7 @@
 //!
 //! Recorded simplifications vs the SDK: the host direction carries no punch
 //! angle (camera-only kick), so punch is 0 here; the `FL_FLY` deflection-gate
-//! exemption is not modeled; the natural-on-target early return is omitted
-//! because it leaves the direction unchanged.
+//! exemption and water boundary are not modeled.
 use crate::{ai_hull, entities::Scene, gameplay::npc_health, physics::Physics};
 use glam::Vec3;
 use modkit_core::World;
@@ -27,6 +26,53 @@ fn weapon_scale(weapon_class: &str) -> f32 {
         0.6
     } else {
         1.0
+    }
+}
+
+/// Resolve input only after the inventory accepts an attack. Tests and scripted
+/// callers can pass a plain direction without constructing an AI runtime.
+pub struct PlayerAim<'a> {
+    pub direction: Vec3,
+    pub ai: Option<&'a crate::ai::runtime::AiRuntime>,
+}
+
+impl From<Vec3> for PlayerAim<'_> {
+    fn from(direction: Vec3) -> Self {
+        Self {
+            direction,
+            ai: None,
+        }
+    }
+}
+
+impl PlayerAim<'_> {
+    pub(crate) fn resolve(
+        self,
+        world: &World,
+        scene: &Scene,
+        physics: &Physics,
+        eye: Vec3,
+        active: &str,
+    ) -> Vec3 {
+        let Some(ai) = self.ai else {
+            return self.direction;
+        };
+        if !matches!(
+            active,
+            "weapon_pistol"
+                | "weapon_smg1"
+                | "weapon_ar2"
+                | "weapon_shotgun"
+                | "weapon_357"
+                | "weapon_rpg"
+        ) {
+            return self.direction;
+        }
+        let precriminal = scene.globals.is_on("gordon_precriminal");
+        autoaim_direction(world, scene, physics, eye, self.direction, active, &|id| {
+            ai.npc_disposition(world, id, crate::ai::metropolice::PLAYER, precriminal)
+                == crate::ai::relationships::Disposition::HT
+        })
     }
 }
 
@@ -50,21 +96,33 @@ pub fn autoaim_direction(
     if forward == Vec3::ZERO {
         return direction;
     }
+    let eligible = |id: usize| {
+        scene
+            .states
+            .get(id)
+            .is_some_and(|s| s.collides() && !s.ai_sleeping)
+            && world.entities.get(id).is_some_and(|entity| {
+                entity.class().starts_with("npc_")
+                    && npc_health(scene, entity, id) > 0.
+                    && hostile(id)
+            })
+    };
+    // The natural line of sight takes priority over a higher-scoring neighbor.
+    if physics
+        .bullet_ray(eye, forward, crate::gameplay::MAX_TRACE_LENGTH, &[])
+        .is_some_and(|hit| eligible(hit.entity))
+    {
+        return direction;
+    }
     let radius = TARGET_RADIUS * weapon_scale(weapon_class);
     let radius_sqr = radius * radius;
     let mut best: Option<(f32, Vec3)> = None;
     for (id, entity) in world.entities.iter().enumerate() {
         let class = entity.class();
-        if !class.starts_with("npc_") {
+        if !class.starts_with("npc_") || !eligible(id) {
             continue;
         }
-        let Some(state) = scene.states.get(id) else {
-            continue;
-        };
-        if state.killed || npc_health(scene, entity, id) <= 0. || !hostile(id) {
-            continue;
-        }
-        let origin = state.origin;
+        let origin = scene.states[id].origin;
         let center_height = ai_hull::center_height(class);
         let world_center = origin + Vec3::Z * center_height;
         // BodyTarget(false): halfway from the world center lowered a quarter
@@ -83,7 +141,7 @@ pub fn autoaim_direction(
         // the view ray (the SDK segment runs 8192 units out).
         let along = ((aim_center - eye).dot(forward)).clamp(0., 8192.);
         let perp_sqr = (aim_center - (eye + forward * along)).length_squared();
-        if perp_sqr > radius_sqr {
+        if perp_sqr >= radius_sqr {
             continue;
         }
         let score = 1. - perp_sqr / radius_sqr;
@@ -91,12 +149,8 @@ pub fn autoaim_direction(
             continue;
         }
         // Clear line to the center (the SDK's MASK_SHOT trace).
-        let to_aim = aim_center - eye;
-        let Some(aim_dir) = to_aim.try_normalize() else {
-            continue;
-        };
         let blocked = physics
-            .bullet_ray(eye, aim_dir, to_aim.length(), &[])
+            .bullet_ray(eye, dir, to_center.length(), &[])
             .is_some_and(|hit| hit.entity != id);
         if blocked {
             continue;
@@ -106,11 +160,11 @@ pub fn autoaim_direction(
     let Some((_, target_center)) = best else {
         return direction;
     };
-    // The deflection, clamped (pitch ±25°, yaw ±12°) and applied at 90%.
-    let to_target = (target_center - eye).normalize_or_zero();
-    if to_target == Vec3::ZERO {
-        return direction;
-    }
+    deflected(forward, target_center - eye)
+}
+
+fn deflected(forward: Vec3, to_target: Vec3) -> Vec3 {
+    let to_target = to_target.normalize_or_zero();
     let (eye_yaw, eye_pitch) = (forward.y.atan2(forward.x), forward.z.clamp(-1., 1.).asin());
     let (target_yaw, target_pitch) = (
         to_target.y.atan2(to_target.x),
@@ -189,14 +243,14 @@ mod tests {
         Vec3::new(200., lateral, 45.5)
     }
 
-    /// The shooter's eye: level with the autoaim center, 100 units back.
+    /// The shooter's eye: level with the autoaim center, 200 units back.
     fn eye() -> Vec3 {
         Vec3::new(0., 0., 45.5)
     }
 
     #[test]
     fn bends_ninety_percent_toward_a_target_inside_the_disc() {
-        // Lateral 12 at 100 out: perpendicular distance 12 < radius 24.
+        // Lateral 12 at 200 out: perpendicular distance 12 < radius 24.
         let (world, scene, physics) = scene_with(12., 2);
         let eye = eye();
         let bent = autoaim_direction(
@@ -290,6 +344,32 @@ mod tests {
             ),
             Vec3::X
         );
+    }
+
+    #[test]
+    fn natural_contact_inactive_entities_and_zero_score_leave_input_alone() {
+        let (world, mut scene, mut physics) = scene_with(12., 2);
+        let resolve = |scene: &Scene, physics: &Physics| {
+            autoaim_direction(
+                &world,
+                scene,
+                physics,
+                eye(),
+                Vec3::X,
+                "weapon_pistol",
+                &|_| true,
+            )
+        };
+        scene.states[0].visible = false;
+        assert_eq!(resolve(&scene, &physics), Vec3::X);
+        scene.states[0].visible = true;
+        scene.states[0].origin.y = TARGET_RADIUS;
+        assert_eq!(resolve(&scene, &physics), Vec3::X);
+        scene.states[0].origin.y = 12.;
+        assert_ne!(resolve(&scene, &physics), Vec3::X);
+        physics.add_entity_hull(0, Vec3::splat(-16.), Vec3::splat(16.), center(12.));
+        physics.refresh_queries();
+        assert_eq!(resolve(&scene, &physics), Vec3::X);
     }
 
     #[test]

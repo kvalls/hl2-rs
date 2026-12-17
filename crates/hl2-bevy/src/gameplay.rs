@@ -7,6 +7,7 @@ mod npc_death;
 mod npc_spawn;
 mod player_outcome;
 mod shot_effect;
+mod templates;
 mod tick_stages;
 mod timing;
 use timing::timed;
@@ -220,10 +221,9 @@ pub struct Gameplay {
     pub despawned_draws: std::collections::BTreeSet<usize>,
     /// Spawns that had to copy the World because another Arc held it (should stay 0).
     pub world_copies: usize,
-    /// Runtime SetBodygroup (Scene::bodies): the body each entity is drawn with, the draw
-    /// rebuilds done and the ones refused (`rendering::swap_runtime_bodies`).
+    /// Last processed body/model requests, including refused ones. The actual
+    /// draws are kept on refusal (`rendering::swap_runtime_bodies`).
     pub drawn_bodies: std::collections::BTreeMap<usize, i32>,
-    /// Model path each entity's draws were last built with (runtime model swaps).
     pub drawn_models: std::collections::BTreeMap<usize, String>,
     pub body_swaps: u32,
     pub body_swap_failures: Vec<String>,
@@ -527,101 +527,6 @@ impl Gameplay {
             }
         }
         false
-    }
-    /// CreateEntityByName + DispatchSpawn + Activate of a copy of a loaded entity (an F4
-    /// class template or a maker's template NPC; DESIGN 14r part A): the template's
-    /// keyvalues at `origin` facing `yaw` (with `overrides` replacing keys), its model
-    /// instance, colliders, AI actor, movement registration and (next frame) draws.
-    /// The map's World grows in place (no copy while nothing else holds it).
-    pub fn create_from_template(
-        &mut self,
-        template: usize,
-        origin: Vec3,
-        yaw: f32,
-        overrides: &[(&str, String)],
-        physics: &mut Physics,
-    ) -> Result<usize, String> {
-        use hl2_simulation::ai::spawn;
-        let id = self.world.entities.len();
-        let (mut new_entity, instance) = spawn::instantiate(&self.world, template, id, origin, yaw);
-        // Keyvalues set before DispatchSpawn (maker spawnflags, npc_create's name,
-        // ent_create's targetname/squadname).
-        for (key, value) in overrides {
-            new_entity
-                .properties
-                .retain(|(k, _)| !k.eq_ignore_ascii_case(key));
-            new_entity.properties.push(((*key).into(), value.clone()));
-        }
-        let id = self.insert_entity(new_entity, instance, physics)?;
-        self.npcs.copy_actor(template, id);
-        self.render_spawns.push((template, id));
-        self.scene.ai_set_yaw(id, yaw);
-        Ok(id)
-    }
-    /// An `env_entity_maker` copy: the template child's keyvalues at `origin` with full
-    /// pitch/yaw/roll angles. Unless the template preserves names, the copy's targetname
-    /// is cleared (point_template name fixup gives copies unique names).
-    pub fn create_from_template_angles(
-        &mut self,
-        template: usize,
-        origin: Vec3,
-        angles: Vec3,
-        preserve_name: bool,
-        physics: &mut Physics,
-    ) -> Result<usize, String> {
-        use hl2_simulation::ai::spawn;
-        let id = self.world.entities.len();
-        let (mut new_entity, instance) =
-            spawn::instantiate_angles(&self.world, template, id, origin, angles);
-        if !preserve_name {
-            new_entity
-                .properties
-                .retain(|(k, _)| !k.eq_ignore_ascii_case("targetname"));
-            new_entity
-                .properties
-                .push(("targetname".into(), String::new()));
-        }
-        let id = self.insert_entity(new_entity, instance, physics)?;
-        self.npcs.copy_actor(template, id);
-        self.render_spawns.push((template, id));
-        self.scene.ai_set_yaw(id, angles.y);
-        Ok(id)
-    }
-    /// CreateEntityByName + DispatchSpawn's simulation part for any runtime entity:
-    /// append it (and its model instance, whose id must be the next entity id) to the
-    /// map's World in place, its spawn state, colliders and AI actor. The host draws it.
-    pub fn insert_entity(
-        &mut self,
-        entity: modkit_core::Entity,
-        instance: Option<modkit_core::ModelInstance>,
-        physics: &mut Physics,
-    ) -> Result<usize, String> {
-        let live = self
-            .runtime_entities
-            .iter()
-            .filter(|id| !self.scene.states[**id].killed)
-            .count();
-        let limit =
-            hl2_simulation::ai::spawn::MAX_EDICTS.load(std::sync::atomic::Ordering::Relaxed);
-        if limit > 0 && live >= limit {
-            return Err(format!(
-                "{limit} runtime entities alive (ED_Alloc: no free edicts; --max-edicts)"
-            ));
-        }
-        if Arc::strong_count(&self.world) > 1 {
-            self.world_copies += 1;
-        }
-        let world = Arc::make_mut(&mut self.world);
-        let id = self.scene.spawn_entity(world, entity.clone());
-        if let Some(instance) = instance {
-            debug_assert_eq!(instance.entity, Some(id));
-            world.model_instances.push(instance.clone());
-            physics.add_spawned_instance(world, &instance);
-        }
-        self.runtime_entities.push(id);
-        self.ai.add_actor(id, &entity);
-        self.request_weapon_assets(entity.class());
-        Ok(id)
     }
     /// CNPC_PoisonZombie AE_ZOMBIE_POISON_THROW_CRAB (DESIGN 14o session 38): a
     /// npc_headcrab_poison from its pool template at the zombie's EyePosition with its

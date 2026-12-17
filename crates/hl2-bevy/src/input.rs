@@ -497,9 +497,8 @@ fn apply_active_controls(
     if typing {
         return;
     }
-    // +klook suppresses mouse look while held (Source keyboard-look modifier); the
-    // arrow actions then turn/pitch at the cl_yawspeed/cl_pitchspeed rates, and
-    // +strafe turns those arrows into strafe steps instead.
+    // +klook routes forward/back into keyboard pitch. Until cl_mouselook is modeled,
+    // holding it also selects keyboard look here.
     let klook = devices.pressed("+klook", cfg);
     if mouse_look_allowed(overlay_open, devices.buttons) && !klook {
         let settings = cfg.map_or(&DEFAULTS.mouse, |c| &c.mouse);
@@ -511,16 +510,18 @@ fn apply_active_controls(
         sim.pitch = (sim.pitch - dy * radians * pitch_sign).clamp(-1.55, 1.55);
     }
     let turn = f32::from(devices.pressed("+right", cfg)) - f32::from(devices.pressed("+left", cfg));
-    let look =
-        f32::from(devices.pressed("+lookup", cfg)) - f32::from(devices.pressed("+lookdown", cfg));
+    let forward =
+        f32::from(devices.pressed("+forward", cfg)) - f32::from(devices.pressed("+back", cfg));
+    let look = f32::from(devices.pressed("+lookup", cfg))
+        - f32::from(devices.pressed("+lookdown", cfg))
+        + if klook { forward } else { 0. };
     let strafe = devices.pressed("+strafe", cfg);
     if !strafe {
         sim.yaw -= turn * CL_YAWSPEED.to_radians() * dt;
     }
     sim.pitch = (sim.pitch + look * CL_PITCHSPEED.to_radians() * dt).clamp(-1.55, 1.55);
     sim.input = Input {
-        forward: f32::from(devices.pressed("+forward", cfg))
-            - f32::from(devices.pressed("+back", cfg)),
+        forward: if klook { 0. } else { forward },
         side: (f32::from(devices.pressed("+moveright", cfg))
             - f32::from(devices.pressed("+moveleft", cfg))
             + if strafe { turn } else { 0. })
@@ -702,6 +703,49 @@ mod tests {
     }
 
     #[test]
+    fn squad_key_is_routed_once_even_after_rebinding() {
+        let mut ui = hl2_ui::console::Console::default();
+        ui.set_mode(hl2_ui::console::Mode::Gameplay);
+        let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+        let mut sim = crate::simulation::Simulation::new(
+            &game.world,
+            glam::Vec3::ZERO,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+        for (index, key) in [KeyCode::KeyC, KeyCode::KeyG].into_iter().enumerate() {
+            if index == 1 {
+                ui.config.keys.insert("impulse 50".into(), "KeyG".into());
+            }
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            let devices = Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            };
+            route_command_keys(&mut ui, &devices);
+            assert!(
+                !ui.input(&Default::default())
+                    .iter()
+                    .any(|e| matches!(e, hl2_ui::console::Effect::Commander))
+            );
+            apply_active_controls(
+                &devices,
+                Some(&ui.config),
+                (false, false),
+                (&Default::default(), &mut Default::default()),
+                &mut sim,
+                Some(&mut game),
+                0.015,
+            );
+            assert_eq!(sim.commander_toggles, index as u32 + 1);
+        }
+    }
+
+    #[test]
     fn closecaption_bound_to_a_key_toggles_the_stored_cvar() {
         let mut ui = hl2_ui::console::Console::default();
         ui.config
@@ -868,7 +912,9 @@ mod tests {
 
         keys = ButtonInput::default();
         keys.press(KeyCode::KeyV);
+        keys.press(KeyCode::KeyW);
         keys.press(KeyCode::ArrowRight);
+        let pitch_before = sim.pitch;
         let mouse = AccumulatedMouseMotion {
             delta: Vec2::new(100., 0.),
         };
@@ -890,6 +936,8 @@ mod tests {
             "+klook must suppress mouse look, yaw {}",
             sim.yaw
         );
+        assert_eq!(sim.input.forward, 0.);
+        assert!((sim.pitch - pitch_before - CL_PITCHSPEED.to_radians() * 0.1).abs() < 1e-5);
     }
 
     #[test]

@@ -403,7 +403,7 @@ impl WeaponHud {
             suit_label: loc.text("#Valve_Hud_SUIT"),
             ammo_label: loc.text("#Valve_Hud_AMMO"),
             alt_label: loc.text("#Valve_Hud_AMMO_ALT"),
-            squad: squad::SquadHud::new(&loc),
+            squad: squad::SquadHud::new(&loc, layout.get("HudSquadStatus")),
             captions,
             key_hint: key_hint::KeyHintHud::load(
                 layout.get("HudHintKeyDisplay"),

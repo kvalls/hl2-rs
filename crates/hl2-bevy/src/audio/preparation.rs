@@ -75,16 +75,7 @@ impl PreparedAudio {
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
                 .map(str::to_owned),
         );
-        for entity in &game.world.entities {
-            if let Some(name) = hl2_simulation::sounds::message_cue(entity) {
-                cues.insert(name.to_owned());
-            }
-            cues.extend(
-                super::late::class_sound_cues(entity.class())
-                    .into_iter()
-                    .map(str::to_owned),
-            );
-        }
+        collect_entity_cues(&game.world, &mut cues);
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient
             .values()
@@ -145,6 +136,29 @@ fn collect_soundscapes(
             .insert(format!("soundscapes {index}"), error.clone());
     }
     soundscapes
+}
+
+fn collect_entity_cues(world: &modkit_core::World, cues: &mut BTreeSet<String>) {
+    for entity in &world.entities {
+        if entity.class() == "npc_launcher" {
+            cues.extend(
+                ["LaunchSound", "FlySound"]
+                    .into_iter()
+                    .filter_map(|key| entity.get(key))
+                    .map(str::trim)
+                    .filter(|cue| !cue.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        if let Some(name) = hl2_simulation::sounds::message_cue(entity) {
+            cues.insert(name.to_owned());
+        }
+        cues.extend(
+            super::late::class_sound_cues(entity.class())
+                .into_iter()
+                .map(str::to_owned),
+        );
+    }
 }
 
 fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<String>) {
@@ -380,6 +394,37 @@ mod tests {
         game.scene.tick(&game.world, glam::Vec3::ZERO, 0.015);
         let request = game.scene.sounds.iter().find(|r| r.name == cue).unwrap();
         assert!(plan.paths.contains(&request.name));
+    }
+
+    #[test]
+    #[ignore = "requires installed sound files"]
+    fn owned_set_piece_cues_are_in_the_map_audio_plan() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let mut world = modkit_core::World::default();
+        let waves = ["buttons/button3.wav", "buttons/button4.wav"];
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "npc_launcher".into()),
+                ("LaunchSound".into(), waves[0].into()),
+                ("FlySound".into(), waves[1].into()),
+            ],
+        });
+        world.entities.push(modkit_core::Entity {
+            properties: vec![("classname".into(), "env_headcrabcanister".into())],
+        });
+        let game = crate::gameplay::Gameplay::synthetic(world);
+        let plan = super::PreparedAudio::plan(&vfs, &game);
+        for cue in hl2_simulation::headcrab_canisters::SOUNDS
+            .into_iter()
+            .chain(waves)
+        {
+            let variants = plan.library.all_alternatives(cue).unwrap();
+            assert!(
+                !variants.is_empty() && variants.iter().all(|path| plan.paths.contains(path)),
+                "{cue}"
+            );
+        }
     }
 
     #[test]

@@ -129,15 +129,31 @@ impl Scene {
         self.hold_template_children(world);
         // MapEntity_ParseAllEntities removes SF_NPC_TEMPLATE NPCs (npc_template_maker).
         self.makers = crate::npc_makers::NpcMakers::new(world, &mut self.states);
-        self.entity_makers = super::entity_maker::EntityMakers::new(world, &mut self.states);
-        self.canisters = crate::headcrab_canisters::HeadcrabCanisters::new(world, &mut self.states);
-        self.launchers = crate::launchers::Launchers::new(world);
+        for id in 0..world.entities.len() {
+            if !self.states[id].killed {
+                self.spawn_set_piece(world, id);
+            }
+        }
         self.spotlights = crate::point_spotlight::Spotlights::new(world);
         self.ambient = crate::ambient::AmbientManager::spawn(world, self.time);
         self.spawn_chargers(world);
         self.spawn_crates(world);
         self.setup_spawn_parents(world);
         self.start_logic(world, new_game);
+    }
+
+    /// Point-template children are dormant until released or copied. Give the
+    /// live instance its own think state and start relative timers at creation.
+    pub(super) fn spawn_set_piece(&mut self, world: &World, id: usize) {
+        match world.entities[id].class() {
+            "env_entity_maker" => self.entity_makers.spawn_one(world, &mut self.states, id),
+            "env_headcrabcanister" => {
+                self.canisters
+                    .spawn_one(world, &mut self.states, id, self.time)
+            }
+            "npc_launcher" => self.launchers.spawn_one(world, id),
+            _ => {}
+        }
     }
 
     /// Timers' first delays and logic_auto's outputs.
@@ -372,26 +388,12 @@ impl Scene {
                 continue;
             }
             let mut children: Vec<(usize, bool, bool)> = Vec::new();
-            for slot in 1..=16 {
-                let Some(name) = e
-                    .get(&format!("Template{slot:02}"))
-                    .filter(|n| !n.is_empty())
-                else {
-                    continue;
-                };
-                for (child, c) in world.entities.iter().enumerate() {
-                    if child != id
-                        && c.get("targetname")
-                            .is_some_and(|t| t.eq_ignore_ascii_case(name))
-                        && !children.iter().any(|(existing, ..)| *existing == child)
-                    {
-                        let state = &mut self.states[child];
-                        children.push((child, state.visible, state.enabled));
-                        state.killed = true;
-                        state.visible = false;
-                        state.enabled = false;
-                    }
-                }
+            for child in super::entity_maker::template_children(world, id) {
+                let state = &mut self.states[child];
+                children.push((child, state.visible, state.enabled));
+                state.killed = true;
+                state.visible = false;
+                state.enabled = false;
             }
             if !children.is_empty() {
                 self.templates.insert(id, children);

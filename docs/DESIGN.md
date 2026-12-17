@@ -1,5 +1,17 @@
 # Design
 
+## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
+
+Trace the new behavior across simulation, presentation and input, including
+disabled, repeated, reset and missing-data paths. Check the two time bases
+used for studio poses, template transforms and lifetime, material inputs,
+squad commands and HUD state. Keep fixes local to the owning subsystem
+and add regression cases there. Check replay predicates against incomplete
+reports and the staged campaign and console map runs. Cross-check performance
+claims and backlog links against their recorded evidence. Validate with the
+workspace checks, owned files and packaged replays. Keep unmeasured costs
+and unverified retail comparisons explicit.
+
 ## Swimming contacts and floating supports
 
 Reproduce bottom contact and boarding in Canals 01 with the same fixed inputs before and after. Follow SDK WaterMove, FullWalkMove and WaterJump for ground classification, step clearance and continued ascent in shallow water. Reuse hull sweeps and the walk step solver. Check recovery from moving contacts without crossing walls, ceilings or tall ledges. Validate with deterministic collision tests and packaged positions, contacts and timing.
@@ -3822,10 +3834,8 @@ or the albedo lerped by the exponent texture's green channel when
 `$phongalbedotint` and a texture are present (sentinel −1); fresnel ranges
 encoded as `((mid−min)·2, mid, (max−mid)·2)` (default `[0 0.5 1]`); boost
 default 1. The spec mask is the bump normal texel's alpha, or the base alpha
-with `$basemapalphaphongmask` or no bump map (the skin fast path, which also
-ignores the exponent texture). The skin shader's flashlight specular, specular
-warp texture (`$phongwarptexture`, empty in the installed materials) and rim
-light are not in this slice.
+with `$basemapalphaphongmask` or on the skin fast path. Resolve eligibility
+from enabled material features and decoded textures on both loading paths.
 
 Slices:
 
@@ -3837,10 +3847,8 @@ Slices:
    fresnel ranges), the exponent texture at bindings 23/24, and a
    `SOURCE_PHONG` specialization added to `MaterialKey`, so non-phong lit
    materials keep their existing pipelines. The fragment shader adds the
-   specular term in the lit-model branch only, with the eye vector from
-   `view.world_position` (the viewmodel camera sits at the origin in its draw
-   space, so the same vector serves both). No per-frame CPU work: all values
-   are material constants.
+   specular term in the lit-model branch only, with eye and surface positions in the same
+   coordinate system for both the world and the viewmodel.
 3. **Bind on every path.** Map draws, late runtime models (`ModelCache`
    upload/prebuild/strip) and the mesh-build lit branch bind the exponent
    texture exactly like the studio normal; `plain_materials` leaves it unbound
@@ -3848,7 +3856,7 @@ Slices:
 
 Verification: unit tests; an owned-install census test counting the materials
 that parse with phong on `d1_trainstation_02`; matched muted before/after
-captures of the plaza citizens (the visible `$phong` subjects) with the pixel
+captures of the sun-facing SMG and a plaza control with the pixel
 diff confined to phong materials; frame-time comparison from the capture
 report (the term runs only in the new pipeline variant). Native side-by-side
 is **not tested** (no native macOS build). Remaining after this slice:
@@ -3862,7 +3870,7 @@ Station 02 loads four `$phong` materials (viewmodel hands/SMG1, the Breen
 sheet, strider decals with an exponent texture), not the citizens, so the
 visible subjects are the viewmodel and Breen screens. The capture diff
 localizes to the SMG viewmodel at the sun-facing angle; the plaza angle is
-dominated by sky-scroll temporal noise. Remaining: flashlight specular,
+dominated by sky-scroll temporal noise. Remaining features include
 `$phongwarptexture`, `$rimlight`, `$lightwarptexture`.
 
 ## env_entity_maker (bounded plan, 2026-12-16)
@@ -3893,31 +3901,29 @@ stay out (no VScript in this rewrite).
 
 Implementation mirrors `npc_template_maker`'s copy flow (DESIGN 14r):
 simulation state in `entities/entity_maker.rs` collects copy requests; the
-host instantiates them (`create_from_template_angles` over
+host instantiates them (`CopyRequest::instantiate` over
 `ai::spawn::instantiate_angles`, full pitch/yaw/roll instead of yaw only),
 registers physics/actors through the existing runtime-entity path, applies
 the post-spawn velocity and reports the created ids back (`adopt`, which
-records the current instance and its bounds). Template name fixup follows
-the template's PRESERVE_NAMES flag: copies get an empty targetname unless
-the template preserves names (internal template I/O is not remapped, as
-recorded there). The hull trace for CHECK_FOR_SPACE and the AUTOSPAWN think
+records the current instance and its bounds). The host reserves capacity per group, then resolves parents after all
+children exist. Unless PRESERVE_NAMES is set, references between members
+and their target names share an instance suffix (Source SDK `game/server/TemplateEntities.cpp`).
+Unreferenced names stay unchanged. The hull trace for CHECK_FOR_SPACE and the AUTOSPAWN think
 run in the maker tick (physics + viewer), so a ForceSpawn fires its outputs
 in the same host tick it arrives.
 
 Verification: synthetic-scene unit tests (ForceSpawn copies with the
 transform, gates and failed-spawn output, at-entity-origin, post-spawn
 velocity values, autospace respawn after the instance dies) and an owned
-test over a real maker (the `d1_canals_06` ragdoll shower's
-`spawner_ragdollstuff` or the Station 01 crate maker) asserting the copy
-appears through the host path. No new per-frame work beyond the maker tick's
-existing stage slot.
+test of the queued transforms for `d1_canals_06`'s `eem_crate`. A separate
+host test verifies capacity, rotation and forward references to a parent.
 
 Status (2026-12-16): done (MODLOG "env_entity_maker template spawns"). The
 owned staging uses `d1_canals_06`'s `eem_crate` (the Station 05 physgun
 maker's template exists only in `d3_breen_01`, so that maker is inert in
 retail too), and a packaged `ent_fire` run creates exactly one runtime
 entity over control with the crate visible below the maker. Remaining in
-the row: `env_headcrabcanister` and `npc_launcher`.
+the row are the canister and launcher limitations below.
 
 ### env_headcrabcanister (bounded plan, 2026-12-16)
 
@@ -4177,7 +4183,7 @@ weapon's max deflection (cosine 0.99; the `FL_FLY` exemption is not modeled),
 scored by perpendicular distance from the NPC's autoaim center
 (`BodyTarget(false)`: halfway between the lowered world-space center and the
 eye) to the view line against radius 24 × weapon scale (`weapon_357`: 0.6),
-with a clear `MASK_SHOT` line to the center. The winning deflection clamps to
+with a clear `MASK_SHOT` line to the world center. The winning deflection clamps to
 pitch ±25° / yaw ±12° and the shot direction takes 90% of it
 (`EyeAngles + punch + deflection*0.9`; our host direction carries no punch —
 camera-only — so punch is 0 in our maths, a recorded simplification).
@@ -4189,7 +4195,7 @@ overrides), applied in `weapons_stage` only on ticks where a bullet primary
 attack (pistol, SMG1, AR2, shotgun, .357) or the RPG actually fires — the
 weapons whose SDK fire paths call `GetAutoaimVector`. Crossbow (scale 0 =
 direct only), crowbar, grenade/ball launches and secondaries keep the raw
-direction. Deferred: the natural-on-target params (no behavioural difference),
+direction. Direct hostile hits keep the input direction. Deferred features include
 vehicle/console sticky autoaim, physcannon prop-launch assist, water
 look-through rules, and the on-target crosshair state.
 
@@ -4228,10 +4234,9 @@ The runtime supplies the follow point as `Context::target`.
 
 Recorded simplifications: join speech (`TLK_JOINPLAYER`,
 `TLK_STARTFOLLOW`) deferred; path-to-player requirement approximated by
-the LOS trace; medic preference in the sort skipped; formation-slot
+the LOS trace. Medics receive priority. Formation-slot
 offsets (all zero in AIF_SIMPLE) collapsed to the player position;
-repath-on-target-move (36/60 tolerances) deferred (re-selection at
-schedule end covers it coarsely); Barney/Alyx companion-class squad
+movement over 60 units triggers reselection. Barney/Alyx companion-class squad
 rules (vital-ally joins) deferred. Verification: select unit tests,
 synthetic runtime membership tests, an owned-map follow check, workspace
 validation; packaged follow feel check is **not tested** in this slice.
@@ -4245,8 +4250,7 @@ FOLLOW. SEND resolves the goal from the eye trace
 (`CommanderFindGoal` shape: aimed NPC origin, else the ground point
 under the aimed surface; sky/no-hit denies with `HL2Player.UseDeny`),
 sets every commandable member's command goal, and anchors autosummon.
-Members move to the goal instead of following (arrival within 120
-clears it). Transient autosummon is the simplified far-from-anchor
+Members stay at the command point on arrival until recalled. Transient autosummon is the simplified far-from-anchor
 recall on the 2.5 s cadence. Deferred: TargetOrder entity semantics,
 per-member valid-goal adjustment (shared goal here), autosummon
 enemy/visibility tests, order speech, +USE toggle behind
@@ -4259,14 +4263,12 @@ SEND staging **not tested**.
 
 `hl2-ui::hud::squad` draws the SDK `HudSquadStatus` panel while the player is suited and
 alive, after the numeric panels: 'M' medic glyphs then 'C' member glyphs in HudNumbers at
-the class-default insets (no installed `.res` override), the localized FOLLOWING line
-(`#Valve_Hud_SQUAD_FOLLOWING`), 0.4 s fades and a departed-member ghost. The stationed line
-stays hidden because transient commands are on (`player_squad_transient_commands`, SDK
-default 1, held constant). Inputs are `player_squad_status`'s commandable/medic counts and
-representative follow mode; colors are the class defaults (255 220 0 160). Verification:
-a synthetic status-count test, packaged `d3_c17_10a` captures showing the panel at the
-top-left SDK position, workspace validation. Add/leave flash animations, the
-SquadMemberDied message distinction, medic behavior and the stationed-line cvar remain
+the installed `scripts/HudLayout.res` insets. The localized FOLLOWING line
+uses `#Valve_Hud_SQUAD_FOLLOWING`. The transient setting hides the stationed
+line. The installed animations drive the last member and text colors. The
+original top-left capture used incorrect fallback geometry. The installed
+desktop panel is right-aligned. The owned test checks layout and drawing.
+The SquadMemberDied message distinction, medic behavior and the stationed-line cvar remain
 deferred.
 
 ## Canister skybox flight phase (2026-12-16)
@@ -4331,8 +4333,7 @@ bounce beyond 200 units, and the delay/ramp-up/sustain/ramp-down
 strength envelope blending velocity toward the target at
 `MAX(targetSpeed, currentSpeed)`, plus the spin impulse and gravity
 scale per think. Touch detonates (sky-touch removal deferred).
-Deferred as slice 1: smoke trail particle visuals (the trail type is
-still recorded on the spawn), fly-sound loop fidelity beyond the 1 s
+Deferred as slice 1: smoke trail particle visuals and the `SmokeTrail` key, fly-sound loop fidelity beyond the 1 s
 re-emit, `damagefilter` hand-off, sense-based enemy acquisition.
 Verification: synthetic tests (strength-0 straight flight, envelope
 steering into the target); packaged check **not tested**.

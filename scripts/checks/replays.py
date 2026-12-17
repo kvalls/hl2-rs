@@ -762,6 +762,22 @@ def _console(samples: dict, label: str) -> dict:
     return _sample(samples, label).get("console") or {}
 
 
+def _inventory(samples: dict, label: str) -> dict:
+    return _gameplay(samples, label).get("inventory") or {}
+
+
+def _ready_on(campaign: dict, name: str) -> bool:
+    return (campaign.get("active_map") == name and campaign.get("loaded_map") == name
+            and campaign.get("loaded_game") == "hl2"
+            and "loading" in campaign and campaign["loading"] is None
+            and campaign.get("gameplay_ready") is True)
+
+
+def _clock(samples: dict, label: str):
+    value = _gameplay(samples, label).get("time")
+    return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+
+
 def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
     """Positive evidence for the console-map check (O52): two direct loads commit, the
     missing map is one explicit retail error with no loading dialog, the scene and player
@@ -776,31 +792,35 @@ def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
         # player frozen; a frozen player still counts its ticks).
         return {k: v for k, v in (_sample(samples, label).get("player") or {}).items() if k != "ticks"}
 
-    requested_time = _gameplay(samples, "missing-map-request").get("time")
-    recovered_time = _gameplay(samples, "missing-map-recovered").get("time")
+    requested_time = _clock(samples, "missing-map-request")
+    recovered_time = _clock(samples, "missing-map-recovered")
+    player = kept("missing-map-request")
+    initial = _inventory(samples, "initial-inventory")
+    direct = _inventory(samples, "direct-map-arrival")
+    error = "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'"
     second = _console(samples, "second-direct-arrival")
     return [
         ("loaded", loaded[-2:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"], loaded[-2:]),
         ("a direct map starts without the old inventory",
-         not _gameplay(samples, "direct-map-arrival").get("inventory", {}).get("owned")
+         initial.get("suit") is True and "weapon_pistol" in (initial.get("owned") or {})
+         and direct.get("owned") == {} and direct.get("suit") is False
          and _console(samples, "direct-map-arrival").get("mode") == "Gameplay", ""),
         ("the missing map is one explicit error",
-         len(failures) == 1 and "hl2_rs_missing_test_map" in failures[0], failures),
+         failures == [error], failures),
         ("missing map prints retail Map_IsValid error without opening a loading dialog",
-         not _console(samples, "missing-map-request").get("loading_dialog")
-         and not recovered.get("loading_dialog")
+         _console(samples, "missing-map-request").get("loading_dialog") is False
+         and recovered.get("loading_dialog") is False
          and recovered.get("mode") == "Console"
-         and "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'"
-             in (recovered.get("output") or []),
+         and (recovered.get("output") or []).count(error) == 1,
          (recovered.get("loading_dialog"), recovered.get("mode"), (recovered.get("output") or [])[-3:])),
         ("the failed load keeps the player and scene",
-         kept("missing-map-request") == kept("missing-map-recovered")
+         player.get("feet") is not None and player == kept("missing-map-recovered")
          and recovered_time is not None and requested_time is not None
          and recovered_time >= requested_time > 0,
          (requested_time, recovered_time)),
         ("console state survives a load",
-         bool(second.get("sv_cheats")) and "history-survives" in (second.get("output") or []), ""),
-        ("nothing is loading at the end", campaign.get("loading") is None, campaign.get("loading")),
+         second.get("sv_cheats") is True and "history-survives" in (second.get("output") or []), ""),
+        ("ends ready on station 02", _ready_on(campaign, "d1_trainstation_02"), campaign),
     ]
 
 
@@ -813,10 +833,10 @@ def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
         return _gameplay(samples, label).get("transition")
 
     def time(label: str):
-        return _gameplay(samples, label).get("time")
+        return _clock(samples, label)
 
     def crossed(label: str) -> bool:
-        inventory = _gameplay(samples, label).get("inventory") or {}
+        inventory = _inventory(samples, label)
         return inventory.get("suit") is True and "weapon_pistol" in (inventory.get("owned") or {})
 
     def restarted(exit_label: str, arrival_label: str) -> bool:
@@ -840,9 +860,9 @@ def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
          (time("station02-exit-trigger"), time("station03-arrival"))),
         ("the inventory crosses to station 02", crossed("station02-arrival"), ""),
         ("the inventory crosses to station 03", crossed("station03-arrival"), ""),
+        ("the inventory remains at the final snapshot", crossed("station03-final"), ""),
         ("ends on station 03 without failures",
-         campaign.get("active_map") == "d1_trainstation_03" and not campaign.get("failures")
-         and campaign.get("loading") is None and campaign.get("gameplay_ready") is True,
+         _ready_on(campaign, "d1_trainstation_03") and campaign.get("failures") == [],
          {k: campaign.get(k) for k in ("active_map", "failures", "loading", "gameplay_ready")}),
     ]
 
@@ -853,49 +873,6 @@ def check_console_map():
                "--movement-script", "test-inputs/bevy-console-map.json")
     for what, ok, detail in console_map_witnesses(run.samples(), run.campaign(), run.loaded()):
         holds(what, ok, detail)
-
-
-def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
-    """Positive evidence for both level transitions (O52): each exit-trigger snapshot
-    records the committed transition (target map + landmark), each arrival restarts the
-    clock with the inventory carried across, and the campaign ends ready on station 03
-    with no failures. Missing snapshots or fields read as False."""
-    def transition(label: str):
-        return _gameplay(samples, label).get("transition")
-
-    def time(label: str):
-        return _gameplay(samples, label).get("time")
-
-    def crossed(label: str) -> bool:
-        inventory = _gameplay(samples, label).get("inventory") or {}
-        return inventory.get("suit") is True and "weapon_pistol" in (inventory.get("owned") or {})
-
-    def restarted(exit_label: str, arrival_label: str) -> bool:
-        before, after = time(exit_label), time(arrival_label)
-        return before is not None and after is not None and after < before
-
-    return [
-        ("loaded", loaded[-3:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
-                                    "hl2/d1_trainstation_03"], loaded[-3:]),
-        ("first transition committed at the exit trigger",
-         transition("station01-exit-trigger") == ["d1_trainstation_02", "trainstation_01_to_02"],
-         transition("station01-exit-trigger")),
-        ("second transition committed at the exit trigger",
-         transition("station02-exit-trigger") == ["d1_trainstation_03", "landmark_trainstation_02-03"],
-         transition("station02-exit-trigger")),
-        ("the clock restarts at station 02",
-         restarted("station01-exit-trigger", "station02-arrival"),
-         (time("station01-exit-trigger"), time("station02-arrival"))),
-        ("the clock restarts at station 03",
-         restarted("station02-exit-trigger", "station03-arrival"),
-         (time("station02-exit-trigger"), time("station03-arrival"))),
-        ("the inventory crosses to station 02", crossed("station02-arrival"), ""),
-        ("the inventory crosses to station 03", crossed("station03-arrival"), ""),
-        ("ends on station 03 without failures",
-         campaign.get("active_map") == "d1_trainstation_03" and not campaign.get("failures")
-         and campaign.get("loading") is None and campaign.get("gameplay_ready") is True,
-         {k: campaign.get(k) for k in ("active_map", "failures", "loading", "gameplay_ready")}),
-    ]
 
 
 def check_campaign():

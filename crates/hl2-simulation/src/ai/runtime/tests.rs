@@ -1827,10 +1827,21 @@ fn squad_rig() -> Rig {
     };
     let mut ai = AiRuntime::new(&world, None);
     ai.enabled = true;
+    // SEND now interrupts the standing schedule and actually requests a path.
+    let mut controller = Controller::new(None, Default::default());
+    let ground = crate::npc::ground_for_hull(crate::ai_hull::HullType::Human, 1., 18., 1.).unwrap();
+    controller
+        .register_ai_actor(
+            1,
+            1.,
+            ground,
+            crate::npc::tests::named_locomotion("walk_all"),
+        )
+        .unwrap();
     Rig {
         scene: Scene::new(&world),
         physics: Physics::new(&world),
-        controller: Controller::new(None, Default::default()),
+        controller,
         world,
         ai,
     }
@@ -1853,12 +1864,70 @@ fn command_goal_of(r: &Rig, id: usize) -> Option<Vec3> {
 }
 
 #[test]
+fn player_squad_rejects_hidden_hostile_and_obstructed_citizens() {
+    let mut hidden = npc_rig("npc_citizen", &[]);
+    hidden.scene.states[0].visible = false;
+    run(&mut hidden, 1, player_at(50.));
+    assert_eq!(hidden.ai.actors[&0].squad, None);
+
+    let mut hostile = npc_rig("npc_citizen", &[]);
+    hostile.ai.set_player_disposition(0, Some(Disposition::HT));
+    run(&mut hostile, 1, player_at(50.));
+    assert_eq!(hostile.ai.actors[&0].squad, None);
+
+    let mut wall = squad_rig();
+    let planes = &mut wall.world.brushes[0].planes;
+    planes[0].distance = 30.;
+    planes[1].distance = -20.;
+    planes[4].distance = 128.;
+    wall.physics = Physics::new(&wall.world);
+    run(&mut wall, 1, player_at(50.));
+    assert_eq!(wall.ai.actors[&1].squad, None);
+}
+
+#[test]
+fn autosquad_transfers_a_citizen_out_of_the_original_group() {
+    let mut r = npc_rig("npc_citizen", &[("squadname", "old")]);
+    run(&mut r, 1, player_at(50.));
+    assert!(r.ai.squads["old"].members.is_empty());
+    assert_eq!(r.ai.squads["player_squad"].members, [0]);
+}
+
+#[test]
+fn uncommandable_authored_member_is_absent_from_hud_and_orders() {
+    let mut r = npc_rig(
+        "npc_citizen",
+        &[("squadname", "player_squad"), ("spawnflags", "1048576")],
+    );
+    r.ai.queue_commander_press(0.);
+    run(&mut r, 30, player_aiming_down());
+    assert_eq!(r.ai.player_squad_status(&r.scene), (0, 0, true));
+    assert!(r.scene.sounds.iter().any(|s| s.name == "HL2Player.UseDeny"));
+}
+
+#[test]
+fn first_squad_press_at_map_start_is_a_send() {
+    let mut r = squad_rig();
+    r.ai.queue_commander_press(0.);
+    run(&mut r, 10, player_aiming_down());
+    assert_eq!(command_goal_of(&r, 1), None);
+    run(&mut r, 8, player_aiming_down());
+    assert!(command_goal_of(&r, 1).is_some());
+}
+
+#[test]
 fn impulse50_sends_the_squad_to_the_aimed_ground() {
     let mut r = squad_rig();
     run(&mut r, 70, player_aiming_down());
     assert_eq!(r.ai.actors[&1].squad.as_deref(), Some("player_squad"));
     r.ai.queue_commander_press(r.scene.time);
     run(&mut r, 30, player_aiming_down());
+    assert!(
+        r.ai.diagnostics.blocked_moves.is_empty(),
+        "{:?}",
+        r.ai.diagnostics.blocked_moves
+    );
+    assert!(r.ai.actors[&1].goal.is_some(), "the squad started moving");
     let goal = command_goal_of(&r, 1).expect("squad sent to the aimed ground");
     assert!(goal.x > 90. && goal.x < 150. && goal.z.abs() < 1., "{goal}");
 }
@@ -1903,12 +1972,12 @@ fn squad_status_counts_members_medics_and_follow_mode() {
         &[("spawnflags", "131072"), ("squadname", "player_squad")],
     );
     run(&mut r, 5, player_at(2000.));
-    assert_eq!(r.ai.player_squad_status(&r.world, &r.scene), (1, 1, true));
+    assert_eq!(r.ai.player_squad_status(&r.scene), (1, 1, true));
     // A command goal flips the representative out of follow mode.
     if let Some(AiClass::Humanoid(h)) = r.ai.actors.get_mut(&0).map(|a| &mut a.class) {
         h.follow.as_mut().unwrap().command_goal = Some(Vec3::X * 300.);
     }
-    assert_eq!(r.ai.player_squad_status(&r.world, &r.scene), (1, 1, false));
+    assert_eq!(r.ai.player_squad_status(&r.scene), (1, 1, false));
 }
 
 #[test]

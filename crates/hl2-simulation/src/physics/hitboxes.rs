@@ -19,9 +19,18 @@ pub(super) struct StudioHitboxSet {
     pub(super) boxes: Vec<(ColliderHandle, usize, Vec3, Mat4)>,
     pub(super) asset_key: String,
     pub(super) hitbox_bones: Vec<bool>,
-    pub(super) disabled_applied: bool,
-    /// The 30 Hz pose bucket last applied (i64::MIN = never).
-    pub(super) posed_bucket: i64,
+    /// None after an external override. Disabled colliders never reuse a stale pose.
+    pose: Option<HitboxPose>,
+}
+
+#[derive(Clone, Debug)]
+enum HitboxPose {
+    Disabled,
+    Enabled {
+        bucket: i64,
+        frame: Mat4,
+        skin: Vec<Mat4>,
+    },
 }
 
 impl Physics {
@@ -158,15 +167,13 @@ impl Physics {
                 boxes,
                 asset_key: instance.asset_key(),
                 hitbox_bones: rig.hitbox_bones(),
-                disabled_applied: false,
-                posed_bucket: i64::MIN,
+                pose: None,
             },
         );
     }
     /// Pose every NPC with studio hitboxes in place, skipping `skin_for` and collider writes
     /// once an NPC's hitboxes have been disabled until it re-enables or a helper overrides them.
-    /// `bucket` is the caller's 30 Hz pose bucket: an enabled NPC posed in the
-    /// same bucket keeps last bucket's colliders (retail poses on trace demand).
+    /// Sample the skeleton at 30 Hz, but move it with the current entity frame every tick.
     pub fn pose_studio_hitboxes(
         &mut self,
         bucket: i64,
@@ -177,27 +184,46 @@ impl Physics {
             let Some((frame, enabled)) = state_for(*id) else {
                 continue;
             };
-            if !enabled && set.disabled_applied {
-                continue;
-            }
-            if enabled && bucket == set.posed_bucket {
-                continue;
-            }
-            set.posed_bucket = bucket;
-            let skin = if enabled {
-                skin_for(*id, &set.asset_key, &set.hitbox_bones).unwrap_or_default()
-            } else {
-                Vec::new()
+            let skin = match (&mut set.pose, enabled) {
+                (Some(HitboxPose::Disabled), false) => continue,
+                (_, false) => {
+                    set.pose = Some(HitboxPose::Disabled);
+                    &[][..]
+                }
+                (
+                    Some(HitboxPose::Enabled {
+                        bucket: last,
+                        frame: previous,
+                        skin,
+                    }),
+                    true,
+                ) if *last == bucket => {
+                    if *previous == frame {
+                        continue;
+                    }
+                    *previous = frame;
+                    skin.as_slice()
+                }
+                (_, true) => {
+                    let skin = skin_for(*id, &set.asset_key, &set.hitbox_bones).unwrap_or_default();
+                    let HitboxPose::Enabled { skin, .. } = set.pose.insert(HitboxPose::Enabled {
+                        bucket,
+                        frame,
+                        skin,
+                    }) else {
+                        unreachable!()
+                    };
+                    skin.as_slice()
+                }
             };
             apply_npc_hitboxes(
                 &set.boxes,
                 &mut self.colliders,
                 &mut self.changed_entity_colliders,
                 frame,
-                &skin,
+                skin,
                 enabled,
             );
-            set.disabled_applied = !enabled;
         }
     }
     /// Pose an NPC's hitboxes from its skinning matrices (bone pose x inverse bind, model
@@ -206,7 +232,7 @@ impl Physics {
         let Some(set) = self.studio_hitboxes.get_mut(&id) else {
             return;
         };
-        set.disabled_applied = false;
+        set.pose = None;
         apply_npc_hitboxes(
             &set.boxes,
             &mut self.colliders,
@@ -221,9 +247,9 @@ impl Physics {
         let Some(set) = self.studio_hitboxes.get_mut(&id) else {
             return;
         };
-        set.disabled_applied = false;
         for (c, ..) in &set.boxes {
             if (self.colliders.get(*c)).is_some_and(|c| c.is_enabled() != enabled) {
+                set.pose = None;
                 let collider = self.colliders.get_mut(*c).expect("hitbox collider");
                 collider.set_enabled(enabled);
                 self.changed_entity_colliders.push(*c);

@@ -76,40 +76,6 @@ impl Gameplay {
         self.queued_primary = false;
         self.queued_secondary = false;
     }
-    /// Aim assist: the bullet weapons and the RPG fire along the autoaim
-    /// direction (SDK `GetAutoaimVector`); everything else keeps the raw eye
-    /// direction.
-    fn fire_direction(&self, physics: &Physics, eye: Vec3, direction: Vec3, active: &str) -> Vec3 {
-        if !matches!(
-            active,
-            "weapon_pistol"
-                | "weapon_smg1"
-                | "weapon_ar2"
-                | "weapon_shotgun"
-                | "weapon_357"
-                | "weapon_rpg"
-        ) {
-            return direction;
-        }
-        let precriminal = self.scene.globals.is_on("gordon_precriminal");
-        hl2_simulation::autoaim::autoaim_direction(
-            &self.world,
-            &self.scene,
-            physics,
-            eye,
-            direction,
-            active,
-            &|id| {
-                self.ai.npc_disposition(
-                    &self.world,
-                    id,
-                    hl2_simulation::ai::metropolice::PLAYER,
-                    precriminal,
-                ) == hl2_simulation::ai::relationships::Disposition::HT
-            },
-        )
-    }
-
     /// The active weapon: attack input, its frame, then the secondary or primary attack.
     fn attack_stage(
         &mut self,
@@ -165,7 +131,10 @@ impl Gameplay {
         } else if allowed && !self.primary_consumed && (primary || self.inventory.delayed_attack) {
             let active = self.inventory.active.clone();
             let clip = self.inventory.owned.get(&active).copied();
-            let direction = self.fire_direction(physics, eye, direction, &active);
+            let direction = hl2_simulation::autoaim::PlayerAim {
+                direction,
+                ai: Some(&self.ai),
+            };
             self.inventory.attack(
                 &self.weapons,
                 &self.world,

@@ -7,9 +7,8 @@
 //! `$phongtint`, where `[0 0 0]` is white unless `$phongalbedotint` and an exponent texture
 //! make it the albedo lerped by the texture's green channel (sentinel −1); fresnel ranges
 //! encoded `((mid−min)·2, mid, (max−mid)·2)` (default `[0 0.5 1]`); boost default 1. The
-//! spec mask itself (bump alpha, or base alpha with `$basemapalphaphongmask` or no bump) is
-//! chosen in the shader, as is the fast path that ignores the exponent texture.
-use super::{Definition, asset_path, scalar, vector3};
+//! shader selects bump alpha, or base alpha on the fast path or with `$basemapalphaphongmask`.
+use super::{Definition, MaterialData, asset_path, scalar, vector3};
 use anyhow::{Context, Result};
 use source_assets::vtf::GpuImage;
 use std::sync::Arc;
@@ -30,7 +29,7 @@ pub struct PhongData {
     pub base_alpha_mask: bool,
     /// A feature that forces the skin shader's non-fast path even without a bump map or
     /// exponent texture (`$detail`, `$selfillum`, `$phongwarptexture`, `$rimlight`,
-    /// `$blendtintbybasealpha`; SDK `skin_dx9_helper.cpp` fast-path conditions).
+    /// `$blendtintbybasealpha`, or a translucent base with no base-alpha specular mask).
     pub fastpath_extras: bool,
     /// The `$phongexponenttexture` image (red exponent, green albedo-tint mask).
     pub exponent_texture: Option<Arc<GpuImage>>,
@@ -96,14 +95,49 @@ pub(super) fn parse(definition: &Definition) -> Result<Option<PhongData>> {
         boost,
         fresnel_ranges,
         base_alpha_mask: scalar(p, "$basemapalphaphongmask", 0.)?.trunc() != 0.,
-        fastpath_extras: defined("$detail")
-            || defined("$selfillum")
-            || defined("$phongwarptexture")
-            || defined("$rimlight")
-            || defined("$blendtintbybasealpha"),
+        fastpath_extras: defined("$phongwarptexture")
+            || scalar(p, "$rimlight", 0.)?.trunc() != 0.
+            || scalar(p, "$blendtintbybasealpha", 0.)?.trunc() != 0.,
         exponent_texture: None,
         exponent_texture_path,
     }))
+}
+
+/// Map planning and late precache both parse before resolving any exponent image.
+pub(super) fn parse_into(
+    name: &str,
+    def: &Definition,
+    material: &mut MaterialData,
+) -> Option<String> {
+    match parse(def) {
+        Ok(phong) => {
+            material.phong = phong;
+            None
+        }
+        Err(error) => Some(format!("{name}: phong: {error:#}")),
+    }
+}
+
+/// Resolve skin fast-path eligibility before uploads drop the decoded pixels.
+/// A missing exponent map leaves the shader's white fallback and the other constants intact.
+pub(super) fn finish(
+    material: &mut MaterialData,
+    name: &str,
+    errors: &mut Vec<String>,
+    load: impl FnOnce(&str) -> Result<Arc<GpuImage>, String>,
+) {
+    let Some(phong) = &mut material.phong else {
+        return;
+    };
+    phong.fastpath_extras |= material.detail.is_some()
+        || material.self_illum.is_some()
+        || (!phong.base_alpha_mask && material.base.as_ref().is_some_and(|base| base.translucent));
+    if let Some(path) = &phong.exponent_texture_path {
+        match load(path) {
+            Ok(image) => phong.exponent_texture = Some(image),
+            Err(error) => errors.push(format!("{name}: phong exponent texture: {error}")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,8 +179,7 @@ mod tests {
         assert!(!phong.base_alpha_mask);
         assert!(!phong.fastpath_extras);
         assert_eq!(phong.exponent_texture_path, None);
-        // Any of detail/selfillum/warp/rim/blend-tint forces the non-fast path.
-        let extras = parse(&definition(&[("$phong", "1"), ("$selfillum", "1")]))
+        let extras = parse(&definition(&[("$phong", "1"), ("$rimlight", "1")]))
             .unwrap()
             .unwrap();
         assert!(extras.fastpath_extras);
@@ -159,6 +192,63 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(constant.exponent, 15.);
+    }
+
+    #[test]
+    fn fast_path_depends_on_enabled_features_and_decoded_alpha() {
+        use crate::assets::MaterialData;
+        use source_assets::vtf::{GpuFormat, GpuImage};
+        for (translucent, base_mask, slow) in
+            [(false, "0", false), (true, "0", true), (true, "1", false)]
+        {
+            let mut mat = MaterialData {
+                base: Some(std::sync::Arc::new(GpuImage {
+                    width: 1,
+                    height: 1,
+                    pixel_format: GpuFormat::Rgba8,
+                    vtf_format: 0,
+                    data: vec![255; 4],
+                    translucent,
+                })),
+                ..Default::default()
+            };
+            let def = definition(&[
+                ("$phong", "1"),
+                ("$basemapalphaphongmask", base_mask),
+                ("$rimlight", "0"),
+                ("$selfillum", "0"),
+                ("$blendtintbybasealpha", "0"),
+            ]);
+            assert_eq!(super::parse_into("test", &def, &mut mat), None);
+            super::finish(&mut mat, "test", &mut Vec::new(), |_| unreachable!());
+            assert_eq!(mat.phong.unwrap().fastpath_extras, slow);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_late_phong_materials_parse() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&root, "hl2").unwrap();
+        let mut errors = Vec::new();
+        let mut textures = std::collections::BTreeMap::new();
+        let material = crate::assets::load_material(
+            &vfs,
+            "models/combine_strider/striderdecalsheet",
+            &mut textures,
+            &mut Default::default(),
+            &mut 0,
+            &mut errors,
+            (0, true, false),
+        );
+        let phong = material.phong.unwrap_or_else(|| panic!("{errors:?}"));
+        assert_eq!(phong.boost, 5.);
+        let path = phong.exponent_texture_path.unwrap();
+        assert_eq!(path, "materials/models/combine_strider/striderphong.vtf");
+        let tex = phong
+            .exponent_texture
+            .unwrap_or_else(|| panic!("{errors:?}"));
+        assert!(std::sync::Arc::ptr_eq(&textures[&path], &tex));
     }
 
     #[test]

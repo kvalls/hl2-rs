@@ -277,7 +277,7 @@ pub const COMMANDS: &[Spec] = &[
         "impulse",
 
         "impulse 50: squad command (send/follow); impulse 100: toggle the flashlight; impulse 101: weapons, ammunition and the suit (cheat)",
-        &[Arg::Values(&["50", "101"])],
+        &[Arg::Values(&["50", "100", "101"])],
         cheats::impulse,
     ),
     command(

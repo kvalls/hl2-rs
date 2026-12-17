@@ -24,7 +24,7 @@ type DrawQuery<'w, 's> = Query<
 
 /// The shared rebuild step: despawn the entity's own draws and rebuild them. Entities
 /// with eye or bone-merged weapon draws, which `build_model_draws` does not make, are
-/// refused (false).
+/// refused before mutating the model instance.
 struct Rebuild<'a, 'w, 's> {
     commands: &'a mut Commands<'w, 's>,
     meshes: &'a mut Assets<Mesh>,
@@ -52,31 +52,66 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
 
     fn rebuild(
         &mut self,
-        game: &crate::gameplay::Gameplay,
+        game: &mut crate::gameplay::Gameplay,
         draws: &DrawQuery<'_, '_>,
-        world: &modkit_core::World,
         id: usize,
-        body: Option<i32>,
-    ) -> bool {
+    ) -> Result<(), String> {
+        let body = game.scene.bodies.get(&id).copied();
+        let model = game.scene.model_swaps.get(&id);
+        let index = game
+            .world
+            .model_instances
+            .iter()
+            .position(|i| i.entity == Some(id))
+            .ok_or_else(|| format!("{id}: no model instance"))?;
+        let instance = &game.world.model_instances[index];
+        let mut candidate = instance.clone();
+        if let Some(body) = body {
+            candidate.body = body;
+        }
+        if let Some(model) = model {
+            candidate.model.clone_from(model);
+        }
+        let key = candidate.asset_key();
+        if !game.world.model_assets.contains_key(&key) {
+            return Err(format!("{id}: {key} not preloaded"));
+        }
         let own: Vec<_> = draws.iter().filter(|d| d.1.0 == id).collect();
         if own.iter().any(|d| d.2 || d.3) {
-            return false;
+            return Err(format!("{id}: eye or weapon draws"));
         }
-        for draw in &own {
-            self.commands.entity(draw.0).try_despawn();
-        }
+        // Keep the spawn body for animation and apply the requested model only
+        // after validation. Holding an Arc clone here forces a full map copy.
+        let previous = if candidate.model != instance.model {
+            if std::sync::Arc::strong_count(&game.world) > 1 {
+                game.world_copies += 1;
+            }
+            let instance = &mut std::sync::Arc::make_mut(&mut game.world).model_instances[index];
+            Some(std::mem::replace(&mut instance.model, candidate.model))
+        } else {
+            None
+        };
         let state = &game.scene.states[id];
         let transform = entity_transform(state.origin, state.rotation);
-        build_model_draws(
+        let count = build_model_draws(
             self.commands,
             (self.meshes, self.materials, self.inverse_binds),
             self.cache,
-            world,
+            &game.world,
             id,
             transform,
             body,
         );
-        true
+        if count == 0 {
+            if let Some(model) = previous {
+                std::sync::Arc::make_mut(&mut game.world).model_instances[index].model = model;
+            }
+            return Err(format!("{id}: no draws for {key}"));
+        }
+        for draw in &own {
+            self.commands.entity(draw.0).try_despawn();
+        }
+        Ok(())
     }
 }
 
@@ -124,24 +159,25 @@ pub fn swap_runtime_bodies(
     mut materials: ResMut<Assets<SourceMaterial>>,
     mut inverse_binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
 ) {
-    let changed: Vec<(usize, i32)> = game
+    // Commands are deferred. Two rebuilds for a single id would both
+    // despawn the same old draws and leave both replacements visible.
+    let changed: std::collections::BTreeSet<usize> = game
         .scene
         .bodies
         .iter()
         .filter(|(id, body)| game.drawn_bodies.get(id) != Some(body))
-        .map(|(id, body)| (*id, *body))
+        .map(|(&id, _)| id)
+        .chain(
+            game.scene
+                .model_swaps
+                .iter()
+                .filter(|(id, model)| game.drawn_models.get(*id) != Some(*model))
+                .map(|(&id, _)| id),
+        )
         .collect();
-    let models: Vec<(usize, String)> = game
-        .scene
-        .model_swaps
-        .iter()
-        .filter(|(id, model)| game.drawn_models.get(*id) != Some(*model))
-        .map(|(id, model)| (*id, model.clone()))
-        .collect();
-    if changed.is_empty() && models.is_empty() {
+    if changed.is_empty() {
         return;
     }
-    let world = game.world.clone();
     let mut rebuild = Rebuild::new(
         &mut commands,
         &mut meshes,
@@ -149,60 +185,92 @@ pub fn swap_runtime_bodies(
         &mut inverse_binds,
         &cache,
     );
-    for (id, body) in changed {
-        game.drawn_bodies.insert(id, body);
-        let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
-            continue;
-        };
-        let key = modkit_core::ModelInstance {
-            body,
-            ..instance.clone()
+    for id in changed {
+        // Remember even a failed request to avoid retrying and logging it
+        // every frame. A different body or model rechecks the full pair.
+        if let Some(body) = game.scene.bodies.get(&id).copied() {
+            game.drawn_bodies.insert(id, body);
         }
-        .asset_key();
-        if !world.model_assets.contains_key(&key) {
-            game.body_swap_failures
-                .push(format!("{id}: {key} not preloaded"));
-            continue;
+        if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
+            game.drawn_models.insert(id, model);
         }
-        if rebuild.rebuild(&game, &draws, &world, id, Some(body)) {
-            game.body_swaps += 1;
-        } else {
-            game.body_swap_failures
-                .push(format!("{id}: eye or weapon draws"));
+        match rebuild.rebuild(&mut game, &draws, id) {
+            Ok(()) => game.body_swaps += 1,
+            Err(message) => game.body_swap_failures.push(message),
         }
     }
-    for (id, model) in models {
-        game.drawn_models.insert(id, model.clone());
-        let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
-            continue;
-        };
-        let candidate = modkit_core::ModelInstance {
-            model: model.clone(),
-            ..instance.clone()
-        };
-        let key = candidate.asset_key();
-        if !world.model_assets.contains_key(&key) {
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Assets, Mesh, ModelCache, SourceEntity, SourceMaterial, swap_runtime_bodies};
+    use crate::gameplay::Gameplay;
+    use bevy::prelude::{App, Update};
+    use glam::{Vec2, Vec3};
+    use modkit_core::{Surface, Vertex, World};
+
+    #[test]
+    fn simultaneous_model_and_body_changes_rebuild_once_without_copying_the_world() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: vec![("classname".into(), "prop_dynamic".into())],
+        });
+        world.model_instances.push(modkit_core::ModelInstance {
+            model: "before.mdl".into(),
+            origin: Vec3::ZERO,
+            angles: Vec3::ZERO,
+            scale: 1.,
+            entity: Some(0),
+            skin: 0,
+            body: 0,
+            kind: "prop_dynamic".into(),
+            background: false,
+            solid: false,
+            solid_mode: None,
+        });
+        world.model_assets.insert(
+            "after.mdl#0@1".into(),
+            vec![Surface {
+                background: false,
+                material: "test".into(),
+                vertices: [Vec3::ZERO, Vec3::X, Vec3::Y]
+                    .map(|position| Vertex {
+                        position,
+                        uv: Vec2::ZERO,
+                        light_uv: Vec2::ZERO,
+                        normal: Vec3::Z,
+                        skin: None,
+                        color: [255; 4],
+                    })
+                    .to_vec(),
+                indices: vec![0, 1, 2],
+                lightmap: None,
+                flex_source: None,
+            }],
+        );
+        let mut game = Gameplay::synthetic(world);
+        game.scene.model_swaps.insert(0, "after.mdl".into());
+        game.scene.bodies.insert(0, 1);
+        let mut app = App::new();
+        app.insert_resource(game)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<SourceMaterial>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .init_resource::<ModelCache>()
+            .add_systems(Update, swap_runtime_bodies);
+        app.update();
+        app.update();
+        let game = app.world().resource::<Gameplay>();
+        assert!(
+            game.body_swap_failures.is_empty(),
+            "{:?}",
             game.body_swap_failures
-                .push(format!("{id}: {key} not preloaded (model swap)"));
-            continue;
-        }
-        if std::sync::Arc::strong_count(&game.world) > 1 {
-            game.world_copies += 1;
-        }
-        let swapped = std::sync::Arc::make_mut(&mut game.world);
-        if let Some(inst) = swapped
-            .model_instances
-            .iter_mut()
-            .find(|i| i.entity == Some(id))
-        {
-            inst.model = model;
-        }
-        let world = game.world.clone();
-        if rebuild.rebuild(&game, &draws, &world, id, None) {
-            game.body_swaps += 1;
-        } else {
-            game.body_swap_failures
-                .push(format!("{id}: eye or weapon draws (model swap)"));
-        }
+        );
+        assert_eq!(game.body_swaps, 1);
+        assert_eq!(game.world_copies, 0);
+        assert_eq!(game.world.model_instances[0].model, "after.mdl");
+        assert_eq!(game.world.model_instances[0].body, 0);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&SourceEntity>().iter(world).count(), 1);
     }
 }

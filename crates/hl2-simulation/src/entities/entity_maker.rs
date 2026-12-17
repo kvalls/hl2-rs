@@ -10,9 +10,11 @@ use super::{named, number, Scene, State};
 use crate::npc_makers::Viewer;
 use crate::npc_probe::{Hull, NpcCollisionWorld, Query, NPC_SOLID_MASK};
 use crate::physics::Physics;
-use glam::{EulerRot, Quat, Vec3};
+use crate::projectiles::quat_angles;
+use glam::{Quat, Vec3};
 use modkit_core::{parse_vec3, World};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const SF_AUTOSPAWN: u32 = 0x0001;
 pub const SF_WAIT_FOR_DESTRUCTION: u32 = 0x0002;
@@ -22,7 +24,7 @@ pub const SF_CHECK_PLAYER_LOOKING: u32 = 0x0010;
 
 /// One template copy for the host to create: the source entity to clone, its world pose
 /// (the CreateInstance transform applied), the post-spawn velocity (zero without a
-/// post-spawn speed) and whether the copy keeps the source's targetname.
+/// post-spawn speed) and the template's internal name fixups.
 #[derive(Clone, Debug)]
 pub struct CopyRequest {
     pub maker: usize,
@@ -31,9 +33,63 @@ pub struct CopyRequest {
     /// Pitch, yaw, roll in degrees.
     pub angles: Vec3,
     pub velocity: Vec3,
-    pub preserve_name: bool,
+    names: Arc<[String]>,
+    instance: u32,
     /// The maker's first copied child becomes its current instance.
     pub first: bool,
+}
+
+/// TemplateEntities.cpp reconnects references within the group. Unreferenced
+/// names stay visible to outside I/O. The first field can be a bare name, an
+/// output target or a parent name followed by an attachment.
+fn referenced_name(value: &str) -> &str {
+    let separator = if value.contains('\x1b') { '\x1b' } else { ',' };
+    value.split_once(separator).map_or(value, |(head, _)| head)
+}
+
+fn internal_names(world: &World, children: &[usize], preserve: bool) -> Arc<[String]> {
+    if preserve {
+        return Arc::default();
+    }
+    let group = || children.iter().map(|&id| &world.entities[id]);
+    group()
+        .filter_map(|e| e.get("targetname"))
+        .filter(|name| {
+            !name.is_empty()
+                && group().any(|e| {
+                    e.properties.iter().any(|(key, value)| {
+                        !key.eq_ignore_ascii_case("targetname")
+                            && referenced_name(value).eq_ignore_ascii_case(name)
+                    })
+                })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+impl CopyRequest {
+    pub fn instantiate(
+        &self,
+        world: &World,
+        id: usize,
+    ) -> (modkit_core::Entity, Option<modkit_core::ModelInstance>) {
+        let (mut copy, model) =
+            crate::ai::spawn::instantiate_angles(world, self.source, id, self.origin, self.angles);
+        if !self.names.is_empty() {
+            let suffix = format!("&{:04}", self.instance);
+            for (_, value) in &mut copy.properties {
+                let head = referenced_name(value);
+                if self
+                    .names
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(head))
+                {
+                    value.insert_str(head.len(), &suffix);
+                }
+            }
+        }
+        (copy, model)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -50,7 +106,7 @@ pub struct Diagnostics {
 struct Maker {
     template: Option<usize>,
     children: Vec<usize>,
-    preserve_names: bool,
+    names: Arc<[String]>,
     flags: u32,
     current: Option<usize>,
     blocker: Option<usize>,
@@ -66,17 +122,11 @@ struct Maker {
     next_think: f64,
 }
 
-/// One queued maker input (entity, lowercase input name, string parameter).
-struct MakerInput<'a> {
-    id: usize,
-    input: &'a str,
-    parameter: &'a str,
-}
-
 /// `env_entity_maker` states by entity id, plus the copy requests for the host.
 #[derive(Default)]
 pub struct EntityMakers {
     makers: BTreeMap<usize, Maker>,
+    instance: u32,
     pub requests: Vec<CopyRequest>,
     pub diagnostics: Diagnostics,
     /// Makers that already spawned this tick: a second gate evaluation in the same tick
@@ -85,54 +135,48 @@ pub struct EntityMakers {
 }
 
 impl EntityMakers {
-    /// Scan the map's makers. A maker naming no template is removed (SDK Activate);
-    /// AUTOSPAWN makers get their first think immediately.
-    pub fn new(world: &World, states: &mut [State]) -> Self {
-        let mut makers = EntityMakers::default();
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "env_entity_maker" {
-                continue;
-            }
-            let template_name = e.get("EntityTemplate").unwrap_or("").trim();
-            if template_name.is_empty() {
-                states[id].killed = true;
-                makers.diagnostics.removed += 1;
-                continue;
-            }
-            let template = named(world, template_name);
-            let flags = number(e, "spawnflags", 0.) as u32;
-            let (children, preserve_names) = template
-                .map(|t| {
-                    (
-                        template_children(world, t),
-                        number(&world.entities[t], "spawnflags", 0.) as u32 & 2 != 0,
-                    )
-                })
-                .unwrap_or_default();
-            makers.makers.insert(
-                id,
-                Maker {
-                    template,
-                    children,
-                    preserve_names,
-                    flags,
-                    current: None,
-                    blocker: None,
-                    blocker_origin: Vec3::ZERO,
-                    bounds: None,
-                    bounds_attempts: 0,
-                    post_dir: e
-                        .get("PostSpawnDirection")
-                        .and_then(parse_vec3)
-                        .unwrap_or(Vec3::ZERO),
-                    post_variance: number(e, "PostSpawnDirectionVariance", 0.),
-                    post_speed: number(e, "PostSpawnSpeed", 0.),
-                    post_use_angles: number(e, "PostSpawnInheritAngles", 0.) != 0.,
-                    next_think: 0.,
-                },
-            );
+    /// A maker naming no template is removed at activation.
+    pub(super) fn spawn_one(&mut self, world: &World, states: &mut [State], id: usize) {
+        let e = &world.entities[id];
+        let template_name = e.get("EntityTemplate").unwrap_or("").trim();
+        if template_name.is_empty() {
+            states[id].killed = true;
+            self.diagnostics.removed += 1;
+            return;
         }
-        makers
+        let template =
+            named(world, template_name).filter(|&t| world.entities[t].class() == "point_template");
+        let flags = number(e, "spawnflags", 0.) as u32;
+        let (children, preserve_names) = template
+            .map(|t| {
+                (
+                    template_children(world, t),
+                    number(&world.entities[t], "spawnflags", 0.) as u32 & 2 != 0,
+                )
+            })
+            .unwrap_or_default();
+        self.makers.insert(
+            id,
+            Maker {
+                template,
+                names: internal_names(world, &children, preserve_names),
+                children,
+                flags,
+                current: None,
+                blocker: None,
+                blocker_origin: Vec3::ZERO,
+                bounds: None,
+                bounds_attempts: 0,
+                post_dir: e
+                    .get("PostSpawnDirection")
+                    .and_then(parse_vec3)
+                    .unwrap_or(Vec3::ZERO),
+                post_variance: number(e, "PostSpawnDirectionVariance", 0.),
+                post_speed: number(e, "PostSpawnSpeed", 0.),
+                post_use_angles: number(e, "PostSpawnInheritAngles", 0.) != 0.,
+                next_think: 0.,
+            },
+        );
     }
 
     /// Whether the template's first instance still sits unmoved where it can block a spawn
@@ -143,9 +187,7 @@ impl EntityMakers {
         }
         let maker = &self.makers[&maker_id];
         if let Some(blocker) = maker.blocker {
-            if !scene.states[blocker].killed
-                && scene.states[blocker].origin == maker.blocker_origin
-                && maker.bounds.is_some()
+            if !scene.states[blocker].killed && scene.states[blocker].origin == maker.blocker_origin
             {
                 return false;
             }
@@ -185,7 +227,7 @@ impl EntityMakers {
         origin: Vec3,
         rotation: Quat,
     ) -> bool {
-        let maker = self.makers[&maker_id].clone();
+        let maker = &self.makers[&maker_id];
         let Some(template) = maker.template else {
             self.diagnostics.missing_template += 1;
             return false;
@@ -195,15 +237,18 @@ impl EntityMakers {
             return false;
         }
         let t_state = &scene.states[template];
-        let (t_origin, t_rotation) = (t_state.origin, t_state.rotation);
+        // CreateInstance uses the saved entity-to-template transform. A live
+        // original can have moved since map activation (PRESERVE_ENTITIES).
+        let (t_origin, t_rotation) = (t_state.base_origin, t_state.base_rotation);
         let delta = rotation * t_rotation.inverse();
+        self.instance = (self.instance + 1) % 10_000;
         let mut first = true;
         for &child in &maker.children {
             let c_state = &scene.states[child];
-            let new_origin = origin + delta * (c_state.origin - t_origin);
-            let new_rotation = delta * c_state.rotation;
+            let new_origin = origin + delta * (c_state.base_origin - t_origin);
+            let new_rotation = delta * c_state.base_rotation;
             let velocity = if maker.post_speed != 0. {
-                self.post_velocity(scene, maker_id, &maker)
+                Self::post_velocity(scene, maker_id, maker)
             } else {
                 Vec3::ZERO
             };
@@ -211,21 +256,21 @@ impl EntityMakers {
                 maker: maker_id,
                 source: child,
                 origin: new_origin,
-                angles: quat_to_angles(new_rotation),
+                angles: quat_angles(new_rotation),
                 velocity,
-                preserve_name: maker.preserve_names,
+                names: maker.names.clone(),
+                instance: self.instance,
                 first,
             });
             first = false;
         }
-        self.diagnostics.spawned += 1;
         self.spawned_this_tick.insert(maker_id);
         true
     }
 
     /// PostSpawnDirection with variance: forward perturbed per axis (SDK SpawnEntity),
     /// scaled by PostSpawnSpeed. InheritAngles adds the maker's (or its parent's) angles.
-    fn post_velocity(&mut self, scene: &mut Scene, maker_id: usize, maker: &Maker) -> Vec3 {
+    fn post_velocity(scene: &mut Scene, maker_id: usize, maker: &Maker) -> Vec3 {
         let mut dir = maker.post_dir;
         if maker.post_use_angles {
             let base = scene.states[maker_id]
@@ -234,7 +279,7 @@ impl EntityMakers {
                 .map_or(scene.states[maker_id].rotation, |p| {
                     scene.states[p.entity].rotation
                 });
-            dir += quat_to_angles(base);
+            dir += quat_angles(base);
         }
         let q = crate::physics::angles(dir);
         let (forward, right, up) = (q * Vec3::X, q * Vec3::NEG_Y, q * Vec3::Z);
@@ -255,6 +300,7 @@ impl EntityMakers {
         };
         self.diagnostics.copies += 1;
         if request.first {
+            self.diagnostics.spawned += 1;
             if let Some(maker) = self.makers.get_mut(&request.maker) {
                 maker.current = Some(child);
                 maker.blocker = Some(child);
@@ -266,45 +312,46 @@ impl EntityMakers {
 
     fn input(
         &mut self,
-        world: &World,
         scene: &mut Scene,
         physics: &Physics,
         viewer: &Option<Viewer>,
-        delivery: MakerInput<'_>,
+        id: usize,
+        target: Option<usize>,
     ) {
-        let (id, input, parameter) = (delivery.id, delivery.input, delivery.parameter);
-        let Some(maker) = self.makers.get(&id).cloned() else {
+        let Some(maker) = self.makers.get(&id) else {
             return;
         };
-        match input {
-            "forcespawn" => {
-                // Retail returns on a missing template before either gate (no output).
-                if maker.template.is_none() || maker.children.is_empty() {
-                    self.diagnostics.missing_template += 1;
-                    return;
+        if let Some(target) = target {
+            // ForceSpawnAtEntityOrigin bypasses the normal space and view gates.
+            if target == usize::MAX {
+                if let Some(viewer) = viewer {
+                    let yaw = viewer.forward.y.atan2(viewer.forward.x);
+                    self.spawn_at(scene, id, viewer.feet, Quat::from_rotation_z(yaw));
                 }
-                let origin = scene.states[id].origin;
-                let blocked = maker.flags & SF_CHECK_FOR_SPACE != 0
-                    && !self.has_room(scene, physics, id, origin);
-                let watched = maker.flags & SF_CHECK_PLAYER_LOOKING != 0
-                    && Self::player_looking(viewer, origin);
-                if blocked || watched {
-                    self.diagnostics.failed += 1;
-                    scene.fire(id, "OnEntityFailedSpawn", id);
-                    return;
-                }
-                let rotation = scene.states[id].rotation;
+            } else if !scene.states[target].killed {
+                let (origin, rotation) =
+                    (scene.states[target].origin, scene.states[target].rotation);
                 self.spawn_at(scene, id, origin, rotation);
             }
-            "forcespawnatentityorigin" => {
-                if let Some(target) = named(world, parameter.trim()) {
-                    let (origin, rotation) =
-                        (scene.states[target].origin, scene.states[target].rotation);
-                    self.spawn_at(scene, id, origin, rotation);
-                }
-            }
-            _ => {}
+            return;
         }
+        // Retail returns on a missing template before either gate (no output).
+        if maker.template.is_none() || maker.children.is_empty() {
+            self.diagnostics.missing_template += 1;
+            return;
+        }
+        let origin = scene.states[id].origin;
+        let blocked =
+            maker.flags & SF_CHECK_FOR_SPACE != 0 && !self.has_room(scene, physics, id, origin);
+        let watched =
+            maker.flags & SF_CHECK_PLAYER_LOOKING != 0 && Self::player_looking(viewer, origin);
+        if blocked || watched {
+            self.diagnostics.failed += 1;
+            scene.fire(id, "OnEntityFailedSpawn", id);
+            return;
+        }
+        let rotation = scene.states[id].rotation;
+        self.spawn_at(scene, id, origin, rotation);
     }
 
     fn think(&mut self, scene: &mut Scene, physics: &Physics, viewer: &Option<Viewer>) {
@@ -318,7 +365,7 @@ impl EntityMakers {
             if let Some(maker) = self.makers.get_mut(&id) {
                 maker.next_think = scene.time + 0.5;
             }
-            let maker = self.makers[&id].clone();
+            let maker = &self.makers[&id];
             if maker.flags & SF_WAIT_FOR_DESTRUCTION != 0
                 && maker.current.is_some_and(|c| !scene.states[c].killed)
             {
@@ -339,22 +386,17 @@ impl EntityMakers {
     /// Record the first instance's relative bounds once its body exists (SDK stores the
     /// WorldSpaceAABB minus the instance origin at first spawn).
     fn capture_bounds(&mut self, scene: &Scene, physics: &Physics) {
-        let pending: Vec<usize> = self
-            .makers
-            .iter()
-            .filter(|(_, m)| m.bounds.is_none() && m.current.is_some())
-            .map(|(&id, _)| id)
-            .collect();
-        for id in pending {
-            let current = self.makers[&id].current.unwrap();
+        for maker in self.makers.values_mut() {
+            let Some(current) = maker.current.filter(|_| maker.bounds.is_none()) else {
+                continue;
+            };
             if let Some((mins, maxs)) = physics.entity_world_bounds(current) {
                 let origin = scene.states[current].origin;
-                self.makers.get_mut(&id).unwrap().bounds = Some((mins - origin, maxs - origin));
+                maker.bounds = Some((mins - origin, maxs - origin));
             } else {
                 // A bodiless first instance never yields bounds: fall back to a point
                 // hull instead of rescanning every tick forever (the blocker shortcut
                 // above still gates respawns while it sits unmoved).
-                let maker = self.makers.get_mut(&id).unwrap();
                 maker.bounds_attempts += 1;
                 if maker.bounds_attempts >= 3 {
                     maker.bounds = Some((Vec3::ZERO, Vec3::ZERO));
@@ -363,44 +405,34 @@ impl EntityMakers {
         }
     }
 
-    fn tick(
-        &mut self,
-        world: &World,
-        scene: &mut Scene,
-        physics: &Physics,
-        viewer: Option<Viewer>,
-        _dt: f32,
-    ) {
+    fn tick(&mut self, scene: &mut Scene, physics: &Physics, viewer: Option<Viewer>) {
         self.spawned_this_tick.clear();
-        for (id, input, parameter) in std::mem::take(&mut scene.entity_maker_inputs) {
-            self.input(
-                world,
-                scene,
-                physics,
-                &viewer,
-                MakerInput {
-                    id,
-                    input: &input,
-                    parameter: &parameter,
-                },
-            );
+        self.makers.retain(|&id, _| !scene.states[id].killed);
+        self.capture_bounds(scene, physics);
+        for (id, target) in std::mem::take(&mut scene.entity_maker_inputs) {
+            self.input(scene, physics, &viewer, id, target);
         }
         self.think(scene, physics, &viewer);
-        self.capture_bounds(scene, physics);
     }
 }
 
 /// One host tick of `env_entity_maker` (after the scene tick's inputs, with the makers'
 /// copy requests drained by the host right after).
-pub fn tick(world: &World, scene: &mut Scene, physics: &Physics, viewer: Option<Viewer>, dt: f32) {
+pub fn tick(
+    _world: &World,
+    scene: &mut Scene,
+    physics: &Physics,
+    viewer: Option<Viewer>,
+    _dt: f32,
+) {
     let mut makers = std::mem::take(&mut scene.entity_makers);
-    makers.tick(world, scene, physics, viewer, dt);
+    makers.tick(scene, physics, viewer);
     scene.entity_makers = makers;
 }
 
 /// A point_template's Template01..16 children, by targetname (the startup scan, without
 /// holding them: maker copies read these entities' keyvalues and states directly).
-fn template_children(world: &World, template: usize) -> Vec<usize> {
+pub(super) fn template_children(world: &World, template: usize) -> Vec<usize> {
     let mut children = Vec::new();
     for slot in 1..=16 {
         let Some(name) = world.entities[template]
@@ -420,13 +452,6 @@ fn template_children(world: &World, template: usize) -> Vec<usize> {
         }
     }
     children
-}
-
-/// A rotation as Source angles (pitch, yaw, roll in degrees), the inverse of
-/// `physics::angles` (ZYX: yaw, pitch, roll).
-fn quat_to_angles(rotation: Quat) -> Vec3 {
-    let (yaw, pitch, roll) = rotation.to_euler(EulerRot::ZYX);
-    Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees())
 }
 
 #[cfg(test)]
@@ -498,13 +523,7 @@ mod tests {
     /// The host's part: instantiate each queued copy and adopt it.
     fn fulfill(world: &mut World, scene: &mut Scene) {
         for request in std::mem::take(&mut scene.entity_makers.requests) {
-            let (copy, _) = crate::ai::spawn::instantiate_angles(
-                world,
-                request.source,
-                world.entities.len(),
-                request.origin,
-                request.angles,
-            );
+            let (copy, _) = request.instantiate(world, world.entities.len());
             let id = scene.spawn_entity(world, copy);
             let mut makers = std::mem::take(&mut scene.entity_makers);
             makers.adopt(scene, &request, Some(id));
@@ -539,7 +558,48 @@ mod tests {
         // Child B at relative (0,100,0) -> west; its yaw 30 gains the maker's 90.
         assert!((requests[1].origin - Vec3::new(400., 0., 0.)).length() < 0.01);
         assert!((requests[1].angles.y - 120.).abs() < 0.01);
-        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
+        assert_eq!(
+            scene.entity_makers.diagnostics.spawned, 0,
+            "pending adoption"
+        );
+    }
+
+    #[test]
+    fn instance_outputs_resolve_only_inside_their_group_unless_names_are_preserved() {
+        for preserve in [false, true] {
+            let mut world = maker_world(&[]);
+            if preserve {
+                world.entities[1]
+                    .properties
+                    .push(("spawnflags".into(), "2".into()));
+            }
+            world.entities[2].properties.extend([
+                ("OnUser1".into(), "CHILD_B,Kill,,0,-1".into()),
+                ("OnUser2".into(), "child_b\x1bKill\x1b\x1b0\x1b-1".into()),
+                ("OnUser3".into(), "counter,Add,1,0,-1".into()),
+            ]);
+            let mut scene = Scene::new(&world);
+            let physics = Physics::new(&world);
+            let base = world.entities.len();
+            for _ in 0..2 {
+                scene.send(4, "ForceSpawn", "");
+                scene.tick(&world, Vec3::ZERO, 0.015);
+                tick(&world, &mut scene, &physics, None, 0.015);
+                fulfill(&mut world, &mut scene);
+            }
+            let first = &world.entities[base];
+            assert_eq!(first.get("targetname"), Some("child_a"));
+            assert_eq!(first.get("OnUser3"), Some("counter,Add,1,0,-1"));
+            let suffix = if preserve { "" } else { "&0001" };
+            assert_eq!(
+                first.get("OnUser2").unwrap(),
+                format!("child_b{suffix}\x1bKill\x1b\x1b0\x1b-1")
+            );
+            scene.fire(base, "OnUser1", base);
+            scene.tick(&world, Vec3::ZERO, 0.015);
+            assert!(scene.states[base + 1].killed);
+            assert_eq!(scene.states[base + 3].killed, preserve);
+        }
     }
 
     #[test]
@@ -606,7 +666,7 @@ mod tests {
         let world = maker_world(&[("spawnflags", "16")]);
         let mut scene = Scene::new(&world);
         let physics = Physics::new(&world);
-        scene.send_named("maker", "ForceSpawnAtEntityOrigin", "child_a", 0.);
+        scene.send_named("maker", "ForceSpawnAtEntityOrigin", "counter", 0.);
         scene.tick(&world, Vec3::splat(9999.), 0.015);
         tick(
             &world,
@@ -617,8 +677,8 @@ mod tests {
         );
         let requests = &scene.entity_makers.requests;
         assert_eq!(requests.len(), 2, "{requests:?}");
-        assert!((requests[0].origin - Vec3::new(200., 0., 0.)).length() < 0.01);
-        assert!((requests[1].origin - Vec3::new(100., 100., 0.)).length() < 0.01);
+        assert!((requests[0].origin - Vec3::new(700., 0., 0.)).length() < 0.01);
+        assert!((requests[1].origin - Vec3::new(600., 100., 0.)).length() < 0.01);
     }
 
     #[test]
@@ -650,8 +710,8 @@ mod tests {
         let mut scene = Scene::new(&world);
         let physics = Physics::new(&world);
         tick(&world, &mut scene, &physics, None, 0.015);
-        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
         fulfill(&mut world, &mut scene);
+        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
         let current = scene.entity_makers.makers[&4].current.unwrap();
         assert!(!scene.states[current].killed);
         // Bounds recorded (as capture_bounds would from the real body): the unmoved
@@ -671,8 +731,64 @@ mod tests {
             scene.tick(&world, Vec3::splat(9999.), 0.015);
             tick(&world, &mut scene, &physics, None, 0.015);
         }
-        assert_eq!(scene.entity_makers.diagnostics.spawned, 2);
         assert_eq!(scene.entity_makers.requests.len(), 2);
+        fulfill(&mut world, &mut scene);
+        assert_eq!(scene.entity_makers.diagnostics.spawned, 2);
+    }
+
+    #[test]
+    fn adjacent_force_spawns_block_before_first_bounds_lookup_succeeds() {
+        let mut world = maker_world(&[("spawnflags", "8")]);
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        for _ in 0..2 {
+            scene.send(4, "ForceSpawn", "");
+            scene.tick(&world, Vec3::ZERO, 0.015);
+            tick(&world, &mut scene, &physics, None, 0.015);
+            fulfill(&mut world, &mut scene);
+        }
+        assert_eq!(scene.entity_makers.diagnostics.spawned, 1);
+        assert_eq!(scene.entity_makers.diagnostics.failed, 1);
+    }
+
+    #[test]
+    fn preserved_original_motion_does_not_move_the_template() {
+        let mut world = maker_world(&[]);
+        world.entities[1]
+            .properties
+            .push(("spawnflags".into(), "1".into()));
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        assert!(!scene.states[2].killed);
+        scene.states[2].origin = Vec3::splat(91.);
+        scene.states[2].rotation = Quat::from_rotation_x(1.);
+        scene.send(4, "ForceSpawn", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        tick(&world, &mut scene, &physics, None, 0.015);
+        let a = &scene.entity_makers.requests[0];
+        assert!(a.origin.abs_diff_eq(Vec3::new(500., 100., 0.), 0.01));
+        assert!(a.angles.abs_diff_eq(Vec3::new(0., 90., 0.), 0.01));
+    }
+
+    #[test]
+    fn kill_stops_autospawn_and_a_runtime_copy_owns_its_own_think() {
+        let mut world = maker_world(&[("spawnflags", "1")]);
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        scene.send(4, "Kill", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        tick(&world, &mut scene, &physics, None, 0.015);
+        assert!(scene.states[4].killed);
+        assert!(scene.entity_makers.requests.is_empty());
+        let copy = world.entities[4].clone();
+        let spawned = scene.spawn_entity(&mut world, copy);
+        tick(&world, &mut scene, &physics, None, 0.015);
+        assert_eq!(scene.entity_makers.requests.len(), 2);
+        assert!(scene
+            .entity_makers
+            .requests
+            .iter()
+            .all(|req| req.maker == spawned));
     }
 
     #[test]

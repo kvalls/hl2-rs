@@ -1,5 +1,5 @@
 //! Three-pass parallel VMT/VTF material loader for map preparation.
-mod camera;
+pub(super) mod camera;
 mod layers;
 use super::{
     Definition, EnvmapMask, MAX_DECODED_BYTES, MAX_MATERIALS, MAX_TEXTURE_BYTES,
@@ -163,7 +163,6 @@ struct NormalPlan {
     mask: Option<(Result<String, String>, EnvmapMask)>,
     iris: Option<Result<String, String>>,
     detail: Option<Result<super::detail::DetailSpec, String>>,
-    phong_exponent: Option<Result<String, String>>,
     phong_err: Option<String>,
 }
 
@@ -351,7 +350,14 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         }
         res
     });
-    let (phong_err, phong_exponent) = plan_phong(&def, name, &mut material, jobs);
+    let phong_err = super::phong::parse_into(name, &def, &mut material);
+    if let Some(path) = material
+        .phong
+        .as_ref()
+        .and_then(|p| p.exponent_texture_path.as_ref())
+    {
+        jobs.vtf_2d.insert(path.clone());
+    }
     let detail = plan_detail(&def, name, &material, jobs);
     PlannedMaterial {
         name: name.to_owned(),
@@ -369,28 +375,8 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
             mask,
             iris,
             detail,
-            phong_exponent,
             phong_err,
         })),
-    }
-}
-
-fn plan_phong(
-    def: &Definition,
-    name: &str,
-    material: &mut MaterialData,
-    jobs: &mut JobPlan,
-) -> (Option<String>, Option<Result<String, String>>) {
-    match super::phong::parse(def) {
-        Ok(phong) => {
-            let key = phong.as_ref().and_then(|p| p.exponent_texture_path.clone());
-            material.phong = phong;
-            if let Some(path) = &key {
-                jobs.vtf_2d.insert(path.clone());
-            }
-            (None, key.map(Ok))
-        }
-        Err(e) => (Some(format!("{name}: phong: {e:#}")), None),
     }
 }
 
@@ -898,15 +884,6 @@ fn assemble_normal(
         material.aux = Some(img);
         material.aux_path = Some(path);
     }
-    layers::assemble_phong_exponent(
-        name,
-        plan.phong_err.take(),
-        plan.phong_exponent,
-        material,
-        decoded,
-        cache,
-        errors,
-    );
     match super::self_illum::parse(&plan.definition, material.base.as_deref()) {
         Ok(tint) => material.self_illum = tint,
         Err(err) => errors.push(format!("{name}: selfillum: {err:#}")),
@@ -932,6 +909,10 @@ fn assemble_normal(
         cache,
         errors,
     );
+    errors.extend(plan.phong_err);
+    super::phong::finish(material, name, errors, |path| {
+        cache.take_2d(decoded, path, &format!("VTF absent: {path}"))
+    });
     plan.material
 }
 

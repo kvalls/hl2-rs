@@ -906,14 +906,14 @@ impl Inventory {
             play_sound(scene, w, "reload", world, &animation);
         }
     }
-    pub fn attack(
+    pub fn attack<'a>(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
         eye: Vec3,
-        direction: Vec3,
+        direction: impl Into<crate::autoaim::PlayerAim<'a>>,
     ) {
         if self.health <= 0.
             || self.reload.is_some()
@@ -931,7 +931,7 @@ impl Inventory {
             return;
         };
         if self.active == "weapon_rpg" {
-            self.rpg_fire(w, world, scene, physics, eye, direction);
+            self.rpg_fire(w, world, scene, physics, eye, direction.into());
             return;
         }
         let Some(&clip) = self.owned.get(&self.active) else {
@@ -945,6 +945,9 @@ impl Inventory {
         if self.blocked_underwater_primary(w, world, scene) {
             return;
         }
+        let direction = direction
+            .into()
+            .resolve(world, scene, physics, eye, &self.active);
         if self.active == "weapon_crossbow" {
             self.crossbow_fire(w, world, scene, eye, direction);
             return;
@@ -987,20 +990,7 @@ impl Inventory {
             self.muzzle_flash_count += 1;
         }
         self.send_fire_animation(world, w, scene.time);
-        let spread_cone = match self.active.as_str() {
-            "weapon_pistol" => {
-                let ramp = (self.penalty / 1.5).clamp(0., 1.);
-                // Source VectorLerp interpolates cone components, not angles.
-                cone(1.) + (cone(6.) - cone(1.)) * ramp
-            }
-            "weapon_smg1" => cone(5.),
-            "weapon_ar2" => cone(3.),
-            "weapon_shotgun" => cone(10.),
-            _ => 0.,
-        };
-        if self.active == "weapon_pistol" {
-            self.penalty += 0.2;
-        }
+        let spread_cone = self.primary_spread();
         let direction = direction.normalize_or_zero();
         for _ in 0..rounds {
             play_sound(scene, w, "single_shot", world, "");
@@ -1944,9 +1934,7 @@ pub struct NpcHitReport {
 /// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
 /// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
 pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
-    // Hitbox poses quantize to 30 Hz (retail poses on trace demand; our bulk
-    // Rapier posing cannot): the pose memo then hits on alternate ticks.
-    let hitbox_time = (scene.time as f32 * 30.).floor() / 30.;
+    // The map clock only schedules refreshes. Each actor keeps its own sequence clock.
     physics.pose_studio_hitboxes(
         (scene.time * 30.).floor() as i64,
         |id| {
@@ -1960,7 +1948,7 @@ pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
             world
                 .rigs
                 .get(key)
-                .map(|rig| scene.actor_matrices_of_at(rig, id, Some(bones), hitbox_time))
+                .map(|rig| scene.actor_matrices_of(rig, id, Some(bones)))
         },
     );
 }

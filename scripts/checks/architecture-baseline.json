@@ -126,16 +126,13 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2273,
   "crates/hl2-simulation/src/entities/choreography.rs": 1017,
-  "crates/hl2-simulation/src/gameplay.rs": 2342,
+  "crates/hl2-simulation/src/gameplay.rs": 2330,
   "crates/hl2-simulation/src/npc.rs": 1088,
   "crates/hl2-simulation/src/physics.rs": 2673,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
  },
  "functions": {
-  "crates/hl2-bevy/src/assets.rs::load_material": [
-   131
-  ],
   "crates/hl2-bevy/src/audio.rs::queue": [
    171
   ],
@@ -194,7 +191,7 @@
    186
   ],
   "crates/hl2-simulation/src/gameplay.rs::attack": [
-   153
+   143
   ],
   "crates/hl2-simulation/src/gameplay.rs::definitions": [
    118
@@ -307,11 +304,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 423,
+  "hl2-bevy": 433,
   "hl2-debug": 152,
-  "hl2-simulation": 1163,
-  "hl2-ui": 384,
-  "modkit-core": 97,
+  "hl2-simulation": 1179,
+  "hl2-ui": 386,
+  "modkit-core": 98,
   "source-assets": 168,
   "source-ui": 168
  },

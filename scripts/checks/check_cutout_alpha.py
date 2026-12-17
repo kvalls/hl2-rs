@@ -8,12 +8,18 @@ import replays as replay
 from images import png_rgb
 
 
+OPAQUE = "\n        base.a = 1.0;\n"
 PROBE = '''
-#ifdef MAY_DISCARD
-    if base.a < 0.999 { return vec4(1.0,0.0,1.0,1.0); }
-    return vec4(0.0,1.0,0.0,1.0);
-#endif
+        if base.a < 0.999 { return vec4(1.0,0.0,1.0,1.0); }
+        if base.a >= 0.999 { return vec4(0.0,1.0,0.0,1.0); }
 '''
+
+
+def diagnostic(shader, control):
+    # Insert inside WESL's MAY_DISCARD branch, immediately after the discard test.
+    # Another assignment to base.a belongs to UnlitTwoTexture and must stay intact.
+    replay.holds("unique cutout probe hook", shader.count(OPAQUE) == 1)
+    return shader.replace(OPAQUE, PROBE if control else OPAQUE + PROBE, 1)
 
 
 def counts(path):
@@ -52,16 +58,13 @@ def main():
     replay.OUT.mkdir(parents=True, exist_ok=True)
     replay.build()
     replay.stage()
-    shader = replay.GAME / "bevy-assets/shaders/source.wgsl"
+    shader = replay.GAME / "bevy-assets/shaders/source.wesl"
     original = shader.read_text(encoding="utf-8")
-    hook = "    let baked = select("
-    replay.holds("cutout probe hook", hook in original)
-    instrumented = original.replace(hook, PROBE + hook, 1)
     try:
-        shader.write_text(instrumented.replace("    base.a = 1.0;", "", 1), encoding="utf-8")
+        shader.write_text(diagnostic(original, control=True), encoding="utf-8")
         rejected = run("negative_control", "x4")
         replay.holds("negative control detects partial cutout alpha", rejected["partial"] > 100, rejected)
-        shader.write_text(instrumented, encoding="utf-8")
+        shader.write_text(diagnostic(original, control=False), encoding="utf-8")
         results = {}
         for aa in ("none", "x4"):
             name = f"cutout_{aa}_off"

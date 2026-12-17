@@ -295,10 +295,10 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         grounded: false,
         owner: crate::projectiles::Attacker::Player,
         npc_dot: None,
-        model_path: launch.model.clone(),
-        path: launch.path.clone(),
+        model_path: launch.model,
+        path: launch.path,
         fly_speed: launch.speed,
-        fly_sound: launch.fly_sound.clone(),
+        fly_sound: launch.fly_sound,
         homing: launch.homing,
         target: launch.target,
     }
@@ -318,7 +318,7 @@ pub(super) fn path_missile_tick(
     while projectile
         .path
         .first()
-        .is_some_and(|c| projectile.position.distance(*c) < 300.)
+        .is_some_and(|c| projectile.position.distance(*c) < crate::launchers::PATH_TOLERANCE)
     {
         projectile.path.remove(0);
     }
@@ -962,13 +962,15 @@ pub(super) fn grenade_scorch(
     decals: &mut Vec<super::ProjectileDecal>,
 ) {
     match projectile.kind {
-        ProjectileKind::SmgGrenade => smg_grenade_scorch(
-            projectile.position,
-            projectile.velocity,
-            world,
-            physics,
-            decals,
-        ),
+        ProjectileKind::SmgGrenade | ProjectileKind::PathMissile | ProjectileKind::Homer => {
+            smg_grenade_scorch(
+                projectile.position,
+                projectile.velocity,
+                world,
+                physics,
+                decals,
+            )
+        }
         ProjectileKind::FragGrenade => frag_scorch(projectile.position, world, physics, decals),
         _ => {}
     }

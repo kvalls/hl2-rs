@@ -65,8 +65,8 @@ impl Counts {
     }
 }
 
-/// Counts changes in a stream of state ids: the driver sees a switch exactly
-/// when the next id differs from the last one set.
+/// Counts changes between adjacent queued state IDs. The driver can skip
+/// draws, and a material ID need not identify a unique GPU bind group.
 struct SwitchStream<K> {
     previous: Option<K>,
     switches: u64,
@@ -135,9 +135,9 @@ impl BatchStream {
     }
 }
 
-/// Counts the binned phase's batch sets, bins and state switches; returns
-/// whether it queued anything.
-fn count_binned<BPI>(phase: &BinnedRenderPhase<BPI>, counts: &mut Counts) -> bool
+/// Counts the binned phase's batch sets, visible bins and state switches.
+/// The bins inside multidraw batch sets are unavailable here.
+fn count_binned<BPI>(phase: &BinnedRenderPhase<BPI>, counts: &mut Counts)
 where
     BPI: BinnedPhaseItem,
     BPI::BatchSetKey: BatchKey,
@@ -163,7 +163,6 @@ where
         stream.record(&key.0);
     }
     stream.merge_into(counts);
-    counts.binned_batch_sets > 0
 }
 
 /// What a sorted phase item says about its pipeline.
@@ -184,17 +183,13 @@ impl SortedPipeline for Transmissive3d {
 }
 
 /// Counts a sorted phase's draws (batches, as the draw loop skips them) and the
-/// pipeline, material and mesh switches between them; returns whether it
-/// queued anything.
+/// pipeline, material and mesh switches between them.
 fn count_sorted<I: SortedPhaseItem + SortedPipeline>(
     phase: &SortedRenderPhase<I>,
     materials: &RenderMaterialInstances,
     meshes: &RenderMeshInstances,
     counts: &mut Counts,
-) -> bool {
-    if phase.items.is_empty() {
-        return false;
-    }
+) {
     counts.sorted_items += phase.items.len() as u64;
     let mut pipeline = SwitchStream::default();
     let mut material: SwitchStream<Option<UntypedAssetId>> = SwitchStream::default();
@@ -223,7 +218,6 @@ fn count_sorted<I: SortedPhaseItem + SortedPipeline>(
     counts.sorted_pipeline_switches += pipeline.switches;
     counts.sorted_material_switches += material.switches;
     counts.sorted_mesh_switches += mesh.switches;
-    true
 }
 
 #[derive(Default)]
@@ -231,6 +225,25 @@ struct Totals {
     frame: Counts,
     sum: Counts,
     frames: u64,
+}
+
+impl Totals {
+    fn record_view(&mut self, mut view: Counts) {
+        if view.binned_batch_sets != 0 || view.sorted_draws != 0 {
+            view.views = 1;
+            self.frame.merge(&view);
+        }
+    }
+
+    fn finish_frame(&mut self, loading: bool) {
+        // Loading can start after counting the first view. Never carry its
+        // partial counts across the transition to the next gameplay frame.
+        let frame = core::mem::take(&mut self.frame);
+        if !loading {
+            self.sum.merge(&frame);
+            self.frames += 1;
+        }
+    }
 }
 
 /// Shared between the render world (which counts and folds) and the main world
@@ -249,7 +262,7 @@ impl RenderSwitches {
         let frames = totals.frames.max(1) as f64;
         let per = |count: u64| ((count as f64 / frames) * 1000.).round() / 1000.;
         serde_json::json!({
-            "scope": "main 3D pass phases per view: binned = opaque + alpha mask, sorted = transparent + transmissive; shadows, 2D/HUD and the simple pass of sky and monitor cameras excluded",
+            "scope": "queued states per main 3D view: opaque + alpha mask (bins exclude multidraw), transparent + transmissive. Excludes shadows, 2D/HUD and the simple pass of sky and monitor cameras. These are phase counts, not driver calls.",
             "frames": totals.frames,
             "views_per_frame": per(totals.sum.views),
             "binned_batch_sets_per_frame": per(totals.sum.binned_batch_sets),
@@ -302,35 +315,25 @@ fn count_switches(
         return;
     }
     let key = &view.into_inner().retained_view_entity;
-    let mut totals = switches.lock();
-    let counts = &mut totals.frame;
-    let mut drawn = false;
+    let mut counts = Counts::default();
     if let Some(phase) = phases.opaque.get(key) {
-        drawn |= count_binned(phase, counts);
+        count_binned(phase, &mut counts);
     }
     if let Some(phase) = phases.alpha_mask.get(key) {
-        drawn |= count_binned(phase, counts);
+        count_binned(phase, &mut counts);
     }
     if let Some(phase) = phases.transparent.get(key) {
-        drawn |= count_sorted(phase, &materials, &meshes, counts);
+        count_sorted(phase, &materials, &meshes, &mut counts);
     }
     if let Some(phase) = phases.transmissive.get(key) {
-        drawn |= count_sorted(phase, &materials, &meshes, counts);
+        count_sorted(phase, &materials, &meshes, &mut counts);
     }
-    if drawn {
-        counts.views += 1;
-    }
+    switches.lock().record_view(counts);
 }
 
 /// Folds the frame's counts into the means once the graph finished.
 fn fold_frame(performance: Res<Performance>, switches: Res<RenderSwitches>) {
-    if performance.loading() {
-        return;
-    }
-    let mut totals = switches.lock();
-    let frame = core::mem::take(&mut totals.frame);
-    totals.sum.merge(&frame);
-    totals.frames += 1;
+    switches.lock().finish_frame(performance.loading());
 }
 
 #[cfg(test)]
@@ -364,6 +367,27 @@ mod tests {
             ..Counts::default()
         });
         assert_eq!((a.views, a.sorted_draws, a.binned_bins), (3, 7, 5));
+    }
+
+    #[test]
+    fn views_count_their_own_draws_and_loading_clears_partial_counts() {
+        let mut totals = super::Totals::default();
+        totals.record_view(Counts {
+            binned_batch_sets: 2,
+            ..Default::default()
+        });
+        totals.record_view(Counts::default());
+        assert_eq!(totals.frame.views, 1);
+        totals.finish_frame(true);
+        totals.record_view(Counts {
+            sorted_draws: 3,
+            ..Default::default()
+        });
+        totals.finish_frame(false);
+        assert_eq!(totals.frames, 1);
+        assert_eq!(totals.sum.views, 1);
+        assert_eq!(totals.sum.binned_batch_sets, 0);
+        assert_eq!(totals.sum.sorted_draws, 3);
     }
 
     #[test]

@@ -26,12 +26,14 @@ def campaign_samples():
         "station02-exit-trigger": sample(
             transition=["d1_trainstation_03", "landmark_trainstation_02-03"], time=0.75),
         "station03-arrival": sample(time=0.015),
+        "station03-final": sample(time=0.36),
     }
 
 
 def campaign_good():
     return (campaign_samples(),
-            {"active_map": "d1_trainstation_03", "failures": [], "loading": None,
+            {"loaded_map": "d1_trainstation_03", "loaded_game": "hl2",
+             "active_map": "d1_trainstation_03", "failures": [], "loading": None,
              "gameplay_ready": True},
             ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02", "hl2/d1_trainstation_03"])
 
@@ -61,6 +63,16 @@ class CampaignWitnesses(unittest.TestCase):
         self.assertFalse(witnesses["the clock restarts at station 03"])
         self.assertTrue(witnesses["the inventory crosses to station 02"])
 
+    def test_missing_terminal_fields_or_final_inventory_fail(self):
+        for key in ("failures", "loading", "loaded_game", "loaded_map", "gameplay_ready"):
+            with self.subTest(key=key):
+                samples, campaign, loaded = campaign_good()
+                del campaign[key]
+                self.assertFalse(all(by_what(campaign_witnesses(samples, campaign, loaded)).values()))
+        samples, campaign, loaded = campaign_good()
+        del samples["station03-final"]
+        self.assertFalse(all(by_what(campaign_witnesses(samples, campaign, loaded)).values()))
+
     def test_wrong_final_map_fails(self):
         samples, campaign, loaded = campaign_good()
         campaign["active_map"] = "d1_trainstation_02"
@@ -71,6 +83,7 @@ class CampaignWitnesses(unittest.TestCase):
 def console_map_samples():
     player = {"feet": [0, 0, 0], "yaw": 10}
     return {
+        "initial-inventory": sample(),
         "direct-map-arrival": sample(suit=False, owned={}, mode="Gameplay"),
         "missing-map-request": sample(
             suit=False, owned={}, time=0.12, player={**player, "ticks": 8},
@@ -88,7 +101,9 @@ def console_map_samples():
 
 def console_map_good():
     return (console_map_samples(),
-            {"failures": ["CModelLoader::Map_IsValid:  No such map "
+            {"active_map": "d1_trainstation_02", "loaded_map": "d1_trainstation_02",
+             "loaded_game": "hl2", "gameplay_ready": True,
+             "failures": ["CModelLoader::Map_IsValid:  No such map "
                           "'maps/hl2_rs_missing_test_map.bsp'"], "loading": None},
             ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"])
 
@@ -98,6 +113,26 @@ class ConsoleMapWitnesses(unittest.TestCase):
         samples, campaign, loaded = console_map_good()
         for what, ok, detail in console_map_witnesses(samples, campaign, loaded):
             self.assertTrue(ok, f"{what}: {detail}")
+
+    def test_missing_evidence_does_not_look_like_a_successful_reset(self):
+        for path in (("initial-inventory",), ("direct-map-arrival", "gameplay", "inventory"),
+                     ("direct-map-arrival", "gameplay", "inventory", "owned"),
+                     ("missing-map-request", "console", "loading_dialog"),
+                     ("missing-map-recovered", "console", "loading_dialog"), ("loading",)):
+            with self.subTest(path=path):
+                samples, campaign, loaded = console_map_good()
+                parent = campaign if path[0] == "loading" else samples
+                for field in path[:-1]:
+                    parent = parent[field]
+                del parent[path[-1]]
+                self.assertFalse(all(by_what(console_map_witnesses(samples, campaign, loaded)).values()))
+
+    def test_two_absent_players_cannot_prove_preservation(self):
+        samples, campaign, loaded = console_map_good()
+        for label in ("missing-map-request", "missing-map-recovered"):
+            del samples[label]["player"]
+        witnesses = by_what(console_map_witnesses(samples, campaign, loaded))
+        self.assertFalse(witnesses["the failed load keeps the player and scene"])
 
     def test_wrong_error_text_fails(self):
         samples, campaign, loaded = console_map_good()

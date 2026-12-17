@@ -1,5 +1,42 @@
 # Local validation — 2026-10-05
 
+## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
+
+Run `bash scripts/checks/validate.sh` for the architecture, placement,
+Python and plugin checks, locked workspace tests, strict Clippy and formatting.
+The 12 replay evidence tests include ten negative controls. They reject
+absent terminal fields and inventory, two absent player snapshots and
+a rejected load that moves the player. The console script grants the
+loadout one tick before changing maps so inventory reset is observable.
+
+Additional checks for an owned installation on macOS (Apple M1 Pro, Metal)
+
+```sh
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+cargo test --locked -p hl2-ui squad -- --include-ignored
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 python3 scripts/checks/check_cutout_alpha.py
+NO_BUILD=1 python3 scripts/checks/check_weapon_edges.py
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+The workspace run passed 2,644 Rust and 164 Python tests, with 212 Rust
+tests ignored by default. All eight selected packaged replays passed.
+The five Bevy tests and two squad HUD tests (one owned) passed.
+The cutout control produced 7,201 partial-alpha pixels. The corrected
+tree views (no AA and 4x) and fence (4x) had zero. The old divisor lost
+coverage at 6,195 pixels. All eight SMG and shotgun fire/reload cases
+(no AA and 4x) exercised the edge diagnostic with zero lost coverage.
+These counts test a shader invariant. They do not establish a visible
+difference in ordinary play.
+
+For the squad check, launch the muted background package at 1280×720
+on `d3_c17_10a` with a movement script granting `loadout` at tick 1 and
+ending at tick 60. At the default start near (-3936, 6801, 0), the capture
+showed three icons including a medic and localized following text at
+lower right. This checks installed layout and rendering only. Native
+comparison, ordinary playthrough and Windows are **not tested**.
+
 ## Running the checks
 
 - `scripts/checks/all.sh` runs every local check.
@@ -947,7 +984,7 @@ selections, windowed checks, Windows at runtime and frame time before and after.
 `python3 scripts/checks/check_retail_blur.py` captures at a frame count while the camera sweeps around one
 heading, because a finished script's capture lands after the camera stops, when retail blur is zero by design.
 It expects blurred Enabled and Advanced at no AA and 4x, and a plain-read control that must not count as blurred.
-`check_cutout_alpha.py` compares a still fence with Ultra off and on, and `check_weapon_blur.py` compares Ultra's
+`check_cutout_alpha.py` checks accepted fragments on trees and a fence. `check_weapon_blur.py` compares Ultra's
 weapon blur with Advanced's. `BLUR_SCENES=door python3 scripts/checks/check_blur_performance.py` keeps the station
 doors swinging in view. Windows GPU runtime **not tested**.
 

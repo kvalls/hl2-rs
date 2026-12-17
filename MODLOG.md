@@ -1,5 +1,40 @@
 # MODLOG
 
+## 2026-12-17 — Review and corrections for 5d3a24a4 through 4b806ceb
+
+- Agent/model — Codex desktop, GPT-6 family. Exact IDs for the reviewer
+  and earlier materials, spawner and squad contributors were not recorded.
+- Changed — Use consistent coordinates and texture masks for Phong, including
+  late loads. Carry Refract vertex alpha. Refresh hitbox transforms between
+  skeleton samples and use actor animation time. Defer aim selection to
+  accepted shots. Fix squad command duplication, stationing, keyboard look
+  and the installed HUD layout. Give template groups capacity checks,
+  independent targets and parent resolution. Route shared entity inputs,
+  handle removal and register runtime set pieces. Correct canister model
+  changes, launcher targets, impact handling and audio preparation.
+- Why — The old paths could leave hitboxes behind moving actors, recall
+  a squad on the same press, connect separate template instances or report
+  a launch that never happened. Missing transition evidence could pass.
+  Shader checks still referenced obsolete paths. The earlier O4 subtraction
+  and O53 savings estimate were unsound. Static elapsed time after subtracting
+  wait is 3.65 ms. Queued state changes cannot establish driver cost.
+- Tested how — [Validation commands](docs/validation.md#review-of-5d3a24a4-through-4b806ceb-2026-12-17)
+  on macOS, Apple M1 Pro CPU/GPU, Metal. During development, a private flag
+  import failed to compile and two squad fixtures lacked registered movement.
+  Both issues were corrected before workspace validation.
+- Result — 2,644 Rust tests passed, 212 ignored by default, 164 Python
+  tests passed. Six selected owned checks, eight packaged replays and both
+  shader probes passed. The squad capture shows the panel at lower right.
+  Strict Clippy, formatting, plugin selection and architecture passed.
+  The [crowd measurements](docs/performance.md#o31-hitbox-posing-at-30-hz-2026-12-16)
+  averaged 0.191 / 0.190 ms for hitboxes, 3.351 / 3.334 ms for fixed
+  simulation and 34.582 / 33.297 ms per frame before / after. Host
+  interference invalidated the comparison.
+- Still broken or **not tested** — Squad speech and automatic targeting
+  remain incomplete. Native comparisons, Windows, the particle draw,
+  sampled hitbox share and ordinary campaign play were **not tested**.
+- Next — Check squad orders and autosummon against retail under fire.
+
 ## 2026-12-16 — Explicit fidelity gates between the backlogs
 
 - Agent/model — OpenCode, subq-savant-1.4-free (docs, structure).

@@ -14,6 +14,7 @@ mod lights;
 mod logic;
 mod player;
 mod scenes;
+mod spawners;
 mod trains;
 mod triggers;
 
@@ -65,6 +66,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
     ("point_template", scenes::template),
+    ("env_entity_maker", spawners::entity_maker),
+    ("env_headcrabcanister", spawners::canister),
+    ("npc_launcher", spawners::launcher),
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),

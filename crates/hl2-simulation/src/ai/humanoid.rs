@@ -3,7 +3,7 @@
 //! CNPC_PlayerCompanion + CNPC_Citizen (npc_citizen17.cpp, npc_playercompanion.cpp;
 //! npc_barney and npc_alyx inherit the companion layer) and CNPC_Combine
 //! (npc_combine.cpp; npc_combine_s). Both host the assault behavior and aiscripted
-//! schedules like the metrocop. Not modeled yet: player-squad commands and HUD,
+//! schedules like the metrocop. Not modeled yet: player-squad order speech,
 //! grenades and the AR2 alt-fire, the combine kick, crouching, readiness, the
 //! lead/standoff/functank behaviors, speech (response rules, COMBINE_*
 //! sentences), medic heals, mortars and the RPG schedules. SDK behavior; retail
@@ -267,7 +267,7 @@ pub struct Humanoid {
     /// The actbusy behavior selected the current schedule.
     pub running_actbusy: bool,
     /// CAI_FollowBehavior toward the player (player-squad members and
-    /// `SF_CITIZEN_FOLLOW` citizens); None when not following.
+    /// `SF_CITIZEN_FOLLOW` citizens). All citizens keep autosquad state here.
     pub follow: Option<follow::Follow>,
     /// The follow behavior selected the current schedule.
     pub running_follow: bool,
@@ -474,7 +474,7 @@ impl Humanoid {
         }
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
-        std::mem::take(&mut self.running_follow);
+        self.running_follow = false;
         let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {

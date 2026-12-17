@@ -65,7 +65,7 @@ pub struct Refract {
     /// `$bumptransform` scroll, texture units a second.
     pub scroll: [f32; 2],
     /// `$vertexcolormodulate`: the vertex color tints the refraction and its alpha
-    /// scales the warp.
+    /// scales both warp and blended opacity.
     pub color_modulate: bool,
 }
 
@@ -234,5 +234,12 @@ mod tests {
         let plain = definition(&[("$normalmap", "n")]);
         let refract = parse(&plain, &mut MaterialData::default()).unwrap();
         assert_eq!((refract.amount, refract.blur), (2., false));
+        assert!(!refract.color_modulate);
+        let tinted = definition(&[("$normalmap", "n"), ("$vertexcolormodulate", "1")]);
+        assert!(
+            parse(&tinted, &mut MaterialData::default())
+                .unwrap()
+                .color_modulate
+        );
     }
 }

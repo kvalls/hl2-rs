@@ -62,6 +62,7 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
             state.enabled = enabled;
         }
         for child in ids {
+            scene.spawn_set_piece(d.world, child);
             scene.setup_parent_for(d.world, child);
         }
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);

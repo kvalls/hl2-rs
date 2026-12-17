@@ -1,6 +1,6 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
-use super::{glob, inputs, named, number, Pending, PhysGunPickup, Scene};
+use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -254,22 +254,6 @@ impl Scene {
             self.maker_inputs.push((id, input, p.parameter.clone()));
             return;
         }
-        if class == "env_entity_maker" {
-            self.entity_maker_inputs
-                .push((id, input, p.parameter.clone()));
-            return;
-        }
-        if class == "env_headcrabcanister" {
-            self.canister_inputs.push((id, input));
-            return;
-        }
-        if class == "npc_launcher" {
-            let enemy = (input == "setenemyentity")
-                .then(|| named(world, &p.parameter))
-                .flatten();
-            self.launcher_inputs.push((id, input, enemy));
-            return;
-        }
         if is_ai_input(class, &input) {
             self.ai_inputs
                 .push((id, input, p.parameter.clone(), p.activator));
@@ -449,7 +433,7 @@ impl Scene {
         }
     }
 
-    /// One draw from the scene's seeded stream (the timer LCG above): low..high.
+    /// One draw from the scene's seeded stream (the timer LCG): low..high.
     pub(crate) fn random_range(&mut self, low: f32, high: f32) -> f32 {
         self.random = self
             .random
@@ -463,16 +447,11 @@ impl Scene {
     /// UseRandomTime, else RefireTime (at least LOGIC_TIMER_MIN_INTERVAL 0.01).
     pub(super) fn timer_interval(&mut self, e: &modkit_core::Entity) -> f64 {
         if number(e, "UseRandomTime", 0.) != 0. {
-            self.random = self
-                .random
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1);
-            let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
             let (low, high) = (
                 number(e, "LowerRandomBound", 0.),
                 number(e, "UpperRandomBound", 0.),
             );
-            f64::from(low + (high - low) * unit).max(0.015)
+            f64::from(self.random_range(low, high)).max(0.015)
         } else {
             number(e, "RefireTime", 1.).max(0.01).max(0.015) as f64
         }

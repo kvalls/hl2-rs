@@ -32,17 +32,6 @@ impl Scene {
     ) -> Vec<glam::Mat4> {
         self.compose_actor(rig, id, bones, None)
     }
-    /// `actor_matrices_of` with the base sequence sampled at `time` (hitbox
-    /// posing quantizes to 30 Hz; the memo then hits across ticks).
-    pub fn actor_matrices_of_at(
-        &self,
-        rig: &modkit_core::animation::Rig,
-        id: usize,
-        bones: modkit_core::animation::Bones,
-        time: f32,
-    ) -> Vec<glam::Mat4> {
-        self.compose_actor(rig, id, bones, Some(time))
-    }
 
     fn compose_actor(
         &self,
@@ -64,8 +53,9 @@ impl Scene {
         // attachments, merged weapons): composed once per set of inputs. Whole skeletons are
         // asked for once each (the host's presentation, after the tick) and skip the memo.
         let rig_key = std::ptr::from_ref(rig) as usize;
-        let effective_time = time.unwrap_or_else(|| self.animation_time(id));
-        let inputs = bones.map(|_| self.pose_inputs(id, &state.animation, &fades, effective_time));
+        let inputs = bones
+            .filter(|_| time.is_none())
+            .map(|_| self.pose_inputs(id, &state.animation, &fades));
         if let Some(matrices) =
             inputs.and_then(|inputs| self.pose_memo.get(id, rig_key, bones, inputs))
         {
@@ -96,19 +86,16 @@ impl Scene {
         self.tick_dt = dt;
         self.pose_memo.clear();
     }
-    fn pose_inputs(
-        &self,
-        id: usize,
-        animation: &str,
-        fades: &[(&str, f32, f32)],
-        time: f32,
-    ) -> u64 {
+    fn pose_inputs(&self, id: usize, animation: &str, fades: &[(&str, f32, f32)]) -> u64 {
         let mix = |hash: u64, v: u64| (hash ^ v).wrapping_mul(0x100000001b3).rotate_left(11);
         let text = |hash: u64, s: &str| {
             s.bytes()
                 .fold(mix(hash, s.len() as u64), |h, b| mix(h, b.into()))
         };
-        let mut hash = mix(self.pose_signature(id), time.to_bits().into());
+        let mut hash = mix(
+            self.pose_signature(id),
+            self.animation_time(id).to_bits().into(),
+        );
         hash = text(hash, animation);
         for (sequence, time, weight) in fades {
             hash = mix(
@@ -373,22 +360,14 @@ impl Scene {
 
 /// Partial skeletons composed since the tick began, by `(actor, rig)`: a request whose
 /// inputs ([`Scene::pose_inputs`]) and requested bones are covered by a stored pose reuses it.
-/// Entries survive into the next tick (the 30 Hz quantized hitbox poses hit
-/// across ticks); older ones are pruned at each tick boundary.
+/// Cleared at the start of each tick; an AI change to a sequence mid-tick changes the inputs, so
+/// it is composed again.
 #[derive(Default)]
-pub struct PoseMemo {
-    inner: std::sync::Mutex<PoseMemoInner>,
-}
-#[derive(Default)]
-struct PoseMemoInner {
-    entries: PoseEntries,
-    epoch: u64,
-}
+pub struct PoseMemo(std::sync::Mutex<PoseEntries>);
 pub(super) struct CachedPose {
     inputs: u64,
     bones: Option<Vec<bool>>,
     matrices: std::sync::Arc<Vec<glam::Mat4>>,
-    epoch: u64,
 }
 type PoseEntries = std::collections::HashMap<(usize, usize), CachedPose>;
 impl PoseMemo {
@@ -408,15 +387,10 @@ impl PoseMemo {
         bones: modkit_core::animation::Bones,
         inputs: u64,
     ) -> Option<Vec<glam::Mat4>> {
-        let inner = self.inner.lock().ok()?;
-        inner
-            .entries
+        let entries = self.0.lock().ok()?;
+        entries
             .get(&(id, rig))
-            .filter(|entry| {
-                inner.epoch.saturating_sub(entry.epoch) <= 1
-                    && entry.inputs == inputs
-                    && Self::covers(entry.bones.as_deref(), bones)
-            })
+            .filter(|entry| entry.inputs == inputs && Self::covers(entry.bones.as_deref(), bones))
             .map(|entry| entry.matrices.as_ref().clone())
     }
     fn put(
@@ -427,35 +401,26 @@ impl PoseMemo {
         inputs: u64,
         matrices: &[glam::Mat4],
     ) {
-        if let Ok(mut inner) = self.inner.lock() {
-            if let Some(existing) = inner.entries.get(&(id, rig)) {
-                if inner.epoch.saturating_sub(existing.epoch) <= 1
-                    && existing.inputs == inputs
-                    && Self::covers(existing.bones.as_deref(), bones)
-                {
+        if let Ok(mut entries) = self.0.lock() {
+            if let Some(existing) = entries.get(&(id, rig)) {
+                if existing.inputs == inputs && Self::covers(existing.bones.as_deref(), bones) {
                     return;
                 }
             }
-            let epoch = inner.epoch;
-            inner.entries.insert(
+            entries.insert(
                 (id, rig),
                 CachedPose {
                     inputs,
                     bones: bones.map(|b| b.to_vec()),
                     matrices: std::sync::Arc::new(matrices.to_vec()),
-                    epoch,
                 },
             );
         }
     }
-    /// Advances the retention epoch, forgetting poses older than last tick.
+    /// Forgets the previous tick's skeletons.
     pub fn clear(&mut self) {
-        if let Ok(inner) = self.inner.get_mut() {
-            inner.epoch = inner.epoch.wrapping_add(1);
-            let epoch = inner.epoch;
-            inner
-                .entries
-                .retain(|_, entry| epoch.saturating_sub(entry.epoch) <= 1);
+        if let Ok(entries) = self.0.get_mut() {
+            entries.clear();
         }
     }
 }

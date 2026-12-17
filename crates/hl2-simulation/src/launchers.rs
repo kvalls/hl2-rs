@@ -2,8 +2,8 @@
 //! invisible point that fires path-following missiles (`CGrenadePathfollower`)
 //! along `path_corner` chains. Inputs queue on `Scene::launcher_inputs` and
 //! run in [`tick`]; missile spawns queue on `Scene::launcher_shots` for the
-//! host's projectile spawn. Homing missiles, smoke trails, launch smoke,
-//! spin and parented origins are deferred (docs/DESIGN.md).
+//! host's projectile spawn. Homing uses explicit targets. Sense-based
+//! acquisition, launch smoke and trails are deferred (docs/DESIGN.md).
 use crate::entities::{named, number, Scene};
 use crate::projectiles::{ProjectileKind, ProjectileSpawn};
 use glam::Vec3;
@@ -60,54 +60,45 @@ pub struct Launchers {
 }
 
 impl Launchers {
-    /// Scan the map's launchers. Invisible in retail (EF_NODRAW dummy model);
-    /// ours has no instance, so nothing draws either way.
-    pub fn new(world: &World) -> Self {
-        let mut out = Launchers::default();
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "npc_launcher" {
-                continue;
-            }
-            let flags = number(e, "spawnflags", 0.) as u32;
-            let text = |key: &str| {
-                e.get(key)
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-            };
-            out.launchers.insert(
-                id,
-                Launcher {
-                    on: number(e, "StartOn", 0.) != 0.,
-                    check_los: flags & SF_LAUNCHER_CHECK_LOS != 0,
-                    enemy: None,
-                    next_attack: 0.,
-                    next_think: 0.,
-                    missile_model: text("MissileModel")
-                        .unwrap_or_else(|| "models/Weapons/W_missile.mdl".into()),
-                    launch_sound: text("LaunchSound").unwrap_or_default(),
-                    fly_sound: text("FlySound").unwrap_or_default(),
-                    path_corner: text("PathCornerName"),
-                    launch_delay: f64::from(number(e, "LaunchDelay", 0.)),
-                    launch_speed: number(e, "LaunchSpeed", 0.),
-                    min_range: number(e, "MinRange", 0.),
-                    max_range: number(e, "MaxRange", 0.),
-                    damage: number(e, "Damage", 0.),
-                    damage_radius: number(e, "DamageRadius", 0.),
-                    smoke_launch: number(e, "LaunchSmoke", 0.) != 0.,
-                    homing_strength: (number(e, "HomingStrength", 0.) * 0.01).min(1.),
-                    homing_delay: number(e, "HomingDelay", 0.),
-                    homing_ramp_up: number(e, "HomingRampUp", 0.),
-                    homing_duration: number(e, "HomingDuration", 0.),
-                    homing_ramp_down: number(e, "HomingRampDown", 0.),
-                    homing_speed: number(e, "HomingSpeed", 0.),
-                    gravity_scale: number(e, "Gravity", 1.),
-                    spin_magnitude: number(e, "SpinMagnitude", 0.),
-                    spin_speed: number(e, "SpinSpeed", 0.),
-                },
-            );
-        }
-        out
+    pub(crate) fn spawn_one(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        let flags = number(e, "spawnflags", 0.) as u32;
+        let text = |key: &str| {
+            e.get(key)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        self.launchers.insert(
+            id,
+            Launcher {
+                on: number(e, "StartOn", 0.) != 0.,
+                check_los: flags & SF_LAUNCHER_CHECK_LOS != 0,
+                enemy: None,
+                next_attack: 0.,
+                next_think: 0.,
+                missile_model: missile_model(e),
+                launch_sound: text("LaunchSound").unwrap_or_default(),
+                fly_sound: text("FlySound").unwrap_or_default(),
+                path_corner: text("PathCornerName"),
+                launch_delay: f64::from(number(e, "LaunchDelay", 0.)),
+                launch_speed: number(e, "LaunchSpeed", 0.),
+                min_range: number(e, "MinRange", 0.),
+                max_range: number(e, "MaxRange", 0.),
+                damage: number(e, "Damage", 0.),
+                damage_radius: number(e, "DamageRadius", 0.),
+                smoke_launch: number(e, "LaunchSmoke", 0.) != 0.,
+                homing_strength: (number(e, "HomingStrength", 0.) * 0.01).min(1.),
+                homing_delay: number(e, "HomingDelay", 0.),
+                homing_ramp_up: number(e, "HomingRampUp", 0.),
+                homing_duration: number(e, "HomingDuration", 0.),
+                homing_ramp_down: number(e, "HomingRampDown", 0.),
+                homing_speed: number(e, "HomingSpeed", 0.),
+                gravity_scale: number(e, "Gravity", 1.),
+                spin_magnitude: number(e, "SpinMagnitude", 0.),
+                spin_speed: number(e, "SpinSpeed", 0.),
+            },
+        );
     }
 
     fn input(
@@ -119,6 +110,9 @@ impl Launchers {
         input: &str,
         enemy: Option<usize>,
     ) {
+        if scene.states.get(id).is_none_or(|state| state.killed) {
+            return;
+        }
         let Some(launcher) = self.launchers.get_mut(&id) else {
             return;
         };
@@ -140,7 +134,7 @@ impl Launchers {
                 if launcher.path_corner.is_some() {
                     self.launch(world, scene, id, None, REST_TIME);
                 } else {
-                    self.think_one(world, scene, physics, id);
+                    self.think_one(world, scene, physics, id, true);
                 }
             }
             _ => {}
@@ -181,10 +175,10 @@ impl Launchers {
         enemy: Option<usize>,
         rest: f64,
     ) {
-        let launcher = self.launchers[&id].clone();
+        let launcher = &self.launchers[&id];
         let origin = scene.states[id].origin;
-        let flight = if let Some(corner_name) = launcher.path_corner.clone() {
-            let Some(corners) = self.path_corners(world, &corner_name) else {
+        let flight = if let Some(corner_name) = launcher.path_corner.as_deref() {
+            let Some(corners) = self.path_corners(world, corner_name) else {
                 self.diagnostics.missing_path += 1;
                 return;
             };
@@ -264,51 +258,74 @@ impl Launchers {
         scene: &mut Scene,
         physics: &crate::physics::Physics,
         id: usize,
+        force: bool,
     ) {
-        let launcher = self.launchers[&id].clone();
-        if !launcher.on || scene.time < launcher.next_think || scene.time <= launcher.next_attack {
+        let launcher = &self.launchers[&id];
+        if scene.states[id].killed
+            || (!force
+                && (!launcher.on
+                    || scene.time < launcher.next_think
+                    || scene.time <= launcher.next_attack))
+        {
             return;
         }
-        self.launchers.get_mut(&id).unwrap().next_think = scene.time + 0.1;
         let Some(enemy) = launcher.enemy else {
             return;
         };
-        if scene.states.get(enemy).is_none_or(|s| s.killed) {
+        if enemy != usize::MAX && scene.states.get(enemy).is_none_or(|s| s.killed) {
             return;
         }
         let origin = scene.states[id].origin;
-        let dist = origin.distance(scene.states[enemy].origin);
-        if dist < launcher.min_range || dist > launcher.max_range {
-            return;
-        }
-        if launcher.check_los {
-            let from = origin + Vec3::Z * (0.2 * launcher.launch_speed);
-            let to = scene.states[enemy].origin;
-            let delta = to - from;
-            if let Some(dir) = delta.try_normalize() {
-                let blocked = physics
-                    .bullet_ray(from, dir, delta.length(), &[])
-                    .is_some_and(|hit| hit.entity != enemy);
-                if blocked {
-                    return;
+        if enemy != usize::MAX && !force {
+            let dist = origin.distance(scene.states[enemy].origin);
+            if dist < launcher.min_range || dist > launcher.max_range {
+                return;
+            }
+            if launcher.check_los {
+                let from = origin + Vec3::Z * (0.2 * launcher.launch_speed);
+                let to = scene.states[enemy].origin;
+                let delta = to - from;
+                if let Some(dir) = delta.try_normalize() {
+                    let blocked = physics
+                        .bullet_ray(from, dir, delta.length(), &[])
+                        .is_some_and(|hit| hit.entity != enemy);
+                    if blocked {
+                        return;
+                    }
                 }
             }
         }
-        self.launch(world, scene, id, Some(enemy), launcher.launch_delay);
-        scene.fire(id, "OnLaunch", enemy);
+        let delay = launcher.launch_delay;
+        self.launchers.get_mut(&id).unwrap().next_think = scene.time + 0.1;
+        let before = scene.launcher_shots.len();
+        self.launch(world, scene, id, Some(enemy), delay);
+        if scene.launcher_shots.len() > before {
+            scene.fire(id, "OnLaunch", enemy);
+        }
     }
 
     fn tick(&mut self, world: &World, scene: &mut Scene, physics: &crate::physics::Physics) {
         for (id, input, enemy) in std::mem::take(&mut scene.launcher_inputs) {
             self.input(world, scene, physics, id, &input, enemy);
         }
-        let ids: Vec<usize> = self.launchers.keys().copied().collect();
-        for id in ids {
+        let mut next = self.launchers.keys().next().copied();
+        while let Some(id) = next {
             // Homing launchers also think-fire; path launchers fire through
             // the think only with an explicit enemy (FireOnce is immediate).
-            self.think_one(world, scene, physics, id);
+            self.think_one(world, scene, physics, id, false);
+            next = self.launchers.range(id + 1..).next().map(|(&id, _)| id);
         }
     }
+}
+
+fn missile_model(entity: &modkit_core::Entity) -> String {
+    entity
+        .get("MissileModel")
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .unwrap_or(crate::weapon_rpg::MISSILE_MODEL)
+        .replace('\\', "/")
+        .to_ascii_lowercase()
 }
 
 /// Distinct missile models named by the map's launchers (for precaching).
@@ -317,9 +334,7 @@ pub fn missile_models(world: &World) -> Vec<String> {
         .entities
         .iter()
         .filter(|e| e.class() == "npc_launcher")
-        .filter_map(|e| e.get("MissileModel"))
-        .map(|m| m.trim().to_ascii_lowercase())
-        .filter(|m| !m.is_empty())
+        .map(missile_model)
         .collect();
     models.sort();
     models.dedup();
@@ -441,7 +456,7 @@ mod tests {
             vec![Vec3::new(400., 0., 100.), Vec3::new(400., 400., 100.)]
         );
         assert_eq!(shot.velocity, Vec3::new(400., 0., 0.));
-        assert_eq!(shot.model.as_deref(), Some("models/Weapons/W_missile.mdl"));
+        assert_eq!(shot.model.as_ref(), missile_models(&world).first());
         assert_eq!(scene.launchers.diagnostics.launched, 1);
         // Rest: a second immediate FireOnce still respects the 3 s rest only
         // through the think gate; FireOnce itself relaunches (SDK sets
@@ -542,7 +557,7 @@ mod tests {
         assert_eq!(shot.homing.expect("homing params").strength, 0.);
         assert_eq!(shot.gravity_scale, 0.);
 
-        // Straight flight (no gravity, no homing) into the citizen: detonates.
+        // The dummy citizen has no collider. The downward trajectory reaches the floor.
         let mut projectiles = crate::projectiles::Projectiles::default();
         let shot = scene.launcher_shots.drain(..).next().unwrap().1;
         projectiles.spawn_npc(shot, 1, &mut scene);
@@ -562,7 +577,7 @@ mod tests {
         }
         assert!(
             projectiles.active.is_empty(),
-            "strength-0 missile detonated on the citizen"
+            "strength-0 missile reached the ground"
         );
     }
 
@@ -623,6 +638,28 @@ mod tests {
             "steered east toward the citizen: {:?}",
             missile.velocity
         );
+    }
+
+    #[test]
+    fn disabled_fireonce_is_immediate_and_kill_cancels_queued_work() {
+        let world = homer_world();
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        scene.send(1, "TurnOff", "");
+        scene.send(1, "SetEnemyEntity", "!player");
+        scene.send(1, "FireOnce", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        run(&world, &mut scene, &physics, 20);
+        assert_eq!(scene.launcher_shots.len(), 1);
+        let shot = &scene.launcher_shots[0].1;
+        assert_eq!(shot.target, Some(usize::MAX));
+        assert_eq!(shot.model.as_ref(), missile_models(&world).first());
+        scene.send(1, "FireOnce", "");
+        scene.send(1, "Kill", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert!(scene.states[1].killed);
+        run(&world, &mut scene, &physics, 1);
+        assert_eq!(scene.launcher_shots.len(), 1);
     }
 
     #[test]

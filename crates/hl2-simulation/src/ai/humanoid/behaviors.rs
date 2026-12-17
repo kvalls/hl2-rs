@@ -40,6 +40,14 @@ impl Humanoid {
         if let Some(status) = self.train_task(run, task, motor) {
             return Some(status);
         }
+        if self.running_follow
+            && npc
+                .schedule
+                .as_deref()
+                .is_some_and(|s| s.starts_with("SCHED_FOLLOWER_"))
+        {
+            return self.follow.as_ref()?.task(run, task, ctx, motor);
+        }
         if self.running_actbusy {
             return if run {
                 self.actbusy.run_task(npc, task, arg, ctx, motor)

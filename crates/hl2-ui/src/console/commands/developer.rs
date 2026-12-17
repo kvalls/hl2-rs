@@ -224,9 +224,7 @@ pub(super) fn incrementvar(console: &mut Console, spec: &Spec, args: &[String]) 
     } else {
         format!("{next}")
     };
-    let effects = console.submit(&format!("{name} {formatted}"));
-    console.deferred.extend(effects);
-    Ok(None)
+    console.interpret(&[name.clone(), formatted])
 }
 
 /// `toggle <cvar> [values...]`: cycle a cvar through its values (the engine command;
@@ -239,18 +237,20 @@ pub(super) fn toggle(console: &mut Console, spec: &Spec, args: &[String]) -> Out
         console.log(format!("toggle: cvar {name} not found"));
         return Ok(None);
     };
-    let values: Vec<String> = if rest.is_empty() {
-        vec!["0".to_string(), "1".to_string()]
+    // Keep the selected value a single token, including whitespace and quoted
+    // separators. Return the setter's effect in order in the current submission.
+    let next = if rest.is_empty() {
+        let off = current.parse::<f64>() == Ok(0.);
+        u8::from(off).to_string()
     } else {
-        rest.to_vec()
+        // Numeric cvars can print extra decimal places (e.g. sensitivity).
+        let numeric = current.parse::<f64>().ok();
+        let position = rest.iter().position(|value| {
+            value == &current || numeric.is_some_and(|n| value.parse::<f64>() == Ok(n))
+        });
+        rest[position.map_or(0, |i| (i + 1) % rest.len())].clone()
     };
-    let next = match values.iter().position(|v| v == &current) {
-        Some(index) => &values[(index + 1) % values.len()],
-        None => &values[0],
-    };
-    let effects = console.submit(&format!("{name} {next}"));
-    console.deferred.extend(effects);
-    Ok(None)
+    console.interpret(&[name.clone(), next])
 }
 
 /// `pause`: toggles pause between gameplay and the pause menu.
@@ -291,6 +291,25 @@ mod tests {
         assert_eq!(console.cvar_value("sv_cheats").as_deref(), Some("1"));
         console.submit("incrementvar sv_cheats 0 1 1");
         assert_eq!(console.cvar_value("sv_cheats").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn toggle_keeps_values_atomic_and_effects_in_order() {
+        let mut console = Console::default();
+        let effects = console.submit("toggle closecaption; impulse 50; toggle closecaption");
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                Effect::ApplyConfig(_),
+                Effect::Commander,
+                Effect::ApplyConfig(_)
+            ]
+        ));
+        console.submit(r#"toggle closecaption "1; impulse 50""#);
+        assert_eq!(console.cvar_value("closecaption").as_deref(), Some("0"));
+        assert!(console.deferred.is_empty());
+        console.submit("sensitivity 1; toggle sensitivity 1 2");
+        assert_eq!(console.cvar_value("sensitivity").as_deref(), Some("2.00"));
     }
 
     #[test]

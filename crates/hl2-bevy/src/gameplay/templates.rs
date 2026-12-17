@@ -1,0 +1,257 @@
+//! Host insertion of prepared runtime entities and copies of map templates.
+use super::Gameplay;
+use glam::Vec3;
+use hl2_simulation::{ai::spawn, physics::Physics};
+use modkit_core::{Entity, ModelInstance};
+use std::sync::{Arc, atomic::Ordering};
+
+impl Gameplay {
+    fn check_capacity(&self, count: usize, limit: usize) -> Result<(), String> {
+        if limit == 0 {
+            return Ok(());
+        }
+        let live = self
+            .runtime_entities
+            .iter()
+            .filter(|id| !self.scene.states[**id].killed)
+            .count();
+        if count > limit.saturating_sub(live) {
+            return Err(format!(
+                "{live} runtime entities alive, {count} requested (ED_Alloc: no free edicts; --max-edicts {limit})"
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn fulfill_entity_makers(&mut self, physics: &mut Physics) {
+        self.fulfill_with_limit(physics, spawn::MAX_EDICTS.load(Ordering::Relaxed));
+    }
+
+    fn fulfill_with_limit(&mut self, physics: &mut Physics, limit: usize) {
+        let requests = std::mem::take(&mut self.scene.entity_makers.requests);
+        // A maker may receive several ForceSpawn inputs in one tick. The
+        // first-child marker separates those distinct template instances.
+        for group in requests.chunk_by(|_, next| !next.first) {
+            if self.check_capacity(group.len(), limit).is_err() {
+                self.scene.entity_makers.diagnostics.failed += 1;
+                continue;
+            }
+            // From here all insertions are infallible under the same exclusive
+            // borrow. In particular, do not re-read the limit partway through.
+            let start = self.world.entities.len();
+            for request in group {
+                let copy = request.instantiate(&self.world, self.world.entities.len());
+                let id = self.insert_copy(request.source, copy, physics);
+                if request.velocity != Vec3::ZERO {
+                    physics.add_entity_velocity(id, request.velocity, Vec3::ZERO);
+                }
+                let mut makers = std::mem::take(&mut self.scene.entity_makers);
+                makers.adopt(&mut self.scene, request, Some(id));
+                self.scene.entity_makers = makers;
+            }
+            // A parent may be a later child in the same template.
+            for id in start..self.world.entities.len() {
+                self.scene.setup_parent_for(&self.world, id);
+            }
+        }
+    }
+
+    /// CreateEntityByName + DispatchSpawn + Activate of a copy of a loaded entity (an F4
+    /// class template or a maker's template NPC; DESIGN 14r part A): the template's
+    /// keyvalues at `origin` facing `yaw` (with `overrides` replacing keys), its model
+    /// instance, colliders, AI actor, movement registration and (next frame) draws.
+    /// The map's World grows in place (no copy while nothing else holds it).
+    pub fn create_from_template(
+        &mut self,
+        template: usize,
+        origin: Vec3,
+        yaw: f32,
+        overrides: &[(&str, String)],
+        physics: &mut Physics,
+    ) -> Result<usize, String> {
+        self.check_capacity(1, spawn::MAX_EDICTS.load(Ordering::Relaxed))?;
+        let (mut new_entity, instance) = spawn::instantiate(
+            &self.world,
+            template,
+            self.world.entities.len(),
+            origin,
+            yaw,
+        );
+        // Keyvalues set before DispatchSpawn (maker spawnflags, npc_create's name,
+        // ent_create's targetname/squadname).
+        for (key, value) in overrides {
+            new_entity
+                .properties
+                .retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+            new_entity.properties.push(((*key).into(), value.clone()));
+        }
+        let id = self.insert_copy(template, (new_entity, instance), physics);
+        self.scene.ai_set_yaw(id, yaw);
+        Ok(id)
+    }
+
+    fn insert_copy(
+        &mut self,
+        template: usize,
+        (entity, instance): (Entity, Option<ModelInstance>),
+        physics: &mut Physics,
+    ) -> usize {
+        let id = self.insert_reserved(entity, instance, physics);
+        self.npcs.copy_actor(template, id);
+        self.render_spawns.push((template, id));
+        id
+    }
+
+    /// CreateEntityByName + DispatchSpawn's simulation part for any runtime entity:
+    /// append it (and its model instance, whose id must be the next entity id) to the
+    /// map's World in place, its spawn state, colliders and AI actor. The host draws it.
+    pub fn insert_entity(
+        &mut self,
+        entity: modkit_core::Entity,
+        instance: Option<modkit_core::ModelInstance>,
+        physics: &mut Physics,
+    ) -> Result<usize, String> {
+        self.check_capacity(1, spawn::MAX_EDICTS.load(Ordering::Relaxed))?;
+        Ok(self.insert_reserved(entity, instance, physics))
+    }
+
+    fn insert_reserved(
+        &mut self,
+        entity: Entity,
+        instance: Option<ModelInstance>,
+        physics: &mut Physics,
+    ) -> usize {
+        if Arc::strong_count(&self.world) > 1 {
+            self.world_copies += 1;
+        }
+        let world = Arc::make_mut(&mut self.world);
+        let id = self.scene.spawn_entity(world, entity.clone());
+        if let Some(instance) = instance {
+            debug_assert_eq!(instance.entity, Some(id));
+            world.model_instances.push(instance.clone());
+            physics.add_spawned_instance(world, &instance);
+        }
+        self.runtime_entities.push(id);
+        self.ai.add_actor(id, &entity);
+        self.request_weapon_assets(entity.class());
+        id
+    }
+    /// One crab leaving a landed canister: a copy of the class's pool template at the
+    /// attachment, falling to the ground (SDK HeadcrabCanisterSpawnHeadcrabThink).
+    pub(super) fn spawn_canister_crab(
+        &mut self,
+        request: &hl2_simulation::headcrab_canisters::CrabRequest,
+        physics: &mut Physics,
+    ) {
+        let template = if request.class == "npc_headcrab_poison" {
+            self.black_crab_template()
+        } else {
+            spawn::templates(&self.world, request.class)
+                .first()
+                .copied()
+        };
+        let Some(template) = template else {
+            self.scene.canisters.diagnostics.missing_template += 1;
+            return;
+        };
+        let flags = self.world.entities[template]
+            .get("spawnflags")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+            | hl2_simulation::npc_makers::SF_NPC_FALL_TO_GROUND;
+        let _ = self.create_from_template(
+            template,
+            request.origin,
+            request.yaw,
+            &[("spawnflags", flags.to_string())],
+            physics,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Entity, Gameplay, Physics, Vec3, spawn};
+    use hl2_simulation::entities::entity_maker;
+    use modkit_core::World;
+
+    fn entity(properties: &[(&str, &str)]) -> Entity {
+        Entity {
+            properties: properties
+                .iter()
+                .map(|&(k, v)| (k.into(), v.into()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn maker_capacity_is_atomic_per_instance_and_copies_keep_the_full_rotation() {
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![
+                entity(&[
+                    ("classname", "env_entity_maker"),
+                    ("EntityTemplate", "pair"),
+                    ("OnEntitySpawned", "counter,Add,1,0,-1"),
+                ]),
+                entity(&[
+                    ("classname", "point_template"),
+                    ("targetname", "pair"),
+                    ("Template01", "child"),
+                    ("Template02", "parent"),
+                ]),
+                entity(&[
+                    ("classname", "prop_dynamic"),
+                    ("targetname", "child"),
+                    ("parentname", "parent"),
+                    ("angles", "17 32 -41"),
+                ]),
+                entity(&[("classname", "prop_dynamic"), ("targetname", "parent")]),
+                entity(&[("classname", "math_counter"), ("targetname", "counter")]),
+            ],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        for _ in 0..2 {
+            game.scene.send(0, "ForceSpawn", "");
+        }
+        game.scene.tick(&game.world, Vec3::ZERO, 0.015);
+        entity_maker::tick(&game.world, &mut game.scene, &physics, None, 0.015);
+        assert_eq!(game.scene.entity_makers.requests.len(), 4);
+        game.fulfill_with_limit(&mut physics, 3);
+        game.scene.tick(&game.world, Vec3::ZERO, 0.015);
+        assert_eq!(game.runtime_entities, [5, 6]);
+        assert_eq!(game.render_spawns, [(2, 5), (3, 6)]);
+        assert_eq!(game.scene.states[5].parent.as_ref().unwrap().entity, 6);
+        assert_eq!(game.scene.entity_makers.diagnostics.spawned, 1);
+        assert_eq!(game.scene.entity_makers.diagnostics.failed, 1);
+        assert_eq!(game.scene.states[4].value, 1.);
+        assert!(
+            game.scene.states[5]
+                .rotation
+                .abs_diff_eq(game.scene.states[2].rotation, 1e-5)
+        );
+    }
+
+    #[test]
+    fn poison_canister_uses_black_pool_when_poison_is_absent() {
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![entity(&[
+                ("classname", "npc_headcrab_black"),
+                (spawn::POOL_KEY, "npc_headcrab_black"),
+            ])],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        game.spawn_canister_crab(
+            &hl2_simulation::headcrab_canisters::CrabRequest {
+                canister: 0,
+                class: "npc_headcrab_poison",
+                origin: Vec3::Z,
+                yaw: 15.,
+            },
+            &mut physics,
+        );
+        assert_eq!(game.runtime_entities, [1]);
+        assert_eq!(game.world.entities[1].class(), "npc_headcrab_black");
+    }
+}

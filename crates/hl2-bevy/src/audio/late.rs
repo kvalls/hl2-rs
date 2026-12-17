@@ -27,6 +27,7 @@ pub(crate) fn class_sound_cues(class: &str) -> Vec<&'static str> {
         // Soldiers throw frag grenades (npc_combine.cpp), whose bounce and fuse cues come
         // with weapon_frag; a map-placed soldier gets them from the map's preload.
         "npc_combine_s" => hl2_simulation::gameplay::extra_sound_cues("weapon_frag").to_vec(),
+        "env_headcrabcanister" => hl2_simulation::headcrab_canisters::SOUNDS.to_vec(),
         "trigger_waterydeath" => hl2_simulation::entities::WATERY_DEATH_SOUNDS.to_vec(),
         _ => Vec::new(),
     }

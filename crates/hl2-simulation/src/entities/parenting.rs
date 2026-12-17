@@ -296,7 +296,7 @@ impl Scene {
     }
 
     /// Resolves and attaches `id`'s `parentname` if neither child nor parent is pending.
-    pub(super) fn setup_parent_for(&mut self, world: &World, id: usize) {
+    pub fn setup_parent_for(&mut self, world: &World, id: usize) {
         let Some(e) = world.entities.get(id) else {
             return;
         };

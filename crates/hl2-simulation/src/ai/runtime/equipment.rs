@@ -68,7 +68,9 @@ impl AiRuntime {
                 never_leave: e
                     .get("neverleaveplayersquad")
                     .is_some_and(|v| v.trim() == "1"),
-                sf_follow: flags & (1 << 16) != 0,
+                sf_follow: flags & super::squads::SF_CITIZEN_FOLLOW != 0,
+                not_commandable: flags & super::squads::SF_CITIZEN_NOT_COMMANDABLE != 0,
+                medic: flags & super::squads::SF_CITIZEN_MEDIC != 0,
                 ..Default::default()
             });
         }
@@ -95,7 +97,7 @@ impl AiRuntime {
         }
         let flags: u32 = e
             .get("spawnflags")
-            .and_then(|v| v.parse().ok())
+            .and_then(|v| v.trim().parse().ok())
             .unwrap_or(0);
         let weapon = Self::equip(e.class(), e.get("additionalequipment").unwrap_or(""), defs);
         let baton = weapon

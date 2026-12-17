@@ -745,7 +745,8 @@ impl Default for Config {
         keys.insert("lastinv".into(), "KeyQ".into());
         keys.insert("invprev".into(), "MWHEELUP".into());
         keys.insert("invnext".into(), "MWHEELDOWN".into());
-        // config_default.cfg: `bind "f" "impulse 100"`, `bind "z" "+zoom"`, `bind "F5" "jpeg"`.
+        // config_default.cfg binds the squad command to C and the flashlight to F.
+        keys.insert("impulse 50".into(), "KeyC".into());
         keys.insert("impulse 100".into(), "KeyF".into());
         keys.insert("+zoom".into(), "KeyZ".into());
         keys.insert("jpeg".into(), "F5".into());

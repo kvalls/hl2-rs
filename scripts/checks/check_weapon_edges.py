@@ -27,7 +27,10 @@ def run(case, aa, suffix):
     name = f"edge_{case}_{aa}_{suffix}"
     path = replay.OUT / (name + ".input.json")
     path.write_text(json.dumps(frames(case)), encoding="utf-8")
-    result = replay.game(name, "--map", "d1_trainstation_02", "--width", "1024",
+    burst = [replay.OUT / f"{name}-{i}.png" for i in range(1, 13)]
+    for image in burst:
+        image.unlink(missing_ok=True)
+    result = replay.game(name, "--timescale", "1", "--map", "d1_trainstation_02", "--width", "1024",
                          "--height", "768", "--movement-script", str(path),
                          "--capture-live", "--capture-burst", "12")
     sample = result.sample("animation")["gameplay"]
@@ -36,8 +39,7 @@ def run(case, aa, suffix):
     expected = "reload" if case.endswith("reload") else "fire"
     replay.holds("authored animation", sample["viewmodel"]["animation"].startswith(expected))
     replay.holds("no GPU errors", "ERROR" not in result.log)
-    counts = [artifact_count(p) for p in [result.capture] + [
-        replay.OUT / f"{name}-{i}.png" for i in range(1, 13)]]
+    counts = [artifact_count(p) for p in [result.capture, *burst]]
     return {"lost_coverage": max(x for x, _, _ in counts),
             "valid_edges": max(z for _, _, z in counts)}
 
@@ -50,7 +52,7 @@ def main():
     replay.OUT.mkdir(parents=True, exist_ok=True)
     replay.build()
     replay.stage()
-    shader = replay.GAME / "bevy-assets/shaders/weapon_blur.wgsl"
+    shader = replay.GAME / "bevy-assets/shaders/weapon_blur.wesl"
     original = shader.read_text(encoding="utf-8")
     hook = "    let alpha = min(coverage/normalization,1.0);"
     probe = '''
@@ -60,16 +62,18 @@ def main():
         return vec4(0.0,1.0,0.0,1.0);
     }
 '''
-    replay.holds("edge coverage hook", hook in original)
+    normalization = "let normalization = max(valid_taps,1.0);"
+    replay.holds("edge coverage hook", original.count(hook) == 1)
+    replay.holds("edge control hook", original.count(normalization) == 1)
     instrumented = original.replace(hook, hook + probe, 1)
     results = {}
     try:
-        shader.write_text(instrumented.replace("let normalization = max(valid_taps,1.0);",
-                                               "let normalization = f32(count);", 1))
+        shader.write_text(instrumented.replace(normalization, "let normalization = f32(count);", 1),
+                          encoding="utf-8")
         rejected = run("smg", "x4", "negative")
         replay.holds("old divisor loses real clipped-weapon coverage", rejected["lost_coverage"] > 100, rejected)
         results["negative_control"] = rejected
-        shader.write_text(instrumented)
+        shader.write_text(instrumented, encoding="utf-8")
         for case in ("smg", "smg_reload", "shotgun", "shotgun_reload"):
             for aa in ("none", "x4"):
                 result = run(case, aa, "fixed")
@@ -77,7 +81,7 @@ def main():
                 replay.expect("coverage lost to offscreen samples", result["lost_coverage"], 0)
                 results[f"{case}_{aa}"] = result
     finally:
-        shader.write_text(original)
+        shader.write_text(original, encoding="utf-8")
     (replay.OUT / "counts.json").write_text(json.dumps(results, indent=2))
     print("weapon clipped-edge checks passed")
 

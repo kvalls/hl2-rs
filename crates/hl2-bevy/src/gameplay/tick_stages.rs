@@ -285,25 +285,7 @@ impl Gameplay {
             viewer,
             TICK,
         );
-        for request in std::mem::take(&mut self.scene.entity_makers.requests) {
-            let child = self
-                .create_from_template_angles(
-                    request.source,
-                    request.origin,
-                    request.angles,
-                    request.preserve_name,
-                    physics,
-                )
-                .ok();
-            if let (Some(child), velocity) = (child, request.velocity)
-                && velocity != Vec3::ZERO
-            {
-                physics.add_entity_velocity(child, velocity, Vec3::ZERO);
-            }
-            let mut makers = std::mem::take(&mut self.scene.entity_makers);
-            makers.adopt(&mut self.scene, &request, child);
-            self.scene.entity_makers = makers;
-        }
+        self.fulfill_entity_makers(physics);
         // env_headcrabcanister flights, landings and crab ejections.
         hl2_simulation::headcrab_canisters::tick(
             &self.world,
@@ -338,34 +320,6 @@ impl Gameplay {
                 physics.add_spawned_instance(&self.world, &instance);
             }
         }
-    }
-
-    /// One crab leaving a landed canister: a copy of the class's pool template at the
-    /// attachment, falling to the ground (SDK HeadcrabCanisterSpawnHeadcrabThink).
-    fn spawn_canister_crab(
-        &mut self,
-        request: &hl2_simulation::headcrab_canisters::CrabRequest,
-        physics: &mut Physics,
-    ) {
-        let template = hl2_simulation::ai::spawn::templates(&self.world, request.class)
-            .first()
-            .copied();
-        let Some(template) = template else {
-            self.scene.canisters.diagnostics.missing_template += 1;
-            return;
-        };
-        let flags = self.world.entities[template]
-            .get("spawnflags")
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(0)
-            | hl2_simulation::npc_makers::SF_NPC_FALL_TO_GROUND;
-        let _ = self.create_from_template(
-            template,
-            request.origin,
-            request.yaw,
-            &[("spawnflags", flags.to_string())],
-            physics,
-        );
     }
 
     pub(super) fn tick_projectiles_and_aim(

@@ -322,7 +322,7 @@ impl Inventory {
         scene: &mut Scene,
         physics: &Physics,
         eye: Vec3,
-        direction: Vec3,
+        direction: crate::autoaim::PlayerAim<'_>,
     ) {
         let time = scene.time;
         if self.ammo(&weapon.ammo_type) <= 0 {
@@ -343,7 +343,9 @@ impl Inventory {
             return;
         }
         self.next_attack = time + 0.5;
-        let forward = direction.normalize_or_zero();
+        let forward = direction
+            .resolve(world, scene, physics, eye, &self.active)
+            .normalize_or_zero();
         let (right, up) = basis(forward);
         let muzzle = eye + forward * 12. + right * 6. - up * 3.;
         // A grace period (non-solid) only when the first 128 units are clear.

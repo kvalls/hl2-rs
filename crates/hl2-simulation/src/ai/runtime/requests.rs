@@ -712,6 +712,12 @@ impl AiRuntime {
                 }
             })
         };
+        // Match GatherConditions: the per-spawn disposition wins over map rules.
+        if target == PLAYER {
+            if let Some(&d) = self.allegiances.get(&subject) {
+                return d;
+            }
+        }
         if let Some(&d) = self.relationship_overrides.get(&(subject, target)) {
             return d;
         }
