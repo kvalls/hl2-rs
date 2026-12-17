@@ -1,5 +1,9 @@
 # Design
 
+## NPC scripting state (2026-12-17)
+
+Ground every gate in Source SDK `CAI_BaseNPC` (`IsInAScript`): the `StartScripting`/`StopScripting` inputs set it, AUTO_PVS sleep waits for it, `CAI_PlayerAlly::IsOkToSpeak` refuses ally speech while it holds unless `EnableSpeakWhileScripting` was sent. Keep the two flags on the scene state beside `scripted_by` (map I/O sets them; the AI runtime reads them in sleep and speech). Gate only behaviors HL2-RS implements today: auto-PVS sleep (and the after-seen transition) and player-ally speech. Weapon holster/pickup, player-push reactions, get-off-companion and scripted NPC interactions have no HL2-RS counterpart yet, so their gates stay inert and are recorded as such. Alyx in the lab (`d1_eli_02`) is scripted this way; the unsupported-input count for `StartScripting` in packaged captures is the before/after measure. Verify with simulation regressions (sleep blocked while scripting, speech blocked and re-enabled, StopScripting restores) plus a packaged lab capture; native comparison **not tested**.
+
 ## Launcher impacts (2026-12-17)
 
 The launcher missiles sweep against physics colliders, but player movement
