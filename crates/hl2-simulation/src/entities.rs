@@ -418,6 +418,8 @@ pub struct Scene {
     pub phys_impacts: Vec<usize>,
     /// Set by the host: a dead player no longer takes damage (m_takedamage).
     pub player_dead: bool,
+    /// A flying player has no solid hull for launcher impacts.
+    pub player_noclip: bool,
     /// `player_weaponstrip` stripped the player this tick (`Some(true)` removes suit and armor).
     pub strip_player: Option<bool>,
     /// `trigger_weapon_strip` stripped the player's weapons this tick (preserving suit/ammo).

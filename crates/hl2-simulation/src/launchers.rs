@@ -2,8 +2,9 @@
 //! invisible point that fires path-following missiles (`CGrenadePathfollower`)
 //! along `path_corner` chains. Inputs queue on `Scene::launcher_inputs` and
 //! run in [`tick`]; missile spawns queue on `Scene::launcher_shots` for the
-//! host's projectile spawn. Homing uses explicit targets. Sense-based
-//! acquisition, launch smoke and trails are deferred (docs/DESIGN.md).
+//! host's projectile spawn. Explicit enemies take precedence over hostile
+//! map relationships. Launch smoke and trails are deferred (docs/DESIGN.md).
+use crate::ai::{relationships::Disposition, runtime::AiRuntime};
 use crate::entities::{named, number, Scene};
 use crate::projectiles::{ProjectileKind, ProjectileSpawn};
 use glam::Vec3;
@@ -16,6 +17,66 @@ const SF_LAUNCHER_CHECK_LOS: u32 = 1 << 16;
 const REST_TIME: f64 = 3.0;
 /// GRENADE_PF_TOLERANCE: path-corner advance radius (grenade_pathfollower.cpp).
 const CORNER_TOLERANCE: f32 = 300.0;
+
+/// A launcher has CLASS_NONE. Only authored hostility supplies automatic targets.
+pub struct Targets<'a> {
+    pub physics: &'a crate::physics::Physics,
+    pub ai: &'a AiRuntime,
+    pub player: Option<Vec3>,
+}
+
+impl Targets<'_> {
+    fn acquire(&self, scene: &Scene, id: usize, launcher: &Launcher) -> Option<usize> {
+        let origin = scene.states[id].origin;
+        let from = origin + Vec3::Z * (0.2 * launcher.launch_speed);
+        self.ai
+            .relationship_overrides
+            .range((id, 0)..=(id, usize::MAX))
+            .filter_map(|(&(_, target), disposition)| {
+                if *disposition != Disposition::HT || target == id {
+                    return None;
+                }
+                let to = if target == usize::MAX {
+                    if scene.player_dead || scene.player_noclip || self.ai.ignore_player {
+                        return None;
+                    }
+                    self.player?
+                } else {
+                    let state = scene.states.get(target)?;
+                    if !state.collides()
+                        || state.ai_sleeping
+                        || !self.ai.actors.contains_key(&target)
+                    {
+                        return None;
+                    }
+                    state.origin
+                };
+                let distance = origin.distance(to);
+                if !(launcher.min_range..=launcher.max_range).contains(&distance) {
+                    return None;
+                }
+                if launcher.check_los {
+                    let delta = to - from;
+                    // The player sentinel also represents world hits. Never exclude it.
+                    let ignored = if target == usize::MAX {
+                        &[][..]
+                    } else {
+                        std::slice::from_ref(&target)
+                    };
+                    if self
+                        .physics
+                        .bullet_ray(from, delta.try_normalize()?, delta.length(), ignored)
+                        .is_some_and(|hit| hit.position.distance(to) > 0.01)
+                    {
+                        return None;
+                    }
+                }
+                Some((target, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct Diagnostics {
@@ -105,7 +166,7 @@ impl Launchers {
         &mut self,
         world: &World,
         scene: &mut Scene,
-        physics: &crate::physics::Physics,
+        targets: &Targets<'_>,
         id: usize,
         input: &str,
         enemy: Option<usize>,
@@ -134,7 +195,7 @@ impl Launchers {
                 if launcher.path_corner.is_some() {
                     self.launch(world, scene, id, None, REST_TIME);
                 } else {
-                    self.think_one(world, scene, physics, id, true);
+                    self.think_one(world, scene, targets, id, true);
                 }
             }
             _ => {}
@@ -251,52 +312,31 @@ impl Launchers {
         self.launchers.get_mut(&id).unwrap().next_attack = scene.time + rest;
     }
 
-    /// One 0.1 s think: fire at the explicit enemy when in range.
+    /// Range and LOS belong to enemy acquisition. Scripted enemies bypass it.
     fn think_one(
         &mut self,
         world: &World,
         scene: &mut Scene,
-        physics: &crate::physics::Physics,
+        targets: &Targets<'_>,
         id: usize,
         force: bool,
     ) {
-        let launcher = &self.launchers[&id];
-        if scene.states[id].killed
-            || (!force
-                && (!launcher.on
-                    || scene.time < launcher.next_think
-                    || scene.time <= launcher.next_attack))
+        let launcher = self.launchers.get_mut(&id).expect("registered launcher");
+        if scene.states[id].killed || (!force && (!launcher.on || scene.time < launcher.next_think))
         {
             return;
         }
-        let Some(enemy) = launcher.enemy else {
+        launcher.next_think = scene.time + 0.1;
+        if !force && scene.time < launcher.next_attack {
+            return;
+        }
+        let explicit = launcher
+            .enemy
+            .filter(|&e| e == usize::MAX || scene.states.get(e).is_some_and(|s| !s.killed));
+        let Some(enemy) = explicit.or_else(|| targets.acquire(scene, id, launcher)) else {
             return;
         };
-        if enemy != usize::MAX && scene.states.get(enemy).is_none_or(|s| s.killed) {
-            return;
-        }
-        let origin = scene.states[id].origin;
-        if enemy != usize::MAX && !force {
-            let dist = origin.distance(scene.states[enemy].origin);
-            if dist < launcher.min_range || dist > launcher.max_range {
-                return;
-            }
-            if launcher.check_los {
-                let from = origin + Vec3::Z * (0.2 * launcher.launch_speed);
-                let to = scene.states[enemy].origin;
-                let delta = to - from;
-                if let Some(dir) = delta.try_normalize() {
-                    let blocked = physics
-                        .bullet_ray(from, dir, delta.length(), &[])
-                        .is_some_and(|hit| hit.entity != enemy);
-                    if blocked {
-                        return;
-                    }
-                }
-            }
-        }
         let delay = launcher.launch_delay;
-        self.launchers.get_mut(&id).unwrap().next_think = scene.time + 0.1;
         let before = scene.launcher_shots.len();
         self.launch(world, scene, id, Some(enemy), delay);
         if scene.launcher_shots.len() > before {
@@ -304,15 +344,13 @@ impl Launchers {
         }
     }
 
-    fn tick(&mut self, world: &World, scene: &mut Scene, physics: &crate::physics::Physics) {
+    fn tick(&mut self, world: &World, scene: &mut Scene, targets: &Targets<'_>) {
         for (id, input, enemy) in std::mem::take(&mut scene.launcher_inputs) {
-            self.input(world, scene, physics, id, &input, enemy);
+            self.input(world, scene, targets, id, &input, enemy);
         }
         let mut next = self.launchers.keys().next().copied();
         while let Some(id) = next {
-            // Homing launchers also think-fire; path launchers fire through
-            // the think only with an explicit enemy (FireOnce is immediate).
-            self.think_one(world, scene, physics, id, false);
+            self.think_one(world, scene, targets, id, false);
             next = self.launchers.range(id + 1..).next().map(|(&id, _)| id);
         }
     }
@@ -342,9 +380,9 @@ pub fn missile_models(world: &World) -> Vec<String> {
 }
 
 /// One host tick of `npc_launcher` (after the scene tick's inputs).
-pub fn tick(world: &World, scene: &mut Scene, physics: &crate::physics::Physics) {
+pub fn tick(world: &World, scene: &mut Scene, targets: Targets<'_>) {
     let mut launchers = std::mem::take(&mut scene.launchers);
-    launchers.tick(world, scene, physics);
+    launchers.tick(world, scene, &targets);
     scene.launchers = launchers;
 }
 
@@ -429,9 +467,18 @@ mod tests {
     }
 
     fn run(world: &World, scene: &mut Scene, physics: &Physics, ticks: usize) {
+        let ai = AiRuntime::new(world, None);
         for _ in 0..ticks {
             scene.time += 0.015;
-            tick(world, scene, physics);
+            tick(
+                world,
+                scene,
+                Targets {
+                    physics,
+                    ai: &ai,
+                    player: None,
+                },
+            );
         }
     }
 
@@ -659,6 +706,150 @@ mod tests {
         scene.tick(&world, Vec3::ZERO, 0.015);
         assert!(scene.states[1].killed);
         run(&world, &mut scene, &physics, 1);
+        assert_eq!(scene.launcher_shots.len(), 1);
+    }
+
+    #[test]
+    fn both_launcher_missiles_hit_the_player_before_crossing_the_hull() {
+        use crate::projectiles::{Attacker, Ballistics, DamageTarget, Projectiles};
+        let world = world();
+        for kind in [ProjectileKind::Homer, ProjectileKind::PathMissile] {
+            for (crouched, noclip, dead) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+            ] {
+                let mut scene = Scene::new(&world);
+                scene.player_noclip = noclip;
+                scene.player_dead = dead;
+                let mut physics = Physics::new(&world);
+                let mut shots = Projectiles::default();
+                let mut shot = ProjectileSpawn::basic(
+                    kind,
+                    Vec3::new(-40., 0., 55.),
+                    Vec3::X * 6000.,
+                    0.,
+                    Ballistics {
+                        damage: 50.,
+                        radius: 64.,
+                        mass: 1.,
+                        lifetime: 2.,
+                    },
+                );
+                shot.gravity_scale = 0.;
+                shots.spawn_npc(shot, 1, &mut scene).unwrap();
+                scene.time = 0.015;
+                let hits = shots.tick(
+                    &world,
+                    &mut scene,
+                    &mut physics,
+                    Vec3::ZERO,
+                    crouched,
+                    0.015,
+                );
+                if crouched || noclip || dead {
+                    assert!(hits.is_empty());
+                    assert_eq!(shots.active.len(), 1);
+                    continue;
+                }
+                let hit = hits
+                    .iter()
+                    .find(|d| d.target == DamageTarget::Player)
+                    .expect("a missile crossing the standing player must detonate");
+                assert_eq!(hit.attacker, Attacker::Entity(1));
+                assert!(hit.origin.x < -15. && hit.amount > 0.);
+                assert!(shots.active.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_wall_before_the_player_gets_the_impact() {
+        let mut world = world();
+        let mut wall = ground();
+        wall.planes[0].distance = 140.;
+        wall.planes[1].distance = -130.;
+        wall.planes[4].distance = 220.;
+        world.brushes.push(wall);
+        let mut physics = Physics::new(&world);
+        physics.tick(0.015);
+        let mut scene = Scene::new(&world);
+        scene.launcher_inputs.push((1, "fireonce".into(), None));
+        run(&world, &mut scene, &physics, 1);
+        let (owner, shot) = scene.launcher_shots.pop().unwrap();
+        let mut shots = crate::projectiles::Projectiles::default();
+        shots.spawn_npc(shot, owner, &mut scene).unwrap();
+        let hits = shots.tick(
+            &world,
+            &mut scene,
+            &mut physics,
+            Vec3::new(170., 0., 60.),
+            false,
+            0.5,
+        );
+        assert!(
+            (shots.effects[0].position.x - 130.).abs() < 0.1,
+            "{:?}",
+            shots.effects[0].position
+        );
+        assert!(!hits
+            .iter()
+            .any(|h| h.target == crate::projectiles::DamageTarget::Player));
+    }
+
+    #[test]
+    fn authored_hostility_obeys_range_and_cover_but_scripted_enemies_override_them() {
+        let mut world = world();
+        let mut wall = ground();
+        wall.planes[0].distance = 410.;
+        wall.planes[1].distance = -400.;
+        wall.planes[4].distance = 300.;
+        world.brushes.push(wall);
+        let physics = Physics::new(&world);
+        let mut ai = AiRuntime::new(&world, None);
+        ai.relationship_overrides.insert((1, 4), Disposition::HT);
+        ai.relationship_overrides
+            .insert((1, usize::MAX), Disposition::HT);
+        let targets = |x| Targets {
+            physics: &physics,
+            ai: &ai,
+            player: Some(Vec3::X * x),
+        };
+        let mut scene = Scene::new(&world);
+        scene.launcher_inputs.push((1, "loscheckon".into(), None));
+        tick(&world, &mut scene, targets(3000.));
+        assert!(scene.launcher_shots.is_empty());
+        scene.time = 0.2;
+        tick(&world, &mut scene, targets(1000.));
+        assert!(
+            scene.launcher_shots.is_empty(),
+            "wall also blocks sight to the player"
+        );
+        scene.time = 0.4;
+        tick(&world, &mut scene, targets(200.));
+        assert_eq!(scene.launcher_shots.len(), 1);
+        scene.time = 7.;
+        scene.states[4].origin = Vec3::X * 3000.;
+        scene
+            .launcher_inputs
+            .push((1, "setenemyentity".into(), Some(4)));
+        tick(&world, &mut scene, targets(3000.));
+        assert_eq!(scene.launcher_shots.len(), 2);
+    }
+
+    #[test]
+    fn acquiring_an_enemy_waits_for_the_next_launcher_check() {
+        let world = world();
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        run(&world, &mut scene, &physics, 1);
+        scene
+            .launcher_inputs
+            .push((1, "setenemyentity".into(), Some(4)));
+        run(&world, &mut scene, &physics, 1);
+        assert!(scene.launcher_shots.is_empty());
+        run(&world, &mut scene, &physics, 7);
         assert_eq!(scene.launcher_shots.len(), 1);
     }
 

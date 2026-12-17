@@ -236,7 +236,7 @@
    164
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   188
+   184
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126
@@ -306,7 +306,7 @@
   "hl2-advanced-options": 62,
   "hl2-bevy": 433,
   "hl2-debug": 152,
-  "hl2-simulation": 1179,
+  "hl2-simulation": 1188,
   "hl2-ui": 386,
   "modkit-core": 98,
   "source-assets": 168,

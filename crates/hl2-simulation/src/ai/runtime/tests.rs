@@ -1,6 +1,8 @@
 use super::*;
 use modkit_core::Entity;
 
+mod squad_recall;
+
 fn entity(pairs: &[(&str, &str)]) -> Entity {
     Entity {
         properties: pairs

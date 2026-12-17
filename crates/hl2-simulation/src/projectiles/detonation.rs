@@ -3,7 +3,7 @@
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
 use super::{
-    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse, Homing,
+    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse,
     Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
 };
 use crate::{
@@ -195,8 +195,7 @@ impl Projectiles {
             physics,
             damage,
         );
-        let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });
-        let mins = player_feet - Vec3::new(16., 16., 0.);
+        let (mins, maxs) = player_bounds(player_feet, player_ducked);
         let target = origin.clamp(mins, maxs);
         let amount = magnitude * (1. - origin.distance(target) / radius);
         if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
@@ -304,63 +303,11 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
     }
 }
 
-/// One path-missile tick (CGrenadePathfollower::AimThink at our tick rate):
-/// steer at the fly speed toward the current corner (300-unit advance
-/// tolerance); past the last corner the missile falls under gravity.
-/// Returns the impact normal when the missile detonates this tick.
-pub(super) fn path_missile_tick(
-    projectile: &mut Projectile,
-    scene: &mut Scene,
-    physics: &Physics,
-    dt: f32,
-) -> Option<Vec3> {
-    fly_sound_tick(projectile, scene);
-    while projectile
-        .path
-        .first()
-        .is_some_and(|c| projectile.position.distance(*c) < crate::launchers::PATH_TOLERANCE)
-    {
-        projectile.path.remove(0);
-    }
-    if let Some(corner) = projectile.path.first().copied() {
-        let to = corner - projectile.position;
-        if let Some(dir) = to.try_normalize() {
-            projectile.velocity = dir * projectile.fly_speed.max(1.);
-        }
-    } else {
-        projectile.velocity.z -= 600. * dt;
-    }
-    sweep_move(projectile, physics, dt)
-}
-
-/// The 1 s fly-sound re-emission both missile kinds share (next_think gate).
-fn fly_sound_tick(projectile: &mut Projectile, scene: &mut Scene) {
-    if scene.time >= projectile.next_think {
-        projectile.next_think = scene.time + 1.0;
-        if let Some(sound) = &projectile.fly_sound {
-            scene.sounds.push(crate::sounds::SoundRequest {
-                origin: Some(projectile.position),
-                emitter: Some(crate::sounds::projectile_emitter(projectile.id)),
-                ..sound.clone().into()
-            });
-        }
-    }
-}
-
-/// Face the velocity and sweep-move one step; the impact normal when hit.
-fn sweep_move(projectile: &mut Projectile, physics: &Physics, dt: f32) -> Option<Vec3> {
-    projectile.angles = crate::weapon_crossbow::velocity_angles(projectile.velocity);
-    let end = projectile.position + projectile.velocity * dt;
-    match physics.projectile_sweep(projectile.position, end, ProjectileHull::Sphere(4.), &[]) {
-        Some(hit) => {
-            projectile.position = hit.position;
-            Some(hit.normal)
-        }
-        None => {
-            projectile.position = end;
-            None
-        }
-    }
+pub(super) fn player_bounds(feet: Vec3, ducked: bool) -> (Vec3, Vec3) {
+    (
+        feet - Vec3::new(16., 16., 0.),
+        feet + Vec3::new(16., 16., if ducked { 36. } else { 72. }),
+    )
 }
 
 /// The world-side inputs of one combine-ball tick.
@@ -465,93 +412,6 @@ impl Projectiles {
         }
         true
     }
-}
-
-/// The homing strength/speed envelope at missile age `age` (SDK AimThink
-/// delay/ramp-up/sustain/ramp-down phases).
-fn homing_envelope(h: &Homing, age: f32) -> (f32, f32) {
-    let ramp_up_start = h.delay;
-    let sustain_start = ramp_up_start + h.ramp_up;
-    let ramp_down_start = sustain_start + h.duration;
-    let end = ramp_down_start + h.ramp_down;
-    if age < ramp_up_start {
-        (0., 0.)
-    } else if age < sustain_start {
-        let strength = h.strength * (age - ramp_up_start) / h.ramp_up.max(1e-4);
-        (strength, strength * h.speed)
-    } else if age < ramp_down_start {
-        (h.strength, h.speed)
-    } else if age < end {
-        (
-            h.strength * (1. - (age - ramp_down_start) / h.ramp_down.max(1e-4)),
-            h.speed,
-        )
-    } else {
-        (0., 0.)
-    }
-}
-
-/// One homer tick (CGrenadeHomer::AimThink at our tick rate): envelope
-/// steering toward the target eye (with the 50-unit obstacle bounce),
-/// spin impulse, gravity, then a swept move. Returns the impact normal
-/// when the missile detonates this tick.
-pub(super) fn homer_tick(
-    projectile: &mut Projectile,
-    world: &World,
-    scene: &mut Scene,
-    physics: &Physics,
-    player_feet: Vec3,
-    player_ducked: bool,
-    dt: f32,
-) -> Option<Vec3> {
-    fly_sound_tick(projectile, scene);
-    if let Some(h) = projectile.homing {
-        if let Some(target) = projectile.target {
-            let target_pos = if target == usize::MAX {
-                player_feet + Vec3::Z * if player_ducked { 36. } else { 64. }
-            } else {
-                match scene.states.get(target) {
-                    Some(state) => {
-                        state.origin
-                            + Vec3::Z * crate::ai_hull::eye_height(world.entities[target].class())
-                    }
-                    None => projectile.position,
-                }
-            };
-            let to_target = target_pos - projectile.position;
-            let dist = to_target.length();
-            let mut dir = to_target.normalize_or_zero();
-            // Primitive obstacle avoidance beyond 200 units (AimThink).
-            if dist > 200. {
-                if let Some(travel) = projectile.velocity.try_normalize() {
-                    if let Some(hit) = physics.bullet_ray(projectile.position, travel, 50., &[]) {
-                        let dot = travel.dot(hit.normal);
-                        let mut bounce = -dot * hit.normal;
-                        bounce.z = 0.;
-                        if let Some(b) = bounce.try_normalize() {
-                            dir = (dir + b).normalize_or_zero();
-                        }
-                    }
-                }
-            }
-            let age = (scene.time - h.launched_at).max(0.) as f32;
-            let (strength, target_speed) = homing_envelope(&h, age);
-            if strength > 0. {
-                let cur_dir = projectile.velocity.normalize_or_zero();
-                let cur_speed = projectile.velocity.length();
-                let blended = (dir * strength + cur_dir * (1. - strength)).normalize_or_zero();
-                projectile.velocity = blended * target_speed.max(cur_speed);
-            }
-        }
-        if h.spin_magnitude > 0. {
-            let phase = h.spin_speed * scene.time as f32 + h.spin_offset;
-            projectile.velocity.x += h.spin_magnitude * phase.sin();
-            projectile.velocity.y += h.spin_magnitude * phase.cos();
-            projectile.velocity.z -= h.spin_magnitude * phase.cos();
-        }
-    }
-    projectile.velocity.z -= projectile.gravity * 600. * dt;
-    sweep_move(projectile, physics, dt)
 }
 
 /// One frag-grenade tick (extracted from `tick`): fuse blips, then VPhysics

@@ -8,6 +8,7 @@ use glam::Vec3;
 
 pub mod detonation;
 mod effects;
+mod launcher;
 pub use effects::{Effect, EffectKind};
 use modkit_core::World;
 use serde::Serialize;
@@ -237,7 +238,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => 0.,
             ProjectileKind::RpgMissile => 4.,
             ProjectileKind::BugBait => 2.,
-            ProjectileKind::PathMissile | ProjectileKind::Homer => 4.,
+            ProjectileKind::PathMissile | ProjectileKind::Homer => 0.,
         }
     }
 }
@@ -580,17 +581,13 @@ impl Projectiles {
                         alive = false;
                     }
                 }
-                ProjectileKind::PathMissile => {
-                    detonated = detonation::path_missile_tick(&mut projectile, scene, physics, dt);
-                }
-                ProjectileKind::Homer => {
-                    detonated = detonation::homer_tick(
+                ProjectileKind::PathMissile | ProjectileKind::Homer => {
+                    detonated = launcher::tick(
                         &mut projectile,
                         world,
                         scene,
                         physics,
-                        player_feet,
-                        player_ducked,
+                        (player_feet, player_ducked),
                         dt,
                     );
                 }

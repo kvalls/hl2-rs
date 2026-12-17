@@ -1,5 +1,27 @@
 # Design
 
+## Launcher impacts (2026-12-17)
+
+The launcher missiles sweep against physics colliders, but player movement
+uses its own hull. Check a single step crossing the full hull, ducking,
+an intervening wall and an absent player. Compare the two entry fractions
+and use the existing detonation path at the first contact. Keep scripted
+FireOnce separate from the launcher's 0.1 s automatic think cadence.
+Follow Source SDK `game/server/hl2/npc_launcher.cpp` for the distinction
+between an explicitly supplied enemy and target acquisition. Limit discovery
+to hostile map relationships. Verify range, occlusion and scripted overrides.
+
+## Transient squad orders (2026-12-17)
+
+Reproduce a single order on `d3_c17_10a`, wait in place and move away
+after the order expires. Compare member positions with the same inputs
+before and after. Follow Source SDK `game/server/hl2/npc_citizen17.cpp`
+and `hl2_player.cpp` for the 5 s grace period, 2.5 s review cadence,
+movement, sight and recent threats. Keep the timer with the shared order.
+Use the representative's actual route status, existing sight queries
+and enemy memory. Exercise timing, visibility, combat and explicit recall
+in simulation. Keep normal follow and combat scheduling independent.
+
 ## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
 
 Trace the new behavior across simulation, presentation and input, including
@@ -4250,14 +4272,18 @@ FOLLOW. SEND resolves the goal from the eye trace
 (`CommanderFindGoal` shape: aimed NPC origin, else the ground point
 under the aimed surface; sky/no-hit denies with `HL2Player.UseDeny`),
 sets every commandable member's command goal, and anchors autosummon.
-Members stay at the command point on arrival until recalled. Transient autosummon is the simplified far-from-anchor
-recall on the 2.5 s cadence. Deferred: TargetOrder entity semantics,
-per-member valid-goal adjustment (shared goal here), autosummon
-enemy/visibility tests, order speech, +USE toggle behind
+Members hold the point until recalled. On a 2.5 s cadence, the representative's
+active approach can extend the 5 s grace period. After grace, approaching
+the visible point, breaking sight beyond 240 units, moving beyond 480 units
+or waiting another 10 s can trigger recall. A hostile tracking the player,
+squad or a vital ally within 8 s can delay it. Explicit recall bypasses
+that check. The timer is shared across the order. Deferred items include
+TargetOrder entity semantics, per-member valid-goal adjustment (shared goal
+here), order speech, +USE toggle behind
 `npc_citizen_auto_player_squad_allow_use` (default 0), and the cvars
 themselves (SDK defaults as constants). Verification: synthetic tests
 (send goal point, double-press recall, deny without squad); packaged
-SEND staging **not tested**.
+SEND and subsequent movement checked on `d3_c17_10a` on 2026-12-17.
 
 ### Slice 3: HudSquadStatus (2026-12-16)
 
@@ -4307,15 +4333,16 @@ capture passed later (2026-12-16).
 Slice 1 (pathfollower missiles): a `launchers` subsystem mirroring
 `headcrab_canisters` (queued inputs, per-entity state from keyvalues,
 0.1 s think cadence). `FireOnce` in path mode launches immediately;
-think launches need an explicit enemy (sense-based `BestEnemy` deferred
-with slice 2). The path missile follows the `path_corner` chain at
+an explicit enemy takes precedence. Without one the launcher selects the
+nearest hostile map relationship in range, applying the optional line of
+sight check. This omits full NPC sensing and threat priorities.
+The path missile follows the `path_corner` chain at
 `LaunchSpeed` (300-unit corner tolerance), explodes on touch or at the
 last corner's fall (SDK gravity hand-off approximated), with the shared
 grenade detonation (blast, scorch, shake). Missile model comes from the
 `MissileModel` keyvalue and is precached with the other projectile
-models. Deferred: homing missiles (slice 2; the one installed homer,
-d3_c17_06b, also flies them), smoke trails and launch smoke (trail
-system not yet built), fly-sound loop, spin, `damagefilter` hand-off,
+models. Remaining limitations include smoke trails, launch smoke,
+fly-sound loop timing, `damagefilter` hand-off and
 copter-parented launcher origins (hierarchy motion unfinished).
 
 Verification: synthetic tests (chain following/detonation, FireOnce
@@ -4334,6 +4361,6 @@ strength envelope blending velocity toward the target at
 `MAX(targetSpeed, currentSpeed)`, plus the spin impulse and gravity
 scale per think. Touch detonates (sky-touch removal deferred).
 Deferred as slice 1: smoke trail particle visuals and the `SmokeTrail` key, fly-sound loop fidelity beyond the 1 s
-re-emit, `damagefilter` hand-off, sense-based enemy acquisition.
+re-emit, `damagefilter` hand-off and full NPC sensing.
 Verification: synthetic tests (strength-0 straight flight, envelope
 steering into the target); packaged check **not tested**.

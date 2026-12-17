@@ -1,5 +1,23 @@
 # STATUS
 
+## Squad recall and launcher impacts (2026-12-17)
+
+Verified on `e0306f8e` with the follow-up fixes. The stationing replay now
+ends with all three citizens inside follow tolerance and the HUD in follow
+mode. A scripted `d1_eli_02` launch produced one flight and one detonation.
+[Commands and measurements](docs/validation.md#squad-recall-and-launcher-impacts-2026-12-17)
+cover the two scripts and the focused failure cases.
+
+The sphere sweep placed a thin-wall impact inside the wall even after
+physics initialization. A point ray on the same convex shape hit the far
+face. The accepted launcher path uses the original BSP planes for the
+world and queries other colliders up to that hit. This correction is local
+to launcher missiles. Other projectile types on extremely thin brushes
+are **not tested**. The prior startup warning persists. Both captures
+completed with unsupported scene inputs logged (LOOKAT target and
+Alyx StartScripting). Next, check the effect of StartScripting on the
+ordinary lab sequence. Native comparison and Windows are **not tested**.
+
 ## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
 
 The review covers 32 commits, including the initial Phong change. The

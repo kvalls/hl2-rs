@@ -1,5 +1,44 @@
 # Local validation — 2026-10-05
 
+## Squad recall and launcher impacts (2026-12-17)
+
+On macOS, Apple M1 Pro CPU/GPU, Metal, from `e0306f8e` with the follow-up fixes
+
+```sh
+cargo test --locked -p hl2-simulation --lib -- launchers::tests squad_recall
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='supply_physics spawn_at campaign hud' python3 -u scripts/checks/replays.py
+```
+
+All 15 focused tests and four shared replays passed. Four recall tests
+initially failed, as did the new high-speed contact and firing cadence
+tests. The thin-wall test measured x=136 for a sphere sweep and x=140
+for a point ray through the generated convex hull. A direct trace against
+the original brush planes reached the entrance at x=130 within 0.1 unit.
+The player behind it received no damage.
+
+Two additional muted background runs used `bin/hl2-bevy --no-setup
+--background --mute --width 1024 --height 768` with `--map`,
+`--movement-script`, `--capture` and `--report`. Inputs and reports are
+local artifacts. For reproduction use these script steps.
+
+- `d3_c17_10a` starts at eye (-4352, 6896, 64), yaw 0 and pitch -35 with
+  `loadout` at tick 1. Toggle the console at ticks 60 and 62 and issue
+  `impulse 50` at 61. At tick 1230 move the eye to (-4560, 6896, 64).
+  At tick 1470 the three distances to the player changed from
+  288.6 / 157.2 / 157.1 to 153.4 / 158.7 / 158.6 units, all inside the
+  168-unit follow tolerance. Actor 258 was still at the command point
+  near (-4271, 6896, 0) at tick 620 in both runs.
+- `d1_eli_02` starts in flight at eye (-1500, 0, -800), yaw -62 and
+  pitch -13. Open and close the console at ticks 30 and 32. At tick 31
+  issue `sv_cheats 1; ent_fire rocketlauncher_A_1 FireOnce`. The report
+  shows one path missile in flight at tick 95 near (-697, -2091, -1200),
+  one detonation by tick 480 and no duplicate through tick 1050.
+
+These are scripted checks. Direct hits on a standing player, crouching,
+noclip, target selection and combat recall were checked in simulation.
+Retail timing comparisons, ordinary gameplay and Windows are **not tested**.
+
 ## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
 
 Run `bash scripts/checks/validate.sh` for the architecture, placement,

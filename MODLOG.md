@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-17 — Fix automatic squad recall and launcher impacts
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Check approach, grace time, player movement, visibility and
+  recent enemy contacts before recalling a squad. Restore the launcher
+  think interval and distinguish scripted targets from hostile map
+  relationships. Both launcher missile types now stop at the first
+  brush, other collider or solid player hull.
+- Why — A leader could stay behind indefinitely or abandon a new order
+  immediately. A missed launcher check could repeat every tick. The
+  previous sweep could pass through the player or explode inside a wall.
+- Tested how — [Reproduction steps](docs/validation.md#squad-recall-and-launcher-impacts-2026-12-17)
+  on Apple M1 Pro CPU/GPU, macOS Metal. Four squad tests and two launcher
+  tests reproduced the old failures. Rejected sphere and convex ray hits
+  at x=136 and x=140 on a wall starting at x=130.
+- Result — All 15 focused tests passed. The leader finished 153.4 units
+  away, previously 288.6. The wall stopped the missile at its entry face.
+  Both packaged scenarios and four shared replays completed. Workspace
+  validation passed with 2,653 Rust tests (212 ignored), 164 Python tests,
+  strict Clippy, formatting, plugin selection and architecture.
+- Still broken or **not tested** — Full sensing and threat priorities,
+  individual command slots and speech remain incomplete. Matched retail
+  play, Windows and isolated performance costs are **not tested**.
+- Next — Check scripted control of Alyx in the lab sequence.
+
 ## 2026-12-17 — Review and corrections for 5d3a24a4 through 4b806ceb
 
 - Agent/model — Codex desktop, GPT-6 family. Exact IDs for the reviewer

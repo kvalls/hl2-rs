@@ -12,6 +12,8 @@ use crate::physics::Physics;
 use glam::Vec3;
 use modkit_core::World;
 
+mod autosummon;
+
 /// PLAYER_SQUADNAME (ai_basenpc.h).
 const PLAYER_SQUAD_NAME: &str = "player_squad";
 /// MAX_PLAYER_SQUAD (npc_citizen17.cpp).
@@ -56,6 +58,7 @@ impl AiRuntime {
         world: &World,
         scene: &mut Scene,
         physics: &Physics,
+        controller: &crate::npc::Controller,
         player: PlayerState,
     ) {
         let ids: Vec<usize> = self
@@ -91,7 +94,7 @@ impl AiRuntime {
             }
         }
         self.update_player_squad(world, scene, physics, player);
-        self.commander_update(scene, physics, player);
+        self.commander_update(world, scene, physics, controller, player);
     }
 
     /// CAI_Squad::AddToSquad: join in order; a later member learns the first member's
@@ -264,9 +267,6 @@ const DOUBLE_TAP_TIME: f64 = 0.25;
 /// `player_squad_transient_commands` (SDK default 1): single press sends
 /// (toggle mode follows when the cvar is off; not stored as a cvar here).
 const TRANSIENT_COMMANDS: bool = true;
-/// `player_squad_autosummon_move_tolerance` (SDK default 20, ×12): the
-/// player moving twice this far from the anchor recalls a transient squad.
-const AUTOSUMMON_MOVE_TOLERANCE: f32 = 20. * 12.;
 
 /// A queued `impulse 50` order (SDK CommanderCommand_t).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +283,7 @@ pub(super) struct CommanderState {
     last_press_at: Option<f64>,
     evaluate_at: f64,
     anchor: Vec3,
+    recall_after: f64,
     update_at: f64,
 }
 
@@ -656,9 +657,15 @@ impl AiRuntime {
 
     /// CHL2_Player::CommanderUpdate: execute a queued order once the
     /// double-tap window passes (FOLLOW immediately), else the transient
-    /// autosummon check on its 2.5 s cadence (simplified: player far from
-    /// the anchor recalls the squad; enemy/visibility tests deferred).
-    fn commander_update(&mut self, scene: &mut Scene, physics: &Physics, player: PlayerState) {
+    /// autosummon check on its 2.5 s cadence.
+    fn commander_update(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        physics: &Physics,
+        controller: &crate::npc::Controller,
+        player: PlayerState,
+    ) {
         let now = scene.time;
         if let Some(command) = self.commander.queued {
             if command == CommanderCommand::Follow
@@ -673,21 +680,20 @@ impl AiRuntime {
             }
             return;
         }
-        if !TRANSIENT_COMMANDS || now < self.commander.update_at {
+        if !TRANSIENT_COMMANDS || now < self.commander.update_at || player.dead || player.noclip {
             return;
         }
         self.commander.update_at = now + 2.5;
         let Some(rep) = self.squad_representative(scene) else {
             return;
         };
-        if self.command_goal_of(rep).is_none() {
-            return;
-        }
-        let moved = player
-            .feet
-            .truncate()
-            .distance(self.commander.anchor.truncate());
-        if moved > AUTOSUMMON_MOVE_TOLERANCE * 2. {
+        if self.should_autosummon(
+            rep,
+            scene,
+            controller,
+            &PhysicsSight { world, physics },
+            player,
+        ) {
             self.commander_execute(scene, physics, &player, CommanderCommand::Follow);
         }
     }
@@ -742,6 +748,8 @@ impl AiRuntime {
                 return;
             };
             self.commander.anchor = player.feet;
+            self.commander.recall_after = scene.time + autosummon::GRACE;
+            self.commander.update_at = scene.time;
             Some(goal)
         };
         let members: Vec<_> = self.commandable_members(scene).collect();

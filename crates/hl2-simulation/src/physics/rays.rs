@@ -186,6 +186,25 @@ impl Physics {
     ) -> Option<RayHit> {
         self.masked_ray_in(SIGHT_GROUPS, start, end, mask, keep)
     }
+    /// Point missiles need the entry face of thin brushes. Use the indexed
+    /// BSP planes directly, then check the shorter segment against non-brush
+    /// colliders. A zero contents mask skips only the static world brushes.
+    pub(crate) fn launcher_trace(&self, start: Vec3, end: Vec3) -> modkit_core::Trace {
+        let mut trace =
+            self.player_world_brushes
+                .trace(start, end, Vec3::ZERO, Vec3::ZERO, super::MASK_SOLID);
+        if trace.start_solid {
+            trace.fraction = 0.;
+        } else if let Some(hit) =
+            self.masked_ray(start, start.lerp(end, trace.fraction), 0, &|_| true)
+        {
+            trace.fraction =
+                (start.distance(hit.position) / start.distance(end)).min(trace.fraction);
+            trace.normal = hit.normal;
+        }
+        trace
+    }
+
     /// `masked_ray` restricted to `SIGHT_GROUPS` (`NPC_GROUP` excluded in the bitmask).
     pub fn filtered_sight_ray(
         &self,

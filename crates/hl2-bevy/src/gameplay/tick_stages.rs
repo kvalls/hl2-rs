@@ -25,6 +25,7 @@ impl Gameplay {
         direction: Vec3,
         fly: bool,
     ) {
+        self.scene.player_noclip = fly;
         self.selection
             .tick(&self.inventory, &self.weapons, self.scene.time);
         let actions = self.take_actions();
@@ -297,8 +298,12 @@ impl Gameplay {
         for request in std::mem::take(&mut self.scene.canisters.requests) {
             self.spawn_canister_crab(&request, physics);
         }
-        // npc_launcher missiles (path followers) spawn into the projectile world.
-        hl2_simulation::launchers::tick(&self.world, &mut self.scene, physics);
+        let targets = hl2_simulation::launchers::Targets {
+            physics,
+            ai: &self.ai,
+            player: viewer.map(|v| v.feet),
+        };
+        hl2_simulation::launchers::tick(&self.world, &mut self.scene, targets);
         for (owner, launch) in std::mem::take(&mut self.scene.launcher_shots) {
             self.projectiles.spawn_npc(launch, owner, &mut self.scene);
         }

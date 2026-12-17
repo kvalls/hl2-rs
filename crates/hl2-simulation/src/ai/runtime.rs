@@ -835,7 +835,7 @@ impl AiRuntime {
         let now = scene.time;
         self.sounds.purge(now);
         let precriminal = scene.globals.is_on("gordon_precriminal");
-        self.update_squads(world, scene, physics, player);
+        self.update_squads(world, scene, physics, controller, player);
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         let sight = PhysicsSight { physics, world };
