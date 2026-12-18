@@ -9,7 +9,7 @@ pub mod geometry;
 #[cfg(test)]
 mod tests;
 
-use format::{Descriptor, MapExtension, Panel, RoomKit};
+use format::{Descriptor, MapExtension, Opening, Panel, RoomKit};
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -20,6 +20,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/ceiling.plaster.json"),
     include_str!("../entities/reveal.concrete.json"),
     include_str!("../entities/room.basic.json"),
+    include_str!("../entities/door.plain.json"),
 ];
 
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
@@ -55,13 +56,19 @@ impl Catalog {
     pub fn panel(&self, id: &str) -> Option<&Panel> {
         match self.descriptors.get(id)? {
             Descriptor::Panel(p) => Some(p),
-            Descriptor::Room(_) => None,
+            _ => None,
+        }
+    }
+    pub fn opening(&self, id: &str) -> Option<&Opening> {
+        match self.descriptors.get(id)? {
+            Descriptor::Opening(o) => Some(o),
+            _ => None,
         }
     }
     pub fn room(&self, id: &str) -> Option<&RoomKit> {
         match self.descriptors.get(id)? {
             Descriptor::Room(r) => Some(r),
-            Descriptor::Panel(_) => None,
+            _ => None,
         }
     }
 }
@@ -91,6 +98,14 @@ impl MapExtensions {
                     .ok_or(format!("{}: unknown room kit {}", map.map, room.room))?;
             }
             for facade in &map.facades {
+                for door in &facade.doors {
+                    catalog
+                        .opening(&door.opening)
+                        .ok_or(format!("{}: unknown opening {}", facade.id, door.opening))?;
+                }
+                if !facade.openings_px.is_empty() && facade.texture_px.is_none() {
+                    return Err(format!("{}: openings_px needs texture_px", facade.id));
+                }
                 geometry::Facing::parse(&facade.normal)
                     .ok_or(format!("{}: bad normal {}", facade.id, facade.normal))?;
             }

@@ -15,9 +15,22 @@
       ],
       "cut_materials": ["tools/toolsblack"],
       "room": "station_west_room"
+    },
+    {
+      "id": "station_west_door",
+      "material": "building_template/building_trainstation_template002b",
+      "face_box": [[-3088, -912, 64], [-3072, -784, 192]],
+      "normal": "+x",
+      "doors": [{ "opening": "door.plain", "at": [-848, 0] }],
+      "cut_brushes": [
+        [[-3104, -912, 0], [-3072, -768, 64]],
+        [[-3088, -912, 64], [-3072, -784, 192]]
+      ],
+      "cut_materials": ["building_template/building_trainstation_template002j"],
+      "room": "station_west_room"
     }
   ],
   "rooms": [
-    { "id": "station_west_room", "room": "room.basic", "min": [-3424, -928, 176], "max": [-3104, -768, 464] }
+    { "id": "station_west_room", "room": "room.basic", "min": [-3424, -928, 0], "max": [-3104, -768, 464] }
   ]
 }

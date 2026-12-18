@@ -9,7 +9,8 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
 - **Recognition to geometry.** A facade's pixel openings map to the face plane through the face's own UVs (affine on a planar face; every whole texture repeat on the face is cut). Brushes are split into axis-aligned pieces around each opening (first piece in place, the rest appended). Face triangles are clipped around the opening, keeping texture and lightmap coordinates. Reveals line the opening, and the room's facade-side wall keeps the openings and gets no slab.
 - **First target.** The d1_trainstation_02 station facade on the plaza's west side: a 16-unit brush painted with a window texture over a black backing brush, with about 330 units of free space behind it. The opening rectangle comes from that material's glass mask (the base texture's alpha, its `$basealphaenvmapmask`).
 - **Validation.** Unit tests of the geometry and the composer, an owned-map test on the installed BSP, packaged captures from the plaza and from inside the room, and frame-time A/B at the plaza fixture and facing the facade.
-- **Not in scope.** Lighting the new faces (they have no lightmap), visibility data for the new space, doors, navigation, saving, and automatic recognition at load (openings are recorded in the extension file).
+- **Doorways.** `opening` descriptors placed on a facade by centre and sill cut a walkable doorway through the listed brushes. Every facade cut facing a room wall opens that wall.
+- **Not in scope.** Lighting the new faces (they have no lightmap), visibility data for the new space, door entities, navigation, saving, and automatic recognition at load (openings are recorded in the extension file).
 
 ## Water and refraction gates (2026-12-18)
 

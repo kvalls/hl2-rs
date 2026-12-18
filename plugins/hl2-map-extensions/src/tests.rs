@@ -229,3 +229,63 @@ fn quads_are_wound_like_decoded_bsp_faces() {
         }
     }
 }
+
+/// A placed doorway at the foot of the facade, through a two-brush wall, into a room at
+/// street level.
+#[test]
+fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
+    const DOOR_PANELS: &[&str] = &[
+        r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
+        r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
+        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100 }"#,
+    ];
+    let map = r#"{
+      "game": "hl2", "map": "m",
+      "facades": [{
+        "id": "door", "material": "building/window_a",
+        "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
+        "doors": [{ "opening": "d", "at": [64, 0] }],
+        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]], "room": "room"
+      }],
+      "rooms": [{ "id": "room", "room": "r", "min": [-216, 0, 0], "max": [-16, 128, 256] }]
+    }"#;
+    let extensions = MapExtensions::parse(DOOR_PANELS, &[map]).unwrap();
+    let mut world = facade_world();
+    assert!(extensions.extend("hl2", "m", &mut world) > 0);
+    // Walking through at knee height crosses no brush.
+    let knee = Vec3::new(-8., 64., 24.);
+    for brush in &world.brushes {
+        assert!(
+            !Aabb::of_brush(brush).unwrap().contains(knee),
+            "doorway blocked"
+        );
+    }
+    // The room's facade-side wall (x = -16, facing -x) leaves the doorway open.
+    let wall_area: f32 = world
+        .surfaces
+        .iter()
+        .filter(|s| s.vertices.iter().all(|v| (v.position.x + 16.).abs() < 0.01))
+        .map(|s| {
+            s.indices
+                .chunks(3)
+                .map(|t| {
+                    let p: Vec<Vec3> = t.iter().map(|&i| s.vertices[i as usize].position).collect();
+                    (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.
+                })
+                .sum::<f32>()
+        })
+        .sum();
+    assert!(
+        (wall_area - (128. * 256. - 48. * 100.)).abs() < 0.5,
+        "wall area {wall_area}"
+    );
+}
+
+#[test]
+fn unknown_door_opening_is_rejected() {
+    let bad = MAP.replace(
+        r#""room": "room""#,
+        r#""doors": [{ "opening": "nope", "at": [0, 0] }], "room": "room""#,
+    );
+    assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
+}

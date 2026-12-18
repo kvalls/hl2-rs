@@ -11,6 +11,8 @@ pub enum Descriptor {
     Panel(Panel),
     /// A room made of panels.
     Room(RoomKit),
+    /// A rectangular opening placed by size: a doorway, an arch.
+    Opening(Opening),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -22,6 +24,14 @@ pub struct Panel {
     pub thickness: f32,
     /// World units per texture repeat.
     pub repeat: f32,
+}
+
+/// A placed opening's size, in units.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Opening {
+    pub id: String,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +49,7 @@ impl Descriptor {
         match self {
             Self::Panel(p) => &p.id,
             Self::Room(r) => &r.id,
+            Self::Opening(o) => &o.id,
         }
     }
 }
@@ -67,10 +78,15 @@ pub struct Facade {
     pub face_box: Bounds,
     /// Outward axis of the face: `+x`, `-x`, `+y`, `-y`.
     pub normal: String,
-    /// Texture size in pixels, the space of `openings_px`.
-    pub texture_px: [f32; 2],
+    /// Texture size in pixels, the space of `openings_px` (needed when there are any).
+    #[serde(default)]
+    pub texture_px: Option<[f32; 2]>,
     /// Recognized openings as `[x0, y0, x1, y1]` texture pixels (y down).
+    #[serde(default)]
     pub openings_px: Vec<[f32; 4]>,
+    /// Openings placed by descriptor, such as a doorway.
+    #[serde(default)]
+    pub doors: Vec<PlacedOpening>,
     /// Axis-aligned brushes the openings go through (the face's brush, its backing).
     pub cut_brushes: Vec<Bounds>,
     /// Other materials whose faces inside the cut brushes also get the openings.
@@ -78,6 +94,14 @@ pub struct Facade {
     pub cut_materials: Vec<String>,
     /// Room the openings look into.
     pub room: Option<String>,
+}
+
+/// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
+/// and the sill along the second (for a wall facing x or y: horizontal centre, bottom height).
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlacedOpening {
+    pub opening: String,
+    pub at: [f32; 2],
 }
 
 /// A room placed behind a facade, built from a room kit.

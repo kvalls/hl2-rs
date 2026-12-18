@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: a walk-in doorway
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New `opening` descriptor kind (`entities/door.plain.json`, 56 × 112 units). Facades can now place openings by descriptor (`doors`, centre and sill) as well as recognize them from pixels (`texture_px` became optional). A room's facade-side wall now takes the openings of every facade facing it, not only the first. The d1_trainstation_02 extension cuts a doorway through the station plinth and the ground-floor window bay, and the room's floor drops to street level (z 0).
+- Why — Owner request: a door entrance into the proof-of-concept room.
+- Tested how — `cargo test -p hl2-map-extensions -- --include-ignored`: 10 tests, including a placed doorway that leaves no brush across the walk-through point and opens the room wall by exactly its area, and a rejected unknown opening. On the installed map: 37 edits, surfaces 566 → 590, brushes 1913 → 1929. Packaged macOS Metal run with a movement script from eye (-3050, -848, 64), yaw 180, forward for 220 ticks: feet x -3050 → -3408, grounded and never stuck, stopping at the room's back wall (x -3424 minus the 16-unit half-width). Capture from inside the room looking out through the doorway.
+- Result — The doorway is walkable and the room's collision holds.
+- Still broken or **not tested** — The same walk started 90 units further out (eye x -2960) stopped after 3.5 units at x -2963. No world brush (solid or clip) covers that point, and the entity responsible was not identified, so reaching the door from the plaza on foot is **not tested**. The doorway has no door entity. The outside capture of the doorway was lost to the pause menu (the window lost focus).
+- Next — Identify the entity that blocks the plaza approach. Add a door entity, auto-recognized openings, and multi-room kits.
+
 ## 2026-12-18 — Map extensions proof of concept (branch orbitalman/map-extension-poc)
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
