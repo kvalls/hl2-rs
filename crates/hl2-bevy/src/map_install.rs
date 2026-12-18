@@ -161,12 +161,16 @@ pub(crate) fn install_map(
     rendering::ropes::install(loaded.ropes, initial_poses, filtering, commands);
     laps.mark("ropes");
     drop_elsewhere::<sky::Sky>(commands);
-    commands.insert_resource(sky::Sky::new(
-        loaded.bsp,
-        loaded.world.background_camera.clone(),
-        loaded.sky.as_ref(),
-        loaded.volume_fog,
-    ));
+    let opened = loaded.world.opened.clone();
+    commands.insert_resource(
+        sky::Sky::new(
+            loaded.bsp,
+            loaded.world.background_camera.clone(),
+            loaded.sky.as_ref(),
+            loaded.volume_fog,
+        )
+        .with_opened(opened),
+    );
     effects::adopt(loaded.effects.sprites, commands);
     audio::deferred::stage(commands, loaded.pending_audio);
     let extension_vfs = loaded.vfs.clone();
@@ -204,7 +208,7 @@ fn insert_runtime_loaders(
 ) {
     commands.insert_resource(
         visibility::SourceVisibility::new(loaded.bsp.visibility_index(), no_pvs)
-            .with_open_regions(loaded.world.unvisited.clone()),
+            .with_open_regions(loaded.world.opened.clone()),
     );
     commands.insert_resource(rendering::FlexModels(loaded.flexes.clone()));
     commands.insert_resource(runtime_props::RuntimeProps::new(loaded.vfs.clone()));

@@ -43,7 +43,7 @@ pub struct SourceVisibility {
     reused: usize,
     listed: usize,
     /// Boxes a world extension opened in what the visibility data calls solid (Source units).
-    open: Vec<[glam::Vec3; 2]>,
+    open: Vec<modkit_core::OpenedRegion>,
 }
 impl SourceVisibility {
     pub fn new(index: anyhow::Result<VisibilityIndex>, disabled: bool) -> Self {
@@ -70,7 +70,7 @@ impl SourceVisibility {
     }
     /// Draws touching one of `open` (extension-made space the visibility data does not know)
     /// are never culled. Retail maps pass none, so the test costs nothing there.
-    pub fn with_open_regions(mut self, open: Vec<[glam::Vec3; 2]>) -> Self {
+    pub fn with_open_regions(mut self, open: Vec<modkit_core::OpenedRegion>) -> Self {
         self.open = open;
         self
     }
@@ -162,10 +162,9 @@ enum Answer {
 }
 
 /// Whether bounds `center ± extent` overlap one of `open`.
-fn touches(open: &[[glam::Vec3; 2]], (center, extent): (glam::Vec3, glam::Vec3)) -> bool {
-    open.iter().any(|[min, max]| {
-        (center - extent).cmple(*max).all() && (center + extent).cmpge(*min).all()
-    })
+fn touches(open: &[modkit_core::OpenedRegion], (center, extent): (glam::Vec3, glam::Vec3)) -> bool {
+    open.iter()
+        .any(|r| r.overlaps(center - extent, center + extent))
 }
 
 /// Whether a draw with bounds `center ± extent` (Source units) is outside every view row.
@@ -387,7 +386,11 @@ mod tests {
     }
     #[test]
     fn draws_touching_an_opened_region_are_never_culled_by_pvs() {
-        let open = [[glam::Vec3::new(0., 0., 0.), glam::Vec3::new(10., 10., 10.)]];
+        let open = [modkit_core::OpenedRegion {
+            min: glam::Vec3::ZERO,
+            max: glam::Vec3::splat(10.),
+            anchor: glam::Vec3::splat(20.),
+        }];
         let at = |c: f32| (glam::Vec3::splat(c), glam::Vec3::ONE);
         assert!(touches(&open, at(5.)) && touches(&open, at(10.5)));
         assert!(!touches(&open, at(12.)) && !touches(&[], at(5.)));

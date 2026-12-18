@@ -134,6 +134,30 @@ pub struct Brush {
     pub planes: Vec<Plane>,
     pub contents: u32,
 }
+/// A box (Source units) a world extension opened where the map's visibility data says solid.
+/// Draws touching it are never culled by that data, and an eye inside it reads the map's leaf
+/// data (such as which skies show) at `anchor`, a point in the open space it looks onto.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenedRegion {
+    pub min: Vec3,
+    pub max: Vec3,
+    pub anchor: Vec3,
+}
+impl OpenedRegion {
+    pub fn contains(&self, point: Vec3) -> bool {
+        point.cmpge(self.min).all() && point.cmple(self.max).all()
+    }
+    pub fn overlaps(&self, min: Vec3, max: Vec3) -> bool {
+        min.cmple(self.max).all() && max.cmpge(self.min).all()
+    }
+    /// Where to read leaf data for `eye`: the anchor of the first region holding it.
+    pub fn leaf_point(regions: &[Self], eye: Vec3) -> Vec3 {
+        regions
+            .iter()
+            .find(|r| r.contains(eye))
+            .map_or(eye, |r| r.anchor)
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct World {
     #[serde(default)]
@@ -155,10 +179,10 @@ pub struct World {
     pub ladder_brushes: Vec<Brush>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water_brushes: Vec<Brush>,
-    /// Boxes (Source units) that a world extension opened in space the map's visibility data
-    /// calls solid: draws touching one are never culled by that data. Empty for a retail map.
+    /// Space a world extension opened where the map's visibility data says solid. Empty for a
+    /// retail map.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unvisited: Vec<[Vec3; 2]>,
+    pub opened: Vec<OpenedRegion>,
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,

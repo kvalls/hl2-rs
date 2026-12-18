@@ -32,6 +32,8 @@ pub struct Sky {
     frames_2d: u64,
     frames_3d: u64,
     error: Option<String>,
+    /// Extension-opened space, whose eye reads sky flags at its anchor (the leaf there is solid).
+    opened: Vec<modkit_core::OpenedRegion>,
 }
 pub(crate) fn scaled_eye(b: &modkit_core::BackgroundCamera, eye: glam::Vec3) -> glam::Vec3 {
     b.origin + eye / b.scale
@@ -40,7 +42,7 @@ pub(crate) fn scaled_eye(b: &modkit_core::BackgroundCamera, eye: glam::Vec3) -> 
 impl Sky {
     /// Evaluate at the effects camera, which can differ from the player during an intro.
     pub(crate) fn sun_layers(&self, eye: glam::Vec3) -> (bool, Option<glam::Vec3>) {
-        let visible = self.bsp.sky_visibility(eye).unwrap_or_default();
+        let visible = self.sky_at(eye).unwrap_or_default();
         let miniature = self
             .background
             .as_ref()
@@ -71,7 +73,16 @@ impl Sky {
         Self { volume_fog,bsp, background, faces: sky.map_or(serde_json::Value::Null, |s| serde_json::json!({
             "name":s.name,"faces":s.faces.iter().map(|f|serde_json::json!({"suffix":f.suffix,"texture":f.texture,
             "width":f.image.width,"height":f.image.height,"uv_transform":f.transform.rows()})).collect::<Vec<_>>()
-        })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None }
+        })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None, opened: Vec::new() }
+    }
+    pub fn with_opened(mut self, opened: Vec<modkit_core::OpenedRegion>) -> Self {
+        self.opened = opened;
+        self
+    }
+    /// Which skies the leaf at `eye` shows; an eye in extension-opened space reads its anchor.
+    fn sky_at(&self, eye: glam::Vec3) -> anyhow::Result<SkyVisibility> {
+        self.bsp
+            .sky_visibility(modkit_core::OpenedRegion::leaf_point(&self.opened, eye))
     }
     pub fn bounds_in_pvs(
         &self,
@@ -239,7 +250,7 @@ pub fn present(
         return;
     };
     let eye = glam::Vec3::from_array(bevy_to_source(world_transform.translation).to_array());
-    sky.visible = match sky.bsp.sky_visibility(eye) {
+    sky.visible = match sky.sky_at(eye) {
         Ok(v) => v,
         Err(e) => {
             if sky.error.is_none() {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
-use modkit_core::{Surface, Vertex};
+use modkit_core::{OpenedRegion, Surface, Vertex};
 
 fn vertex(position: Vec3, uv: Vec2) -> Vertex {
     Vertex {
@@ -287,14 +287,14 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
     assert_eq!(door.get("origin"), Some("-8 42 50"));
     assert_eq!(door.get("angles"), Some("0 0 0"));
     assert_eq!(door.get("model"), Some("models/door.mdl"));
-    // The doorway and the room are opened to visibility, so neither is culled as solid.
-    let open = |p: Vec3| {
-        world
-            .unvisited
-            .iter()
-            .any(|[a, b]| p.cmpge(*a).all() && p.cmple(*b).all())
-    };
-    assert!(open(Vec3::new(-8., 64., 50.)) && open(Vec3::new(-100., 64., 128.)));
+    // The doorway and the room are opened to visibility, so neither is culled as solid, and an
+    // eye in either reads leaf data (the sky) 16 units outside the doorway's middle.
+    let outside = Vec3::new(16., 64., 50.);
+    for eye in [Vec3::new(-8., 64., 50.), Vec3::new(-100., 64., 128.)] {
+        assert_eq!(OpenedRegion::leaf_point(&world.opened, eye), outside);
+    }
+    let street = Vec3::new(100., 64., 50.);
+    assert_eq!(OpenedRegion::leaf_point(&world.opened, street), street);
 }
 
 #[test]

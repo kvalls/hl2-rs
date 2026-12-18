@@ -5,7 +5,7 @@ use crate::Catalog;
 use crate::format::{Facade, MapExtension, Panel, Room};
 use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
-use modkit_core::{Entity, Surface, Vertex, World};
+use modkit_core::{Entity, OpenedRegion, Surface, Vertex, World};
 
 const SOLID: u32 = 1;
 
@@ -32,9 +32,16 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
         edits += place_entities(facade, &cut, catalog, world);
-        // The map's visibility data calls the opened space solid.
-        let opened = cut.holes.iter().map(|&h| hole_box(&cut, h));
-        world.unvisited.extend(opened.map(|b| [b.min, b.max]));
+        // The map's visibility data calls the opened space solid: each hole reads it from just
+        // outside the facade.
+        for &hole in &cut.holes {
+            let b = hole_box(&cut, hole);
+            world.opened.push(OpenedRegion {
+                min: b.min,
+                max: b.max,
+                anchor: outside(&cut, hole),
+            });
+        }
         if let Some(panel) = reveal {
             edits += line_openings(&cut, panel, world);
         }
@@ -49,11 +56,34 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
             .map(|(_, c)| c)
             .collect();
         edits += build_room(room, catalog, &cuts, world);
-        world
-            .unvisited
-            .push([Vec3::from(room.min), Vec3::from(room.max)]);
+        // A room reads the map's leaf data outside its first opening.
+        if let Some(anchor) = cuts
+            .first()
+            .and_then(|c| c.holes.first().map(|&h| outside(c, h)))
+        {
+            world.opened.push(OpenedRegion {
+                min: Vec3::from(room.min),
+                max: Vec3::from(room.max),
+                anchor,
+            });
+        }
     }
     edits
+}
+
+/// A point 16 units outside the facade, in front of the middle of `hole`.
+fn outside(cut: &Cut, hole: Rect) -> Vec3 {
+    let (a, b) = cut.facing.tangents();
+    let centre = (hole.min + hole.max) / 2.;
+    let mut point = Vec3::ZERO;
+    (point[a], point[b]) = (centre.x, centre.y);
+    let face = if cut.facing.sign > 0. {
+        cut.depth.1
+    } else {
+        cut.depth.0
+    };
+    point[cut.facing.axis] = face + 16. * cut.facing.sign;
+    point
 }
 
 fn matches(material: &str, wanted: &str) -> bool {

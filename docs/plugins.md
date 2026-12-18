@@ -102,7 +102,7 @@ Remote and scripted commands still execute through their regular paths.
 | `hl2_ui::config::StoredExtensions` | `video.extensions`, `video.advanced.extensions`, top-level `extensions` (settings of no Options section) | Plugin settings saved beside core fields; unknown keys survive, so old files keep their format |
 | `hl2_bevy::extensions::RuntimeExtension` | `Application::runtime` | Input, UI, presentation, loading, map and config lifecycle, remote console chat, replay events, reports |
 | `Application::install` | `fn(&mut App)` | Bevy systems, render nodes and resources |
-| `modkit_core::world_extension::WorldExtension` | `Application::world` | Edits to a decoded map on the loading worker, before gameplay, physics and draws are derived; space it opens where the map's visibility data says solid goes in `World::unvisited`, and the host never PVS-culls draws touching it |
+| `modkit_core::world_extension::WorldExtension` | `Application::world` | Edits to a decoded map on the loading worker, before gameplay, physics and draws are derived; space it opens where the map's visibility data says solid goes in `World::opened` (`OpenedRegion`: box and an anchor outside); the host never PVS-culls draws touching it, and an eye inside reads sky flags at the anchor |
 
 Runtime extensions are in place before startup settings are applied, so `startup` and the first `level_target` reach them. Their state belongs to the instance; do not add mutable globals.
 

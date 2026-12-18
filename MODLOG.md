@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: sky from inside opened rooms
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `World::unvisited` became `World::opened: Vec<OpenedRegion>`: each region keeps its box plus an anchor point in the open space it looks onto. The extension puts each anchor 16 units outside the facade, in front of the hole's middle; a room uses its first opening's anchor. `Sky` (`with_opened`) reads the BSP leaf sky flags at the anchor while the eye is inside a region. PVS culling uses the same regions.
+- Why — Owner report: the sky turned black when looking out from inside the room. The sky choice reads the camera leaf's sky flags, and the room lies in a solid leaf with none, so no sky was drawn.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -p modkit-core`, plus the hl2-bevy `visibility` and `sky` tests. The doorway test now checks that an eye in the doorway or the room reads at the anchor, and that a street eye reads in place.
+  - A packaged macOS run (Use, walk in, look up at the window, 473 frames) reports `sky.frames_2d` and `frames_3d` 473 each. The capture shows sky through the upper window.
+- Result — The sky shows from inside.
+- Still broken or **not tested** — Fog, ambient sound and other leaf-driven state inside the room still read the solid leaf. Windows and the replay suite are **not tested**.
+- Next — A reusable framed window with breakable glass.
+
 ## 2026-12-18 — Map extensions: a door in the doorway
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
