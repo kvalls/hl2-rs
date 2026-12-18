@@ -110,6 +110,8 @@ pub struct Context<'a> {
 /// The executable supplies selected implementations and Bevy plugin registration.
 #[derive(Default)]
 pub struct Application {
+    /// Map extensions applied to each decoded map before it is used (`WorldExtension`).
+    pub world: Vec<std::sync::Arc<dyn modkit_core::world_extension::WorldExtension>>,
     pub ui: hl2_ui::extensions::Extensions,
     pub runtime: Vec<Box<dyn RuntimeExtension>>,
     pub install: Vec<fn(&mut App)>,

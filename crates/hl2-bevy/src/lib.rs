@@ -151,6 +151,8 @@ struct Options {
     pub(crate) script_weapons: std::collections::BTreeSet<String>,
     /// NPC weapons requested by the startup `--movement-script` for selective preloading.
     pub(crate) script_npc_weapons: std::collections::BTreeSet<String>,
+    /// Selected map extensions, run on the loading worker for every map.
+    pub(crate) world_extensions: Vec<Arc<dyn modkit_core::world_extension::WorldExtension>>,
     /// Subsystem isolation flags from CLI arguments.
     pub isolation: crate::isolation::Isolation,
     /// Persisted user configuration.
@@ -287,6 +289,7 @@ pub fn run(application: extensions::Application) -> Result<()> {
     let mut config = hl2_ui::config::Config::load_or_default();
     application.ui.prepare_config(&mut config);
     let mut options = Options::parse(config)?;
+    options.world_extensions = application.world;
     let (target, mounted_vfs) = startup::target_map(&options)?;
     let loaded = startup::load_stub(&options.game, &target.game, mounted_vfs)?;
     let summary = launch::MapSummary::of(&loaded);

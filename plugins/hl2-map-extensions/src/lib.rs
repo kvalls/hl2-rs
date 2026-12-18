@@ -1,0 +1,113 @@
+//! Map extensions (optional, non-retail): per-map files that cut recognized facade openings
+//! and compose rooms behind them from reusable building-block descriptors.
+//!
+//! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
+
+mod compose;
+pub mod format;
+pub mod geometry;
+#[cfg(test)]
+mod tests;
+
+use format::{Descriptor, MapExtension, Panel, RoomKit};
+use modkit_core::World;
+use modkit_core::world_extension::WorldExtension;
+use std::collections::BTreeMap;
+
+const DESCRIPTORS: &[&str] = &[
+    include_str!("../entities/wall.plaster.json"),
+    include_str!("../entities/floor.wood.json"),
+    include_str!("../entities/ceiling.plaster.json"),
+    include_str!("../entities/reveal.concrete.json"),
+    include_str!("../entities/room.basic.json"),
+];
+
+const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
+
+/// Building-block descriptors by id.
+#[derive(Default)]
+pub struct Catalog {
+    descriptors: BTreeMap<String, Descriptor>,
+}
+
+impl Catalog {
+    pub fn parse(sources: &[&str]) -> Result<Self, String> {
+        let mut descriptors = BTreeMap::new();
+        for source in sources {
+            let d: Descriptor =
+                serde_json::from_str(source).map_err(|e| format!("descriptor: {e}"))?;
+            if descriptors.insert(d.id().to_owned(), d.clone()).is_some() {
+                return Err(format!("duplicate descriptor {}", d.id()));
+            }
+        }
+        let catalog = Self { descriptors };
+        for d in catalog.descriptors.values() {
+            if let Descriptor::Room(kit) = d {
+                for part in [&kit.floor, &kit.ceiling, &kit.walls, &kit.reveal] {
+                    catalog
+                        .panel(part)
+                        .ok_or(format!("room {} names unknown panel {part}", kit.id))?;
+                }
+            }
+        }
+        Ok(catalog)
+    }
+    pub fn panel(&self, id: &str) -> Option<&Panel> {
+        match self.descriptors.get(id)? {
+            Descriptor::Panel(p) => Some(p),
+            Descriptor::Room(_) => None,
+        }
+    }
+    pub fn room(&self, id: &str) -> Option<&RoomKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Room(r) => Some(r),
+            Descriptor::Panel(_) => None,
+        }
+    }
+}
+
+/// The plugin's contributor: the built-in descriptors and map files.
+pub struct MapExtensions {
+    catalog: Catalog,
+    maps: Vec<MapExtension>,
+}
+
+impl MapExtensions {
+    pub fn builtin() -> Result<Self, String> {
+        Self::parse(DESCRIPTORS, MAPS)
+    }
+    pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
+        let catalog = Catalog::parse(descriptors)?;
+        let maps = maps
+            .iter()
+            .map(|m| {
+                serde_json::from_str::<MapExtension>(m).map_err(|e| format!("map extension: {e}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for map in &maps {
+            for room in &map.rooms {
+                catalog
+                    .room(&room.room)
+                    .ok_or(format!("{}: unknown room kit {}", map.map, room.room))?;
+            }
+            for facade in &map.facades {
+                geometry::Facing::parse(&facade.normal)
+                    .ok_or(format!("{}: bad normal {}", facade.id, facade.normal))?;
+            }
+        }
+        Ok(Self { catalog, maps })
+    }
+}
+
+impl WorldExtension for MapExtensions {
+    fn id(&self) -> &str {
+        "hl2-map-extensions"
+    }
+    fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
+        self.maps
+            .iter()
+            .filter(|m| m.game.eq_ignore_ascii_case(game) && m.map.eq_ignore_ascii_case(map))
+            .map(|m| compose::apply(m, &self.catalog, world))
+            .sum()
+    }
+}

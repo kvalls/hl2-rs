@@ -40,7 +40,7 @@ Options:
       --no-focus                      Launch window without requesting input focus (for unattended test runs)
       --no-pvs                        Disable BSP potential visible set (PVS) occlusion culling
       --no-setup                      Fail with an error instead of opening setup if installation is missing
-      --plugins <list>                Build and run with these comma-separated plugins, or none (advanced-options, debug-tools; default: the last selection, at first both)
+      --plugins <list>                Build and run with these comma-separated plugins, or none (advanced-options, debug-tools, map-extensions; default: the last selection, at first both)
       --pitch <degrees>               Set initial camera pitch angle in degrees (requires --map)
       --position <x> <y> <z>          Set initial camera spawn coordinates (requires --map)
       --profile                       Record CPU stage execution timings in the run report

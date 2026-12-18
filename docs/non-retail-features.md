@@ -423,3 +423,7 @@ checks (`status`, disk headroom, idle GPU sample), profiling builds (`stages`,
 captures under `artifacts/perf-traces/`, macOS `xctrace` / `sample` recording,
 automated trace/waste/resource/GPU analysis with safe raw-trace pruning, and
 restoring the everyday non-trace build (`restore`).
+
+## Map extensions (proof of concept)
+
+Off by default; build with `--plugins advanced-options,debug-tools,map-extensions`. The `hl2-map-extensions` plugin applies `maps/<map>_ext.json` files to their map when it loads. A file lists facades whose texture shows windows as pixels, with the recognized openings in texture pixels, plus the rooms to build behind them. Rooms are composed from `entities/*.json` descriptors: panels (installed material, thickness, texture repeat) and room kits. The only extension so far opens one station window on the d1_trainstation_02 plaza into a plaster room. Fly in with F2. The new faces have no baked lighting. Design: docs/DESIGN.md, "Map extensions proof of concept".

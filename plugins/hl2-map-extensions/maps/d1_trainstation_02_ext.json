@@ -1,0 +1,23 @@
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "facades": [
+    {
+      "id": "station_west_window",
+      "material": "building_template/building_trainstation_template002b",
+      "face_box": [[-3088, -912, 192], [-3072, -784, 448]],
+      "normal": "+x",
+      "texture_px": [512, 512],
+      "openings_px": [[188, 82, 324, 471]],
+      "cut_brushes": [
+        [[-3088, -912, 192], [-3072, -784, 448]],
+        [[-3104, -928, 192], [-3088, -768, 576]]
+      ],
+      "cut_materials": ["tools/toolsblack"],
+      "room": "station_west_room"
+    }
+  ],
+  "rooms": [
+    { "id": "station_west_room", "room": "room.basic", "min": [-3424, -928, 176], "max": [-3104, -768, 464] }
+  ]
+}

@@ -54,8 +54,9 @@ LAYERS = {
     "hl2-bevy": {"modkit-core", "source-assets", "source-ui", "hl2-simulation", "hl2-ui"},
     # Plugins consume core contracts; only the application selects them.
     "hl2-debug": {"modkit-core", "source-assets", "source-ui", "hl2-simulation", "hl2-ui", "hl2-bevy"},
+    "hl2-map-extensions": {"modkit-core", "source-assets"},
     "hl2-advanced-options": {"modkit-core", "source-assets", "source-ui", "hl2-ui", "hl2-bevy"},
-    "hl2rs": {"hl2-bevy", "hl2-debug", "hl2-advanced-options"},
+    "hl2rs": {"hl2-bevy", "hl2-debug", "hl2-advanced-options", "hl2-map-extensions"},
 }
 # External crate -> the only workspace crates that may depend on it directly.
 ONLY_IN = {

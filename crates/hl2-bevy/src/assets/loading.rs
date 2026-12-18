@@ -58,6 +58,7 @@ pub(crate) struct LoadMode {
     pub extra_npc_classes: std::collections::BTreeSet<String>,
     pub extra_weapons: std::collections::BTreeSet<String>,
     pub extra_npc_weapons: std::collections::BTreeSet<String>,
+    pub world_extensions: Vec<Arc<dyn modkit_core::world_extension::WorldExtension>>,
 }
 
 pub fn load_with_progress(
@@ -133,7 +134,7 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         model_report,
         weapon_models,
         decal_errors,
-    } = prepare_world(&bsp, &vfs, map, config, &mut timing, &mut mode)?;
+    } = prepare_world(&bsp, &vfs, (game, map), config, &mut timing, &mut mode)?;
     progress.report(0.50, "LoadingProgress_SignonDataLocal");
     // The player weapons the map's NPCs carry load with the map, as retail creates (and
     // precaches, viewmodel included) their weapon entities then: a dropped one can be picked
@@ -327,13 +328,21 @@ struct PreparedWorld {
 fn prepare_world(
     bsp: &Bsp,
     vfs: &Vfs,
-    map: &str,
+    (game, map): (&str, &str),
     config: &hl2_ui::config::Config,
     timing: &mut Timings,
     mode: &mut LoadMode,
 ) -> Result<PreparedWorld> {
     mode.cancel.check()?;
     let mut world = bsp.world(map).context("decode Source world")?;
+    for (id, edits) in modkit_core::world_extension::apply_world_extensions(
+        &mode.world_extensions,
+        game,
+        map,
+        &mut world,
+    ) {
+        bevy::log::info!("map extension {id}: {edits} edits on {game}/{map}");
+    }
     world.warnings.extend(vfs.warnings.iter().cloned());
     normalize_bsp_render_winding(&mut world);
     // Static infodecals land on world brush faces only, before static props are merged.

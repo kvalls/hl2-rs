@@ -1,0 +1,14 @@
+[package]
+name = "hl2-map-extensions"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+modkit-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+source-assets.workspace = true

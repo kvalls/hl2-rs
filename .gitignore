@@ -49,6 +49,8 @@
 !/plugins/*/assets/ui/*.res
 !/plugins/*/assets/ui/tuning.json
 !/plugins/*/assets/display/*.json
+!/plugins/*/maps/*.json
+!/plugins/*/entities/*.json
 !/crates/**/Cargo.toml
 !/crates/**/src/**/*.rs
 !/crates/source-assets/tests/replay_coords.rs

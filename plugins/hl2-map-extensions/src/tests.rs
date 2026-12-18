@@ -1,0 +1,231 @@
+use super::*;
+use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
+use glam::{Vec2, Vec3};
+use modkit_core::{Surface, Vertex};
+
+fn vertex(position: Vec3, uv: Vec2) -> Vertex {
+    Vertex {
+        position,
+        uv,
+        color: [255; 4],
+        light_uv: uv * 0.5,
+        skin: None,
+        normal: Vec3::X,
+    }
+}
+
+/// A +x facade face at x = 0 over y 0..128, z 0..256, one texture copy, on a 16-unit brush.
+fn facade_world() -> World {
+    let corners = [(0., 0.), (128., 0.), (128., 256.), (0., 256.)];
+    let vertices = corners
+        .iter()
+        .map(|&(y, z)| vertex(Vec3::new(0., y, z), Vec2::new(y / 128., 1. - z / 256.)))
+        .collect();
+    let mut world = World::default();
+    world.surfaces.push(Surface {
+        background: false,
+        material: "maps/m/building/window_a_1_2_3".into(),
+        vertices,
+        indices: vec![0, 1, 2, 0, 2, 3],
+        lightmap: Some(0),
+        flex_source: None,
+    });
+    let wall = Aabb {
+        min: Vec3::new(-16., 0., 0.),
+        max: Vec3::new(0., 128., 256.),
+    };
+    world.brushes.push(wall.brush(1));
+    world
+        .brush_side_materials
+        .push(vec!["building/window_a".into(); 6]);
+    world
+}
+
+const PANELS: &[&str] = &[
+    r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
+    r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
+];
+
+const MAP: &str = r#"{
+  "game": "hl2", "map": "m",
+  "facades": [{
+    "id": "f", "material": "building/window_a",
+    "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x", "texture_px": [512, 512],
+    "openings_px": [[128, 128, 384, 384]],
+    "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]], "room": "room"
+  }],
+  "rooms": [{ "id": "room", "room": "r", "min": [-216, 0, 0], "max": [-16, 128, 256] }]
+}"#;
+
+#[test]
+fn builtin_data_parses_and_names_known_descriptors() {
+    MapExtensions::builtin().expect("built-in descriptors and maps");
+}
+
+#[test]
+fn unknown_room_kit_is_rejected() {
+    let bad = MAP.replace(r#""room": "r""#, r#""room": "missing""#);
+    assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
+}
+
+#[test]
+fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
+    let extensions = MapExtensions::parse(PANELS, &[MAP]).unwrap();
+    let mut world = facade_world();
+    assert_eq!(extensions.extend("hl2", "other", &mut world), 0);
+    let edits = extensions.extend("hl2", "m", &mut world);
+    assert!(edits > 0);
+    // The pixel opening 128..384 of 512 is the middle half: y 32..96, z 64..192.
+    let face = &world.surfaces[0];
+    let inside = Vec3::new(0., 64., 128.);
+    for t in face.indices.chunks(3) {
+        let c = t
+            .iter()
+            .map(|&i| face.vertices[i as usize].position)
+            .sum::<Vec3>()
+            / 3.;
+        assert!(
+            !(c.y > 32. && c.y < 96. && c.z > 64. && c.z < 192.),
+            "triangle left in the opening"
+        );
+    }
+    let area: f32 = face
+        .indices
+        .chunks(3)
+        .map(|t| {
+            let p: Vec<Vec3> = t
+                .iter()
+                .map(|&i| face.vertices[i as usize].position)
+                .collect();
+            (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.
+        })
+        .sum();
+    assert!(
+        (area - (128. * 256. - 64. * 128.)).abs() < 0.5,
+        "face area {area}"
+    );
+    // The brush became pieces around the hole, none covering its middle.
+    assert_eq!(world.brushes.len(), world.brush_side_materials.len());
+    for brush in &world.brushes {
+        let b = Aabb::of_brush(brush).unwrap();
+        assert!(
+            !(b.contains(inside) && b.min.x < 0. && b.max.x > -16.),
+            "brush still fills the opening"
+        );
+    }
+    // Reveals (4) and room panels were appended; the facade wall has no slab.
+    assert!(world.surfaces.len() > 1 + 4 + 5);
+    assert!(world.surfaces.iter().skip(1).all(|s| s.lightmap.is_none()));
+}
+
+#[test]
+fn rect_minus_covers_outer_area_once() {
+    let outer = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(10., 10.),
+    };
+    let holes = [
+        Rect {
+            min: Vec2::new(2., 2.),
+            max: Vec2::new(4., 8.),
+        },
+        Rect {
+            min: Vec2::new(6., 1.),
+            max: Vec2::new(8., 3.),
+        },
+    ];
+    let pieces = rect_minus(outer, &holes);
+    let area: f32 = pieces
+        .iter()
+        .map(|r| (r.max - r.min).x * (r.max - r.min).y)
+        .sum();
+    assert!((area - (100. - 12. - 4.)).abs() < 1e-4);
+}
+
+#[test]
+fn triangle_minus_rect_keeps_affine_uvs() {
+    let tri = [
+        vertex(Vec3::new(0., 0., 0.), Vec2::new(0., 0.)),
+        vertex(Vec3::new(0., 10., 0.), Vec2::new(1., 0.)),
+        vertex(Vec3::new(0., 0., 10.), Vec2::new(0., 1.)),
+    ];
+    let hole = Rect {
+        min: Vec2::new(1., 1.),
+        max: Vec2::new(3., 3.),
+    };
+    let pieces = triangle_minus_rect(tri, Facing::parse("+x").unwrap().tangents(), hole);
+    for v in pieces.iter().flatten() {
+        assert!(
+            (v.uv.x - v.position.y / 10.).abs() < 1e-5
+                && (v.uv.y - v.position.z / 10.).abs() < 1e-5
+        );
+    }
+}
+
+#[test]
+fn box_subtraction_and_brush_round_trip() {
+    let a = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::splat(10.),
+    };
+    let hole = Aabb {
+        min: Vec3::new(2., -1., 2.),
+        max: Vec3::new(4., 11., 4.),
+    };
+    let pieces = a.subtract(hole);
+    let volume: f32 = pieces
+        .iter()
+        .map(|p| (p.max - p.min).x * (p.max - p.min).y * (p.max - p.min).z)
+        .sum();
+    assert!((volume - (1000. - 40.)).abs() < 1e-3);
+    assert_eq!(Aabb::of_brush(&a.brush(1)), Some(a));
+}
+
+/// The built-in plaza extension finds its facade on the installed map and cuts it.
+#[test]
+#[ignore = "needs the owned installation"]
+fn owned_plaza_facade_is_found_and_cut() {
+    use source_assets::{bsp::Bsp, install, vpk::Vfs};
+    let install = install::discover().unwrap();
+    let vfs = Vfs::mount_game(&install, "hl2").unwrap();
+    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
+    let mut world = Bsp::parse(&map)
+        .unwrap()
+        .world("d1_trainstation_02")
+        .unwrap();
+    let (surfaces, brushes) = (world.surfaces.len(), world.brushes.len());
+    let edits = MapExtensions::builtin()
+        .unwrap()
+        .extend("hl2", "d1_trainstation_02", &mut world);
+    eprintln!(
+        "edits {edits}, surfaces {surfaces} -> {}, brushes {brushes} -> {}",
+        world.surfaces.len(),
+        world.brushes.len()
+    );
+    // Two cut brushes, the facade face and its backing, four reveals and the room.
+    assert!(world.brushes.len() > brushes + 2, "brushes were not split");
+    assert!(
+        world.surfaces.len() >= surfaces + 4 + 5,
+        "reveals and room missing"
+    );
+    assert_eq!(world.brushes.len(), world.brush_side_materials.len());
+}
+
+#[test]
+fn quads_are_wound_like_decoded_bsp_faces() {
+    let rect = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(10., 10.),
+    };
+    for text in ["+x", "-x", "+y", "-y", "+z", "-z"] {
+        let facing = Facing::parse(text).unwrap();
+        let q = crate::geometry::quad("m", facing, 0., rect, 64.);
+        for t in q.indices.chunks(3) {
+            let p: Vec<Vec3> = t.iter().map(|&i| q.vertices[i as usize].position).collect();
+            assert!(
+                (p[1] - p[0]).cross(p[2] - p[0]).dot(facing.normal()) < 0.,
+                "{text}"
+            );
+        }
+    }
+}

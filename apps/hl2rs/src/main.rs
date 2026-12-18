@@ -10,6 +10,7 @@ fn main() -> anyhow::Result<()> {
         not(any(
             feature = "advanced-options",
             feature = "debug-tools",
+            feature = "map-extensions",
             feature = "trace-chrome"
         )),
         allow(unused_mut)
@@ -20,6 +21,10 @@ fn main() -> anyhow::Result<()> {
     };
     #[cfg(feature = "advanced-options")]
     hl2_advanced_options::register(&mut application.ui).map_err(anyhow::Error::msg)?;
+    #[cfg(feature = "map-extensions")]
+    application.world.push(std::sync::Arc::new(
+        hl2_map_extensions::MapExtensions::builtin().map_err(anyhow::Error::msg)?,
+    ));
     #[cfg(feature = "debug-tools")]
     {
         hl2_debug::register(&mut application.ui).map_err(anyhow::Error::msg)?;

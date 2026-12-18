@@ -11,6 +11,7 @@ pub mod movement;
 pub mod step_smoothing;
 pub mod studio_decals;
 pub mod viewmodel;
+pub mod world_extension;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Vertex {

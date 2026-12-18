@@ -1,0 +1,277 @@
+//! Axis-aligned geometry for map extensions: boxes, rectangle subtraction, triangle clipping and
+//! the surfaces and brushes they become.
+
+use glam::{Vec2, Vec3};
+use modkit_core::{Brush, Plane, Surface, Vertex};
+
+/// An axis and a direction: `axis` 0..3 is x, y, z; `sign` is +1 or -1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facing {
+    pub axis: usize,
+    pub sign: f32,
+}
+
+impl Facing {
+    pub fn parse(text: &str) -> Option<Self> {
+        let sign = match text.as_bytes().first()? {
+            b'+' => 1.,
+            b'-' => -1.,
+            _ => return None,
+        };
+        let axis = match text.get(1..)? {
+            "x" => 0,
+            "y" => 1,
+            "z" => 2,
+            _ => return None,
+        };
+        Some(Self { axis, sign })
+    }
+    pub fn normal(self) -> Vec3 {
+        let mut n = Vec3::ZERO;
+        n[self.axis] = self.sign;
+        n
+    }
+    /// The two in-plane axes, in increasing order.
+    pub fn tangents(self) -> (usize, usize) {
+        match self.axis {
+            0 => (1, 2),
+            1 => (0, 2),
+            _ => (0, 1),
+        }
+    }
+}
+
+/// Axis-aligned box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aabb {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Aabb {
+    pub fn from_bounds(b: [[f32; 3]; 2]) -> Self {
+        Self {
+            min: Vec3::from_array(b[0]),
+            max: Vec3::from_array(b[1]),
+        }
+    }
+    pub fn expanded(self, by: f32) -> Self {
+        Self {
+            min: self.min - Vec3::splat(by),
+            max: self.max + Vec3::splat(by),
+        }
+    }
+    pub fn contains(self, p: Vec3) -> bool {
+        p.cmpge(self.min).all() && p.cmple(self.max).all()
+    }
+    pub fn is_empty(self) -> bool {
+        (self.max - self.min).min_element() <= 0.
+    }
+    /// The parts of `self` outside `hole` (at most six boxes; `self` when they do not overlap).
+    pub fn subtract(self, hole: Aabb) -> Vec<Aabb> {
+        let cut = Aabb {
+            min: self.min.max(hole.min),
+            max: self.max.min(hole.max),
+        };
+        if cut.is_empty() {
+            return vec![self];
+        }
+        let mut rest = self;
+        let mut pieces = Vec::new();
+        for axis in 0..3 {
+            if rest.min[axis] < cut.min[axis] {
+                let mut piece = rest;
+                piece.max[axis] = cut.min[axis];
+                pieces.push(piece);
+                rest.min[axis] = cut.min[axis];
+            }
+            if rest.max[axis] > cut.max[axis] {
+                let mut piece = rest;
+                piece.min[axis] = cut.max[axis];
+                pieces.push(piece);
+                rest.max[axis] = cut.max[axis];
+            }
+        }
+        pieces
+    }
+    /// Six outward planes, ordered -x, +x, -y, +y, -z, +z.
+    pub fn brush(self, contents: u32) -> Brush {
+        let mut planes = Vec::with_capacity(6);
+        for axis in 0..3 {
+            for sign in [-1f32, 1.] {
+                let mut normal = Vec3::ZERO;
+                normal[axis] = sign;
+                let distance = if sign > 0. {
+                    self.max[axis]
+                } else {
+                    -self.min[axis]
+                };
+                planes.push(Plane { normal, distance });
+            }
+        }
+        Brush { planes, contents }
+    }
+    /// The box of an axial brush; `None` when any plane is not axis-aligned or a side is missing.
+    pub fn of_brush(brush: &Brush) -> Option<Self> {
+        let mut min = Vec3::splat(f32::NEG_INFINITY);
+        let mut max = Vec3::splat(f32::INFINITY);
+        for plane in &brush.planes {
+            let axis = (0..3).find(|&a| plane.normal[a].abs() > 0.999)?;
+            if plane.normal[axis] > 0. {
+                max[axis] = max[axis].min(plane.distance);
+            } else {
+                min[axis] = min[axis].max(-plane.distance);
+            }
+        }
+        (min.is_finite() && max.is_finite()).then_some(Self { min, max })
+    }
+}
+
+/// A 2D rectangle in a facing's tangent coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub min: Vec2,
+    pub max: Vec2,
+}
+
+/// Clips a convex polygon to `coord(axis) * side >= limit * side` (side +1 keeps the high part).
+fn clip(poly: &[Vertex], axis: usize, limit: f32, side: f32) -> Vec<Vertex> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for (i, a) in poly.iter().enumerate() {
+        let b = &poly[(i + 1) % poly.len()];
+        let da = (a.position[axis] - limit) * side;
+        let db = (b.position[axis] - limit) * side;
+        if da >= 0. {
+            out.push(a.clone());
+        }
+        if (da >= 0.) != (db >= 0.) {
+            out.push(lerp(a, b, da / (da - db)));
+        }
+    }
+    out
+}
+
+fn lerp(a: &Vertex, b: &Vertex, t: f32) -> Vertex {
+    Vertex {
+        position: a.position.lerp(b.position, t),
+        uv: a.uv.lerp(b.uv, t),
+        light_uv: a.light_uv.lerp(b.light_uv, t),
+        color: a.color,
+        skin: None,
+        normal: a.normal,
+    }
+}
+
+/// The parts of triangle `tri` outside `hole` (tangent axes `t`), as triangles.
+pub fn triangle_minus_rect(tri: [Vertex; 3], t: (usize, usize), hole: Rect) -> Vec<[Vertex; 3]> {
+    let base = tri.to_vec();
+    let regions = [
+        clip(&base, t.0, hole.min.x, -1.),
+        clip(&base, t.0, hole.max.x, 1.),
+        clip(
+            &clip(&clip(&base, t.0, hole.min.x, 1.), t.0, hole.max.x, -1.),
+            t.1,
+            hole.min.y,
+            -1.,
+        ),
+        clip(
+            &clip(&clip(&base, t.0, hole.min.x, 1.), t.0, hole.max.x, -1.),
+            t.1,
+            hole.max.y,
+            1.,
+        ),
+    ];
+    let mut out = Vec::new();
+    for poly in regions.iter().filter(|p| p.len() >= 3) {
+        for i in 1..poly.len() - 1 {
+            out.push([poly[0].clone(), poly[i].clone(), poly[i + 1].clone()]);
+        }
+    }
+    out.retain(|t| area(t) > 1e-3);
+    out
+}
+
+fn area(t: &[Vertex; 3]) -> f32 {
+    (t[1].position - t[0].position)
+        .cross(t[2].position - t[0].position)
+        .length()
+        * 0.5
+}
+
+/// Unlit vertex at `position` with world-planar texture coordinates.
+pub fn planar_vertex(position: Vec3, facing: Facing, repeat: f32) -> Vertex {
+    let (a, b) = facing.tangents();
+    Vertex {
+        position,
+        uv: Vec2::new(position[a], -position[b]) / repeat,
+        color: [255; 4],
+        light_uv: Vec2::ZERO,
+        skin: None,
+        normal: facing.normal(),
+    }
+}
+
+/// One quad in the plane `facing.axis = at`, covering `rect`, front side toward `facing`.
+/// Wound like decoded BSP faces (clockwise seen from the front): the host flips every world
+/// surface after extensions run.
+pub fn quad(material: &str, facing: Facing, at: f32, rect: Rect, repeat: f32) -> Surface {
+    let (a, b) = facing.tangents();
+    let corner = |u: f32, v: f32| {
+        let mut p = Vec3::ZERO;
+        p[facing.axis] = at;
+        p[a] = u;
+        p[b] = v;
+        planar_vertex(p, facing, repeat)
+    };
+    let vertices = vec![
+        corner(rect.min.x, rect.min.y),
+        corner(rect.max.x, rect.min.y),
+        corner(rect.max.x, rect.max.y),
+        corner(rect.min.x, rect.max.y),
+    ];
+    let e1 = vertices[1].position - vertices[0].position;
+    let e2 = vertices[2].position - vertices[0].position;
+    let indices = if e1.cross(e2).dot(facing.normal()) < 0. {
+        vec![0, 1, 2, 0, 2, 3]
+    } else {
+        vec![0, 2, 1, 0, 3, 2]
+    };
+    Surface {
+        background: false,
+        material: material.to_owned(),
+        vertices,
+        indices,
+        lightmap: None,
+        flex_source: None,
+    }
+}
+
+/// `outer` minus every rectangle of `holes` (which must lie inside it and not overlap), as
+/// rectangles: columns between hole edges, split around the holes they cross.
+pub fn rect_minus(outer: Rect, holes: &[Rect]) -> Vec<Rect> {
+    let mut xs: Vec<f32> = vec![outer.min.x, outer.max.x];
+    xs.extend(holes.iter().flat_map(|h| [h.min.x, h.max.x]));
+    xs.sort_by(f32::total_cmp);
+    xs.dedup();
+    let mut out = Vec::new();
+    for pair in xs.windows(2) {
+        let (x0, x1) = (pair[0], pair[1]);
+        let mut ys: Vec<(f32, f32)> = holes
+            .iter()
+            .filter(|h| h.min.x <= x0 && h.max.x >= x1)
+            .map(|h| (h.min.y, h.max.y))
+            .collect();
+        ys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut y = outer.min.y;
+        for (h0, h1) in ys.into_iter().chain([(outer.max.y, outer.max.y)]) {
+            if h0 > y {
+                out.push(Rect {
+                    min: Vec2::new(x0, y),
+                    max: Vec2::new(x1, h0),
+                });
+            }
+            y = y.max(h1);
+        }
+    }
+    out
+}

@@ -1,5 +1,16 @@
 # Design
 
+## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
+
+Goal: show that a retail map can gain rooms behind its facades from data alone, as a first step toward procedurally composed buildings. Non-retail and off by default (`map-extensions` application feature).
+
+- **Core hook.** `modkit_core::world_extension::WorldExtension` edits a decoded `World` on the loading worker, right after the BSP is decoded and before gameplay, physics, materials and draws are derived from it, so added surfaces load their materials and added brushes collide with no other change. Contributors are selected in `Application::world` and reach the loader through `Options` and `LoadMode`. With none selected, the loader does one empty-slice iteration. Edits change or append, never remove or reorder, so index-keyed data (`brush_side_materials`, `surface_cubemap_probes`) stays valid. New surfaces use the decoded world's conventions (BSP winding, which the host flips afterwards).
+- **Plugin `hl2-map-extensions`.** Portable, without Bevy. `entities/*.json` holds reusable descriptors: panels (installed material, slab thickness, texture repeat) and room kits (floor, ceiling, walls, reveal panels). `maps/<map>_ext.json` holds per-map edits keyed by `(game, map)`: facades with recognized openings in texture pixels, the axial brushes those openings cut through, and rooms. Data is embedded at build time, so there is no runtime file access.
+- **Recognition to geometry.** A facade's pixel openings map to the face plane through the face's own UVs (affine on a planar face; every whole texture repeat on the face is cut). Brushes are split into axis-aligned pieces around each opening (first piece in place, the rest appended). Face triangles are clipped around the opening, keeping texture and lightmap coordinates. Reveals line the opening, and the room's facade-side wall keeps the openings and gets no slab.
+- **First target.** The d1_trainstation_02 station facade on the plaza's west side: a 16-unit brush painted with a window texture over a black backing brush, with about 330 units of free space behind it. The opening rectangle comes from that material's glass mask (the base texture's alpha, its `$basealphaenvmapmask`).
+- **Validation.** Unit tests of the geometry and the composer, an owned-map test on the installed BSP, packaged captures from the plaza and from inside the room, and frame-time A/B at the plaza fixture and facing the facade.
+- **Not in scope.** Lighting the new faces (they have no lightmap), visibility data for the new space, doors, navigation, saving, and automatic recognition at load (openings are recorded in the extension file).
+
 ## Water and refraction gates (2026-12-18)
 
 Resolve the underwater Refract overlay from the volume material and its

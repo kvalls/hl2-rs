@@ -1,0 +1,90 @@
+//! Data formats: reusable building-block descriptors (`entities/*.json`) and per-map extension
+//! files (`maps/<map>_ext.json`). Descriptors name installed materials and sizes only, never assets.
+
+use serde::Deserialize;
+
+/// A reusable building block, composed into rooms by id.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Descriptor {
+    /// A flat slab: wall, floor or ceiling.
+    Panel(Panel),
+    /// A room made of panels.
+    Room(RoomKit),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Panel {
+    pub id: String,
+    /// Installed material path without `materials/` and `.vmt`.
+    pub material: String,
+    /// Collision slab thickness behind the visible face, in units (0: visible face only).
+    pub thickness: f32,
+    /// World units per texture repeat.
+    pub repeat: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct RoomKit {
+    pub id: String,
+    pub floor: String,
+    pub ceiling: String,
+    pub walls: String,
+    /// Panel for the sides of openings cut through existing walls.
+    pub reveal: String,
+}
+
+impl Descriptor {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Panel(p) => &p.id,
+            Self::Room(r) => &r.id,
+        }
+    }
+}
+
+/// Axis-aligned box as `[min, max]`, in map units.
+pub type Bounds = [[f32; 3]; 2];
+
+/// Edits for one map, identified by `(game, map)`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MapExtension {
+    pub game: String,
+    pub map: String,
+    #[serde(default)]
+    pub facades: Vec<Facade>,
+    #[serde(default)]
+    pub rooms: Vec<Room>,
+}
+
+/// A wall face whose texture shows windows or doors as pixels; recognized openings are cut through.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Facade {
+    pub id: String,
+    /// Material of the face (a map's cubemap-patched copy matches by its base name).
+    pub material: String,
+    /// Box enclosing the face.
+    pub face_box: Bounds,
+    /// Outward axis of the face: `+x`, `-x`, `+y`, `-y`.
+    pub normal: String,
+    /// Texture size in pixels, the space of `openings_px`.
+    pub texture_px: [f32; 2],
+    /// Recognized openings as `[x0, y0, x1, y1]` texture pixels (y down).
+    pub openings_px: Vec<[f32; 4]>,
+    /// Axis-aligned brushes the openings go through (the face's brush, its backing).
+    pub cut_brushes: Vec<Bounds>,
+    /// Other materials whose faces inside the cut brushes also get the openings.
+    #[serde(default)]
+    pub cut_materials: Vec<String>,
+    /// Room the openings look into.
+    pub room: Option<String>,
+}
+
+/// A room placed behind a facade, built from a room kit.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Room {
+    pub id: String,
+    pub room: String,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}

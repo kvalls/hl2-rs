@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions proof of concept (branch orbitalman/map-extension-poc)
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New core hook `modkit_core::world_extension::WorldExtension`, run on the loading worker after BSP decode, selected through `Application::world`. New off-by-default plugin `hl2-map-extensions` (application feature `map-extensions`) with reusable `entities/*.json` descriptors and `maps/d1_trainstation_02_ext.json`. The plugin cuts the recognized window opening through the station facade's face and brushes, lines it, and builds a plaster room with a wooden floor behind it. The build scripts accept the new plugin name.
+- Why — Owner request: a proof of concept for map extension files and procedurally composed rooms, built from original data only.
+- Tested how — `cargo test -p hl2-map-extensions` (8 tests: rectangle and box subtraction, triangle clipping keeps affine UVs, BSP winding, composer on a synthetic facade, data validation). `cargo test -p modkit-core world_extension` with a fake contributor. `cargo test -p hl2-map-extensions -- --ignored` on the installed d1_trainstation_02: 27 edits, surfaces 566 → 584, brushes 1913 → 1926, brush materials still parallel. Packaged macOS Metal captures from the plaza and from inside the room (artifacts/map-extension-poc). Packaged frame-time A/B (Apple M1 Pro, 1280×720, uncapped, muted, 900 frames, two runs each, plugin-on runs first): plaza fixture (eye -2330 -2272 60, yaw 0) means 4.14/4.05 ms on vs 3.93/3.96 ms off; facing the facade (-2760 -848 300, yaw 180) 3.56/3.65 ms on vs 3.39/3.36 ms off.
+- Result — The room renders with installed materials, and the cut opening shows the plaza from inside and the room from outside. The face's texture repeats twice, so the opening is cut twice.
+- Still broken or **not tested** — The frame-time difference (+0.15 to +0.23 ms) was measured once in one order and is not attributed. The added surfaces have no visibility data and may draw every frame. The new faces have no lightmap. There are no doors and no way in without flight. Collision inside the room, navigation, saves, Windows, and runs with the plugin alone (no other plugins) are **not tested**. The replay suite was not run.
+- Next — Performance is set aside for the proof of concept (owner, 2026-12-18). Add door openings and a walkable entrance. Generate openings from the recognition tool instead of recording them by hand.
+
 ## 2026-12-18 — Underwater distortion and masked refraction
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

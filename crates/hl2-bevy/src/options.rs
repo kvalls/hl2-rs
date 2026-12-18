@@ -89,6 +89,7 @@ impl Options {
             script_npc_classes: std::collections::BTreeSet::new(),
             script_weapons: std::collections::BTreeSet::new(),
             script_npc_weapons: std::collections::BTreeSet::new(),
+            world_extensions: Vec::new(),
             isolation: Default::default(),
             config,
         }

@@ -2856,6 +2856,7 @@ dependencies = [
  "hl2-advanced-options",
  "hl2-bevy",
  "hl2-debug",
+ "hl2-map-extensions",
 ]
 
 [[package]]
@@ -2895,6 +2896,17 @@ dependencies = [
  "serde_json",
  "source-assets",
  "source-ui",
+]
+
+[[package]]
+name = "hl2-map-extensions"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "modkit-core",
+ "serde",
+ "serde_json",
+ "source-assets",
 ]
 
 [[package]]

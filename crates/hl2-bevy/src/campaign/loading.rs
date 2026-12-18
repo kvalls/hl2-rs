@@ -160,6 +160,7 @@ pub(super) fn spawn_worker(
         extra_weapons.extend(game.inventory.owned.keys().cloned());
     }
     let draw_options = (options.cpu_skinning, options.world_partition);
+    let world_extensions = options.world_extensions.clone();
     super::assets::work::Work::spawn("hl2-owned-map-loader", move |cancel| {
         let geometry_cancel = cancel.clone();
         let mut loaded = crate::assets::loading::load(
@@ -181,6 +182,7 @@ pub(super) fn spawn_worker(
                 extra_npc_classes,
                 extra_weapons,
                 extra_npc_weapons,
+                world_extensions,
             },
         )?;
         geometry_cancel.check()?;
