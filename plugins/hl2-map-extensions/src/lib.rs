@@ -7,18 +7,22 @@
 #[cfg(feature = "bevy")]
 pub mod bevy;
 mod building;
-mod check;
 pub mod command;
 mod compose;
 mod edits;
 mod fixtures;
 pub mod format;
+pub mod layout;
 pub use hl2_map_edit::geometry;
 mod links;
 mod live;
 #[cfg(test)]
 mod live_tests;
+mod lower;
+#[cfg(test)]
+mod lower_tests;
 mod placed;
+mod plan;
 #[cfg(test)]
 mod tests;
 
@@ -192,7 +196,8 @@ impl Library {
             .collect::<Result<Vec<_>, _>>()?;
         for map in &parsed {
             for building in &map.buildings {
-                check::building(building, &catalog)?;
+                lower::building(building, &catalog)
+                    .map_err(|e| format!("{}: {e}", map.file_name()))?;
             }
             for (i, edit) in map.brushes.iter().enumerate() {
                 hl2_map_edit::edit::check(edit)

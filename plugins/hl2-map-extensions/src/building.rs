@@ -4,10 +4,11 @@
 
 use crate::Catalog;
 use crate::fixtures::{self, Lighting};
-use crate::format::{Building, InteriorDoor, Panel, PlacedOpening, RoomFixture, RoomKit};
+use crate::format::{Panel, RoomKit};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
 use crate::links;
 use crate::placed::{Frame, place_opening};
+use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
 use glam::{Vec2, Vec3};
 use modkit_core::World;
 
@@ -39,6 +40,7 @@ struct Shell<'a> {
     id: &'a str,
     storey: usize,
     inner: Aabb,
+    panels: &'a Panels,
     fixtures: &'a [RoomFixture],
     holes: Vec<(Facing, Rect)>,
 }
@@ -65,6 +67,7 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
                     min: Vec2::from(room.min).extend(storey.floor),
                     max: Vec2::from(room.max).extend(storey.ceiling),
                 },
+                panels: &room.panels,
                 fixtures: &room.fixtures,
                 holes: Vec::new(),
             });
@@ -81,8 +84,7 @@ pub fn build(
     catalog: &Catalog,
     world: &mut World,
 ) -> usize {
-    let (Some(reveal), Some(walls)) = (catalog.panel(&kit.reveal), catalog.panel(&kit.walls))
-    else {
+    let Some(reveal) = catalog.panel(&kit.reveal) else {
         return 0;
     };
     let first = world.surfaces.len();
@@ -111,34 +113,22 @@ pub fn build(
         .iter()
         .map(|s| (s.floor, s.ceiling))
         .collect();
-    edits += open_cutouts(&cutouts, &floors, &mut shells, (reveal, walls), world);
+    edits += open_cutouts(&cutouts, &floors, &mut shells, (reveal, catalog), world);
     let mut occluders = Vec::new();
     for (s, storey) in building.storeys.iter().enumerate() {
-        let floor = storey.floor_panel.as_deref().unwrap_or(&kit.floor);
-        let ceiling = storey.ceiling_panel.as_deref().unwrap_or(&kit.ceiling);
-        let (Some(floor), Some(ceiling)) = (catalog.panel(floor), catalog.panel(ceiling)) else {
-            continue;
-        };
         for (n, door) in storey.doors.iter().enumerate() {
             let name = format!("{}_door_{s}_{n}", building.id);
-            let kit = (kit, reveal, floor);
             edits += interior_door(
                 door,
                 (s, storey.floor, name),
-                kit,
+                (kit, reveal),
                 catalog,
                 &mut shells,
                 world,
             );
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
-            let panels = ShellPanels {
-                floor,
-                ceiling,
-                walls,
-                slab: kit.slab,
-            };
-            edits += build_shell(shell, &panels, facades, world, &mut occluders);
+            edits += build_shell(shell, (kit.slab, catalog), facades, world, &mut occluders);
         }
     }
     let levels: Vec<Level> = shells
@@ -182,7 +172,7 @@ fn open_cutouts(
     cutouts: &[Cutout],
     floors: &[(f32, f32)],
     shells: &mut [Shell],
-    (reveal, walls): (&Panel, &Panel),
+    (reveal, catalog): (&Panel, &Catalog),
     world: &mut World,
 ) -> usize {
     let mut edits = 0;
@@ -209,8 +199,12 @@ fn open_cutouts(
             };
             for axis in 0..2 {
                 for (sign, at) in [(1., hole.min[axis]), (-1., hole.max[axis])] {
-                    let on_wall = at <= room.min[axis] || at >= room.max[axis];
-                    let panel = if on_wall { walls } else { reveal };
+                    // Along one of the room's walls the hole's side is that wall's panel.
+                    let low = at <= room.min[axis];
+                    let wall = (low || at >= room.max[axis])
+                        .then(|| catalog.panel(&shell.panels.wall(axis, low).0))
+                        .flatten();
+                    let panel = wall.unwrap_or(reveal);
                     let facing = Facing { axis, sign };
                     world
                         .surfaces
@@ -229,7 +223,7 @@ fn open_cutouts(
 fn interior_door(
     door: &InteriorDoor,
     (storey, floor, name): (usize, f32, String),
-    (kit, reveal, sill): (&RoomKit, &Panel, &Panel),
+    (kit, reveal): (&RoomKit, &Panel),
     catalog: &Catalog,
     shells: &mut [Shell],
     world: &mut World,
@@ -238,9 +232,14 @@ fn interior_door(
     let (Some(a), Some(b)) = (find(&door.rooms[0]), find(&door.rooms[1])) else {
         return 0;
     };
-    let Some(opening) = catalog.opening(&door.opening) else {
+    // The sill shows the first room's floor.
+    let (Some(opening), Some(sill)) = (
+        catalog.opening(&door.opening),
+        catalog.panel(&shells[a].panels.floor),
+    ) else {
         return 0;
     };
+    let bottom = floor + door.sill;
     let (ra, rb) = (shells[a].inner, shells[b].inner);
     // The axis the rooms face each other across, and the direction from the first room.
     let Some((axis, sign)) = (0..2).find_map(|axis| {
@@ -260,8 +259,8 @@ fn interior_door(
         (ra.min[axis], rb.max[axis])
     };
     let hole = Rect {
-        min: Vec2::new(door.at - opening.width / 2., floor),
-        max: Vec2::new(door.at + opening.width / 2., floor + opening.height),
+        min: Vec2::new(door.at - opening.width / 2., bottom),
+        max: Vec2::new(door.at + opening.width / 2., bottom + opening.height),
     };
     shells[a].holes.push((Facing { axis, sign: -sign }, hole));
     shells[b].holes.push((Facing { axis, sign }, hole));
@@ -298,7 +297,7 @@ fn interior_door(
             .push(box_face(&panel.material, facing, at, gap, panel.repeat));
     }
     let mut threshold = gap;
-    (threshold.min.z, threshold.max.z) = (floor - kit.slab, floor);
+    (threshold.min.z, threshold.max.z) = (bottom - kit.slab, bottom);
     world.brushes.push(threshold.brush(SOLID));
     world
         .brush_side_materials
@@ -309,24 +308,17 @@ fn interior_door(
     };
     let slot = PlacedOpening {
         opening: door.opening.clone(),
-        at: [door.at, floor],
+        at: [door.at, bottom],
     };
     5 + place_opening(&slot, (&frame, &name), catalog, world)
 }
 
-/// The panels of one storey's rooms and the slab thickness under floors and over ceilings.
-struct ShellPanels<'a> {
-    floor: &'a Panel,
-    ceiling: &'a Panel,
-    walls: &'a Panel,
-    slab: f32,
-}
-
-/// A room's six faces, inward, minus their holes; and a slab outside each (walls the
-/// thickness of their panel), cut around the holes, except where a facade's brushes stand.
+/// A room's six faces, inward, minus their holes; and a slab outside each (`slab` under the
+/// floor and over the ceiling, walls their own thickness), cut around the holes, except where
+/// a facade's brushes stand.
 fn build_shell(
     shell: &Shell,
-    panels: &ShellPanels,
+    (slab_thickness, catalog): (f32, &Catalog),
     facades: &[FacadeCut],
     world: &mut World,
     occluders: &mut Vec<Aabb>,
@@ -340,10 +332,17 @@ fn build_shell(
             } else {
                 inner.max[axis]
             };
-            let (panel, thickness) = match (axis, sign > 0.) {
-                (2, true) => (panels.floor, panels.slab),
-                (2, false) => (panels.ceiling, panels.slab),
-                _ => (panels.walls, panels.walls.thickness),
+            let panels = shell.panels;
+            let (id, thickness) = match (axis, sign > 0.) {
+                (2, true) => (&panels.floor, slab_thickness),
+                (2, false) => (&panels.ceiling, slab_thickness),
+                (_, low) => {
+                    let (id, thickness) = panels.wall(axis, low);
+                    (id, *thickness)
+                }
+            };
+            let Some(panel) = catalog.panel(id) else {
+                continue;
             };
             let facing = Facing { axis, sign };
             let (x, y) = facing.tangents();

@@ -1,0 +1,169 @@
+//! The building tree of a map file: buildings hold facades and storeys, storeys hold rooms, and
+//! a room holds its floor, ceiling, walls and links; surfaces hold openings and fixtures.
+//!
+//! Coordinates are hybrid: room footprints, storey heights and facades are world units, and
+//! everything inside a room is relative to it. A `style` cascades from the room kit through the
+//! building, storey and room, and a surface's own `panel` or `thickness` overrides it. Unknown
+//! keys are errors, so a misspelt or outdated field is named instead of ignored.
+
+use crate::format::Facade;
+use serde::Deserialize;
+
+/// A house: the facades cut into the map's building and the storeys of rooms behind them, built
+/// from one room kit (walls, reveals, default floor and ceiling, ambient light, slabs).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Building {
+    #[serde(rename = "building_id")]
+    pub id: String,
+    pub kit: String,
+    #[serde(default)]
+    pub style: Style,
+    #[serde(default)]
+    pub facades: Vec<Facade>,
+    #[serde(default)]
+    pub storeys: Vec<Storey>,
+}
+
+/// Panels and wall thickness the level below inherits; unset ones come from the level above.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    pub walls: Option<String>,
+    pub floor: Option<String>,
+    pub ceiling: Option<String>,
+    /// Wall slab thickness (the wall panel's own if unset). Floor and ceiling slabs keep the
+    /// kit's, since a room's floor and the ceiling under it share one.
+    pub thickness: Option<f32>,
+}
+
+impl Style {
+    /// This style over `below`: its set fields win.
+    pub fn over(&self, below: &Style) -> Style {
+        Style {
+            walls: self.walls.clone().or_else(|| below.walls.clone()),
+            floor: self.floor.clone().or_else(|| below.floor.clone()),
+            ceiling: self.ceiling.clone().or_else(|| below.ceiling.clone()),
+            thickness: self.thickness.or(below.thickness),
+        }
+    }
+}
+
+/// One storey from its floor to its ceiling height (`z`); the gap to the next storey's floor is
+/// the slab between them. Without a `storey_id`, paths name it by its index.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Storey {
+    #[serde(rename = "storey_id")]
+    pub id: Option<String>,
+    pub z: [f32; 2],
+    #[serde(default)]
+    pub style: Style,
+    #[serde(default)]
+    pub rooms: Vec<Room>,
+}
+
+/// A room: its footprint (world `[x, y]`), its surfaces and the stairs or ladders standing in it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Room {
+    #[serde(rename = "room_id")]
+    pub id: String,
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    #[serde(default)]
+    pub style: Style,
+    pub floor: Option<Surface>,
+    pub ceiling: Option<Surface>,
+    /// The four walls, by the side of the footprint they stand on; an unset one is built from
+    /// the style.
+    pub wall_min_x: Option<Wall>,
+    pub wall_max_x: Option<Wall>,
+    pub wall_min_y: Option<Wall>,
+    pub wall_max_y: Option<Wall>,
+    #[serde(default)]
+    pub links: Vec<Link>,
+}
+
+/// A floor or ceiling: its panel (the style's if unset) and fixtures.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Surface {
+    pub panel: Option<String>,
+    #[serde(default)]
+    pub fixtures: Vec<Fixture>,
+}
+
+/// The wall sides (their outward axis) in the order rooms list them, with their keys.
+pub const SIDES: [&str; 4] = ["-x", "+x", "-y", "+y"];
+pub const WALL_KEYS: [&str; 4] = ["wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"];
+
+impl Room {
+    /// The set walls with their side and key, in [`SIDES`] order.
+    pub fn walls(&self) -> impl Iterator<Item = (&'static str, &'static str, &Wall)> {
+        let walls = [
+            &self.wall_min_x,
+            &self.wall_max_x,
+            &self.wall_min_y,
+            &self.wall_max_y,
+        ];
+        SIDES
+            .into_iter()
+            .zip(WALL_KEYS)
+            .zip(walls)
+            .filter_map(|((side, key), wall)| Some((side, key, wall.as_ref()?)))
+    }
+    pub fn wall(&self, side: &str) -> Option<&Wall> {
+        self.walls().find(|(s, _, _)| *s == side).map(|(_, _, w)| w)
+    }
+}
+
+/// A wall: its panel and thickness (the style's if unset), its openings and fixtures.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wall {
+    pub panel: Option<String>,
+    pub thickness: Option<f32>,
+    #[serde(default)]
+    pub openings: Vec<WallOpening>,
+    #[serde(default)]
+    pub fixtures: Vec<Fixture>,
+}
+
+/// An `Opening` descriptor in a wall: its centre `at` along the wall from its low end (the
+/// room's min x or y) and its `sill` above the floor. With `to`, it joins the room of that id
+/// across the wall (its entities face this room: a door opens into the other); without, it is
+/// cut through the facade the wall stands against.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallOpening {
+    pub opening: String,
+    pub at: f32,
+    #[serde(default)]
+    pub sill: f32,
+    pub to: Option<String>,
+}
+
+/// A `Fixture` descriptor on a surface. `at` is measured on the surface from the room's low
+/// corner: x then y on a floor or ceiling, along then up on a wall; the surface's centre if
+/// unset.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fixture {
+    pub fixture: String,
+    pub at: Option<[f32; 2]>,
+}
+
+/// A stairs or ladder descriptor standing in the room: its foot `at` from the room's min corner
+/// (a ladder's against the wall behind it) and the yaw it climbs toward or faces, a multiple of
+/// 90. It climbs to the next storey's floor.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    #[serde(rename = "link_id")]
+    pub id: Option<String>,
+    pub link: String,
+    pub at: [f32; 2],
+    #[serde(default)]
+    pub yaw: f32,
+}

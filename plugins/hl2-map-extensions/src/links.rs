@@ -2,9 +2,10 @@
 
 use crate::Catalog;
 use crate::building::{Cutout, rect_of};
-use crate::format::{LadderKit, Panel, PlacedLink, StairsKit};
+use crate::format::{LadderKit, Panel, StairsKit};
 use crate::geometry::{Aabb, Facing, box_face};
 use crate::placed::entity;
+use crate::plan::PlacedLink;
 use glam::Vec3;
 use modkit_core::{Entity, Surface, World};
 

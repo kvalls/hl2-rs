@@ -5,9 +5,10 @@
 
 use crate::Catalog;
 use crate::building::Level;
-use crate::format::{LampLight, RoomFixture};
+use crate::format::LampLight;
 use crate::geometry::{Aabb, Facing};
 use crate::placed::entity;
+use crate::plan::RoomFixture;
 use glam::{Vec2, Vec3};
 use modkit_core::{Entity, Lightmap, Surface, World};
 use std::ops::Range;

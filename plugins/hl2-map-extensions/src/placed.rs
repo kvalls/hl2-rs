@@ -2,8 +2,9 @@
 //! breakable glass panes built as brush models of their own.
 
 use crate::Catalog;
-use crate::format::{EntityKit, Facade, GlassKit, Opening, PlacedOpening};
+use crate::format::{EntityKit, Facade, GlassKit, Opening};
 use crate::geometry::{Aabb, Facing, Rect, quad};
+use crate::plan::PlacedOpening;
 use glam::{Vec2, Vec3};
 use modkit_core::{BrushModel, Entity, World};
 

@@ -12,8 +12,8 @@ const PANEL: &str =
 const KIT: &str =
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#;
 /// A building of one room with no facade: six faces on an empty map.
-const MAP: &str = r#"{ "game": "hl2", "map": "m", "buildings": [{ "id": "b", "kit": "r",
-    "storeys": [{ "floor": 0, "ceiling": 128, "rooms": [{ "id": "a", "min": [0, 0], "max": [64, 64] }] }] }] }"#;
+const MAP: &str = r#"{ "game": "hl2", "map": "m", "buildings": [{ "building_id": "b", "kit": "r",
+    "storeys": [{ "z": [0, 128], "rooms": [{ "room_id": "a", "min": [0, 0], "max": [64, 64] }] }] }] }"#;
 
 fn materials(extensions: &MapExtensions) -> Vec<String> {
     let mut world = World::default();

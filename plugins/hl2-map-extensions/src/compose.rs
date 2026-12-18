@@ -3,8 +3,9 @@
 
 use crate::Catalog;
 use crate::building::FacadeCut;
-use crate::format::{Building, Facade, MapExtension, Panel};
+use crate::format::{Facade, MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_minus_rect};
+use crate::plan::Building;
 use glam::{Vec2, Vec3};
 use modkit_core::{OpenedRegion, Surface, Vertex, World};
 
@@ -17,10 +18,13 @@ struct Cut {
     depth: (f32, f32),
 }
 
+/// Lowers and builds every building of the file (checked when it was read: one that no longer
+/// lowers is skipped).
 pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize {
     ext.buildings
         .iter()
-        .map(|b| apply_building(b, catalog, world))
+        .filter_map(|b| crate::lower::building(b, catalog).ok())
+        .map(|b| apply_building(&b, catalog, world))
         .sum()
 }
 

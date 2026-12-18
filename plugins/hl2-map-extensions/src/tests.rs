@@ -49,19 +49,28 @@ const PANELS: &[&str] = &[
 /// A map with one building of kit `r`, from JSON arrays of facades and storeys.
 fn map_with(facades: &str, storeys: &str) -> String {
     format!(
-        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "id": "b", "kit": "r", "facades": {facades}, "storeys": {storeys} }}] }}"#
+        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "r", "facades": {facades}, "storeys": {storeys} }}] }}"#
     )
 }
 
 const FACADE: &str = r#"{
-    "id": "f", "material": "building/window_a",
+    "facade_id": "f", "material": "building/window_a",
     "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x", "texture_px": [512, 512],
     "openings_px": [[128, 128, 384, 384]],
     "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
   }"#;
 
 /// One storey holding one room behind the facade.
-const ROOM: &str = r#"[{ "floor": 0, "ceiling": 256, "rooms": [{ "id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
+const ROOM: &str =
+    r#"[{ "z": [0, 256], "rooms": [{ "room_id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
+
+/// [`ROOM`] with `openings` (a JSON array) in its wall against the facade.
+fn room_with_openings(openings: &str) -> String {
+    ROOM.replace(
+        r#""max": [-16, 128] }"#,
+        &format!(r#""max": [-16, 128], "wall_max_x": {{ "openings": {openings} }} }}"#),
+    )
+}
 
 /// The facade and its room.
 fn map() -> String {
@@ -179,12 +188,12 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
         r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ];
     let facade = r#"{
-        "id": "door", "material": "building/window_a",
+        "facade_id": "door", "material": "building/window_a",
         "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
-        "doors": [{ "opening": "d", "at": [64, 0] }],
         "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
       }"#;
-    let map = map_with(&format!("[{facade}]"), ROOM);
+    let room = room_with_openings(r#"[{ "opening": "d", "at": 64 }]"#);
+    let map = map_with(&format!("[{facade}]"), &room);
     let extensions = MapExtensions::parse(DOOR_PANELS, &[&map]).unwrap();
     let mut world = facade_world();
     assert!(extensions.extend("hl2", "m", &mut world) > 0);
@@ -234,10 +243,8 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
 
 #[test]
 fn unknown_door_opening_is_rejected() {
-    let bad = map().replace(
-        r#""cut_brushes""#,
-        r#""doors": [{ "opening": "nope", "at": [0, 0] }], "cut_brushes""#,
-    );
+    let room = room_with_openings(r#"[{ "opening": "nope", "at": 64 }]"#);
+    let bad = map_with(&format!("[{FACADE}]"), &room);
     assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
 }
 
@@ -253,12 +260,12 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
         r#"{ "id": "win", "kind": "opening", "width": 56, "height": 64, "entities": ["f"], "glass": "g" }"#,
     ];
     let facade = r#"{
-        "id": "wall", "material": "building/window_a",
+        "facade_id": "wall", "material": "building/window_a",
         "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
-        "placed": [{ "opening": "win", "at": [64, 72] }],
         "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
       }"#;
-    let map = map_with(&format!("[{facade}]"), "[]");
+    let room = room_with_openings(r#"[{ "opening": "win", "at": 64, "sill": 72 }]"#);
+    let map = map_with(&format!("[{facade}]"), &room);
     let extensions = MapExtensions::parse(WINDOW, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -340,9 +347,9 @@ fn room_fixtures_are_placed_and_light_is_baked() {
     ]);
     let map = map().replace(
         r#""max": [-16, 128] }"#,
-        r#""max": [-16, 128], "fixtures": [
-          { "fixture": "lamp", "surface": "ceiling" },
-          { "fixture": "lamp", "surface": "-y", "at": [50, 64] } ] }"#,
+        r#""max": [-16, 128],
+          "ceiling": { "fixtures": [{ "fixture": "lamp" }] },
+          "wall_min_y": { "fixtures": [{ "fixture": "lamp", "at": [50, 64] }] } }"#,
     );
     assert!(half_to_f32(crate::fixtures::half(0.75)) == 0.75);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
@@ -407,14 +414,14 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
         r#"{ "id": "lamp", "kind": "fixture", "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 400 } }"#,
     ]);
     let storeys = r#"[
-      { "floor": 0, "ceiling": 120, "ceiling_panel": "wood",
-        "rooms": [{ "id": "low", "min": [-216, 0], "max": [-16, 128],
-                    "fixtures": [{ "fixture": "lamp", "surface": "ceiling" }] }],
-        "links": [
-          { "link": "flight", "origin": [-40, 104, 0], "yaw": 180 },
-          { "link": "rungs", "origin": [-216, 30, 0], "yaw": 0 } ] },
-      { "floor": 128, "ceiling": 256, "floor_panel": "metal",
-        "rooms": [{ "id": "high", "min": [-216, 0], "max": [-16, 128] }] } ]"#;
+      { "z": [0, 120], "style": { "ceiling": "wood" },
+        "rooms": [{ "room_id": "low", "min": [-216, 0], "max": [-16, 128],
+                    "ceiling": { "fixtures": [{ "fixture": "lamp" }] },
+                    "links": [
+                      { "link": "flight", "at": [176, 104], "yaw": 180 },
+                      { "link": "rungs", "at": [0, 30] } ] }] },
+      { "z": [128, 256], "style": { "floor": "metal" },
+        "rooms": [{ "room_id": "high", "min": [-216, 0], "max": [-16, 128] }] } ]"#;
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
@@ -532,11 +539,11 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
         r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
         r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ]);
-    let storeys = r#"[{ "floor": 0, "ceiling": 256,
+    let storeys = r#"[{ "z": [0, 256],
         "rooms": [
-          { "id": "room", "min": [-216, 0], "max": [-16, 128] },
-          { "id": "next", "min": [-216, -100], "max": [-16, -8] } ],
-        "doors": [{ "opening": "d", "rooms": ["room", "next"], "at": -100 }] }]"#;
+          { "room_id": "room", "min": [-216, 0], "max": [-16, 128],
+            "wall_min_y": { "openings": [{ "opening": "d", "at": 116, "to": "next" }] } },
+          { "room_id": "next", "min": [-216, -100], "max": [-16, -8] } ] }]"#;
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
@@ -566,4 +573,60 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
     assert_eq!(door.get("angles"), Some("0 270 0"));
     let apart = map.replace(r#""max": [-16, -8]"#, r#""max": [-16, -40]"#);
     assert!(MapExtensions::parse(&descriptors, &[&apart]).is_err());
+}
+
+/// A digest of everything an extension writes into a world, to prove a restructure of the
+/// format builds the same thing.
+fn digest(world: &World) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    let v3 = |h: &mut DefaultHasher, v: Vec3| v.to_array().map(f32::to_bits).hash(h);
+    for b in &world.brushes {
+        b.contents.hash(&mut h);
+        for p in &b.planes {
+            v3(&mut h, p.normal);
+            p.distance.to_bits().hash(&mut h);
+        }
+    }
+    world.brush_side_materials.hash(&mut h);
+    for s in &world.surfaces {
+        s.material.hash(&mut h);
+        s.indices.hash(&mut h);
+        s.lightmap.hash(&mut h);
+        for v in &s.vertices {
+            v3(&mut h, v.position);
+            v3(&mut h, v.normal);
+            v.uv.to_array().map(f32::to_bits).hash(&mut h);
+            v.light_uv.to_array().map(f32::to_bits).hash(&mut h);
+        }
+    }
+    for e in &world.entities {
+        e.properties.iter().collect::<Vec<_>>().hash(&mut h);
+    }
+    for l in &world.lightmaps {
+        l.rgba.hash(&mut h);
+    }
+    for o in &world.opened {
+        v3(&mut h, o.min);
+        v3(&mut h, o.max);
+        v3(&mut h, o.anchor);
+    }
+    h.finish()
+}
+
+#[test]
+#[ignore = "needs the owned installation"]
+fn owned_station_digest() {
+    use source_assets::{bsp::Bsp, install, vpk::Vfs};
+    let install = install::discover().unwrap();
+    let vfs = Vfs::mount_game(&install, "hl2").unwrap();
+    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
+    let mut world = Bsp::parse(&map)
+        .unwrap()
+        .world("d1_trainstation_02")
+        .unwrap();
+    let edits = MapExtensions::builtin()
+        .unwrap()
+        .extend("hl2", "d1_trainstation_02", &mut world);
+    eprintln!("station digest {:016x}, {edits} edits", digest(&world));
 }

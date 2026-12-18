@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: the layout tree
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-extensions` map files are a tree: `buildings` → `facades`, `storeys` (`z`) → `rooms` → `floor`, `ceiling`, `wall_min_x`, `wall_max_x`, `wall_min_y`, `wall_max_y` → `openings`, `fixtures`; rooms hold their `links`. Keys are plain identifiers, so jq and JavaScript reach every node with dot access.
+  - A `style` (walls, floor, ceiling panels; wall thickness) cascades kit → building → storey → room; a surface's `panel`/`thickness` overrides it.
+  - Hybrid coordinates: world footprints, heights and facades; contents relative to their room (openings and wall fixtures along the wall and above the floor).
+  - Tree nodes name their level in their id key (`building_id`, `facade_id`, `storey_id`, `room_id`, `link_id`); descriptors keep `id`.
+  - `lower` turns the tree into the world-space plan the builders used before (`plan`, per-room panels added): wall openings bind to the facade whose cut holds them or join their `to` room (declared once); unknown keys are refused; errors name the path. `check.rs` folded into `lower`.
+  - The d1_trainstation_02 file is converted, with the owner's local additions (side rooms, hall door, wall lamps).
+- Why — Owner request: the format should nest like the building, and moving a room should not mean recomputing its contents.
+- Tested how:
+  - `cargo test -p hl2-map-extensions`: 22 tests; the existing ones keep their assertions (inputs converted); new ones cover the cascade, facade binding, path errors, an opening declared from both rooms and unknown keys.
+  - Clippy clean.
+  - Owned d1_trainstation_02: a digest of everything the extension writes is identical before and after, for the previously committed file (`45e434f4ebd64d4c`) and for this one (`8b6ac68182e01eea`).
+  - Live, background instance: the screenshot geometry dump at `setpos -3380 -900 0; setang 10 30 0` is identical to the one before the change.
+  - The unknown-key check caught one conversion slip (a ladder's id written as `room_id`).
+- Still **not tested** / not done — `open` walls and wall-anchored links (`against`); paths and wall-relative positions in `debug_pick` and the overlay need an owner decision (core provenance field or a plugin edge); Windows and Linux.
+
 ## 2026-12-18 — Screenshot geometry, `debug_pick` and the `debug_geometry` overlay
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

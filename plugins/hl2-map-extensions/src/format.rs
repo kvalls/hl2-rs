@@ -129,17 +129,6 @@ pub struct LampLight {
     pub offset: [f32; 3],
 }
 
-/// A fixture on one surface of a room: `ceiling`, `floor`, or the wall on side `-x`, `+x`,
-/// `-y`, `+y`. `at` is measured from the room's min corner along the surface's tangent axes
-/// (x then y on ceiling and floor; across then up on a wall); the surface's centre if omitted.
-#[derive(Clone, Debug, Deserialize)]
-pub struct RoomFixture {
-    pub fixture: String,
-    pub surface: String,
-    #[serde(default)]
-    pub at: Option<[f32; 2]>,
-}
-
 impl Descriptor {
     pub fn id(&self) -> &str {
         match self {
@@ -161,13 +150,14 @@ pub type Bounds = [[f32; 3]; 2];
 /// Edits for one map. A map may have several files, identified by `(game, map, name)`; the
 /// `edits` file (named [`EDITS`]) is the one the `brush` commands write, applied after the others.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MapExtension {
     pub game: String,
     pub map: String,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
-    pub buildings: Vec<Building>,
+    pub buildings: Vec<crate::layout::Building>,
     /// Brush edits, applied in order after this file's buildings.
     #[serde(default)]
     pub brushes: Vec<hl2_map_edit::edit::Edit>,
@@ -205,61 +195,12 @@ impl MapExtension {
     }
 }
 
-/// A house: the facades cut into the map's building and the storeys of rooms behind them,
-/// built from one room kit (walls, reveals, default floor and ceiling, ambient light, slabs).
+/// A wall face of the map whose texture shows windows or doors as pixels; recognized openings
+/// are cut through, and so are the openings of the room walls standing against it.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Building {
-    pub id: String,
-    pub kit: String,
-    #[serde(default)]
-    pub facades: Vec<Facade>,
-    #[serde(default)]
-    pub storeys: Vec<Storey>,
-}
-
-/// One storey from its floor to its ceiling height (the gap to the next storey's floor is the
-/// slab between them), with the panels its rooms use (the kit's floor and ceiling if omitted),
-/// its rooms, the doors between them, and the stairs and ladders up to the next storey.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Storey {
-    pub floor: f32,
-    pub ceiling: f32,
-    #[serde(default)]
-    pub floor_panel: Option<String>,
-    #[serde(default)]
-    pub ceiling_panel: Option<String>,
-    #[serde(default)]
-    pub rooms: Vec<Room>,
-    #[serde(default)]
-    pub doors: Vec<InteriorDoor>,
-    #[serde(default)]
-    pub links: Vec<PlacedLink>,
-}
-
-/// A room: its footprint `[x, y]` on its storey, and its fixtures.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Room {
-    pub id: String,
-    pub min: [f32; 2],
-    pub max: [f32; 2],
-    #[serde(default)]
-    pub fixtures: Vec<RoomFixture>,
-}
-
-/// An `Opening` descriptor between two rooms of a storey that face each other across one wall
-/// gap: `at` is the opening's centre along that wall (a world coordinate), its sill the floor.
-/// Its entities face the first room, as a facade door faces the street: a door opens into the
-/// second.
-#[derive(Clone, Debug, Deserialize)]
-pub struct InteriorDoor {
-    pub opening: String,
-    pub rooms: [String; 2],
-    pub at: f32,
-}
-
-/// A wall face whose texture shows windows or doors as pixels; recognized openings are cut through.
-#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Facade {
+    #[serde(rename = "facade_id")]
     pub id: String,
     /// Material of the face (a map's cubemap-patched copy matches by its base name).
     pub material: String,
@@ -273,9 +214,10 @@ pub struct Facade {
     /// Recognized openings as `[x0, y0, x1, y1]` texture pixels (y down).
     #[serde(default)]
     pub openings_px: Vec<[f32; 4]>,
-    /// Openings placed by descriptor: doorways, windows.
-    #[serde(default, alias = "doors")]
-    pub placed: Vec<PlacedOpening>,
+    /// The openings of room walls bound to this facade, in world terms: filled when the
+    /// building tree is lowered, never read from the file.
+    #[serde(skip)]
+    pub placed: Vec<crate::plan::PlacedOpening>,
     /// Axis-aligned brushes the openings go through (the face's brush, its backing).
     pub cut_brushes: Vec<Bounds>,
     /// Other materials whose faces inside the cut brushes also get the openings.
@@ -284,14 +226,6 @@ pub struct Facade {
     /// Glass descriptor filling every recognized opening (`openings_px`).
     #[serde(default)]
     pub glass: Option<String>,
-}
-
-/// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
-/// and the sill along the second (for a wall facing x or y: horizontal centre, bottom height).
-#[derive(Clone, Debug, Deserialize)]
-pub struct PlacedOpening {
-    pub opening: String,
-    pub at: [f32; 2],
 }
 
 /// A flight of solid steps from one storey to the next. The step count follows from the
@@ -335,15 +269,4 @@ pub struct LadderKit {
     pub bottom_dismounts: Vec<[f32; 3]>,
     #[serde(default)]
     pub top_dismounts: Vec<[f32; 3]>,
-}
-
-/// A stairs or ladder descriptor placed on a storey: its foot (world coordinates, at floor
-/// height; a ladder's against the wall) and the yaw it climbs toward or faces, a multiple of
-/// 90. It climbs to the next storey's floor.
-#[derive(Clone, Debug, Deserialize)]
-pub struct PlacedLink {
-    pub link: String,
-    pub origin: [f32; 3],
-    #[serde(default)]
-    pub yaw: f32,
 }
