@@ -12,7 +12,7 @@ pub enum Op {
     /// One descriptor or map file as inline JSON; the console tokenizer strips `"`, so it is
     /// written with `'`.
     Push(String),
-    /// Read the folder again and reload the map.
+    /// Read the folder in use again (the plugin's own if none) and reload the map.
     Reload,
     /// Back to the built-in files.
     Builtin,
@@ -36,7 +36,7 @@ const OPS: &[(&str, &str)] = &[
     ),
     (
         "reload",
-        "read the folder again and reload the map in place",
+        "read the folder in use again (or the plugin's own) and reload the map in place",
     ),
     (
         "builtin",

@@ -31,9 +31,9 @@ impl RuntimeExtension for Live {
             return true;
         };
         let applied = match request.map_ext {
-            Op::Load(folder) => Ok(self.extensions.load_folder(folder.as_deref())),
+            Op::Load(folder) => self.extensions.load_folder(folder.as_deref()),
             Op::Push(json) => self.extensions.push(&json),
-            Op::Reload => Ok(self.extensions.reload()),
+            Op::Reload => self.extensions.reload(),
             Op::Builtin => self.extensions.use_builtin(),
             Op::Status => {
                 ui.source.log(self.extensions.status());

@@ -78,26 +78,30 @@ impl MapExtensions {
     }
 
     /// Uses `folder` (or the last one, or [`DEFAULT_FOLDER`]) from the next map load on.
-    pub fn load_folder(&self, folder: Option<&str>) -> String {
+    /// A folder that is not there is an error at once (no map reload for nothing): one
+    /// directory check per command; the files are read on the loading worker.
+    pub fn load_folder(&self, folder: Option<&str>) -> Result<String, String> {
         let mut state = self.state();
         let folder = folder
             .map(PathBuf::from)
             .or_else(|| state.folder.clone())
             .unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
+        if !folder.join("maps").is_dir() || !folder.join("entities").is_dir() {
+            return Err(format!(
+                "map_ext: {} has no entities/ and maps/ folders; run the game from a checkout or use map_ext load <folder>",
+                folder.display()
+            ));
+        }
         let line = format!("map_ext: reading {} at the next map load", folder.display());
         state.folder = Some(folder);
         state.reread = true;
-        line
+        Ok(line)
     }
 
-    /// Reads the folder again at the next map load, if the set comes from one.
-    pub fn reload(&self) -> String {
-        let mut state = self.state();
-        state.reread = state.folder.is_some();
-        match &state.folder {
-            Some(folder) => format!("map_ext: reading {} again", folder.display()),
-            None => "map_ext: reloading the map with the current set".to_owned(),
-        }
+    /// Reads the folder in use again at the next map load, or [`DEFAULT_FOLDER`] if there is
+    /// none yet (the built-in set only changes with a rebuild).
+    pub fn reload(&self) -> Result<String, String> {
+        self.load_folder(None)
     }
 
     /// Back to the descriptors and map files built into the plugin.

@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: `map_ext reload` reads the plugin folder without `load`
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `map_ext reload` with no folder chosen used to reload the map with the built-in set, so edits to `plugins/hl2-map-extensions/maps/*.json` only showed after a rebuild. It now reads the plugin folder (as `map_ext load` does).
+  - `load` and `reload` refuse a folder without `entities/` and `maps/` at once, without reloading the map (one directory check per command).
+  - A bad `HL2_RS_MAP_EXTENSIONS` folder fails the launch with that message.
+- Why — Owner report: editing the map file, saving and running `map_ext reload` changed nothing.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 20 tests. They cover `reload` refusing a missing default folder and reading it from a checkout root, and a folder removed between the command and the load.
+  - Packaged macOS: a separate muted instance, run from a folder laid out like a checkout and driven over RCON. Adding a lamp, then `map_ext reload` with no `load` first: 186 → 189 edits. Then a broken `entities/` file: the set stayed at 189 edits.
+  - Not tested: Windows.
+
 ## 2026-12-18 — Map extensions: live editing with `map_ext`
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
@@ -8,7 +21,7 @@
   - New console command `map_ext` (the plugin registers it, as `hl2-debug` does with `objectives`):
     - `load [folder]`: use a folder's `entities/*.json` and `maps/*.json` (default `plugins/hl2-map-extensions`, from a checkout's root);
     - `push <json>`: add or replace one descriptor (same `id`) or one map file (same game and map), written with `'` for `"`;
-    - `reload`: read the folder again;
+    - `reload`: read the folder in use again, or the plugin folder if none was chosen (so editing the plugin files and running `reload` works without `load` first); a folder without `entities/` and `maps/` is refused at once, without reloading the map;
     - `builtin`: back to the built-in files;
     - `status`.
   - `load`, `push`, `reload` and `builtin` then load the current map again and put the player back where they stood and looked (`setpos`/`setang` run once the map has loaded). Outside a gameplay map the set applies at the next load.

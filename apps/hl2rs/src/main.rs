@@ -29,7 +29,9 @@ fn main() -> anyhow::Result<()> {
         );
         // A folder of extension files to edit live; the first map load already reads it.
         if let Some(folder) = std::env::var_os("HL2_RS_MAP_EXTENSIONS") {
-            extensions.load_folder(Some(&folder.to_string_lossy()));
+            extensions
+                .load_folder(Some(&folder.to_string_lossy()))
+                .map_err(anyhow::Error::msg)?;
         }
         hl2_map_extensions::register(&mut application.ui).map_err(anyhow::Error::msg)?;
         application.world.push(extensions.clone());

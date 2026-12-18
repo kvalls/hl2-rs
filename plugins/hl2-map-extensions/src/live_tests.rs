@@ -74,7 +74,9 @@ fn a_folder_is_read_at_the_next_load_and_a_broken_file_is_named() {
         &[("w.json", &metal), ("r.json", KIT)],
         &[("m_ext.json", MAP)],
     );
-    let line = extensions.load_folder(Some(good.to_str().unwrap()));
+    let line = extensions
+        .load_folder(Some(good.to_str().unwrap()))
+        .unwrap();
     assert!(line.contains("next map load"));
     assert!(materials(&extensions).iter().all(|m| m == "metal/m"));
     let report = extensions.take_report().join("\n");
@@ -82,15 +84,17 @@ fn a_folder_is_read_at_the_next_load_and_a_broken_file_is_named() {
     assert!(report.contains("edits on hl2/m"), "{report}");
     // The same folder, now with a broken file: the error names it and the set stays.
     std::fs::write(good.join("entities/w.json"), "{ not json").unwrap();
-    extensions.reload();
+    extensions.reload().unwrap();
     assert!(materials(&extensions).iter().all(|m| m == "metal/m"));
     let report = extensions.take_report().join("\n");
     assert!(
         report.contains("w.json") && report.contains("keeping the previous set"),
         "{report}"
     );
-    let missing = extensions.load_folder(Some("/nonexistent/hl2rs-map-ext"));
-    assert!(missing.contains("hl2rs-map-ext"));
+    // The folder disappears between the command and the next load: the read fails and the
+    // set stays.
+    extensions.reload().unwrap();
+    std::fs::remove_dir_all(&good).unwrap();
     materials(&extensions);
     assert!(
         extensions
@@ -98,6 +102,10 @@ fn a_folder_is_read_at_the_next_load_and_a_broken_file_is_named() {
             .join("\n")
             .contains("keeping the previous set")
     );
+    // A missing folder is refused at once and nothing is read later.
+    let missing = extensions.load_folder(Some("/nonexistent/hl2rs-map-ext"));
+    assert!(missing.unwrap_err().contains("hl2rs-map-ext"));
+    assert!(extensions.status().contains(good.to_str().unwrap()));
     extensions.use_builtin().unwrap();
     assert!(extensions.status().contains("built in"));
     let _ = std::fs::remove_dir_all(good);
@@ -128,4 +136,26 @@ fn the_plugin_source_folder_reads_like_the_built_in_set() {
     let library = crate::live::read_folder(&root).unwrap();
     let builtin = crate::Library::parse(crate::DESCRIPTORS, crate::MAPS).unwrap();
     assert_eq!(library.counts(), builtin.counts());
+}
+
+#[test]
+fn reload_without_a_folder_reads_the_plugin_folder() {
+    let extensions = MapExtensions::parse(&[PANEL, KIT], &[MAP]).unwrap();
+    // Tests run in the crate folder, where the checkout-relative default is missing: refused
+    // at once, the built-in set stays.
+    let error = extensions.reload().unwrap_err();
+    assert!(error.contains(crate::live::DEFAULT_FOLDER), "{error}");
+    assert!(extensions.status().contains("built in"));
+    assert!(materials(&extensions).iter().all(|m| m == "plaster/wall"));
+    // From a checkout root the same command reads the plugin folder.
+    let root = folder("root", &[], &[]);
+    let plugin = root.join(crate::live::DEFAULT_FOLDER);
+    std::fs::create_dir_all(plugin.join("entities")).unwrap();
+    std::fs::create_dir_all(plugin.join("maps")).unwrap();
+    let line = extensions
+        .load_folder(Some(plugin.to_str().unwrap()))
+        .and_then(|_| extensions.reload())
+        .unwrap();
+    assert!(line.contains(crate::live::DEFAULT_FOLDER), "{line}");
+    let _ = std::fs::remove_dir_all(root);
 }
