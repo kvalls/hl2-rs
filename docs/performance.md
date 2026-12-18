@@ -1,4 +1,53 @@
 # Performance measurements - 2026-10-05
+## O33 manhack cost and combat entry (2026-12-18)
+
+**Rejected. The return does not justify the combat timing risk.** Even removing every candidate decision
+would recover only about 0.02 ms per rendered frame in the largest sweep
+at the observed frame rate. Real deferral still needs periodic work and
+interrupt checks. This finding applies to these fixtures and the manhack
+path only.
+
+Apple M1 Pro CPU/GPU, macOS Metal, release from `d5057948` with temporary
+timers. Used the [audit fixtures](#o33-decision-timing-and-workload-audit-2026-12-17)
+with `--profile`. Discarded a 100-spawn warm-up and ran the five counts
+then mixed, then reversed the order. All 12 reached tick 1200 at 1920 × 1080
+with no reported GPU completion or pose/visibility errors. The host monitor
+flagged competing CPU activity in both orders, page-outs in several runs
+and memory pressure on mixed. Treat these as exploratory within-run costs.
+No speedup or clean A/B is claimed.
+
+| Spawns | Total NPC AI ms/frame | Idle candidate ms/frame | First combat tick | First hit tick |
+|---|---|---|---|---|
+| 0 | 0.0236–0.0237 | 0 | — | — |
+| 10 | 0.0451–0.0474 | 0.00152–0.00160 | 495 | 796 |
+| 30 | 0.0846–0.0867 | 0.00468–0.00490 | 472 | 954 |
+| 60 | 0.1448–0.1773 | 0.00992–0.01180 | 468 | 944 |
+| 100 | 0.3125–0.3654 | 0.01985–0.02250 | 467 | 776 |
+| Mixed (65 including 3 manhacks) | 0.3855–0.4726 | 0.00003 | 45 | 106 |
+
+Timed the full `npc_ai` scope and individual `think` calls, divided elapsed
+time by total report frames. Candidate calls entered and left idle with no
+enemy and a slower base band using current player visibility, facing and
+distance. Unknown visibility was excluded. Hits are the first reported
+melee or player hit by any spawned manhack. First combat and first hit
+can belong to different actors. Both orders agreed on event ticks.
+At 100 spawns, 88 entered combat exactly seven ticks after their preceding
+decision. Of 15,743 decisions, 6,933 stayed idle and 1,908–1,910 met the
+band test. All idle calls together cost 0.066–0.075 ms/frame. Flight and
+contact cost 0.084–0.096 ms/frame separately and would remain active.
+
+A separate live station test on the owned recompiled Linux build for macOS
+observed one manhack with other citizens and police removed. At 15 ms/tick,
+standard wakes stayed eight ticks apart. Idle decisions ranged from eight
+to sixteen ticks in view and forty to forty-eight outside the PVS. Returning
+to the plaza and restoring targeting gave combat at tick 1902, then decisions
+every eight ticks. A second trace also showed eight-tick combat spacing.
+The rewrite used seven ticks through combat entry. The targets and paths
+differ, so absolute acquisition and hit latency are not comparable. Excluded
+startup and input trials without actor records and a batch of commands that
+did not separate the visibility phases. Windows retail and matched hit timing
+are **not tested**. The temporary probes were removed from the Rust build.
+
 
 ## O33 decision timing and workload audit (2026-12-17)
 

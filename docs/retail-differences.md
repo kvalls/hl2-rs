@@ -48,7 +48,7 @@ This file is the backlog of retail differences. Every agent keeps it current:
 ## Fidelity work order (2026-12-17)
 
 Follow the [direct optimisation dependencies](optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
-Compare actual native manhack decision timing for O33. Water and refraction are shared
+O33 is rejected after the manhack cost check. Water and refraction are shared
 by three rendering items. Follow with lighting and a matched transition check.
 The triage below records severity independently of this scheduling order.
 
@@ -90,7 +90,7 @@ Every open or partial row was re-read against the code and its recorded evidence
 | Fire | P2 | minor | `env_fire`, firesource, firesensor and burning props work; code-made fires, extinguishers, plasma fires and companion fire avoidance remain. |
 | Set-piece spawners | P1 | gap | `env_entity_maker` and canisters are done; launcher smoke trails, canister player impulse and parented crawl-out, and full NPC sensing remain; template copies now remap internal names, output targets and parents. |
 | Combine effects | P2 | gap | None of `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner` or `point_hurt`. |
-| NPC decision timing | P1 | gap | The [timing audit](performance.md#o33-decision-timing-and-workload-audit-2026-12-17) confirms separate think and decision clocks. Actual wakeups and combat entry need native comparison. |
+| NPC decision timing | P1 | gap | The [timing audit](performance.md#o33-decision-timing-and-workload-audit-2026-12-17) confirms separate think and decision clocks. Live combat spacing was eight ticks versus seven here. Matched hit timing remains open. |
 | Ally and AI coordinators | P1 | gap | City 17 follow and lead movement work in a controlled replay. Full formations, speech timing, standoff, battle lines, the ally manager, speech filter and `logic_compare` remain open. |
 | NPC scripting state | P2 | gap | Added 2026-12-17. Sleep and speech gates are implemented. The remaining interactions have no current optimization dependency. |
 | Achievements | P3 | minor | None; 83 entities in 50 maps. |

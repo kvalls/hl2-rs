@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-18 — Reject O33 manhack tuning
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed and why — Corrected priority after measuring small candidate cost.
+- Tested how — Two station sweeps, mixed crowd and live Linux game logic on macOS.
+- Result — At most 0.023 ms/frame of candidate work. Release restored.
+- Still broken or not tested — Host contention, unmatched hit timing and Windows runtime.
+- Next — Water and refraction.
+
 ## 2026-12-17 — O33 native timing and coordinator audit
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

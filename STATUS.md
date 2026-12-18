@@ -1,5 +1,12 @@
 # STATUS
 
+## O33 rejected (2026-12-18)
+
+Not worth the combat timing risk. [Measured candidate work](docs/performance.md#o33-manhack-cost-and-combat-entry-2026-12-18) cost at most 0.023 ms per frame in two sweeps. The live reference showed eight-tick combat spacing versus seven here. No scheduler change.
+
+Two initial native trials returned no actor samples. Steam was unavailable on the first, and the second ran startup commands before the level was ready. Exclude both from O33 timing.
+
+
 ## City 17 companion goals (2026-12-17)
 
 Release from `0424e8dd` plus this change, macOS Metal. Seven focused

@@ -1,5 +1,14 @@
 # Design
 
+## O33 decision cost check (2026-12-18)
+
+Measure existing decisions and movement separately on the mixed crowd and
+all five O32 counts. Use temporary timers and actor tick records only.
+Compare idle, acquisition, steering and hit timing to the standard server
+deadlines, distinguishing predictions from native observations. Bound the
+benefit by the cost of eligible decisions. Remove probes, restore the release
+package and retain the current cadence unless matched evidence justifies tuning.
+
 ## Authored follow and lead goals (2026-12-17)
 
 Use the AI input queue and existing actor matcher for activation, updates and
