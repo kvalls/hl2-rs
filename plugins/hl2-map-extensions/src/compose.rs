@@ -13,6 +13,8 @@ const SOLID: u32 = 1;
 struct Cut {
     facing: Facing,
     holes: Vec<Rect>,
+    /// How many of `holes`, from the start, were recognized from the texture.
+    recognized: usize,
     depth: (f32, f32),
 }
 
@@ -32,6 +34,8 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
         edits += crate::placed::place(facade, (cut.facing, cut.depth), catalog, world);
+        let recognized = &cut.holes[..cut.recognized];
+        edits += crate::placed::glaze(facade, (cut.facing, cut.depth, recognized), catalog, world);
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
         for &hole in &cut.holes {
@@ -110,6 +114,7 @@ fn planar_triangles(surface: &Surface, region: Aabb, facing: Facing) -> Vec<usiz
 fn plan_cut(facade: &Facade, catalog: &Catalog, world: &World) -> Option<Cut> {
     let facing = Facing::parse(&facade.normal)?;
     let mut holes = recognized_holes(facade, facing, world);
+    let recognized = holes.len();
     holes.extend(facade.placed.iter().filter_map(|door| {
         let size = catalog.opening(&door.opening)?;
         let min = Vec2::new(door.at[0] - size.width / 2., door.at[1]);
@@ -129,6 +134,7 @@ fn plan_cut(facade: &Facade, catalog: &Catalog, world: &World) -> Option<Cut> {
     (!holes.is_empty() && !boxes.is_empty()).then_some(Cut {
         facing,
         holes,
+        recognized,
         depth,
     })
 }

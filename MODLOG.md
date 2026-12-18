@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: glass in the recognized window cutouts
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - A facade can name `glass`. `placed::glaze` then fills each opening recognized from the texture with a breakable pane sized to the hole, centred in the cut depth. `Cut` now records how many of its holes were recognized.
+  - `add_pane` takes any size.
+  - The d1_trainstation_02 station window facade uses `glass.window`, so both of its upper-floor cutouts are glazed.
+- Why — Owner: the windows belong in the existing cutouts on the 2nd and 3rd floors. Those cutouts are the texture's painted panes, 34 × 97 units. The 56 × 64 frame model cannot fit them (props scale only uniformly), so the painted frame stays and real glass fills it.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 12 tests. The new one checks the pane's origin and size for a recognized opening.
+  - On the installed map: 54 edits.
+  - Packaged macOS fly captures: both panes intact in their painted frames, then the upper pane shattered by one pistol shot, with the room visible behind it.
+- Result — The existing window cutouts hold breakable glass.
+- Still broken or **not tested** — The panes have no baked lighting. Windows and the replay suite are **not tested**.
+- Next — Openings in composed room walls.
+
 ## 2026-12-18 — Map extensions: framed, breakable glass windows
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

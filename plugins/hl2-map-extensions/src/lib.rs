@@ -132,6 +132,11 @@ impl MapExtensions {
                         .opening(&door.opening)
                         .ok_or(format!("{}: unknown opening {}", facade.id, door.opening))?;
                 }
+                if let Some(glass) = &facade.glass {
+                    catalog
+                        .glass(glass)
+                        .ok_or(format!("{}: unknown glass {glass}", facade.id))?;
+                }
                 if !facade.openings_px.is_empty() && facade.texture_px.is_none() {
                     return Err(format!("{}: openings_px needs texture_px", facade.id));
                 }

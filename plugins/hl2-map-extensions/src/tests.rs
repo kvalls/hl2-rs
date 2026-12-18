@@ -361,3 +361,26 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
         assert_eq!((lo, hi), (Vec2::ZERO, Vec2::ONE));
     }
 }
+
+/// A facade's `glass` fills each recognized opening with a pane sized to it, in its middle.
+#[test]
+fn recognized_openings_are_glazed_to_their_size() {
+    let mut descriptors = PANELS.to_vec();
+    descriptors.push(
+        r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
+    );
+    let map = MAP.replace(r#""room": "room""#, r#""glass": "g", "room": "room""#);
+    let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let panes: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "func_breakable")
+        .collect();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].get("origin"), Some("-8 64 128"));
+    let id: usize = panes[0].get("model").unwrap()[1..].parse().unwrap();
+    let pane = world.brush_models.iter().find(|m| m.id == id).unwrap();
+    assert_eq!(pane.maxs, Vec3::new(0.2, 32., 64.));
+}

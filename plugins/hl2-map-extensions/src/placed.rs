@@ -62,10 +62,10 @@ pub fn place(
         if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
             let centre = [opening.width / 2., opening.height / 2., 0.];
             let origin = frame.point(slot, opening, centre);
+            let size = Vec2::new(opening.width, opening.height);
             add_pane(
                 glass,
-                (&format!("{name}_glass"), origin),
-                opening,
+                (&format!("{name}_glass"), origin, size),
                 &frame,
                 world,
             );
@@ -93,15 +93,13 @@ fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
 /// is), with both faces showing the glass once across, and its entity.
 fn add_pane(
     kit: &GlassKit,
-    (name, origin): (&str, Vec3),
-    opening: &Opening,
+    (name, origin, size): (&str, Vec3, Vec2),
     frame: &Frame,
     world: &mut World,
 ) {
     let (a, b) = frame.facing.tangents();
     let mut half = Vec3::ZERO;
-    (half[a], half[b], half[frame.facing.axis]) =
-        (opening.width / 2., opening.height / 2., kit.thickness / 2.);
+    (half[a], half[b], half[frame.facing.axis]) = (size.x / 2., size.y / 2., kit.thickness / 2.);
     let pane = Aabb {
         min: -half,
         max: half,
@@ -121,8 +119,8 @@ fn add_pane(
             // The texture spans the pane once.
             for v in &mut face.vertices {
                 v.uv = Vec2::new(
-                    (v.position[a] + half[a]) / opening.width,
-                    1. - (v.position[b] + half[b]) / opening.height,
+                    (v.position[a] + half[a]) / size.x,
+                    1. - (v.position[b] + half[b]) / size.y,
                 );
             }
             face
@@ -147,4 +145,30 @@ fn add_pane(
     ];
     properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
     world.entities.push(Entity { properties });
+}
+
+/// Fills every recognized opening of `facade` (`holes`, tangent-plane rectangles) with a pane
+/// of its `glass` sized to the hole; the facade texture's painted frame stays around it.
+pub fn glaze(
+    facade: &Facade,
+    (facing, depth, holes): (Facing, (f32, f32), &[Rect]),
+    catalog: &Catalog,
+    world: &mut World,
+) -> usize {
+    let Some(kit) = facade.glass.as_deref().and_then(|g| catalog.glass(g)) else {
+        return 0;
+    };
+    let frame = Frame {
+        facing,
+        depth_mid: (depth.0 + depth.1) / 2.,
+    };
+    let (a, b) = facing.tangents();
+    for (n, hole) in holes.iter().enumerate() {
+        let centre = (hole.min + hole.max) / 2.;
+        let mut origin = Vec3::ZERO;
+        (origin[a], origin[b], origin[facing.axis]) = (centre.x, centre.y, frame.depth_mid);
+        let name = format!("{}_pane_{n}", facade.id);
+        add_pane(kit, (&name, origin, hole.max - hole.min), &frame, world);
+    }
+    holes.len()
 }

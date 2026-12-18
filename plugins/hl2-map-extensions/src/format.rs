@@ -133,6 +133,9 @@ pub struct Facade {
     /// Other materials whose faces inside the cut brushes also get the openings.
     #[serde(default)]
     pub cut_materials: Vec<String>,
+    /// Glass descriptor filling every recognized opening (`openings_px`).
+    #[serde(default)]
+    pub glass: Option<String>,
     /// Room the openings look into.
     pub room: Option<String>,
 }

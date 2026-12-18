@@ -14,6 +14,7 @@
         [[-3104, -928, 192], [-3088, -768, 576]]
       ],
       "cut_materials": ["tools/toolsblack"],
+      "glass": "glass.window",
       "room": "station_west_room"
     },
     {
