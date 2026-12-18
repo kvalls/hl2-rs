@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: reload restores the player without cheats; reload timing
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed: after `map_ext` reloads the map, the adapter defers the pose effects (`Setpos`, `Setang`) itself instead of running the `setpos`/`setang` commands. Those commands need `sv_cheats 1`, so with cheats off the player used to stay at the map's spawn.
+- Why — Found while measuring the reload in a `--background` instance with `sv_cheats 0` ("Can't use setpos without sv_cheats 1").
+- Tested how:
+  - Packaged macOS, `--background --mute`, driven over RCON with `sv_cheats 0`: from `setpos -3380 -900 0; setang 10 30 0`, `map_ext reload` gave the same position and angles.
+  - `screenshot` over RCON in that windowless run saved the hall after the reload: `--background` counts as focused and never pauses.
+  - Reload time, from the RCON command to the console's `Loaded` line: 0.69 s, including the RCON client's start. A scripted capture of the same map reports `request_to_installed_ms` 1219 (cold process).
+  - Clippy clean on the plugin with `bevy`. Not tested: Windows.
+
 ## 2026-12-18 — Map extensions: `map_ext reload` reads the plugin folder without `load`
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

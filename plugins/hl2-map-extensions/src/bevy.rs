@@ -16,10 +16,17 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
     })
 }
 
+/// Where the player stood and looked before a reload.
+struct Pose {
+    feet: glam::Vec3,
+    yaw: f32,
+    pitch: f32,
+}
+
 struct Live {
     extensions: Arc<MapExtensions>,
-    /// The map being reloaded and the console line that puts the player back.
-    pending: Option<(String, String)>,
+    /// The map being reloaded and where the player stood and looked.
+    pending: Option<(String, Pose)>,
 }
 
 impl RuntimeExtension for Live {
@@ -57,13 +64,19 @@ impl RuntimeExtension for Live {
         for line in self.extensions.take_report() {
             ui.source.log(line);
         }
-        let Some((map, place)) = self.pending.take() else {
+        let Some((map, pose)) = self.pending.take() else {
             return;
         };
         if success && !event.background && map.eq_ignore_ascii_case(event.map) {
-            for effect in ui.source.execute(&place) {
-                ui.source.defer(effect);
-            }
+            // The pose effects themselves, not `setpos`/`setang`: those commands need cheats.
+            use hl2_ui::console::Effect;
+            let [x, y, z] = pose.feet.to_array();
+            ui.source.defer(Effect::Setpos { x, y, z: Some(z) });
+            ui.source.defer(Effect::Setang(glam::Vec3::new(
+                -pose.pitch.to_degrees(),
+                pose.yaw.to_degrees(),
+                0.,
+            )));
         }
     }
 }
@@ -84,13 +97,12 @@ impl Live {
                 .log("map_ext: no gameplay map; the set applies at the next map load");
             return;
         };
-        let (yaw, pitch) = sim.view_angles();
-        let place = hl2_ui::console::getpos_text(
-            sim.player.feet.to_array(),
-            -pitch.to_degrees(),
-            yaw.to_degrees(),
-        );
-        self.pending = Some((map.clone(), place));
+        let pose = Pose {
+            feet: sim.player.feet,
+            yaw: sim.yaw,
+            pitch: sim.pitch,
+        };
+        self.pending = Some((map.clone(), pose));
         for effect in ui.source.execute(&format!("map {map}")) {
             ui.source.defer(effect);
         }
