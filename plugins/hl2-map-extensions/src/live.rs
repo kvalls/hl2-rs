@@ -13,13 +13,20 @@ pub const DEFAULT_FOLDER: &str = "plugins/hl2-map-extensions";
 const MAX_FILE_BYTES: u64 = 1 << 20;
 
 pub struct State {
-    library: Arc<Library>,
+    pub(crate) library: Arc<Library>,
     /// The folder the set comes from, if any; `None` for the built-in set or pushed edits.
-    folder: Option<PathBuf>,
+    pub(crate) folder: Option<PathBuf>,
     /// Read the folder again at the next map load.
-    reread: bool,
+    pub(crate) reread: bool,
     /// Lines for the console since it last asked.
     report: Vec<String>,
+    /// The game and map the last load extended, which `brush` commands edit.
+    pub(crate) last: Option<(String, String)>,
+    /// An `edits` file to write (or, `None`, delete) on the loading worker before the folder
+    /// is read; `brush` commands and `undo` set it.
+    pub(crate) pending: Option<(PathBuf, Option<String>)>,
+    /// Earlier texts of `edits` files, newest last, for `undo`.
+    pub(crate) history: Vec<(PathBuf, Option<String>)>,
 }
 
 impl State {
@@ -29,27 +36,34 @@ impl State {
             folder: None,
             reread: false,
             report: Vec::new(),
+            last: None,
+            pending: None,
+            history: Vec::new(),
         }
     }
 }
 
 impl MapExtensions {
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The set the next map load uses, after reading the folder if a reload asked for it.
-    /// Runs on the loading worker.
+    /// The set the next map load uses. Runs on the loading worker: writes a pending `edits`
+    /// file, then reads the folder if a reload asked for it.
     pub(crate) fn current(&self) -> Arc<Library> {
-        let folder = {
+        let (pending, folder) = {
             let mut state = self.state();
+            let pending = state.pending.take();
             if !std::mem::take(&mut state.reread) {
-                return state.library.clone();
+                drop(state);
+                self.write_pending(pending);
+                return self.state().library.clone();
             }
-            state.folder.clone()
+            (pending, state.folder.clone())
         };
+        self.write_pending(pending);
         let read = folder.as_deref().map(read_folder);
         let mut state = self.state();
         match (folder, read) {
@@ -69,12 +83,24 @@ impl MapExtensions {
         state.library.clone()
     }
 
-    pub(crate) fn note_edits(&self, game: &str, map: &str, edits: usize) {
+    pub(crate) fn note_edits(
+        &self,
+        (game, map): (&str, &str),
+        edits: usize,
+        problems: Vec<String>,
+    ) {
+        let mut state = self.state();
+        state.last = Some((game.to_owned(), map.to_owned()));
         if edits > 0 {
-            self.state()
+            state
                 .report
                 .push(format!("map_ext: {edits} edits on {game}/{map}"));
         }
+        state.report.extend(problems);
+    }
+
+    pub(crate) fn report(&self, line: String) {
+        self.state().report.push(line);
     }
 
     /// Uses `folder` (or the last one, or [`DEFAULT_FOLDER`]) from the next map load on.
@@ -114,7 +140,7 @@ impl MapExtensions {
     }
 
     /// Adds or replaces one descriptor (it has a `kind`; same `id` replaces) or one map file (it
-    /// has a `map`; same game and map replaces), then checks the whole set again. A folder in use
+    /// has a `map`; same game, map and name replaces), then checks the whole set again. A folder in use
     /// stays the source of the other files but is not read again until `load` or `reload`.
     pub fn push(&self, json: &str) -> Result<String, String> {
         let value: serde_json::Value =
@@ -134,13 +160,10 @@ impl MapExtensions {
             let pushed: MapExtension =
                 serde_json::from_value(value).map_err(|e| format!("map_ext push: {e}"))?;
             let same = |text: &String| {
-                serde_json::from_str::<MapExtension>(text).is_ok_and(|m| {
-                    m.game.eq_ignore_ascii_case(&pushed.game)
-                        && m.map.eq_ignore_ascii_case(&pushed.map)
-                })
+                serde_json::from_str::<MapExtension>(text).is_ok_and(|m| m.same_file(&pushed))
             };
             replace(&mut sources.maps, json, same);
-            format!("map file for {}/{}", pushed.game, pushed.map)
+            format!("map file {}", pushed.file_name())
         } else {
             return Err(
                 "map_ext push: neither a descriptor (`kind`) nor a map file (`map`)".into(),

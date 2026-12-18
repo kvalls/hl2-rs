@@ -158,13 +158,51 @@ impl Descriptor {
 /// Axis-aligned box as `[min, max]`, in map units.
 pub type Bounds = [[f32; 3]; 2];
 
-/// Edits for one map, identified by `(game, map)`.
+/// Edits for one map. A map may have several files, identified by `(game, map, name)`; the
+/// `edits` file (named [`EDITS`]) is the one the `brush` commands write, applied after the others.
 #[derive(Clone, Debug, Deserialize)]
 pub struct MapExtension {
     pub game: String,
     pub map: String,
     #[serde(default)]
+    pub name: String,
+    #[serde(default)]
     pub buildings: Vec<Building>,
+    /// Brush edits, applied in order after this file's buildings.
+    #[serde(default)]
+    pub brushes: Vec<hl2_map_edit::edit::Edit>,
+}
+
+/// The name of the map file the `brush` commands write.
+pub const EDITS: &str = "edits";
+
+impl MapExtension {
+    /// The (empty) `edits` file of a map.
+    pub fn edits_for(game: &str, map: &str) -> Self {
+        Self {
+            game: game.to_owned(),
+            map: map.to_owned(),
+            name: EDITS.to_owned(),
+            buildings: Vec::new(),
+            brushes: Vec::new(),
+        }
+    }
+    pub fn is_for(&self, game: &str, map: &str) -> bool {
+        self.game.eq_ignore_ascii_case(game) && self.map.eq_ignore_ascii_case(map)
+    }
+    /// The same file: same game, map and name.
+    pub fn same_file(&self, other: &Self) -> bool {
+        self.is_for(&other.game, &other.map) && self.name.eq_ignore_ascii_case(&other.name)
+    }
+    /// Where the file lives in a folder: `maps/<map>_ext.json`, or `maps/<map>_<name>.json`.
+    pub fn file_name(&self) -> String {
+        let map = self.map.to_ascii_lowercase();
+        if self.name.is_empty() {
+            format!("{map}_ext.json")
+        } else {
+            format!("{map}_{}.json", self.name.to_ascii_lowercase())
+        }
+    }
 }
 
 /// A house: the facades cut into the map's building and the storeys of rooms behind them,

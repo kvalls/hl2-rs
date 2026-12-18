@@ -1,6 +1,6 @@
 //! `map_ext`: changes the map extension set while the game runs, from the local console, `+`
-//! startup commands or the remote console. `load`, `push`, `builtin` and `reload` then load
-//! the current map again where the player stands (the Bevy adapter does that).
+//! startup commands or the remote console. `load`, `push`, `builtin`, `reload`, brush edits and
+//! `undo` then load the current map again where the player stands (the Bevy adapter does that).
 
 use source_ui::console::command::{Arg, Outcome, Spec};
 
@@ -17,6 +17,11 @@ pub enum Op {
     /// Back to the built-in files.
     Builtin,
     Status,
+    /// A `brush` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
+    /// `edits` file and shown by reloading in place.
+    Brush(Vec<String>),
+    /// Takes back the last brush edit and reloads in place.
+    Undo,
 }
 
 /// The console effect: an object only this plugin's adapter reads.
@@ -43,12 +48,17 @@ const OPS: &[(&str, &str)] = &[
         "go back to the built-in files and reload in place",
     ),
     ("status", "print the set in use and where it comes from"),
+    (
+        "brush",
+        "brush <find|info|look|add|remove|reshape|move|cut|paint> ...: read or edit brushes; edits go to maps/<map>_edits.json and reload in place",
+    ),
+    ("undo", "take back the last brush edit and reload in place"),
 ];
 
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|push|reload|builtin|status> [folder|json]: edit map extensions live",
+        help: "map_ext <load|push|reload|builtin|status|brush|undo> [folder|json|brush command]: edit map extensions live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -62,6 +72,9 @@ fn run(
     args: &[String],
 ) -> Outcome<hl2_ui::console::Effect> {
     let op = parse(args).ok_or_else(|| spec.usage())?;
+    if let Op::Brush(words) = &op {
+        hl2_map_edit::command::parse(words)?;
+    }
     let request = serde_json::to_value(Request { map_ext: op }).map_err(|e| e.to_string())?;
     Ok(Some(hl2_ui::console::Effect::Extension(request)))
 }
@@ -75,6 +88,8 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("reload", []) => Op::Reload,
         ("builtin", []) => Op::Builtin,
         ("status", []) => Op::Status,
+        ("brush", words) => Op::Brush(words.to_vec()),
+        ("undo", []) => Op::Undo,
         _ => return None,
     })
 }

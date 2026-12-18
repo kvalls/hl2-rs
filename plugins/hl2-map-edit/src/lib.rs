@@ -4,9 +4,11 @@
 //!
 //! - [`brush`]: the operations.
 //! - [`edit`]: the same operations as data, as map files list them.
+//! - [`command`]: the `brush` console grammar, resolved against a world into reports or edits.
 //! - [`geometry`]: boxes, rectangles, triangle clipping and the faces made from them.
 
 pub mod brush;
+pub mod command;
 pub mod edit;
 pub mod geometry;
 #[cfg(test)]

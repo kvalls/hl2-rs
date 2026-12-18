@@ -1,5 +1,39 @@
 # MODLOG
 
+## 2026-12-18 — `map_ext brush` and `undo`: brush editing from the console
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-edit`:
+    - `command`: the `brush` grammar (`find`, `info`, `look`, `add`, `remove`, `reshape`, `move`, `cut`, `paint`; a brush named by bounds or `look`, a side by name or `look`), resolved against a world into a report or an `Edit`.
+    - `hit` takes a contents mask; `look` sees solid, window and grate brushes only, not clips.
+    - `reshape`/`move` keep each face's material and texture repeat unless a texture is given.
+    - Faces are recognized by vertex normal, not winding: the host flips the winding after extensions run, so the live world read wrong before.
+  - `hl2-map-extensions`:
+    - Map files take an optional `name` and `brushes` edits. Files are keyed by game, map and name (`push` too).
+    - The `edits` file applies after the map's other files, whatever the folder order, since its edits name brushes as the world stands after them.
+    - Bad edits fail the whole-set check. Edits whose brush is gone are reported with file and number, then skipped.
+    - `map_ext brush ...` resolves from the player's eye on the world on screen and appends to `maps/<map>_edits.json` in the folder in use (the plugin's own by default), then reloads in place.
+    - The file is written (or removed) on the loading worker just before the folder is read, so the reload that shows an edit also saves it.
+    - `map_ext undo` restores the file one edit at a time (64 kept).
+    - Each edit is one line in its own field order. No other file is written.
+- Why — Owner request: console CRUD for brushes, their geometry and materials with texture scale and origin, used by the map extensions plugin.
+- Tested how:
+  - `cargo test -p hl2-map-edit`: 14 tests (grammar and resolution, move keeping texture scale, flipped winding).
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 20 tests, including:
+    - the edits file sorting first in a folder but applying last;
+    - a push replacing only the edits file;
+    - a missed edit reported;
+    - edit, write on load, second edit, two undos, file removed.
+  - Clippy clean.
+  - Live on d1_trainstation_02, in a `--background` instance over the remote console:
+    - `look` described a wall;
+    - `paint look look wood/woodfloor005a 64` showed on that wall's end face, and the pose was kept;
+    - `add` and then `cut` made a concrete box with a wood-lined tunnel (186 → 187 → 194 edits);
+    - two `undo`s went back to 186 edits and removed the edits file.
+  - The owner's `_ext.json` was never written.
+- Still **not tested** — Walking into added or cut brushes (collision is built from the same planes as for map brushes, but no live collision check was run); a window and the native comparison; edits on other maps. Lighting the added faces stays out of scope.
+
 ## 2026-12-18 — Brush editing plugin `hl2-map-edit`
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

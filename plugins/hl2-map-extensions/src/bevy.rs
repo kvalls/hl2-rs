@@ -1,11 +1,13 @@
-//! Bevy adapter: runs `map_ext` requests and loads the current map again where the player
-//! stands, so an edited building shows up in seconds.
+//! Bevy adapter: runs `map_ext` requests (brush commands against the world on screen, from the
+//! player's eye) and loads the current map again where the player stands, so an edit shows up
+//! in seconds.
 
 use crate::MapExtensions;
 use crate::command::{Op, Request};
 use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension};
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
+use hl2_map_edit::command::{Outcome, Ray};
 use std::sync::Arc;
 
 /// The adapter for `extensions`, the same instance the application gave the map loader.
@@ -46,6 +48,26 @@ impl RuntimeExtension for Live {
                 ui.source.log(self.extensions.status());
                 return true;
             }
+            Op::Undo => self.extensions.undo(),
+            Op::Brush(words) => {
+                let game = match editable(context.simulation, context.gameplay.as_deref()) {
+                    Ok(game) => game,
+                    Err(why) => {
+                        ui.source.log(format!("map_ext brush: {why}"));
+                        return true;
+                    }
+                };
+                match brush(&words, game, context.simulation) {
+                    Ok(Outcome::Report(lines)) => {
+                        for line in lines {
+                            ui.source.log(line);
+                        }
+                        return true;
+                    }
+                    Ok(Outcome::Edit(edit)) => self.extensions.brush_edit(&game.world.name, &edit),
+                    Err(error) => Err(format!("map_ext brush: {error}")),
+                }
+            }
         };
         match applied {
             Ok(line) => {
@@ -79,6 +101,29 @@ impl RuntimeExtension for Live {
             )));
         }
     }
+}
+
+/// The gameplay map brush commands read and edit, or why there is none now.
+fn editable<'a>(
+    sim: &Simulation,
+    game: Option<&'a Gameplay>,
+) -> Result<&'a Gameplay, &'static str> {
+    match game {
+        _ if sim.loading => Err("a map is loading; try again once it is in"),
+        _ if sim.background_level => Err("the menu background map is not editable"),
+        None => Err("no gameplay map"),
+        Some(game) => Ok(game),
+    }
+}
+
+/// A `brush` command against the world on screen, looking from the player's eye.
+fn brush(words: &[String], game: &Gameplay, sim: &Simulation) -> Result<Outcome, String> {
+    let command = hl2_map_edit::command::parse(words)?;
+    let ray = Ray {
+        origin: sim.eye(),
+        direction: sim.forward(),
+    };
+    hl2_map_edit::command::resolve(&command, &game.world, ray)
 }
 
 impl Live {

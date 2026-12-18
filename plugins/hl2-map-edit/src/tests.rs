@@ -153,10 +153,24 @@ fn added_brush_has_six_outward_faces_and_is_found() {
     assert_eq!(brush::find(&world, cube(60., 100.)), vec![0]);
     assert!(brush::find(&world, cube(65., 100.)).is_empty());
     assert_eq!(brush::by_bounds(&world, cube(0.4, 63.6)), Some(0));
-    let hit = brush::hit(&world, Vec3::new(-100., 32., 32.), Vec3::X, 500.).unwrap();
+    let hit = brush::hit(
+        &world,
+        (Vec3::new(-100., 32., 32.), Vec3::X),
+        500.,
+        brush::VISIBLE,
+    )
+    .unwrap();
     assert_eq!(hit.brush, 0);
     assert!((hit.distance - 100.).abs() < 0.5 && hit.normal.x < -0.9);
-    assert!(brush::hit(&world, Vec3::new(-100., 32., 32.), -Vec3::X, 500.).is_none());
+    assert!(
+        brush::hit(
+            &world,
+            (Vec3::new(-100., 32., 32.), -Vec3::X),
+            500.,
+            brush::VISIBLE
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -174,7 +188,15 @@ fn removed_brush_keeps_its_index_and_loses_its_faces() {
     assert!(world.brush_side_materials[0].is_empty());
     assert!(face_area(&world, side("+z"), 64.) < 1e-3);
     assert!((face_area(&world, side("+z"), 132.) - 32. * 32.).abs() < 1e-2);
-    assert!(brush::hit(&world, Vec3::new(-100., 32., 32.), Vec3::X, 150.).is_none());
+    assert!(
+        brush::hit(
+            &world,
+            (Vec3::new(-100., 32., 32.), Vec3::X),
+            150.,
+            brush::VISIBLE
+        )
+        .is_none()
+    );
     assert!(brush::remove(&mut world, 0).is_err());
 }
 
@@ -257,7 +279,7 @@ fn reshape_moves_a_brush_and_keeps_its_materials() {
         min: Vec3::new(100., 0., 0.),
         max: Vec3::new(120., 64., 200.),
     };
-    brush::reshape(&mut world, 0, to, Texture::default()).unwrap();
+    brush::reshape(&mut world, 0, to, None).unwrap();
     assert_eq!(brush::bounds(&world, 0), Some(to));
     assert_eq!(world.brush_side_materials[0][0], "wood/a");
     assert!(face_area(&world, side("+z"), 64.) < 1e-3);
@@ -349,4 +371,104 @@ fn erase_cuts_only_faces_facing_the_side() {
     brush::erase(&mut world, side("+x"), 64., rect);
     assert!(face_area(&world, side("+x"), 64.) < 1e-3);
     assert!((face_area(&world, side("-x"), 64.) - 64. * 64.).abs() < 1e-2);
+}
+
+#[test]
+fn moving_keeps_each_face_material_and_texture_scale_and_flipped_winding_reads_the_same() {
+    let mut world = one_cube();
+    let paint = Paint {
+        material: Some("tile/a".into()),
+        texture: Some(Texture {
+            repeat: 32.,
+            offset: Vec2::ZERO,
+        }),
+    };
+    brush::paint(&mut world, 0, side("+z"), &paint).unwrap();
+    let to = Aabb {
+        min: Vec3::new(0., 0., 100.),
+        max: Vec3::splat(64.) + Vec3::Z * 100.,
+    };
+    brush::reshape(&mut world, 0, to, None).unwrap();
+    // A host may wind triangles the other way for rendering; sides read the same.
+    for s in &mut world.surfaces {
+        for t in s.indices.chunks_mut(3) {
+            t.swap(1, 2);
+        }
+    }
+    let sides = brush::sides(&world, 0).unwrap();
+    let top = sides[5].face.clone().unwrap();
+    assert_eq!(top.0, "tile/a");
+    assert!((top.1 - 32.).abs() < 1e-3);
+    assert!((sides[4].face.clone().unwrap().1 - 128.).abs() < 1e-3);
+}
+
+#[test]
+fn commands_parse_and_resolve_against_the_world() {
+    use crate::command::{self, Command, Outcome, Ray, Target};
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(String::from).collect() };
+    let world = one_cube();
+    let ray = Ray {
+        origin: Vec3::new(32., 32., 200.),
+        direction: -Vec3::Z,
+    };
+    let resolve =
+        |text: &str| command::resolve(&command::parse(&words(text)).unwrap(), &world, ray);
+
+    let paint = command::parse(&words("paint look look - 64 8 0")).unwrap();
+    assert!(matches!(
+        &paint,
+        Command::Paint {
+            brush: Target::Look,
+            side: None,
+            material: None,
+            texture: Some(_)
+        }
+    ));
+    match resolve("paint look look metal/a").unwrap() {
+        Outcome::Edit(Edit::Paint {
+            brush,
+            side,
+            material,
+            ..
+        }) => {
+            assert_eq!(brush, [[0.; 3], [64.; 3]]);
+            assert_eq!(side, "+z");
+            assert_eq!(material.as_deref(), Some("metal/a"));
+        }
+        other => panic!("{other:?}"),
+    }
+    match resolve("move 0 0 0 64 64 64 10 0 0").unwrap() {
+        Outcome::Edit(Edit::Reshape {
+            min, max, texture, ..
+        }) => {
+            assert_eq!((min, max, texture), ([10., 0., 0.], [74., 64., 64.], None));
+        }
+        other => panic!("{other:?}"),
+    }
+    let Outcome::Report(lines) = resolve("look").unwrap() else {
+        panic!("look reports")
+    };
+    assert!(lines[0].starts_with("brush 0 0 0 0 64 64 64"), "{lines:?}");
+    assert!(lines[1].contains("side +z"), "{lines:?}");
+    assert_eq!(lines.len(), 8);
+    let Outcome::Report(lines) = resolve("find 200 200 200").unwrap() else {
+        panic!("find reports")
+    };
+    assert_eq!(lines, ["no brush there"]);
+    assert!(
+        resolve("remove 1 1 1 9 9 9")
+            .unwrap_err()
+            .contains("no brush")
+    );
+    for bad in [
+        "",
+        "paint look",
+        "add 0 0 0 1 1 1",
+        "remove look extra",
+        "find 0 0 x",
+    ] {
+        assert!(command::parse(&words(bad)).is_err(), "{bad}");
+    }
+    assert!(!command::parse(&words("look")).unwrap().edits());
+    assert!(command::parse(&words("remove look")).unwrap().edits());
 }

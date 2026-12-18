@@ -34,8 +34,9 @@ pub enum Edit {
         brush: Bounds,
         min: [f32; 3],
         max: [f32; 3],
-        #[serde(default, skip_serializing_if = "is_default")]
-        texture: TextureSpec,
+        /// None keeps each face's texture repeat.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        texture: Option<TextureSpec>,
     },
     /// A box cut through a brush; the hole's walls inside it get `material`.
     Cut {
@@ -135,7 +136,7 @@ pub fn check(edit: &Edit) -> Result<(), String> {
         } => {
             aabb(*brush)?;
             aabb([*min, *max])?;
-            texture(spec)
+            spec.as_ref().map_or(Ok(()), texture)
         }
         Edit::Cut {
             brush,
@@ -199,7 +200,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             texture,
         } => {
             let index = find(world, *brush)?;
-            brush::reshape(world, index, aabb([*min, *max])?, (*texture).into())
+            brush::reshape(world, index, aabb([*min, *max])?, texture.map(Into::into))
         }
         Edit::Cut {
             brush,

@@ -10,6 +10,7 @@ mod building;
 mod check;
 pub mod command;
 mod compose;
+mod edits;
 mod fixtures;
 pub mod format;
 pub use hl2_map_edit::geometry;
@@ -193,6 +194,10 @@ impl Library {
             for building in &map.buildings {
                 check::building(building, &catalog)?;
             }
+            for (i, edit) in map.brushes.iter().enumerate() {
+                hl2_map_edit::edit::check(edit)
+                    .map_err(|e| format!("{} brush edit {}: {e}", map.file_name(), i + 1))?;
+            }
         }
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
@@ -203,6 +208,13 @@ impl Library {
                 maps: own(maps),
             },
         })
+    }
+    /// The text of the map file that is the same file as `file`, if the set has it.
+    fn source_of(&self, file: &MapExtension) -> Option<String> {
+        self.maps
+            .iter()
+            .position(|m| m.same_file(file))
+            .and_then(|i| self.sources.maps.get(i).cloned())
     }
     /// How many descriptors and map files the set holds.
     pub fn counts(&self) -> (usize, usize) {
@@ -235,14 +247,35 @@ impl WorldExtension for MapExtensions {
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
         let library = self.current();
-        let edits = library
-            .maps
-            .iter()
-            .filter(|m| m.game.eq_ignore_ascii_case(game) && m.map.eq_ignore_ascii_case(map))
-            .map(|m| compose::apply(m, &library.catalog, world))
-            .sum();
-        self.note_edits(game, map, edits);
+        let (edits, problems) = library.apply(game, map, world);
+        self.note_edits((game, map), edits, problems);
         edits
+    }
+}
+
+impl Library {
+    /// Applies the map's files: each one's buildings, then its brush edits, with the `edits`
+    /// file last (the `brush` commands name brushes as the world stands after the others).
+    /// A brush edit that fails is reported and skipped. Returns the edits and the reports.
+    fn apply(&self, game: &str, map: &str, world: &mut World) -> (usize, Vec<String>) {
+        let mut files: Vec<&MapExtension> =
+            self.maps.iter().filter(|m| m.is_for(game, map)).collect();
+        files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
+        let (mut edits, mut problems) = (0, Vec::new());
+        for file in files {
+            edits += compose::apply(file, &self.catalog, world);
+            for (i, edit) in file.brushes.iter().enumerate() {
+                match hl2_map_edit::edit::apply(world, edit) {
+                    Ok(n) => edits += n,
+                    Err(e) => problems.push(format!(
+                        "map_ext: {} brush edit {}: {e}",
+                        file.file_name(),
+                        i + 1
+                    )),
+                }
+            }
+        }
+        (edits, problems)
     }
 }
 

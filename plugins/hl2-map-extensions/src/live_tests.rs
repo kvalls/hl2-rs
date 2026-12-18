@@ -53,7 +53,7 @@ fn pushed_descriptors_replace_by_id_and_bad_pushes_keep_the_set() {
     assert!(materials(&extensions).iter().all(|m| m == "wood/floor"));
     // A pushed map file replaces the one for the same map.
     let wider = MAP.replace("[64, 64]", "[256, 64]");
-    assert!(extensions.push(&wider).unwrap().contains("hl2/m"));
+    assert!(extensions.push(&wider).unwrap().contains("m_ext.json"));
     assert!(extensions.status().contains("1 map files"));
     let mut world = World::default();
     extensions.extend("hl2", "m", &mut world);
@@ -126,8 +126,14 @@ fn map_ext_arguments_parse() {
     assert_eq!(parse(&words("reload")), Some(Op::Reload));
     assert_eq!(parse(&words("builtin")), Some(Op::Builtin));
     assert_eq!(parse(&words("status")), Some(Op::Status));
+    assert_eq!(parse(&words("undo")), Some(Op::Undo));
+    assert_eq!(
+        parse(&words("brush paint look look metal/a")),
+        Some(Op::Brush(words("paint look look metal/a")))
+    );
     assert_eq!(parse(&words("push")), None);
     assert_eq!(parse(&words("load a b")), None);
+    assert_eq!(parse(&words("undo now")), None);
 }
 
 #[test]
@@ -157,5 +163,100 @@ fn reload_without_a_folder_reads_the_plugin_folder() {
         .and_then(|_| extensions.reload())
         .unwrap();
     assert!(line.contains(crate::live::DEFAULT_FOLDER), "{line}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A map file adding a 64-unit box and cutting a hole through it along x.
+const BOX: &str = r#"{ "game": "hl2", "map": "m", "brushes": [
+    { "op": "add", "min": [0, 0, 0], "max": [64, 64, 64], "material": "plaster/wall" },
+    { "op": "cut", "brush": [[0, 0, 0], [64, 64, 64]], "hole": [[-1, 16, 16], [65, 48, 48]],
+      "material": "concrete/reveal" } ] }"#;
+/// Paints the top of the piece below the hole, named by its bounds after the cut.
+const PAINT: &str = r#"{ "game": "hl2", "map": "m", "name": "edits", "brushes": [
+    { "op": "paint", "brush": [[0, 0, 0], [64, 16, 64]], "side": "+z", "material": "Edited/Top" } ] }"#;
+
+fn painted(extensions: &MapExtensions) -> bool {
+    materials(extensions).iter().any(|m| m == "edited/top")
+}
+
+#[test]
+fn the_edits_file_applies_after_the_others_whatever_their_order() {
+    // `m_edits.json` sorts before `m_ext.json`; the paint still finds the piece the cut made.
+    let root = folder(
+        "order",
+        &[],
+        &[("m_edits.json", PAINT), ("m_ext.json", BOX)],
+    );
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    assert!(painted(&extensions));
+    // Pushing the edits file replaces it, not the other file of the map.
+    extensions
+        .push(&PAINT.replace("Edited/Top", "Edited/Other"))
+        .unwrap();
+    let all = materials(&extensions);
+    assert!(all.iter().any(|m| m == "edited/other") && all.iter().any(|m| m == "concrete/reveal"));
+    // A brush edit that misses is reported with its file and number, not fatal.
+    extensions
+        .push(&PAINT.replace("[64, 16, 64]", "[64, 17, 64]"))
+        .unwrap();
+    assert!(!painted(&extensions));
+    let report = extensions.take_report().join("\n");
+    assert!(
+        report.contains("m_edits.json brush edit 1: no brush"),
+        "{report}"
+    );
+    // A bad edit is refused when the set is checked.
+    let bad = PAINT.replace(r#""side": "+z""#, r#""side": "up""#);
+    assert!(extensions.push(&bad).unwrap_err().contains("brush edit 1"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn brush_edits_are_written_by_the_next_load_and_undone() {
+    use hl2_map_edit::edit::Edit;
+    let root = folder("brush", &[], &[("m_ext.json", BOX)]);
+    let edits = root.join("maps").join("m_edits.json");
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    assert!(!painted(&extensions));
+    let paint: Edit = serde_json::from_str(
+        r#"{ "op": "paint", "brush": [[0, 0, 0], [64, 16, 64]], "side": "+z", "material": "edited/top" }"#,
+    )
+    .unwrap();
+    assert!(extensions.brush_edit("other", &paint).is_err());
+    extensions.brush_edit("m", &paint).unwrap();
+    assert!(
+        !edits.exists(),
+        "written on the loading worker, not by the command"
+    );
+    assert!(painted(&extensions));
+    let written = std::fs::read_to_string(&edits).unwrap();
+    assert!(written.contains(r#""name": "edits""#) && written.contains("edited/top"));
+    // One edit per line, in its own field order.
+    assert!(
+        written
+            .lines()
+            .any(|l| l.trim_start().starts_with(r#"{"op":"paint","brush":"#))
+    );
+    // A second edit extends the same file; undo takes back one at a time.
+    let remove: Edit =
+        serde_json::from_str(r#"{ "op": "remove", "brush": [[0, 48, 0], [64, 64, 64]] }"#).unwrap();
+    extensions.brush_edit("m", &remove).unwrap();
+    materials(&extensions);
+    assert_eq!(
+        std::fs::read_to_string(&edits)
+            .unwrap()
+            .matches(r#""op""#)
+            .count(),
+        2
+    );
+    extensions.undo().unwrap();
+    assert!(painted(&extensions));
+    extensions.undo().unwrap();
+    assert!(!painted(&extensions));
+    assert!(!edits.exists(), "the file the edits made is gone again");
+    assert!(extensions.undo().is_err());
+    assert!(root.join("maps").join("m_ext.json").exists());
     let _ = std::fs::remove_dir_all(root);
 }

@@ -11,6 +11,9 @@ use modkit_core::{Brush, Surface, Vertex, World};
 
 /// Source `CONTENTS_SOLID`.
 pub const SOLID: u32 = 1;
+/// Contents a player sees: solid, window (`CONTENTS_WINDOW`) and grate (`CONTENTS_GRATE`), not
+/// clip or trigger brushes.
+pub const VISIBLE: u32 = SOLID | 2 | 8;
 
 /// The six sides of a box, in [`Aabb::brush`] plane order.
 pub const SIDES: [Facing; 6] = [
@@ -68,12 +71,13 @@ pub fn by_bounds(world: &World, b: Aabb) -> Option<usize> {
     })
 }
 
-/// The first brush with any contents along `direction` from `origin`, within `range`.
-pub fn hit(world: &World, origin: Vec3, direction: Vec3, range: f32) -> Option<Hit> {
+/// The first brush with contents in `mask` along the ray `(origin, direction)`, within `range`.
+pub fn hit(world: &World, ray: (Vec3, Vec3), range: f32, mask: u32) -> Option<Hit> {
+    let (origin, direction) = ray;
     let end = origin + direction.normalize_or_zero() * range;
     let mut best: Option<Hit> = None;
     for (index, brush) in world.brushes.iter().enumerate() {
-        if brush.planes.is_empty() || brush.contents == 0 {
+        if brush.planes.is_empty() || brush.contents & mask == 0 {
             continue;
         }
         let trace = modkit_core::trace_brushes(
@@ -82,7 +86,7 @@ pub fn hit(world: &World, origin: Vec3, direction: Vec3, range: f32) -> Option<H
             end,
             Vec3::ZERO,
             Vec3::ZERO,
-            u32::MAX,
+            mask,
         );
         let distance = trace.fraction * range;
         if trace.fraction < 1. && !trace.start_solid && best.is_none_or(|b| distance < b.distance) {
@@ -114,28 +118,34 @@ pub fn add(world: &mut World, b: Aabb, sides: &Sides, contents: u32) -> usize {
     index
 }
 
-/// Moves or resizes a brush to `b`, keeping its index, contents and side materials; its faces
-/// are made again with `texture`. Returns how many surfaces changed.
+/// Moves or resizes a brush to `b`, keeping its index, contents and side materials. Its six
+/// faces are made again, each with the material its old face showed (else the side's) and
+/// `texture`, or with no texture given, the old face's texture repeat. Returns how many
+/// surfaces changed.
 pub fn reshape(
     world: &mut World,
     index: usize,
     b: Aabb,
-    texture: Texture,
+    texture: Option<Texture>,
 ) -> Result<usize, String> {
     if b.is_empty() {
         return Err(format!("brush {index}: an empty box"));
     }
-    let materials: Vec<String> = sides(world, index)
-        .ok_or_else(|| format!("brush {index}: not an axial brush"))?
-        .into_iter()
-        .map(|s| s.material)
-        .collect();
+    let old = sides(world, index).ok_or_else(|| format!("brush {index}: not an axial brush"))?;
     let contents = world.brushes[index].contents;
     let edits = remove(world, index)?;
     world.brushes[index] = b.brush(contents);
-    world.brush_side_materials[index] = materials.to_vec();
-    for (&facing, material) in SIDES.iter().zip(&materials) {
-        push_face(world, material, (facing, side_at(b, facing)), b, texture);
+    world.brush_side_materials[index] = old.iter().map(|s| s.material.clone()).collect();
+    for side in old {
+        let (material, repeat) = side
+            .face
+            .unwrap_or_else(|| (side.material, Texture::default().repeat));
+        let texture = texture.unwrap_or(Texture {
+            repeat,
+            offset: Vec2::ZERO,
+        });
+        let at = side_at(b, side.facing);
+        push_face(world, &material, (side.facing, at), b, texture);
     }
     Ok(edits + 6)
 }
@@ -460,15 +470,13 @@ fn clip_surface(surface: &mut Surface, facing: Facing, at: f32, rect: Rect) -> V
     inside
 }
 
-/// Whether a triangle lies on the plane `facing.axis = at` and faces `facing`. Decoded BSP
-/// faces wind clockwise seen from the front, so their front normal is minus the edge product.
+/// Whether a triangle lies on the plane `facing.axis = at` and faces `facing`. Judged by the
+/// vertex normal (decoded faces carry their plane's), not the winding, which hosts may flip for
+/// rendering after the edits ran.
 fn on_side(tri: &[Vertex; 3], facing: Facing, at: f32) -> bool {
-    let p = tri.each_ref().map(|v| v.position);
-    if p.iter().any(|v| (v[facing.axis] - at).abs() > 0.5) {
-        return false;
-    }
-    let front = -(p[1] - p[0]).cross(p[2] - p[0]);
-    front.dot(facing.normal()) > 0.
+    tri.iter()
+        .all(|v| (v.position[facing.axis] - at).abs() <= 0.5)
+        && tri[0].normal.dot(facing.normal()) > 0.5
 }
 
 fn touches(tri: &[Vertex; 3], (a, b): (usize, usize), rect: Rect) -> bool {
