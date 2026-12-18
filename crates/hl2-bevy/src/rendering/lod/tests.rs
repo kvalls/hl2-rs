@@ -38,11 +38,13 @@ fn level_switches_and_template_copies_share_immutable_vertex_tables() {
     let root_vertices = Arc::new(Vertices {
         bind: vec![(glam::Vec3::ONE, None)],
         normals: vec![glam::Vec3::Z],
+        tangents: Vec::new(),
         flex: vec![Some([0, 0, 1])],
     });
     let coarser_vertices = Arc::new(Vertices {
         bind: vec![(glam::Vec3::ZERO, None)],
         normals: vec![glam::Vec3::Y],
+        tangents: Vec::new(),
         flex: vec![Some([0, 0, 2])],
     });
     let template = AnimatedMesh {
@@ -170,11 +172,13 @@ fn force_lod_switches_and_clamps_without_camera_distance() {
     let root_vertices = Arc::new(Vertices {
         bind: vec![(glam::Vec3::ONE, None)],
         normals: vec![glam::Vec3::Z],
+        tangents: Vec::new(),
         flex: vec![Some([0, 0, 1])],
     });
     let coarser_vertices = Arc::new(Vertices {
         bind: vec![(glam::Vec3::ZERO, None)],
         normals: vec![glam::Vec3::Y],
+        tangents: Vec::new(),
         flex: vec![Some([0, 0, 2])],
     });
     let anim = AnimatedMesh {

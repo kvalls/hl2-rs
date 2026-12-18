@@ -417,6 +417,13 @@ impl Parsed {
         }
         if !surface.indices.is_empty() {
             surface.flex_source = Some(modkit_core::FlexSource {
+                tangents: self
+                    .vvd
+                    .tangents
+                    .get(base..)
+                    .and_then(|t| t.get(..=usize::from(*vertex_ids.iter().max()?)))
+                    .unwrap_or_default()
+                    .to_vec(),
                 bodypart,
                 model,
                 mesh,

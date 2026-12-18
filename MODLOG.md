@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-18 — Studio lighting and viewmodel cubemaps
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Carry VVD tangents and handedness through mesh splits, LODs and skinning. Use the same frame for diffuse bumps and reflections. Rotate viewmodel cubemap rays into world space.
+- Why — Triangle derivatives can disagree at seams. Camera-space reflections can follow the weapon when the player turns.
+- Tested how — Seven focused tests, five packaged macOS views, diagnostic tangent and reflection checks, workspace validation (2,678 Rust tests), Windows cross-check.
+- Result — All passed. [Frame means](docs/performance.md#studio-lighting-2026-12-18) for reflective doors rose from 3.956 to 4.260 ms and the plain control from 2.792 to 3.216 ms. Cost attribution remains open.
+- Still broken or **not tested** — Merged static props use derivatives. Plaza light identity, native moving seams and brightness, foreground pacing and Windows runtime remain open.
+- Next — Match Canals brightness and moving weapon reflections to retail before O1/O3 profiling.
+
 ## 2026-12-18 — Underwater distortion and masked refraction
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

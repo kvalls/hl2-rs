@@ -1,5 +1,14 @@
 # STATUS
 
+## Studio lighting (2026-12-18)
+
+Release from `a3d63b15` plus this change. Seven [focused tests and five
+packaged views](docs/validation.md#studio-tangents-and-reflections-2026-12-18)
+passed on macOS Metal. A 90-degree camera turn changed the pistol reflection
+direction. Reject the interior green sprite as evidence for the plaza door.
+O1/O3 still need matched native motion and brightness checks, then focused
+GPU and pacing measurements. Windows runtime **not tested**.
+
 ## Water and refraction (2026-12-18)
 
 Release from `d3b9e550` plus this change, macOS Metal. Five focused tests

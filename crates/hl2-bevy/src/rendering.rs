@@ -272,6 +272,7 @@ pub(crate) struct Batch {
     pub(crate) colors: Vec<[f32; 4]>,
     /// Source-space unit normals.
     pub(crate) normals: Vec<glam::Vec3>,
+    pub(crate) tangents: Vec<[f32; 4]>,
     /// Studio-model surfaces (lit per entity rather than by lightmap).
     pub(crate) model: bool,
     pub(crate) indices: Vec<u32>,
@@ -330,6 +331,7 @@ impl Batch {
         let offset = self.positions.len() as u32;
         self.model |= surface.flex_source.is_some();
         let rotation = Mat3::from_mat4(transform);
+        self.append_tangents(surface, rotation, material);
         let rows = material
             .map(|m| m.uv_transform)
             .unwrap_or([[1., 0., 0.], [0., 1., 0.]]);
@@ -423,6 +425,9 @@ impl Batch {
                 .collect::<Vec<_>>(),
         );
         debug_assert_eq!(self.normals.len(), count);
+        if !self.tangents.is_empty() && self.tangents.len() == count {
+            cpu_skin::install_tangents(&mut mesh, self.tangents);
+        }
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.light_uvs);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.colors);
@@ -904,6 +909,7 @@ mod tests {
             light_uvs: (0..6).map(|i| [0.3, i as f32 * 0.2]).collect(),
             colors: (0..6).map(|i| [i as f32, 0.25, 0.5, 1.]).collect(),
             normals: (0..6).map(|i| glam::Vec3::new(0., 0., i as f32)).collect(),
+            tangents: Vec::new(),
             model: false,
             skin: positions
                 .iter()
@@ -1109,6 +1115,7 @@ mod tests {
                     scale: 2.,
                     vertices: Arc::new(lod::Vertices {
                         normals: Vec::new(),
+                        tangents: Vec::new(),
                         flex: Vec::new(),
                         bind: vec![(
                             glam::Vec3::X,
@@ -1242,6 +1249,7 @@ mod tests {
             scale: 1.,
             vertices: Arc::new(lod::Vertices {
                 normals: Vec::new(),
+                tangents: Vec::new(),
                 flex: Vec::new(),
                 bind: vec![(
                     glam::Vec3::X,

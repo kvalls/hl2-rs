@@ -1,5 +1,34 @@
 # Local validation — 2026-10-05
 
+## Studio tangents and reflections (2026-12-18)
+
+`cargo test --locked -p hl2-bevy --lib -- station_studio_lighting_references studio_tangent weapon_draw_positions level_switches_and_template static_prop_cubemaps owned_station_static_props_bind_nearest_cubemap --include-ignored --test-threads=1`
+
+Seven tests passed on macOS. The two installed doors exercise mesh-local VVD
+indices and the absence of tangents on the plain control. A rotated bone test
+checks handedness after a triangle reorder. The other checks cover draw-space
+rotation, LOD data and static cubemap selection.
+
+Repeat [both Canals angles](#canals-studio-normals-2026-12-14) and the
+[Station doors](#station-02-studio-lighting-references-2026-12-14). Also use
+the first 40 ticks of `test-inputs/bevy-studio-decal-cop.json` on
+`d1_trainstation_02` and hold until tick 75. A separate diagnostic shader
+marked nonzero interpolated tangent signs by material variant. It confirmed
+the diffuse path on the drum and gloves and the reflective path on the
+double door and pistol. The officer's uniform did not exercise this path.
+Merged static props retain the derivative fallback.
+
+A second diagnostic rendered the normalized cubemap direction as RGB.
+With the same loadout, turn from yaw 90 to 180 at tick 60 and capture at
+tick 125. The pistol's direction colors changed with the view. These two
+endpoints check the direction change only. Weapon pose and exposure vary.
+
+The green Station sprite `sprite_lights` at (-5248, -4265, 117) sits by
+a similarly tinted BSP spot. Views from (-5028, -4265, 95) and
+(-5248, -4500, 88) expose interior geometry. Reject these as evidence for
+the exterior plaza door. The light's identity remains open.
+Continuous native seam, brightness and cubemap comparisons are **not tested**.
+
 ## Companion goals (2026-12-17)
 
 Apple M1 Pro CPU/GPU, macOS Metal, release from `0424e8dd` plus this change.
@@ -592,8 +621,7 @@ Windows retail, exact shader equivalence and frame cost **not tested**.
 Run `cargo test --locked -p hl2-bevy --lib station_studio_lighting_references -- --ignored`.
 The owned map test binds each hinge to a nonempty mesh on the same model,
 checks the installed VertexLitGeneric definitions and decodes the positive
-case's normal map. It exercises asset selection only. The current studio
-diffuse path feeds the mesh normal to `model_light`.
+case's normal map. The test now also checks emitted tangent attributes.
 
 Muted package framing check on macOS Metal, Apple M1 Pro, 1280×720, release
 metadata `394ebe92`, executable SHA-256 prefix `4892b1d735e0`. On

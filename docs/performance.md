@@ -1,4 +1,23 @@
 # Performance measurements - 2026-10-05
+## Studio lighting (2026-12-18)
+
+Apple M1 Pro CPU and GPU, macOS Metal, release `a3d63b15` before and with
+the studio changes. [Five views](validation.md#studio-tangents-and-reflections-2026-12-18)
+at 1280×720 full HDR, muted, background, uncapped, `--profile`.
+One run per side, CPU means in ms, no diagnostic shading.
+
+| View | Frame before → after | Render graph before → after |
+|---|---:|---:|
+| Drum front | 3.963 → 4.232 | 1.826 → 1.906 |
+| Drum offset | 3.889 → 4.156 | 1.753 → 1.816 |
+| Reflective doors | 3.956 → 4.260 | 1.683 → 1.764 |
+| Plain control | 2.792 → 3.216 | 0.970 → 1.069 |
+| Pistol and officer | 5.064 → 5.063 | 2.768 → 2.701 |
+
+The plain control slowed more than the bumped views. Host contention was
+uncontrolled and validation overlapped the run series. These samples cannot
+isolate shader cost. Foreground GPU and swapchain timing remain **not tested**.
+
 ## Water and refraction (2026-12-18)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release d3b9e550 before and with

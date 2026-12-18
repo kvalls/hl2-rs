@@ -1,5 +1,13 @@
 # Design
 
+## Studio normals and reflections (2026-12-18)
+
+Keep the authored VVD tangent and handedness through VTX indexing, batch
+splits, LOD selection and skinning. Use this frame for directional lighting
+and cubemap reflections on bumped studio meshes. Retain derivatives for
+missing frames. Rotate viewmodel reflection rays into world lighting space.
+Check the installed Station doors, Canals drum and a posed actor with a weapon.
+
 ## Water and refraction gates (2026-12-18)
 
 Resolve the underwater Refract overlay from the volume material and its
