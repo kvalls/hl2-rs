@@ -8,6 +8,7 @@ use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
+use hl2_map_edit::entity::BrushEntity;
 use source_assets::vpk::Vfs;
 
 /// Most materials `map_ext materials` lists.
@@ -46,7 +47,10 @@ impl Live {
         };
         let outcome = hl2_map_edit::command::resolve(&command, &game.world, view)
             .map_err(|e| format!("map_ext brush: {e}"))?;
+        let map = game.world.name.clone();
         match outcome {
+            Outcome::Spawn(spec) => spawn(context, &spec).map(Done::Report),
+            Outcome::Kill(id) => kill(context, id).map(Done::Report),
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
                 self.grid = units;
@@ -54,9 +58,7 @@ impl Live {
             }
             Outcome::Edit(edit) => {
                 self.check_materials(&edit)?;
-                self.extensions
-                    .brush_edit(&game.world.name, &edit)
-                    .map(Done::Edited)
+                self.extensions.brush_edit(&map, &edit).map(Done::Edited)
             }
         }
     }
@@ -127,4 +129,48 @@ fn editable<'a>(
         None => Err("no gameplay map"),
         Some(game) => Ok(game),
     }
+}
+
+/// Creates a brush entity now: no reload, every other entity keeps its state.
+fn spawn(context: &mut Context<'_>, spec: &BrushEntity) -> Result<Vec<String>, String> {
+    let game = context
+        .gameplay
+        .as_deref_mut()
+        .ok_or("map_ext brush: no gameplay map")?;
+    if !loaded(&game.world, &spec.material) {
+        return Err(format!(
+            "map_ext brush spawn: {} is not a material this map loaded (others load later)",
+            spec.material
+        ));
+    }
+    let (model, entity) = spec.build();
+    let id = game
+        .insert_brush_entity(model, entity, &mut context.simulation.physics)
+        .map_err(|e| format!("map_ext brush spawn: {e}"))?;
+    let [a, b] = [spec.min, spec.max].map(|p| p.map(|v| v.to_string()).join(" "));
+    Ok(vec![format!(
+        "map_ext brush: spawned entity {id}, {a} to {b}, {}",
+        spec.material
+    )])
+}
+
+/// Removes a brush entity now, a spawned one or the map's.
+fn kill(context: &mut Context<'_>, id: usize) -> Result<Vec<String>, String> {
+    let game = context
+        .gameplay
+        .as_deref_mut()
+        .ok_or("map_ext brush: no gameplay map")?;
+    game.remove_brush_entity(id, &mut context.simulation.physics)
+        .map_err(|e| format!("map_ext brush kill: {e}"))?;
+    Ok(vec![format!("map_ext brush: killed entity {id}")])
+}
+
+/// A material some face of the map's draws, so its textures are on the GPU.
+fn loaded(world: &modkit_core::World, material: &str) -> bool {
+    let models = world.brush_models.iter().flat_map(|m| &m.surfaces);
+    world
+        .surfaces
+        .iter()
+        .chain(models)
+        .any(|s| s.material.eq_ignore_ascii_case(material))
 }

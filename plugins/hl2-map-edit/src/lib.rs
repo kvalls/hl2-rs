@@ -10,6 +10,7 @@
 pub mod brush;
 pub mod command;
 pub mod edit;
+pub mod entity;
 pub mod geometry;
 #[cfg(test)]
 mod tests;

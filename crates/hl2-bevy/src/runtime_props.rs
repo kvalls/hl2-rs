@@ -378,19 +378,19 @@ pub fn poll(
         let world = host.game.world.clone();
         let state = &host.game.scene.states[id];
         let transform = rendering::entity_transform(state.origin, state.rotation);
-        rendering::build_model_draws(
-            &mut commands,
-            (
-                &mut render.meshes,
-                &mut render.materials,
-                &mut render.inverse_binds,
-            ),
-            &render.cache,
-            &world,
-            id,
-            transform,
-            None,
+        let assets = (
+            &mut *render.meshes,
+            &mut *render.materials,
+            &mut *render.inverse_binds,
         );
+        let cache = &render.cache;
+        // A runtime brush entity has no model instance: its brush model draws instead.
+        if rendering::build_model_draws(&mut commands, assets, cache, &world, id, transform, None)
+            == 0
+        {
+            let assets = (&mut *render.meshes, &mut *render.materials);
+            rendering::build_brush_draws(&mut commands, assets, cache, &world, (id, transform));
+        }
     }
     let mut pending = Vec::new();
     let mut installed_heavy = false;

@@ -118,6 +118,59 @@ impl Gameplay {
         Ok(self.insert_reserved(entity, instance, physics))
     }
 
+    /// CreateEntityByName + DispatchSpawn for a brush entity built after the map loaded (an
+    /// editor's or a mod's): `model` (its surfaces and brushes local to the entity origin, wound as a decoded map's)
+    /// joins `World::brush_models` with the next free id, the entity names it as `*id`, and
+    /// gets the colliders and (next frame) the model-lit draws a brush entity of its keys
+    /// gets. Returns the entity id.
+    pub fn insert_brush_entity(
+        &mut self,
+        mut model: modkit_core::BrushModel,
+        mut entity: Entity,
+        physics: &mut Physics,
+    ) -> Result<usize, String> {
+        self.check_capacity(1, spawn::MAX_EDICTS.load(Ordering::Relaxed))?;
+        if Arc::strong_count(&self.world) > 1 {
+            self.world_copies += 1;
+        }
+        let world = Arc::make_mut(&mut self.world);
+        model.id = world
+            .brush_models
+            .iter()
+            .map(|m| m.id + 1)
+            .max()
+            .unwrap_or(1);
+        crate::assets::render_winding(model.surfaces.iter_mut());
+        entity
+            .properties
+            .retain(|(k, _)| !k.eq_ignore_ascii_case("model"));
+        entity
+            .properties
+            .push(("model".into(), format!("*{}", model.id)));
+        world.brush_models.push(model);
+        let id = self.insert_reserved(entity, None, physics);
+        physics.add_brush_entity(&self.world, id);
+        self.model_draws.push(id);
+        Ok(id)
+    }
+
+    /// Removes a brush entity, a map's or a runtime one: its colliders go now, and the
+    /// `Kill` input hides its draws and ends its state as any killed entity's.
+    pub fn remove_brush_entity(&mut self, id: usize, physics: &mut Physics) -> Result<(), String> {
+        let brush = self
+            .world
+            .entities
+            .get(id)
+            .and_then(|e| e.get("model"))
+            .is_some_and(|m| m.starts_with('*'));
+        if !brush || self.scene.states.get(id).is_none_or(|s| s.killed) {
+            return Err(format!("entity {id} is not a live brush entity"));
+        }
+        physics.remove_brush_entity(id);
+        self.scene.send(id, "Kill", "");
+        Ok(())
+    }
+
     fn insert_reserved(
         &mut self,
         entity: Entity,
@@ -235,6 +288,60 @@ mod tests {
             game.scene.states[5]
                 .rotation
                 .abs_diff_eq(game.scene.states[2].rotation, 1e-5)
+        );
+    }
+
+    /// A brush entity created after load collides at its origin, queues its draws and grows
+    /// the world in place; removed, it stops colliding and is killed like any entity.
+    #[test]
+    fn a_runtime_brush_entity_collides_and_goes_when_removed() {
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![entity(&[("classname", "info_player_start")])],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        let half = Vec3::splat(16.);
+        let model = modkit_core::BrushModel {
+            id: 0,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+            mins: -half,
+            maxs: half,
+        };
+        let placed = entity(&[("classname", "func_brush"), ("origin", "100 0 0")]);
+        let id = game
+            .insert_brush_entity(model, placed, &mut physics)
+            .unwrap();
+        physics.refresh_entity_queries();
+        assert_eq!(game.world.entities[id].get("model"), Some("*1"));
+        assert_eq!(game.model_draws, [id]);
+        assert_eq!(game.world_copies, 0, "the world grew in place");
+        let ray = (Vec3::ZERO, Vec3::new(200., 0., 0.));
+        let hit = physics.projectile_ray(ray.0, ray.1, &[]).unwrap();
+        assert_eq!(hit.entity, id);
+        assert!((hit.position.x - 84.).abs() < 0.5, "{hit:?}");
+        // The player's hull stops at it too (movement sweeps entity colliders).
+        use modkit_core::movement::CollisionWorld;
+        let hull = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., 72.));
+        let walk = |p: &Physics| {
+            p.trace_hull(
+                Vec3::new(0., 0., -20.),
+                Vec3::new(200., 0., -20.),
+                hull.0,
+                hull.1,
+            )
+        };
+        assert!((walk(&physics).fraction * 200. - 68.).abs() < 0.5);
+        game.remove_brush_entity(id, &mut physics).unwrap();
+        physics.refresh_queries();
+        assert!(physics.projectile_ray(ray.0, ray.1, &[]).is_none());
+        assert_eq!(walk(&physics).fraction, 1.);
+        game.scene.tick(&game.world, Vec3::ZERO, 0.015);
+        assert!(game.scene.states[id].killed);
+        assert!(game.remove_brush_entity(id, &mut physics).is_err());
+        assert!(
+            game.remove_brush_entity(0, &mut physics).is_err(),
+            "not a brush entity"
         );
     }
 

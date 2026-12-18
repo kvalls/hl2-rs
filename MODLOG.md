@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 1: spawn and kill brush entities without a reload
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core (owner-approved brush-entity design): `Gameplay::insert_brush_entity` appends a `BrushModel` (local to the entity origin) and its entity, growing the world in place, registers its colliders (`Physics::add_brush_entity`, the one-entity form of `add_brush_entity_colliders`) and queues its draws; `remove_brush_entity` drops the colliders (`Physics::remove_brush_entity`) and kills the entity, for placed and map brush entities alike. `Brush::cuboid` builds an axis-aligned box brush.
+  - Host: `runtime_props::poll` draws a queued entity without a model instance from its brush model (`rendering::build_brush_draws`: one mesh per material, lit per entity like a model, hidden when killed); runtime brush models get the BSP render winding the loader applies (`assets::render_winding`, shared).
+  - `hl2-map-edit`: `spawn <box> <material> [repeat]` and `kill <entity>` commands; `entity::BrushEntity` builds the local box with world-planar texture mapping. `hl2-map-extensions` runs them live (`map_ext brush spawn|kill`), refusing materials the map did not load.
+- Why — Owner: brush edits live, no reload; placing a brush as easy as spawning a prop, removal of retail brushes too; console commands only for now.
+- Tested how:
+  - `cargo test -p hl2-map-edit -p modkit-core` and `cargo test -p hl2-bevy --lib runtime_brush`: grammar of spawn/kill; a runtime brush entity takes model `*1`, queues draws, does not copy the world, stops a projectile ray at its face and the player hull 16 units short, and after removal neither hits, the entity is killed and a second removal is refused.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal): a 64×32×64 `wood/woodfloor005a` box draws with correct faces (the first build showed inside faces only, fixed by the winding flip), no load line, the entity dump differs only by the new entity; `kill` hides it; retail `func_brush` entity 6 reads `killed: true` after `kill 6`. Unloaded material and non-brush ids are refused.
+  - Performance: 50 brushes placed one per console line, about 85 ms per round trip; 52 fps with 50 against 53 with none (same view, 4123 against 4073 colliders); nothing runs per frame for them beyond normal entity draws.
+  - Workspace clippy `-D warnings --all-features`, architecture check, validation script.
+- Result — Brush entities can be placed and removed live from the console.
+- Still broken or not tested — Placed brushes are not saved (step 6); a killed retail brush returns on reload; walking into a placed brush was proved by the hull-sweep unit test, not by live movement (console movement commands do not move the player in a background run); one long console line with 50 commands exceeds `sv_rcon_maxpacketsize` and the remote console bans the address for the run, as retail does. Materials the map did not load are refused rather than loaded late.
+- Next — Step 2: remove a map world brush live.
+
 ## 2026-12-18 — Core: brush provenance for tools
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

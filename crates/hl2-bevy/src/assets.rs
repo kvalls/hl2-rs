@@ -371,16 +371,13 @@ pub fn prepare_model_with_options(
 /// reverses model triangles to CCW. Normalize BSP render copies before static
 /// props are merged, keeping original collision copies and model data intact.
 fn normalize_bsp_render_winding(world: &mut World) {
-    for surface in world.surfaces.iter_mut().chain(
-        world
-            .brush_models
-            .iter_mut()
-            .flat_map(|model| &mut model.surfaces),
-    ) {
-        for triangle in surface.indices.as_chunks_mut::<3>().0 {
-            triangle.swap(1, 2);
-        }
-    }
+    let models = world.brush_models.iter_mut().flat_map(|m| &mut m.surfaces);
+    render_winding(world.surfaces.iter_mut().chain(models));
+}
+/// The render copy of BSP-wound surfaces (a map's, or a brush model built after load).
+pub(crate) fn render_winding<'a>(surfaces: impl Iterator<Item = &'a mut modkit_core::Surface>) {
+    let triangles = surfaces.flat_map(|s| s.indices.as_chunks_mut::<3>().0);
+    triangles.for_each(|t| t.swap(1, 2));
 }
 
 /// Initial static visibility only. Runtime I/O and animated render effects are separate.

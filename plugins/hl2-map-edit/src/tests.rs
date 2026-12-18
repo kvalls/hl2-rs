@@ -508,3 +508,32 @@ fn look_boxes_stand_on_or_sink_into_the_surface_and_snap_along_it() {
     assert!(command::parse(&words("grid -1")).is_err());
     assert!(!command::parse(&words("grid 4")).unwrap().edits());
 }
+
+#[test]
+fn spawn_and_kill_resolve_to_live_brush_entity_outcomes() {
+    use crate::command::{Outcome, View, parse, resolve};
+    let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+    let view = View {
+        origin: Vec3::ZERO,
+        direction: Vec3::X,
+        grid: 1.,
+    };
+    let world = World::default();
+    let spawn = parse(&words("spawn 0 0 0 64 32 16 dev/dev_measuregeneric01 64")).unwrap();
+    assert!(!spawn.edits(), "live, not stored");
+    let Outcome::Spawn(spec) = resolve(&spawn, &world, view).unwrap() else {
+        panic!("a spawn")
+    };
+    assert_eq!((spec.min, spec.max), ([0., 0., 0.], [64., 32., 16.]));
+    assert_eq!(
+        (spec.material.as_str(), spec.texture.repeat),
+        ("dev/dev_measuregeneric01", 64.)
+    );
+    let kill = parse(&words("kill 12")).unwrap();
+    assert_eq!(resolve(&kill, &world, view).unwrap(), Outcome::Kill(12));
+    assert!(
+        parse(&words("kill twelve"))
+            .unwrap_err()
+            .contains("an entity id")
+    );
+}

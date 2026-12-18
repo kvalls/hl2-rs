@@ -16,6 +16,8 @@
 //! brush move <brush> <dx dy dz>
 //! brush cut <brush> <box> <material>
 //! brush paint <brush> <side|look> <material|-> [repeat [offset u v]]
+//! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
+//! brush kill <entity>                     removes a brush entity, spawned or the map's, live
 //! ```
 
 use crate::brush;
@@ -29,7 +31,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]]; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +81,12 @@ pub enum Command {
         material: Option<String>,
         texture: Option<TextureSpec>,
     },
+    Spawn {
+        bounds: Place,
+        material: String,
+        texture: TextureSpec,
+    },
+    Kill(usize),
 }
 
 /// Where the player looks from and toward, and the snap for `@look` boxes (0: none).
@@ -97,6 +105,10 @@ pub enum Outcome {
     Edit(Edit),
     /// The new snap for `@look` boxes, for the caller to keep.
     Grid(f32),
+    /// A brush entity to create now.
+    Spawn(crate::entity::BrushEntity),
+    /// A brush entity to remove now.
+    Kill(usize),
 }
 
 impl Command {
@@ -104,7 +116,11 @@ impl Command {
     pub fn edits(&self) -> bool {
         !matches!(
             self,
-            Command::Find { .. } | Command::Info(_) | Command::Grid(_)
+            Command::Find { .. }
+                | Command::Info(_)
+                | Command::Grid(_)
+                | Command::Spawn { .. }
+                | Command::Kill(_)
         )
     }
 }
@@ -137,6 +153,21 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             },
         },
         "remove" | "delete" => Command::Remove(args.target()?),
+        "spawn" => Command::Spawn {
+            bounds: args.place()?,
+            material: args.word()?,
+            texture: TextureSpec {
+                repeat: args.optional_number()?.unwrap_or(128.),
+                offset: [0.; 2],
+            },
+        },
+        "kill" => {
+            let id = args.word()?;
+            Command::Kill(
+                id.parse()
+                    .map_err(|_| format!("brush kill {id}: an entity id"))?,
+            )
+        }
         "reshape" | "resize" => Command::Reshape {
             brush: args.target()?,
             to: args.place()?,
@@ -214,6 +245,20 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
             })
         }
         Command::Remove(t) => Outcome::Edit(Edit::Remove { brush: target(t)? }),
+        Command::Spawn {
+            bounds,
+            material,
+            texture,
+        } => {
+            let [min, max] = place(bounds, true)?;
+            Outcome::Spawn(crate::entity::BrushEntity {
+                min,
+                max,
+                material: material.clone(),
+                texture: *texture,
+            })
+        }
+        Command::Kill(id) => Outcome::Kill(*id),
         Command::Reshape { brush, to } => {
             let brush = target(brush)?;
             let [min, max] = place(to, true)?;
