@@ -54,6 +54,7 @@ fn model_coverage(material: &mut MaterialData, path: &str, image: &GpuImage) {
 /// The per-material values the shader reads (`self_illum` of a Refract `SourceMaterial`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refract {
+    pub masked: bool,
     /// `$refractamount` (retail default 2).
     pub amount: f32,
     /// `$bluramount` above 0: the 4-tap 3x3 box at 1/512 of the frame (retail clamps to 1).
@@ -87,6 +88,7 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
     material.translucent = true;
     material.fresnel_reflection = 1.;
     Some(Refract {
+        masked: scalar(p, "$masked", 0.).unwrap_or(0.) != 0.,
         amount: scalar(p, "$refractamount", 2.).unwrap_or(2.),
         blur: scalar(p, "$bluramount", 0.).unwrap_or(0.) > 0.,
         tinted: p.contains_key("$refracttinttexture"),
@@ -242,4 +244,15 @@ mod tests {
                 .color_modulate
         );
     }
+}
+
+#[test]
+#[ignore = "requires installed Episode One"]
+fn owned_masked_refract() {
+    let root = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount_game(&root, "episodic").unwrap();
+    let def = super::definition(&vfs, "models/effects/intro_tearshape", 0, true).unwrap();
+    let effect = parse(&def, &mut MaterialData::default()).unwrap();
+    assert!(effect.masked);
+    assert_eq!(effect.amount, 0.1);
 }

@@ -1,5 +1,13 @@
 # Design
 
+## Water and refraction gates (2026-12-18)
+
+Resolve the underwater Refract overlay from the volume material and its
+bottom material on the map worker. Apply only to a submerged main view
+after motion blur and before bloom. Preserve the SDK reflection view’s 2D sky. Add
+masked Refract sampling and blend selection. Compare fixed Coast views
+and the door and shield controls, and test the installed material variants.
+
 ## O33 decision cost check (2026-12-18)
 
 Measure existing decisions and movement separately on the mixed crowd and

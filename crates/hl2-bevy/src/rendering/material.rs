@@ -556,6 +556,7 @@ pub struct MaterialKey {
     translucent: bool,
     modulate: ModulateBlend,
     refract: bool,
+    masked_refract: bool,
     writes_depth: bool,
     detail: bool,
     bump_lightmap: bool,
@@ -585,6 +586,7 @@ impl From<&SourceMaterial> for MaterialKey {
             ),
             modulate,
             refract: refract::refracts(material),
+            masked_refract: refract::masked(material),
             writes_depth: refract::writes_depth(material) || material.write_z,
             detail: material.detail_params.w > 0.5,
             bump_lightmap: material.lighting.params.y > 0.5,
@@ -664,6 +666,9 @@ impl bevy::pbr::Material for SourceMaterial {
                 fragment.shader_defs.push("SOURCE_BUMP_LIGHTMAP".into());
             }
             if let Some(Some(target)) = fragment.targets.first_mut() {
+                if key.bind_group_data.masked_refract {
+                    target.blend = Some(refract::mask_blend());
+                }
                 match key.bind_group_data.modulate {
                     ModulateBlend::Multiply => target.blend = Some(multiply_blend(target.blend)),
                     ModulateBlend::Mod2x => target.blend = Some(mod2x_blend(target.blend)),
@@ -1372,6 +1377,7 @@ mod tests {
                 tinted: false,
                 write_depth: true,
                 scroll: [0., 0.],
+                masked: false,
                 color_modulate: false,
             }),
             ..Default::default()
@@ -1512,6 +1518,7 @@ mod tests {
                     tinted: true,
                     write_depth: false,
                     scroll: [0.25, -0.5],
+                    masked: false,
                     color_modulate: true,
                 }),
                 ..Default::default()

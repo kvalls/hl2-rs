@@ -1,5 +1,17 @@
 # STATUS
 
+## Water and refraction (2026-12-18)
+
+Release from `d3b9e550` plus this change, macOS Metal. Five focused tests
+and 11 [packaged probes](docs/performance.md#water-and-refraction-2026-12-18)
+passed. Use the offshore Coast position for visual checks. The first submerged
+position intersected terrain. The SDK requests a 2D sky for water reflections.
+
+Reproduce with `cargo test --locked -p hl2-bevy --lib -- underwater_scroll owned_underwater masked_refract --include-ignored --test-threads=1`.
+Next compare motion with retail on the same routes. The masked tear was
+verified at material and blend level only. Foreground GPU cost, live pacing
+and Windows runtime remain **not tested**.
+
 ## O33 rejected (2026-12-18)
 
 Not worth the combat timing risk. [Measured candidate work](docs/performance.md#o33-manhack-cost-and-combat-entry-2026-12-18) cost at most 0.023 ms per frame in two sweeps. The live reference showed eight-tick combat spacing versus seven here. No scheduler change.

@@ -1,6 +1,7 @@
 //! Per-camera `DistanceFog` driver for world (`env_fog_controller`), 3D skybox (`sky_camera`),
 //! and monitor (`point_camera`) views.
 
+use crate::rendering::water::overlay;
 use crate::{
     FlyCamera, bevy_to_source, gameplay::Gameplay, monitors::MonitorCamera,
     rendering::water::WaterSurface, sky::SkyCamera,
@@ -10,7 +11,7 @@ use bevy::ecs::{
     system::{Query, Res},
 };
 use bevy::pbr::{DistanceFog, FogFalloff};
-use bevy::prelude::{Color, Mut, Projection, Transform};
+use bevy::prelude::{Color, Commands, Entity, Mut, Projection, Transform};
 #[cfg(test)]
 use bevy::prelude::{DetectChanges, World};
 use hl2_simulation::fog::ResolvedFog;
@@ -128,7 +129,19 @@ fn sync_fog(mut current: Mut<'_, DistanceFog>, desired: DistanceFog) {
     }
 }
 
+type PostViews<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static overlay::Warp>,
+        bevy::prelude::Has<crate::bloom::SourceBloom>,
+    ),
+    bevy::prelude::Or<(With<crate::bloom::SourceBloom>, With<overlay::Warp>)>,
+>;
+
 pub(crate) fn present(
+    (mut commands, overlays, views): (Commands, Option<Res<overlay::Overlays>>, PostViews),
     game: Res<Gameplay>,
     console: Option<Res<crate::ui_host::Console>>,
     monitors: Option<Res<crate::monitors::Monitors>>,
@@ -147,11 +160,21 @@ pub(crate) fn present(
     let world_fog = fog_enable
         .then(|| game.scene.fog.world_sample(forward_source, game.scene.time))
         .flatten();
-    let liquid = layers
-        .as_deref()
-        .filter(|_| fog_enable)
-        .and_then(|s| s.submerged(eye_source))
-        .filter(|w| w.fog_enable);
+    let volume = layers.as_deref().and_then(|s| s.submerged(eye_source));
+    let warp = overlays
+        .as_ref()
+        .and_then(|o| o.at(volume?.overlay?, game.scene.time));
+    for (entity, current, final_view) in &views {
+        let desired = warp.as_ref().filter(|_| final_view);
+        if desired != current {
+            if let Some(w) = desired {
+                commands.entity(entity).insert(w.clone());
+            } else {
+                commands.entity(entity).remove::<overlay::Warp>();
+            }
+        }
+    }
+    let liquid = volume.filter(|w| fog_enable && w.fog_enable);
     let above_water = (fog_enable && liquid.is_none())
         .then(|| nearest_above_water(eye_source, water_surfaces.iter().copied()))
         .flatten();
@@ -304,6 +327,22 @@ fn owned_underwater_fog() {
     let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
     let eye = glam::Vec3::new(-946., -800., -1176.);
     let volume = view.submerged(eye).unwrap();
+    assert!(volume.overlay.is_none());
     assert!(volume.fog_range[1] > volume.fog_range[0]);
     assert!(view.submerged(eye.with_z(-1048.)).is_none());
+}
+
+#[test]
+#[ignore = "requires installed Coast 03"]
+fn owned_underwater_overlay() {
+    let root = source_assets::install::discover().unwrap();
+    let map = crate::assets::load(&root, "hl2", "d2_coast_03").unwrap();
+    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
+    let eye = glam::Vec3::new(0., -5888., -36.);
+    let volume = view.submerged(eye).expect("under the coast surface");
+    let warp = &map.water.overlays[volume.overlay.expect("bottom material overlay")];
+    assert!(warp.effect.blur);
+    assert_eq!(warp.effect.amount, 0.04);
+    assert!((warp.effect.scroll[0] - 0.07071).abs() < 0.0001);
+    assert!(view.submerged(eye.with_z(48.)).is_none());
 }

@@ -1,4 +1,37 @@
 # Performance measurements - 2026-10-05
+## Water and refraction (2026-12-18)
+
+Apple M1 Pro CPU and GPU, macOS Metal, release d3b9e550 before and with
+the water changes, 1280×720, muted background window, uncapped `--profile`.
+One run per side. Means in ms from the CPU report. Host load was uncontrolled.
+These checks cannot isolate GPU cost or establish a speedup.
+
+| View | Frame before → after | Render graph before → after |
+|---|---:|---:|
+| Coast submerged timing probe | 4.446 → 4.508 | 1.924 → 1.913 |
+| Coast dry timing probe | 4.933 → 5.028 | 2.333 → 2.395 |
+| Station 03 door glass | 3.223 → 3.265 | 1.181 → 1.191 |
+| Station 02 shield | 3.626 → 3.817 | 1.467 → 1.522 |
+
+All 11 packaged checks completed with zero GPU completion errors and zero
+pose or visibility mismatches. Positions are fly-camera eyes, angles yaw/pitch.
+
+- `d2_coast_03` timing probes at (-2496, -5888, -20), 90/14 and Z 74,
+  90/-14, tick 180. The submerged probe intersects terrain. Reject it for visual review.
+- Clear Coast views at (0, -5888, -36), 180/14 and Z 48, 180/-14, tick 180.
+  Dive from Z 48 at tick 85 with pitch 14 and capture at 240. Reverse at
+  tick 90 with pitch -14 and capture at 180. The submerged skyline distorts
+  and the surface reflection returns on exit. The bottom VMT selects
+  `effects/water_warp01` with amount 0.04, blur and 0.1 scroll at 45 degrees.
+- `d1_canals_01` at (703, -600, -38), 90/-14, tick 180 shows the water,
+  floating props and reflected structures.
+- `test-inputs/performance-research/` door-glass and shield-barricade
+  fixtures at 900 ticks. Also checked both endpoints in flight after adding
+  5 degrees yaw at tick 85 and capturing at 180.
+
+Continuous native motion, the live masked tear, focused GPU pass attribution,
+foreground pacing and O55's Retina A-B-B-A series are **not tested**.
+
 ## O33 manhack cost and combat entry (2026-12-18)
 
 **Rejected. The return does not justify the combat timing risk.** Even removing every candidate decision

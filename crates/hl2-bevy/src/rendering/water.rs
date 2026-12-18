@@ -23,6 +23,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
+pub(crate) mod overlay;
 mod reflection;
 pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection, WaterSurface};
 
@@ -130,6 +131,7 @@ impl Plugin for WaterPlugin {
         let _ = app.try_register_required_components::<Camera3d, ScreenSpaceTransmission>();
         use bevy::ecs::schedule::IntoScheduleConfigs;
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
+            .add_plugins(overlay::Plugin)
             .add_systems(
                 Update,
                 reflection::present
@@ -246,6 +248,7 @@ pub(super) fn install(
     ),
     commands: &mut Commands,
 ) {
+    overlay::install(prepared.overlays, commands);
     if prepared.draws.is_empty() {
         return;
     }
@@ -365,6 +368,7 @@ pub(crate) mod tests {
 
     pub(crate) fn sample_spec(above_water: bool) -> Water {
         Water {
+            overlay: None,
             fog_range: [0., 256.],
             fog_enable: true,
             fog: [0.02, 0.015, 0.008],

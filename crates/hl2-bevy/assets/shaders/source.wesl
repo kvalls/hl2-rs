@@ -250,6 +250,10 @@ fn refract(mesh: VertexOutput) -> vec4<f32> {
         }
     }
     let warp = screen + (normal.xy * 2.0 - 1.0) * (alpha * material.self_illum.x);
+    if (flags & 16u) != 0u {
+        let at = clamp(warp, vec2(0.001), vec2(0.999));
+        return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0);
+    }
     if (flags & 2u) != 0u {
         // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB). The second slot clamps,
         // so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.

@@ -12,6 +12,7 @@ pub(crate) type Frames = Arc<Vec<source_assets::vtf::Image>>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Water {
+    pub overlay: Option<usize>,
     pub fog: [f32; 3],
     pub fog_range: [f32; 2],
     pub fog_enable: bool,
@@ -89,6 +90,7 @@ impl Water {
         let scroll = bump_scroll(def);
         let fog_end = number("$fogend", 256.).max(1.);
         Some(Self {
+            overlay: None,
             fog: color("$fogcolor", [0.18, 0.23, 0.24]),
             fog_range: [number("$fogstart", 0.).min(fog_end - 1.), fog_end],
             fog_enable: number("$fogenable", 1.) != 0.,
@@ -124,6 +126,7 @@ impl Water {
 
 #[derive(Default)]
 pub(crate) struct PreparedWater {
+    pub overlays: Vec<Overlay>,
     pub draws: Vec<WaterDraw>,
     pub frames: NormalFrames,
     /// Texture picmip, which shrinks the reflection target as it does `_rt_WaterReflection`.
@@ -206,6 +209,7 @@ impl PreparedWater {
             .collect();
         Self {
             draws,
+            overlays: Vec::new(),
             frames,
             picmip,
         }
@@ -218,18 +222,69 @@ pub(crate) fn volume_fog(
     vfs: &Vfs,
     materials: &BTreeMap<String, MaterialData>,
     hdr: bool,
+    prepared: &mut PreparedWater,
 ) -> Vec<Option<Water>> {
     bsp.water_materials()
         .unwrap_or_default()
         .into_iter()
         .map(|name| {
             let name = name?;
-            materials
+            let def = super::definition(vfs, &name, 0, hdr).ok();
+            let mut water = materials
                 .get(&name)
                 .and_then(|m| m.water)
-                .or_else(|| Water::parse(&super::definition(vfs, &name, 0, hdr).ok()?))
+                .or_else(|| Water::parse(def.as_ref()?))?;
+            water.overlay = def.and_then(|d| prepared.overlay(vfs, d, hdr));
+            Some(water)
         })
         .collect()
+}
+
+pub(crate) struct Overlay {
+    name: String,
+    pub normal: source_assets::vtf::Image,
+    pub effect: super::refract::Refract,
+    pub tint: [f32; 3],
+}
+
+impl PreparedWater {
+    fn overlay(&mut self, vfs: &Vfs, surface: Definition, hdr: bool) -> Option<usize> {
+        let bottom = surface
+            .properties
+            .get("$bottommaterial")
+            .and_then(|name| super::definition(vfs, name, 0, hdr).ok());
+        let name = surface
+            .properties
+            .get("$underwateroverlay")
+            .or_else(|| bottom.as_ref()?.properties.get("$underwateroverlay"))?
+            .trim()
+            .to_ascii_lowercase();
+        if name.is_empty() || name.starts_with('0') {
+            return None;
+        }
+        if let Some(index) = self.overlays.iter().position(|o| o.name == name) {
+            return Some(index);
+        }
+        let def = super::definition(vfs, &name, 0, hdr).ok()?;
+        let mut material = MaterialData::default();
+        let effect = super::refract::parse(&def, &mut material)?;
+        let path = super::asset_path(def.properties.get("$normalmap")?, ".vtf").ok()?;
+        let data = vfs.read(&path).ok()??;
+        if data.len() > super::MAX_TEXTURE_BYTES {
+            return None;
+        }
+        let normal =
+            source_assets::vtf::decode_picmip(&data, super::MAX_TEXTURE_DIMENSION, self.picmip)
+                .ok()?;
+        let index = self.overlays.len();
+        self.overlays.push(Overlay {
+            name,
+            normal,
+            effect,
+            tint: material.tint,
+        });
+        Some(index)
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-18 — Underwater distortion and masked refraction
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Resolve the volume's Refract material on the map worker. Distort the submerged final 3D view before bloom. Blend masked Refract draws using the warped frame alpha.
+- Why — Preserve authored water and glass behavior before measuring O55, O1 and O3. SDK reflection views already use the 2D sky.
+- Tested how — Five focused tests including installed Coast, Canals and tear materials. Packaged macOS Metal checks covered submersion, emergence, Canals water, glass and shields. Five views passed again after scheduling cleanup. Workspace validation (2,677 Rust tests, strict Clippy and formatting) and Windows cross-check passed.
+- Result — All 11 scripts completed. [Exploratory timings](docs/performance.md#water-and-refraction-2026-12-18) include submerged frame means of 4.446 → 4.508 ms and render graph means of 1.924 → 1.913 ms. No isolated GPU timing.
+- Still broken or **not tested** — Matched native motion, live masked tear, Windows runtime and focused Retina pacing. The initial underwater timing view was unsuitable for visual review.
+- Next — Compare the moving views with retail before tuning. Keep lighting checks ahead of O1 and O3.
+
 ## 2026-12-18 — Reject O33 manhack tuning
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
