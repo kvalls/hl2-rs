@@ -218,6 +218,9 @@ pub struct Facade {
     /// building tree is lowered, never read from the file.
     #[serde(skip)]
     pub placed: Vec<crate::plan::PlacedOpening>,
+    /// `building/facades/id`, set by lowering.
+    #[serde(skip)]
+    pub path: String,
     /// Axis-aligned brushes the openings go through (the face's brush, its backing).
     pub cut_brushes: Vec<Bounds>,
     /// Other materials whose faces inside the cut brushes also get the openings.

@@ -38,6 +38,8 @@ pub struct Cutout {
 /// face named by its inward facing).
 struct Shell<'a> {
     id: &'a str,
+    /// `building/storey/room`.
+    path: String,
     storey: usize,
     inner: Aabb,
     panels: &'a Panels,
@@ -62,6 +64,7 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
         for room in &storey.rooms {
             shells.push(Shell {
                 id: &room.id,
+                path: format!("{}/{}", storey.path, room.id),
                 storey: s,
                 inner: Aabb {
                     min: Vec2::from(room.min).extend(storey.floor),
@@ -100,12 +103,15 @@ pub fn build(
             else {
                 continue;
             };
+            let first = world.brushes.len();
             let site = links::Site {
                 name: format!("{}_{}_{s}_{n}", building.id, link.link),
                 span: (pair[0].ceiling, pair[1].floor),
                 bounds: room.inner,
             };
             edits += links::place(link, &site, catalog, world, &mut cutouts);
+            let from_corner = measure(room.inner.min, [0, 1]);
+            label(world, &link.path, first, from_corner);
         }
     }
     let floors: Vec<(f32, f32)> = building
@@ -296,12 +302,15 @@ fn interior_door(
             .surfaces
             .push(box_face(&panel.material, facing, at, gap, panel.repeat));
     }
+    let first = world.brushes.len();
     let mut threshold = gap;
     (threshold.min.z, threshold.max.z) = (bottom - kit.slab, bottom);
     world.brushes.push(threshold.brush(SOLID));
     world
         .brush_side_materials
         .push(vec![sill.material.to_ascii_lowercase(); 6]);
+    // Along the first room's wall from its low end, and up from the floor, like `at` and `sill`.
+    label(world, &door.path, first, measure(ra.min, [along, 2]));
     let frame = Frame {
         facing: Facing { axis, sign: -sign },
         depth_mid: (near + far) / 2.,
@@ -388,12 +397,15 @@ fn build_shell(
                 (prism.max[x], prism.max[y]) = (hole.max.x, hole.max.y);
                 pieces = pieces.into_iter().flat_map(|p| p.subtract(prism)).collect();
             }
+            let first = world.brushes.len();
             for piece in &pieces {
                 world.brushes.push(piece.brush(SOLID));
                 world
                     .brush_side_materials
                     .push(vec![panel.material.to_ascii_lowercase(); 6]);
             }
+            let path = format!("{}/{}", shell.path, surface_key(facing));
+            label(world, &path, first, measure(inner.min, [x, y]));
             edits += pieces.len();
             occluders.extend(pieces);
         }
@@ -406,5 +418,37 @@ pub fn rect_of(a: Vec2, b: Vec2) -> Rect {
     Rect {
         min: a.min(b),
         max: a.max(b),
+    }
+}
+
+/// The layout key of a room surface, by its inward facing.
+fn surface_key(facing: Facing) -> String {
+    match (facing.axis, facing.sign > 0.) {
+        (2, true) => "floor".into(),
+        (2, false) => "ceiling".into(),
+        (axis, low) => format!(
+            "wall_{}_{}",
+            if low { "min" } else { "max" },
+            ['x', 'y'][axis]
+        ),
+    }
+}
+
+/// A frame from `origin` along two world axes.
+fn measure(origin: Vec3, [a, b]: [usize; 2]) -> modkit_core::Frame {
+    modkit_core::Frame {
+        origin,
+        axes: [Vec3::AXES[a], Vec3::AXES[b]],
+    }
+}
+
+/// Records the brushes added since `first` as made by the layout node at `path`.
+fn label(world: &mut World, path: &str, first: usize, frame: modkit_core::Frame) {
+    if world.brushes.len() > first {
+        world.provenance.push(modkit_core::Provenance {
+            path: path.to_owned(),
+            brushes: first..world.brushes.len(),
+            frame: Some(frame),
+        });
     }
 }

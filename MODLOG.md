@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-18 — Core: brush provenance for tools
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `modkit_core::World::provenance` (owner-approved core field): runs of brushes a generator made, each with a path and an optional `Frame` (origin and two unit axes) that turns a point back into the generator's own numbers. Brush indices never move, so ranges stay valid.
+  - Map extensions label room walls, floors and ceilings, stairs and ladders, door thresholds and facade cuts with their layout path (`station_west/ground/hall/wall_min_y`). Wall frames run along the wall from its low end and up from the floor (an opening's `at` and `sill`); floors, ceilings and links measure from the room's min corner.
+  - `hl2_map_edit::command::info` (so `debug_pick`, the `debug_geometry` label and `map_ext brush look`) prints `made by <path>, the point at [a, b] in its frame`; the shot dump gives `made_by` per brush and `made_by`/`in_frame` for the crosshair.
+- Why — The debug tools named brushes by index only; reading a wall in the file's own terms removes hand conversion of world coordinates, and the editor's click-to-select needs the same lookup.
+- Tested how:
+  - `cargo test -p modkit-core -p hl2-map-extensions -p hl2-map-edit -p hl2-debug`: frame round trip; door threshold reads its `at` 116 along the wall; a wall point reads [50, 30]; `info` and the dump print the label.
+  - Owned d1_trainstation_02 digest unchanged (`8b6ac68182e01eea`, 214 edits); 34 labelled parts. Workspace clippy clean.
+  - Live background instance: the crosshair on the hall stairs reads `station_west/ground/hall/links/main` at [122, 117] (stairs foot at [284, 136], so the hit lies on the flight); the shot facing the side1 door lists the hall and side1 walls and the side1 floor.
+- Cost: nothing per frame (a lookup scans the list only when a tool asks); 34 entries in memory on the station.
+- Finding: the pick through the hall's south door hits map brush 190 (`toolsnodraw`, x -3200..-3088, y -1184..-1056, z 64..192), which reaches 64 units into side1: an invisible solid inside that room. Not changed.
+- Still **not tested** — Windows and Linux; brushes added by live `map_ext brush` edits carry no label; glass panes and entities are not labelled.
+
 ## 2026-12-18 — Map extensions: the layout tree
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

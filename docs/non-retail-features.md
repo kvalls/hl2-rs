@@ -208,6 +208,13 @@ image is the same name). The file holds:
 `debug_pick <x> <y>` prints the brush a pixel of the last screenshot shows, with the same
 summary as `map_ext brush look`.
 
+A brush a generator made (`World::provenance`) names its maker in all three: the summary
+adds `made by station_west/ground/hall/wall_min_y, the point at [210, 64] in its frame`,
+and the dump gives `made_by` for each brush and `in_frame` for the crosshair. The frame is
+the one its file measures in: for a map-extension wall, along it from its low end and up
+from the floor (an opening's `at` and `sill`); for a floor, ceiling or link, from the
+room's min corner. Facade brushes name the facade, without a frame.
+
 `debug_geometry 1` outlines the brush under the crosshair in gold, with a label: its
 index, bounds and contents, the point aimed at, and each side's material, face and
 texture repeat. `debug_geometry 2` also outlines the brushes within 384 units in blue with

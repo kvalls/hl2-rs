@@ -227,13 +227,27 @@ fn cut_brushes(facade: &Facade, cut: &Cut, reveal: Option<&Panel>, world: &mut W
     let holes: Vec<Aabb> = cut.holes.iter().map(|&h| hole_box(cut, h)).collect();
     let new_side = reveal.map_or("", |r| r.material.as_str());
     let mut edits = 0;
+    let first = world.brushes.len();
     for &target in &facade.cut_brushes {
         let target = Aabb::from_bounds(target);
         if let Some(index) = hl2_map_edit::brush::by_bounds(world, target) {
             edits += usize::from(hl2_map_edit::brush::split(world, index, &holes, new_side));
+            made_by(world, facade, index..index + 1);
         }
     }
+    made_by(world, facade, first..world.brushes.len());
     edits
+}
+
+/// Records brushes of the facade's cut as made by it.
+fn made_by(world: &mut World, facade: &Facade, brushes: std::ops::Range<usize>) {
+    if !brushes.is_empty() {
+        world.provenance.push(modkit_core::Provenance {
+            path: facade.path.clone(),
+            brushes,
+            frame: None,
+        });
+    }
 }
 
 /// Cuts the openings out of the facade face and the listed backing faces, keeping their UVs and

@@ -571,6 +571,19 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
         .unwrap();
     assert_eq!(door.get("origin"), Some("-122 -4 50"));
     assert_eq!(door.get("angles"), Some("0 270 0"));
+    // The brushes name the layout node that made them, measured in the file's numbers: the
+    // threshold along the wall it is declared on (`at` 116) and up from the floor.
+    let part = |path: &str| {
+        let part = world.provenance.iter().find(|p| p.path == path);
+        part.unwrap_or_else(|| panic!("{path} in {:?}", world.provenance))
+    };
+    let door = part("b/0/room/wall_min_y/openings/0");
+    let frame = door.frame.unwrap();
+    assert_eq!(frame.local(Vec3::new(-100., -4., 0.)), [116., 0.]);
+    let wall = part("b/0/room/wall_min_x").frame.unwrap();
+    assert_eq!(wall.local(Vec3::new(-220., 50., 30.)), [50., 30.]);
+    let lines = hl2_map_edit::command::info(&world, door.brushes.start, None);
+    assert_eq!(lines[1], "  made by b/0/room/wall_min_y/openings/0");
     let apart = map.replace(r#""max": [-16, -8]"#, r#""max": [-16, -40]"#);
     assert!(MapExtensions::parse(&descriptors, &[&apart]).is_err());
 }
@@ -628,5 +641,9 @@ fn owned_station_digest() {
     let edits = MapExtensions::builtin()
         .unwrap()
         .extend("hl2", "d1_trainstation_02", &mut world);
-    eprintln!("station digest {:016x}, {edits} edits", digest(&world));
+    eprintln!(
+        "station digest {:016x}, {edits} edits, {} labelled parts",
+        digest(&world),
+        world.provenance.len()
+    );
 }

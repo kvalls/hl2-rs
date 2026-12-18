@@ -27,7 +27,8 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
     let mut facades = Vec::new();
     for f in &b.facades {
         facade(f, catalog).map_err(|e| format!("{}/facades/{}: {e}", b.id, f.id))?;
-        facades.push(f.clone());
+        let path = format!("{}/facades/{}", b.id, f.id);
+        facades.push(Facade { path, ..f.clone() });
     }
     let mut storeys: Vec<plan::Storey> = Vec::new();
     for (s, st) in b.storeys.iter().enumerate() {
@@ -42,6 +43,7 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
         }
         let style = st.style.over(&style);
         let mut lowered = plan::Storey {
+            path: path.clone(),
             floor: st.z[0],
             ceiling: st.z[1],
             rooms: Vec::new(),
@@ -120,15 +122,15 @@ fn lower_room(
         for (n, opening) in wall.openings.iter().enumerate() {
             let at = format!("{at}/openings/{n}");
             let wall = WallSite { room, side, site };
-            lower_opening(opening, wall, catalog, facades, out)
+            lower_opening(opening, (wall, &at), catalog, facades, out)
                 .map_err(|e| format!("{at}: {e}"))?;
         }
     }
     for (n, link) in room.links.iter().enumerate() {
         let name = link.id.clone().unwrap_or_else(|| n.to_string());
-        let placed = lower_link(link, room, site, catalog)
-            .map_err(|e| format!("{path}/links/{name}: {e}"))?;
-        out.links.push(placed);
+        let at = format!("{path}/links/{name}");
+        let placed = lower_link(link, room, site, catalog).map_err(|e| format!("{at}: {e}"))?;
+        out.links.push(PlacedLink { path: at, ..placed });
     }
     Ok(plan::Room {
         id: room.id.clone(),
@@ -231,7 +233,7 @@ impl WallSite<'_> {
 /// cut holds it.
 fn lower_opening(
     opening: &layout::WallOpening,
-    wall: WallSite,
+    (wall, path): (WallSite, &str),
     catalog: &Catalog,
     facades: &mut [Facade],
     out: &mut plan::Storey,
@@ -264,6 +266,7 @@ fn lower_opening(
             .ok_or(format!("unknown room {to}"))?;
         joins(wall, other, (world_at, half))?;
         out.doors.push(InteriorDoor {
+            path: path.to_owned(),
             opening: opening.opening.clone(),
             rooms: [room.id.clone(), to.clone()],
             at: world_at,
@@ -352,6 +355,7 @@ fn lower_link(
         return Err("no room above its foot".to_owned());
     }
     Ok(PlacedLink {
+        path: String::new(),
         link: link.link.clone(),
         origin: [foot[0], foot[1], site.storey.z[0]],
         yaw: link.yaw,

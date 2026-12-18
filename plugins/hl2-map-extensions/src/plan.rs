@@ -15,6 +15,8 @@ pub struct Building {
 /// One storey: its floor and ceiling heights, its rooms, the openings between them, and the
 /// stairs and ladders up to the next storey.
 pub struct Storey {
+    /// `building/storey`, the start of its rooms' paths.
+    pub path: String,
     pub floor: f32,
     pub ceiling: f32,
     pub rooms: Vec<Room>,
@@ -50,6 +52,8 @@ impl Panels {
 /// gap: `at` is the opening's centre along that wall (a world coordinate), `sill` its bottom
 /// above the floor. Its entities face the first room.
 pub struct InteriorDoor {
+    /// Its path in the layout tree, for the brushes it makes.
+    pub path: String,
     pub opening: String,
     pub rooms: [String; 2],
     pub at: f32,
@@ -67,6 +71,8 @@ pub struct PlacedOpening {
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's
 /// against the wall) and the yaw it climbs toward or faces.
 pub struct PlacedLink {
+    /// Its path in the layout tree, for the brushes it makes.
+    pub path: String,
     pub link: String,
     pub origin: [f32; 3],
     pub yaw: f32,

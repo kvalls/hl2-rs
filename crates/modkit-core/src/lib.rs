@@ -8,6 +8,8 @@ pub use brush_set::BrushSet;
 pub mod decals;
 pub mod lighting;
 pub mod movement;
+mod provenance;
+pub use provenance::{Frame, Provenance};
 pub mod step_smoothing;
 pub mod studio_decals;
 pub mod viewmodel;
@@ -183,6 +185,8 @@ pub struct World {
     /// retail map.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opened: Vec<OpenedRegion>,
+    /// What made the brushes a generator added, for tools. Empty for a retail map.
+    pub provenance: Vec<Provenance>,
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,

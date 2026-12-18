@@ -92,6 +92,12 @@ pub struct HitView {
     pub side: String,
     pub point: [f32; 3],
     pub distance: f32,
+    /// The generator part that made the brush (`World::provenance`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
+    /// The point in that part's own frame (a map extension wall: along it, up from the floor).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_frame: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +105,8 @@ pub struct BrushView {
     pub index: usize,
     pub bounds: [[f32; 3]; 2],
     pub contents: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
     pub distance: f32,
     /// Image rectangle `[x0, y0, x1, y1]`, clamped to the image.
     pub rect: [f32; 4],
@@ -198,11 +206,16 @@ pub fn pick(world: &World, camera: &Camera, pixel: Vec2) -> Vec<String> {
 fn hit_view(world: &World, camera: &Camera, pixel: Vec2) -> Option<HitView> {
     let ray = camera.ray(pixel);
     let hit = brush::hit(world, ray, command::LOOK_RANGE, brush::VISIBLE)?;
+    let part = modkit_core::Provenance::of(&world.provenance, hit.brush);
     Some(HitView {
         brush: hit.brush,
         side: command::side_name(command::facing_of(hit.normal)),
         point: tenths(hit.point),
         distance: tenth(hit.distance),
+        made_by: part.map(|p| p.path.clone()),
+        in_frame: part
+            .and_then(|p| p.frame)
+            .map(|f| f.local(hit.point).map(tenth)),
     })
 }
 
@@ -301,6 +314,7 @@ fn brush_view(
         index,
         bounds: [tenths(b.min), tenths(b.max)],
         contents: world.brushes[index].contents,
+        made_by: modkit_core::Provenance::of(&world.provenance, index).map(|p| p.path.clone()),
         distance: tenth(distance),
         rect: rect.map(f32::round),
         partial,
@@ -356,6 +370,10 @@ mod tests {
         assert!(camera.project(Vec3::new(-300., 0., 0.)).is_none());
     }
 
+    fn dump_of(world: &World) -> Dump {
+        dump(world, &camera(), Vec3::ZERO)
+    }
+
     #[test]
     fn the_dump_lists_what_is_seen_and_the_crosshair() {
         let world = world();
@@ -388,6 +406,25 @@ mod tests {
         );
         let lines = pick(&world, &camera(), Vec2::new(400., 300.));
         assert!(lines[0].starts_with("brush 0 "), "{lines:?}");
+        assert!(dump.crosshair.as_ref().unwrap().made_by.is_none());
+        // A generator's label: the part's path, and the point in its frame.
+        let mut world = world;
+        world.provenance.push(modkit_core::Provenance {
+            path: "b/g/hall/wall_min_x".into(),
+            brushes: 0..1,
+            frame: Some(modkit_core::Frame {
+                origin: Vec3::new(0., 64., 0.),
+                axes: [-Vec3::Y, Vec3::Z],
+            }),
+        });
+        let lines = pick(&world, &camera(), Vec2::new(400., 300.));
+        assert_eq!(
+            lines[1],
+            "  made by b/g/hall/wall_min_x, the point at [32, 32] in its frame"
+        );
+        let crosshair = dump_of(&world).crosshair.unwrap();
+        assert_eq!(crosshair.made_by.as_deref(), Some("b/g/hall/wall_min_x"));
+        assert_eq!(crosshair.in_frame, Some([32., 32.]));
         assert!(pick(&world, &camera(), Vec2::new(5., 5.))[0].contains("no brush"));
     }
 

@@ -349,6 +349,7 @@ pub fn summary(world: &World, index: usize) -> String {
 /// aimed: "under the crosshair", "at that pixel").
 pub fn info(world: &World, index: usize, hit: Option<(brush::Hit, &str)>) -> Vec<String> {
     let mut lines = vec![summary(world, index)];
+    lines.extend(made_by(world, index, hit.map(|(h, _)| h.point)));
     if let Some((hit, at)) = hit {
         lines.push(format!(
             "  {at}: side {} at {:.1} {:.1} {:.1}, {:.0} units away",
@@ -375,6 +376,19 @@ pub fn info(world: &World, index: usize, hit: Option<(brush::Hit, &str)>) -> Vec
         lines.push(format!("  {} {material}{face}", side_name(side.facing)));
     }
     lines
+}
+
+/// The part of a generator that made a brush (`World::provenance`), and where `point` lies in
+/// that part's own frame: for a map extension's wall, along it from its low end and up from the
+/// floor, the numbers its file uses.
+pub fn made_by(world: &World, index: usize, point: Option<Vec3>) -> Option<String> {
+    let part = modkit_core::Provenance::of(&world.provenance, index)?;
+    let mut line = format!("  made by {}", part.path);
+    if let (Some(frame), Some(point)) = (part.frame, point) {
+        let [a, b] = frame.local(point);
+        line += &format!(", the point at [{a:.0}, {b:.0}] in its frame");
+    }
+    Some(line)
 }
 
 /// The axis-aligned side a normal points along.
