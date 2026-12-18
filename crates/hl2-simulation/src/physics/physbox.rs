@@ -242,6 +242,22 @@ mod tests {
     }
 
     #[test]
+    /// A map's func_physbox is a dynamic body, not fixed brush colliders: removing brush
+    /// entity colliders leaves it whole for the kill to disable, as any killed prop.
+    fn removing_a_retail_physbox_keeps_its_body_for_the_kill() {
+        use glam::{Quat, Vec3};
+        let mut physics = Physics::new(&turnstile("0", true));
+        let body = physics.dynamic[&0];
+        let colliders = physics.entity_colliders[&0].clone();
+        physics.remove_brush_entity(0);
+        assert_eq!(physics.dynamic[&0], body);
+        assert_eq!(physics.entity_colliders[&0], colliders);
+        assert_eq!(physics.bodies[body].colliders(), colliders.as_slice());
+        physics.set_entity(0, Vec3::new(0., 0., 50.), Quat::IDENTITY, false);
+        assert!(!physics.bodies[body].is_enabled());
+    }
+
+    #[test]
     fn a_hinged_physbox_turns_about_its_axis_when_pushed() {
         use glam::Vec3;
         let mut physics = Physics::new(&turnstile("0", true));

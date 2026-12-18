@@ -31,8 +31,14 @@ impl Physics {
         self.changed_entity_colliders.extend(added);
     }
 
-    /// Removes a runtime brush entity's colliders (its entity is killed by the caller).
+    /// Frees a brush entity's fixed colliders (its entity is killed by the caller). A
+    /// func_physbox simulated as a dynamic body is left whole: the kill disables its body as
+    /// for any killed prop (`set_entity`), so its body, motion and material tables stay
+    /// consistent.
     pub fn remove_brush_entity(&mut self, id: usize) {
+        if self.dynamic.contains_key(&id) {
+            return;
+        }
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {
             self.colliders.remove(
                 c,

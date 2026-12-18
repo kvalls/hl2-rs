@@ -134,12 +134,11 @@ impl Gameplay {
             self.world_copies += 1;
         }
         let world = Arc::make_mut(&mut self.world);
-        model.id = world
-            .brush_models
-            .iter()
-            .map(|m| m.id + 1)
-            .max()
-            .unwrap_or(1);
+        // Past every id the map compiled, physics included: a placed model never takes a
+        // retail model's compiled solid (`brush_model_physics`, which func_physbox reads).
+        let compiled = world.brush_model_physics.keys().map(|id| id + 1);
+        let models = world.brush_models.iter().map(|m| m.id + 1);
+        model.id = models.chain(compiled).max().unwrap_or(1);
         crate::assets::render_winding(model.surfaces.iter_mut());
         entity
             .properties
@@ -342,6 +341,39 @@ mod tests {
         assert!(
             game.remove_brush_entity(0, &mut physics).is_err(),
             "not a brush entity"
+        );
+    }
+
+    /// A placed brush model takes an id past every compiled one, physics solids included,
+    /// so a retail model's solid (which func_physbox reads) never applies to it.
+    #[test]
+    fn a_placed_brush_model_never_takes_a_compiled_solid() {
+        let mut world = World {
+            entities: vec![entity(&[("classname", "info_player_start")])],
+            ..Default::default()
+        };
+        let half = Vec3::splat(8.);
+        let model = |id| modkit_core::BrushModel {
+            id,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+            mins: -half,
+            maxs: half,
+        };
+        world.brush_models.push(model(1));
+        // A compiled solid for a model the loader did not keep.
+        world.brush_model_physics.insert(4, Default::default());
+        let mut game = Gameplay::synthetic(world);
+        let mut physics = Physics::new(&game.world);
+        let physbox = entity(&[("classname", "func_physbox"), ("origin", "0 0 0")]);
+        let id = game
+            .insert_brush_entity(model(0), physbox, &mut physics)
+            .unwrap();
+        assert_eq!(game.world.entities[id].get("model"), Some("*5"));
+        assert!(!game.world.brush_model_physics.contains_key(&5));
+        assert!(
+            !physics.dynamic.contains_key(&id),
+            "no compiled solid: static"
         );
     }
 

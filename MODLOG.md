@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing: keep retail physboxes and placed brushes apart
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `Gameplay::insert_brush_entity` gives a placed brush model an id past every compiled one, `World::brush_model_physics` keys included, so a placed model (a `func_physbox` later, for carrying) never reads a retail model's compiled solid.
+  - `Physics::remove_brush_entity` leaves a dynamic `func_physbox` body whole: the kill disables it through `set_entity` like any killed prop, instead of stripping its colliders and leaving a bare body in the dynamic, motion and material tables.
+- Why — Owner: retail physboxes and map-edited ones must not be confused.
+- Tested how:
+  - `cargo test -p hl2-simulation --lib physbox`: removing a retail turnstile physbox keeps its body, colliders and handle; the kill disables the body.
+  - `cargo test -p hl2-bevy --lib brush`: with a compiled solid for model 4 and only model 1 kept, a placed `func_physbox` becomes `*5` and stays static (no compiled solid).
+  - Live `--background --mute` on d1_trainstation_01: `map_ext brush kill 531` (`turnstyle_1`) reads killed; the game keeps running; collider and body counts unchanged (4614 / 189).
+- Still broken or not tested — Walking through the killed turnstile was not checked live (the map's intro view covers it, and console movement does not move a background player).
+- Next — Step 2: remove a map world brush live.
+
 ## 2026-12-19 — Live brush editing, step 1: spawn and kill brush entities without a reload
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
