@@ -9,7 +9,7 @@ default = ["advanced-options", "debug-tools"]
 advanced-options = ["dep:hl2-advanced-options", "hl2-advanced-options/bevy"]
 debug-tools = ["dep:hl2-debug", "hl2-debug/bevy"]
 # Non-retail, off by default: map extension files that cut facade openings and add rooms.
-map-extensions = ["dep:hl2-map-extensions"]
+map-extensions = ["dep:hl2-map-extensions", "hl2-map-extensions/bevy"]
 # Profiling builds only: a span per Bevy system written as a Chrome trace (`TRACE_CHROME=<file>`),
 # from the first gameplay frame. Bevy's own `trace_chrome` writes from the launch, so the trace
 # layer is the host's; `debug` keeps system names.

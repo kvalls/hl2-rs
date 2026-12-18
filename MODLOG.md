@@ -1,5 +1,41 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: live editing with `map_ext`
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - The plugin keeps its parsed set (descriptors, map files and their texts) behind a lock in the one `MapExtensions` instance that the map loader and the new Bevy adapter share. Each map load takes the current set.
+  - New console command `map_ext` (the plugin registers it, as `hl2-debug` does with `objectives`):
+    - `load [folder]`: use a folder's `entities/*.json` and `maps/*.json` (default `plugins/hl2-map-extensions`, from a checkout's root);
+    - `push <json>`: add or replace one descriptor (same `id`) or one map file (same game and map), written with `'` for `"`;
+    - `reload`: read the folder again;
+    - `builtin`: back to the built-in files;
+    - `status`.
+  - `load`, `push`, `reload` and `builtin` then load the current map again and put the player back where they stood and looked (`setpos`/`setang` run once the map has loaded). Outside a gameplay map the set applies at the next load.
+  - Folder files are read on the loading worker at the next map load, never in a frame. A file that fails to parse is named. A set that fails the whole-set checks is reported and the previous set is kept, so a typo never breaks the running map. Files are limited to 1 MiB.
+  - `HL2_RS_MAP_EXTENSIONS=<folder>` at launch makes the first load read that folder. `+map_ext load` also works, but `+` commands wait for the first map, so it costs one extra reload.
+  - The plugin now depends on `hl2-ui` and `source-ui` for its command. Its optional `bevy` feature (pulled in by the app's `map-extensions` feature) holds the adapter. No core crate changed. These plugin-to-core edges match `hl2-advanced-options` and follow from the owner asking for a command "like the hl2-debug plugin does for objectives"; `scripts/checks/architecture.py` lists them for this plugin.
+- Why — Owner request: hot reload of the extension files, plus loading files or pushing JSON from the console, like `objectives`.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 19 tests. New ones cover:
+    - a pushed descriptor replacing by id, and a pushed map file replacing by map;
+    - a push that breaks a reference, and one with neither `kind` nor `map`, both keeping the set;
+    - a folder read only at the next load;
+    - a broken file named in the report with the set kept, and a missing folder;
+    - `builtin`, argument parsing, and the plugin's own folder reading like the built-in set.
+  - Packaged macOS, separate muted instance driven over RCON on its own port:
+    - `map_ext status`, then `map_ext load <copy of the files>` after editing the hall's floor panel and lamp position: the map reloaded with the folder's set, and the report names the folder and its counts;
+    - `map_ext reload` from `setpos -3380 -900 0; setang 10 30 0` gave the same position and angles after the reload.
+  - Capture with `HL2_RS_MAP_EXTENSIONS` set to an edited copy: one load, the hall floor shows the edited panel. The built-in capture is unchanged.
+  - Clippy on the plugin with `bevy` and on the app with `map-extensions`: clean. Core-only and map-extensions-only app builds were checked.
+  - Not tested: Windows, the replay suite, `map_ext` in the local console UI (it is the same dispatcher as RCON).
+- Performance — Nothing runs per frame. The lock is taken once per map load and per command. Folder reads happen on the loading worker.
+- Still broken or **not tested**:
+  - A reload resets map state (doors, NPCs, pickups), like `map`.
+  - No file watcher: run `map_ext reload` after saving.
+  - The first spot tried was inside a stair step; the player was pushed out of the solid after the reload, which is the normal unstick behavior, not a restore failure.
+- Next — A file watcher that runs `reload` on save, and keeping entity state across an extension-only reload.
+
 ## 2026-12-18 — Map extensions: buildings of storeys of rooms, doors between rooms
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

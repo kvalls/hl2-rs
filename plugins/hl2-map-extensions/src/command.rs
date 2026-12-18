@@ -1,0 +1,80 @@
+//! `map_ext`: changes the map extension set while the game runs, from the local console, `+`
+//! startup commands or the remote console. `load`, `push`, `builtin` and `reload` then load
+//! the current map again where the player stands (the Bevy adapter does that).
+
+use source_ui::console::command::{Arg, Outcome, Spec};
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "op", content = "value", rename_all = "snake_case")]
+pub enum Op {
+    /// Read a folder's `entities/` and `maps/` (off the frame, at the map load).
+    Load(Option<String>),
+    /// One descriptor or map file as inline JSON; the console tokenizer strips `"`, so it is
+    /// written with `'`.
+    Push(String),
+    /// Read the folder again and reload the map.
+    Reload,
+    /// Back to the built-in files.
+    Builtin,
+    Status,
+}
+
+/// The console effect: an object only this plugin's adapter reads.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Request {
+    pub map_ext: Op,
+}
+
+const OPS: &[(&str, &str)] = &[
+    (
+        "load",
+        "load [folder]: use a folder's entities/ and maps/ (default: the plugin's own) and reload the map in place",
+    ),
+    (
+        "push",
+        "push <json>: add or replace one descriptor or map file, written with ' for \", and reload in place",
+    ),
+    (
+        "reload",
+        "read the folder again and reload the map in place",
+    ),
+    (
+        "builtin",
+        "go back to the built-in files and reload in place",
+    ),
+    ("status", "print the set in use and where it comes from"),
+];
+
+pub fn spec() -> Spec<hl2_ui::console::Console> {
+    Spec {
+        name: "map_ext",
+        help: "map_ext <load|push|reload|builtin|status> [folder|json]: edit map extensions live",
+        args: &[Arg::Choices(OPS), Arg::Free],
+        run,
+        value: None,
+        setting: None,
+    }
+}
+
+fn run(
+    _console: &mut hl2_ui::console::Console,
+    spec: &Spec<hl2_ui::console::Console>,
+    args: &[String],
+) -> Outcome<hl2_ui::console::Effect> {
+    let op = parse(args).ok_or_else(|| spec.usage())?;
+    let request = serde_json::to_value(Request { map_ext: op }).map_err(|e| e.to_string())?;
+    Ok(Some(hl2_ui::console::Effect::Extension(request)))
+}
+
+pub fn parse(args: &[String]) -> Option<Op> {
+    let (op, rest) = args.split_first()?;
+    Some(match (op.to_ascii_lowercase().as_str(), rest) {
+        ("load", []) => Op::Load(None),
+        ("load", [folder]) => Op::Load(Some(folder.clone())),
+        ("push", words) if !words.is_empty() => Op::Push(words.join(" ").replace('\'', "\"")),
+        ("reload", []) => Op::Reload,
+        ("builtin", []) => Op::Builtin,
+        ("status", []) => Op::Status,
+        _ => return None,
+    })
+}

@@ -2,14 +2,21 @@
 //! and compose rooms behind them from reusable building-block descriptors.
 //!
 //! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
+//! The `map_ext` console command reloads them from a folder or takes pushed JSON in game.
 
+#[cfg(feature = "bevy")]
+pub mod bevy;
 mod building;
 mod check;
+pub mod command;
 mod compose;
 mod fixtures;
 pub mod format;
 pub mod geometry;
 mod links;
+mod live;
+#[cfg(test)]
+mod live_tests;
 mod placed;
 #[cfg(test)]
 mod tests;
@@ -159,10 +166,55 @@ impl Catalog {
     }
 }
 
-/// The plugin's contributor: the built-in descriptors and map files.
-pub struct MapExtensions {
+/// A parsed, validated set of descriptors and map files, with the texts it came from (so one
+/// can be replaced and the whole set checked again).
+pub struct Library {
     catalog: Catalog,
     maps: Vec<MapExtension>,
+    sources: Sources,
+}
+
+#[derive(Clone, Default)]
+struct Sources {
+    descriptors: Vec<String>,
+    maps: Vec<String>,
+}
+
+impl Library {
+    pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
+        let catalog = Catalog::parse(descriptors)?;
+        let parsed = maps
+            .iter()
+            .map(|m| {
+                serde_json::from_str::<MapExtension>(m).map_err(|e| format!("map extension: {e}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for map in &parsed {
+            for building in &map.buildings {
+                check::building(building, &catalog)?;
+            }
+        }
+        let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
+        Ok(Self {
+            catalog,
+            maps: parsed,
+            sources: Sources {
+                descriptors: own(descriptors),
+                maps: own(maps),
+            },
+        })
+    }
+    /// How many descriptors and map files the set holds.
+    pub fn counts(&self) -> (usize, usize) {
+        (self.catalog.descriptors.len(), self.maps.len())
+    }
+}
+
+/// The plugin's contributor. It starts with the built-in descriptors and map files; the
+/// `map_ext` command can swap in a folder's files or pushed JSON while the game runs (see
+/// `live`), and the next load of a map uses the current set.
+pub struct MapExtensions {
+    state: std::sync::Mutex<live::State>,
 }
 
 impl MapExtensions {
@@ -170,19 +222,10 @@ impl MapExtensions {
         Self::parse(DESCRIPTORS, MAPS)
     }
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
-        let catalog = Catalog::parse(descriptors)?;
-        let maps = maps
-            .iter()
-            .map(|m| {
-                serde_json::from_str::<MapExtension>(m).map_err(|e| format!("map extension: {e}"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for map in &maps {
-            for building in &map.buildings {
-                check::building(building, &catalog)?;
-            }
-        }
-        Ok(Self { catalog, maps })
+        let library = Library::parse(descriptors, maps)?;
+        Ok(Self {
+            state: std::sync::Mutex::new(live::State::new(library)),
+        })
     }
 }
 
@@ -191,10 +234,19 @@ impl WorldExtension for MapExtensions {
         "hl2-map-extensions"
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
-        self.maps
+        let library = self.current();
+        let edits = library
+            .maps
             .iter()
             .filter(|m| m.game.eq_ignore_ascii_case(game) && m.map.eq_ignore_ascii_case(map))
-            .map(|m| compose::apply(m, &self.catalog, world))
-            .sum()
+            .map(|m| compose::apply(m, &library.catalog, world))
+            .sum();
+        self.note_edits(game, map, edits);
+        edits
     }
+}
+
+/// Registers the `map_ext` console command.
+pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), String> {
+    extensions.commands(&[command::spec()])
 }

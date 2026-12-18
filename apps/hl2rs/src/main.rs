@@ -22,9 +22,21 @@ fn main() -> anyhow::Result<()> {
     #[cfg(feature = "advanced-options")]
     hl2_advanced_options::register(&mut application.ui).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "map-extensions")]
-    application.world.push(std::sync::Arc::new(
-        hl2_map_extensions::MapExtensions::builtin().map_err(anyhow::Error::msg)?,
-    ));
+    {
+        // One instance: the map loader applies it, and `map_ext` swaps its set while playing.
+        let extensions = std::sync::Arc::new(
+            hl2_map_extensions::MapExtensions::builtin().map_err(anyhow::Error::msg)?,
+        );
+        // A folder of extension files to edit live; the first map load already reads it.
+        if let Some(folder) = std::env::var_os("HL2_RS_MAP_EXTENSIONS") {
+            extensions.load_folder(Some(&folder.to_string_lossy()));
+        }
+        hl2_map_extensions::register(&mut application.ui).map_err(anyhow::Error::msg)?;
+        application.world.push(extensions.clone());
+        application
+            .runtime
+            .push(hl2_map_extensions::bevy::runtime(extensions));
+    }
     #[cfg(feature = "debug-tools")]
     {
         hl2_debug::register(&mut application.ui).map_err(anyhow::Error::msg)?;
