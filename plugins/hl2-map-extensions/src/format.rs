@@ -16,6 +16,8 @@ pub enum Descriptor {
     Opening(Opening),
     /// An entity placed with an opening, such as a door: class, keys and where it sits.
     Entity(EntityKit),
+    /// A breakable pane filling an opening.
+    Glass(GlassKit),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -35,9 +37,24 @@ pub struct Opening {
     pub id: String,
     pub width: f32,
     pub height: f32,
-    /// Entity descriptor placed in the opening (a door).
+    /// Entity descriptors placed in the opening (a door; a window frame).
     #[serde(default)]
-    pub entity: Option<String>,
+    pub entities: Vec<String>,
+    /// Glass descriptor filling the opening as a breakable pane.
+    #[serde(default)]
+    pub glass: Option<String>,
+}
+
+/// A breakable pane: a thin brush model of `material` spanning its opening, spawned as
+/// `classname` (`func_breakable`) with `keyvalues` (Source `material` 0 is glass).
+#[derive(Clone, Debug, Deserialize)]
+pub struct GlassKit {
+    pub id: String,
+    pub classname: String,
+    pub material: String,
+    pub thickness: f32,
+    #[serde(default)]
+    pub keyvalues: BTreeMap<String, String>,
 }
 
 /// An entity template. `offset` places its origin in the opening's frame: along the opening
@@ -51,6 +68,9 @@ pub struct EntityKit {
     pub keyvalues: BTreeMap<String, String>,
     #[serde(default)]
     pub offset: [f32; 3],
+    /// Degrees added to the yaw that turns the template's local +y along the opening.
+    #[serde(default)]
+    pub yaw: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -70,6 +90,7 @@ impl Descriptor {
             Self::Room(r) => &r.id,
             Self::Opening(o) => &o.id,
             Self::Entity(e) => &e.id,
+            Self::Glass(g) => &g.id,
         }
     }
 }
@@ -104,9 +125,9 @@ pub struct Facade {
     /// Recognized openings as `[x0, y0, x1, y1]` texture pixels (y down).
     #[serde(default)]
     pub openings_px: Vec<[f32; 4]>,
-    /// Openings placed by descriptor, such as a doorway.
-    #[serde(default)]
-    pub doors: Vec<PlacedOpening>,
+    /// Openings placed by descriptor: doorways, windows.
+    #[serde(default, alias = "doors")]
+    pub placed: Vec<PlacedOpening>,
     /// Axis-aligned brushes the openings go through (the face's brush, its backing).
     pub cut_brushes: Vec<Bounds>,
     /// Other materials whose faces inside the cut brushes also get the openings.

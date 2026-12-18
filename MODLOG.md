@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: framed, breakable glass windows
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - An `opening` now lists `entities` (was a single `entity`) and may name a `glass` descriptor. Entity templates take a `yaw`, and facades list `placed` openings (`doors` is still accepted).
+  - New module `placed.rs` (entity placement moved there from `compose.rs`). It builds a glass pane as a brush model of its own: local to its entity origin, with the next free model id, two faces showing the texture once across, and one solid brush. It spawns the pane as the descriptor's class.
+  - New descriptors:
+    - `window.wood` (56 × 64);
+    - `window.frame.wood`: a `prop_dynamic` of the installed `props_wasteland/woodwall030b_window02a.mdl`, whose hull measures 56 × 64 × 8.6;
+    - `glass.window`: a `func_breakable` with `material` 0 (glass) and `health` 1, made of `glass/glasswindow017a`, 0.4 units thick.
+  - The d1_trainstation_02 extension places a window beside the door (centre y -819, sill z 72).
+- Why — Owner request: a reusable window with a frame and breakable glass, like d1_trainstation_02's. That map's `window_1` is a glass `func_breakable` brush (`glasswindow017a`, 56 × 64 × 0.4) behind a `woodwall030b_window02a_bars` prop, with a `func_illusionary` lighting panel.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 11 tests. The new one checks the frame's origin and yaw, and the pane's entity, model id, bounds, brush and UVs.
+  - On the installed map: 52 edits.
+  - Packaged macOS captures from the plaza:
+    - the window intact, glass in its frame;
+    - after one pistol shot, the pane broken and shards on the sill.
+- Result — A reusable window that breaks like retail glass.
+- Still broken or **not tested** — No `func_illusionary` lighting panel (the pane has no baked lighting either). Windows can only go in facade walls, not in composed room walls. The window's collision and break sound were not checked separately. Windows and the replay suite are **not tested**.
+- Next — Openings in composed room walls (interior windows and doors between rooms).
+
 ## 2026-12-18 — Map extensions: sky from inside opened rooms
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

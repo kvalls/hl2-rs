@@ -1,0 +1,150 @@
+//! What placed openings bring with them: entities from templates (a door, a window frame) and
+//! breakable glass panes built as brush models of their own.
+
+use crate::Catalog;
+use crate::format::{EntityKit, Facade, GlassKit, Opening, PlacedOpening};
+use crate::geometry::{Aabb, Facing, Rect, quad};
+use glam::{Vec2, Vec3};
+use modkit_core::{BrushModel, Entity, World};
+
+const SOLID: u32 = 1;
+
+/// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
+struct Frame {
+    facing: Facing,
+    depth_mid: f32,
+}
+
+impl Frame {
+    /// A point `along` the opening from its first edge, `up` from the sill, `out` from mid-depth.
+    fn point(&self, slot: &PlacedOpening, opening: &Opening, [along, up, out]: [f32; 3]) -> Vec3 {
+        let (a, b) = self.facing.tangents();
+        let mut p = Vec3::ZERO;
+        p[a] = slot.at[0] - opening.width / 2. + along;
+        p[b] = slot.at[1] + up;
+        p[self.facing.axis] = self.depth_mid + out * self.facing.sign;
+        p
+    }
+    /// Yaw that turns a template's local +y along the opening's first tangent axis.
+    fn yaw(&self) -> f32 {
+        if self.facing.tangents().0 == 1 {
+            0.
+        } else {
+            270.
+        }
+    }
+}
+
+/// Appends the entities and glass of every placed opening of `facade`, cut `depth` deep.
+pub fn place(
+    facade: &Facade,
+    (facing, depth): (Facing, (f32, f32)),
+    catalog: &Catalog,
+    world: &mut World,
+) -> usize {
+    let frame = Frame {
+        facing,
+        depth_mid: (depth.0 + depth.1) / 2.,
+    };
+    let mut placed = 0;
+    for (n, slot) in facade.placed.iter().enumerate() {
+        let Some(opening) = catalog.opening(&slot.opening) else {
+            continue;
+        };
+        let name = format!("{}_{n}", facade.id);
+        for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
+            let origin = frame.point(slot, opening, kit.offset);
+            world
+                .entities
+                .push(entity(kit, &name, origin, frame.yaw() + kit.yaw));
+            placed += 1;
+        }
+        if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
+            let centre = [opening.width / 2., opening.height / 2., 0.];
+            let origin = frame.point(slot, opening, centre);
+            add_pane(
+                glass,
+                (&format!("{name}_glass"), origin),
+                opening,
+                &frame,
+                world,
+            );
+            placed += 1;
+        }
+    }
+    placed
+}
+
+fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
+    let mut properties = vec![
+        ("classname".to_owned(), kit.classname.clone()),
+        ("targetname".to_owned(), name.to_owned()),
+        (
+            "origin".to_owned(),
+            format!("{} {} {}", origin.x, origin.y, origin.z),
+        ),
+        ("angles".to_owned(), format!("0 {} 0", yaw.rem_euclid(360.))),
+    ];
+    properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
+    Entity { properties }
+}
+
+/// A pane as a brush model of its own (local to its entity's origin, as a compiled brush entity
+/// is), with both faces showing the glass once across, and its entity.
+fn add_pane(
+    kit: &GlassKit,
+    (name, origin): (&str, Vec3),
+    opening: &Opening,
+    frame: &Frame,
+    world: &mut World,
+) {
+    let (a, b) = frame.facing.tangents();
+    let mut half = Vec3::ZERO;
+    (half[a], half[b], half[frame.facing.axis]) =
+        (opening.width / 2., opening.height / 2., kit.thickness / 2.);
+    let pane = Aabb {
+        min: -half,
+        max: half,
+    };
+    let rect = Rect {
+        min: Vec2::new(-half[a], -half[b]),
+        max: Vec2::new(half[a], half[b]),
+    };
+    let surfaces = [1f32, -1.]
+        .into_iter()
+        .map(|sign| {
+            let facing = Facing {
+                axis: frame.facing.axis,
+                sign,
+            };
+            let mut face = quad(&kit.material, facing, half[facing.axis] * sign, rect, 1.);
+            // The texture spans the pane once.
+            for v in &mut face.vertices {
+                v.uv = Vec2::new(
+                    (v.position[a] + half[a]) / opening.width,
+                    1. - (v.position[b] + half[b]) / opening.height,
+                );
+            }
+            face
+        })
+        .collect();
+    let id = world.brush_models.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    world.brush_models.push(BrushModel {
+        id,
+        surfaces,
+        brushes: vec![pane.brush(SOLID)],
+        mins: pane.min,
+        maxs: pane.max,
+    });
+    let mut properties = vec![
+        ("classname".to_owned(), kit.classname.clone()),
+        ("targetname".to_owned(), name.to_owned()),
+        ("model".to_owned(), format!("*{id}")),
+        (
+            "origin".to_owned(),
+            format!("{} {} {}", origin.x, origin.y, origin.z),
+        ),
+    ];
+    properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
+    world.entities.push(Entity { properties });
+}

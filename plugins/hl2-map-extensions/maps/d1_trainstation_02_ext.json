@@ -21,7 +21,10 @@
       "material": "building_template/building_trainstation_template002b",
       "face_box": [[-3088, -912, 64], [-3072, -784, 192]],
       "normal": "+x",
-      "doors": [{ "opening": "door.plain", "at": [-880, 0] }],
+      "placed": [
+        { "opening": "door.plain", "at": [-880, 0] },
+        { "opening": "window.wood", "at": [-819, 72] }
+      ],
       "cut_brushes": [
         [[-3104, -912, 0], [-3072, -768, 64]],
         [[-3088, -912, 64], [-3072, -784, 192]]

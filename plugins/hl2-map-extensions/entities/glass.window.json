@@ -1,0 +1,8 @@
+{
+  "id": "glass.window",
+  "kind": "glass",
+  "classname": "func_breakable",
+  "material": "glass/glasswindow017a",
+  "thickness": 0.4,
+  "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" }
+}

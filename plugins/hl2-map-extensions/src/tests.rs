@@ -237,7 +237,7 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
     const DOOR_PANELS: &[&str] = &[
         r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
         r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
-        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entity": "e" }"#,
+        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
         r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ];
     let map = r#"{
@@ -304,4 +304,60 @@ fn unknown_door_opening_is_rejected() {
         r#""doors": [{ "opening": "nope", "at": [0, 0] }], "room": "room""#,
     );
     assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
+}
+
+/// A placed window brings its frame entity and a breakable pane: a thin brush model of its own,
+/// centred in the opening and the cut depth, with the glass texture spanning it once.
+#[test]
+fn placed_window_adds_its_frame_and_a_breakable_pane() {
+    const WINDOW: &[&str] = &[
+        r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
+        r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
+        r#"{ "id": "f", "kind": "entity", "classname": "prop_dynamic", "keyvalues": { "model": "models/frame.mdl" }, "offset": [28, 32, 0], "yaw": 90 }"#,
+        r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4, "keyvalues": { "material": "0" } }"#,
+        r#"{ "id": "win", "kind": "opening", "width": 56, "height": 64, "entities": ["f"], "glass": "g" }"#,
+    ];
+    let map = r#"{
+      "game": "hl2", "map": "m",
+      "facades": [{
+        "id": "wall", "material": "building/window_a",
+        "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
+        "placed": [{ "opening": "win", "at": [64, 72] }],
+        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
+      }]
+    }"#;
+    let extensions = MapExtensions::parse(WINDOW, &[map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let frame = world
+        .entities
+        .iter()
+        .find(|e| e.class() == "prop_dynamic")
+        .unwrap();
+    assert_eq!(frame.get("origin"), Some("-8 64 104"));
+    assert_eq!(frame.get("angles"), Some("0 90 0"));
+    let glass = world
+        .entities
+        .iter()
+        .find(|e| e.class() == "func_breakable")
+        .unwrap();
+    assert_eq!(glass.get("origin"), Some("-8 64 104"));
+    assert_eq!(glass.get("material"), Some("0"));
+    let id: usize = glass.get("model").unwrap()[1..].parse().unwrap();
+    let pane = world.brush_models.iter().find(|m| m.id == id).unwrap();
+    assert_eq!(
+        (pane.mins, pane.maxs),
+        (Vec3::new(-0.2, -28., -32.), Vec3::new(0.2, 28., 32.))
+    );
+    assert_eq!(pane.brushes.len(), 1);
+    assert_eq!(pane.surfaces.len(), 2);
+    for face in &pane.surfaces {
+        let (lo, hi) = face
+            .vertices
+            .iter()
+            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
+                (lo.min(v.uv), hi.max(v.uv))
+            });
+        assert_eq!((lo, hi), (Vec2::ZERO, Vec2::ONE));
+    }
 }

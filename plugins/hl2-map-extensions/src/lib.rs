@@ -6,10 +6,11 @@
 mod compose;
 pub mod format;
 pub mod geometry;
+mod placed;
 #[cfg(test)]
 mod tests;
 
-use format::{Descriptor, EntityKit, MapExtension, Opening, Panel, RoomKit};
+use format::{Descriptor, EntityKit, GlassKit, MapExtension, Opening, Panel, RoomKit};
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -22,6 +23,9 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/room.basic.json"),
     include_str!("../entities/door.plain.json"),
     include_str!("../entities/door.wood.json"),
+    include_str!("../entities/window.wood.json"),
+    include_str!("../entities/window.frame.wood.json"),
+    include_str!("../entities/glass.window.json"),
 ];
 
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
@@ -44,12 +48,17 @@ impl Catalog {
         }
         let catalog = Self { descriptors };
         for d in catalog.descriptors.values() {
-            if let Descriptor::Opening(o) = d
-                && let Some(entity) = &o.entity
-            {
-                catalog
-                    .entity(entity)
-                    .ok_or(format!("opening {} names unknown entity {entity}", o.id))?;
+            if let Descriptor::Opening(o) = d {
+                for entity in &o.entities {
+                    catalog
+                        .entity(entity)
+                        .ok_or(format!("opening {} names unknown entity {entity}", o.id))?;
+                }
+                if let Some(glass) = &o.glass {
+                    catalog
+                        .glass(glass)
+                        .ok_or(format!("opening {} names unknown glass {glass}", o.id))?;
+                }
             }
             if let Descriptor::Room(kit) = d {
                 for part in [&kit.floor, &kit.ceiling, &kit.walls, &kit.reveal] {
@@ -64,6 +73,12 @@ impl Catalog {
     pub fn panel(&self, id: &str) -> Option<&Panel> {
         match self.descriptors.get(id)? {
             Descriptor::Panel(p) => Some(p),
+            _ => None,
+        }
+    }
+    pub fn glass(&self, id: &str) -> Option<&GlassKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Glass(g) => Some(g),
             _ => None,
         }
     }
@@ -112,7 +127,7 @@ impl MapExtensions {
                     .ok_or(format!("{}: unknown room kit {}", map.map, room.room))?;
             }
             for facade in &map.facades {
-                for door in &facade.doors {
+                for door in &facade.placed {
                     catalog
                         .opening(&door.opening)
                         .ok_or(format!("{}: unknown opening {}", facade.id, door.opening))?;
