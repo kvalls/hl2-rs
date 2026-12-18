@@ -59,7 +59,12 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
             .filter(|(id, _)| *id == room.id)
             .map(|(_, c)| c)
             .collect();
+        let start = world.surfaces.len();
         edits += build_room(room, catalog, &cuts, world);
+        if let Some(kit) = catalog.room(&room.room) {
+            let built = start..world.surfaces.len();
+            edits += crate::fixtures::furnish(room, kit, catalog, built, world);
+        }
         // A room reads the map's leaf data outside its first opening.
         if let Some(anchor) = cuts
             .first()

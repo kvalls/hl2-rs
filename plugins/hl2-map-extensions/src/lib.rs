@@ -4,13 +4,14 @@
 //! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
 
 mod compose;
+mod fixtures;
 pub mod format;
 pub mod geometry;
 mod placed;
 #[cfg(test)]
 mod tests;
 
-use format::{Descriptor, EntityKit, GlassKit, MapExtension, Opening, Panel, RoomKit};
+use format::{Descriptor, EntityKit, Fixture, GlassKit, MapExtension, Opening, Panel, RoomKit};
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -26,6 +27,10 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/window.wood.json"),
     include_str!("../entities/window.frame.wood.json"),
     include_str!("../entities/glass.window.json"),
+    include_str!("../entities/lamp.ceiling.dome.json"),
+    include_str!("../entities/lamp.ceiling.dome.model.json"),
+    include_str!("../entities/lamp.wall.cage.json"),
+    include_str!("../entities/lamp.wall.cage.model.json"),
 ];
 
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
@@ -60,6 +65,13 @@ impl Catalog {
                         .ok_or(format!("opening {} names unknown glass {glass}", o.id))?;
                 }
             }
+            if let Descriptor::Fixture(f) = d {
+                for entity in &f.entities {
+                    catalog
+                        .entity(entity)
+                        .ok_or(format!("fixture {} names unknown entity {entity}", f.id))?;
+                }
+            }
             if let Descriptor::Room(kit) = d {
                 for part in [&kit.floor, &kit.ceiling, &kit.walls, &kit.reveal] {
                     catalog
@@ -73,6 +85,12 @@ impl Catalog {
     pub fn panel(&self, id: &str) -> Option<&Panel> {
         match self.descriptors.get(id)? {
             Descriptor::Panel(p) => Some(p),
+            _ => None,
+        }
+    }
+    pub fn fixture(&self, id: &str) -> Option<&Fixture> {
+        match self.descriptors.get(id)? {
+            Descriptor::Fixture(f) => Some(f),
             _ => None,
         }
     }
@@ -125,6 +143,11 @@ impl MapExtensions {
                 catalog
                     .room(&room.room)
                     .ok_or(format!("{}: unknown room kit {}", map.map, room.room))?;
+                for f in &room.fixtures {
+                    catalog
+                        .fixture(&f.fixture)
+                        .ok_or(format!("{}: unknown fixture {}", room.id, f.fixture))?;
+                }
             }
             for facade in &map.facades {
                 for door in &facade.placed {

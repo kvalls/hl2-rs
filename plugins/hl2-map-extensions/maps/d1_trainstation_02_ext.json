@@ -35,6 +35,11 @@
     }
   ],
   "rooms": [
-    { "id": "station_west_room", "room": "room.basic", "min": [-3424, -928, 0], "max": [-3104, -768, 464] }
+    { "id": "station_west_room", "room": "room.basic", "min": [-3424, -928, 0], "max": [-3104, -768, 464],
+      "fixtures": [
+        { "fixture": "lamp.ceiling.dome", "surface": "ceiling" },
+        { "fixture": "lamp.wall.cage", "surface": "-y", "at": [254, 72] }
+      ]
+    }
   ]
 }

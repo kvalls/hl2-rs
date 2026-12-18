@@ -1,0 +1,6 @@
+{
+  "id": "lamp.ceiling.dome",
+  "kind": "fixture",
+  "entities": ["lamp.ceiling.dome.model"],
+  "light": { "color": [255, 222, 176], "brightness": 220, "fifty_percent": 160, "zero_percent": 420, "offset": [0, 0, 6] }
+}

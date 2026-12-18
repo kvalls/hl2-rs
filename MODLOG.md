@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: lamps that light the room
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - New `fixture` descriptor kind (entity templates plus an optional lamp `light`). Rooms list `fixtures` on the ceiling, floor or a side wall. Room kits take an `ambient` level.
+  - New module `fixtures.rs`. It places the fixtures, facing into the room, and adds a `light` and a `light_dynamic` per lamp. It bakes the room's own faces into a new lightmap page: 8-unit luxels, ambient plus a Lambert term per lamp, falling to half at the fifty-percent distance and to nothing at the zero-percent one, without occlusion. It writes half-float texels and `light_uv`.
+  - Descriptors `lamp.ceiling.dome` (installed `props_c17/light_domelight02_on.mdl`) and `lamp.wall.cage` (installed `props_c17/light_cagelight02_on.mdl`).
+  - The plaza room has the dome at its ceiling centre and the cage on the wall left of the entrance (the -y wall, x -3170, z 72), as the owner marked.
+- Why:
+  - Owner request: reusable ceiling and wall lamps that emit light like usual lamps.
+  - hl2-rs lights the world only through baked lightmaps, and the room's faces had none (they drew full bright). `light_dynamic` lights models, not the world.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 13 tests. The new one checks fixture origins and yaw, the light entities, the half-float encoding, and that the floor is brighter under the ceiling lamp than in its far corner. On the installed map: 60 edits.
+  - Packaged macOS captures:
+    - the owner's view (setpos -3219 -784 0; setang -6 -69.6 0): the cage lamp on the wall with a warm pool of light;
+    - looking up: the dome at the ceiling centre lighting the upper walls.
+- Result — The room is lit by its lamps instead of full bright.
+- Performance — The bake is CPU work on the loading worker; set aside by the owner for this proof of concept.
+- Still broken or **not tested**:
+  - No shadows from the door or fixtures in the bake. The bake has no bump pages, so bumped room materials light flat.
+  - The lamps do not light the reveals or the map's own faces.
+  - Whether `light_dynamic` visibly lights the door and frame was not checked on its own.
+  - Windows and the replay suite are **not tested**.
+- Next — Openings in composed room walls.
+
 ## 2026-12-18 — Map extensions: glass in the recognized window cutouts
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

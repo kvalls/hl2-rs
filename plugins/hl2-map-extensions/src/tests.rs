@@ -113,9 +113,18 @@ fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
             "brush still fills the opening"
         );
     }
-    // Reveals (4) and room panels were appended; the facade wall has no slab.
+    // Reveals (4) and room panels were appended; the facade wall has no slab. The room's
+    // panels are baked into the one new page (its ambient light); reveals stay unbaked.
     assert!(world.surfaces.len() > 1 + 4 + 5);
-    assert!(world.surfaces.iter().skip(1).all(|s| s.lightmap.is_none()));
+    let page = Some(world.lightmaps.len() - 1);
+    assert!(
+        world
+            .surfaces
+            .iter()
+            .skip(1)
+            .all(|s| s.lightmap.is_none() || s.lightmap == page)
+    );
+    assert!(world.surfaces.iter().filter(|s| s.lightmap == page).count() >= 5);
 }
 
 #[test]
@@ -383,4 +392,74 @@ fn recognized_openings_are_glazed_to_their_size() {
     let id: usize = panes[0].get("model").unwrap()[1..].parse().unwrap();
     let pane = world.brush_models.iter().find(|m| m.id == id).unwrap();
     assert_eq!(pane.maxs, Vec3::new(0.2, 32., 64.));
+}
+
+fn half_to_f32(bits: u16) -> f32 {
+    let exponent = (bits >> 10) & 0x1f;
+    let mantissa = (bits & 0x3ff) as f32;
+    if exponent == 0 {
+        mantissa * 5.960_464_5e-8
+    } else {
+        (1. + mantissa / 1024.) * 2f32.powi(exponent as i32 - 15)
+    }
+}
+
+/// A ceiling lamp and a wall lamp: their models face into the room, each adds a `light` and a
+/// `light_dynamic`, and the room's faces are baked into a page of their own, brighter under the
+/// ceiling lamp than in a corner.
+#[test]
+fn room_fixtures_are_placed_and_light_is_baked() {
+    let mut descriptors = PANELS.to_vec();
+    descriptors.extend([
+        r#"{ "id": "m", "kind": "entity", "classname": "prop_dynamic", "keyvalues": { "model": "models/lamp.mdl" } }"#,
+        r#"{ "id": "lamp", "kind": "fixture", "entities": ["m"], "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 300, "offset": [0, 0, 6] } }"#,
+    ]);
+    let map = MAP.replace(
+        r#""max": [-16, 128, 256] }"#,
+        r#""max": [-16, 128, 256], "fixtures": [
+          { "fixture": "lamp", "surface": "ceiling" },
+          { "fixture": "lamp", "surface": "-y", "at": [50, 64] } ] }"#,
+    );
+    assert!(half_to_f32(crate::fixtures::half(0.75)) == 0.75);
+    let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let props: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "prop_dynamic")
+        .collect();
+    assert_eq!(props[0].get("origin"), Some("-116 64 256"));
+    assert_eq!(props[1].get("origin"), Some("-166 0 64"));
+    assert_eq!(props[1].get("angles"), Some("0 90 0"));
+    let lights = |class: &str| world.entities.iter().filter(|e| e.class() == class).count();
+    assert_eq!((lights("light"), lights("light_dynamic")), (2, 2));
+    let page = world.lightmaps.len() - 1;
+    let lightmap = &world.lightmaps[page];
+    let floor = world
+        .surfaces
+        .iter()
+        .find(|s| s.lightmap == Some(page) && s.vertices.iter().all(|v| v.position.z == 0.))
+        .unwrap();
+    let texel = |uv: Vec2| {
+        let (x, y) = (
+            (uv.x * lightmap.width as f32) as usize,
+            (uv.y * lightmap.height as f32) as usize,
+        );
+        half_to_f32(lightmap.rgba[(y * lightmap.width as usize + x) * 4])
+    };
+    let centre = floor.vertices.iter().map(|v| v.light_uv).sum::<Vec2>() / 4.;
+    // The corner farthest from the wall lamp.
+    let corner = floor
+        .vertices
+        .iter()
+        .max_by(|a, b| (a.position.x + a.position.y).total_cmp(&(b.position.x + b.position.y)))
+        .unwrap()
+        .light_uv;
+    assert!(
+        texel(centre) > texel(corner) * 1.5,
+        "{} vs {}",
+        texel(centre),
+        texel(corner)
+    );
 }

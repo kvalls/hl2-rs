@@ -18,6 +18,8 @@ pub enum Descriptor {
     Entity(EntityKit),
     /// A breakable pane filling an opening.
     Glass(GlassKit),
+    /// A fitting placed on a room surface: entities (a lamp model) and the light it gives.
+    Fixture(Fixture),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -81,6 +83,50 @@ pub struct RoomKit {
     pub walls: String,
     /// Panel for the sides of openings cut through existing walls.
     pub reveal: String,
+    /// Baked light every surface of the room gets before its lamps (linear, 1 = full bright).
+    #[serde(default = "default_ambient")]
+    pub ambient: [f32; 3],
+}
+
+fn default_ambient() -> [f32; 3] {
+    [0.1, 0.1, 0.11]
+}
+
+/// A reusable fitting. Entity offsets are in the frame of the room surface it is placed on:
+/// along its first and second tangent axes and out into the room; their local +x faces into
+/// the room from a wall.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Fixture {
+    pub id: String,
+    #[serde(default)]
+    pub entities: Vec<String>,
+    #[serde(default)]
+    pub light: Option<LampLight>,
+}
+
+/// A lamp's light, in Source `light` terms: colour 0..255, brightness, and the distances at
+/// which it falls to half and to nothing. It is baked into the room's lightmap and also lights
+/// models through a `light_dynamic`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct LampLight {
+    pub color: [f32; 3],
+    pub brightness: f32,
+    pub fifty_percent: f32,
+    pub zero_percent: f32,
+    /// Where the light sits, in the fixture's frame.
+    #[serde(default)]
+    pub offset: [f32; 3],
+}
+
+/// A fixture on one surface of a room: `ceiling`, `floor`, or the wall on side `-x`, `+x`,
+/// `-y`, `+y`. `at` is measured from the room's min corner along the surface's tangent axes
+/// (x then y on ceiling and floor; across then up on a wall); the surface's centre if omitted.
+#[derive(Clone, Debug, Deserialize)]
+pub struct RoomFixture {
+    pub fixture: String,
+    pub surface: String,
+    #[serde(default)]
+    pub at: Option<[f32; 2]>,
 }
 
 impl Descriptor {
@@ -91,6 +137,7 @@ impl Descriptor {
             Self::Opening(o) => &o.id,
             Self::Entity(e) => &e.id,
             Self::Glass(g) => &g.id,
+            Self::Fixture(f) => &f.id,
         }
     }
 }
@@ -155,4 +202,6 @@ pub struct Room {
     pub room: String,
     pub min: [f32; 3],
     pub max: [f32; 3],
+    #[serde(default)]
+    pub fixtures: Vec<RoomFixture>,
 }
