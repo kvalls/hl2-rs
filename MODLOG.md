@@ -32,7 +32,8 @@
     - `add` and then `cut` made a concrete box with a wood-lined tunnel (186 → 187 → 194 edits);
     - two `undo`s went back to 186 edits and removed the edits file.
   - The owner's `_ext.json` was never written.
-- Still **not tested** — Walking into added or cut brushes (collision is built from the same planes as for map brushes, but no live collision check was run); a window and the native comparison; edits on other maps. Lighting the added faces stays out of scope.
+  - Collision: dropped from z 100 at -3380 -900, the player's feet came to rest at 0.03 without an added 64-unit box and at 64.03 with it.
+- Still **not tested** — Edits on other maps; brush edits of map brushes the player cannot see (no face to read a texture from). Lighting the added faces stays out of scope.
 
 ## 2026-12-18 — Brush editing plugin `hl2-map-edit`
 
