@@ -48,6 +48,8 @@ pub struct Hit {
     pub distance: f32,
     /// The side it entered through.
     pub normal: Vec3,
+    /// Where it entered.
+    pub point: Vec3,
 }
 
 /// A brush's box; `None` for a deleted or non-axial brush.
@@ -94,6 +96,7 @@ pub fn hit(world: &World, ray: (Vec3, Vec3), range: f32, mask: u32) -> Option<Hi
                 brush: index,
                 distance,
                 normal: trace.normal,
+                point: origin + direction.normalize_or_zero() * distance,
             });
         }
     }

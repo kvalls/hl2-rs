@@ -6,7 +6,7 @@ license = "MIT"
 
 [features]
 default = []
-bevy = ["dep:hl2-bevy"]
+bevy = ["dep:hl2-bevy", "dep:source-assets"]
 
 [dependencies]
 modkit-core.workspace = true
@@ -17,6 +17,7 @@ serde_json.workspace = true
 glam.workspace = true
 hl2-map-edit.workspace = true
 hl2-bevy = { workspace = true, optional = true }
+source-assets = { workspace = true, optional = true }
 
 [dev-dependencies]
 source-assets.workspace = true

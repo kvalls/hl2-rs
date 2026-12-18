@@ -1,16 +1,20 @@
 //! The `brush` command grammar, shared by every console that offers it: words in, a query or an
 //! [`Edit`] out. A brush is named by its bounds (six numbers) or `look`, the brush under the
-//! player's crosshair; `look` as a side is the side the crosshair is on.
+//! player's crosshair; `look` as a side is the side the crosshair is on. A box is six numbers or
+//! `@look <sx sy sz>`: a box of that size (world axes) centred on the crosshair point, standing
+//! out of the surface for `add` and `reshape`, sunk into it for `cut`; the point snaps to the
+//! grid along the surface.
 //!
 //! ```text
 //! brush find <x y z> [radius]               brushes near a point
 //! brush info <brush>                        bounds, contents, side materials and texture
-//! brush look                                info for the brush under the crosshair
-//! brush add <x0 y0 z0 x1 y1 z1> <material> [repeat]
+//! brush look                                info for the brush under the crosshair, and the point
+//! brush grid <units>                        snap for @look boxes (0: none)
+//! brush add <box> <material> [repeat]
 //! brush remove <brush>
-//! brush reshape <brush> <x0 y0 z0 x1 y1 z1>
+//! brush reshape <brush> <box>
 //! brush move <brush> <dx dy dz>
-//! brush cut <brush> <x0 y0 z0 x1 y1 z1> <material>
+//! brush cut <brush> <box> <material>
 //! brush paint <brush> <side|look> <material|-> [repeat [offset u v]]
 //! ```
 
@@ -25,13 +29,20 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]]; <brush> is a box (6 numbers) or look";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]]; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Bounds(Bounds),
     Look,
+}
+
+/// A box given outright or by size at the crosshair.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Bounds(Bounds),
+    AtLook([f32; 3]),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,15 +52,16 @@ pub enum Command {
         radius: f32,
     },
     Info(Target),
+    Grid(f32),
     Add {
-        bounds: Bounds,
+        bounds: Place,
         material: String,
         texture: TextureSpec,
     },
     Remove(Target),
     Reshape {
         brush: Target,
-        to: Bounds,
+        to: Place,
     },
     Move {
         brush: Target,
@@ -57,7 +69,7 @@ pub enum Command {
     },
     Cut {
         brush: Target,
-        hole: Bounds,
+        hole: Place,
         material: String,
     },
     Paint {
@@ -69,11 +81,12 @@ pub enum Command {
     },
 }
 
-/// Where the player looks from and toward.
+/// Where the player looks from and toward, and the snap for `@look` boxes (0: none).
 #[derive(Clone, Copy, Debug)]
-pub struct Ray {
+pub struct View {
     pub origin: Vec3,
     pub direction: Vec3,
+    pub grid: f32,
 }
 
 /// What a command comes to once the world is at hand.
@@ -82,12 +95,17 @@ pub enum Outcome {
     /// Lines to print; the world does not change.
     Report(Vec<String>),
     Edit(Edit),
+    /// The new snap for `@look` boxes, for the caller to keep.
+    Grid(f32),
 }
 
 impl Command {
     /// Whether it changes the map (and so is stored and reloads it).
     pub fn edits(&self) -> bool {
-        !matches!(self, Command::Find { .. } | Command::Info(_))
+        !matches!(
+            self,
+            Command::Find { .. } | Command::Info(_) | Command::Grid(_)
+        )
     }
 }
 
@@ -103,8 +121,15 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         }
         "info" => Command::Info(args.target()?),
         "look" => Command::Info(Target::Look),
+        "grid" => {
+            let units = args.number()?;
+            if units < 0. {
+                return Err(format!("brush grid {units}: 0 or more"));
+            }
+            Command::Grid(units)
+        }
         "add" => Command::Add {
-            bounds: args.bounds()?,
+            bounds: args.place()?,
             material: args.word()?,
             texture: TextureSpec {
                 repeat: args.optional_number()?.unwrap_or(128.),
@@ -114,7 +139,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         "remove" | "delete" => Command::Remove(args.target()?),
         "reshape" | "resize" => Command::Reshape {
             brush: args.target()?,
-            to: args.bounds()?,
+            to: args.place()?,
         },
         "move" => Command::Move {
             brush: args.target()?,
@@ -122,7 +147,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         },
         "cut" => Command::Cut {
             brush: args.target()?,
-            hole: args.bounds()?,
+            hole: args.place()?,
             material: args.word()?,
         },
         "paint" => {
@@ -156,8 +181,10 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
 }
 
 /// Turns a command into a report or an edit against the current world.
-pub fn resolve(command: &Command, world: &World, ray: Ray) -> Result<Outcome, String> {
+pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, String> {
+    let ray = view;
     let look = || look(world, ray);
+    let place = |p: &Place, out: bool| place(world, view, p, out);
     let target = |t: &Target| -> Result<Bounds, String> {
         let index = index(world, t, ray)?;
         brush::bounds(world, index)
@@ -166,6 +193,7 @@ pub fn resolve(command: &Command, world: &World, ray: Ray) -> Result<Outcome, St
     };
     Ok(match command {
         Command::Find { at, radius } => Outcome::Report(find(world, *at, *radius)),
+        Command::Grid(units) => Outcome::Grid(*units),
         Command::Info(t) => {
             let hit = matches!(t, Target::Look).then(|| look().ok()).flatten();
             Outcome::Report(info(world, index(world, t, ray)?, hit))
@@ -174,20 +202,27 @@ pub fn resolve(command: &Command, world: &World, ray: Ray) -> Result<Outcome, St
             bounds,
             material,
             texture,
-        } => Outcome::Edit(Edit::Add {
-            min: bounds[0],
-            max: bounds[1],
-            material: material.clone(),
-            sides: Default::default(),
-            texture: *texture,
-        }),
+        } => {
+            let [min, max] = place(bounds, true)?;
+            Outcome::Edit(Edit::Add {
+                min,
+                max,
+                material: material.clone(),
+                sides: Default::default(),
+                texture: *texture,
+            })
+        }
         Command::Remove(t) => Outcome::Edit(Edit::Remove { brush: target(t)? }),
-        Command::Reshape { brush, to } => Outcome::Edit(Edit::Reshape {
-            brush: target(brush)?,
-            min: to[0],
-            max: to[1],
-            texture: None,
-        }),
+        Command::Reshape { brush, to } => {
+            let brush = target(brush)?;
+            let [min, max] = place(to, true)?;
+            Outcome::Edit(Edit::Reshape {
+                brush,
+                min,
+                max,
+                texture: None,
+            })
+        }
         Command::Move { brush, by } => {
             let b = target(brush)?;
             let by = Vec3::from_array(*by);
@@ -204,7 +239,7 @@ pub fn resolve(command: &Command, world: &World, ray: Ray) -> Result<Outcome, St
             material,
         } => Outcome::Edit(Edit::Cut {
             brush: target(brush)?,
-            hole: *hole,
+            hole: place(hole, false)?,
             material: material.clone(),
             texture: TextureSpec::default(),
         }),
@@ -229,7 +264,7 @@ pub fn resolve(command: &Command, world: &World, ray: Ray) -> Result<Outcome, St
 }
 
 /// The visible brush under the crosshair.
-fn look(world: &World, ray: Ray) -> Result<brush::Hit, String> {
+fn look(world: &World, ray: View) -> Result<brush::Hit, String> {
     brush::hit(
         world,
         (ray.origin, ray.direction),
@@ -239,8 +274,37 @@ fn look(world: &World, ray: Ray) -> Result<brush::Hit, String> {
     .ok_or_else(|| "no brush under the crosshair".to_owned())
 }
 
+/// The box a place names. At the crosshair: centred on the hit point along the surface
+/// (snapped to the grid there), and from the brush side outward (`out`) or inward.
+fn place(world: &World, view: View, place: &Place, out: bool) -> Result<Bounds, String> {
+    let size = match place {
+        Place::Bounds(b) => return Ok(*b),
+        Place::AtLook(size) => Vec3::from_array(*size),
+    };
+    let hit = look(world, view)?;
+    let facing = facing_of(hit.normal);
+    let surface = brush::bounds(world, hit.brush)
+        .map_or(hit.point[facing.axis], |b| brush::side_at(b, facing));
+    let snap = |v: f32| match view.grid {
+        g if g > 0. => (v / g).round() * g,
+        _ => v,
+    };
+    let mut min = hit.point.map(snap) - size / 2.;
+    let mut max = min + size;
+    let axis = facing.axis;
+    // Out of the surface by the size; a hole from a unit outside it (so it opens the face) to
+    // the size deep.
+    let (start, end) = if out {
+        (surface, surface + facing.sign * size[axis])
+    } else {
+        (surface + facing.sign, surface - facing.sign * size[axis])
+    };
+    (min[axis], max[axis]) = (start.min(end), start.max(end));
+    Ok([min.to_array(), max.to_array()])
+}
+
 /// The brush a target names.
-fn index(world: &World, target: &Target, ray: Ray) -> Result<usize, String> {
+fn index(world: &World, target: &Target, ray: View) -> Result<usize, String> {
     match target {
         Target::Look => look(world, ray).map(|hit| hit.brush),
         Target::Bounds(b) => brush::by_bounds(world, Aabb::from_bounds(*b))
@@ -285,8 +349,11 @@ pub fn info(world: &World, index: usize, hit: Option<brush::Hit>) -> Vec<String>
     let mut lines = vec![summary(world, index)];
     if let Some(hit) = hit {
         lines.push(format!(
-            "  under the crosshair: side {}, {:.0} units away",
+            "  under the crosshair: side {} at {:.1} {:.1} {:.1}, {:.0} units away",
             side_name(facing_of(hit.normal)),
+            hit.point.x,
+            hit.point.y,
+            hit.point.z,
             hit.distance
         ));
     }
@@ -365,6 +432,21 @@ impl Args<'_> {
     }
     fn bounds(&mut self) -> Result<Bounds, String> {
         Ok([self.point()?, self.point()?])
+    }
+    fn place(&mut self) -> Result<Place, String> {
+        if self
+            .words
+            .first()
+            .is_some_and(|w| w.eq_ignore_ascii_case("@look"))
+        {
+            self.words = &self.words[1..];
+            let size = self.point()?;
+            if size.iter().any(|&s| s <= 0.) {
+                return Err("@look: sizes above 0".into());
+            }
+            return Ok(Place::AtLook(size));
+        }
+        self.bounds().map(Place::Bounds)
     }
     fn target(&mut self) -> Result<Target, String> {
         if self

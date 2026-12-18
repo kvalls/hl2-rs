@@ -134,6 +134,11 @@ fn map_ext_arguments_parse() {
     assert_eq!(parse(&words("push")), None);
     assert_eq!(parse(&words("load a b")), None);
     assert_eq!(parse(&words("undo now")), None);
+    assert_eq!(
+        parse(&words("materials wood")),
+        Some(Op::Materials("wood".into()))
+    );
+    assert_eq!(parse(&words("materials")), None);
 }
 
 #[test]

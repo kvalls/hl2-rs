@@ -22,6 +22,8 @@ pub enum Op {
     Brush(Vec<String>),
     /// Takes back the last brush edit and reloads in place.
     Undo,
+    /// Installed materials whose name contains a word.
+    Materials(String),
 }
 
 /// The console effect: an object only this plugin's adapter reads.
@@ -50,15 +52,19 @@ const OPS: &[(&str, &str)] = &[
     ("status", "print the set in use and where it comes from"),
     (
         "brush",
-        "brush <find|info|look|add|remove|reshape|move|cut|paint> ...: read or edit brushes; edits go to maps/<map>_edits.json and reload in place",
+        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place",
     ),
     ("undo", "take back the last brush edit and reload in place"),
+    (
+        "materials",
+        "materials <part of a name>: list installed materials, for brush add, cut and paint",
+    ),
 ];
 
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|push|reload|builtin|status|brush|undo> [folder|json|brush command]: edit map extensions live",
+        help: "map_ext <load|push|reload|builtin|status|brush|undo|materials> [folder|json|brush command|name]: edit map extensions live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -90,6 +96,7 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("status", []) => Op::Status,
         ("brush", words) => Op::Brush(words.to_vec()),
         ("undo", []) => Op::Undo,
+        ("materials", [pattern]) => Op::Materials(pattern.clone()),
         _ => return None,
     })
 }

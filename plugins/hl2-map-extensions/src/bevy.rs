@@ -1,13 +1,16 @@
 //! Bevy adapter: runs `map_ext` requests (brush commands against the world on screen, from the
-//! player's eye) and loads the current map again where the player stands, so an edit shows up
-//! in seconds.
+//! player's eye: `brush`) and loads the current map again where the player stands, so an edit
+//! shows up in seconds.
+
+mod brush;
 
 use crate::MapExtensions;
 use crate::command::{Op, Request};
-use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension};
+use brush::Done;
+use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension, UiInput};
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
-use hl2_map_edit::command::{Outcome, Ray};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// The adapter for `extensions`, the same instance the application gave the map loader.
@@ -15,6 +18,9 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
     Box::new(Live {
         extensions,
         pending: None,
+        grid: 1.,
+        queued: VecDeque::new(),
+        vfs: None,
     })
 }
 
@@ -29,6 +35,12 @@ struct Live {
     extensions: Arc<MapExtensions>,
     /// The map being reloaded and where the player stood and looked.
     pending: Option<(String, Pose)>,
+    /// Snap for `@look` boxes (`brush grid`); whole units at first.
+    grid: f32,
+    /// Brush commands that came while a map loaded, run one a frame once it is in.
+    queued: VecDeque<Vec<String>>,
+    /// The mounted content, for the material checks and list.
+    vfs: Option<Arc<source_assets::vpk::Vfs>>,
 }
 
 impl RuntimeExtension for Live {
@@ -36,47 +48,29 @@ impl RuntimeExtension for Live {
         let Ok(request) = serde_json::from_value::<Request>(event.clone()) else {
             return false;
         };
-        let Some(ui) = context.console.as_deref_mut() else {
-            return true;
+        let done = match request.map_ext {
+            Op::Load(folder) => self
+                .extensions
+                .load_folder(folder.as_deref())
+                .map(Done::Edited),
+            Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
+            Op::Reload => self.extensions.reload().map(Done::Edited),
+            Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
+            Op::Undo => self.extensions.undo().map(Done::Edited),
+            Op::Brush(words) => self.brush(context, words),
+            Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
+            Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
         };
-        let applied = match request.map_ext {
-            Op::Load(folder) => self.extensions.load_folder(folder.as_deref()),
-            Op::Push(json) => self.extensions.push(&json),
-            Op::Reload => self.extensions.reload(),
-            Op::Builtin => self.extensions.use_builtin(),
-            Op::Status => {
-                ui.source.log(self.extensions.status());
-                return true;
-            }
-            Op::Undo => self.extensions.undo(),
-            Op::Brush(words) => {
-                let game = match editable(context.simulation, context.gameplay.as_deref()) {
-                    Ok(game) => game,
-                    Err(why) => {
-                        ui.source.log(format!("map_ext brush: {why}"));
-                        return true;
-                    }
-                };
-                match brush(&words, game, context.simulation) {
-                    Ok(Outcome::Report(lines)) => {
-                        for line in lines {
-                            ui.source.log(line);
-                        }
-                        return true;
-                    }
-                    Ok(Outcome::Edit(edit)) => self.extensions.brush_edit(&game.world.name, &edit),
-                    Err(error) => Err(format!("map_ext brush: {error}")),
-                }
-            }
-        };
-        match applied {
-            Ok(line) => {
-                ui.source.log(line);
-                self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
-            }
-            Err(error) => ui.source.log(error),
-        }
+        self.finish(context, done);
         true
+    }
+
+    fn ui_before(&mut self, context: &mut Context<'_>, _input: &UiInput<'_>) {
+        self.run_queued(context);
+    }
+
+    fn map_installed(&mut self, _game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
+        self.vfs = Some(vfs.clone());
     }
 
     fn loading(&mut self, context: &mut Context<'_>, event: &MapLoad<'_>) {
@@ -103,30 +97,22 @@ impl RuntimeExtension for Live {
     }
 }
 
-/// The gameplay map brush commands read and edit, or why there is none now.
-fn editable<'a>(
-    sim: &Simulation,
-    game: Option<&'a Gameplay>,
-) -> Result<&'a Gameplay, &'static str> {
-    match game {
-        _ if sim.loading => Err("a map is loading; try again once it is in"),
-        _ if sim.background_level => Err("the menu background map is not editable"),
-        None => Err("no gameplay map"),
-        Some(game) => Ok(game),
-    }
-}
-
-/// A `brush` command against the world on screen, looking from the player's eye.
-fn brush(words: &[String], game: &Gameplay, sim: &Simulation) -> Result<Outcome, String> {
-    let command = hl2_map_edit::command::parse(words)?;
-    let ray = Ray {
-        origin: sim.eye(),
-        direction: sim.forward(),
-    };
-    hl2_map_edit::command::resolve(&command, &game.world, ray)
-}
-
 impl Live {
+    /// Prints what a request came to; a stored change reloads the map in place.
+    fn finish(&mut self, context: &mut Context<'_>, done: Result<Done, String>) {
+        let Some(ui) = context.console.as_deref_mut() else {
+            return;
+        };
+        match done {
+            Ok(Done::Report(lines)) => lines.into_iter().for_each(|line| ui.source.log(line)),
+            Ok(Done::Edited(line)) => {
+                ui.source.log(line);
+                self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
+            }
+            Err(error) => ui.source.log(error),
+        }
+    }
+
     /// Loads the gameplay map again and remembers where the player stands and looks.
     fn reload_in_place(
         &mut self,

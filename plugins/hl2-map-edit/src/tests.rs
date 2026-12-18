@@ -404,12 +404,13 @@ fn moving_keeps_each_face_material_and_texture_scale_and_flipped_winding_reads_t
 
 #[test]
 fn commands_parse_and_resolve_against_the_world() {
-    use crate::command::{self, Command, Outcome, Ray, Target};
+    use crate::command::{self, Command, Outcome, Target, View};
     let words = |text: &str| -> Vec<String> { text.split_whitespace().map(String::from).collect() };
     let world = one_cube();
-    let ray = Ray {
+    let ray = View {
         origin: Vec3::new(32., 32., 200.),
         direction: -Vec3::Z,
+        grid: 8.,
     };
     let resolve =
         |text: &str| command::resolve(&command::parse(&words(text)).unwrap(), &world, ray);
@@ -471,4 +472,39 @@ fn commands_parse_and_resolve_against_the_world() {
     }
     assert!(!command::parse(&words("look")).unwrap().edits());
     assert!(command::parse(&words("remove look")).unwrap().edits());
+}
+
+#[test]
+fn look_boxes_stand_on_or_sink_into_the_surface_and_snap_along_it() {
+    use crate::command::{self, Outcome, View};
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(String::from).collect() };
+    let world = one_cube();
+    // Looking down at the top at (30, 35): snapped to (32, 32) on an 8-unit grid.
+    let view = View {
+        origin: Vec3::new(30., 35., 200.),
+        direction: -Vec3::Z,
+        grid: 8.,
+    };
+    let resolve =
+        |text: &str| command::resolve(&command::parse(&words(text)).unwrap(), &world, view);
+    match resolve("add @look 16 8 32 metal/a").unwrap() {
+        Outcome::Edit(Edit::Add { min, max, .. }) => {
+            assert_eq!((min, max), ([24., 28., 64.], [40., 36., 96.]));
+        }
+        other => panic!("{other:?}"),
+    }
+    match resolve("cut look @look 16 16 20 wood/a").unwrap() {
+        Outcome::Edit(Edit::Cut { hole, .. }) => {
+            assert_eq!(hole, [[24., 24., 44.], [40., 40., 65.]])
+        }
+        other => panic!("{other:?}"),
+    }
+    let Outcome::Report(lines) = resolve("look").unwrap() else {
+        panic!("look reports")
+    };
+    assert!(lines[1].contains("side +z at 30.0 35.0 64.0"), "{lines:?}");
+    assert_eq!(resolve("grid 16").unwrap(), Outcome::Grid(16.));
+    assert!(command::parse(&words("add @look 0 8 8 m")).is_err());
+    assert!(command::parse(&words("grid -1")).is_err());
+    assert!(!command::parse(&words("grid 4")).unwrap().edits());
 }

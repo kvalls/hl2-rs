@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-18 — Brush commands at the crosshair: `@look`, `grid`, `map_ext materials`, load queue
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-edit`:
+    - A brush hit carries its entry point, and `look` prints it.
+    - A box may be `@look <sx sy sz>`: centred on the crosshair point, snapped to the grid along the surface. It starts on the brush side and stands out of it (`add`, `reshape`), or sinks into it from a unit outside (`cut`).
+    - `grid <units>`.
+    - `Edit::materials`.
+  - `hl2-map-extensions` adapter (now `bevy/brush.rs`):
+    - The grid is kept per session, at whole units by default.
+    - Edits naming a material the installation lacks are refused; `map_ext materials <part>` lists installed ones (40 at most).
+    - Brush commands sent while a map loads are queued and run one a frame once it is in.
+    - Reports go through a `Report` result instead of the error path.
+- Why — Owner-approved follow-up: placing geometry by hand-computed coordinates, guessing material names and refused commands during reloads slowed every live edit.
+- Tested how:
+  - `cargo test -p hl2-map-edit`: 15 tests, including `@look` boxes standing, sinking and snapping.
+  - `cargo test -p hl2-map-extensions`: 17 tests, plus the ignored installed-map test.
+  - Clippy clean.
+  - Live, in a `--background` instance on d1_trainstation_02 over the remote console:
+    - `materials woodfloor` listed five or more;
+    - an unknown material was refused;
+    - `grid 8` then `add @look 32 32 48 wood/woodfloor005a` made a box at -3328 -880 0 .. -3296 -848 48 from the hit point (-3314, -861.9, 0);
+    - a `find` sent right after `undo` was queued and ran after the reload.
+- Still **not tested** — `@look` on walls and ceilings in game (unit-tested only).
+
 ## 2026-12-18 — `map_ext brush` and `undo`: brush editing from the console
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

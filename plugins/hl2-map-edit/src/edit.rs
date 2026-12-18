@@ -227,3 +227,19 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
         }
     }
 }
+
+impl Edit {
+    /// The materials it puts on faces.
+    pub fn materials(&self) -> Vec<&str> {
+        match self {
+            Edit::Add {
+                material, sides, ..
+            } => std::iter::once(material.as_str())
+                .chain(sides.values().map(String::as_str))
+                .collect(),
+            Edit::Cut { material, .. } => vec![material.as_str()],
+            Edit::Paint { material, .. } => material.as_deref().into_iter().collect(),
+            Edit::Remove { .. } | Edit::Reshape { .. } => Vec::new(),
+        }
+    }
+}
