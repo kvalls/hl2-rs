@@ -1,11 +1,13 @@
-//! Room fixtures and their light: places each fixture's entities on its room surface, adds a
-//! `light` (the bake's source, as a compiled map keeps it) and a `light_dynamic` (which lights
-//! models) per lamp, and bakes the room's faces into a lightmap page of their own, much as a
-//! map compiler does for its rooms.
+//! Room fixtures and their light: places each storey's fixtures on its surfaces, adds a `light`
+//! (the bake's source, as a compiled map keeps it) and a `light_dynamic` (which lights models)
+//! per lamp, and bakes the room's faces into a lightmap page of their own, shadowed by the
+//! room's slabs, much as a map compiler does for its rooms.
 
 use crate::Catalog;
-use crate::format::{LampLight, Room, RoomFixture, RoomKit};
-use crate::geometry::Facing;
+use crate::format::{LampLight, RoomFixture};
+use crate::geometry::{Aabb, Facing};
+use crate::placed::entity;
+use crate::storeys::Level;
 use glam::{Vec2, Vec3};
 use modkit_core::{Entity, Lightmap, Surface, World};
 use std::ops::Range;
@@ -25,40 +27,38 @@ struct Lamp {
     zero: f32,
 }
 
-/// Places the room's fixtures and bakes `surfaces` (the room's own faces) from their lamps.
+/// What lights a room: its ambient level and the boxes that cast shadows.
+pub struct Lighting<'a> {
+    pub ambient: Vec3,
+    pub occluders: &'a [Aabb],
+}
+
+/// Places every storey's fixtures and bakes `surfaces` (the room's own faces) from their lamps.
 pub fn furnish(
-    room: &Room,
-    kit: &RoomKit,
+    room: &str,
+    levels: &[Level],
     catalog: &Catalog,
-    surfaces: Range<usize>,
+    (surfaces, lighting): (Range<usize>, Lighting),
     world: &mut World,
 ) -> usize {
     let mut lamps = Vec::new();
     let mut edits = 0;
-    for (n, placed) in room.fixtures.iter().enumerate() {
+    let placed = levels
+        .iter()
+        .flat_map(|level| level.fixtures.iter().map(move |f| (level.inner, f)));
+    for (n, (inner, placed)) in placed.enumerate() {
         let Some(fixture) = catalog.fixture(&placed.fixture) else {
             continue;
         };
-        let Some(frame) = SurfaceFrame::of(room, placed) else {
+        let Some(frame) = SurfaceFrame::of(inner, placed) else {
             continue;
         };
-        let name = format!("{}_{}_{n}", room.id, fixture.id);
+        let name = format!("{room}_{}_{n}", fixture.id);
         for kit in fixture.entities.iter().filter_map(|e| catalog.entity(e)) {
             let origin = frame.point(kit.offset);
-            let mut properties = vec![
-                ("classname".to_owned(), kit.classname.clone()),
-                ("targetname".to_owned(), name.clone()),
-                (
-                    "origin".to_owned(),
-                    format!("{} {} {}", origin.x, origin.y, origin.z),
-                ),
-                (
-                    "angles".to_owned(),
-                    format!("0 {} 0", (frame.yaw + kit.yaw).rem_euclid(360.)),
-                ),
-            ];
-            properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
-            world.entities.push(Entity { properties });
+            world
+                .entities
+                .push(entity(kit, &name, origin, frame.yaw + kit.yaw));
             edits += 1;
         }
         if let Some(light) = &fixture.light {
@@ -73,7 +73,7 @@ pub fn furnish(
             edits += 2;
         }
     }
-    bake(world, surfaces, Vec3::from(kit.ambient), &lamps);
+    bake(world, surfaces, &lighting, &lamps);
     edits
 }
 
@@ -87,8 +87,8 @@ struct SurfaceFrame {
 }
 
 impl SurfaceFrame {
-    fn of(room: &Room, placed: &RoomFixture) -> Option<Self> {
-        let (min, max) = (Vec3::from(room.min), Vec3::from(room.max));
+    fn of(inner: Aabb, placed: &RoomFixture) -> Option<Self> {
+        let (min, max) = (inner.min, inner.max);
         let (axis, at_min) = match placed.surface.as_str() {
             "ceiling" => (2, false),
             "floor" => (2, true),
@@ -161,16 +161,46 @@ fn linear(color: [f32; 3]) -> Vec3 {
 }
 
 /// Light reaching `point` on a surface facing `normal`: Lambert times a falloff that halves at
-/// the fifty-percent distance and fades out by the zero-percent one.
-fn irradiance(lamps: &[Lamp], point: Vec3, normal: Vec3, ambient: Vec3) -> Vec3 {
-    lamps.iter().fold(ambient, |sum, lamp| {
+/// the fifty-percent distance and fades out by the zero-percent one, for each lamp no occluder
+/// hides.
+fn irradiance(lamps: &[Lamp], (point, normal): (Vec3, Vec3), lighting: &Lighting) -> Vec3 {
+    lamps.iter().fold(lighting.ambient, |sum, lamp| {
         let to = lamp.origin - point;
         let d = to.length().max(1.);
         let lambert = (to / d).dot(normal).max(0.);
+        if lambert == 0.
+            || lighting
+                .occluders
+                .iter()
+                .any(|b| blocks(*b, point, lamp.origin))
+        {
+            return sum;
+        }
         let fade = ((lamp.zero - d) / (lamp.zero * 0.25)).clamp(0., 1.);
         let falloff = 1. / (1. + (d / lamp.fifty).powi(2));
         sum + lamp.color * lambert * falloff * fade
     })
+}
+
+/// Whether box `b` cuts the open segment from `a` to `z` (a start inside the box counts).
+fn blocks(b: Aabb, a: Vec3, z: Vec3) -> bool {
+    let (mut enter, mut exit) = (0f32, 1f32);
+    let d = z - a;
+    for axis in 0..3 {
+        if d[axis].abs() < 1e-6 {
+            if a[axis] <= b.min[axis] || a[axis] >= b.max[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = (
+            (b.min[axis] - a[axis]) / d[axis],
+            (b.max[axis] - a[axis]) / d[axis],
+        );
+        enter = enter.max(t0.min(t1));
+        exit = exit.min(t0.max(t1));
+    }
+    enter < exit
 }
 
 /// One planar axis-aligned face's place in the page, in texels (with a one-texel border).
@@ -184,7 +214,7 @@ struct Slot {
 }
 
 /// Bakes every face in `surfaces` into one new lightmap page and points them at it.
-fn bake(world: &mut World, surfaces: Range<usize>, ambient: Vec3, lamps: &[Lamp]) {
+fn bake(world: &mut World, surfaces: Range<usize>, lighting: &Lighting, lamps: &[Lamp]) {
     let mut slots = Vec::new();
     let (mut x, mut y, mut row) = (0, 0, 0);
     for index in surfaces {
@@ -232,7 +262,7 @@ fn bake(world: &mut World, surfaces: Range<usize>, ambient: Vec3, lamps: &[Lamp]
                 let mut p = plane;
                 p[slot.axes.0] = slot.lo.x + f(i, w) * slot.size.x;
                 p[slot.axes.1] = slot.lo.y + f(j, h) * slot.size.y;
-                let light = irradiance(lamps, p + normal * 0.5, normal, ambient);
+                let light = irradiance(lamps, (p + normal * 0.5, normal), lighting);
                 let at = ((slot.corner.1 + j) * PAGE + slot.corner.0 + i) * 4;
                 for (c, value) in light.to_array().into_iter().chain([1.]).enumerate() {
                     rgba[at + c] = half(value);

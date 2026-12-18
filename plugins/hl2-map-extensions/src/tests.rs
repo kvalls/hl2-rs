@@ -463,3 +463,121 @@ fn room_fixtures_are_placed_and_light_is_baked() {
         texel(corner)
     );
 }
+
+fn overlaps(a: Aabb, b: Aabb) -> bool {
+    a.min.cmplt(b.max).all() && b.min.cmplt(a.max).all()
+}
+
+/// Two storeys with a flight and a ladder: the slab has the stairwell and hatch cut through it
+/// and nowhere else, a standing player clears the slab over every tread, the ladder line and
+/// dismounts are where its descriptor puts them, each storey's floor and ceiling take their own
+/// panels, and the slab keeps the lower storey's lamp off the upper one.
+#[test]
+fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
+    let mut descriptors = PANELS.to_vec();
+    descriptors.extend([
+        r#"{ "id": "wood", "kind": "panel", "material": "wood/w", "thickness": 0, "repeat": 128 }"#,
+        r#"{ "id": "metal", "kind": "panel", "material": "metal/m", "thickness": 0, "repeat": 128 }"#,
+        r#"{ "id": "flight", "kind": "stairs", "max_rise": 16, "tread": 16, "width": 48, "treads": "w", "risers": "w", "sides": "w" }"#,
+        r#"{ "id": "rungs", "kind": "ladder", "segment": 128, "standoff": 26, "hatch": [52, 52], "bottom_dismounts": [[56, 0, 0]], "top_dismounts": [[26, 50, 0], [76, 0, 0]] }"#,
+        r#"{ "id": "lamp", "kind": "fixture", "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 400 } }"#,
+    ]);
+    let map = MAP.replace(
+        r#""max": [-16, 128, 256] }"#,
+        r#""max": [-16, 128, 256], "ceiling_panel": "wood",
+          "fixtures": [{ "fixture": "lamp", "surface": "ceiling" }],
+          "storeys": [{ "floor": 128, "floor_panel": "metal" }],
+          "links": [
+            { "link": "flight", "origin": [-40, 104, 0], "yaw": 180 },
+            { "link": "rungs", "origin": [-216, 30, 0], "yaw": 0 } ] }"#,
+    );
+    let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let boxes: Vec<Aabb> = world.brushes.iter().filter_map(Aabb::of_brush).collect();
+    let solid_at = |p: Vec3| {
+        boxes
+            .iter()
+            .any(|b| b.min.cmplt(p).all() && p.cmplt(b.max).all())
+    };
+    assert!(solid_at(Vec3::new(-100., 40., 124.)), "slab");
+    assert!(!solid_at(Vec3::new(-100., 104., 124.)), "stairwell");
+    assert!(!solid_at(Vec3::new(-190., 30., 124.)), "hatch");
+    // Eight 16-unit steps from x -40 toward -x; a player standing on each clears everything.
+    for i in 1..=8 {
+        let (x, z) = (-40. - (i as f32 - 0.5) * 16., i as f32 * 16.);
+        assert!(solid_at(Vec3::new(x, 104., z - 1.)), "step {i}");
+        let head = Aabb {
+            min: Vec3::new(x - 16., 88., z + 18.),
+            max: Vec3::new(x + 16., 120., z + 72.),
+        };
+        assert!(
+            !boxes.iter().any(|b| overlaps(*b, head)),
+            "headroom on step {i}"
+        );
+    }
+    let ladder = world
+        .entities
+        .iter()
+        .find(|e| e.class() == "func_useableladder")
+        .unwrap();
+    assert_eq!(ladder.get("point0"), Some("-190 30 0"));
+    assert_eq!(ladder.get("point1"), Some("-190 30 130"));
+    let climb = Aabb {
+        min: Vec3::new(-206., 14., 0.),
+        max: Vec3::new(-174., 46., 130. + 72.),
+    };
+    assert!(!boxes.iter().any(|b| overlaps(*b, climb)), "ladder column");
+    let dismounts: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "info_ladder_dismount")
+        .filter_map(|e| e.get("origin"))
+        .collect();
+    assert_eq!(dismounts, ["-160 30 0", "-190 80 128", "-140 30 128"]);
+    let face = |material: &str, z: f32| {
+        world
+            .surfaces
+            .iter()
+            .any(|s| s.material == material && s.vertices.iter().all(|v| v.position.z == z))
+    };
+    assert!(
+        face("metal/m", 128.) && face("wood/w", 120.),
+        "storey panels"
+    );
+    // The -y wall: lit below the slab by the lamp, ambient above it.
+    let page = world.lightmaps.len() - 1;
+    let wall = world
+        .surfaces
+        .iter()
+        .find(|s| s.lightmap == Some(page) && s.vertices.iter().all(|v| v.position.y == 0.))
+        .unwrap();
+    let lo = wall
+        .vertices
+        .iter()
+        .min_by(|a, b| (a.position.x + a.position.z).total_cmp(&(b.position.x + b.position.z)))
+        .unwrap();
+    let hi = wall
+        .vertices
+        .iter()
+        .max_by(|a, b| (a.position.x + a.position.z).total_cmp(&(b.position.x + b.position.z)))
+        .unwrap();
+    let lightmap = &world.lightmaps[page];
+    let light = |x: f32, z: f32| {
+        let t = Vec2::new(
+            (x - lo.position.x) / (hi.position.x - lo.position.x),
+            (z - lo.position.z) / (hi.position.z - lo.position.z),
+        );
+        let uv = lo.light_uv + (hi.light_uv - lo.light_uv) * t;
+        let (u, v) = (
+            (uv.x * lightmap.width as f32) as usize,
+            (uv.y * lightmap.height as f32) as usize,
+        );
+        half_to_f32(lightmap.rgba[(v * lightmap.width as usize + u) * 4])
+    };
+    let (below, above) = (light(-116., 96.), light(-116., 200.));
+    assert!(
+        below > above * 2. && above < 0.15,
+        "{below} below vs {above} above"
+    );
+}

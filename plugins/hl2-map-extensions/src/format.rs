@@ -20,6 +20,10 @@ pub enum Descriptor {
     Glass(GlassKit),
     /// A fitting placed on a room surface: entities (a lamp model) and the light it gives.
     Fixture(Fixture),
+    /// Stairs between storeys, with the stairwell they cut.
+    Stairs(StairsKit),
+    /// A ladder between storeys, with the hatch it cuts.
+    Ladder(LadderKit),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -86,10 +90,17 @@ pub struct RoomKit {
     /// Baked light every surface of the room gets before its lamps (linear, 1 = full bright).
     #[serde(default = "default_ambient")]
     pub ambient: [f32; 3],
+    /// Thickness of the slabs between storeys.
+    #[serde(default = "default_slab")]
+    pub slab: f32,
 }
 
 fn default_ambient() -> [f32; 3] {
     [0.1, 0.1, 0.11]
+}
+
+fn default_slab() -> f32 {
+    8.
 }
 
 /// A reusable fitting. Entity offsets are in the frame of the room surface it is placed on:
@@ -138,6 +149,8 @@ impl Descriptor {
             Self::Entity(e) => &e.id,
             Self::Glass(g) => &g.id,
             Self::Fixture(f) => &f.id,
+            Self::Stairs(s) => &s.id,
+            Self::Ladder(l) => &l.id,
         }
     }
 }
@@ -204,4 +217,81 @@ pub struct Room {
     pub max: [f32; 3],
     #[serde(default)]
     pub fixtures: Vec<RoomFixture>,
+    /// Panel for the first storey's ceiling when the room has storeys above it.
+    #[serde(default)]
+    pub ceiling_panel: Option<String>,
+    #[serde(default)]
+    pub storeys: Vec<Storey>,
+    #[serde(default)]
+    pub links: Vec<PlacedLink>,
+}
+
+/// One storey above a room's first: its floor height (the top of the slab under it) and what
+/// it holds. The first storey starts at the room's floor and keeps the room's own `fixtures`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Storey {
+    pub floor: f32,
+    /// Panel for this storey's floor (the top of the slab under it); the kit's floor if omitted.
+    #[serde(default)]
+    pub floor_panel: Option<String>,
+    /// Panel for this storey's ceiling (the underside of the slab above it); the top storey
+    /// keeps the kit's ceiling.
+    #[serde(default)]
+    pub ceiling_panel: Option<String>,
+    #[serde(default)]
+    pub fixtures: Vec<RoomFixture>,
+}
+
+/// A flight of solid steps from one storey to the next. The step count follows from the
+/// height to climb (no riser above `max_rise`, which stays under the player's 18-unit step).
+/// Its cutout opens the slab above every step where a player stepping up onto it (`headroom`
+/// above the tread: 72 tall, lifted 18 by the step-up, and a margin) would hit it, back by
+/// the player's width, through to the top step.
+#[derive(Clone, Debug, Deserialize)]
+pub struct StairsKit {
+    pub id: String,
+    pub max_rise: f32,
+    pub tread: f32,
+    pub width: f32,
+    #[serde(default = "default_headroom")]
+    pub headroom: f32,
+    /// Panels for treads, risers and sides.
+    pub treads: String,
+    pub risers: String,
+    pub sides: String,
+}
+
+fn default_headroom() -> f32 {
+    96.
+}
+
+/// A ladder against a wall up to the next storey: model segments stacked to its height, a
+/// `func_useableladder` line `standoff` out from the wall, dismount points, and the hatch it
+/// cuts in the slab it climbs through. Offsets are `[forward, left, up]` from its foot at the
+/// wall, forward pointing away from the wall; top dismounts are measured from the top floor.
+#[derive(Clone, Debug, Deserialize)]
+pub struct LadderKit {
+    pub id: String,
+    #[serde(default)]
+    pub entities: Vec<String>,
+    /// Height of one model segment.
+    pub segment: f32,
+    pub standoff: f32,
+    /// Hatch size: across the wall, and out from it.
+    pub hatch: [f32; 2],
+    #[serde(default)]
+    pub bottom_dismounts: Vec<[f32; 3]>,
+    #[serde(default)]
+    pub top_dismounts: Vec<[f32; 3]>,
+}
+
+/// A stairs or ladder descriptor placed in a room: its foot (world coordinates, at floor
+/// height; a ladder's against the wall) and the yaw it climbs toward or faces, a multiple of
+/// 90. It climbs to the next storey's floor above its foot.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlacedLink {
+    pub link: String,
+    pub origin: [f32; 3],
+    #[serde(default)]
+    pub yaw: f32,
 }

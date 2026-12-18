@@ -3,7 +3,7 @@
 
 use crate::Catalog;
 use crate::format::{Facade, MapExtension, Panel, Room};
-use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus, triangle_minus_rect};
+use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
 use modkit_core::{OpenedRegion, Surface, Vertex, World};
 
@@ -62,8 +62,7 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
         let start = world.surfaces.len();
         edits += build_room(room, catalog, &cuts, world);
         if let Some(kit) = catalog.room(&room.room) {
-            let built = start..world.surfaces.len();
-            edits += crate::fixtures::furnish(room, kit, catalog, built, world);
+            edits += crate::storeys::build(room, kit, catalog, start, world);
         }
         // A room reads the map's leaf data outside its first opening.
         if let Some(anchor) = cuts
@@ -332,15 +331,6 @@ fn cut_faces(facade: &Facade, cut: &Cut, world: &mut World) -> usize {
         edits += 1;
     }
     edits
-}
-
-fn box_face(material: &str, facing: Facing, at: f32, b: Aabb, repeat: f32) -> Surface {
-    let (x, y) = facing.tangents();
-    let rect = Rect {
-        min: Vec2::new(b.min[x], b.min[y]),
-        max: Vec2::new(b.max[x], b.max[y]),
-    };
-    quad(material, facing, at, rect, repeat)
 }
 
 /// The four sides of each opening through the wall's depth.

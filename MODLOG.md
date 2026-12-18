@@ -1,5 +1,43 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: storeys, stairs and ladders
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Rooms take `storeys` (floor height and optional floor/ceiling panels and fixtures) and `ceiling_panel` for the first storey. Room kits take a `slab` thickness.
+  - New reusable `stairs` and `ladder` descriptors that bring their own cutouts. Rooms place them through `links` by world origin and a yaw that is a multiple of 90.
+  - New modules `storeys.rs` (levels, slabs with holes and reveals, one bake per room) and `links.rs` (solid steps; ladder segments, `func_useableladder` and `info_ladder_dismount`; stairwell and hatch rules).
+  - The bake shadows lamps with the slab pieces.
+  - Fixtures sit on their own storey.
+  - `placed::entity` and `geometry::box_face` are shared.
+  - Descriptors: `stairs.wood`, `ladder.metal` (installed `props_c17/metalladder002.mdl`), and panels `ceiling.wood` (`wood/woodwall008a`), `floor.wood.planks` (`wood/woodfloor007a`), `ceiling.metal` (`metal/metalceiling005a`), `floor.metal` (`metal/metalfloor001a`).
+  - The plaza room now has three storeys, as the owner specified:
+    - 1st, z 0–184: the original wood floor, a wooden ceiling, the dome and cage lamps.
+    - 2nd, z 192–312 (120 tall, matching the facade): plank floor, metal ceiling, no lamp.
+    - 3rd, z 320–464: metal floor, the original plaster ceiling, a dome lamp.
+  - Stairs run from the 1st storey to the 2nd along the +y wall; a ladder goes from the 2nd to the 3rd on the -x wall.
+- Why — Owner request: 2nd and 3rd storeys joined by stairs and a ladder as reusable entities with their cutouts, placed by JSON coordinates and angles, with per-storey floor and ceiling materials.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 14 tests. The new one checks:
+    - the slab is solid except at the stairwell and hatch;
+    - a standing player clears everything above every tread;
+    - the ladder line and dismounts are where expected, and its column is clear;
+    - the storey panels;
+    - the wall under the slab is lit and the wall above it stays at ambient.
+  - Installed map: 142 edits, surfaces 566 → 657, brushes 1913 → 1950.
+  - Packaged macOS movement scripts:
+    - stairs from feet z 0 to the 2nd-floor landing at z 192 (x -3408);
+    - ladder from the 2nd floor to feet z 321, then off at the side dismount onto the 3rd floor (z 320).
+  - Captures of all three storeys and the ladder.
+- Rejected — The first stairwell rule (headroom 80, half the hull back) stopped the player at step 6 (feet z 96): the step-up lifts the hull 18 before it moves forward. The rule now uses 96 and the full hull width.
+- Performance — Load-time CPU work only; set aside by the owner for this proof of concept.
+- Still broken or **not tested**:
+  - No railings around the stairwell or hatch.
+  - The `light_dynamic`s light models through slabs.
+  - Walls are single quads through the slabs, so light can bleed a texel at slab lines.
+  - Windows and the replay suite are **not tested**.
+- Next — Doorways between rooms inside a building.
+
 ## 2026-12-18 — Map extensions: lamps that light the room
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

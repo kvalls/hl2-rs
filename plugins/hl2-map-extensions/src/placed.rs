@@ -75,7 +75,7 @@ pub fn place(
     placed
 }
 
-fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
+pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
     let mut properties = vec![
         ("classname".to_owned(), kit.classname.clone()),
         ("targetname".to_owned(), name.to_owned()),

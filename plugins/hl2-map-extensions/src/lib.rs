@@ -7,11 +7,16 @@ mod compose;
 mod fixtures;
 pub mod format;
 pub mod geometry;
+mod links;
 mod placed;
+mod storeys;
 #[cfg(test)]
 mod tests;
 
-use format::{Descriptor, EntityKit, Fixture, GlassKit, MapExtension, Opening, Panel, RoomKit};
+use format::{
+    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, MapExtension, Opening, Panel, RoomKit,
+    StairsKit,
+};
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -31,6 +36,13 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/lamp.ceiling.dome.model.json"),
     include_str!("../entities/lamp.wall.cage.json"),
     include_str!("../entities/lamp.wall.cage.model.json"),
+    include_str!("../entities/ceiling.wood.json"),
+    include_str!("../entities/floor.wood.planks.json"),
+    include_str!("../entities/ceiling.metal.json"),
+    include_str!("../entities/floor.metal.json"),
+    include_str!("../entities/stairs.wood.json"),
+    include_str!("../entities/ladder.metal.json"),
+    include_str!("../entities/ladder.metal.model.json"),
 ];
 
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
@@ -63,6 +75,20 @@ impl Catalog {
                     catalog
                         .glass(glass)
                         .ok_or(format!("opening {} names unknown glass {glass}", o.id))?;
+                }
+            }
+            if let Descriptor::Ladder(l) = d {
+                for entity in &l.entities {
+                    catalog
+                        .entity(entity)
+                        .ok_or(format!("ladder {} names unknown entity {entity}", l.id))?;
+                }
+            }
+            if let Descriptor::Stairs(s) = d {
+                for part in [&s.treads, &s.risers, &s.sides] {
+                    catalog
+                        .panel(part)
+                        .ok_or(format!("stairs {} names unknown panel {part}", s.id))?;
                 }
             }
             if let Descriptor::Fixture(f) = d {
@@ -112,6 +138,18 @@ impl Catalog {
             _ => None,
         }
     }
+    pub fn stairs(&self, id: &str) -> Option<&StairsKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Stairs(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn ladder(&self, id: &str) -> Option<&LadderKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Ladder(l) => Some(l),
+            _ => None,
+        }
+    }
     pub fn room(&self, id: &str) -> Option<&RoomKit> {
         match self.descriptors.get(id)? {
             Descriptor::Room(r) => Some(r),
@@ -140,14 +178,7 @@ impl MapExtensions {
             .collect::<Result<Vec<_>, _>>()?;
         for map in &maps {
             for room in &map.rooms {
-                catalog
-                    .room(&room.room)
-                    .ok_or(format!("{}: unknown room kit {}", map.map, room.room))?;
-                for f in &room.fixtures {
-                    catalog
-                        .fixture(&f.fixture)
-                        .ok_or(format!("{}: unknown fixture {}", room.id, f.fixture))?;
-                }
+                check_room(room, &catalog)?;
             }
             for facade in &map.facades {
                 for door in &facade.placed {
@@ -182,4 +213,58 @@ impl WorldExtension for MapExtensions {
             .map(|m| compose::apply(m, &self.catalog, world))
             .sum()
     }
+}
+
+/// A room's references and storey layout: kits exist, floors rise inside the room, links are
+/// stairs or ladders turned by a multiple of 90 and climb to a storey above their foot.
+fn check_room(room: &format::Room, catalog: &Catalog) -> Result<(), String> {
+    catalog
+        .room(&room.room)
+        .ok_or(format!("{}: unknown room kit {}", room.id, room.room))?;
+    let fixtures = room
+        .fixtures
+        .iter()
+        .chain(room.storeys.iter().flat_map(|s| &s.fixtures));
+    for f in fixtures {
+        catalog
+            .fixture(&f.fixture)
+            .ok_or(format!("{}: unknown fixture {}", room.id, f.fixture))?;
+    }
+    let panels = room
+        .storeys
+        .iter()
+        .flat_map(|s| [&s.floor_panel, &s.ceiling_panel]);
+    for panel in panels.chain([&room.ceiling_panel]).flatten() {
+        catalog
+            .panel(panel)
+            .ok_or(format!("{}: unknown panel {panel}", room.id))?;
+    }
+    let mut below = room.min[2];
+    for storey in &room.storeys {
+        if storey.floor <= below || storey.floor >= room.max[2] {
+            return Err(format!(
+                "{}: storey floor {} out of order",
+                room.id, storey.floor
+            ));
+        }
+        below = storey.floor;
+    }
+    for link in &room.links {
+        if catalog.stairs(&link.link).is_none() && catalog.ladder(&link.link).is_none() {
+            return Err(format!(
+                "{}: unknown stairs or ladder {}",
+                room.id, link.link
+            ));
+        }
+        if link.yaw.rem_euclid(90.) != 0. {
+            return Err(format!(
+                "{}: {} yaw must be a multiple of 90",
+                room.id, link.link
+            ));
+        }
+        if !room.storeys.iter().any(|s| s.floor > link.origin[2]) {
+            return Err(format!("{}: {} has no storey above it", room.id, link.link));
+        }
+    }
+    Ok(())
 }

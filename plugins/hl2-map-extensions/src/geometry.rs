@@ -275,3 +275,13 @@ pub fn rect_minus(outer: Rect, holes: &[Rect]) -> Vec<Rect> {
     }
     out
 }
+
+/// One face of box `b` in the plane `facing.axis = at`, front side toward `facing`.
+pub fn box_face(material: &str, facing: Facing, at: f32, b: Aabb, repeat: f32) -> Surface {
+    let (x, y) = facing.tangents();
+    let rect = Rect {
+        min: Vec2::new(b.min[x], b.min[y]),
+        max: Vec2::new(b.max[x], b.max[y]),
+    };
+    quad(material, facing, at, rect, repeat)
+}
