@@ -237,7 +237,8 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
     const DOOR_PANELS: &[&str] = &[
         r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
         r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
-        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100 }"#,
+        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entity": "e" }"#,
+        r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ];
     let map = r#"{
       "game": "hl2", "map": "m",
@@ -279,6 +280,21 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
         (wall_area - (128. * 256. - 48. * 100.)).abs() < 0.5,
         "wall area {wall_area}"
     );
+    // The door hangs in the doorway: hinge 2 units in from its first edge (y 40), 50 up,
+    // centred in the cut depth, its leaf turned along +y.
+    let door = world.entities.last().unwrap();
+    assert_eq!(door.class(), "prop_door_rotating");
+    assert_eq!(door.get("origin"), Some("-8 42 50"));
+    assert_eq!(door.get("angles"), Some("0 0 0"));
+    assert_eq!(door.get("model"), Some("models/door.mdl"));
+    // The doorway and the room are opened to visibility, so neither is culled as solid.
+    let open = |p: Vec3| {
+        world
+            .unvisited
+            .iter()
+            .any(|[a, b]| p.cmpge(*a).all() && p.cmple(*b).all())
+    };
+    assert!(open(Vec3::new(-8., 64., 50.)) && open(Vec3::new(-100., 64., 128.)));
 }
 
 #[test]

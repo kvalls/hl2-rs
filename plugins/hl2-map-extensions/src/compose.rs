@@ -5,7 +5,7 @@ use crate::Catalog;
 use crate::format::{Facade, MapExtension, Panel, Room};
 use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
-use modkit_core::{Surface, Vertex, World};
+use modkit_core::{Entity, Surface, Vertex, World};
 
 const SOLID: u32 = 1;
 
@@ -31,6 +31,10 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
             .and_then(|kit| catalog.panel(&kit.reveal));
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
+        edits += place_entities(facade, &cut, catalog, world);
+        // The map's visibility data calls the opened space solid.
+        let opened = cut.holes.iter().map(|&h| hole_box(&cut, h));
+        world.unvisited.extend(opened.map(|b| [b.min, b.max]));
         if let Some(panel) = reveal {
             edits += line_openings(&cut, panel, world);
         }
@@ -45,6 +49,9 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
             .map(|(_, c)| c)
             .collect();
         edits += build_room(room, catalog, &cuts, world);
+        world
+            .unvisited
+            .push([Vec3::from(room.min), Vec3::from(room.max)]);
     }
     edits
 }
@@ -156,6 +163,40 @@ fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect>
         }
     }
     holes
+}
+
+/// Appends the entity of each placed opening that names one (a door in its doorway).
+fn place_entities(facade: &Facade, cut: &Cut, catalog: &Catalog, world: &mut World) -> usize {
+    let (a, b) = cut.facing.tangents();
+    // Turns the template's local +y onto the opening's first tangent axis.
+    let yaw = if a == 1 { 0. } else { 270. };
+    let mut placed = 0;
+    for (n, door) in facade.doors.iter().enumerate() {
+        let Some(opening) = catalog.opening(&door.opening) else {
+            continue;
+        };
+        let Some(kit) = opening.entity.as_deref().and_then(|e| catalog.entity(e)) else {
+            continue;
+        };
+        let mut origin = Vec3::ZERO;
+        origin[a] = door.at[0] - opening.width / 2. + kit.offset[0];
+        origin[b] = door.at[1] + kit.offset[1];
+        origin[cut.facing.axis] =
+            (cut.depth.0 + cut.depth.1) / 2. + kit.offset[2] * cut.facing.sign;
+        let mut properties = vec![
+            ("classname".to_owned(), kit.classname.clone()),
+            ("targetname".to_owned(), format!("{}_{n}", facade.id)),
+            (
+                "origin".to_owned(),
+                format!("{} {} {}", origin.x, origin.y, origin.z),
+            ),
+            ("angles".to_owned(), format!("0 {yaw} 0")),
+        ];
+        properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
+        world.entities.push(Entity { properties });
+        placed += 1;
+    }
+    placed
 }
 
 fn hole_box(cut: &Cut, hole: Rect) -> Aabb {

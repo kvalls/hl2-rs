@@ -10,6 +10,8 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
 - **First target.** The d1_trainstation_02 station facade on the plaza's west side: a 16-unit brush painted with a window texture over a black backing brush, with about 330 units of free space behind it. The opening rectangle comes from that material's glass mask (the base texture's alpha, its `$basealphaenvmapmask`).
 - **Validation.** Unit tests of the geometry and the composer, an owned-map test on the installed BSP, packaged captures from the plaza and from inside the room, and frame-time A/B at the plaza fixture and facing the facade.
 - **Doorways.** `opening` descriptors placed on a facade by centre and sill cut a walkable doorway through the listed brushes. Every facade cut facing a room wall opens that wall.
+- **Door entities.** An `opening` may name an `entity` descriptor (class, keyvalues, origin offset in the opening's frame); the extension appends it to the map's entities, so the ordinary entity code spawns it. `door.wood` is a `prop_door_rotating` with the installed `models/props_c17/door01_left.mdl`, whose hull runs 48.6 units from the hinge and 108.6 tall around its origin, hung in a 50 × 110 doorway.
+- **Visibility.** The map's PVS calls the opened space solid, so the room and the door were culled from the plaza. Extensions list every hole and room box in `World::unvisited`; the host never PVS-culls a draw touching one. Retail maps list none, and the test is one empty-slice check per draw.
 - **Not in scope.** Lighting the new faces (they have no lightmap), visibility data for the new space, door entities, navigation, saving, and automatic recognition at load (openings are recorded in the extension file).
 
 ## Water and refraction gates (2026-12-18)

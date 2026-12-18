@@ -9,7 +9,7 @@ pub mod geometry;
 #[cfg(test)]
 mod tests;
 
-use format::{Descriptor, MapExtension, Opening, Panel, RoomKit};
+use format::{Descriptor, EntityKit, MapExtension, Opening, Panel, RoomKit};
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -21,6 +21,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/reveal.concrete.json"),
     include_str!("../entities/room.basic.json"),
     include_str!("../entities/door.plain.json"),
+    include_str!("../entities/door.wood.json"),
 ];
 
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
@@ -43,6 +44,13 @@ impl Catalog {
         }
         let catalog = Self { descriptors };
         for d in catalog.descriptors.values() {
+            if let Descriptor::Opening(o) = d
+                && let Some(entity) = &o.entity
+            {
+                catalog
+                    .entity(entity)
+                    .ok_or(format!("opening {} names unknown entity {entity}", o.id))?;
+            }
             if let Descriptor::Room(kit) = d {
                 for part in [&kit.floor, &kit.ceiling, &kit.walls, &kit.reveal] {
                     catalog
@@ -62,6 +70,12 @@ impl Catalog {
     pub fn opening(&self, id: &str) -> Option<&Opening> {
         match self.descriptors.get(id)? {
             Descriptor::Opening(o) => Some(o),
+            _ => None,
+        }
+    }
+    pub fn entity(&self, id: &str) -> Option<&EntityKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Entity(e) => Some(e),
             _ => None,
         }
     }

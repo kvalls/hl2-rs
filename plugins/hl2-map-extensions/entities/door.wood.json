@@ -1,0 +1,15 @@
+{
+  "id": "door.wood",
+  "kind": "entity",
+  "classname": "prop_door_rotating",
+  "keyvalues": {
+    "model": "models/props_c17/door01_left.mdl",
+    "skin": "0",
+    "hardware": "1",
+    "distance": "90",
+    "speed": "100",
+    "returndelay": "-1",
+    "spawnflags": "8192"
+  },
+  "offset": [2, 55, 0]
+}

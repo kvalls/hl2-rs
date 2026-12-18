@@ -1,1 +1,1 @@
-{ "id": "door.plain", "kind": "opening", "width": 56, "height": 112 }
+{ "id": "door.plain", "kind": "opening", "width": 50, "height": 110, "entity": "door.wood" }

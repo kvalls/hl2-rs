@@ -2,6 +2,7 @@
 //! files (`maps/<map>_ext.json`). Descriptors name installed materials and sizes only, never assets.
 
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// A reusable building block, composed into rooms by id.
 #[derive(Clone, Debug, Deserialize)]
@@ -13,6 +14,8 @@ pub enum Descriptor {
     Room(RoomKit),
     /// A rectangular opening placed by size: a doorway, an arch.
     Opening(Opening),
+    /// An entity placed with an opening, such as a door: class, keys and where it sits.
+    Entity(EntityKit),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -32,6 +35,22 @@ pub struct Opening {
     pub id: String,
     pub width: f32,
     pub height: f32,
+    /// Entity descriptor placed in the opening (a door).
+    #[serde(default)]
+    pub entity: Option<String>,
+}
+
+/// An entity template. `offset` places its origin in the opening's frame: along the opening
+/// from its first edge, up from the sill, and along the outward normal from the middle of the
+/// cut depth. The template's local +y runs along the opening, as a door leaf from its hinge.
+#[derive(Clone, Debug, Deserialize)]
+pub struct EntityKit {
+    pub id: String,
+    pub classname: String,
+    #[serde(default)]
+    pub keyvalues: BTreeMap<String, String>,
+    #[serde(default)]
+    pub offset: [f32; 3],
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,6 +69,7 @@ impl Descriptor {
             Self::Panel(p) => &p.id,
             Self::Room(r) => &r.id,
             Self::Opening(o) => &o.id,
+            Self::Entity(e) => &e.id,
         }
     }
 }

@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: a door in the doorway
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - New `entity` descriptor kind. An `opening` may name one, and the extension appends it to the map's entities with an origin offset in the opening's frame, so the ordinary entity code spawns it.
+  - `entities/door.wood.json` is a `prop_door_rotating` using the installed `models/props_c17/door01_left.mdl`.
+  - `door.plain` became 50 × 110 to fit that model's hull, measured from its header: 48.6 units from the hinge and 108.6 tall.
+  - New core field `World::unvisited`: boxes a world extension opened where the map's PVS says solid. `SourceVisibility::with_open_regions` makes the host never PVS-cull a draw touching one. The extension lists every hole and room box.
+  - The d1_trainstation_02 doorway moved 32 units south (centre y -880).
+- Why:
+  - Owner request: a door entity.
+  - Visibility: from the plaza, both the room and the door were PVS-culled, because the map's visibility data calls that space solid. The doorway showed sky. `--no-pvs` showed both, which confirmed the cause.
+  - Doorway move: the plaza blocker found in the previous entry is a retail static prop, `props_foliage/tree_deciduous_03b` at (-3008, -832), right in front of the old doorway.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -p modkit-core`: the doorway test now also checks the door's class, origin, angles and model, and that the doorway and room are listed as opened.
+  - `cargo test -p hl2-bevy visibility`: the new `draws_touching_an_opened_region_are_never_culled_by_pvs` passes, with the existing visibility tests.
+  - Packaged macOS Metal movement scripts starting at eye (-3050, -880, 64), yaw 180:
+    - Walking forward without Use stops at feet x -3066.1, the closed door's face less the player's half-width.
+    - Use, then walking forward, reaches x -3313 inside the room.
+  - Captures from the plaza show the closed door with its handle, the open door with the room behind it, and, from inside, the door swung inward.
+- Result — A working door: it blocks while closed, opens with Use, and the room renders from outside.
+- Performance — Retail maps add one empty-slice check per PVS-tested draw. Not measured; the owner set performance aside for this proof of concept.
+- Still broken or **not tested**:
+  - The plaza tree's collision stops the player about 50 units from its trunk, a wide hull. Whether retail matches is **not tested**.
+  - The new space has no baked lighting.
+  - Shadows and the flashlight use their own PVS paths and do not read the opened regions.
+  - Windows and the replay suite are **not tested**.
+- Next — Multi-room kits, stairs, and automatic recognition feeding `openings_px`.
+
 ## 2026-12-18 — Map extensions: a walk-in doorway
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

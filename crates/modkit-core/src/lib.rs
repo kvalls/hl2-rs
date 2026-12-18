@@ -155,6 +155,10 @@ pub struct World {
     pub ladder_brushes: Vec<Brush>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water_brushes: Vec<Brush>,
+    /// Boxes (Source units) that a world extension opened in space the map's visibility data
+    /// calls solid: draws touching one are never culled by that data. Empty for a retail map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unvisited: Vec<[Vec3; 2]>,
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,

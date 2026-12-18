@@ -202,10 +202,10 @@ fn insert_runtime_loaders(
     no_pvs: bool,
     audio_reuse: std::sync::Arc<crate::audio::reuse::AudioReuse>,
 ) {
-    commands.insert_resource(visibility::SourceVisibility::new(
-        loaded.bsp.visibility_index(),
-        no_pvs,
-    ));
+    commands.insert_resource(
+        visibility::SourceVisibility::new(loaded.bsp.visibility_index(), no_pvs)
+            .with_open_regions(loaded.world.unvisited.clone()),
+    );
     commands.insert_resource(rendering::FlexModels(loaded.flexes.clone()));
     commands.insert_resource(runtime_props::RuntimeProps::new(loaded.vfs.clone()));
     commands.insert_resource(runtime_weapons::RuntimeWeapons::new(

@@ -42,6 +42,8 @@ pub struct SourceVisibility {
     unrestricted: bool,
     reused: usize,
     listed: usize,
+    /// Boxes a world extension opened in what the visibility data calls solid (Source units).
+    open: Vec<[glam::Vec3; 2]>,
 }
 impl SourceVisibility {
     pub fn new(index: anyhow::Result<VisibilityIndex>, disabled: bool) -> Self {
@@ -63,7 +65,14 @@ impl SourceVisibility {
             unrestricted: true,
             reused: 0,
             listed: 0,
+            open: Vec::new(),
         }
+    }
+    /// Draws touching one of `open` (extension-made space the visibility data does not know)
+    /// are never culled. Retail maps pass none, so the test costs nothing there.
+    pub fn with_open_regions(mut self, open: Vec<[glam::Vec3; 2]>) -> Self {
+        self.open = open;
+        self
     }
     fn row(&mut self, eye: glam::Vec3) -> anyhow::Result<Option<Arc<PvsRow>>> {
         let Some(index) = &self.index else {
@@ -150,6 +159,13 @@ enum Answer {
     Listed,
     /// New bounds: an early-exit tree walk.
     Walked,
+}
+
+/// Whether bounds `center ± extent` overlap one of `open`.
+fn touches(open: &[[glam::Vec3; 2]], (center, extent): (glam::Vec3, glam::Vec3)) -> bool {
+    open.iter().any(|[min, max]| {
+        (center - extent).cmple(*max).all() && (center + extent).cmpge(*min).all()
+    })
 }
 
 /// Whether a draw with bounds `center ± extent` (Source units) is outside every view row.
@@ -265,7 +281,8 @@ pub fn present(
         let scene_hidden =
             owner.is_some_and(|owner| crate::rendering::draw_hidden(&game, owner.0, weapon));
         state.checked += 1;
-        let culled = if unrestricted || scene_hidden {
+        let bounds = source_bounds(transform, aabb);
+        let culled = if unrestricted || scene_hidden || touches(&state.open, bounds) {
             false
         } else {
             let index = state
@@ -274,7 +291,7 @@ pub fn present(
                 .expect("restricted views have an index");
             match test_draw(
                 &mut pvs.bypass_change_detection().tested,
-                source_bounds(transform, aabb),
+                bounds,
                 (index, &rows, state.view_epoch),
                 &mut state.stack,
             ) {
@@ -367,6 +384,13 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     fn tree(front: i16) -> VisibilityIndex {
         test_index(front)
+    }
+    #[test]
+    fn draws_touching_an_opened_region_are_never_culled_by_pvs() {
+        let open = [[glam::Vec3::new(0., 0., 0.), glam::Vec3::new(10., 10., 10.)]];
+        let at = |c: f32| (glam::Vec3::splat(c), glam::Vec3::ONE);
+        assert!(touches(&open, at(5.)) && touches(&open, at(10.5)));
+        assert!(!touches(&open, at(12.)) && !touches(&[], at(5.)));
     }
     #[test]
     fn a_borrowed_pvs_point_in_solid_adds_no_view_but_a_camera_in_solid_fails_open() {
