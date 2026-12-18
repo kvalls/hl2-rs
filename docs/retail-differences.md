@@ -18,14 +18,21 @@ named in the docs before this sweep.
 
 ## Selecting work
 
-Use [task priority](DESIGN.md#task-priority) across sections. Baked static-prop
-vertex lighting and the [studio pilot](validation.md#canals-studio-normals-2026-12-14)
-are done (2026-12-15). The remaining P1 rendering rows are Bumped diffuse
-lighting, Model envmaps and lighting and Water; the `$phong` extras no installed
-content uses are classified stale in the triage; keep
-the Station 02 lamp and yard fence at P3 unless wider evidence changes their
-reach. The 2026-12-16 triage below decides which open rows stay ahead of
-optimisation.
+Follow [task priority](DESIGN.md#task-priority) within eligible work.
+Start with independent evidence and implementation. Skip the specific checks
+marked **Human comparison** or **Human playtest** until feedback arrives.
+Automated tests, installed-asset checks and reproducing reported defects
+can proceed. Keep priority separate from readiness.
+
+| Order | Ready now | First bounded check |
+|---|---|---|
+| 1 | Campaign transitions | Check outside-volume follower eligibility with and without a route. Keep the owner-confirmed crossings as controls. |
+| 2 | Set-piece spawners | Verify canister player impulse against authored inputs and a deterministic replay. |
+| 3 | Vehicles | Trace the first airboat entry and exit against installed entities and native behavior. |
+| 4 | Ally and AI coordinators | Check one authored standoff or battle-line assignment with a replay. |
+
+These P1 tasks can proceed independently of [optimisation measurements](optimization-backlog.md#work-order-by-dependency).
+Keep the Station lamp and Canals fence at P3 unless wider evidence appears.
 
 Follow [Fidelity before optimization](DESIGN.md#fidelity-before-optimization).
 The effort table estimates implementation size. Prioritize visible or behavioral
@@ -45,12 +52,25 @@ This file is the backlog of retail differences. Every agent keeps it current:
   `won't fix (owner, <date>)`.
 - A new difference found while working on something else gets an `open` row with evidence and priority. Resume the active task.
 
-## Fidelity work order (2026-12-17)
+## Human playtest queue
 
-Follow the [direct optimisation dependencies](optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
-O33 is rejected after the manhack cost check. Water and refraction are shared
-by three rendering items. Follow with lighting and a matched transition check.
-The triage below records severity independently of this scheduling order.
+**Blocked on human comparison.** The owner compares these scenes in retail
+and the rewrite. Record a satisfactory result or a visible discrepancy per
+check. A reported difference returns that check to implementation. Clear
+only the matching holds in [both backlogs](optimization-backlog.md#fidelity-gates).
+
+| Map | Compare in motion | Optimisation affected |
+|---|---|---|
+| `d1_canals_01` | Water reflection and refraction | O55, O1, O3 |
+| `d2_coast_03` | Underwater distortion and clearing on surfacing | O55, O1, O3 |
+| `d1_trainstation_02` | Shield distortion during a turn | O55, O1, O3 |
+| `d1_trainstation_03` | Glass distortion while walking past doors | O55, O1, O3 |
+| `d1_canals_01` | Drum dents and brightness from both angles | O1, O3 |
+| `d1_trainstation_02` | Plaza door light, moving seams and weapon reflections through a turn | O1, O3 |
+
+**Already confirmed by owner.** Station and City 17 transfer playtest.
+O49 can measure changelevels now. Broader persistence is still partial.
+Other human checks in the triage have no current optimisation dependency.
 
 ## Optimisation-maturity triage (2026-12-16)
 
@@ -64,40 +84,40 @@ Every open or partial row was re-read against the code and its recorded evidence
 | Load/Save Game and Achievements are placeholders | P3 | gap | No save system, so death restarts the map; quick save/load actions and achievements depend on it. |
 | Vehicle hints | P3 | minor | Code-driven jeep and airboat hints are missing; the vehicles themselves are the Vehicles row. |
 | Common console commands | P2 | minor | `bind`, `god`, `kill`, `changelevel`, `cvarlist`, `incrementvar` and others landed; `save` / `load` remain with the save system. |
-| Aim assist | P2 | gap | Five weapons plus the RPG implemented; packaged feel check, vehicle/console sticky aim, the `FL_FLY` exemption, physcannon assist and water rules remain. |
-| Gamepad input and rumble | P2 | gap | No gamepad input: the Gamepad page stores settings with no effect and shakes do not rumble. |
-| Station 02 lamp intensity | P3 | minor | One fixture's brightness and cage; the door stays too bright independently. |
+| Aim assist | P2 | gap | **Human playtest for feel**. Five weapons plus the RPG implemented; packaged feel check, vehicle/console sticky aim, the `FL_FLY` exemption, physcannon assist and water rules remain. |
+| Gamepad input and rumble | P2 | gap | **Hardware playtest for rumble only**. No gamepad input: the Gamepad page stores settings with no effect and shakes do not rumble. |
+| Station 02 lamp intensity | P3 | minor | **Human comparison for brightness**. One fixture's brightness and cage; the door stays too bright independently. |
 | Detail props | P2 | minor | Upright sprites draw on 78 maps; model records, fixed and aligned cards, cross/tri shapes, sway and lightstyles remain. |
-| Water | P1 | gap | Coast underwater distortion and surface recovery verified in packaged views. Match the moving surface and submerged views to retail. The SDK specifies the 2D sky in planar reflections. |
+| Water | P1 | gap | **Human comparison**. Coast underwater distortion and surface recovery verified in packaged views. Match the moving surface and submerged views to retail. The SDK specifies the 2D sky in planar reflections. |
 | Ropes and cables | P2 | minor | Sag, parenting and gusts draw; `env_wind`, world collision, `ScrollSpeed` and `Breakable` remain, and motion is not tested. |
-| Bumped diffuse lighting | P1 | gap | Studio meshes now use authored VVD tangents through skinning. Verify seams during motion and residual Canals brightness against retail. |
-| Canals yard fence | P3 | minor | Speckled cutout edges; cause unresolved. |
+| Bumped diffuse lighting | P1 | gap | **Human comparison**. Studio meshes now use authored VVD tangents through skinning. Verify seams during motion and residual Canals brightness against retail. |
+| Canals yard fence | P3 | minor | **Human comparison for visible impact**. Speckled cutout edges; cause unresolved. |
 | `$phong`, `$rimlight`, `$lightwarptexture` | P1 | stale | `$phong` and the flashlight term landed; no installed base material sets `$rimlight` or a warp texture, so the remainder has no content to show. |
 | Material proxies | P2 | minor | Scrolls and flipbooks landed; the remaining proxies touch few installed materials (some episodic-only or in no installed map). |
-| Refraction | P2 | gap | Glass and shield controls render. `$masked` now uses the distorted frame alpha. In-scene tear and `$vertexcolormodulate` draws remain **not tested**. `$refracttinttextureframe`, `$normalmap2` and `$fadeoutonsilhouette` have no users in any installed game. Keep ahead of O55 tuning. |
-| Model envmaps and lighting | P1 | gap | Viewmodel reflections now rotate into world space. Verify them against native camera turns and identify the plaza light. |
+| Refraction | P2 | gap | **Human comparison for glass and shields**. Glass and shield controls render. `$masked` now uses the distorted frame alpha. In-scene tear and `$vertexcolormodulate` draws remain **not tested**. `$refracttinttextureframe`, `$normalmap2` and `$fadeoutonsilhouette` have no users in any installed game. Keep ahead of O55 tuning. |
+| Model envmaps and lighting | P1 | gap | **Human comparison**. Viewmodel reflections now rotate into world space. Verify them against native camera turns and identify the plaza light. |
 | Sun and light glows | P2 | minor | Proxy fades, materials and sun occlusion landed; LOD, body, flex and mip differences remain. |
 | Smoke, steam, dust | P2 | minor | The main particle entities are done; heatwave steam, map-wide smoke volumes and precipitation remain. |
 | Sparks and splashes | P2 | minor | Main effects are done; sprite and flaming gibs, gib body groups, impact materials and spark collision remain. |
 | Map-authored env_sprite materials | P2 | minor | Modes 3, 5 and 9 are resolved; opaque/blended modes, frame animation and HDR scale remain. |
 | Eyes and teeth | P2 | gap | EyeRefract uses its Eyes_dx8 fallback; no Teeth shader. |
 | Precipitation | P3 | minor | Absent; the ash around ep1_background01's menu camera is not visible in the owner's retail capture. |
-| Vehicles | P1 | gap | None implemented; airboat in 10 maps, jeep 10, pod 4. Campaign reach. |
+| Vehicles | P1 | gap | **Ready**. None implemented; airboat in 10 maps, jeep 10, pod 4. Campaign reach. |
 | Saves | P3 | gap | No save system; death restarts the map. 131 autosave triggers in 40 maps. |
-| Level transitions | P1 | gap | Station props and City 17 companions cross. Full entity persistence and native comparison remain open. |
+| Level transitions | P1 | gap | **Owner confirmed O49 · remaining work ready**. Station props and City 17 companions cross. General entity persistence remains open. |
 | Mounted guns | P2 | gap | The `func_tank` family is absent; 31 in 11 maps. |
 | Push, teleport and hazard triggers | P2 | minor | Push, teleport, gravity, remove, weapon strip and waterydeath work; leech models and NPC stripping remain. |
 | Fire | P2 | minor | `env_fire`, firesource, firesensor and burning props work; code-made fires, extinguishers, plasma fires and companion fire avoidance remain. |
-| Set-piece spawners | P1 | gap | `env_entity_maker` and canisters are done; launcher smoke trails, canister player impulse and parented crawl-out, and full NPC sensing remain; template copies now remap internal names, output targets and parents. |
+| Set-piece spawners | P1 | gap | **Ready**. `env_entity_maker` and canisters are done; launcher smoke trails, canister player impulse and parented crawl-out, and full NPC sensing remain; template copies now remap internal names, output targets and parents. |
 | Combine effects | P2 | gap | None of `env_ar2explosion`, `env_citadel_energy_core`, `func_combine_ball_spawner` or `point_hurt`. |
 | NPC decision timing | P1 | gap | The [timing audit](performance.md#o33-decision-timing-and-workload-audit-2026-12-17) confirms separate think and decision clocks. Live combat spacing was eight ticks versus seven here. Matched hit timing remains open. |
-| Ally and AI coordinators | P1 | gap | City 17 follow and lead movement work in a controlled replay. Full formations, speech timing, standoff, battle lines, the ally manager, speech filter and `logic_compare` remain open. |
+| Ally and AI coordinators | P1 | gap | **Ready**. City 17 follow and lead movement work in a controlled replay. Full formations, speech timing, standoff, battle lines, the ally manager, speech filter and `logic_compare` remain open. |
 | NPC scripting state | P2 | gap | Added 2026-12-17. Sleep and speech gates are implemented. The remaining interactions have no current optimization dependency. |
 | Achievements | P3 | minor | None; 83 entities in 50 maps. |
 | Speed and client commands | P2 | minor | `player_speedmod` and `point_clientcommand` work; spawnflags are unset by installed maps and the live check is not tested. |
-| DSP room effects | P2 | minor | Room DSP parses and applies; explosion ear ringing remains; not tested by ear. |
+| DSP room effects | P2 | minor | **Human listening check for applied DSP**. Room DSP parses and applies; explosion ear ringing remains; not tested by ear. |
 | Occlusion | P3 | minor | Distance gain only. |
-| Water steps | P2 | minor | Wade steps and swim strokes use owned cues; audible timing needs comparison. |
+| Water steps | P2 | minor | **Human listening comparison**. Wade steps and swim strokes use owned cues; audible timing needs comparison. |
 | Facing without a `move_yaw` blend | P2 | minor | Only classes that today have no facing target show it (turn lag). |
 | Turn rate per class | P2 | minor | Only `run_all` and `walk_all` are keyed; everything else turns at 450°/s. |
 | Weighted walk/run choice | P3 | minor | The first sequence of an activity always plays. |
@@ -105,12 +125,12 @@ Every open or partial row was re-read against the code and its recorded evidence
 | Gun aim pose | P2 | minor | Aim/relax landed for Combine, cops and companions; companion aim targets, agitated aim-down and `m_flInteractionYaw` remain; not checked by eye. |
 | Foot IK | P2 | gap | No IK, so feet can float or clip on slopes and stairs; whether installed models carry IK chains is unchecked. |
 | Lowered weapon posture | P2 | gap | Only the RPG lowers out of ammo; friendly-NPC and `LowerWeapon` lowering are absent. |
-| Pistol empty idle and draw | P3 | minor | The SDK never sends these; keep until a retail check. |
+| Pistol empty idle and draw | P3 | minor | **Human comparison before removal**. The SDK never sends these; keep until a retail check. |
 | Holster sequences | P3 | minor | Not loaded; normal switches match. |
 | Viewmodel and NPC shell ejection | P2 | minor | Viewmodel and NPC world weapons eject; floor bounce audio and some NPC captures are not tested. |
 | Explosion scorch marks | P3 | minor | Grenade, SMG1 and RPG scorches landed; explosive-prop and SmallScorch/model captures are not tested. |
 
-Result: the backlog is not fully closed (Vehicles, Level transitions, the AI coordinator family, the remaining set-piece and Water/Refraction work are open), but no open row invalidates the optimisation scenes or the refreshed HEAD baselines. Keep ahead of optimisation where the work touches them: Vehicles, Level transitions, Ally and AI coordinators, Set-piece spawners, Water and Refraction, and NPC decision timing (O33). Saves and achievements stay P3 by owner priority.
+Use the [current gates](optimization-backlog.md#fidelity-gates) when scheduling optimisation. O33 is rejected. Saves and achievements stay P3 by owner priority.
 
 ## Reported in play on 2026-12-06
 
@@ -236,7 +256,7 @@ technical dependencies and scene checks for these rendering and traversal gaps.
 | Vehicles | P1 | Airboat, jeep, prisoner pod, APC. | None. | Airboat 10 maps, jeep 10, pod 4; README | open |
 | Player ladders | — | `func_useableladder` and `info_ladder_dismount`, brush contact ladders, ladder sounds and the Use-only hint. | Authored climb lines, paired legacy endpoints and brush ladders support climbing and jump-off. Authored lines also support Use, dismount nodes and entity I/O. Mount and alternating step sounds use the installed sound scripts. `sv_ladder_useonly` gates the localized binding hint. | MODLOG "Complete player ladder sounds, hints and brush movement" | done (2026-12-05, MODLOG "Complete player ladder sounds, hints and brush movement") |
 | Saves | P3 | `trigger_autosave`, `logic_autosave`, quick save/load, `player_loadsaved`; death reloads the last save. | No save system; death restarts the map. | trigger_autosave 131 in 40 maps; README | open |
-| Level transitions | P1 | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory, global flags, eligible unparented companions and physics props transfer. City 17 squad members return to their original slots. | [Packaged crossings](validation.md#campaign-entity-transfer-2026-12-17), 119 transition brushes in 51 maps | partial (2026-12-17) — outside-volume followers, parents, global ownership and general save state remain open |
+| Level transitions | P1 | `trigger_transition` carries entities in the volume (companions, props) with saved state. | Landmark, inventory, global flags, eligible unparented companions and physics props transfer. City 17 squad members return to their original slots. | [Packaged crossings](validation.md#campaign-entity-transfer-2026-12-17), 119 transition brushes in 51 maps | partial — owner confirmed the O49 crossings — outside-volume followers, parents, global ownership and general save state remain open |
 | Breakable glass | — | `func_breakable_surf` cracks and shatters progressively. | Pane support and damage, I/O, collision release, bolt continuation, masked edges, spinning pieces and impact flecks. | Station 04 replay, Canals wall hit and four captures (docs/validation.md) | done (2026-12-12, MODLOG "Glass edges and falling panes") |
 | Mounted guns | P2 | `func_tank` family, manned by the player or NPCs. | None. | func_tank 31 in 11 maps; not tracked | open |
 | Push, teleport and hazard triggers (**mostly done**) | P2 | `trigger_push` pushes, `trigger_teleport` moves to its destination, `trigger_gravity` scales player gravity, `trigger_remove` removes touchers, `trigger_waterydeath` leeches, `trigger_weapon_strip`. | `trigger_push`, `trigger_teleport`, `trigger_gravity`, `trigger_remove`, `point_teleport`, `trigger_weapon_strip` (`KillWeapons`, `prevent_weapon_pickup` until exit/disable/kill, `OnTrigger`/filters; preserves suit/ammo, does not spawn world-dropped weapons or strip NPCs), and `trigger_waterydeath` (`0.3` s escalating unscaled `DMG_GENERIC` self-damage `2 -> 15` for player / `15` for damageable entities, preloaded `coast.leech_bites_loop` and `coast.leech_water_churn_loop` play + `0.5` s fade-out; visual `ent_watery_leech` models not spawned) work with filters, landmarks and spawnflags. | push 51 in 23 maps, teleport 38 in 9, `d2_coast_01`, `d3_citadel_03`; MODLOG "Brush triggers" | mostly done (2026-12-14) |

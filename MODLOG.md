@@ -1,5 +1,15 @@
 # MODLOG
 
+## Independent work and human playtest dependencies
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Marked playtest holds in both backlogs and separated foreground, hardware and engine dependencies. Recorded the owner's transition confirmation.
+- Why — Keep independent checks moving while the owner handles gameplay comparisons.
+- Tested how — Checked open item labels, unchanged measurement criteria, links and the documentation diff.
+- Result — O49 is eligible for measurement. O55, O1 and O3 await specific visual checks.
+- Still **not tested** — No new runtime measurements or gameplay comparisons in this documentation change.
+- Next — Trace O49 through first playable frame, then measure O6 and O10.
+
 ## 2026-12-18 — Studio lighting and viewmodel cubemaps
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.

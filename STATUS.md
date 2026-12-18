@@ -1,5 +1,15 @@
 # STATUS
 
+## Independent work first
+
+Start [O49](docs/optimization-backlog.md#work-order-by-dependency) with console and
+changelevel traces through the first playable frame. The owner confirmed
+the Station and City 17 playtest. No repeat comparison is due. O6 and O10
+follow. For retail work, check outside-volume followers first.
+
+O55, O1 and O3 await the [owner comparisons](docs/retail-differences.md#human-playtest-queue).
+Foreground timing is a separate requirement. O33 remains rejected.
+
 ## Studio lighting (2026-12-18)
 
 Release from `a3d63b15` plus this change. Seven [focused tests and five
@@ -48,8 +58,7 @@ intervals before overrides. Compare native dispatch and wakeups through
 combat entry next. Native runtime and O33 performance measures are **not tested**.
 AI cadence remains unchanged.
 
-See the [dependency order](docs/optimization-backlog.md#fidelity-work-order-for-optimisation-readiness-2026-12-17).
-A matched retail runtime is still needed for the O49 crossing comparison.
+See the [dependency order](docs/optimization-backlog.md#work-order-by-dependency).
 
 ## Campaign entity transfer (2026-12-17)
 
@@ -60,10 +69,9 @@ three authored squad members and Barney in both directions. An early exit
 preceded startup and a later return left all four dormant until the loader
 released only their template slots. The final captures and state checks pass.
 
-Next check for O49 is a native comparison of the same crossings, including a squad
-member outside the volume with and without a route to the player. Global
-ownership, parented props and full backtracking state remain open. O49 stays
-gated. Windows runtime, native retail and interactive play **not tested**.
+The owner subsequently confirmed the crossings. Outside-volume followers,
+global ownership, parented props and full backtracking state remain open
+independently of O49. Windows runtime **not tested**.
 
 ## NPC scripting and review follow-up (2026-12-17)
 
