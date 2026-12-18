@@ -1,5 +1,5 @@
 use super::*;
-use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
+use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use modkit_core::{OpenedRegion, Surface, Vertex};
 
@@ -138,69 +138,6 @@ fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
     assert!(world.surfaces.iter().filter(|s| s.lightmap == page).count() >= 5);
 }
 
-#[test]
-fn rect_minus_covers_outer_area_once() {
-    let outer = Rect {
-        min: Vec2::ZERO,
-        max: Vec2::new(10., 10.),
-    };
-    let holes = [
-        Rect {
-            min: Vec2::new(2., 2.),
-            max: Vec2::new(4., 8.),
-        },
-        Rect {
-            min: Vec2::new(6., 1.),
-            max: Vec2::new(8., 3.),
-        },
-    ];
-    let pieces = rect_minus(outer, &holes);
-    let area: f32 = pieces
-        .iter()
-        .map(|r| (r.max - r.min).x * (r.max - r.min).y)
-        .sum();
-    assert!((area - (100. - 12. - 4.)).abs() < 1e-4);
-}
-
-#[test]
-fn triangle_minus_rect_keeps_affine_uvs() {
-    let tri = [
-        vertex(Vec3::new(0., 0., 0.), Vec2::new(0., 0.)),
-        vertex(Vec3::new(0., 10., 0.), Vec2::new(1., 0.)),
-        vertex(Vec3::new(0., 0., 10.), Vec2::new(0., 1.)),
-    ];
-    let hole = Rect {
-        min: Vec2::new(1., 1.),
-        max: Vec2::new(3., 3.),
-    };
-    let pieces = triangle_minus_rect(tri, Facing::parse("+x").unwrap().tangents(), hole);
-    for v in pieces.iter().flatten() {
-        assert!(
-            (v.uv.x - v.position.y / 10.).abs() < 1e-5
-                && (v.uv.y - v.position.z / 10.).abs() < 1e-5
-        );
-    }
-}
-
-#[test]
-fn box_subtraction_and_brush_round_trip() {
-    let a = Aabb {
-        min: Vec3::ZERO,
-        max: Vec3::splat(10.),
-    };
-    let hole = Aabb {
-        min: Vec3::new(2., -1., 2.),
-        max: Vec3::new(4., 11., 4.),
-    };
-    let pieces = a.subtract(hole);
-    let volume: f32 = pieces
-        .iter()
-        .map(|p| (p.max - p.min).x * (p.max - p.min).y * (p.max - p.min).z)
-        .sum();
-    assert!((volume - (1000. - 40.)).abs() < 1e-3);
-    assert_eq!(Aabb::of_brush(&a.brush(1)), Some(a));
-}
-
 /// The built-in plaza extension finds its facade on the installed map and cuts it.
 #[test]
 #[ignore = "needs the owned installation"]
@@ -229,25 +166,6 @@ fn owned_plaza_facade_is_found_and_cut() {
         "reveals and room missing"
     );
     assert_eq!(world.brushes.len(), world.brush_side_materials.len());
-}
-
-#[test]
-fn quads_are_wound_like_decoded_bsp_faces() {
-    let rect = Rect {
-        min: Vec2::ZERO,
-        max: Vec2::new(10., 10.),
-    };
-    for text in ["+x", "-x", "+y", "-y", "+z", "-z"] {
-        let facing = Facing::parse(text).unwrap();
-        let q = crate::geometry::quad("m", facing, 0., rect, 64.);
-        for t in q.indices.chunks(3) {
-            let p: Vec<Vec3> = t.iter().map(|&i| q.vertices[i as usize].position).collect();
-            assert!(
-                (p[1] - p[0]).cross(p[2] - p[0]).dot(facing.normal()) < 0.,
-                "{text}"
-            );
-        }
-    }
 }
 
 /// A placed doorway at the foot of the facade, through a two-brush wall, into a room at

@@ -1,4 +1,4 @@
-//! Axis-aligned geometry for map extensions: boxes, rectangle subtraction, triangle clipping and
+//! Axis-aligned geometry for map edits: boxes, rectangle subtraction, triangle clipping and
 //! the surfaces and brushes they become.
 
 use glam::{Vec2, Vec3};
@@ -181,12 +181,35 @@ pub fn triangle_minus_rect(tri: [Vertex; 3], t: (usize, usize), hole: Rect) -> V
             1.,
         ),
     ];
-    let mut out = Vec::new();
-    for poly in regions.iter().filter(|p| p.len() >= 3) {
-        for i in 1..poly.len() - 1 {
-            out.push([poly[0].clone(), poly[i].clone(), poly[i + 1].clone()]);
+    regions
+        .iter()
+        .filter(|p| p.len() >= 3)
+        .flat_map(|p| fan(p))
+        .collect()
+}
+
+/// The part of triangle `tri` inside `rect` (tangent axes `t`), as triangles.
+pub fn triangle_in_rect(tri: [Vertex; 3], t: (usize, usize), rect: Rect) -> Vec<[Vertex; 3]> {
+    let mut poly = tri.to_vec();
+    for (axis, limit, side) in [
+        (t.0, rect.min.x, 1.),
+        (t.0, rect.max.x, -1.),
+        (t.1, rect.min.y, 1.),
+        (t.1, rect.max.y, -1.),
+    ] {
+        poly = clip(&poly, axis, limit, side);
+        if poly.len() < 3 {
+            return Vec::new();
         }
     }
+    fan(&poly)
+}
+
+/// A convex polygon as a triangle fan, without slivers.
+fn fan(poly: &[Vertex]) -> Vec<[Vertex; 3]> {
+    let mut out: Vec<[Vertex; 3]> = (1..poly.len() - 1)
+        .map(|i| [poly[0].clone(), poly[i].clone(), poly[i + 1].clone()])
+        .collect();
     out.retain(|t| area(t) > 1e-3);
     out
 }

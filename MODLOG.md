@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-18 — Brush editing plugin `hl2-map-edit`
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - New headless plugin library `plugins/hl2-map-edit` (no Bevy, no file access, depends on `modkit-core` only).
+    - `geometry` moved here from `hl2-map-extensions`, with a new `triangle_in_rect`.
+    - `brush` operations on a decoded `World`:
+      - read: `find` (overlapping a box), `by_bounds`, `hit` (first brush along a ray), `sides` (each side's recorded material, face material and texture repeat);
+      - create: `add` (a box with materials per side and its six faces);
+      - update: `split`, `cut` (a box through a brush: pieces, openings in the faces it reaches, hole walls inside it), `reshape` (move or resize), `paint` (a side's material and/or texture mapping, faces moved to that material keeping lightmap coordinates);
+      - delete: `remove`. Its faces go, and the brush becomes empty (no planes, no contents), which collision shapes and traces already skip, so indices stay valid.
+    - `edit`: the same operations as data (`add`, `remove`, `reshape`, `cut`, `paint`, brushes named by bounds), with checks and `apply`, serializable as map files will list them.
+  - `hl2-map-extensions` uses it: `crate::geometry` re-exports it, and facade cutting splits brushes with `brush::split`.
+  - `scripts/checks/architecture.py` lists the crate and the `hl2-map-extensions` → `hl2-map-edit` edge (owner-approved this session); docs/plugins.md lists the crate.
+- Why — Owner request: a headless brush CRUD plugin that the map extensions use.
+- Tested how — `cargo test -p hl2-map-edit`: 12 tests (four geometry tests moved, and one per operation, plus JSON edits applied in order and refused edits with reasons). `cargo test -p hl2-map-extensions -- --include-ignored`: 16 tests, including the installed-map test, unchanged by the move. Clippy clean.
+- Still **not tested** — The edits are not yet listed in map files or run from the console (next commit); in game.
+
 ## 2026-12-18 — Map extensions: reload restores the player without cheats; reload timing
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

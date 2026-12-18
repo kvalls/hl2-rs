@@ -2899,11 +2899,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hl2-map-edit"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "modkit-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hl2-map-extensions"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "hl2-bevy",
+ "hl2-map-edit",
  "hl2-ui",
  "modkit-core",
  "serde",

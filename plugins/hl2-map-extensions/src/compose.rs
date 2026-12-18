@@ -217,73 +217,17 @@ fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
     Aabb { min, max }
 }
 
-/// Replaces each listed brush by its pieces around the openings: the first piece in place, the
-/// rest appended with their side materials (index-keyed data stays valid).
+/// Splits each listed brush around the openings (`hl2_map_edit::brush::split`); new sides get
+/// the reveal material.
 fn cut_brushes(facade: &Facade, cut: &Cut, reveal: Option<&Panel>, world: &mut World) -> usize {
-    let targets: Vec<Aabb> = facade
-        .cut_brushes
-        .iter()
-        .map(|&b| Aabb::from_bounds(b))
-        .collect();
+    let holes: Vec<Aabb> = cut.holes.iter().map(|&h| hole_box(cut, h)).collect();
+    let new_side = reveal.map_or("", |r| r.material.as_str());
     let mut edits = 0;
-    for index in 0..world.brushes.len() {
-        let Some(bounds) = Aabb::of_brush(&world.brushes[index]) else {
-            continue;
-        };
-        let near = |t: &Aabb| {
-            (t.min - bounds.min).abs().max_element() < 1.
-                && (t.max - bounds.max).abs().max_element() < 1.
-        };
-        if !targets.iter().any(near) {
-            continue;
+    for &target in &facade.cut_brushes {
+        let target = Aabb::from_bounds(target);
+        if let Some(index) = hl2_map_edit::brush::by_bounds(world, target) {
+            edits += usize::from(hl2_map_edit::brush::split(world, index, &holes, new_side));
         }
-        let mut pieces = vec![bounds];
-        for &hole in &cut.holes {
-            pieces = pieces
-                .into_iter()
-                .flat_map(|p| p.subtract(hole_box(cut, hole)))
-                .collect();
-        }
-        if pieces.len() == 1 && pieces[0] == bounds {
-            continue;
-        }
-        let old = world.brushes[index].clone();
-        let old_materials = world
-            .brush_side_materials
-            .get(index)
-            .cloned()
-            .unwrap_or_default();
-        let side_materials = |brush: &modkit_core::Brush| -> Vec<String> {
-            brush
-                .planes
-                .iter()
-                .map(|p| {
-                    old.planes
-                        .iter()
-                        .position(|o| o.normal.dot(p.normal) > 0.999)
-                        .and_then(|i| old_materials.get(i).cloned())
-                        .unwrap_or_else(|| {
-                            reveal
-                                .map(|r| r.material.to_ascii_lowercase())
-                                .unwrap_or_default()
-                        })
-                })
-                .collect()
-        };
-        let contents = old.contents;
-        let mut bricks = pieces.into_iter().map(|p| p.brush(contents));
-        let Some(first) = bricks.next() else {
-            continue;
-        };
-        if index < world.brush_side_materials.len() {
-            world.brush_side_materials[index] = side_materials(&first);
-        }
-        world.brushes[index] = first;
-        for brick in bricks {
-            world.brush_side_materials.push(side_materials(&brick));
-            world.brushes.push(brick);
-        }
-        edits += 1;
     }
     edits
 }

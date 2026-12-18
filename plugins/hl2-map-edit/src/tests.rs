@@ -1,0 +1,352 @@
+use crate::brush::{self, Paint, SIDES, Sides, Texture};
+use crate::edit::{self, Edit};
+use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
+use glam::{Vec2, Vec3};
+use modkit_core::{Vertex, World};
+
+fn vertex(position: Vec3, uv: Vec2) -> Vertex {
+    Vertex {
+        position,
+        uv,
+        color: [255; 4],
+        light_uv: uv * 0.5,
+        skin: None,
+        normal: Vec3::X,
+    }
+}
+
+fn cube(min: f32, max: f32) -> Aabb {
+    Aabb {
+        min: Vec3::splat(min),
+        max: Vec3::splat(max),
+    }
+}
+
+fn side(text: &str) -> Facing {
+    Facing::parse(text).unwrap()
+}
+
+/// Area of the faces on the plane `facing.axis = at` that face `facing`.
+fn face_area(world: &World, facing: Facing, at: f32) -> f32 {
+    let mut area = 0.;
+    for s in &world.surfaces {
+        for t in s.indices.chunks(3) {
+            let p: Vec<Vec3> = t.iter().map(|&i| s.vertices[i as usize].position).collect();
+            if p.iter().any(|v| (v[facing.axis] - at).abs() > 0.01) {
+                continue;
+            }
+            let front = -(p[1] - p[0]).cross(p[2] - p[0]);
+            if front.dot(facing.normal()) > 0. {
+                area += front.length() / 2.;
+            }
+        }
+    }
+    area
+}
+
+/// A world holding one 64-unit plaster cube, brush 0.
+fn one_cube() -> World {
+    let mut world = World::default();
+    brush::add(
+        &mut world,
+        cube(0., 64.),
+        &Sides::all("Plaster/Wall", Texture::default()),
+        brush::SOLID,
+    );
+    world
+}
+
+#[test]
+fn rect_minus_covers_outer_area_once() {
+    let outer = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(10., 10.),
+    };
+    let holes = [
+        Rect {
+            min: Vec2::new(2., 2.),
+            max: Vec2::new(4., 8.),
+        },
+        Rect {
+            min: Vec2::new(6., 1.),
+            max: Vec2::new(8., 3.),
+        },
+    ];
+    let pieces = rect_minus(outer, &holes);
+    let area: f32 = pieces
+        .iter()
+        .map(|r| (r.max - r.min).x * (r.max - r.min).y)
+        .sum();
+    assert!((area - (100. - 12. - 4.)).abs() < 1e-4);
+}
+
+#[test]
+fn triangle_minus_rect_keeps_affine_uvs() {
+    let tri = [
+        vertex(Vec3::new(0., 0., 0.), Vec2::new(0., 0.)),
+        vertex(Vec3::new(0., 10., 0.), Vec2::new(1., 0.)),
+        vertex(Vec3::new(0., 0., 10.), Vec2::new(0., 1.)),
+    ];
+    let hole = Rect {
+        min: Vec2::new(1., 1.),
+        max: Vec2::new(3., 3.),
+    };
+    let pieces = triangle_minus_rect(tri, Facing::parse("+x").unwrap().tangents(), hole);
+    for v in pieces.iter().flatten() {
+        assert!(
+            (v.uv.x - v.position.y / 10.).abs() < 1e-5
+                && (v.uv.y - v.position.z / 10.).abs() < 1e-5
+        );
+    }
+}
+
+#[test]
+fn box_subtraction_and_brush_round_trip() {
+    let a = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::splat(10.),
+    };
+    let hole = Aabb {
+        min: Vec3::new(2., -1., 2.),
+        max: Vec3::new(4., 11., 4.),
+    };
+    let pieces = a.subtract(hole);
+    let volume: f32 = pieces
+        .iter()
+        .map(|p| (p.max - p.min).x * (p.max - p.min).y * (p.max - p.min).z)
+        .sum();
+    assert!((volume - (1000. - 40.)).abs() < 1e-3);
+    assert_eq!(Aabb::of_brush(&a.brush(1)), Some(a));
+}
+
+#[test]
+fn quads_are_wound_like_decoded_bsp_faces() {
+    let rect = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(10., 10.),
+    };
+    for text in ["+x", "-x", "+y", "-y", "+z", "-z"] {
+        let facing = Facing::parse(text).unwrap();
+        let q = crate::geometry::quad("m", facing, 0., rect, 64.);
+        for t in q.indices.chunks(3) {
+            let p: Vec<Vec3> = t.iter().map(|&i| q.vertices[i as usize].position).collect();
+            assert!(
+                (p[1] - p[0]).cross(p[2] - p[0]).dot(facing.normal()) < 0.,
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn added_brush_has_six_outward_faces_and_is_found() {
+    let world = one_cube();
+    assert_eq!(world.brushes.len(), 1);
+    assert_eq!(world.brush_side_materials[0], vec!["plaster/wall"; 6]);
+    for facing in SIDES {
+        let at = brush::side_at(cube(0., 64.), facing);
+        assert!(
+            (face_area(&world, facing, at) - 64. * 64.).abs() < 1e-2,
+            "{facing:?}"
+        );
+    }
+    assert_eq!(brush::find(&world, cube(60., 100.)), vec![0]);
+    assert!(brush::find(&world, cube(65., 100.)).is_empty());
+    assert_eq!(brush::by_bounds(&world, cube(0.4, 63.6)), Some(0));
+    let hit = brush::hit(&world, Vec3::new(-100., 32., 32.), Vec3::X, 500.).unwrap();
+    assert_eq!(hit.brush, 0);
+    assert!((hit.distance - 100.).abs() < 0.5 && hit.normal.x < -0.9);
+    assert!(brush::hit(&world, Vec3::new(-100., 32., 32.), -Vec3::X, 500.).is_none());
+}
+
+#[test]
+fn removed_brush_keeps_its_index_and_loses_its_faces() {
+    let mut world = one_cube();
+    brush::add(
+        &mut world,
+        cube(100., 132.),
+        &Sides::all("m", Texture::default()),
+        brush::SOLID,
+    );
+    brush::remove(&mut world, 0).unwrap();
+    assert_eq!(world.brushes.len(), 2);
+    assert!(world.brushes[0].planes.is_empty() && world.brushes[0].contents == 0);
+    assert!(world.brush_side_materials[0].is_empty());
+    assert!(face_area(&world, side("+z"), 64.) < 1e-3);
+    assert!((face_area(&world, side("+z"), 132.) - 32. * 32.).abs() < 1e-2);
+    assert!(brush::hit(&world, Vec3::new(-100., 32., 32.), Vec3::X, 150.).is_none());
+    assert!(brush::remove(&mut world, 0).is_err());
+}
+
+#[test]
+fn a_cut_through_a_brush_opens_both_faces_and_lines_the_hole() {
+    let mut world = one_cube();
+    // Through x, 16 wide and 32 tall.
+    let hole = Aabb {
+        min: Vec3::new(-10., 24., 16.),
+        max: Vec3::new(74., 40., 48.),
+    };
+    let walls = Sides::all("concrete/reveal", Texture::default());
+    brush::cut(&mut world, 0, hole, &walls).unwrap();
+    let volume: f32 = brush::find(&world, cube(-1., 65.))
+        .iter()
+        .map(|&i| {
+            let b = brush::bounds(&world, i).unwrap();
+            let d = b.max - b.min;
+            d.x * d.y * d.z
+        })
+        .sum();
+    assert!((volume - (64f32.powi(3) - 64. * 16. * 32.)).abs() < 1e-1);
+    for (facing, at) in [(side("-x"), 0.), (side("+x"), 64.)] {
+        assert!((face_area(&world, facing, at) - (64. * 64. - 16. * 32.)).abs() < 1e-2);
+    }
+    // The hole's four walls face into it.
+    assert!((face_area(&world, side("+z"), 16.) - 64. * 16.).abs() < 1e-2);
+    assert!((face_area(&world, side("-z"), 48.) - 64. * 16.).abs() < 1e-2);
+    assert!((face_area(&world, side("+y"), 24.) - 64. * 32.).abs() < 1e-2);
+    assert!((face_area(&world, side("-y"), 40.) - 64. * 32.).abs() < 1e-2);
+    // Every piece keeps the cube's side materials on the cube's planes; new sides get walls.
+    for i in brush::find(&world, cube(-1., 65.)) {
+        assert!(
+            world.brush_side_materials[i]
+                .iter()
+                .all(|m| m == "plaster/wall" || m == "concrete/reveal")
+        );
+    }
+    let miss = cube(100., 120.);
+    assert!(brush::cut(&mut world, 0, miss, &walls).is_err());
+}
+
+#[test]
+fn paint_changes_one_side_material_and_texture() {
+    let mut world = one_cube();
+    let paint = Paint {
+        material: Some("Metal/Floor".into()),
+        texture: Some(Texture {
+            repeat: 32.,
+            offset: Vec2::new(8., 0.),
+        }),
+    };
+    brush::paint(&mut world, 0, side("+z"), &paint).unwrap();
+    let sides = brush::sides(&world, 0).unwrap();
+    let top = sides.iter().find(|s| s.facing == side("+z")).unwrap();
+    assert_eq!(top.material, "metal/floor");
+    let (face, repeat) = top.face.clone().unwrap();
+    assert_eq!(face, "metal/floor");
+    assert!((repeat - 32.).abs() < 1e-3, "{repeat}");
+    let bottom = sides.iter().find(|s| s.facing == side("-z")).unwrap();
+    assert_eq!(bottom.material, "plaster/wall");
+    assert!((bottom.face.clone().unwrap().1 - 128.).abs() < 1e-3);
+    assert!((face_area(&world, side("+z"), 64.) - 64. * 64.).abs() < 1e-2);
+}
+
+#[test]
+fn reshape_moves_a_brush_and_keeps_its_materials() {
+    let mut world = one_cube();
+    brush::paint(
+        &mut world,
+        0,
+        side("-x"),
+        &Paint {
+            material: Some("wood/a".into()),
+            texture: None,
+        },
+    )
+    .unwrap();
+    let to = Aabb {
+        min: Vec3::new(100., 0., 0.),
+        max: Vec3::new(120., 64., 200.),
+    };
+    brush::reshape(&mut world, 0, to, Texture::default()).unwrap();
+    assert_eq!(brush::bounds(&world, 0), Some(to));
+    assert_eq!(world.brush_side_materials[0][0], "wood/a");
+    assert!(face_area(&world, side("+z"), 64.) < 1e-3);
+    assert!((face_area(&world, side("+z"), 200.) - 20. * 64.).abs() < 1e-2);
+}
+
+#[test]
+fn edits_apply_from_json_and_name_their_brush_by_bounds() {
+    let mut world = World::default();
+    let edits: Vec<Edit> = serde_json::from_str(
+        r#"[
+          { "op": "add", "min": [0, 0, 0], "max": [64, 64, 64], "material": "a", "sides": { "+z": "b" } },
+          { "op": "paint", "brush": [[0, 0, 0], [64, 64, 64]], "side": "-z", "material": "c" },
+          { "op": "cut", "brush": [[0, 0, 0], [64, 64, 64]], "hole": [[-1, 16, 16], [65, 48, 48]], "material": "r" },
+          { "op": "reshape", "brush": [[0, 0, 0], [64, 16, 64]], "min": [0, 0, 0], "max": [64, 8, 64] },
+          { "op": "add", "min": [200, 0, 0], "max": [210, 10, 10], "material": "x" },
+          { "op": "remove", "brush": [[200, 0, 0], [210, 10, 10]] }
+        ]"#,
+    )
+    .unwrap();
+    for e in &edits {
+        edit::apply(&mut world, e).unwrap();
+    }
+    let b = brush::by_bounds(&world, Aabb::from_bounds([[0., 0., 0.], [64., 8., 64.]])).unwrap();
+    let top = brush::sides(&world, b).unwrap()[5].clone();
+    assert_eq!(top.material, "b");
+    assert!(
+        brush::by_bounds(
+            &world,
+            Aabb::from_bounds([[200., 0., 0.], [210., 10., 10.]])
+        )
+        .is_none()
+    );
+    // Round trip: what a command appends is what a map file lists.
+    let text = serde_json::to_string(&edits).unwrap();
+    assert_eq!(serde_json::from_str::<Vec<Edit>>(&text).unwrap(), edits);
+}
+
+#[test]
+fn bad_edits_are_refused_with_a_reason() {
+    let mut world = one_cube();
+    let bad = [
+        (
+            r#"{ "op": "remove", "brush": [[1, 1, 1], [9, 9, 9]] }"#,
+            "no brush",
+        ),
+        (
+            r#"{ "op": "paint", "brush": [[0, 0, 0], [64, 64, 64]], "side": "up", "material": "m" }"#,
+            "side up",
+        ),
+        (
+            r#"{ "op": "paint", "brush": [[0, 0, 0], [64, 64, 64]], "side": "+z" }"#,
+            "give a material",
+        ),
+        (
+            r#"{ "op": "add", "min": [0, 0, 0], "max": [0, 10, 10], "material": "m" }"#,
+            "empty box",
+        ),
+        (
+            r#"{ "op": "add", "min": [0, 0, 0], "max": [8, 10, 10], "material": "m", "texture": { "repeat": 0 } }"#,
+            "repeat",
+        ),
+    ];
+    for (text, reason) in bad {
+        let e: Edit = serde_json::from_str(text).unwrap();
+        let error = edit::apply(&mut world, &e).unwrap_err();
+        assert!(error.contains(reason), "{text}: {error}");
+    }
+    assert_eq!(world.brushes.len(), 1);
+}
+
+#[test]
+fn erase_cuts_only_faces_facing_the_side() {
+    let mut world = one_cube();
+    // A face on the +x plane of the cube facing the other way (a neighbour's face).
+    brush::add(
+        &mut world,
+        Aabb {
+            min: Vec3::new(64., 0., 0.),
+            max: Vec3::new(80., 64., 64.),
+        },
+        &Sides::all("n", Texture::default()),
+        brush::SOLID,
+    );
+    let rect = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::splat(64.),
+    };
+    brush::erase(&mut world, side("+x"), 64., rect);
+    assert!(face_area(&world, side("+x"), 64.) < 1e-3);
+    assert!((face_area(&world, side("-x"), 64.) - 64. * 64.).abs() < 1e-2);
+}

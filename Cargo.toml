@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/modkit-core", "crates/source-assets", "crates/source-ui", "crates/hl2-simulation", "crates/hl2-ui", "crates/hl2-bevy", "plugins/hl2-debug", "plugins/hl2-advanced-options", "plugins/hl2-map-extensions", "apps/hl2rs"]
+members = ["crates/modkit-core", "crates/source-assets", "crates/source-ui", "crates/hl2-simulation", "crates/hl2-ui", "crates/hl2-bevy", "plugins/hl2-debug", "plugins/hl2-advanced-options", "plugins/hl2-map-extensions", "plugins/hl2-map-edit", "apps/hl2rs"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -44,6 +44,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 hl2-debug = { path = "plugins/hl2-debug", default-features = false }
 hl2-advanced-options = { path = "plugins/hl2-advanced-options", default-features = false }
 hl2-map-extensions = { path = "plugins/hl2-map-extensions" }
+hl2-map-edit = { path = "plugins/hl2-map-edit" }
 anyhow = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

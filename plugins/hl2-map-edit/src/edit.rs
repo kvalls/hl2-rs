@@ -1,0 +1,228 @@
+//! Brush edits as data: what a map file lists and a console command appends. Brushes are named
+//! by their bounds (to a unit), so an edit list reads the same on any build of the map, and
+//! edits apply in order (a reshaped brush is named by its new bounds afterwards).
+
+use crate::brush::{self, Paint, SIDES, Sides, Texture};
+use crate::geometry::{Aabb, Facing};
+use glam::Vec2;
+use modkit_core::World;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// A box as `[[min x, y, z], [max x, y, z]]`.
+pub type Bounds = [[f32; 3]; 2];
+
+/// One brush edit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Edit {
+    /// A new solid box: `material` on every side, `sides` overriding some (`"+z": ...`).
+    Add {
+        min: [f32; 3],
+        max: [f32; 3],
+        material: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        sides: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        texture: TextureSpec,
+    },
+    Remove {
+        brush: Bounds,
+    },
+    /// Move or resize a brush: its new box; faces are made again with `texture`.
+    Reshape {
+        brush: Bounds,
+        min: [f32; 3],
+        max: [f32; 3],
+        #[serde(default, skip_serializing_if = "is_default")]
+        texture: TextureSpec,
+    },
+    /// A box cut through a brush; the hole's walls inside it get `material`.
+    Cut {
+        brush: Bounds,
+        hole: Bounds,
+        material: String,
+        #[serde(default, skip_serializing_if = "is_default")]
+        texture: TextureSpec,
+    },
+    /// One side's material, texture mapping or both.
+    Paint {
+        brush: Bounds,
+        side: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        material: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        texture: Option<TextureSpec>,
+    },
+}
+
+/// A world-planar texture mapping: units per texture tile and a shift in units.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextureSpec {
+    #[serde(default = "default_repeat")]
+    pub repeat: f32,
+    #[serde(default)]
+    pub offset: [f32; 2],
+}
+
+impl Default for TextureSpec {
+    fn default() -> Self {
+        Self {
+            repeat: default_repeat(),
+            offset: [0.; 2],
+        }
+    }
+}
+
+impl From<TextureSpec> for Texture {
+    fn from(spec: TextureSpec) -> Self {
+        Texture {
+            repeat: spec.repeat,
+            offset: Vec2::from_array(spec.offset),
+        }
+    }
+}
+
+fn default_repeat() -> f32 {
+    128.
+}
+
+fn is_default(spec: &TextureSpec) -> bool {
+    *spec == TextureSpec::default()
+}
+
+/// The box of `[min, max]`, rejecting an empty one.
+pub fn aabb(b: Bounds) -> Result<Aabb, String> {
+    let b = Aabb::from_bounds(b);
+    if b.is_empty() {
+        return Err(format!("empty box {:?}..{:?}", b.min, b.max));
+    }
+    Ok(b)
+}
+
+/// A side name, `-x` to `+z`.
+pub fn facing(side: &str) -> Result<Facing, String> {
+    Facing::parse(side).ok_or_else(|| format!("side {side}: use -x, +x, -y, +y, -z or +z"))
+}
+
+/// Checks an edit on its own (boxes, sides, texture), before any world is at hand.
+pub fn check(edit: &Edit) -> Result<(), String> {
+    let texture = |spec: &TextureSpec| {
+        (spec.repeat.is_finite() && spec.repeat > 0.)
+            .then_some(())
+            .ok_or_else(|| format!("texture repeat {}: must be above 0", spec.repeat))
+    };
+    match edit {
+        Edit::Add {
+            min,
+            max,
+            sides,
+            texture: spec,
+            ..
+        } => {
+            aabb([*min, *max])?;
+            for side in sides.keys() {
+                facing(side)?;
+            }
+            texture(spec)
+        }
+        Edit::Remove { brush } => aabb(*brush).map(drop),
+        Edit::Reshape {
+            brush,
+            min,
+            max,
+            texture: spec,
+        } => {
+            aabb(*brush)?;
+            aabb([*min, *max])?;
+            texture(spec)
+        }
+        Edit::Cut {
+            brush,
+            hole,
+            texture: spec,
+            ..
+        } => {
+            aabb(*brush)?;
+            aabb(*hole)?;
+            texture(spec)
+        }
+        Edit::Paint {
+            brush,
+            side,
+            material,
+            texture: spec,
+        } => {
+            aabb(*brush)?;
+            facing(side)?;
+            if material.is_none() && spec.is_none() {
+                return Err("paint: give a material, a texture or both".into());
+            }
+            spec.as_ref().map_or(Ok(()), texture)
+        }
+    }
+}
+
+/// Applies one edit; returns how many brushes and surfaces changed.
+pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
+    check(edit)?;
+    let find = |world: &World, b: Bounds| {
+        let b = Aabb::from_bounds(b);
+        brush::by_bounds(world, b)
+            .ok_or_else(|| format!("no brush with bounds {:?}..{:?}", b.min, b.max))
+    };
+    match edit {
+        Edit::Add {
+            min,
+            max,
+            material,
+            sides,
+            texture,
+        } => {
+            let mut all = Sides::all(material, (*texture).into());
+            for (side, material) in sides {
+                let facing = facing(side)?;
+                let i = SIDES.iter().position(|f| *f == facing).unwrap_or_default();
+                all.materials[i] = material.to_ascii_lowercase();
+            }
+            brush::add(world, aabb([*min, *max])?, &all, brush::SOLID);
+            Ok(1)
+        }
+        Edit::Remove { brush } => {
+            let index = find(world, *brush)?;
+            brush::remove(world, index).map(|n| n + 1)
+        }
+        Edit::Reshape {
+            brush,
+            min,
+            max,
+            texture,
+        } => {
+            let index = find(world, *brush)?;
+            brush::reshape(world, index, aabb([*min, *max])?, (*texture).into())
+        }
+        Edit::Cut {
+            brush,
+            hole,
+            material,
+            texture,
+        } => {
+            let index = find(world, *brush)?;
+            let walls = Sides::all(material, (*texture).into());
+            brush::cut(world, index, aabb(*hole)?, &walls)
+        }
+        Edit::Paint {
+            brush,
+            side,
+            material,
+            texture,
+        } => {
+            let index = find(world, *brush)?;
+            let paint = Paint {
+                material: material.clone(),
+                texture: texture.map(Into::into),
+            };
+            brush::paint(world, index, facing(side)?, &paint)
+        }
+    }
+}

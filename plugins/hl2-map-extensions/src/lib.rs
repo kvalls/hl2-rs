@@ -12,7 +12,7 @@ pub mod command;
 mod compose;
 mod fixtures;
 pub mod format;
-pub mod geometry;
+pub use hl2_map_edit::geometry;
 mod links;
 mod live;
 #[cfg(test)]
