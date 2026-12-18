@@ -10,9 +10,9 @@ use modkit_core::{BrushModel, Entity, World};
 const SOLID: u32 = 1;
 
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
-struct Frame {
-    facing: Facing,
-    depth_mid: f32,
+pub(crate) struct Frame {
+    pub(crate) facing: Facing,
+    pub(crate) depth_mid: f32,
 }
 
 impl Frame {
@@ -48,29 +48,41 @@ pub fn place(
     };
     let mut placed = 0;
     for (n, slot) in facade.placed.iter().enumerate() {
-        let Some(opening) = catalog.opening(&slot.opening) else {
-            continue;
-        };
         let name = format!("{}_{n}", facade.id);
-        for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
-            let origin = frame.point(slot, opening, kit.offset);
-            world
-                .entities
-                .push(entity(kit, &name, origin, frame.yaw() + kit.yaw));
-            placed += 1;
-        }
-        if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
-            let centre = [opening.width / 2., opening.height / 2., 0.];
-            let origin = frame.point(slot, opening, centre);
-            let size = Vec2::new(opening.width, opening.height);
-            add_pane(
-                glass,
-                (&format!("{name}_glass"), origin, size),
-                &frame,
-                world,
-            );
-            placed += 1;
-        }
+        placed += place_opening(slot, (&frame, &name), catalog, world);
+    }
+    placed
+}
+
+/// Appends one placed opening's entities and glass, named `name`.
+pub(crate) fn place_opening(
+    slot: &PlacedOpening,
+    (frame, name): (&Frame, &str),
+    catalog: &Catalog,
+    world: &mut World,
+) -> usize {
+    let Some(opening) = catalog.opening(&slot.opening) else {
+        return 0;
+    };
+    let mut placed = 0;
+    for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
+        let origin = frame.point(slot, opening, kit.offset);
+        world
+            .entities
+            .push(entity(kit, name, origin, frame.yaw() + kit.yaw));
+        placed += 1;
+    }
+    if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
+        let centre = [opening.width / 2., opening.height / 2., 0.];
+        let origin = frame.point(slot, opening, centre);
+        let size = Vec2::new(opening.width, opening.height);
+        add_pane(
+            glass,
+            (&format!("{name}_glass"), origin, size),
+            frame,
+            world,
+        );
+        placed += 1;
     }
     placed
 }

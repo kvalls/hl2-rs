@@ -46,16 +46,27 @@ const PANELS: &[&str] = &[
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
 ];
 
-const MAP: &str = r#"{
-  "game": "hl2", "map": "m",
-  "facades": [{
+/// A map with one building of kit `r`, from JSON arrays of facades and storeys.
+fn map_with(facades: &str, storeys: &str) -> String {
+    format!(
+        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "id": "b", "kit": "r", "facades": {facades}, "storeys": {storeys} }}] }}"#
+    )
+}
+
+const FACADE: &str = r#"{
     "id": "f", "material": "building/window_a",
     "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x", "texture_px": [512, 512],
     "openings_px": [[128, 128, 384, 384]],
-    "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]], "room": "room"
-  }],
-  "rooms": [{ "id": "room", "room": "r", "min": [-216, 0, 0], "max": [-16, 128, 256] }]
-}"#;
+    "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
+  }"#;
+
+/// One storey holding one room behind the facade.
+const ROOM: &str = r#"[{ "floor": 0, "ceiling": 256, "rooms": [{ "id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
+
+/// The facade and its room.
+fn map() -> String {
+    map_with(&format!("[{FACADE}]"), ROOM)
+}
 
 #[test]
 fn builtin_data_parses_and_names_known_descriptors() {
@@ -64,13 +75,13 @@ fn builtin_data_parses_and_names_known_descriptors() {
 
 #[test]
 fn unknown_room_kit_is_rejected() {
-    let bad = MAP.replace(r#""room": "r""#, r#""room": "missing""#);
+    let bad = map().replace(r#""kit": "r""#, r#""kit": "missing""#);
     assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
 }
 
 #[test]
 fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
-    let extensions = MapExtensions::parse(PANELS, &[MAP]).unwrap();
+    let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
     let mut world = facade_world();
     assert_eq!(extensions.extend("hl2", "other", &mut world), 0);
     let edits = extensions.extend("hl2", "m", &mut world);
@@ -249,17 +260,14 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
         r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
         r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ];
-    let map = r#"{
-      "game": "hl2", "map": "m",
-      "facades": [{
+    let facade = r#"{
         "id": "door", "material": "building/window_a",
         "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
         "doors": [{ "opening": "d", "at": [64, 0] }],
-        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]], "room": "room"
-      }],
-      "rooms": [{ "id": "room", "room": "r", "min": [-216, 0, 0], "max": [-16, 128, 256] }]
-    }"#;
-    let extensions = MapExtensions::parse(DOOR_PANELS, &[map]).unwrap();
+        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
+      }"#;
+    let map = map_with(&format!("[{facade}]"), ROOM);
+    let extensions = MapExtensions::parse(DOOR_PANELS, &[&map]).unwrap();
     let mut world = facade_world();
     assert!(extensions.extend("hl2", "m", &mut world) > 0);
     // Walking through at knee height crosses no brush.
@@ -308,9 +316,9 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
 
 #[test]
 fn unknown_door_opening_is_rejected() {
-    let bad = MAP.replace(
-        r#""room": "room""#,
-        r#""doors": [{ "opening": "nope", "at": [0, 0] }], "room": "room""#,
+    let bad = map().replace(
+        r#""cut_brushes""#,
+        r#""doors": [{ "opening": "nope", "at": [0, 0] }], "cut_brushes""#,
     );
     assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
 }
@@ -326,16 +334,14 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
         r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4, "keyvalues": { "material": "0" } }"#,
         r#"{ "id": "win", "kind": "opening", "width": 56, "height": 64, "entities": ["f"], "glass": "g" }"#,
     ];
-    let map = r#"{
-      "game": "hl2", "map": "m",
-      "facades": [{
+    let facade = r#"{
         "id": "wall", "material": "building/window_a",
         "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
         "placed": [{ "opening": "win", "at": [64, 72] }],
         "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
-      }]
-    }"#;
-    let extensions = MapExtensions::parse(WINDOW, &[map]).unwrap();
+      }"#;
+    let map = map_with(&format!("[{facade}]"), "[]");
+    let extensions = MapExtensions::parse(WINDOW, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
     let frame = world
@@ -378,7 +384,7 @@ fn recognized_openings_are_glazed_to_their_size() {
     descriptors.push(
         r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
     );
-    let map = MAP.replace(r#""room": "room""#, r#""glass": "g", "room": "room""#);
+    let map = map().replace(r#""cut_brushes""#, r#""glass": "g", "cut_brushes""#);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -414,9 +420,9 @@ fn room_fixtures_are_placed_and_light_is_baked() {
         r#"{ "id": "m", "kind": "entity", "classname": "prop_dynamic", "keyvalues": { "model": "models/lamp.mdl" } }"#,
         r#"{ "id": "lamp", "kind": "fixture", "entities": ["m"], "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 300, "offset": [0, 0, 6] } }"#,
     ]);
-    let map = MAP.replace(
-        r#""max": [-16, 128, 256] }"#,
-        r#""max": [-16, 128, 256], "fixtures": [
+    let map = map().replace(
+        r#""max": [-16, 128] }"#,
+        r#""max": [-16, 128], "fixtures": [
           { "fixture": "lamp", "surface": "ceiling" },
           { "fixture": "lamp", "surface": "-y", "at": [50, 64] } ] }"#,
     );
@@ -482,15 +488,16 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
         r#"{ "id": "rungs", "kind": "ladder", "segment": 128, "standoff": 26, "hatch": [52, 52], "bottom_dismounts": [[56, 0, 0]], "top_dismounts": [[26, 50, 0], [76, 0, 0]] }"#,
         r#"{ "id": "lamp", "kind": "fixture", "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 400 } }"#,
     ]);
-    let map = MAP.replace(
-        r#""max": [-16, 128, 256] }"#,
-        r#""max": [-16, 128, 256], "ceiling_panel": "wood",
-          "fixtures": [{ "fixture": "lamp", "surface": "ceiling" }],
-          "storeys": [{ "floor": 128, "floor_panel": "metal" }],
-          "links": [
-            { "link": "flight", "origin": [-40, 104, 0], "yaw": 180 },
-            { "link": "rungs", "origin": [-216, 30, 0], "yaw": 0 } ] }"#,
-    );
+    let storeys = r#"[
+      { "floor": 0, "ceiling": 120, "ceiling_panel": "wood",
+        "rooms": [{ "id": "low", "min": [-216, 0], "max": [-16, 128],
+                    "fixtures": [{ "fixture": "lamp", "surface": "ceiling" }] }],
+        "links": [
+          { "link": "flight", "origin": [-40, 104, 0], "yaw": 180 },
+          { "link": "rungs", "origin": [-216, 30, 0], "yaw": 0 } ] },
+      { "floor": 128, "ceiling": 256, "floor_panel": "metal",
+        "rooms": [{ "id": "high", "min": [-216, 0], "max": [-16, 128] }] } ]"#;
+    let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -545,39 +552,100 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
         face("metal/m", 128.) && face("wood/w", 120.),
         "storey panels"
     );
-    // The -y wall: lit below the slab by the lamp, ambient above it.
-    let page = world.lightmaps.len() - 1;
-    let wall = world
-        .surfaces
-        .iter()
-        .find(|s| s.lightmap == Some(page) && s.vertices.iter().all(|v| v.position.y == 0.))
-        .unwrap();
-    let lo = wall
-        .vertices
-        .iter()
-        .min_by(|a, b| (a.position.x + a.position.z).total_cmp(&(b.position.x + b.position.z)))
-        .unwrap();
-    let hi = wall
-        .vertices
-        .iter()
-        .max_by(|a, b| (a.position.x + a.position.z).total_cmp(&(b.position.x + b.position.z)))
-        .unwrap();
-    let lightmap = &world.lightmaps[page];
-    let light = |x: f32, z: f32| {
-        let t = Vec2::new(
-            (x - lo.position.x) / (hi.position.x - lo.position.x),
-            (z - lo.position.z) / (hi.position.z - lo.position.z),
-        );
-        let uv = lo.light_uv + (hi.light_uv - lo.light_uv) * t;
-        let (u, v) = (
-            (uv.x * lightmap.width as f32) as usize,
-            (uv.y * lightmap.height as f32) as usize,
-        );
-        half_to_f32(lightmap.rgba[(v * lightmap.width as usize + u) * 4])
-    };
-    let (below, above) = (light(-116., 96.), light(-116., 200.));
+    // The -y walls: lit below the slab by the lamp, ambient above it.
+    let (below, above) = (
+        wall_light(&world, 0., -116., 96.),
+        wall_light(&world, 0., -116., 200.),
+    );
     assert!(
         below > above * 2. && above < 0.15,
         "{below} below vs {above} above"
     );
+}
+
+/// The baked red light at `(x, z)` on the baked wall in the plane `y`.
+fn wall_light(world: &World, y: f32, x: f32, z: f32) -> f32 {
+    let wall = world
+        .surfaces
+        .iter()
+        .filter(|s| s.lightmap.is_some() && s.vertices.iter().all(|v| v.position.y == y))
+        .find(|s| {
+            let (lo, hi) = s
+                .vertices
+                .iter()
+                .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
+                    let p = Vec2::new(v.position.x, v.position.z);
+                    (lo.min(p), hi.max(p))
+                });
+            (lo.x..=hi.x).contains(&x) && (lo.y..=hi.y).contains(&z)
+        })
+        .unwrap();
+    let key = |v: &&Vertex| v.position.x + v.position.z;
+    let lo = wall
+        .vertices
+        .iter()
+        .min_by(|a, b| key(a).total_cmp(&key(b)))
+        .unwrap();
+    let hi = wall
+        .vertices
+        .iter()
+        .max_by(|a, b| key(a).total_cmp(&key(b)))
+        .unwrap();
+    let lightmap = &world.lightmaps[wall.lightmap.unwrap()];
+    let t = Vec2::new(
+        (x - lo.position.x) / (hi.position.x - lo.position.x),
+        (z - lo.position.z) / (hi.position.z - lo.position.z),
+    );
+    let uv = lo.light_uv + (hi.light_uv - lo.light_uv) * t;
+    let (u, v) = (
+        (uv.x * lightmap.width as f32) as usize,
+        (uv.y * lightmap.height as f32) as usize,
+    );
+    half_to_f32(lightmap.rgba[(v * lightmap.width as usize + u) * 4])
+}
+
+/// Two rooms of a storey across an 8-unit wall gap, joined by a door: both walls open over the
+/// doorway, a lintel and a threshold stay, the gap gets a sill, and the door leaf stands in the
+/// middle of the gap facing the first room. A door between rooms that do not meet is rejected.
+#[test]
+fn rooms_of_a_storey_are_joined_by_a_door() {
+    let mut descriptors = PANELS.to_vec();
+    descriptors.extend([
+        r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
+        r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
+    ]);
+    let storeys = r#"[{ "floor": 0, "ceiling": 256,
+        "rooms": [
+          { "id": "room", "min": [-216, 0], "max": [-16, 128] },
+          { "id": "next", "min": [-216, -100], "max": [-16, -8] } ],
+        "doors": [{ "opening": "d", "rooms": ["room", "next"], "at": -100 }] }]"#;
+    let map = map_with(&format!("[{FACADE}]"), storeys);
+    let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let boxes: Vec<Aabb> = world.brushes.iter().filter_map(Aabb::of_brush).collect();
+    let solid_at = |p: Vec3| {
+        boxes
+            .iter()
+            .any(|b| b.min.cmplt(p).all() && p.cmplt(b.max).all())
+    };
+    assert!(!solid_at(Vec3::new(-100., -4., 50.)), "doorway");
+    assert!(solid_at(Vec3::new(-100., -4., 150.)), "lintel");
+    assert!(solid_at(Vec3::new(-150., -4., 50.)), "wall beside the door");
+    assert!(solid_at(Vec3::new(-100., -4., -4.)), "threshold");
+    let sill = world.surfaces.iter().any(|s| {
+        s.vertices
+            .iter()
+            .all(|v| v.position.z == 0. && (-8. ..=0.).contains(&v.position.y))
+    });
+    assert!(sill, "sill across the gap");
+    let door = world
+        .entities
+        .iter()
+        .find(|e| e.class() == "prop_door_rotating")
+        .unwrap();
+    assert_eq!(door.get("origin"), Some("-122 -4 50"));
+    assert_eq!(door.get("angles"), Some("0 270 0"));
+    let apart = map.replace(r#""max": [-16, -8]"#, r#""max": [-16, -40]"#);
+    assert!(MapExtensions::parse(&descriptors, &[&apart]).is_err());
 }

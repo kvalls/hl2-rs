@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-18 — Map extensions: buildings of storeys of rooms, doors between rooms
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Map files now list `buildings`, each with its room kit, facades and storeys. A storey has floor and ceiling heights, panels, `rooms` (2D footprints and fixtures), `doors` between rooms, and `links`.
+  - New `building.rs` replaces `storeys.rs`. Every room is a shell with holes from:
+    - facades (a wall in the facade's inner plane, which gets no slab);
+    - interior doors;
+    - stair and ladder cutouts.
+  - Cutout edges along a wall get wall faces, so the gap between storeys stays closed.
+  - Interior doors: holes in both walls, lintel, reveals, a sill and a threshold, and the opening's entities facing the first room.
+  - Load checks moved to `check.rs`; they reject a door between rooms that do not meet and a link standing in no room. `placed::place_opening` is shared with interior doors.
+  - Plaza building: rooms `hall`, `front` and `side`, and `attic`. `side` (y -1120..-936) is on the 2nd storey to the left as seen from the plaza, behind a `door.plain` at x -3200.
+  - Checked in the installed map first: y -1312..-929 west of the facade has no brushes at z 192..312, and the facade's own brush there ends at x -3104.
+- Why — Owner request: a building → storeys → rooms structure, and a second 2nd-storey room linked by a door, to the left from the plaza.
+- Tested how:
+  - `cargo test -p hl2-map-extensions -- --include-ignored`: 15 tests. Existing tests were moved to the new layout. The new door test checks the doorway, lintel, wall, threshold, sill, the door's origin and angles, and that a door between distant rooms is rejected.
+  - Installed map: 184 edits, surfaces 566 → 676, brushes 1913 → 1972.
+  - Packaged macOS movement scripts:
+    - the closed door stops the player at y -910; after `use` the player walks to y -1104 in the side room;
+    - stairs still reach z 192, and the ladder still reaches z 321 and steps off at z 320.
+  - Captures: both sides of the door, the 1st storey and the wall lamp.
+  - The first build showed an 8-unit bright slot along the wall over the stairwell: per-storey walls left the gap between storeys open at cutouts on walls. Fixed with wall faces there.
+- Performance — Load-time CPU work only; set aside by the owner for this proof of concept.
+- Still broken or **not tested**:
+  - The side room has no windows or lamp, so it shows ambient light only.
+  - Door swing direction is chosen by the door entity at use time.
+  - No railings.
+  - Windows and the replay suite are **not tested**.
+- Next — Windows for the side room from the south facade's painted windows.
+
 ## 2026-12-18 — Map extensions: storeys, stairs and ladders
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

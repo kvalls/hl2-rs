@@ -3,13 +3,14 @@
 //!
 //! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
 
+mod building;
+mod check;
 mod compose;
 mod fixtures;
 pub mod format;
 pub mod geometry;
 mod links;
 mod placed;
-mod storeys;
 #[cfg(test)]
 mod tests;
 
@@ -177,25 +178,8 @@ impl MapExtensions {
             })
             .collect::<Result<Vec<_>, _>>()?;
         for map in &maps {
-            for room in &map.rooms {
-                check_room(room, &catalog)?;
-            }
-            for facade in &map.facades {
-                for door in &facade.placed {
-                    catalog
-                        .opening(&door.opening)
-                        .ok_or(format!("{}: unknown opening {}", facade.id, door.opening))?;
-                }
-                if let Some(glass) = &facade.glass {
-                    catalog
-                        .glass(glass)
-                        .ok_or(format!("{}: unknown glass {glass}", facade.id))?;
-                }
-                if !facade.openings_px.is_empty() && facade.texture_px.is_none() {
-                    return Err(format!("{}: openings_px needs texture_px", facade.id));
-                }
-                geometry::Facing::parse(&facade.normal)
-                    .ok_or(format!("{}: bad normal {}", facade.id, facade.normal))?;
+            for building in &map.buildings {
+                check::building(building, &catalog)?;
             }
         }
         Ok(Self { catalog, maps })
@@ -213,58 +197,4 @@ impl WorldExtension for MapExtensions {
             .map(|m| compose::apply(m, &self.catalog, world))
             .sum()
     }
-}
-
-/// A room's references and storey layout: kits exist, floors rise inside the room, links are
-/// stairs or ladders turned by a multiple of 90 and climb to a storey above their foot.
-fn check_room(room: &format::Room, catalog: &Catalog) -> Result<(), String> {
-    catalog
-        .room(&room.room)
-        .ok_or(format!("{}: unknown room kit {}", room.id, room.room))?;
-    let fixtures = room
-        .fixtures
-        .iter()
-        .chain(room.storeys.iter().flat_map(|s| &s.fixtures));
-    for f in fixtures {
-        catalog
-            .fixture(&f.fixture)
-            .ok_or(format!("{}: unknown fixture {}", room.id, f.fixture))?;
-    }
-    let panels = room
-        .storeys
-        .iter()
-        .flat_map(|s| [&s.floor_panel, &s.ceiling_panel]);
-    for panel in panels.chain([&room.ceiling_panel]).flatten() {
-        catalog
-            .panel(panel)
-            .ok_or(format!("{}: unknown panel {panel}", room.id))?;
-    }
-    let mut below = room.min[2];
-    for storey in &room.storeys {
-        if storey.floor <= below || storey.floor >= room.max[2] {
-            return Err(format!(
-                "{}: storey floor {} out of order",
-                room.id, storey.floor
-            ));
-        }
-        below = storey.floor;
-    }
-    for link in &room.links {
-        if catalog.stairs(&link.link).is_none() && catalog.ladder(&link.link).is_none() {
-            return Err(format!(
-                "{}: unknown stairs or ladder {}",
-                room.id, link.link
-            ));
-        }
-        if link.yaw.rem_euclid(90.) != 0. {
-            return Err(format!(
-                "{}: {} yaw must be a multiple of 90",
-                room.id, link.link
-            ));
-        }
-        if !room.storeys.iter().any(|s| s.floor > link.origin[2]) {
-            return Err(format!("{}: {} has no storey above it", room.id, link.link));
-        }
-    }
-    Ok(())
 }

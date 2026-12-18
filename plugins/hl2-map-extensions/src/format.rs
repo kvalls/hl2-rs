@@ -164,9 +164,59 @@ pub struct MapExtension {
     pub game: String,
     pub map: String,
     #[serde(default)]
+    pub buildings: Vec<Building>,
+}
+
+/// A house: the facades cut into the map's building and the storeys of rooms behind them,
+/// built from one room kit (walls, reveals, default floor and ceiling, ambient light, slabs).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Building {
+    pub id: String,
+    pub kit: String,
+    #[serde(default)]
     pub facades: Vec<Facade>,
     #[serde(default)]
+    pub storeys: Vec<Storey>,
+}
+
+/// One storey from its floor to its ceiling height (the gap to the next storey's floor is the
+/// slab between them), with the panels its rooms use (the kit's floor and ceiling if omitted),
+/// its rooms, the doors between them, and the stairs and ladders up to the next storey.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Storey {
+    pub floor: f32,
+    pub ceiling: f32,
+    #[serde(default)]
+    pub floor_panel: Option<String>,
+    #[serde(default)]
+    pub ceiling_panel: Option<String>,
+    #[serde(default)]
     pub rooms: Vec<Room>,
+    #[serde(default)]
+    pub doors: Vec<InteriorDoor>,
+    #[serde(default)]
+    pub links: Vec<PlacedLink>,
+}
+
+/// A room: its footprint `[x, y]` on its storey, and its fixtures.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Room {
+    pub id: String,
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    #[serde(default)]
+    pub fixtures: Vec<RoomFixture>,
+}
+
+/// An `Opening` descriptor between two rooms of a storey that face each other across one wall
+/// gap: `at` is the opening's centre along that wall (a world coordinate), its sill the floor.
+/// Its entities face the first room, as a facade door faces the street: a door opens into the
+/// second.
+#[derive(Clone, Debug, Deserialize)]
+pub struct InteriorDoor {
+    pub opening: String,
+    pub rooms: [String; 2],
+    pub at: f32,
 }
 
 /// A wall face whose texture shows windows or doors as pixels; recognized openings are cut through.
@@ -196,8 +246,6 @@ pub struct Facade {
     /// Glass descriptor filling every recognized opening (`openings_px`).
     #[serde(default)]
     pub glass: Option<String>,
-    /// Room the openings look into.
-    pub room: Option<String>,
 }
 
 /// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
@@ -206,40 +254,6 @@ pub struct Facade {
 pub struct PlacedOpening {
     pub opening: String,
     pub at: [f32; 2],
-}
-
-/// A room placed behind a facade, built from a room kit.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Room {
-    pub id: String,
-    pub room: String,
-    pub min: [f32; 3],
-    pub max: [f32; 3],
-    #[serde(default)]
-    pub fixtures: Vec<RoomFixture>,
-    /// Panel for the first storey's ceiling when the room has storeys above it.
-    #[serde(default)]
-    pub ceiling_panel: Option<String>,
-    #[serde(default)]
-    pub storeys: Vec<Storey>,
-    #[serde(default)]
-    pub links: Vec<PlacedLink>,
-}
-
-/// One storey above a room's first: its floor height (the top of the slab under it) and what
-/// it holds. The first storey starts at the room's floor and keeps the room's own `fixtures`.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Storey {
-    pub floor: f32,
-    /// Panel for this storey's floor (the top of the slab under it); the kit's floor if omitted.
-    #[serde(default)]
-    pub floor_panel: Option<String>,
-    /// Panel for this storey's ceiling (the underside of the slab above it); the top storey
-    /// keeps the kit's ceiling.
-    #[serde(default)]
-    pub ceiling_panel: Option<String>,
-    #[serde(default)]
-    pub fixtures: Vec<RoomFixture>,
 }
 
 /// A flight of solid steps from one storey to the next. The step count follows from the
@@ -285,9 +299,9 @@ pub struct LadderKit {
     pub top_dismounts: Vec<[f32; 3]>,
 }
 
-/// A stairs or ladder descriptor placed in a room: its foot (world coordinates, at floor
+/// A stairs or ladder descriptor placed on a storey: its foot (world coordinates, at floor
 /// height; a ladder's against the wall) and the yaw it climbs toward or faces, a multiple of
-/// 90. It climbs to the next storey's floor above its foot.
+/// 90. It climbs to the next storey's floor.
 #[derive(Clone, Debug, Deserialize)]
 pub struct PlacedLink {
     pub link: String,

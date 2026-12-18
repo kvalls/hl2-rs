@@ -2,12 +2,11 @@
 //! brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
-use crate::format::{Facade, MapExtension, Panel, Room};
-use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus, triangle_minus_rect};
+use crate::building::FacadeCut;
+use crate::format::{Building, Facade, MapExtension, Panel};
+use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_minus_rect};
 use glam::{Vec2, Vec3};
 use modkit_core::{OpenedRegion, Surface, Vertex, World};
-
-const SOLID: u32 = 1;
 
 /// Openings of one facade in its tangent plane, and the depth they go through.
 struct Cut {
@@ -19,18 +18,24 @@ struct Cut {
 }
 
 pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize {
+    ext.buildings
+        .iter()
+        .map(|b| apply_building(b, catalog, world))
+        .sum()
+}
+
+/// Cuts a building's facades, then builds its storeys of rooms behind them.
+fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> usize {
+    let Some(kit) = catalog.room(&building.kit) else {
+        return 0;
+    };
+    let reveal = catalog.panel(&kit.reveal);
     let mut edits = 0;
-    let mut room_holes: Vec<(String, Cut)> = Vec::new();
-    for facade in &ext.facades {
+    let mut cuts = Vec::new();
+    for facade in &building.facades {
         let Some(cut) = plan_cut(facade, catalog, world) else {
             continue;
         };
-        let reveal = facade
-            .room
-            .as_deref()
-            .and_then(|r| ext.rooms.iter().find(|room| room.id == r))
-            .and_then(|room| catalog.room(&room.room))
-            .and_then(|kit| catalog.panel(&kit.reveal));
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
         edits += crate::placed::place(facade, (cut.facing, cut.depth), catalog, world);
@@ -49,32 +54,31 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize 
         if let Some(panel) = reveal {
             edits += line_openings(&cut, panel, world);
         }
-        if let Some(room) = &facade.room {
-            room_holes.push((room.clone(), cut));
-        }
+        cuts.push(cut);
     }
-    for room in &ext.rooms {
-        let cuts: Vec<&Cut> = room_holes
-            .iter()
-            .filter(|(id, _)| *id == room.id)
-            .map(|(_, c)| c)
-            .collect();
-        let start = world.surfaces.len();
-        edits += build_room(room, catalog, &cuts, world);
-        if let Some(kit) = catalog.room(&room.room) {
-            edits += crate::storeys::build(room, kit, catalog, start, world);
-        }
-        // A room reads the map's leaf data outside its first opening.
-        if let Some(anchor) = cuts
-            .first()
-            .and_then(|c| c.holes.first().map(|&h| outside(c, h)))
-        {
-            world.opened.push(OpenedRegion {
-                min: Vec3::from(room.min),
-                max: Vec3::from(room.max),
-                anchor,
-            });
-        }
+    let facades: Vec<FacadeCut> = cuts
+        .iter()
+        .map(|c| FacadeCut {
+            facing: c.facing,
+            inner: if c.facing.sign > 0. {
+                c.depth.0
+            } else {
+                c.depth.1
+            },
+            holes: &c.holes,
+        })
+        .collect();
+    edits += crate::building::build(building, kit, &facades, catalog, world);
+    // The rooms read the map's leaf data outside the building's first opening.
+    let anchor = cuts
+        .first()
+        .and_then(|c| c.holes.first().map(|&h| outside(c, h)));
+    if let (Some(b), Some(anchor)) = (crate::building::bounds(building), anchor) {
+        world.opened.push(OpenedRegion {
+            min: b.min,
+            max: b.max,
+            anchor,
+        });
     }
     edits
 }
@@ -350,75 +354,4 @@ fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
         }
     }
     cut.holes.len() * 4
-}
-
-/// Floor, ceiling and walls of a room (faces inward, slabs outward); the wall against a facade
-/// keeps the facade's openings and no slab (the facade's own brushes close it).
-fn build_room(room: &Room, catalog: &Catalog, cuts: &[&Cut], world: &mut World) -> usize {
-    let Some(kit) = catalog.room(&room.room) else {
-        return 0;
-    };
-    let inner = Aabb {
-        min: Vec3::from_array(room.min),
-        max: Vec3::from_array(room.max),
-    };
-    let mut edits = 0;
-    for axis in 0..3 {
-        for sign in [1f32, -1.] {
-            // `sign` is the face's inward normal: +1 for the low side of the box.
-            let at = if sign > 0. {
-                inner.min[axis]
-            } else {
-                inner.max[axis]
-            };
-            let panel_id = match (axis, sign > 0.) {
-                (2, true) => &kit.floor,
-                (2, false) => &kit.ceiling,
-                _ => &kit.walls,
-            };
-            let Some(panel) = catalog.panel(panel_id) else {
-                continue;
-            };
-            let facing = Facing { axis, sign };
-            // Every facade cut facing into this wall (windows and doors) opens it.
-            let against: Vec<&&Cut> = cuts
-                .iter()
-                .filter(|c| c.facing.axis == axis && c.facing.sign == -sign)
-                .collect();
-            let (x, y) = facing.tangents();
-            let outer = Rect {
-                min: Vec2::new(inner.min[x], inner.min[y]),
-                max: Vec2::new(inner.max[x], inner.max[y]),
-            };
-            let holes: Vec<Rect> = against
-                .iter()
-                .flat_map(|c| c.holes.iter())
-                .map(|h| Rect {
-                    min: h.min.max(outer.min),
-                    max: h.max.min(outer.max),
-                })
-                .filter(|h| h.min.cmplt(h.max).all())
-                .collect();
-            for rect in rect_minus(outer, &holes) {
-                world
-                    .surfaces
-                    .push(quad(&panel.material, facing, at, rect, panel.repeat));
-                edits += 1;
-            }
-            if against.is_empty() && panel.thickness > 0. {
-                let mut slab = inner;
-                if sign > 0. {
-                    (slab.min[axis], slab.max[axis]) = (at - panel.thickness, at);
-                } else {
-                    (slab.min[axis], slab.max[axis]) = (at, at + panel.thickness);
-                }
-                world.brushes.push(slab.brush(SOLID));
-                world
-                    .brush_side_materials
-                    .push(vec![panel.material.to_ascii_lowercase(); 6]);
-                edits += 1;
-            }
-        }
-    }
-    edits
 }

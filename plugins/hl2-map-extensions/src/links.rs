@@ -1,10 +1,10 @@
 //! Stairs and ladders between storeys, each with the cutout it needs in the slab it passes.
 
 use crate::Catalog;
+use crate::building::{Cutout, rect_of};
 use crate::format::{LadderKit, Panel, PlacedLink, StairsKit};
 use crate::geometry::{Aabb, Facing, box_face};
 use crate::placed::entity;
-use crate::storeys::{Cutout, Level, rect_of};
 use glam::Vec3;
 use modkit_core::{Entity, Surface, World};
 
@@ -15,10 +15,11 @@ const HULL: f32 = 32.;
 /// The ladder line's top ends this far above the floor it reaches.
 const LADDER_TOP: f32 = 2.;
 
-/// Where a link is built: its name, the room's storeys and the room's inner box.
-pub struct Site<'a> {
+/// Where a link is built: its name, the slab it passes (its storey's ceiling and the next
+/// storey's floor) and the inner box of the room its foot stands in.
+pub struct Site {
     pub name: String,
-    pub levels: &'a [Level<'a>],
+    pub span: (f32, f32),
     pub bounds: Aabb,
 }
 
@@ -64,15 +65,7 @@ pub fn place(
     cutouts: &mut Vec<Cutout>,
 ) -> usize {
     let frame = Frame::new(link);
-    // The slab passed: the underside of the storey below and the floor above.
-    let Some(span) = site
-        .levels
-        .windows(2)
-        .find(|w| w[1].inner.min.z > frame.origin.z + 0.5)
-        .map(|w| (w[0].inner.max.z, w[1].inner.min.z))
-    else {
-        return 0;
-    };
+    let span = site.span;
     if let Some(kit) = catalog.stairs(&link.link) {
         return stairs(kit, (&frame, site, span), catalog, world, cutouts);
     }

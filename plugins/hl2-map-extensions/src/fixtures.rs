@@ -4,10 +4,10 @@
 //! room's slabs, much as a map compiler does for its rooms.
 
 use crate::Catalog;
+use crate::building::Level;
 use crate::format::{LampLight, RoomFixture};
 use crate::geometry::{Aabb, Facing};
 use crate::placed::entity;
-use crate::storeys::Level;
 use glam::{Vec2, Vec3};
 use modkit_core::{Entity, Lightmap, Surface, World};
 use std::ops::Range;
