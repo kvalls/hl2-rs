@@ -5,6 +5,7 @@ pub mod bevy;
 mod chat_mode;
 pub mod commands;
 pub mod console_editing;
+pub mod geometry;
 pub mod objectives;
 pub mod overlay;
 pub mod perf_record;

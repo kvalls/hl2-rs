@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-18 — Screenshot geometry, `debug_pick` and the `debug_geometry` overlay
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core (`hl2-bevy`), the small hook the owner approved:
+    - `screenshot` reserves its numbered file when asked (not when written) and calls `RuntimeExtension::screenshot(context, Shot{path, size, camera})`.
+    - `WorldView` (origin, Source view axes, vertical fov) is built from the world camera; the HUD keeps this frame's as `Hud::world_view`.
+  - `hl2-debug` (new edge to `hl2-map-edit`, owner-approved 2026-12-18):
+    - `geometry`: the engine-free dump (camera, crosshair hit, up to 48 brushes in view with bounds, contents, image rectangle and per-side material, face and repeat), pixel/ray projection, picking and the overlay outlines (box edges cut at the near plane).
+    - Every `screenshot` writes `<shot>.json` beside the PNG on a thread; `debug_pick <x> <y>` names the brush a pixel of the last shot shows; `debug_geometry 0|1|2` outlines the crosshair brush with a label (2: also brushes within 384 units).
+  - `hl2-map-edit`:
+    - `Picker` gathers brush boxes once and skips brushes a ray cannot reach before the full plane sweep; `hit` uses it.
+    - Side lookup no longer clones every triangle of the map: 0.87 ms to 0.15 ms per brush on d1_trainstation_02.
+    - `command::info` names how the hit was aimed.
+- Why — Owner request: reading positions off screenshots was guesswork; a geometry file per shot and an in-game brush overlay make them exact. Debug helpers live in `hl2-debug`, not the map plugins.
+- Tested how:
+  - `cargo test -p hl2-debug --features bevy`: projection round trip, dump contents (hidden brush left out), pick, outlines per mode and cut at the camera.
+  - `cargo test -p hl2-map-edit`: 15 tests.
+  - Clippy clean on hl2-bevy, hl2-debug, hl2-map-edit and hl2-map-extensions.
+  - Owned map, release build, Apple M1 Pro (`cargo test --release -p hl2-debug --lib owned_map -- --ignored`), station hallway camera: overlay mode 1 0.18 ms, mode 2 0.23 ms per frame (only while on), dump 8.5 ms per screenshot (48 ms before the picker and the side-lookup fix).
+  - Live, `--background` instance on d1_trainstation_02 at `setpos -3380 -900 0; setang 10 30 0`:
+    - the dump's crosshair (brush 1932, side -y at -3234.6 -816 34.4) matched `debug_pick 640 360` and the image;
+    - `debug_geometry 2` drew the gold outline on the wall pillar it names and blue ones on the nearby brushes, labels kept below the F1 panel.
+- Still **not tested** — Windows and Linux; the dump at other resolutions and fields of view (unit-tested projection only); labels can overlap when brushes crowd.
+
 ## 2026-12-18 — Brush commands at the crosshair: `@look`, `grid`, `map_ext materials`, load queue
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -28,6 +28,11 @@ pub enum Request {
     GetposFeet,
     NpcDump(NpcDumpQuery),
     MapDump(MapDumpQuery),
+    /// What a pixel of the last screenshot shows.
+    DebugPick([f32; 2]),
+    /// The geometry overlay: 0 off, 1 the brush under the crosshair, 2 also the brushes near it;
+    /// none prints it.
+    DebugGeometry(Option<u8>),
     AgentResume,
     AgentRestoreEquipment(crate::agent::equipment::Equipment),
     AgentCaption(String),
@@ -35,7 +40,10 @@ pub enum Request {
     AiEnable(Option<bool>),
     SpawnAt(SpawnAt),
     OnMapLoaded(Option<String>),
-    Caption { line: String, objective: bool },
+    Caption {
+        line: String,
+        objective: bool,
+    },
     Objectives(crate::objectives::command::Command),
     PerfRecord(crate::perf_record::Command),
 }
@@ -251,6 +259,24 @@ const fn getpos_feet_spec<C: Host>() -> Spec<C> {
     )
 }
 
+const fn debug_pick_spec<C: Host>() -> Spec<C> {
+    command(
+        "debug_pick",
+        "debug_pick <x> <y>: the brush a pixel of the last screenshot shows (its bounds, sides, materials, texture repeat and the point)",
+        &[Arg::Free, Arg::Free],
+        debug_pick,
+    )
+}
+
+const fn debug_geometry_spec<C: Host>() -> Spec<C> {
+    command(
+        "debug_geometry",
+        "debug_geometry [0|1|2]: outline the brush under the crosshair with a label (1), and the brushes near it (2)",
+        &[Arg::Values(&["0", "1", "2"])],
+        debug_geometry,
+    )
+}
+
 const fn npc_dump_spec<C: Host>() -> Spec<C> {
     command(
         "npc_dump",
@@ -260,7 +286,7 @@ const fn npc_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 21] {
+pub const fn specs<C: Host>() -> [Spec<C>; 23] {
     [
         command(
             "viewmodel_debug_mode",
@@ -296,6 +322,8 @@ pub const fn specs<C: Host>() -> [Spec<C>; 21] {
         getpos_feet_spec::<C>(),
         map_dump_spec::<C>(),
         npc_dump_spec::<C>(),
+        debug_pick_spec::<C>(),
+        debug_geometry_spec::<C>(),
         command(
             "spawn_at",
             "spawn_at <class> pos <x> <y> <z> [pos <x> <y> <z> ...] [targetname name] [model path] [additionalequipment weapon] [clearance ground|air]: one spawn per pos, up to 32",
@@ -459,6 +487,32 @@ fn ui_dump<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcom
 
 /// `getpos_feet`: the feet-origin twin of retail `getpos`, for copying into a plan's
 /// `setpos` without the eye-height lift.
+fn debug_pick<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    let [x, y] = args else {
+        return Err(spec.usage());
+    };
+    let number = |v: &str| parse::<f32>(v).ok().filter(|v| v.is_finite() && *v >= 0.);
+    match (number(x), number(y)) {
+        (Some(x), Some(y)) => Ok(Some(C::effect(Request::DebugPick([x, y])))),
+        _ => Err(spec.usage()),
+    }
+}
+
+fn debug_geometry<C: Host>(
+    _console: &mut C,
+    spec: &Spec<C>,
+    args: &[String],
+) -> Outcome<C::Effect> {
+    match args {
+        [] => Ok(Some(C::effect(Request::DebugGeometry(None)))),
+        [mode] => match parse::<u8>(mode) {
+            Ok(mode @ 0..=2) => Ok(Some(C::effect(Request::DebugGeometry(Some(mode))))),
+            _ => Err(spec.usage()),
+        },
+        _ => Err(spec.usage()),
+    }
+}
+
 fn getpos_feet<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     if args.is_empty() {
         Ok(Some(C::effect(Request::GetposFeet)))

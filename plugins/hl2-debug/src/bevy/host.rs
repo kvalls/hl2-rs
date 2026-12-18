@@ -53,6 +53,8 @@ pub struct State {
     on_map_loaded: Option<String>,
     /// A gameplay (not menu background) map is loaded: the next successful load replaces it.
     gameplay_map: bool,
+    /// `<shot>.json` beside screenshots, `debug_pick` and `debug_geometry`.
+    geometry: crate::bevy::geometry::Geometry,
 }
 type PropListing =
     std::sync::Arc<std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>>>;
@@ -216,6 +218,10 @@ impl RuntimeExtension for State {
                     yaw.to_degrees(),
                 ));
             }
+            crate::commands::Request::DebugPick(pixel) => {
+                self.geometry.pick(context.gameplay.as_deref(), ui, pixel)
+            }
+            crate::commands::Request::DebugGeometry(mode) => self.geometry.set_mode(ui, mode),
             crate::commands::Request::MapDump(query) => {
                 super::map_dump::dump(context.simulation, context.gameplay.as_deref(), ui, query)
             }
@@ -272,6 +278,9 @@ impl RuntimeExtension for State {
     }
     fn ui_before(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         self.before_ui(context, input);
+    }
+    fn screenshot(&mut self, context: &mut Context<'_>, shot: &hl2_bevy::extensions::Shot<'_>) {
+        self.geometry.screenshot(context, shot);
     }
     fn ui_after(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         self.after_ui(context, input);

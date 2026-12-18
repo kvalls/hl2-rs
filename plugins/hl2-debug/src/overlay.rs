@@ -120,6 +120,60 @@ impl OverlayPainter<'_> {
     pub fn draw_background_debug(&self, lines: &[String], top: f32) -> f32 {
         self.draw_debug_lines_panel(lines, top, lines.len())
     }
+
+    /// `debug_geometry`: brush box outlines and their labels over the world.
+    /// Labels stay below `top` (the developer panels).
+    pub fn draw_outlines(&self, outlines: &[crate::geometry::Outline], top: f32) {
+        // Far ones first, so the crosshair brush and its label end on top.
+        for outline in outlines.iter().rev() {
+            let (colour, width) = if outline.focus {
+                (Color::from_rgba(255, 200, 60, 255), 2.)
+            } else {
+                (Color::from_rgba(90, 200, 255, 170), 1.)
+            };
+            for &[a, b] in &outline.segments {
+                self.line(a, b, width, colour);
+            }
+            self.label(outline, colour, top);
+        }
+    }
+
+    fn line(&self, a: Vec2, b: Vec2, width: f32, colour: Color) {
+        let side = (b - a).perp().normalize_or_zero() * (width / 2.);
+        self.canvas
+            .polygon([a - side, b - side, b + side, a + side].map(|p| (p, colour)));
+    }
+
+    fn label(&self, outline: &crate::geometry::Outline, colour: Color, top: f32) {
+        let Some(font) = self.font else {
+            return;
+        };
+        let (size, row) = if outline.focus {
+            (16., 19.)
+        } else {
+            (13., 15.)
+        };
+        let width = outline
+            .label
+            .iter()
+            .map(|line| font.width(line, size))
+            .fold(0., f32::max);
+        let height = row * outline.label.len() as f32 + 6.;
+        let screen = vec2(self.canvas.width(), self.canvas.height());
+        // Kept on the image: a label near the right or bottom edge moves in.
+        let at = outline
+            .anchor
+            .min(screen - vec2(width + 12., height))
+            .max(vec2(0., top));
+        let backing = Color::new(0.025, 0.045, 0.07, 0.8);
+        self.canvas
+            .rectangle(at.x, at.y, width + 12., height, backing);
+        for (row_index, line) in outline.label.iter().enumerate() {
+            let colour = if row_index == 0 { colour } else { WHITE };
+            let baseline = at + vec2(6., row * (row_index + 1) as f32);
+            font.draw_baseline(line, baseline, size, 1., colour);
+        }
+    }
 }
 
 /// Snapshot for F1. The host chooses which diagnostics to sample.

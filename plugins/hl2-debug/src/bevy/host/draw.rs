@@ -44,6 +44,11 @@ impl State {
                 bodies: sim.physics.bodies.len(),
             });
         }
+        // Brush outlines go under the panels, their labels below them (as last drawn).
+        let view = hud.world_view();
+        let top = self.overlay_bottom;
+        self.geometry
+            .draw(&game.world, &ui.source, view, [width, height], top);
         // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);

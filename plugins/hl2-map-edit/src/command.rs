@@ -196,6 +196,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
         Command::Grid(units) => Outcome::Grid(*units),
         Command::Info(t) => {
             let hit = matches!(t, Target::Look).then(|| look().ok()).flatten();
+            let hit = hit.map(|hit| (hit, "under the crosshair"));
             Outcome::Report(info(world, index(world, t, ray)?, hit))
         }
         Command::Add {
@@ -344,12 +345,13 @@ pub fn summary(world: &World, index: usize) -> String {
     }
 }
 
-/// The summary, then one line per side; with a hit, where it was.
-pub fn info(world: &World, index: usize, hit: Option<brush::Hit>) -> Vec<String> {
+/// The summary, then one line per side; with a hit, where it was (`at` names how it was
+/// aimed: "under the crosshair", "at that pixel").
+pub fn info(world: &World, index: usize, hit: Option<(brush::Hit, &str)>) -> Vec<String> {
     let mut lines = vec![summary(world, index)];
-    if let Some(hit) = hit {
+    if let Some((hit, at)) = hit {
         lines.push(format!(
-            "  under the crosshair: side {} at {:.1} {:.1} {:.1}, {:.0} units away",
+            "  {at}: side {} at {:.1} {:.1} {:.1}, {:.0} units away",
             side_name(facing_of(hit.normal)),
             hit.point.x,
             hit.point.y,

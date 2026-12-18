@@ -1,6 +1,7 @@
 //! Optional Bevy adapter; no dependency on the application host.
 pub mod agent;
 pub mod background;
+mod geometry;
 pub mod host;
 pub mod input;
 mod map_dump;

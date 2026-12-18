@@ -125,6 +125,35 @@ impl Aabb {
         }
         (min.is_finite() && max.is_finite()).then_some(Self { min, max })
     }
+    /// The box of a brush's axis-aligned planes alone, which holds the whole brush when it has
+    /// all six (compiled map brushes carry them as bevels); `None` when one is missing.
+    pub fn enclosing(brush: &Brush) -> Option<Self> {
+        let mut min = Vec3::splat(f32::NEG_INFINITY);
+        let mut max = Vec3::splat(f32::INFINITY);
+        for plane in &brush.planes {
+            let Some(axis) = (0..3).find(|&a| plane.normal[a].abs() > 0.999) else {
+                continue;
+            };
+            if plane.normal[axis] > 0. {
+                max[axis] = max[axis].min(plane.distance);
+            } else {
+                min[axis] = min[axis].max(-plane.distance);
+            }
+        }
+        (min.is_finite() && max.is_finite()).then_some(Self { min, max })
+    }
+    /// Where a ray (unit `direction`) enters the box, if it does before `limit`.
+    pub fn ray_entry(self, origin: Vec3, direction: Vec3, limit: f32) -> Option<f32> {
+        let inverse = direction.recip();
+        let (a, b) = ((self.min - origin) * inverse, (self.max - origin) * inverse);
+        // A zero direction component gives infinities (or NaN on a slab face, which max/min
+        // drop), which is the slab test's answer.
+        let (near, far) = (
+            a.min(b).max_element().max(0.),
+            a.max(b).min_element().min(limit),
+        );
+        (near <= far).then_some(near)
+    }
 }
 
 /// A 2D rectangle in a facing's tangent coordinates.

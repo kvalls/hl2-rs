@@ -254,8 +254,14 @@ pub struct Hud {
     diagnostic_font: Option<std::sync::Arc<source_ui::bitmap_text::BitmapFont>>,
     /// This frame's profiler status, when a profiler runs.
     profiling: Option<crate::performance::status::ProfilingSnapshot>,
+    /// The world camera this frame, for overlays drawn over world points.
+    world_view: Option<crate::extensions::WorldView>,
 }
 impl Hud {
+    /// The world camera of this frame, in Source axes; the HUD canvas covers its image.
+    pub fn world_view(&self) -> Option<crate::extensions::WorldView> {
+        self.world_view
+    }
     pub fn profiling(&self) -> Option<crate::performance::status::ProfilingSnapshot> {
         self.profiling
     }
@@ -296,6 +302,7 @@ impl Hud {
             timing: FrameTiming::default(),
             diagnostic_font,
             profiling: None,
+            world_view: None,
         }
     }
     pub fn bitmap_font(&self) -> Option<std::sync::Arc<source_ui::bitmap_text::BitmapFont>> {
@@ -419,6 +426,11 @@ type HudAssets<'w> = (
     ResMut<'w, Assets<HudMaterial>>,
     ResMut<'w, Assets<Mesh>>,
 );
+/// The window and the world camera.
+type HudViews<'w, 's> = (
+    Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    Query<'w, 's, (&'static GlobalTransform, &'static Projection), With<crate::FlyCamera>>,
+);
 type HudResources<'w> = (
     ResMut<'w, crate::ui_host::Console>,
     Res<'w, Time<Real>>,
@@ -503,7 +515,7 @@ pub fn present(
     mut hud: ResMut<Hud>,
     mut game: ResMut<crate::gameplay::Gameplay>,
     (mut ui, clock, mut sim, status, performance, profiling): HudResources,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    (windows, world_camera): HudViews,
     video_viewport: Option<Res<crate::video::VideoViewport>>,
     (mut images, mut materials, mut meshes): HudAssets,
     mut draws: DrawQuery,
@@ -541,6 +553,10 @@ pub fn present(
     }
     hud.observe_frame(clock.elapsed_secs_f64(), performance.as_deref());
     hud.profiling = profiling.map(|p| p.snapshot());
+    hud.world_view = world_camera
+        .single()
+        .ok()
+        .and_then(|(at, projection)| crate::extensions::WorldView::of(at, projection));
     ui.source.draw(clock.elapsed_secs_f64());
     sim.with_extensions(|extension, simulation| {
         extension.present(

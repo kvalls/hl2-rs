@@ -189,6 +189,31 @@ session helper uses it for greetings and for `--speaker <speaker> "say <message>
 The name labels the message in the console and captions. Plain remote `say` uses
 `Console`. Names are display labels supplied by the authenticated client.
 
+## Screenshot geometry and the geometry overlay
+
+With debug tools enabled, every `screenshot` writes `<shot>.json` beside the PNG (the
+image is the same name). The file holds:
+
+- the map, the image name and size;
+- the world camera that drew the image: origin, forward, right and up axes (Source axes)
+  and the vertical field of view, so any pixel turns into a ray and any point into a pixel;
+- the player's feet;
+- the brush under the crosshair: index, side (`+z`...), point and distance;
+- up to 48 brushes in view, nearest first, one per line: index, bounds, contents,
+  distance, image rectangle `[x0, y0, x1, y1]` (`partial` when part of it is behind the
+  camera) and, per side, its material, the material of the face drawn there when it
+  differs, and the texture repeat. A brush counts as in view when a ray through the centre
+  or a corner of its image rectangle meets it first, so thin slivers may be left out.
+
+`debug_pick <x> <y>` prints the brush a pixel of the last screenshot shows, with the same
+summary as `map_ext brush look`.
+
+`debug_geometry 1` outlines the brush under the crosshair in gold, with a label: its
+index, bounds and contents, the point aimed at, and each side's material, face and
+texture repeat. `debug_geometry 2` also outlines the brushes within 384 units in blue with
+their index. `debug_geometry 0` turns it off; with no argument it prints the mode.
+Outlines are boxes: a brush that is not axis-aligned gets its label only.
+
 ## Debug objectives (timed playtests)
 
 With debug tools enabled, run `objectives load cfg/playtest_14_12_26.json` in the

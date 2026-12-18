@@ -75,32 +75,73 @@ pub fn by_bounds(world: &World, b: Aabb) -> Option<usize> {
 
 /// The first brush with contents in `mask` along the ray `(origin, direction)`, within `range`.
 pub fn hit(world: &World, ray: (Vec3, Vec3), range: f32, mask: u32) -> Option<Hit> {
-    let (origin, direction) = ray;
-    let end = origin + direction.normalize_or_zero() * range;
-    let mut best: Option<Hit> = None;
-    for (index, brush) in world.brushes.iter().enumerate() {
-        if brush.planes.is_empty() || brush.contents & mask == 0 {
-            continue;
-        }
-        let trace = modkit_core::trace_brushes(
-            std::slice::from_ref(brush),
-            origin,
-            end,
-            Vec3::ZERO,
-            Vec3::ZERO,
-            mask,
-        );
-        let distance = trace.fraction * range;
-        if trace.fraction < 1. && !trace.start_solid && best.is_none_or(|b| distance < b.distance) {
-            best = Some(Hit {
-                brush: index,
-                distance,
-                normal: trace.normal,
-                point: origin + direction.normalize_or_zero() * distance,
-            });
-        }
+    Picker::new(world, mask).hit(ray, range)
+}
+
+/// Ray picks against a world's brushes, with each brush's box (padded for the trace's own
+/// epsilon) gathered once for many rays: most brushes are nowhere near a ray, and the box rules
+/// them out before the full plane sweep.
+pub struct Picker<'a> {
+    world: &'a World,
+    mask: u32,
+    /// Per brush: skipped (`None`), or its padded box when it has one.
+    boxes: Vec<Option<Option<Aabb>>>,
+}
+
+impl<'a> Picker<'a> {
+    pub fn new(world: &'a World, mask: u32) -> Self {
+        let boxes = world
+            .brushes
+            .iter()
+            .map(|brush| {
+                (!brush.planes.is_empty() && brush.contents & mask != 0).then(|| {
+                    Aabb::enclosing(brush).map(|b| Aabb {
+                        min: b.min - 1.,
+                        max: b.max + 1.,
+                    })
+                })
+            })
+            .collect();
+        Self { world, mask, boxes }
     }
-    best
+
+    /// The first brush along the ray `(origin, direction)` within `range`.
+    pub fn hit(&self, ray: (Vec3, Vec3), range: f32) -> Option<Hit> {
+        let (origin, direction) = (ray.0, ray.1.normalize_or_zero());
+        let end = origin + direction * range;
+        let mut best: Option<Hit> = None;
+        for (index, padded) in self.boxes.iter().enumerate() {
+            let Some(padded) = padded else {
+                continue;
+            };
+            let limit = best.map_or(range, |b| b.distance) + 1.;
+            if padded.is_some_and(|b| b.ray_entry(origin, direction, limit).is_none()) {
+                continue;
+            }
+            let brush = &self.world.brushes[index];
+            let trace = modkit_core::trace_brushes(
+                std::slice::from_ref(brush),
+                origin,
+                end,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                self.mask,
+            );
+            let distance = trace.fraction * range;
+            if trace.fraction < 1.
+                && !trace.start_solid
+                && best.is_none_or(|b| distance < b.distance)
+            {
+                best = Some(Hit {
+                    brush: index,
+                    distance,
+                    normal: trace.normal,
+                    point: origin + direction * distance,
+                });
+            }
+        }
+        best
+    }
 }
 
 /// Appends a box brush with `contents` and its six faces; returns its index.
@@ -401,9 +442,8 @@ fn side_face(world: &World, b: Aabb, facing: Facing) -> Option<(String, f32)> {
     let (a, c) = facing.tangents();
     world.surfaces.iter().find_map(|surface| {
         (0..surface.indices.len() / 3).find_map(|t| {
-            let tri =
-                [0, 1, 2].map(|k| surface.vertices[surface.indices[t * 3 + k] as usize].clone());
-            if !on_side(&tri, facing, at) || !touches(&tri, (a, c), rect) {
+            let tri = [0, 1, 2].map(|k| &surface.vertices[surface.indices[t * 3 + k] as usize]);
+            if !on_side(tri, facing, at) || !touches(tri, (a, c), rect) {
                 return None;
             }
             // Texture coordinates are affine in the tangent position on a planar face: solve
@@ -448,11 +488,12 @@ fn clip_surface(surface: &mut Surface, facing: Facing, at: f32, rect: Rect) -> V
     let mut inside = Vec::new();
     for t in 0..surface.indices.len() / 3 {
         let tri_indices = [0, 1, 2].map(|k| surface.indices[t * 3 + k]);
-        let tri = tri_indices.map(|i| surface.vertices[i as usize].clone());
-        if !on_side(&tri, facing, at) || !touches(&tri, tangents, rect) {
+        let refs = tri_indices.map(|i| &surface.vertices[i as usize]);
+        if !on_side(refs, facing, at) || !touches(refs, tangents, rect) {
             keep.extend(tri_indices);
             continue;
         }
+        let tri = refs.map(Vertex::clone);
         let cut = triangle_in_rect(tri.clone(), tangents, rect);
         if cut.is_empty() {
             keep.extend(tri_indices);
@@ -476,13 +517,13 @@ fn clip_surface(surface: &mut Surface, facing: Facing, at: f32, rect: Rect) -> V
 /// Whether a triangle lies on the plane `facing.axis = at` and faces `facing`. Judged by the
 /// vertex normal (decoded faces carry their plane's), not the winding, which hosts may flip for
 /// rendering after the edits ran.
-fn on_side(tri: &[Vertex; 3], facing: Facing, at: f32) -> bool {
+fn on_side(tri: [&Vertex; 3], facing: Facing, at: f32) -> bool {
     tri.iter()
         .all(|v| (v.position[facing.axis] - at).abs() <= 0.5)
         && tri[0].normal.dot(facing.normal()) > 0.5
 }
 
-fn touches(tri: &[Vertex; 3], (a, b): (usize, usize), rect: Rect) -> bool {
+fn touches(tri: [&Vertex; 3], (a, b): (usize, usize), rect: Rect) -> bool {
     let lo = tri.iter().fold(Vec2::MAX, |m, v| {
         m.min(Vec2::new(v.position[a], v.position[b]))
     });
