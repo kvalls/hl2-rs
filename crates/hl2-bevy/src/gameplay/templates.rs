@@ -156,17 +156,45 @@ impl Gameplay {
     /// Removes a brush entity, a map's or a runtime one: its colliders go now, and the
     /// `Kill` input hides its draws and ends its state as any killed entity's.
     pub fn remove_brush_entity(&mut self, id: usize, physics: &mut Physics) -> Result<(), String> {
-        let brush = self
-            .world
-            .entities
-            .get(id)
-            .and_then(|e| e.get("model"))
-            .is_some_and(|m| m.starts_with('*'));
-        if !brush || self.scene.states.get(id).is_none_or(|s| s.killed) {
-            return Err(format!("entity {id} is not a live brush entity"));
-        }
+        self.check_brush_entity(id)?;
         physics.remove_brush_entity(id);
         self.scene.send(id, "Kill", "");
+        Ok(())
+    }
+
+    /// Puts a brush entity, a map's or a runtime one, at a new origin and/or Source angles (pitch, yaw,
+    /// roll in degrees) now:
+    /// traces meet it there at once and the next frame draws it there. A simulated physics
+    /// object's body moves with its velocity kept.
+    pub fn place_brush_entity(
+        &mut self,
+        id: usize,
+        origin: Option<Vec3>,
+        angles: Option<Vec3>,
+        physics: &mut Physics,
+    ) -> Result<(), String> {
+        self.check_brush_entity(id)?;
+        // A body moves in the physics world; its scene state follows only on the next tick.
+        if let Some(pose) = physics.entity_pose(id) {
+            let state = &mut self.scene.states[id];
+            (state.origin, state.rotation) = pose;
+        }
+        let rotation = angles.map(hl2_simulation::physics::angles);
+        self.scene.place_entity(&self.world, id, origin, rotation)?;
+        let state = &self.scene.states[id];
+        physics.teleport_body(id, state.origin, Some(state.rotation));
+        physics.set_entity(id, state.origin, state.rotation, state.collides());
+        physics.refresh_entity_queries();
+        Ok(())
+    }
+
+    fn check_brush_entity(&self, id: usize) -> Result<(), String> {
+        let model = self.world.entities.get(id).and_then(|e| e.get("model"));
+        if !model.is_some_and(|m| m.starts_with('*'))
+            || self.scene.states.get(id).is_none_or(|s| s.killed)
+        {
+            return Err(format!("entity {id} is not a live brush entity"));
+        }
         Ok(())
     }
 
@@ -342,6 +370,97 @@ mod tests {
             game.remove_brush_entity(0, &mut physics).is_err(),
             "not a brush entity"
         );
+    }
+
+    /// A placed brush moved and turned is met where it now stands and nowhere else, at once,
+    /// and the tick keeps it there.
+    #[test]
+    fn a_brush_entity_moves_and_turns_at_once_and_stays() {
+        let half = Vec3::new(16., 64., 16.);
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![entity(&[("classname", "info_player_start")])],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        let model = modkit_core::BrushModel {
+            id: 0,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+            mins: -half,
+            maxs: half,
+        };
+        let placed = entity(&[("classname", "func_brush"), ("origin", "100 0 0")]);
+        let id = game
+            .insert_brush_entity(model, placed, &mut physics)
+            .unwrap();
+        let hit = |p: &Physics, y: f32| {
+            let hit = p.projectile_ray(Vec3::new(0., y, 0.), Vec3::new(400., y, 0.), &[]);
+            hit.map(|h| h.position.x.round())
+        };
+        let to = Some(Vec3::new(300., 0., 0.));
+        game.place_brush_entity(id, to, None, &mut physics).unwrap();
+        assert_eq!(
+            (hit(&physics, 0.), hit(&physics, 60.)),
+            (Some(284.), Some(284.))
+        );
+        let turn = Some(Vec3::new(0., 90., 0.));
+        game.place_brush_entity(id, None, turn, &mut physics)
+            .unwrap();
+        for _ in 0..2 {
+            assert_eq!((hit(&physics, 0.), hit(&physics, 60.)), (Some(236.), None));
+            game.scene.tick(&game.world, Vec3::ZERO, 0.015);
+            let s = &game.scene.states[id];
+            physics.set_entity(id, s.origin, s.rotation, s.collides());
+            physics.refresh_entity_queries();
+        }
+        assert!(game.place_brush_entity(0, to, None, &mut physics).is_err());
+        game.remove_brush_entity(id, &mut physics).unwrap();
+        game.scene.tick(&game.world, Vec3::ZERO, 0.015);
+        let killed = game.place_brush_entity(id, to, None, &mut physics);
+        assert!(killed.is_err(), "a killed brush stays gone");
+    }
+
+    /// A map's simulated physbox is moved by its body: the scene tick, which reads the body,
+    /// keeps the new pose, and a turn alone keeps where physics has it now.
+    #[test]
+    fn a_simulated_physbox_moves_with_its_body() {
+        let half = Vec3::splat(8.);
+        let mut world = World {
+            entities: vec![entity(&[
+                ("classname", "func_physbox"),
+                ("model", "*1"),
+                ("origin", "0 0 50"),
+            ])],
+            brush_models: vec![modkit_core::BrushModel {
+                id: 1,
+                surfaces: Vec::new(),
+                brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+                mins: -half,
+                maxs: half,
+            }],
+            ..Default::default()
+        };
+        let solid = modkit_core::PhysicsSolid {
+            mass: 35.,
+            surfaceprop: "metal".into(),
+            ..Default::default()
+        };
+        world.brush_model_physics.insert(1, solid);
+        let mut game = Gameplay::synthetic(world);
+        let mut physics = Physics::new(&game.world);
+        assert!(physics.dynamic.contains_key(&0));
+        let to = Vec3::new(200., 0., 90.);
+        game.place_brush_entity(0, Some(to), None, &mut physics)
+            .unwrap();
+        // The scene state is a tick behind a body that moved since.
+        game.scene.states[0].origin = Vec3::ZERO;
+        let turn = Some(Vec3::new(0., 90., 0.));
+        game.place_brush_entity(0, None, turn, &mut physics)
+            .unwrap();
+        let (origin, rotation) = physics.entity_pose(0).unwrap();
+        assert!((origin - to).length() < 0.01, "{origin}");
+        assert!((rotation * Vec3::X - Vec3::Y).length() < 0.01, "{rotation}");
+        assert!((game.scene.states[0].origin - to).length() < 0.01);
     }
 
     /// A placed brush model takes an id past every compiled one, physics solids included,

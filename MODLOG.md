@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 3: move and rotate brush entities
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core: `Scene::place_entity` (`entities/movers.rs`) sets a brush entity's origin and/or rotation as if authored there: a door's closed pose and travel move and turn with it, a parented entity gets a new offset from its parent, and `func_tracktrain`, `func_train` and `func_rotating` (which drive their own pose) are refused. `Gameplay::place_brush_entity` applies it to a live brush entity, moves its colliders or physics body and refreshes their query bounds at once.
+  - `hl2-map-edit`: `move <entity> <x y z>` and `rotate <entity> <pitch yaw roll>` (`entity::Pose`); `move` with a map brush's bounds or `look` is unchanged. `hl2-map-extensions` runs both live.
+- Why — Owner: moving and rotating a brush must be as easy as carrying a crate; console commands only for now.
+- Tested how:
+  - Unit tests: a moved and turned brush is met by rays where it stands and nowhere else, at once and after ticks; killed and non-brush entities are refused; a turned door opens along its turned travel, one moved while open closes to the matching spot, a parented brush follows from its new offset; a simulated physbox moves with its body; the command grammar, including the unchanged map-brush `move`.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal): a 64×20×80 box moved, then turned to `0 50 20`, seen in screenshots, no load; the map's entity 6 accepts a move; entity 0 and a killed brush are refused. Round trip 0.08–0.09 s against 0.09–0.10 s for `getpos_feet`. `perf_record`, 7 s each: mean frame 19.34 and 19.41 ms moved, 19.37 ms unmoved, 19.40 ms with no brush. The frame-rate readout dipped from 52 to 44–45 fps in the two screenshots taken half a second after a move; the cause was not looked into, and the recordings, started a second after the last change, show no lasting cost.
+  - Workspace clippy `-D warnings --all-features`, architecture check, validation script.
+- Result — Brush entities can be moved and turned live from the console.
+- Still broken or not tested — A moved brush pushes nothing: put into the player or a prop it overlaps them. The pose is not saved (step 6). Moving a door, a parented brush or a simulated `func_physbox` was not checked live (unit tests only); a physbox held by a hinge or another constraint was not tested and is expected to be pulled back by it.
+- Next — Step 4: resize.
+
 ## 2026-12-19 — Live brush editing, step 2: remove a map world brush without a reload
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

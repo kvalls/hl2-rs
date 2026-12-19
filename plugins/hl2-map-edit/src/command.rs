@@ -18,10 +18,13 @@
 //! brush paint <brush> <side|look> <material|-> [repeat [offset u v]]
 //! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
 //! brush kill <entity>                     removes a brush entity, spawned or the map's, live
+//! brush move <entity> <x y z>             puts a brush entity's origin there, live
+//! brush rotate <entity> <pitch yaw roll>  turns a brush entity to these angles, live
 //! ```
 
 use crate::brush;
 use crate::edit::{Bounds, Edit, TextureSpec};
+use crate::entity::Pose;
 use crate::geometry::{Aabb, Facing};
 use glam::Vec3;
 use modkit_core::World;
@@ -31,7 +34,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +90,7 @@ pub enum Command {
         texture: TextureSpec,
     },
     Kill(usize),
+    Place(Pose),
 }
 
 /// Where the player looks from and toward, and the snap for `@look` boxes (0: none).
@@ -109,6 +113,8 @@ pub enum Outcome {
     Spawn(crate::entity::BrushEntity),
     /// A brush entity to remove now.
     Kill(usize),
+    /// A brush entity to move or turn now.
+    Place(Pose),
 }
 
 impl Command {
@@ -121,6 +127,7 @@ impl Command {
                 | Command::Grid(_)
                 | Command::Spawn { .. }
                 | Command::Kill(_)
+                | Command::Place(_)
         )
     }
 }
@@ -161,13 +168,18 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
                 offset: [0.; 2],
             },
         },
-        "kill" => {
-            let id = args.word()?;
-            Command::Kill(
-                id.parse()
-                    .map_err(|_| format!("brush kill {id}: an entity id"))?,
-            )
-        }
+        "kill" => Command::Kill(args.entity()?),
+        // Four words: an entity id and a point; a map brush takes its bounds or `look`.
+        "move" if rest.len() == 4 && rest[0].parse::<usize>().is_ok() => Command::Place(Pose {
+            entity: args.entity()?,
+            origin: Some(args.point()?),
+            angles: None,
+        }),
+        "rotate" => Command::Place(Pose {
+            entity: args.entity()?,
+            origin: None,
+            angles: Some(args.point()?),
+        }),
         "reshape" | "resize" => Command::Reshape {
             brush: args.target()?,
             to: args.place()?,
@@ -259,6 +271,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
             })
         }
         Command::Kill(id) => Outcome::Kill(*id),
+        Command::Place(pose) => Outcome::Place(*pose),
         Command::Reshape { brush, to } => {
             let brush = target(brush)?;
             let [min, max] = place(to, true)?;
@@ -474,6 +487,10 @@ impl Args<'_> {
         let (first, rest) = self.words.split_first().ok_or(USAGE)?;
         self.words = rest;
         Ok(first.clone())
+    }
+    fn entity(&mut self) -> Result<usize, String> {
+        let id = self.word()?;
+        id.parse().map_err(|_| format!("{id}: not an entity id"))
     }
     fn number(&mut self) -> Result<f32, String> {
         let word = self.word()?;

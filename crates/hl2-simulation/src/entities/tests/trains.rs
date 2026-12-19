@@ -402,3 +402,55 @@ fn owned_canals_01_freight_train_lighting_origins_enter_sunlight() {
         "expected sunlit dummy_target_b_* at y1={y1}, y2={y2}; states: {details:?}"
     );
 }
+
+/// A moved and turned door opens along its turned travel from the new place, one moved
+/// while open closes to the matching spot, a parented brush follows from its new offset,
+/// and an entity that drives its own pose is refused.
+#[test]
+fn a_placed_brush_entity_travels_and_follows_from_its_new_pose() {
+    let world = World {
+        entities: vec![
+            entity("func_door", "", &[("movedir", "0 0 0"), ("speed", "100")]),
+            entity(
+                "func_brush",
+                "",
+                &[("origin", "0 0 50"), ("parentname", "lift")],
+            ),
+            entity("info_target", "lift", &[]),
+            entity("func_rotating", "", &[]),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    scene.setup_parent_for(&world, 1);
+    let near = |a: Vec3, b: Vec3| assert!((a - b).length() < 0.01, "{a} {b}");
+    let quarter = Quat::from_rotation_z(90_f32.to_radians());
+
+    scene.states[0].translation = Vec3::X * 40.;
+    let at = Vec3::new(10., 20., 30.);
+    scene
+        .place_entity(&world, 0, Some(at), Some(quarter))
+        .unwrap();
+    near(scene.states[0].origin, at);
+    let s = &mut scene.states[0];
+    (s.target, s.rate) = (1., 100.);
+    scene.advance_mover(&world, 0, 0.015);
+    near(scene.states[0].origin, at + Vec3::Y * 40.);
+    // Moved while open: the closed pose is its travel behind.
+    scene
+        .place_entity(&world, 0, Some(Vec3::ZERO), None)
+        .unwrap();
+    scene.states[0].target = 0.;
+    scene.advance_mover(&world, 0, 0.015);
+    near(scene.states[0].origin, Vec3::Y * -40.);
+
+    scene
+        .place_entity(&world, 1, Some(Vec3::X * 5.), None)
+        .unwrap();
+    scene.states[2].origin += Vec3::Z * 7.;
+    scene.follow_parents(&world);
+    near(scene.states[1].origin, Vec3::new(5., 0., 7.));
+
+    let refused = scene.place_entity(&world, 3, Some(Vec3::ZERO), None);
+    assert!(refused.unwrap_err().contains("func_rotating"));
+}

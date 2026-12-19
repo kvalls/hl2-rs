@@ -2,7 +2,7 @@
 //! target fraction.
 
 use super::Scene;
-use glam::Quat;
+use glam::{Quat, Vec3};
 use modkit_core::World;
 
 /// Classes whose pose advances every tick: doors, linear movers and trains.
@@ -105,5 +105,34 @@ impl Scene {
                 );
             }
         }
+    }
+
+    /// Puts a brush entity at a new pose (each part kept when `None`) as if it had been
+    /// authored there: a door's closed pose and travel turn and move with it, and a parented
+    /// entity keeps following its parent from the new place. Classes that drive their own
+    /// pose along a path or a spin are refused.
+    pub fn place_entity(
+        &mut self,
+        world: &World,
+        id: usize,
+        origin: Option<Vec3>,
+        rotation: Option<Quat>,
+    ) -> Result<(), String> {
+        let class = world.entities[id].class();
+        if matches!(class, "func_tracktrain" | "func_train" | "func_rotating") {
+            return Err(format!("entity {id}: a {class} drives its own pose"));
+        }
+        let s = &mut self.states[id];
+        s.origin = origin.unwrap_or(s.origin);
+        s.rotation = rotation.unwrap_or(s.rotation);
+        let turn = Quat::from_axis_angle(s.axis, s.angle * s.fraction);
+        let base_rotation = s.rotation * turn.inverse();
+        s.translation = base_rotation * (s.base_rotation.inverse() * s.translation);
+        s.base_rotation = base_rotation;
+        s.base_origin = s.origin - s.translation * s.fraction;
+        if let Some(parent) = s.parent.clone() {
+            self.set_parent(world, id, parent.entity, parent.attachment, true);
+        }
+        Ok(())
     }
 }

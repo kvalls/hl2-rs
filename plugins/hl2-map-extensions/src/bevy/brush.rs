@@ -3,12 +3,13 @@
 //! arrive while a map loads queued until it is in.
 
 use super::Live;
+use glam::Vec3;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
-use hl2_map_edit::entity::BrushEntity;
+use hl2_map_edit::entity::{BrushEntity, Pose};
 use source_assets::vpk::Vfs;
 
 /// Most materials `map_ext materials` lists.
@@ -51,6 +52,7 @@ impl Live {
         match outcome {
             Outcome::Spawn(spec) => spawn(context, &spec).map(Done::Report),
             Outcome::Kill(id) => kill(context, id).map(Done::Report),
+            Outcome::Place(pose) => place(context, pose).map(Done::Report),
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
                 self.grid = units;
@@ -169,6 +171,28 @@ fn kill(context: &mut Context<'_>, id: usize) -> Result<Vec<String>, String> {
     game.remove_brush_entity(id, &mut context.simulation.physics)
         .map_err(|e| format!("map_ext brush kill: {e}"))?;
     Ok(vec![format!("map_ext brush: killed entity {id}")])
+}
+
+/// Moves or turns a brush entity now, a spawned one or the map's.
+fn place(context: &mut Context<'_>, pose: Pose) -> Result<Vec<String>, String> {
+    let game = context
+        .gameplay
+        .as_deref_mut()
+        .ok_or("map_ext brush: no gameplay map")?;
+    let origin = pose.origin.map(Vec3::from);
+    let angles = pose.angles.map(Vec3::from);
+    let physics = &mut context.simulation.physics;
+    game.place_brush_entity(pose.entity, origin, angles, physics)
+        .map_err(|e| format!("map_ext brush: {e}"))?;
+    let show = |p: [f32; 3]| p.map(|v| v.to_string()).join(" ");
+    let moved = pose.origin.map(|p| format!(" to {}", show(p)));
+    let turned = pose.angles.map(|a| format!(" turned to {}", show(a)));
+    Ok(vec![format!(
+        "map_ext brush: entity {}{}{}",
+        pose.entity,
+        moved.unwrap_or_default(),
+        turned.unwrap_or_default()
+    )])
 }
 
 /// A material some face of the map's draws, so its textures are on the GPU.

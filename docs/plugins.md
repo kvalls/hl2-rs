@@ -113,7 +113,7 @@ Opaque events (`Effect::Extension`, the replay `extension` field, UI `Action::Ex
 
 ## Known gaps
 
-- `RuntimeExtension` is broader than the project's target: `Context` gives mutable access to `Simulation`, `Gameplay` and the console. Treat it as unstable. `Gameplay::insert_brush_entity` / `remove_brush_entity` add and remove a brush entity after load (a `BrushModel` local to its origin, its colliders and draws) for any editor or mod. `Gameplay::edit_world` changes the map world in place (today: removing brushes), dropping their collision at once and queueing the changed surfaces, whose draws the host rebuilds next frame.
+- `RuntimeExtension` is broader than the project's target: `Context` gives mutable access to `Simulation`, `Gameplay` and the console. Treat it as unstable. `Gameplay::insert_brush_entity` / `remove_brush_entity` add and remove a brush entity after load (a `BrushModel` local to its origin, its colliders and draws) for any editor or mod. `Gameplay::place_brush_entity` moves and turns one, a map's or a runtime one. `Gameplay::edit_world` changes the map world in place (today: removing brushes), dropping their collision at once and queueing the changed surfaces, whose draws the host rebuilds next frame.
 - One video policy can be selected; `Extensions::select_video` rejects a second. Selecting among several video contributors is not implemented, and `framing` and `projection` take the first contributor's answer.
 - There is no declared-dependency or capability validation between plugins, because the two current plugins are independent.
 - `cargo run` without packaging has no `weapon_blur.wesl` in its asset root, so run the packaged build for Advanced blur.

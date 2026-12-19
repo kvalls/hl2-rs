@@ -17,6 +17,15 @@ pub struct BrushEntity {
     pub texture: TextureSpec,
 }
 
+/// A new pose for a brush entity; a part left out stays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub entity: usize,
+    pub origin: Option<[f32; 3]>,
+    /// Source angles in degrees: pitch, yaw, roll.
+    pub angles: Option<[f32; 3]>,
+}
+
 /// The class spawned brushes take: solid and drawn, with no behaviour of its own.
 pub const CLASS: &str = "func_brush";
 

@@ -534,8 +534,51 @@ fn spawn_and_kill_resolve_to_live_brush_entity_outcomes() {
     assert!(
         parse(&words("kill twelve"))
             .unwrap_err()
-            .contains("an entity id")
+            .contains("not an entity id")
     );
+}
+
+/// `move <entity> <x y z>` and `rotate` set a brush entity's pose live; `move` with a map
+/// brush (bounds or `look`) and an offset stays a stored edit.
+#[test]
+fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() {
+    use crate::command::{Command, Outcome, Target, View, parse, resolve};
+    use crate::entity::Pose;
+    let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+    let view = View {
+        origin: Vec3::ZERO,
+        direction: Vec3::X,
+        grid: 1.,
+    };
+    let pose = |origin, angles| Pose {
+        entity: 12,
+        origin,
+        angles,
+    };
+    for (text, expected) in [
+        ("move 12 1 -2 3.5", pose(Some([1., -2., 3.5]), None)),
+        ("rotate 12 0 45 -10", pose(None, Some([0., 45., -10.]))),
+    ] {
+        let command = parse(&words(text)).unwrap();
+        assert!(!command.edits(), "{text}: live, not stored");
+        let outcome = resolve(&command, &World::default(), view).unwrap();
+        assert_eq!(outcome, Outcome::Place(expected), "{text}");
+    }
+    let by = [1., 2., 3.];
+    let look = parse(&words("move look 1 2 3")).unwrap();
+    let brush = Target::Look;
+    assert_eq!(look, Command::Move { brush, by });
+    let brush = Target::Bounds([[0.; 3], [8.; 3]]);
+    let bounds = parse(&words("move 0 0 0 8 8 8 1 2 3")).unwrap();
+    assert_eq!(bounds, Command::Move { brush, by });
+    for bad in [
+        "rotate 12 0 45",
+        "rotate look 0 45 0",
+        "move 12 1 2",
+        "rotate 12 0 nan 0",
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad}");
+    }
 }
 
 /// A live removal leaves the world a stored removal would, and names what changed: the
