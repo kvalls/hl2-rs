@@ -34,6 +34,17 @@ fn rooms(wall: &str, towards: Vec3, openings: &str) -> String {
     )
 }
 
+/// A facade in the plane x = 0 that faces +x, `width` by 128 from y 0, with `opening`, and the
+/// `rooms` behind it.
+fn facade(opening: &str, width: i32, rooms: &str) -> String {
+    format!(
+        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
+          "facades": [{{ "facade_id": "f", "corner": [0, 0, 0], "facing": 0, "width": {width}, "height": 128,
+            "openings": [{opening}] }}],
+          "storeys": [{{ "z": [0, 128], "rooms": {rooms} }}] }}] }}"#
+    )
+}
+
 fn built(wall: &str, towards: Vec3, opening: &str) -> World {
     let map = rooms(wall, towards, &format!("[{opening}]"));
     let mut world = World::default();
@@ -68,8 +79,7 @@ fn a_door_slides_the_way_seen_from_the_room_that_lists_it() {
             (r#", "slide": "down""#, Vec3::NEG_Z),
         ];
         for (slide, way) in ways {
-            let opening =
-                format!(r#"{{ "opening": "door.sliding", "at": 128, "to": "b"{slide} }}"#);
+            let opening = format!(r#"{{ "opening": "door.sliding", "x": 104, "to": "b"{slide} }}"#);
             let world = built(wall, out, &opening);
             let (entity, model) = leaf(&world, "func_door");
             let got = movedir(entity);
@@ -90,7 +100,7 @@ fn a_door_slides_the_way_seen_from_the_room_that_lists_it() {
 #[test]
 fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
     for (wall, out, _) in WALLS {
-        let opening = r#"{ "opening": "window.tilting", "at": 128, "sill": 40, "to": "b" }"#;
+        let opening = r#"{ "opening": "window.tilting", "x": 100, "y": 40, "to": "b" }"#;
         let world = built(wall, out, opening);
         let (entity, model) = leaf(&world, "func_door_rotating");
         let flags: u32 = entity.get("spawnflags").unwrap().parse().unwrap();
@@ -126,17 +136,15 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
     }
 }
 
-/// In a facade (`facing` +x, the room behind it) the room is on the inner side: the sash tilts
-/// and the door slides as from there.
+/// In a facade that faces +x the sash still tilts into the room behind, and the door slides as
+/// seen from the street, where the file lists it: left is -y.
 #[test]
-fn a_leaf_in_a_facade_moves_as_seen_from_the_room() {
+fn a_leaf_in_a_facade_slides_as_seen_from_the_street() {
     let map = |opening: &str| {
-        format!(
-            r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
-              "facades": [{{ "facade_id": "f", "material": "wall", "normal": "+x",
-                "face_box": [[-1, 0, 0], [1, 256, 128]], "cut_brushes": [[[-16, 0, 0], [0, 256, 128]]] }}],
-              "storeys": [{{ "z": [0, 128], "rooms": [{{ "room_id": "a", "min": [-216, 0], "max": [-16, 256],
-                "wall_max_x": {{ "openings": [{opening}] }} }}] }}] }}] }}"#
+        facade(
+            opening,
+            256,
+            "[{ \"room_id\": \"a\", \"min\": [-216, 0], \"max\": [-16, 256] }]",
         )
     };
     let built = |opening: &str| {
@@ -145,31 +153,23 @@ fn a_leaf_in_a_facade_moves_as_seen_from_the_room() {
         extensions.extend("hl2", "m", &mut world);
         world
     };
-    let world = built(r#"{ "opening": "door.sliding", "at": 128 }"#);
+    let world = built(r#"{ "opening": "door.sliding", "x": 104, "to": "a" }"#);
     let (door, _) = leaf(&world, "func_door");
-    assert!(movedir(door).distance(Vec3::Y) < 1e-5);
+    assert!(movedir(door).distance(Vec3::NEG_Y) < 1e-5);
     assert_eq!(door.get("origin"), Some("-8 128 54"));
-    let world = built(r#"{ "opening": "window.tilting", "at": 128, "sill": 40 }"#);
+    let world = built(r#"{ "opening": "window.tilting", "x": 100, "y": 40, "to": "a" }"#);
     let (sash, _) = leaf(&world, "func_door_rotating");
     // About +y, backwards: the top goes to -x, into the room.
     let flags: u32 = sash.get("spawnflags").unwrap().parse().unwrap();
     assert_eq!(flags & (2 | 64 | 128), 2 | 128);
 }
 
-/// A facade's `leaf` fills the windows painted on its texture, at their size. On a face that
-/// repeats the texture three times, the box picks the middle one, and the wall keeps its
-/// material.
+/// A leaf listed with a size fills its opening at that size, and the wall keeps its material.
 #[test]
-fn a_facade_leaf_takes_the_size_of_the_painted_window() {
-    let map = |extra: &str| {
-        format!(
-            r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
-              "facades": [{{ "facade_id": "f", "material": "wall", "normal": "+x", {extra}
-                "texture_px": [512, 512], "openings_px": [[128, 64, 384, 448]],
-                "face_box": [[-1, 128, 0], [1, 256, 128]], "cut_brushes": [[[-16, 0, 0], [0, 384, 128]]] }}],
-              "storeys": [{{ "z": [0, 128], "rooms": [{{ "room_id": "a", "min": [-216, 100], "max": [-16, 300] }}] }}] }}] }}"#
-        )
-    };
+fn a_leaf_takes_the_size_the_file_gives() {
+    let window = r#"{ "opening": "window.tilting.narrow.sash", "x": 32, "y": 16, "width": 64, "height": 96, "to": "a" }"#;
+    let rooms = r#"[{ "room_id": "a", "min": [-216, 100], "max": [-16, 300] }]"#;
+    let map = |opening: &str| facade(opening, 128, rooms).replace("[0, 0, 0]", "[0, 128, 0]");
     let mut world = World::default();
     let wall = Aabb {
         min: Vec3::new(-16., 0., 0.),
@@ -177,12 +177,11 @@ fn a_facade_leaf_takes_the_size_of_the_painted_window() {
     };
     let texture = Texture::default();
     brush::add(&mut world, wall, &Sides::all("brick/wall", texture), 1);
-    let sash = r#""leaf": "window.tilting.narrow.sash","#;
-    let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(sash)]).unwrap();
+    let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(window)]).unwrap();
     extensions.extend("hl2", "m", &mut world);
     let of = |class: &str| world.entities.iter().filter(|e| e.class() == class).count();
     assert_eq!((of("func_brush"), of("func_door_rotating")), (1, 1));
-    // The painted window is 64 × 96, 16 above the ground: the frame fills it, the sash what
+    // The window is 64 × 96, 16 above the ground: the frame fills it, the sash what
     // the frame leaves.
     let (frame, casing) = leaf(&world, "func_brush");
     assert_eq!(casing.maxs - casing.mins, Vec3::new(8., 64., 96.));
@@ -192,18 +191,30 @@ fn a_facade_leaf_takes_the_size_of_the_painted_window() {
     assert_eq!(entity.get("origin"), Some("-8 192 18"));
     assert!(world.surfaces.iter().any(|s| s.material == "brick/wall"));
 
-    let refused = |extra: &str| MapExtensions::parse(DESCRIPTORS, &[&map(extra)]).is_err();
-    assert!(refused(r#""leaf": "nope","#));
-    assert!(refused(r#""leaf": "door.sliding.leaf","#));
-    assert!(refused(
-        r#""leaf": "window.tilting.sash", "glass": "glass.window","#
-    ));
+    let refused = |from: &str, to: &str| {
+        let map = map(&window.replace(from, to));
+        match MapExtensions::parse(DESCRIPTORS, &[&map]) {
+            Ok(_) => panic!("accepted: {map}"),
+            Err(e) => e,
+        }
+    };
+    let e = refused("window.tilting.narrow.sash", "nope");
+    assert!(
+        e.contains("b/facades/f/openings/0: unknown opening nope"),
+        "{e}"
+    );
+    let e = refused(r#""width": 64,"#, "");
+    assert!(e.contains("needs a width and a height"), "{e}");
+    let e = refused(r#""width": 64"#, r#""width": 8"#);
+    assert!(e.contains("does not fit 8 by 96"), "{e}");
+    let e = refused("window.tilting.narrow.sash", "window.tilting");
+    assert!(e.contains("has its own size, 56 wide and 64 high"), "{e}");
 }
 
 /// A sash is four solid bars around a pane one can see and not walk through.
 #[test]
 fn a_sash_is_a_frame_around_glass() {
-    let opening = r#"{ "opening": "window.tilting", "at": 128, "sill": 40, "to": "b" }"#;
+    let opening = r#"{ "opening": "window.tilting", "x": 100, "y": 40, "to": "b" }"#;
     let world = built("wall_max_x", Vec3::X, opening);
     let (_, model) = leaf(&world, "func_door_rotating");
     let contents: Vec<u32> = model.brushes.iter().map(|b| b.contents).collect();
@@ -238,7 +249,7 @@ fn a_sash_is_a_frame_around_glass() {
 #[test]
 fn a_picture_is_upright_and_unmirrored_on_both_sides() {
     for (wall, out, _) in WALLS {
-        let opening = r#"{ "opening": "door.sliding", "at": 128, "to": "b" }"#;
+        let opening = r#"{ "opening": "door.sliding", "x": 104, "to": "b" }"#;
         let world = built(wall, out, opening);
         let (_, model) = leaf(&world, "func_door");
         let pictured = model
@@ -266,7 +277,7 @@ fn a_picture_is_upright_and_unmirrored_on_both_sides() {
 /// to the dark room, and the room's own faces are left as they were.
 #[test]
 fn a_leaf_is_lit_with_the_rooms() {
-    let opening = r#"{ "opening": "door.sliding", "at": 128, "to": "b" }"#;
+    let opening = r#"{ "opening": "door.sliding", "x": 104, "to": "b" }"#;
     let world = built("wall_max_x", Vec3::X, opening);
     let (_, model) = leaf(&world, "func_door");
     assert!(model.surfaces.iter().all(|s| s.lightmap.is_some()));
@@ -295,12 +306,12 @@ fn a_layout_cannot_slide_a_door_where_it_does_not_fit() {
             Err(e) => e,
         }
     };
-    let e = error(r#"[{ "opening": "door.plain", "at": 128, "to": "b", "slide": "up" }]"#);
+    let e = error(r#"[{ "opening": "door.plain", "x": 104, "to": "b", "slide": "up" }]"#);
     assert!(e.contains("has no leaf that slides"), "{e}");
-    let e = error(r#"[{ "opening": "door.sliding", "at": 200, "to": "b" }]"#);
+    let e = error(r#"[{ "opening": "door.sliding", "x": 32, "to": "b" }]"#);
     assert!(e.contains("slides out of the 256-unit wall"), "{e}");
     let e = error(
-        r#"[{ "opening": "door.sliding", "at": 100, "to": "b" }, { "opening": "door.plain", "at": 160, "to": "b" }]"#,
+        r#"[{ "opening": "door.sliding", "x": 132, "to": "b" }, { "opening": "door.plain", "x": 72, "to": "b" }]"#,
     );
     assert!(
         e.ends_with("slides into b/g/a/wall_max_x/openings/1"),
@@ -313,7 +324,7 @@ fn a_layout_cannot_slide_a_door_where_it_does_not_fit() {
 #[test]
 fn a_door_cannot_slide_into_the_next_storey() {
     let result = |upper: &str| {
-        let door = r#"[{ "opening": "door.sliding", "at": 128, "to": "b", "slide": "up" }]"#;
+        let door = r#"[{ "opening": "door.sliding", "x": 104, "to": "b", "slide": "up" }]"#;
         let map = rooms("wall_max_x", Vec3::X, door);
         let ground = map.strip_suffix("] }] }").unwrap();
         let storey = format!(r#"{{ "storey_id": "u", "z": [136, 264], "rooms": {upper} }}"#);
@@ -326,7 +337,7 @@ fn a_door_cannot_slide_into_the_next_storey() {
     );
     assert_eq!(result(&format!("[{c} }}, {d}]")), Ok(()));
     let doorway =
-        r#""wall_max_x": { "openings": [{ "opening": "door.plain", "at": 128, "to": "d" }] }"#;
+        r#""wall_max_x": { "openings": [{ "opening": "door.plain", "x": 104, "to": "d" }] }"#;
     let e = result(&format!("[{c}, {doorway} }}, {d}]")).unwrap_err();
     assert!(
         e.ends_with("slides into b/u/c/wall_max_x/openings/0"),

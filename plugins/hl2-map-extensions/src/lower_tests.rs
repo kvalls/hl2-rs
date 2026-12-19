@@ -19,7 +19,7 @@ fn map(style: &str, facades: &str, rooms: &str) -> String {
 }
 
 fn lowered(text: &str) -> Result<plan::Building, String> {
-    let file: format::MapExtension = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let file: format::MapExtension = crate::json::parse(text).map_err(|e| e.to_string())?;
     let catalog = Catalog::parse(DESCRIPTORS).unwrap();
     lower::building(&file.buildings[0], &catalog)
 }
@@ -63,23 +63,79 @@ fn styles_cascade_and_a_surface_overrides_them() {
     );
 }
 
-/// Two facades on one plane: a wall opening goes to the one whose cut holds it, in world terms.
+/// On every side of a building, a facade's `x` runs to the right and up from its bottom left
+/// corner as the street sees it, and its opening ends at the wall of the room it names.
 #[test]
-fn wall_openings_bind_to_the_facade_that_holds_them() {
-    let facade = |id: &str, z0: i32, z1: i32| {
+fn facade_openings_are_measured_from_the_street_on_every_side() {
+    // Facing, corner, and where a 10-unit step to the right from the corner leads.
+    let sides = [
+        (0, [72, 0, 0], [72., 10.]),
+        (90, [64, 72, 0], [54., 72.]),
+        (180, [-8, 64, 0], [-8., 54.]),
+        (270, [0, -8, 0], [10., -8.]),
+    ];
+    for (facing, corner, [x, y]) in sides {
+        let facade = format!(
+            r#"[{{ "facade_id": "f", "corner": {corner:?}, "facing": {facing}, "width": 64, "height": 128,
+                "openings": [{{ "opening": "d", "x": 10, "y": 5, "to": "a" }}] }}]"#
+        );
+        let b = lowered(&map("{}", &facade, &format!("[{ROOM}]"))).unwrap();
+        let f = &b.facades[0];
+        // The door's middle, 24 further to the right than its left edge.
+        let along = 1 - f.facing.axis;
+        let edge = [x, y][along];
+        let right = (edge - corner[along] as f32) / 10.;
+        assert_eq!(f.placed[0].at, [edge + right * 24., 5.], "{facing}");
+        assert_eq!((f.face - f.inner).abs(), 8., "{facing}");
+    }
+}
+
+#[test]
+fn a_facade_that_cannot_be_built_names_why() {
+    let facade = |facing: &str, opening: &str| {
         format!(
-            r#"{{ "facade_id": "{id}", "material": "m", "face_box": [[64, 0, {z0}], [72, 64, {z1}]],
-                "normal": "+x", "cut_brushes": [[[64, 0, {z0}], [72, 64, {z1}]]] }}"#
+            r#"[{{ "facade_id": "f", "corner": [72, 0, 0], "facing": {facing}, "width": 64, "height": 128,
+                "openings": [{{ "opening": "d", {opening} }}] }}]"#
         )
     };
-    let facades = format!("[{}, {}]", facade("low", 0, 64), facade("high", 64, 128));
-    let rooms = r#"[{ "room_id": "a", "min": [0, 0], "max": [64, 64],
-        "wall_max_x": { "openings": [{ "opening": "d", "at": 32, "sill": 0 }] } }]"#;
-    let b = lowered(&map("{}", &facades, rooms)).unwrap();
-    // The door's centre is 50 up: in the low facade's cut.
-    assert_eq!(b.facades[0].placed.len(), 1);
-    assert_eq!(b.facades[0].placed[0].at, [32., 0.]);
-    assert!(b.facades[1].placed.is_empty());
+    let cases = [
+        (
+            "45",
+            r#""x": 0, "to": "a""#,
+            ": facing 45: only walls along x or y",
+        ),
+        (
+            "0",
+            r#""x": 0"#,
+            "/openings/0: it needs `to`, the room behind it",
+        ),
+        (
+            "0",
+            r#""x": 20, "to": "a""#,
+            "/openings/0: 48 wide at x 20 does not fit",
+        ),
+        (
+            "0",
+            r#""x": 0, "y": 40, "to": "a""#,
+            "/openings/0: 100 high at y 40 does not fit",
+        ),
+        ("0", r#""x": 0, "to": "z""#, "/openings/0: unknown room z"),
+        (
+            "180",
+            r#""x": 0, "to": "a""#,
+            "/openings/0: the wall of a is",
+        ),
+    ];
+    for (facing, opening, expected) in cases {
+        let corner = if facing == "180" {
+            "[72, 64, 0]"
+        } else {
+            "[72, 0, 0]"
+        };
+        let facade = facade(facing, opening).replace("[72, 0, 0]", corner);
+        let e = error(&map("{}", &facade, &format!("[{ROOM}]")));
+        assert!(e.starts_with(&format!("b/facades/f{expected}")), "{e}");
+    }
 }
 
 #[test]
@@ -91,19 +147,19 @@ fn errors_name_the_path_of_what_is_wrong() {
     };
     let cases = [
         (
-            opening(r#"{ "opening": "d", "at": 32 }"#),
-            "b/g/a/wall_min_y/openings/0: no facade on this wall holds it",
+            opening(r#"{ "opening": "d", "x": 8 }"#),
+            "b/g/a/wall_min_y/openings/0: it needs `to`, the room behind it; a street door goes on a facade",
         ),
         (
-            opening(r#"{ "opening": "d", "at": 60, "to": "x" }"#),
-            "b/g/a/wall_min_y/openings/0: 48 wide at 60 does not fit",
+            opening(r#"{ "opening": "d", "x": 36, "to": "x" }"#),
+            "b/g/a/wall_min_y/openings/0: 48 wide at x 36 does not fit",
         ),
         (
-            opening(r#"{ "opening": "d", "at": 32, "to": "x" }"#),
+            opening(r#"{ "opening": "d", "x": 8, "to": "x" }"#),
             "b/g/a/wall_min_y/openings/0: unknown room x",
         ),
         (
-            r#"[{ "room_id": "a", "min": [0, 0], "max": [64, 64], "links": [{ "link_id": "up", "link": "d", "at": [0, 0] }] }]"#.to_owned(),
+            r#"[{ "room_id": "a", "min": [0, 0], "max": [64, 64], "links": [{ "link_id": "up", "link": "d", "x": 0, "y": 0 }] }]"#.to_owned(),
             "b/g/a/links/up: unknown stairs or ladder d",
         ),
         (
@@ -121,11 +177,11 @@ fn errors_name_the_path_of_what_is_wrong() {
 fn an_opening_between_rooms_is_declared_once() {
     let rooms = r#"[
       { "room_id": "a", "min": [0, 0], "max": [64, 64],
-        "wall_max_y": { "openings": [{ "opening": "d", "at": 32, "to": "c" }] } },
+        "wall_max_y": { "openings": [{ "opening": "d", "x": 8, "to": "c" }] } },
       { "room_id": "c", "min": [0, 72], "max": [64, 136],
-        "wall_min_y": { "openings": [{ "opening": "d", "at": 32, "to": "a" }] } } ]"#;
+        "wall_min_y": { "openings": [{ "opening": "d", "x": 8, "to": "a" }] } } ]"#;
     assert!(error(&map("{}", "[]", rooms)).contains("declared from both rooms"));
-    let once = rooms.replace(r#"{ "opening": "d", "at": 32, "to": "a" }"#, "");
+    let once = rooms.replace(r#"{ "opening": "d", "x": 8, "to": "a" }"#, "");
     let b = lowered(&map("{}", "[]", &once)).unwrap();
     assert_eq!(
         b.storeys[0].doors[0].rooms,

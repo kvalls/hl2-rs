@@ -10,6 +10,7 @@ use crate::leaf::{self, Leaf};
 use crate::links;
 use crate::placed::{Frame, place_opening};
 use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
+use crate::wall::Front;
 use glam::{Vec2, Vec3};
 use modkit_core::World;
 
@@ -244,12 +245,10 @@ fn interior_door(
         return 0;
     };
     // The sill shows the first room's floor.
-    let (Some(opening), Some(sill)) = (
-        catalog.opening(&door.opening),
-        catalog.panel(&shells[a].panels.floor),
-    ) else {
+    let Some(sill) = catalog.panel(&shells[a].panels.floor) else {
         return 0;
     };
+    let opening = &door.opening;
     let bottom = floor + door.sill;
     let (ra, rb) = (shells[a].inner, shells[b].inner);
     // The axis the rooms face each other across, and the direction from the first room.
@@ -314,12 +313,13 @@ fn interior_door(
     world
         .brush_side_materials
         .push(vec![sill.material.to_ascii_lowercase(); 6]);
-    // Along the first room's wall from its low end, and up from the floor, like `at` and `sill`.
-    label(world, &door.path, first, measure(ra.min, [along, 2]));
+    let listed = front(ra, Facing { axis, sign: -sign });
+    label(world, &door.path, first, listed.frame(near));
     let frame = Frame {
         facing: Facing { axis, sign: -sign },
         depth_mid: (near + far) / 2.,
         inward: -sign,
+        front: listed.facing,
     };
     let slot = PlacedOpening {
         opening: door.opening.clone(),
@@ -412,7 +412,12 @@ fn build_shell(
                     .push(vec![panel.material.to_ascii_lowercase(); 6]);
             }
             let path = format!("{}/{}", shell.path, surface_key(facing));
-            label(world, &path, first, measure(inner.min, [x, y]));
+            label(world, &path, first, {
+                match axis {
+                    2 => measure(inner.min, [x, y]),
+                    _ => front(inner, facing).frame(at),
+                }
+            });
             edits += pieces.len();
             occluders.extend(pieces);
         }
@@ -439,6 +444,19 @@ fn surface_key(facing: Facing) -> String {
             ['x', 'y'][axis]
         ),
     }
+}
+
+/// A room's wall that faces `facing`, into the room, as seen from there.
+fn front(inner: Aabb, facing: Facing) -> Front {
+    let out = Facing {
+        axis: facing.axis,
+        sign: -facing.sign,
+    };
+    let footprint = (
+        inner.min.truncate().to_array(),
+        inner.max.truncate().to_array(),
+    );
+    Front::inside(out, footprint, inner.min.z)
 }
 
 /// A frame from `origin` along two world axes.

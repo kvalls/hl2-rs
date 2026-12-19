@@ -44,6 +44,7 @@ fn facade_world() -> World {
 const PANELS: &[&str] = &[
     r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
+    r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
 ];
 
 /// A map with one building of kit `r`, from JSON arrays of facades and storeys.
@@ -54,21 +55,18 @@ fn map_with(facades: &str, storeys: &str) -> String {
 }
 
 const FACADE: &str = r#"{
-    "facade_id": "f", "material": "building/window_a",
-    "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x", "texture_px": [512, 512],
-    "openings_px": [[128, 128, 384, 384]],
-    "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
+    "facade_id": "f", "corner": [0, 0, 0], "facing": 0, "width": 128, "height": 256,
+    "openings": [{ "opening": "g", "x": 32, "y": 64, "width": 64, "height": 128, "to": "room" }]
   }"#;
 
 /// One storey holding one room behind the facade.
 const ROOM: &str =
     r#"[{ "z": [0, 256], "rooms": [{ "room_id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
 
-/// [`ROOM`] with `openings` (a JSON array) in its wall against the facade.
-fn room_with_openings(openings: &str) -> String {
-    ROOM.replace(
-        r#""max": [-16, 128] }"#,
-        &format!(r#""max": [-16, 128], "wall_max_x": {{ "openings": {openings} }} }}"#),
+/// The facade with `openings` (a JSON array) into its room.
+fn facade_with(openings: &str) -> String {
+    format!(
+        r#"{{ "facade_id": "f", "corner": [0, 0, 0], "facing": 0, "width": 128, "height": 256, "openings": {openings} }}"#
     )
 }
 
@@ -95,7 +93,7 @@ fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
     assert_eq!(extensions.extend("hl2", "other", &mut world), 0);
     let edits = extensions.extend("hl2", "m", &mut world);
     assert!(edits > 0);
-    // The pixel opening 128..384 of 512 is the middle half: y 32..96, z 64..192.
+    // The window: y 32..96, z 64..192.
     let face = &world.surfaces[0];
     let inside = Vec3::new(0., 64., 128.);
     for t in face.indices.chunks(3) {
@@ -244,13 +242,8 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
         r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
         r#"{ "id": "e", "kind": "entity", "classname": "prop_door_rotating", "keyvalues": { "model": "models/door.mdl" }, "offset": [2, 50, 0] }"#,
     ];
-    let facade = r#"{
-        "facade_id": "door", "material": "building/window_a",
-        "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
-        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
-      }"#;
-    let room = room_with_openings(r#"[{ "opening": "d", "at": 64 }]"#);
-    let map = map_with(&format!("[{facade}]"), &room);
+    let facade = facade_with(r#"[{ "opening": "d", "x": 40, "to": "room" }]"#);
+    let map = map_with(&format!("[{facade}]"), ROOM);
     let extensions = MapExtensions::parse(DOOR_PANELS, &[&map]).unwrap();
     let mut world = facade_world();
     assert!(extensions.extend("hl2", "m", &mut world) > 0);
@@ -321,17 +314,13 @@ fn a_panel_repaints_the_facade_around_its_openings() {
         &[r#"{ "id": "o", "kind": "panel", "material": "brick/outer", "thickness": 8, "repeat": 64 }"#],
     ]
     .concat();
-    let openings = r#""texture_px": [512, 512],
-    "openings_px": [[128, 128, 384, 384]],"#;
-    for (from, to, hole) in [
-        (
-            r#""cut_brushes""#,
-            r#""panel": "o", "cut_brushes""#,
-            64. * 128.,
-        ),
-        (openings, r#""panel": "o","#, 0.),
+    let painted = r#""repaint": { "panel": "o" }, "openings""#;
+    let blank = facade_with("[]").replace(r#""openings""#, painted);
+    for (facade, hole) in [
+        (FACADE.replace(r#""openings""#, painted), 64. * 128.),
+        (blank, 0.),
     ] {
-        let map = map().replace(from, to);
+        let map = map_with(&format!("[{facade}]"), ROOM);
         let mut world = facade_world();
         let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
         extensions.extend("hl2", "m", &mut world);
@@ -348,8 +337,45 @@ fn a_panel_repaints_the_facade_around_its_openings() {
             assert!(v.light_uv.distance(light) < 1e-4);
         }
     }
-    let map = map().replace(r#""cut_brushes""#, r#""panel": "nope", "cut_brushes""#);
+    let map = map().replace(
+        r#""openings""#,
+        r#""repaint": { "panel": "nope" }, "openings""#,
+    );
     assert!(MapExtensions::parse(&descriptors, &[&map]).is_err());
+}
+
+/// What does not fit the map is said: an opening where the map has no wall, and a wall brush that
+/// reaches out of the painted area, which is left as it is.
+#[test]
+fn a_facade_that_misses_the_map_is_reported() {
+    let map = map()
+        .replace("\"corner\": [0, 0, 0]", "\"corner\": [0, 0, 40]")
+        .replace("\"height\": 256", "\"height\": 200")
+        .replace(
+            "\"openings\"",
+            "\"repaint\": { \"panel\": \"w\" }, \"openings\"",
+        );
+    let extensions = MapExtensions::parse(PANELS, &[&map]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    let report = extensions.take_report().join("\n");
+    assert!(
+        report.contains("b/facades/f: not repainted from"),
+        "{report}"
+    );
+    assert!(
+        world
+            .surfaces
+            .iter()
+            .any(|s| s.material.contains("window_a"))
+    );
+    let mut empty = World::default();
+    extensions.extend("hl2", "m", &mut empty);
+    let report = extensions.take_report().join("\n");
+    assert!(
+        report.contains("b/facades/f/openings/0: no wall of the map is there"),
+        "{report}"
+    );
 }
 
 /// Every material the built-in panels and leaves name is in the installation.
@@ -380,8 +406,7 @@ fn owned_materials_of_the_descriptors_exist() {
 
 #[test]
 fn unknown_door_opening_is_rejected() {
-    let room = room_with_openings(r#"[{ "opening": "nope", "at": 64 }]"#);
-    let bad = map_with(&format!("[{FACADE}]"), &room);
+    let bad = map().replace(r#""opening": "g""#, r#""opening": "nope""#);
     assert!(MapExtensions::parse(PANELS, &[&bad]).is_err());
 }
 
@@ -396,13 +421,8 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
         r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4, "keyvalues": { "material": "0" } }"#,
         r#"{ "id": "win", "kind": "opening", "width": 56, "height": 64, "entities": ["f"], "glass": "g" }"#,
     ];
-    let facade = r#"{
-        "facade_id": "wall", "material": "building/window_a",
-        "face_box": [[-1, 0, 0], [1, 128, 256]], "normal": "+x",
-        "cut_brushes": [[[-16, 0, 0], [0, 128, 256]]]
-      }"#;
-    let room = room_with_openings(r#"[{ "opening": "win", "at": 64, "sill": 72 }]"#);
-    let map = map_with(&format!("[{facade}]"), &room);
+    let facade = facade_with(r#"[{ "opening": "win", "x": 36, "y": 72, "to": "room" }]"#);
+    let map = map_with(&format!("[{facade}]"), ROOM);
     let extensions = MapExtensions::parse(WINDOW, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -439,15 +459,10 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
     }
 }
 
-/// A facade's `glass` fills each recognized opening with a pane sized to it, in its middle.
+/// Glass listed with a size fills its opening with a pane of that size, in its middle.
 #[test]
-fn recognized_openings_are_glazed_to_their_size() {
-    let mut descriptors = PANELS.to_vec();
-    descriptors.push(
-        r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
-    );
-    let map = map().replace(r#""cut_brushes""#, r#""glass": "g", "cut_brushes""#);
-    let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+fn glass_takes_the_size_the_file_gives() {
+    let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
     let panes: Vec<_> = world
@@ -486,7 +501,7 @@ fn room_fixtures_are_placed_and_light_is_baked() {
         r#""max": [-16, 128] }"#,
         r#""max": [-16, 128],
           "ceiling": { "fixtures": [{ "fixture": "lamp" }] },
-          "wall_min_y": { "fixtures": [{ "fixture": "lamp", "at": [50, 64] }] } }"#,
+          "wall_min_y": { "fixtures": [{ "fixture": "lamp", "x": 150, "y": 64 }] } }"#,
     );
     assert!(half_to_f32(crate::fixtures::half(0.75)) == 0.75);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
@@ -555,11 +570,11 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
         "rooms": [{ "room_id": "low", "min": [-216, 0], "max": [-16, 128],
                     "ceiling": { "fixtures": [{ "fixture": "lamp" }] },
                     "links": [
-                      { "link": "flight", "at": [176, 104], "yaw": 180 },
-                      { "link": "rungs", "at": [0, 30] } ] }] },
+                      { "link": "flight", "x": 176, "y": 104, "yaw": 180 },
+                      { "link": "rungs", "x": 0, "y": 30 } ] }] },
       { "z": [128, 256], "style": { "floor": "metal" },
         "rooms": [{ "room_id": "high", "min": [-216, 0], "max": [-16, 128] }] } ]"#;
-    let map = map_with(&format!("[{FACADE}]"), storeys);
+    let map = map_with("[]", storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -679,7 +694,7 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
     let storeys = r#"[{ "z": [0, 256],
         "rooms": [
           { "room_id": "room", "min": [-216, 0], "max": [-16, 128],
-            "wall_min_y": { "openings": [{ "opening": "d", "at": 116, "to": "next" }] } },
+            "wall_min_y": { "openings": [{ "opening": "d", "x": 60, "to": "next" }] } },
           { "room_id": "next", "min": [-216, -100], "max": [-16, -8] } ] }]"#;
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
@@ -709,14 +724,14 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
     assert_eq!(door.get("origin"), Some("-122 -4 50"));
     assert_eq!(door.get("angles"), Some("0 270 0"));
     // The brushes name the layout node that made them, measured in the file's numbers: the
-    // threshold along the wall it is declared on (`at` 116) and up from the floor.
+    // threshold's middle is 24 from the door's left edge (`x` 60), up from the floor.
     let part = |path: &str| {
         let part = world.provenance.iter().find(|p| p.path == path);
         part.unwrap_or_else(|| panic!("{path} in {:?}", world.provenance))
     };
     let door = part("b/0/room/wall_min_y/openings/0");
     let frame = door.frame.unwrap();
-    assert_eq!(frame.local(Vec3::new(-100., -4., 0.)), [116., 0.]);
+    assert_eq!(frame.local(Vec3::new(-100., -4., 0.)), [84., 0.]);
     let wall = part("b/0/room/wall_min_x").frame.unwrap();
     assert_eq!(wall.local(Vec3::new(-220., 50., 30.)), [50., 30.]);
     let lines = hl2_map_edit::command::info(&world, door.brushes.start, None);

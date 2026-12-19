@@ -1,35 +1,49 @@
-//! Applies one map extension to a decoded world: cuts recognized facade openings through faces and
-//! brushes, lines them with reveals and builds the rooms behind them from descriptors.
+//! Applies one map extension to a decoded world: cuts facade openings through faces and brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
 use crate::building::FacadeCut;
-use crate::format::{Facade, MapExtension, Panel};
-use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_minus_rect};
-use crate::plan::Building;
+use crate::format::{MapExtension, Panel};
+use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_in_rect, triangle_minus_rect};
+use crate::plan::{Building, Facade};
 use glam::{Vec2, Vec3};
-use modkit_core::{OpenedRegion, Surface, Vertex, World};
+use modkit_core::{OpenedRegion, World};
+use std::collections::BTreeSet;
+
+const SOLID: u32 = 1;
+/// Contents a player, a shot or a look stops at (Source SDK `public/bspflags.h`): solid, window,
+/// grate, player clip and monster clip.
+const BLOCKS: u32 = SOLID | 2 | 8 | 0x10000 | 0x20000;
 
 /// Openings of one facade in its tangent plane, and the depth they go through.
 struct Cut {
     facing: Facing,
     holes: Vec<Rect>,
-    /// How many of `holes`, from the start, were recognized from the texture.
-    recognized: usize,
+    /// From the plane of one side to that of the other.
     depth: (f32, f32),
 }
 
 /// Lowers and builds every building of the file (checked when it was read: one that no longer
-/// lowers is skipped).
-pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> usize {
-    ext.buildings
-        .iter()
+/// lowers is skipped). Returns the edits made and a console line for each facade that does not fit
+/// the map.
+pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> (usize, Vec<String>) {
+    let mut problems = Vec::new();
+    let buildings = ext.buildings.iter();
+    let edits = buildings
         .filter_map(|b| crate::lower::building(b, catalog).ok())
-        .map(|b| apply_building(&b, catalog, world))
-        .sum()
+        .map(|b| apply_building(&b, catalog, world, &mut problems))
+        .sum();
+    let file = ext.file_name();
+    let lines = problems.iter().map(|p| format!("map_ext: {file} {p}"));
+    (edits, lines.collect())
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.
-fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> usize {
+fn apply_building(
+    building: &Building,
+    catalog: &Catalog,
+    world: &mut World,
+    problems: &mut Vec<String>,
+) -> usize {
     let Some(kit) = catalog.room(&building.kit) else {
         return 0;
     };
@@ -38,19 +52,13 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
     let mut cuts = Vec::new();
     let mut leaves = Vec::new();
     for facade in &building.facades {
-        let panel = facade.panel.as_deref().and_then(|p| catalog.panel(p));
-        let Some(cut) = plan_cut(facade, catalog, world) else {
-            edits += panel.map_or(0, |p| repaint(facade, p, world));
-            continue;
-        };
-        edits += cut_brushes(facade, &cut, reveal, world);
-        edits += cut_faces(facade, &cut, world);
-        edits += panel.map_or(0, |p| repaint(facade, p, world));
-        let site = (cut.facing, cut.depth);
-        edits += crate::placed::place(facade, site, catalog, world, &mut leaves);
-        let recognized = &cut.holes[..cut.recognized];
-        let site = (cut.facing, cut.depth, recognized);
-        edits += crate::placed::glaze(facade, site, catalog, world, &mut leaves);
+        let cut = Cut::of(facade);
+        if !cut.holes.is_empty() {
+            edits += cut_brushes(facade, &cut, reveal, world, problems);
+            edits += cut_faces(&cut, world);
+        }
+        edits += repaint(facade, catalog, world, problems);
+        edits += crate::placed::place(facade, cut.depth, catalog, world, &mut leaves);
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
         for &hole in &cut.holes {
@@ -64,7 +72,9 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
         if let Some(panel) = reveal {
             edits += line_openings(&cut, panel, world);
         }
-        cuts.push(cut);
+        if !cut.holes.is_empty() {
+            cuts.push(cut);
+        }
     }
     let facades: Vec<FacadeCut> = cuts
         .iter()
@@ -108,127 +118,22 @@ fn outside(cut: &Cut, hole: Rect) -> Vec3 {
     point
 }
 
-fn matches(material: &str, wanted: &str) -> bool {
-    material
-        .to_ascii_lowercase()
-        .contains(&wanted.to_ascii_lowercase())
-}
-
-/// Triangles of `surface` (as index triples) whose vertices all lie in `region` on one plane of `facing`.
-fn planar_triangles(surface: &Surface, region: Aabb, facing: Facing) -> Vec<usize> {
-    (0..surface.indices.len() / 3)
-        .filter(|&t| {
-            let p: Vec<Vec3> = (0..3)
-                .map(|k| surface.vertices[surface.indices[t * 3 + k] as usize].position)
-                .collect();
-            p.iter().all(|&v| region.contains(v))
-                && (p[0][facing.axis] - p[1][facing.axis]).abs() < 0.5
-                && (p[0][facing.axis] - p[2][facing.axis]).abs() < 0.5
-        })
-        .collect()
-}
-
-/// The facade's openings: recognized pixel openings and placed doors, with the depth they cut.
-fn plan_cut(facade: &Facade, catalog: &Catalog, world: &World) -> Option<Cut> {
-    let facing = Facing::parse(&facade.normal)?;
-    let mut holes = recognized_holes(facade, facing, world);
-    let recognized = holes.len();
-    holes.extend(facade.placed.iter().filter_map(|door| {
-        let size = catalog.opening(&door.opening)?;
-        let min = Vec2::new(door.at[0] - size.width / 2., door.at[1]);
-        Some(Rect {
-            min,
-            max: min + Vec2::new(size.width, size.height),
-        })
-    }));
-    let boxes: Vec<Aabb> = facade
-        .cut_brushes
-        .iter()
-        .map(|&b| Aabb::from_bounds(b))
-        .collect();
-    let depth = boxes.iter().fold((f32::MAX, f32::MIN), |(d0, d1), b| {
-        (d0.min(b.min[facing.axis]), d1.max(b.max[facing.axis]))
-    });
-    (!holes.is_empty() && !boxes.is_empty()).then_some(Cut {
-        facing,
-        holes,
-        recognized,
-        depth,
-    })
-}
-
-/// Maps the facade's pixel openings to tangent-plane rectangles through the face's own UVs. The
-/// face may reach out of the facade's box: only the openings inside it count.
-fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect> {
-    let (Some(texture_px), false) = (facade.texture_px, facade.openings_px.is_empty()) else {
-        return Vec::new();
-    };
-    let region = Aabb::from_bounds(facade.face_box).expanded(1.);
-    let (a, b) = facing.tangents();
-    let mut corners: Vec<&Vertex> = Vec::new();
-    for surface in world
-        .surfaces
-        .iter()
-        .filter(|s| matches(&s.material, &facade.material))
-    {
-        for t in surface.indices.as_chunks::<3>().0 {
-            let tri = t.map(|i| &surface.vertices[i as usize]);
-            let p = tri.map(|v| v.position);
-            let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
-            let flat = hi[facing.axis] - lo[facing.axis] < 0.5;
-            if flat && lo.cmplt(region.max).all() && hi.cmpgt(region.min).all() {
-                corners.extend(tri);
+impl Cut {
+    fn of(facade: &Facade) -> Self {
+        let holes = facade.placed.iter().map(|slot| {
+            let (width, height) = (slot.opening.width, slot.opening.height);
+            let min = Vec2::new(slot.at[0] - width / 2., slot.at[1]);
+            Rect {
+                min,
+                max: min + Vec2::new(width, height),
             }
+        });
+        Self {
+            facing: facade.facing,
+            holes: holes.collect(),
+            depth: (facade.face.min(facade.inner), facade.face.max(facade.inner)),
         }
     }
-    let (Some(v0), Some(v1), Some(v2)) = (corners.first(), corners.get(1), corners.get(2)) else {
-        return Vec::new();
-    };
-    // Tangent position is affine in UV on a planar face: p = p0 + M (uv - uv0).
-    let du = [v1.uv - v0.uv, v2.uv - v0.uv];
-    let det = du[0].x * du[1].y - du[1].x * du[0].y;
-    if det.abs() < 1e-8 {
-        return Vec::new();
-    }
-    let tp = |v: &Vertex| Vec2::new(v.position[a], v.position[b]);
-    let dp = [tp(v1) - tp(v0), tp(v2) - tp(v0)];
-    let to_plane = |uv: Vec2| {
-        let d = uv - v0.uv;
-        let s = (d.x * du[1].y - du[1].x * d.y) / det;
-        let r = (du[0].x * d.y - d.x * du[0].y) / det;
-        tp(v0) + dp[0] * s + dp[1] * r
-    };
-    let (lo, hi) = corners.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
-        (lo.min(v.uv), hi.max(v.uv))
-    });
-    let size = Vec2::from_array(texture_px);
-    let inside = |r: &Rect| {
-        (r.min.x >= region.min[a] && r.max.x <= region.max[a])
-            && (r.min.y >= region.min[b] && r.max.y <= region.max[b])
-    };
-    let mut holes = Vec::new();
-    for px in &facade.openings_px {
-        let (o0, o1) = (
-            Vec2::new(px[0], px[1]) / size,
-            Vec2::new(px[2], px[3]) / size,
-        );
-        // The face may repeat the texture: every whole copy of the opening inside it is cut.
-        for ky in lo.y.floor() as i32..hi.y.ceil() as i32 {
-            for kx in lo.x.floor() as i32..hi.x.ceil() as i32 {
-                let k = Vec2::new(kx as f32, ky as f32);
-                let (u0, u1) = (o0 + k, o1 + k);
-                if u0.cmpge(lo - 1e-3).all() && u1.cmple(hi + 1e-3).all() {
-                    let (p0, p1) = (to_plane(u0), to_plane(u1));
-                    let hole = Rect {
-                        min: p0.min(p1),
-                        max: p0.max(p1),
-                    };
-                    holes.extend(inside(&hole).then_some(hole));
-                }
-            }
-        }
-    }
-    holes
 }
 
 fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
@@ -239,33 +144,54 @@ fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
     Aabb { min, max }
 }
 
-/// Splits each listed brush around the openings (`hl2_map_edit::brush::split`); new sides get
-/// the reveal material.
-fn cut_brushes(facade: &Facade, cut: &Cut, reveal: Option<&Panel>, world: &mut World) -> usize {
+/// Splits every brush that blocks the way through an opening (`hl2_map_edit::brush::split`);
+/// new sides get the reveal material.
+fn cut_brushes(
+    facade: &Facade,
+    cut: &Cut,
+    reveal: Option<&Panel>,
+    world: &mut World,
+    problems: &mut Vec<String>,
+) -> usize {
+    use hl2_map_edit::brush::{find, split};
     let holes: Vec<Aabb> = cut.holes.iter().map(|&h| hole_box(cut, h)).collect();
-    let new_side = reveal.map_or("", |r| r.material.as_str());
-    let mut edits = 0;
-    let first = world.brushes.len();
-    for &target in &facade.cut_brushes {
-        let target = Aabb::from_bounds(target);
-        if let Some(index) = hl2_map_edit::brush::by_bounds(world, target) {
-            edits += usize::from(hl2_map_edit::brush::split(world, index, &holes, new_side));
-            made_by(world, facade, index..index + 1);
+    let mut blocking = BTreeSet::new();
+    for (n, &hole) in holes.iter().enumerate() {
+        let mut found = find(world, hole);
+        found.retain(|&i| world.brushes[i].contents & BLOCKS != 0);
+        if found.is_empty() {
+            let path = &facade.path;
+            problems.push(format!("{path}/openings/{n}: no wall of the map is there"));
         }
+        blocking.extend(found);
+    }
+    let new_side = reveal.map_or("", |r| r.material.as_str());
+    let first = world.brushes.len();
+    let mut edits = 0;
+    for index in blocking {
+        edits += usize::from(split(world, index, &holes, new_side));
+        made_by(world, facade, index..index + 1);
     }
     made_by(world, facade, first..world.brushes.len());
     edits
 }
 
-/// Paints the facade's face with `panel`: the outer sides of its brushes (or of what the
-/// openings left of them) that lie in the face's box. Their baked light stays.
-fn repaint(facade: &Facade, panel: &Panel, world: &mut World) -> usize {
-    use hl2_map_edit::brush::{Paint, Texture, bounds, find, paint, side_at};
-    let Some(facing) = Facing::parse(&facade.normal) else {
+/// Paints the map's wall with the facade's panel: the outer sides in its face of the brushes
+/// (or of what the openings left of them) that lie in the painted area. Their baked light
+/// stays.
+fn repaint(
+    facade: &Facade,
+    catalog: &Catalog,
+    world: &mut World,
+    problems: &mut Vec<String>,
+) -> usize {
+    use hl2_map_edit::brush::{Paint, Texture, bounds, find, paint, side_at, side_rect};
+    let Some((id, area)) = &facade.repaint else {
         return 0;
     };
-    let face = Aabb::from_bounds(facade.face_box);
-    let (from, to) = (face.min[facing.axis] - 1., face.max[facing.axis] + 1.);
+    let Some(panel) = catalog.panel(id) else {
+        return 0;
+    };
     let look = Paint {
         material: Some(panel.material.clone()),
         texture: Some(Texture {
@@ -273,22 +199,29 @@ fn repaint(facade: &Facade, panel: &Panel, world: &mut World) -> usize {
             offset: Vec2::ZERO,
         }),
     };
-    let own: Vec<Aabb> = facade
-        .cut_brushes
-        .iter()
-        .map(|&b| Aabb::from_bounds(b))
-        .collect();
+    let facing = facade.facing;
+    let flat = Cut {
+        facing,
+        holes: Vec::new(),
+        depth: (facade.face - 1., facade.face + 1.),
+    };
     let mut painted = 0;
-    for index in find(world, face) {
-        let Some(b) = bounds(world, index) else {
+    for index in find(world, hole_box(&flat, *area)) {
+        let Some(b) = bounds(world, index).filter(|&b| {
+            world.brushes[index].contents & SOLID != 0
+                && (side_at(b, facing) - facade.face).abs() < 1.
+        }) else {
             continue;
         };
-        let listed = own.iter().any(|o| {
-            let o = o.expanded(0.5);
-            o.contains(b.min) && o.contains(b.max)
-        });
-        if listed && (from..=to).contains(&side_at(b, facing)) {
+        let side = side_rect(b, facing);
+        let within = side.min.cmpge(area.min - 0.5).all() && side.max.cmple(area.max + 0.5).all();
+        if within {
             painted += paint(world, index, facing, &look).unwrap_or(0);
+        } else {
+            problems.push(format!(
+                "{}: not repainted from {} to {}, a wall brush that reaches out of the facade",
+                facade.path, side.min, side.max
+            ));
         }
     }
     painted
@@ -305,43 +238,40 @@ fn made_by(world: &mut World, facade: &Facade, brushes: std::ops::Range<usize>) 
     }
 }
 
-/// Cuts the openings out of the facade face and the listed backing faces, keeping their UVs and
-/// baked lightmap coordinates (both affine on a planar face).
-fn cut_faces(facade: &Facade, cut: &Cut, world: &mut World) -> usize {
-    let region = facade
-        .cut_brushes
-        .iter()
-        .map(|&b| Aabb::from_bounds(b))
-        .fold(Aabb::from_bounds(facade.face_box), |u, b| Aabb {
-            min: u.min.min(b.min),
-            max: u.max.max(b.max),
-        })
-        .expanded(0.5);
-    let wanted = |m: &str| {
-        matches(m, &facade.material) || facade.cut_materials.iter().any(|c| matches(m, c))
-    };
+/// Cuts the openings out of every map face they go through, front, back and between, keeping
+/// UVs and baked lightmap coordinates (both affine on a planar face).
+fn cut_faces(cut: &Cut, world: &mut World) -> usize {
+    let axes = cut.facing.tangents();
+    let depth = cut.depth.0 - 0.5..=cut.depth.1 + 0.5;
     let mut edits = 0;
-    for surface in world.surfaces.iter_mut().filter(|s| wanted(&s.material)) {
-        let hits = planar_triangles(surface, region, cut.facing);
-        if hits.is_empty() {
-            continue;
-        }
-        let mut keep = Vec::with_capacity(surface.indices.len());
+    for surface in &mut world.surfaces {
+        let mut keep = Vec::new();
         let mut added = Vec::new();
-        for t in 0..surface.indices.len() / 3 {
-            let tri = &surface.indices[t * 3..t * 3 + 3];
-            if !hits.contains(&t) {
+        for tri in surface.indices.as_chunks::<3>().0 {
+            let corners = tri.map(|i| surface.vertices[i as usize].clone());
+            let at = corners.each_ref().map(|v| v.position[cut.facing.axis]);
+            let flat = (at[0] - at[1]).abs() < 0.5 && (at[0] - at[2]).abs() < 0.5;
+            let through =
+                |&&hole: &&Rect| !triangle_in_rect(corners.clone(), axes, hole).is_empty();
+            let holes: Vec<Rect> = match flat && depth.contains(&at[0]) {
+                true => cut.holes.iter().filter(through).copied().collect(),
+                false => Vec::new(),
+            };
+            if holes.is_empty() {
                 keep.extend_from_slice(tri);
                 continue;
             }
-            let mut pieces = vec![[0, 1, 2].map(|k| surface.vertices[tri[k] as usize].clone())];
-            for &hole in &cut.holes {
+            let mut pieces = vec![corners];
+            for hole in holes {
                 pieces = pieces
                     .into_iter()
-                    .flat_map(|p| triangle_minus_rect(p, cut.facing.tangents(), hole))
+                    .flat_map(|p| triangle_minus_rect(p, axes, hole))
                     .collect();
             }
             added.extend(pieces);
+        }
+        if keep.len() == surface.indices.len() {
+            continue;
         }
         for tri in added {
             let base = surface.vertices.len() as u32;

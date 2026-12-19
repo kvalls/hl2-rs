@@ -2,10 +2,10 @@
 //! breakable glass panes built as brush models of their own, and moving leaves (`leaf`).
 
 use crate::Catalog;
-use crate::format::{EntityKit, Facade, GlassKit, Opening};
+use crate::format::{EntityKit, GlassKit};
 use crate::geometry::{Aabb, Facing, Rect, quad};
 use crate::leaf::{self, Leaf};
-use crate::plan::PlacedOpening;
+use crate::plan::{Facade, PlacedOpening};
 use glam::{Vec2, Vec3};
 use modkit_core::{Brush, BrushModel, Entity, Surface, World};
 use std::collections::BTreeMap;
@@ -19,6 +19,9 @@ pub(crate) struct Frame {
     /// The sign of the way into the room that lists the opening: `facing`'s between rooms,
     /// the other one on a facade.
     pub(crate) inward: f32,
+    /// The way the wall faces whoever sees it as the file lists it: from that room, or from the
+    /// street on a facade.
+    pub(crate) front: Facing,
 }
 
 impl Frame {
@@ -28,6 +31,7 @@ impl Frame {
             facing,
             depth_mid: (depth.0 + depth.1) / 2.,
             inward: -facing.sign,
+            front: facing,
         }
     }
     /// The way into the room that lists the opening.
@@ -38,15 +42,10 @@ impl Frame {
         }
     }
     /// A point `along` the opening from its first edge, `up` from the sill, `out` from mid-depth.
-    pub(crate) fn point(
-        &self,
-        slot: &PlacedOpening,
-        opening: &Opening,
-        [along, up, out]: [f32; 3],
-    ) -> Vec3 {
+    pub(crate) fn point(&self, slot: &PlacedOpening, [along, up, out]: [f32; 3]) -> Vec3 {
         let (a, b) = self.facing.tangents();
         let mut p = Vec3::ZERO;
-        p[a] = slot.at[0] - opening.width / 2. + along;
+        p[a] = slot.at[0] - slot.opening.width / 2. + along;
         p[b] = slot.at[1] + up;
         p[self.facing.axis] = self.depth_mid + out * self.facing.sign;
         p
@@ -64,12 +63,12 @@ impl Frame {
 /// Appends the entities and glass of every placed opening of `facade`, cut `depth` deep.
 pub fn place(
     facade: &Facade,
-    (facing, depth): (Facing, (f32, f32)),
+    depth: (f32, f32),
     catalog: &Catalog,
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let frame = Frame::in_facade(facing, depth);
+    let frame = Frame::in_facade(facade.facing, depth);
     let mut placed = 0;
     for (n, slot) in facade.placed.iter().enumerate() {
         let name = format!("{}_{n}", facade.id);
@@ -86,12 +85,10 @@ pub(crate) fn place_opening(
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let Some(opening) = catalog.opening(&slot.opening) else {
-        return 0;
-    };
+    let opening = &slot.opening;
     let mut placed = 0;
     for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
-        let origin = frame.point(slot, opening, kit.offset);
+        let origin = frame.point(slot, kit.offset);
         world
             .entities
             .push(entity(kit, name, origin, frame.yaw() + kit.yaw));
@@ -99,7 +96,7 @@ pub(crate) fn place_opening(
     }
     if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
         let centre = [opening.width / 2., opening.height / 2., 0.];
-        let origin = frame.point(slot, opening, centre);
+        let origin = frame.point(slot, centre);
         let size = Vec2::new(opening.width, opening.height);
         add_pane(
             glass,
@@ -110,7 +107,7 @@ pub(crate) fn place_opening(
         placed += 1;
     }
     if let Some(kit) = opening.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
-        let added = leaf::add(kit, (slot, opening), (frame, name), catalog, world);
+        let added = leaf::add(kit, slot, (frame, name), catalog, world);
         placed += added.len();
         leaves.extend(added);
     }
@@ -212,52 +209,4 @@ pub(crate) fn spawn_model(
     properties.extend(keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
     world.entities.push(Entity { properties });
     world.brush_models.len() - 1
-}
-
-/// Fills every recognized opening of `facade` (`holes`, tangent-plane rectangles) with a pane
-/// of its `glass` or its moving `leaf`, sized to the hole; the facade texture's painted frame
-/// stays around it.
-pub fn glaze(
-    facade: &Facade,
-    (facing, depth, holes): (Facing, (f32, f32), &[Rect]),
-    catalog: &Catalog,
-    world: &mut World,
-    leaves: &mut Vec<Leaf>,
-) -> usize {
-    let frame = Frame::in_facade(facing, depth);
-    if let Some(kit) = facade.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
-        let before = leaves.len();
-        for (n, hole) in holes.iter().enumerate() {
-            let size = hole.max - hole.min;
-            let opening = Opening {
-                id: kit.id.clone(),
-                width: size.x,
-                height: size.y,
-                entities: Vec::new(),
-                glass: None,
-                leaf: None,
-            };
-            let slot = PlacedOpening {
-                opening: kit.id.clone(),
-                at: [hole.min.x + size.x / 2., hole.min.y],
-                slide: None,
-            };
-            let name = format!("{}_window_{n}", facade.id);
-            let added = leaf::add(kit, (&slot, &opening), (&frame, &name), catalog, world);
-            leaves.extend(added);
-        }
-        return leaves.len() - before;
-    }
-    let Some(kit) = facade.glass.as_deref().and_then(|g| catalog.glass(g)) else {
-        return 0;
-    };
-    let (a, b) = facing.tangents();
-    for (n, hole) in holes.iter().enumerate() {
-        let centre = (hole.min + hole.max) / 2.;
-        let mut origin = Vec3::ZERO;
-        (origin[a], origin[b], origin[facing.axis]) = (centre.x, centre.y, frame.depth_mid);
-        let name = format!("{}_pane_{n}", facade.id);
-        add_pane(kit, (&name, origin, hole.max - hole.min), &frame, world);
-    }
-    holes.len()
 }

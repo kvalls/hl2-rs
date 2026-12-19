@@ -222,8 +222,6 @@ impl Descriptor {
 }
 
 /// Axis-aligned box as `[min, max]`, in map units.
-pub type Bounds = [[f32; 3]; 2];
-
 /// Edits for one map. A map may have several files, identified by `(game, map, name)`; the
 /// `edits` file (named [`EDITS`]) is the one the `brush` commands write, applied after the others.
 #[derive(Clone, Debug, Deserialize)]
@@ -309,48 +307,6 @@ impl MapExtension {
             format!("{map}_{}.json", self.name.to_ascii_lowercase())
         }
     }
-}
-
-/// A wall face of the map whose texture shows windows or doors as pixels; recognized openings
-/// are cut through, and so are the openings of the room walls standing against it.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Facade {
-    #[serde(rename = "facade_id")]
-    pub id: String,
-    /// Material of the face (a map's cubemap-patched copy matches by its base name).
-    pub material: String,
-    /// Box enclosing the face, or the part of it whose recognized openings are meant.
-    pub face_box: Bounds,
-    /// Outward axis of the face: `+x`, `-x`, `+y`, `-y`.
-    pub normal: String,
-    /// Texture size in pixels, the space of `openings_px` (needed when there are any).
-    #[serde(default)]
-    pub texture_px: Option<[f32; 2]>,
-    /// Recognized openings as `[x0, y0, x1, y1]` texture pixels (y down).
-    #[serde(default)]
-    pub openings_px: Vec<[f32; 4]>,
-    /// The openings of room walls bound to this facade, in world terms: filled when the
-    /// building tree is lowered, never read from the file.
-    #[serde(skip)]
-    pub placed: Vec<crate::plan::PlacedOpening>,
-    /// `building/facades/id`, set by lowering.
-    #[serde(skip)]
-    pub path: String,
-    /// Axis-aligned brushes the openings go through (the face's brush, its backing).
-    pub cut_brushes: Vec<Bounds>,
-    /// Other materials whose faces inside the cut brushes also get the openings.
-    #[serde(default)]
-    pub cut_materials: Vec<String>,
-    /// Glass descriptor filling every recognized opening (`openings_px`).
-    #[serde(default)]
-    pub glass: Option<String>,
-    /// Leaf descriptor, one that tilts, filling every recognized opening instead of glass.
-    #[serde(default)]
-    pub leaf: Option<String>,
-    /// Panel the face is repainted with, around its openings (the map's own material if unset).
-    #[serde(default)]
-    pub panel: Option<String>,
 }
 
 /// A flight of solid steps from one storey to the next. The step count follows from the

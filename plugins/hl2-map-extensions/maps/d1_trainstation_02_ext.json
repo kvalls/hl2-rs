@@ -1,3 +1,6 @@
+// Units are map units; z is height. "corner", "min", "max" and "origin" are map coordinates.
+// On a wall, x and y start at its bottom left corner as you face it: x to the right, y up.
+// x and y give a door's or window's bottom left corner, and a lamp's middle. y is 0 if left out.
 {
   "game": "hl2",
   "map": "d1_trainstation_02",
@@ -8,67 +11,60 @@
     {
       "building_id": "station_west",
       "kit": "room.basic",
+
+      // Parts of the map's own outer wall, with every door and window onto the street.
       "facades": [
         {
-          "facade_id": "station_west_window",
-          "material": "building_template/building_trainstation_template002b",
-          "panel": "wall.outdoor.brick",
-          "face_box": [[-3088, -912, 192], [-3072, -784, 448]],
-          "normal": "+x",
-          "texture_px": [512, 512],
-          "openings_px": [[188, 82, 324, 471]],
-          "cut_brushes": [[[-3088, -912, 192], [-3072, -784, 448]], [[-3104, -928, 192], [-3088, -768, 576]]],
-          "cut_materials": ["tools/toolsblack"],
-          "glass": "glass.window"
+          "facade_id": "main",
+          "corner": [-3072, -912, 0],
+          "facing": 0, // degrees: 0 = +x, 90 = +y, 180 = -x, 270 = -y
+          "width": 128,
+          "height": 448,
+          "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
+          "openings": [
+            // "to" is the room behind. Width and height only where the opening has no size of its own.
+            { "opening": "door.plain", "x": 8, "to": "hall" },
+            { "opening": "window.tilting", "x": 65, "y": 72, "to": "hall" },
+            { "opening": "glass.window", "x": 47, "y": 202.25, "width": 34, "height": 97.25, "to": "front" },
+            { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "to": "attic" }
+          ]
         },
         {
-          "facade_id": "station_west_door",
-          "material": "building_template/building_trainstation_template002b",
-          "panel": "wall.outdoor.brick",
-          "face_box": [[-3088, -912, 64], [-3072, -784, 192]],
-          "normal": "+x",
-          "cut_brushes": [[[-3104, -912, 0], [-3072, -768, 64]], [[-3088, -912, 64], [-3072, -784, 192]]],
-          "cut_materials": ["building_template/building_trainstation_template002j"]
-        },
-        {
-          "facade_id": "station_west_side2",
-          "material": "building_template/building_trainstation_template002b",
-          "face_box": [[-3088, -1056, 192], [-3088, -928, 320]],
-          "normal": "+x",
-          "texture_px": [512, 512],
-          "openings_px": [[188, 82, 324, 471]],
-          "cut_brushes": [[[-3104, -1312, 192], [-3088, -928, 320]]],
-          "leaf": "window.tilting.narrow.sash"
+          "facade_id": "side",
+          "corner": [-3088, -1056, 192],
+          "facing": 0,
+          "width": 128,
+          "height": 128,
+          "openings": [
+            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 10.25, "width": 34, "height": 97.25, "to": "side2" }
+          ]
         }
       ],
+
       "storeys": [
         {
           "storey_id": "ground",
-          "z": [0, 184],
+          "z": [0, 184], // floor, ceiling
           "style": { "walls": "wall.indoor.wood", "ceiling": "ceiling.wood" },
           "rooms": [
             {
               "room_id": "hall",
               "min": [-3424, -928],
               "max": [-3104, -768],
-              "wall_max_x": {
-                "openings": [
-                  { "opening": "door.plain", "at": 48 },
-                  { "opening": "window.tilting", "at": 109, "sill": 72 }
-                ]
-              },
+              // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
-                "openings": [{ "opening": "door.sliding", "at": 224, "to": "side1" }],
-                "fixtures": [{ "fixture": "lamp.wall.cage", "at": [154, 80] }]
+                "openings": [{ "opening": "door.sliding", "x": 72, "to": "side1" }],
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 166, "y": 80 }]
               },
-              "links": [{ "link_id": "main", "link": "stairs.wood", "at": [284, 136], "yaw": 180 }]
+              // On a floor or ceiling, x and y start at the room's "min".
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 284, "y": 136, "yaw": 180 }]
             },
             {
               "room_id": "side1",
               "min": [-3424, -1120],
               "max": [-3104, -936],
               "style": { "walls": "wall.indoor.tile" },
-              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "at": [154, 80] }] }
+              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 154, "y": 80 }] }
             }
           ]
         },
@@ -81,8 +77,8 @@
               "room_id": "front",
               "min": [-3424, -928],
               "max": [-3104, -768],
-              "wall_min_y": { "openings": [{ "opening": "door.frosted", "at": 224, "to": "side2" }] },
-              "links": [{ "link_id": "attic", "link": "ladder.metal", "at": [0, 48] }]
+              "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 66, "to": "side2" }] },
+              "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
             },
             {
               "room_id": "side2",

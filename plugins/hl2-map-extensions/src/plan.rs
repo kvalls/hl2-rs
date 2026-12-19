@@ -2,14 +2,28 @@
 //! each room's panels resolved through the style cascade and every opening, fixture and link
 //! placed in world coordinates.
 
-use crate::format::{Facade, Slide};
+use crate::format::{Opening, Slide};
+use crate::geometry::{Facing, Rect};
 
 pub struct Building {
     pub id: String,
     pub kit: String,
-    /// Each with the room openings bound to it (`Facade::placed`).
     pub facades: Vec<Facade>,
     pub storeys: Vec<Storey>,
+}
+
+/// A part of the map's outer wall, with its openings.
+pub struct Facade {
+    pub id: String,
+    /// `building/facades/id`.
+    pub path: String,
+    pub facing: Facing,
+    /// The plane of its face, and that of the rooms' walls behind its openings.
+    pub face: f32,
+    pub inner: f32,
+    /// The panel painted over it, and where (along it, up).
+    pub repaint: Option<(String, Rect)>,
+    pub placed: Vec<PlacedOpening>,
 }
 
 /// One storey: its floor and ceiling heights, its rooms, the openings between them, and the
@@ -54,7 +68,7 @@ impl Panels {
 pub struct InteriorDoor {
     /// Its path in the layout tree, for the brushes it makes.
     pub path: String,
-    pub opening: String,
+    pub opening: Opening,
     pub rooms: [String; 2],
     pub at: f32,
     pub sill: f32,
@@ -65,7 +79,7 @@ pub struct InteriorDoor {
 /// and the sill along the second (for a wall facing x or y: horizontal centre, bottom height).
 #[derive(Clone, Debug)]
 pub struct PlacedOpening {
-    pub opening: String,
+    pub opening: Opening,
     pub at: [f32; 2],
     /// Which way its leaf slides, if not the descriptor's.
     pub slide: Option<Slide>,

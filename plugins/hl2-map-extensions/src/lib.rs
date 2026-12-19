@@ -13,6 +13,7 @@ mod compose;
 mod edits;
 mod fixtures;
 pub mod format;
+mod json;
 pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
@@ -31,6 +32,7 @@ mod props;
 mod slide;
 #[cfg(test)]
 mod tests;
+mod wall;
 
 use format::{
     Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Motion, Opening,
@@ -96,8 +98,7 @@ impl Catalog {
     pub fn parse(sources: &[&str]) -> Result<Self, String> {
         let mut descriptors = BTreeMap::new();
         for source in sources {
-            let d: Descriptor =
-                serde_json::from_str(source).map_err(|e| format!("descriptor: {e}"))?;
+            let d: Descriptor = json::parse(source).map_err(|e| format!("descriptor: {e}"))?;
             if descriptors.insert(d.id().to_owned(), d.clone()).is_some() {
                 return Err(format!("duplicate descriptor {}", d.id()));
             }
@@ -221,9 +222,7 @@ impl Library {
         let catalog = Catalog::parse(descriptors)?;
         let parsed = maps
             .iter()
-            .map(|m| {
-                serde_json::from_str::<MapExtension>(m).map_err(|e| format!("map extension: {e}"))
-            })
+            .map(|m| json::parse::<MapExtension>(m).map_err(|e| format!("map extension: {e}")))
             .collect::<Result<Vec<_>, _>>()?;
         for map in &parsed {
             for building in &map.buildings {
@@ -251,7 +250,7 @@ impl Library {
     }
     /// Takes a map file's new text (`None`: the file is gone) without checking the rest again.
     fn set_source(&mut self, file: &MapExtension, text: Option<&str>) -> Result<(), String> {
-        let new = text.map(serde_json::from_str::<MapExtension>).transpose();
+        let new = text.map(json::parse::<MapExtension>).transpose();
         let new = new.map_err(|e| format!("{}: {e}", file.file_name()))?;
         if let Some(i) = self.maps.iter().position(|m| m.same_file(file)) {
             self.maps.remove(i);
@@ -335,7 +334,9 @@ impl Library {
         files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
         let mut applied = Applied::default();
         for file in files {
-            applied.edits += compose::apply(file, &self.catalog, world);
+            let (edits, uncut) = compose::apply(file, &self.catalog, world);
+            applied.edits += edits;
+            applied.problems.extend(uncut);
             let (removed, missing) = props::remove(file, world);
             applied.edits += removed;
             applied.problems.extend(missing);

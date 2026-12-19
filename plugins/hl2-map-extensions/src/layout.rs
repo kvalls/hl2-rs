@@ -1,12 +1,14 @@
 //! The building tree of a map file: buildings hold facades and storeys, storeys hold rooms, and
 //! a room holds its floor, ceiling, walls and links; surfaces hold openings and fixtures.
 //!
-//! Coordinates are hybrid: room footprints, storey heights and facades are world units, and
-//! everything inside a room is relative to it. A `style` cascades from the room kit through the
-//! building, storey and room, and a surface's own `panel` or `thickness` overrides it. Unknown
-//! keys are errors, so a misspelt or outdated field is named instead of ignored.
+//! Coordinates are hybrid: room footprints, storey heights and a facade's corner are world units,
+//! and everything on a wall, floor or ceiling is relative to it (`x`, `y`). On a wall they start at
+//! its bottom left corner as seen from in front of it: a facade from the street, a room's wall from
+//! inside. On a floor or ceiling they start at the room's min corner. A `style` cascades from the
+//! room kit through the building, storey and room, and a surface's own `panel` or `thickness`
+//! overrides it. Unknown keys are errors, so a misspelt or outdated field is named instead of
+//! ignored.
 
-use crate::format::Facade;
 use serde::Deserialize;
 
 /// A house: the facades cut into the map's building and the storeys of rooms behind them, built
@@ -23,6 +25,34 @@ pub struct Building {
     pub facades: Vec<Facade>,
     #[serde(default)]
     pub storeys: Vec<Storey>,
+}
+
+/// A part of the map's own outer wall: its new surface, if any, and every door and window in it.
+/// The openings go through whatever the map has between its face and the rooms behind.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facade {
+    #[serde(rename = "facade_id")]
+    pub id: String,
+    /// Its bottom left corner as seen from the street, in world units.
+    pub corner: [f32; 3],
+    /// The way it faces, as a yaw: 0 is +x, 90 is +y. Only multiples of 90 can be built.
+    pub facing: f32,
+    pub width: f32,
+    pub height: f32,
+    /// The map's own material stays if unset.
+    pub repaint: Option<Repaint>,
+    #[serde(default)]
+    pub openings: Vec<WallOpening>,
+}
+
+/// A panel painted over a facade, around its openings, from `y` up.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repaint {
+    pub panel: String,
+    #[serde(default)]
+    pub y: f32,
 }
 
 /// Panels and wall thickness the level below inherits; unset ones come from the level above.
@@ -130,33 +160,36 @@ pub struct Wall {
     pub fixtures: Vec<Fixture>,
 }
 
-/// An `Opening` descriptor in a wall: its centre `at` along the wall from its low end (the
-/// room's min x or y) and its `sill` above the floor. With `to`, it joins the room of that id
-/// across the wall (its entities face this room: a door opens into the other); without, it is
-/// cut through the facade the wall stands against.
+/// A door or window in a wall: an `opening` descriptor, or a `glass` or `leaf` one with the `width`
+/// and `height` to fill. `x` and `y` are its bottom left corner, and `to` the room behind the wall:
+/// the one across a room's wall (its entities face the room that lists it), or the one a facade's
+/// opening leads into.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallOpening {
     pub opening: String,
-    pub at: f32,
+    pub x: f32,
     #[serde(default)]
-    pub sill: f32,
+    pub y: f32,
+    /// Its size, for a descriptor that has none.
+    pub width: Option<f32>,
+    pub height: Option<f32>,
     pub to: Option<String>,
-    /// Which way its sliding leaf opens, as seen from this room (the descriptor's if unset).
+    /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
+    /// unset).
     pub slide: Option<crate::format::Slide>,
 }
 
-/// A `Fixture` descriptor on a surface. `at` is measured on the surface from the room's low
-/// corner: x then y on a floor or ceiling, along then up on a wall; the surface's centre if
-/// unset.
+/// A `Fixture` descriptor on a surface, its middle at `x`, `y`; the surface's centre if unset.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fixture {
     pub fixture: String,
-    pub at: Option<[f32; 2]>,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
 }
 
-/// A stairs or ladder descriptor standing in the room: its foot `at` from the room's min corner
+/// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner
 /// (a ladder's against the wall behind it) and the yaw it climbs toward or faces, a multiple of
 /// 90. It climbs to the next storey's floor.
 #[derive(Clone, Debug, Deserialize)]
@@ -165,7 +198,8 @@ pub struct Link {
     #[serde(rename = "link_id")]
     pub id: Option<String>,
     pub link: String,
-    pub at: [f32; 2],
+    pub x: f32,
+    pub y: f32,
     #[serde(default)]
     pub yaw: f32,
 }

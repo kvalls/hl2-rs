@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map files: facades declare their area and their openings
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: a facade has `corner`, `facing`, `width`, `height`, `repaint` and `openings` (each with `to`, the room behind); `x` and `y` place everything, on walls from the bottom left as seen from in front. Brushes and faces to cut are found, not listed. `//` comments are accepted. An opening that meets no wall, or a wall brush a repaint cannot take whole, is named in the console. The earlier format is refused with the unknown field's name.
+- Why — Owner request: the facade fields (boxes, texture pixels, brush lists) could not be read.
+- Tested how — Unit tests on all four sides and for each refusal. On the installed d1_trainstation_02 the plaza file before and after the conversion gives the same brushes, face areas and texture placement per plane, entities and baked light; only slivers under 0.01 square units differ.
+- Still broken or not tested — Walls off the x and y axes are refused.
+
 ## 2026-12-19 — Map files can remove static props
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -140,7 +140,7 @@ impl MapExtensions {
             return Err(bad("a map file is in a folder's maps/".into()));
         };
         let text = std::fs::read_to_string(file).map_err(|e| bad(e.to_string()))?;
-        let parsed: MapExtension = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+        let parsed: MapExtension = crate::json::parse(&text).map_err(|e| bad(e.to_string()))?;
         let folder = match folder.as_os_str().is_empty() {
             true => Path::new("."),
             false => folder,
@@ -215,7 +215,7 @@ impl MapExtensions {
     /// stays the source of the other files but is not read again until `load` or `reload`.
     pub fn push(&self, json: &str) -> Result<String, String> {
         let value: serde_json::Value =
-            serde_json::from_str(json).map_err(|e| format!("map_ext push: {e}"))?;
+            crate::json::parse(json).map_err(|e| format!("map_ext push: {e}"))?;
         let mut state = self.state();
         let mut sources = state.library.sources.clone();
         let mut file = None;
@@ -223,16 +223,15 @@ impl MapExtensions {
             let id = value["id"]
                 .as_str()
                 .ok_or("map_ext push: descriptor without id")?;
-            let same = |text: &String| {
-                serde_json::from_str::<Descriptor>(text).is_ok_and(|d| d.id() == id)
-            };
+            let same =
+                |text: &String| crate::json::parse::<Descriptor>(text).is_ok_and(|d| d.id() == id);
             replace(&mut sources.descriptors, json, same);
             format!("descriptor {id}")
         } else if value.get("map").is_some() {
             let pushed: MapExtension =
                 serde_json::from_value(value).map_err(|e| format!("map_ext push: {e}"))?;
             let same = |text: &String| {
-                serde_json::from_str::<MapExtension>(text).is_ok_and(|m| m.same_file(&pushed))
+                crate::json::parse::<MapExtension>(text).is_ok_and(|m| m.same_file(&pushed))
             };
             replace(&mut sources.maps, json, same);
             file = Some(pushed.file_name());
@@ -299,11 +298,10 @@ pub fn read_folder(folder: &Path, only: Option<&BTreeSet<String>>) -> Result<Lib
     let descriptors = read_json(&folder.join("entities"), None)?;
     let maps = read_json(&folder.join("maps"), only)?;
     for (path, text) in &descriptors {
-        serde_json::from_str::<Descriptor>(text).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::json::parse::<Descriptor>(text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     for (path, text) in &maps {
-        serde_json::from_str::<MapExtension>(text)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::json::parse::<MapExtension>(text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let texts = |files: &[(PathBuf, String)]| files.iter().map(|(_, t)| t.clone()).collect();
     let (descriptors, maps): (Vec<String>, Vec<String>) = (texts(&descriptors), texts(&maps));

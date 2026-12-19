@@ -1,17 +1,21 @@
 //! Lowers a building tree (`layout`) to the world-space plan the builders use (`plan`), checking
 //! it against the descriptor catalog on the way. Every derived fact is worked out here once:
-//! the style each surface inherits, the facade each wall opening is cut through, the world
+//! the style each surface inherits, the wall each facade opening goes through, the world
 //! position of everything placed relative to a room. Errors name the path of what is wrong
 //! (`station_west/ground/hall/wall_max_x/openings/0`).
 
 use crate::Catalog;
-use crate::format::{Facade, Motion};
-use crate::geometry::Facing;
-use crate::layout::{self, SIDES, Style};
+use crate::format::Opening;
+use crate::geometry::{Facing, Rect};
+use crate::layout::{self, SIDES, Style, WallOpening};
 use crate::plan::{self, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
+use crate::wall::{Front, right};
+use glam::Vec2;
 
 /// Rooms facing each other across at most this gap can be joined by an opening.
 pub(crate) const MAX_GAP: f32 = 32.;
+/// The thickest wall a facade's opening goes through to its room.
+const MAX_WALL: f32 = 64.;
 
 pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Building, String> {
     let kit = catalog
@@ -24,12 +28,8 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
         thickness: None,
     };
     let style = b.style.over(&base);
-    let mut facades = Vec::new();
-    for f in &b.facades {
-        facade(f, catalog).map_err(|e| format!("{}/facades/{}: {e}", b.id, f.id))?;
-        let path = format!("{}/facades/{}", b.id, f.id);
-        facades.push(Facade { path, ..f.clone() });
-    }
+    let facades = b.facades.iter().map(|f| facade(f, b, catalog));
+    let facades = facades.collect::<Result<Vec<_>, _>>()?;
     let mut storeys: Vec<plan::Storey> = Vec::new();
     for (s, st) in b.storeys.iter().enumerate() {
         let path = format!(
@@ -57,7 +57,7 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
                 above: b.storeys.get(s + 1),
                 path: &path,
             };
-            let room = lower_room(room, &style, site, catalog, &mut facades, &mut lowered)?;
+            let room = lower_room(room, &style, site, catalog, &mut lowered)?;
             lowered.rooms.push(room);
         }
         check_doors_once(&lowered, &path)?;
@@ -72,33 +72,187 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
     })
 }
 
-fn facade(f: &Facade, catalog: &Catalog) -> Result<(), String> {
-    if let Some(glass) = &f.glass {
-        catalog
-            .glass(glass)
-            .ok_or(format!("unknown glass {glass}"))?;
-    }
-    if let Some(leaf) = &f.leaf {
-        let kit = catalog.leaf(leaf).ok_or(format!("unknown leaf {leaf}"))?;
-        if f.glass.is_some() {
-            return Err("glass and leaf both fill its openings".to_owned());
+/// A facade in world terms: its area, its face, and each opening against the room behind it.
+fn facade(
+    f: &layout::Facade,
+    building: &layout::Building,
+    catalog: &Catalog,
+) -> Result<plan::Facade, String> {
+    let path = format!("{}/facades/{}", building.id, f.id);
+    let error = |e: String| format!("{path}: {e}");
+    let seen = street(f).map_err(error)?;
+    let repaint = match &f.repaint {
+        Some(r) if catalog.panel(&r.panel).is_none() => {
+            return Err(error(format!("unknown panel {}", r.panel)));
         }
-        if matches!(kit.motion, Motion::Slide(_)) {
-            return Err(format!("{leaf} slides: place it in a room's wall"));
+        Some(r) if !(0. ..f.height).contains(&r.y) => {
+            return Err(error(format!("repaint y {} is not on it", r.y)));
         }
+        Some(r) => {
+            let size = Vec2::new(f.width, f.height - r.y);
+            Some((r.panel.clone(), seen.rect([0., r.y], size)))
+        }
+        None => None,
+    };
+    let face = f.corner[seen.facing.axis];
+    let mut inner = None;
+    let mut placed = Vec::new();
+    for (n, opening) in f.openings.iter().enumerate() {
+        let error = |e: String| format!("{path}/openings/{n}: {e}");
+        let kit = kit(opening, catalog).map_err(error)?;
+        let rect = fitted(opening, &kit, seen, [f.width, f.height]).map_err(error)?;
+        let to = opening.to.as_deref();
+        let to = to.ok_or_else(|| error("it needs `to`, the room behind it".to_owned()))?;
+        let plane = leads_to(to, (seen.facing, face), rect, building).map_err(error)?;
+        if inner.is_some_and(|i: f32| (i - plane).abs() > 0.5) {
+            return Err(error(format!(
+                "the wall of {to} is not in line with the other rooms'; list it on a facade of its own"
+            )));
+        }
+        inner = Some(plane);
+        placed.push(slot(kit, rect, opening));
     }
-    if let Some(panel) = &f.panel {
-        catalog
-            .panel(panel)
-            .ok_or(format!("unknown panel {panel}"))?;
+    Ok(plan::Facade {
+        id: f.id.clone(),
+        path,
+        facing: seen.facing,
+        face,
+        inner: inner.unwrap_or(face),
+        repaint,
+        placed,
+    })
+}
+
+/// A facade's wall as seen from the street.
+pub(crate) fn street(f: &layout::Facade) -> Result<Front, String> {
+    let facing = match f.facing.rem_euclid(360.) {
+        0. => Facing { axis: 0, sign: 1. },
+        90. => Facing { axis: 1, sign: 1. },
+        180. => Facing { axis: 0, sign: -1. },
+        270. => Facing { axis: 1, sign: -1. },
+        _ => {
+            return Err(format!(
+                "facing {}: only walls along x or y (0, 90, 180, 270) can be built so far",
+                f.facing
+            ));
+        }
+    };
+    Ok(Front {
+        facing,
+        left: f.corner[1 - facing.axis],
+        bottom: f.corner[2],
+    })
+}
+
+/// The plane of the wall of room `to` that stands behind `rect` of a facade, which the room's
+/// wall must hold whole.
+fn leads_to(
+    to: &str,
+    (facing, face): (Facing, f32),
+    rect: Rect,
+    building: &layout::Building,
+) -> Result<f32, String> {
+    let (storey, room) = room_named(to, building).ok_or(format!("unknown room {to}"))?;
+    let plane = match facing.sign > 0. {
+        true => room.max[facing.axis],
+        false => room.min[facing.axis],
+    };
+    let depth = (face - plane) * facing.sign;
+    let along = 1 - facing.axis;
+    let low = Vec2::new(room.min[along], storey.z[0]);
+    let high = Vec2::new(room.max[along], storey.z[1]);
+    if depth <= 0. || depth > MAX_WALL {
+        return Err(format!(
+            "the wall of {to} is {depth} units behind the facade, not 0 to {MAX_WALL}"
+        ));
     }
-    if !f.openings_px.is_empty() && f.texture_px.is_none() {
-        return Err("openings_px needs texture_px".to_owned());
+    if rect.min.cmplt(low).any() || rect.max.cmpgt(high).any() {
+        return Err(format!("it reaches out of the wall of {to}"));
     }
-    match Facing::parse(&f.normal) {
-        Some(facing) if facing.axis < 2 => Ok(()),
-        _ => Err(format!("bad normal {}", f.normal)),
+    Ok(plane)
+}
+
+/// The room of that id, in whichever storey it is.
+pub(crate) fn room_named<'a>(
+    id: &str,
+    building: &'a layout::Building,
+) -> Option<(&'a layout::Storey, &'a layout::Room)> {
+    let rooms = building.storeys.iter();
+    let mut rooms = rooms.flat_map(|s| s.rooms.iter().map(move |r| (s, r)));
+    rooms.find(|(_, r)| r.id == id)
+}
+
+/// What an opening places, with its size: an `opening` descriptor, or one of glass or a leaf
+/// alone at the size the file gives.
+pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String> {
+    let id = &o.opening;
+    if let Some(kit) = catalog.opening(id) {
+        return match (o.width, o.height) {
+            (None, None) => Ok(kit.clone()),
+            _ => Err(format!(
+                "{id} has its own size, {} wide and {} high",
+                kit.width, kit.height
+            )),
+        };
     }
+    let (glass, leaf) = (catalog.glass(id), catalog.leaf(id));
+    if glass.is_none() && leaf.is_none() {
+        return Err(format!("unknown opening {id}"));
+    }
+    let (Some(width), Some(height)) = (o.width, o.height) else {
+        return Err(format!("{id} needs a width and a height"));
+    };
+    let frame = leaf.map_or(0., |l| {
+        let casing = l.casing.as_ref().map_or(0., |c| c.width);
+        casing + l.pane.as_ref().map_or(0., |p| p.frame)
+    });
+    if width.min(height) <= 2. * frame {
+        return Err(format!("{id} does not fit {width} by {height}"));
+    }
+    Ok(Opening {
+        id: id.clone(),
+        width,
+        height,
+        entities: Vec::new(),
+        glass: glass.map(|_| id.clone()),
+        leaf: leaf.map(|_| id.clone()),
+    })
+}
+
+/// The rectangle an opening takes in a wall `width` by `height`, if it fits.
+fn fitted(
+    o: &WallOpening,
+    kit: &Opening,
+    seen: Front,
+    [width, height]: [f32; 2],
+) -> Result<Rect, String> {
+    if o.x < 0. || o.x + kit.width > width {
+        return Err(format!(
+            "{} wide at x {} does not fit the {width}-unit wall",
+            kit.width, o.x
+        ));
+    }
+    if o.y < 0. || o.y + kit.height > height {
+        return Err(format!(
+            "{} high at y {} does not fit the wall, {height} high",
+            kit.height, o.y
+        ));
+    }
+    Ok(seen.rect([o.x, o.y], Vec2::new(kit.width, kit.height)))
+}
+
+fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
+    PlacedOpening {
+        at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
+        opening,
+        slide: listed.slide,
+    }
+}
+
+/// A room's wall on `side`, as seen from inside.
+pub(crate) fn wall_seen(room: &layout::Room, side: &str, floor: f32) -> Front {
+    let out = Facing::parse(side).expect("a wall side");
+    Front::inside(out, (room.min, room.max), floor)
 }
 
 /// Where a room is lowered: its storey, the storey above it and its path.
@@ -110,13 +264,12 @@ struct Site<'a> {
 }
 
 /// A room's panels, fixtures, openings and links, the openings and links recorded on the
-/// storey (`out`) or the facade they are cut through.
+/// storey (`out`).
 fn lower_room(
     room: &layout::Room,
     style: &Style,
     site: Site,
     catalog: &Catalog,
-    facades: &mut [Facade],
     out: &mut plan::Storey,
 ) -> Result<plan::Room, String> {
     let path = site.path;
@@ -129,16 +282,22 @@ fn lower_room(
     for (surface, s) in [("ceiling", &room.ceiling), ("floor", &room.floor)] {
         let listed = s.iter().flat_map(|s| &s.fixtures);
         let at = format!("{path}/{surface}");
-        fixtures.extend(lower_fixtures(listed, surface, &at, catalog)?);
+        fixtures.extend(lower_fixtures(listed, (surface, None), &at, catalog)?);
     }
     for (side, key, wall) in room.walls() {
         let at = format!("{path}/{key}");
-        fixtures.extend(lower_fixtures(wall.fixtures.iter(), side, &at, catalog)?);
+        let seen = wall_seen(room, side, site.storey.z[0]);
+        let listed = wall.fixtures.iter();
+        fixtures.extend(lower_fixtures(
+            listed,
+            (side, Some((seen, room))),
+            &at,
+            catalog,
+        )?);
         for (n, opening) in wall.openings.iter().enumerate() {
             let at = format!("{at}/openings/{n}");
             let wall = WallSite { room, side, site };
-            lower_opening(opening, (wall, &at), catalog, facades, out)
-                .map_err(|e| format!("{at}: {e}"))?;
+            lower_opening(opening, (wall, &at), catalog, out).map_err(|e| format!("{at}: {e}"))?;
         }
     }
     for (n, link) in room.links.iter().enumerate() {
@@ -197,7 +356,7 @@ fn panels(room: &layout::Room, style: &Style, catalog: &Catalog) -> Result<Panel
 
 fn lower_fixtures<'a>(
     listed: impl Iterator<Item = &'a layout::Fixture>,
-    surface: &str,
+    (surface, wall): (&str, Option<(Front, &layout::Room)>),
     path: &str,
     catalog: &Catalog,
 ) -> Result<Vec<RoomFixture>, String> {
@@ -208,10 +367,23 @@ fn lower_fixtures<'a>(
                 "{path}/fixtures/{n}: unknown fixture {}",
                 f.fixture
             ))?;
+            let at = match (f.x, f.y) {
+                (Some(x), Some(y)) => Some([x, y]),
+                (None, None) => None,
+                _ => return Err(format!("{path}/fixtures/{n}: x and y go together")),
+            };
+            // The builders measure from the room's min corner.
+            let at = at.map(|[x, y]| match wall {
+                Some((seen, room)) if right(seen.facing) < 0. => {
+                    let along = 1 - seen.facing.axis;
+                    [room.max[along] - room.min[along] - x, y]
+                }
+                _ => [x, y],
+            });
             Ok(RoomFixture {
                 fixture: f.fixture.clone(),
                 surface: surface.to_owned(),
-                at: f.at,
+                at,
             })
         })
         .collect()
@@ -229,123 +401,52 @@ impl WallSite<'_> {
     fn facing(&self) -> Facing {
         Facing::parse(self.side).expect("a wall side")
     }
-    /// The axis the wall runs along.
-    fn along(&self) -> usize {
-        1 - self.facing().axis
-    }
-    /// The wall's plane coordinate.
-    fn plane(&self) -> f32 {
-        let f = self.facing();
-        if f.sign > 0. {
-            self.room.max[f.axis]
-        } else {
-            self.room.min[f.axis]
-        }
-    }
 }
 
-/// An opening fits its wall, then joins the room it names or is bound to the one facade whose
-/// cut holds it.
+/// An opening fits its wall and joins the room it names.
 fn lower_opening(
-    opening: &layout::WallOpening,
+    opening: &WallOpening,
     (wall, path): (WallSite, &str),
     catalog: &Catalog,
-    facades: &mut [Facade],
     out: &mut plan::Storey,
 ) -> Result<(), String> {
-    let size = catalog
-        .opening(&opening.opening)
-        .ok_or(format!("unknown opening {}", opening.opening))?;
+    let kit = kit(opening, catalog)?;
     let (room, storey) = (wall.room, wall.site.storey);
-    let along = wall.along();
-    let length = room.max[along] - room.min[along];
-    let half = size.width / 2.;
-    if opening.at - half < 0. || opening.at + half > length {
-        return Err(format!(
-            "{} wide at {} does not fit the {length}-unit wall",
-            size.width, opening.at
-        ));
-    }
-    if opening.sill < 0. || opening.sill + size.height > storey.z[1] - storey.z[0] {
-        return Err(format!(
-            "{} tall at sill {} does not fit the storey",
-            size.height, opening.sill
-        ));
-    }
-    let world_at = room.min[along] + opening.at;
-    if let Some(to) = &opening.to {
-        let other = storey
-            .rooms
-            .iter()
-            .find(|r| &r.id == to)
-            .ok_or(format!("unknown room {to}"))?;
-        joins(wall, other, (world_at, half))?;
-        out.doors.push(InteriorDoor {
-            path: path.to_owned(),
-            opening: opening.opening.clone(),
-            rooms: [room.id.clone(), to.clone()],
-            at: world_at,
-            sill: opening.sill,
-            slide: opening.slide,
-        });
-        return Ok(());
-    }
-    let centre = [world_at, storey.z[0] + opening.sill + size.height / 2.];
-    let bound: Vec<usize> = (0..facades.len())
-        .filter(|&i| holds(&facades[i], wall, centre))
-        .collect();
-    let [index] = bound[..] else {
-        return Err(match bound.len() {
-            0 => "no facade on this wall holds it, and it has no `to` room".to_owned(),
-            _ => "more than one facade holds it".to_owned(),
-        });
-    };
-    facades[index].placed.push(PlacedOpening {
-        opening: opening.opening.clone(),
-        at: [world_at, storey.z[0] + opening.sill],
+    let along = 1 - wall.facing().axis;
+    let seen = wall_seen(room, wall.side, storey.z[0]);
+    let size = [room.max[along] - room.min[along], storey.z[1] - storey.z[0]];
+    let rect = fitted(opening, &kit, seen, size)?;
+    let to = opening.to.as_ref();
+    let to = to.ok_or("it needs `to`, the room behind it; a street door goes on a facade")?;
+    let other = storey.rooms.iter().find(|r| &r.id == to);
+    joins(wall, other.ok_or(format!("unknown room {to}"))?, rect)?;
+    let placed = slot(kit, rect, opening);
+    out.doors.push(InteriorDoor {
+        path: path.to_owned(),
+        opening: placed.opening,
+        rooms: [room.id.clone(), to.clone()],
+        at: placed.at[0],
+        sill: opening.y,
         slide: opening.slide,
     });
     Ok(())
 }
 
 /// The room across the wall faces it within the joining gap and spans the opening.
-fn joins(wall: WallSite, other: &layout::Room, (at, half): (f32, f32)) -> Result<(), String> {
+fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<(), String> {
     let facing = wall.facing();
-    let (axis, along) = (facing.axis, wall.along());
+    let (axis, along) = (facing.axis, 1 - facing.axis);
     let gap = if facing.sign > 0. {
         other.min[axis] - wall.room.max[axis]
     } else {
         wall.room.min[axis] - other.max[axis]
     };
-    let spans = other.min[along] <= at - half && at + half <= other.max[along];
+    let spans = other.min[along] <= rect.min.x && rect.max.x <= other.max[along];
     if (0. ..=MAX_GAP).contains(&gap) && spans {
         Ok(())
     } else {
         Err(format!("{} is not across this wall", other.id))
     }
-}
-
-/// The facade faces the same way as the wall, its inner face lies in the wall's plane, and its
-/// cut (the face and the brushes it goes through) holds the opening's centre `[along, up]`.
-fn holds(facade: &Facade, wall: WallSite, centre: [f32; 2]) -> bool {
-    let Some(normal) = Facing::parse(&facade.normal) else {
-        return false;
-    };
-    let facing = wall.facing();
-    if normal != facing {
-        return false;
-    }
-    let boxes = facade.cut_brushes.iter().chain([&facade.face_box]);
-    let (lo, hi) = boxes.clone().fold((f32::MAX, f32::MIN), |(lo, hi), b| {
-        (lo.min(b[0][facing.axis]), hi.max(b[1][facing.axis]))
-    });
-    let inner = if facing.sign > 0. { lo } else { hi };
-    let along = wall.along();
-    (inner - wall.plane()).abs() < 0.5
-        && boxes.into_iter().any(|b| {
-            (b[0][along]..=b[1][along]).contains(&centre[0])
-                && (b[0][2]..=b[1][2]).contains(&centre[1])
-        })
 }
 
 /// A stairs or ladder stands inside its room, climbs to a storey above, and its foot lies
@@ -362,9 +463,9 @@ fn lower_link(
     if link.yaw.rem_euclid(90.) != 0. {
         return Err("yaw must be a multiple of 90".to_owned());
     }
-    let foot = [room.min[0] + link.at[0], room.min[1] + link.at[1]];
+    let foot = [room.min[0] + link.x, room.min[1] + link.y];
     if (0..2).any(|a| !(room.min[a]..=room.max[a]).contains(&foot[a])) {
-        return Err(format!("at {:?} is outside the room", link.at));
+        return Err(format!("x {} y {} is outside the room", link.x, link.y));
     }
     let above = site.above.ok_or("no storey above it")?;
     let under = |r: &layout::Room| (0..2).all(|a| (r.min[a]..=r.max[a]).contains(&foot[a]));

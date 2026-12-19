@@ -6,6 +6,7 @@ use modkit_core::{ModelInstance, World};
 
 /// How far a prop may stand from the place a map file gives for it.
 const NEAR: f32 = 1.;
+#[cfg(any(test, feature = "bevy"))]
 /// The most props `near` lists.
 const LISTED: usize = 20;
 
@@ -47,6 +48,7 @@ fn is(prop: &StaticProp, instance: &ModelInstance) -> bool {
         && instance.origin.distance(Vec3::from(prop.origin)) <= NEAR
 }
 
+#[cfg(any(test, feature = "bevy"))]
 /// The static props within `radius` of `from`, nearest first, as a map file names them.
 pub(crate) fn near(world: &World, from: Vec3, radius: f32) -> Vec<String> {
     let mut found: Vec<(f32, &ModelInstance)> = placed(world)

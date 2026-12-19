@@ -117,7 +117,7 @@ impl MapExtensions {
         let mut doc = Doc::parse(old.as_deref(), &file)?;
         let given = change(&mut doc);
         let new = doc.text()?;
-        serde_json::from_str::<MapExtension>(&new)
+        crate::json::parse::<MapExtension>(&new)
             .map_err(|e| format!("{}: {e}", file.file_name()))
             .and_then(|changed| changed.check_edits())
             .map_err(|e| format!("map_ext brush: {e}; the file is left as it is"))?;
@@ -260,7 +260,7 @@ impl Doc {
     fn parse(text: Option<&str>, file: &MapExtension) -> Result<Self, String> {
         let bad = |e: serde_json::Error| format!("map_ext brush: {}: {e}", file.file_name());
         let mut rest: serde_json::Map<String, serde_json::Value> = match text {
-            Some(text) => serde_json::from_str(text).map_err(bad)?,
+            Some(text) => crate::json::parse(text).map_err(bad)?,
             None => serde_json::Map::new(),
         };
         let mut take = |key| rest.remove(key).unwrap_or_else(|| Vec::<()>::new().into());

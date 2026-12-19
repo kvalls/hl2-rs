@@ -2,19 +2,25 @@
 //! across another opening of the same wall, on its own storey or the next ones.
 
 use crate::Catalog;
-use crate::format::{Motion, Slide};
+use crate::format::{Motion, Opening, Slide};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{Building, Room, Storey, WallOpening};
-use crate::lower::MAX_GAP;
+use crate::lower::{MAX_GAP, kit, room_named, street, wall_seen};
+use crate::wall::{Front, right};
 use glam::Vec2;
 
-/// An opening in its building: its storey, room and wall, and the rectangle it takes there
-/// (along the wall, up), in world units.
+/// An opening in its building: its storey, the room it is in the wall of, and the rectangle it
+/// takes there (along the wall, up), in world units.
 struct Hole<'a> {
     storey: &'a Storey,
     room: &'a Room,
+    /// The way out of the room through it.
     facing: Facing,
-    opening: &'a WallOpening,
+    /// Its wall as seen from where it is listed, a room or the street.
+    seen: Front,
+    street: bool,
+    kit: Opening,
+    listed: &'a WallOpening,
     rect: Rect,
     path: String,
 }
@@ -41,15 +47,14 @@ impl Hole<'_> {
 pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String> {
     let holes = holes(building, catalog);
     for hole in &holes {
-        let size = catalog.opening(&hole.opening.opening);
-        let kit = size.and_then(|o| catalog.leaf(o.leaf.as_deref()?));
+        let kit = hole.kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
         match kit.map(|k| k.motion) {
             Some(Motion::Slide(own)) => {
-                let parked = parked(hole, hole.opening.slide.unwrap_or(own));
+                let parked = parked(hole, hole.listed.slide.unwrap_or(own));
                 fits(hole, parked, building, &holes)
             }
-            _ if hole.opening.slide.is_some() => {
-                Err(format!("{} has no leaf that slides", hole.opening.opening))
+            _ if hole.listed.slide.is_some() => {
+                Err(format!("{} has no leaf that slides", hole.listed.opening))
             }
             _ => Ok(()),
         }
@@ -60,28 +65,41 @@ pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String
 
 fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
     let mut holes = Vec::new();
+    let mut add = |(storey, room, facing), (seen, street): (Front, bool), listed, path: String| {
+        if let Ok(kit) = kit(listed, catalog) {
+            let size = Vec2::new(kit.width, kit.height);
+            let rect = seen.rect([listed.x, listed.y], size);
+            holes.push(Hole {
+                storey,
+                room,
+                facing,
+                seen,
+                street,
+                kit,
+                listed,
+                rect,
+                path,
+            });
+        }
+    };
+    for facade in &building.facades {
+        for (n, opening) in facade.openings.iter().enumerate() {
+            let to = opening.to.as_deref().and_then(|t| room_named(t, building));
+            if let (Ok(seen), Some((storey, room))) = (street(facade), to) {
+                let path = format!("{}/facades/{}/openings/{n}", building.id, facade.id);
+                add((storey, room, seen.facing), (seen, true), opening, path);
+            }
+        }
+    }
     for (s, storey) in building.storeys.iter().enumerate() {
         let id = storey.id.clone().unwrap_or_else(|| s.to_string());
         for room in &storey.rooms {
             for (side, key, wall) in room.walls() {
                 let facing = Facing::parse(side).expect("a wall side");
+                let seen = wall_seen(room, side, storey.z[0]);
                 for (n, opening) in wall.openings.iter().enumerate() {
-                    let Some(size) = catalog.opening(&opening.opening) else {
-                        continue;
-                    };
-                    let at = room.min[1 - facing.axis] + opening.at;
-                    let min = Vec2::new(at - size.width / 2., storey.z[0] + opening.sill);
-                    holes.push(Hole {
-                        storey,
-                        room,
-                        facing,
-                        opening,
-                        rect: Rect {
-                            min,
-                            max: min + Vec2::new(size.width, size.height),
-                        },
-                        path: format!("{}/{id}/{}/{key}/openings/{n}", building.id, room.id),
-                    });
+                    let path = format!("{}/{id}/{}/{key}/openings/{n}", building.id, room.id);
+                    add((storey, room, facing), (seen, false), opening, path);
                 }
             }
         }
@@ -92,12 +110,7 @@ fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
 /// The rectangle of an open leaf: its opening's, one size further.
 fn parked(hole: &Hole, slide: Slide) -> Rect {
     let size = hole.rect.max - hole.rect.min;
-    // Left, looking out of the room, is up the axis on the walls at max x and min y.
-    let left = if (hole.facing.axis == 0) == (hole.facing.sign > 0.) {
-        Vec2::X
-    } else {
-        Vec2::NEG_X
-    };
+    let left = Vec2::new(-right(hole.seen.facing), 0.);
     let by = size
         * match slide {
             Slide::Up => Vec2::Y,
@@ -118,7 +131,7 @@ fn overlap(a: Rect, b: Rect) -> bool {
 fn fits(hole: &Hole, parked: Rect, building: &Building, holes: &[Hole]) -> Result<(), String> {
     let (axis, along) = (hole.facing.axis, 1 - hole.facing.axis);
     let (from, to) = (hole.room.min[along], hole.room.max[along]);
-    if hole.opening.to.is_some() && (parked.min.x < from || parked.max.x > to) {
+    if !hole.street && (parked.min.x < from || parked.max.x > to) {
         return Err(format!(
             "its leaf slides out of the {}-unit wall",
             to - from

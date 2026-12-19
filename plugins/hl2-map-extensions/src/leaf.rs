@@ -40,11 +40,12 @@ pub(crate) struct Leaf {
 /// their entities.
 pub(crate) fn add(
     kit: &LeafKit,
-    (slot, opening): (&PlacedOpening, &Opening),
+    slot: &PlacedOpening,
     (frame, name): (&Frame, &str),
     catalog: &Catalog,
     world: &mut World,
 ) -> Vec<Leaf> {
+    let opening = &slot.opening;
     let Some(edge) = catalog.panel(&kit.edge) else {
         return Vec::new();
     };
@@ -95,7 +96,7 @@ pub(crate) fn add(
     surfaces.append(&mut glass);
     let outside = frame.inward != frame.facing.sign;
     let street = outside.then_some(frame.facing);
-    let origin = frame.point(slot, opening, [opening.width / 2., around + foot, 0.]);
+    let origin = frame.point(slot, [opening.width / 2., around + foot, 0.]);
     let model = spawn_model(
         world,
         (&kit.classname, name, origin),
@@ -110,7 +111,7 @@ pub(crate) fn add(
     }];
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
-        let origin = frame.point(slot, opening, [opening.width / 2., opening.height / 2., 0.]);
+        let origin = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
         let (surfaces, brushes, bounds) = cased(casing, panel, (kit, opening), frame);
         let lit = surfaces.len();
         let model = spawn_model(
@@ -222,7 +223,7 @@ fn keys(kit: &LeafKit, slide: Option<Slide>, frame: &Frame) -> BTreeMap<String, 
     let mut set = |key: &str, value: String| keys.insert(key.to_owned(), value);
     match kit.motion {
         Motion::Slide(own) => {
-            set("movedir", movedir(slide.unwrap_or(own), room));
+            set("movedir", movedir(slide.unwrap_or(own), frame.front));
         }
         Motion::Tilt(degrees) => {
             let along = room.tangents().0;
@@ -243,10 +244,9 @@ fn keys(kit: &LeafKit, slide: Option<Slide>, frame: &Frame) -> BTreeMap<String, 
     keys
 }
 
-/// The `movedir` angles of a slide, left and right as seen from inside the room the wall faces
-/// with `room`.
-fn movedir(slide: Slide, room: Facing) -> String {
-    let right = (-room.normal()).cross(Vec3::Z);
+/// The `movedir` angles of a slide, left and right as seen by someone the wall faces with `front`.
+fn movedir(slide: Slide, front: Facing) -> String {
+    let right = (-front.normal()).cross(Vec3::Z);
     let level = |d: Vec3| {
         let yaw = d.y.atan2(d.x).to_degrees().rem_euclid(360.);
         format!("0 {yaw} 0")
