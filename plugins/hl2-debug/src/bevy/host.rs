@@ -49,6 +49,8 @@ pub struct State {
     perf_record: crate::bevy::perf_record::PerfRecord,
     /// The bottom of the developer overlays drawn across the top of the canvas.
     overlay_bottom: f32,
+    /// Where the `debug_geometry` panel starts; the bottom edge without one.
+    geometry_top: f32,
     /// `on_map_loaded`: the console line run once the next gameplay map has loaded.
     on_map_loaded: Option<String>,
     /// A gameplay (not menu background) map is loaded: the next successful load replaces it.
@@ -287,6 +289,13 @@ impl RuntimeExtension for State {
         if let Some(ui) = context.console.as_deref_mut() {
             self.history.sync(&mut ui.source);
         }
+    }
+    fn present_under_ui(
+        &mut self,
+        context: &mut Context<'_>,
+        hud: &mut hl2_bevy::canvas_renderer::Hud,
+    ) {
+        self.draw_geometry(context, hud);
     }
     fn present(
         &mut self,

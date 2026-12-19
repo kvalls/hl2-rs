@@ -44,10 +44,6 @@ impl State {
                 bodies: sim.physics.bodies.len(),
             });
         }
-        // Outlines go under the panels.
-        let view = hud.world_view();
-        let details = self.geometry.draw(game, &ui.source, view, [width, height]);
-        let floor = details.map_or(height, |d| draw_details(self, ui, &d, height));
         // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);
@@ -69,8 +65,23 @@ impl State {
             self.rows = self
                 .font
                 .as_ref()
-                .map_or(0, |font| font.rows_fit(stack_top, floor));
+                .map_or(0, |font| font.rows_fit(stack_top, self.geometry_top));
         }
+    }
+    /// `debug_geometry`: outlines and their panel, under the menus and the console.
+    pub(super) fn draw_geometry(
+        &mut self,
+        context: &mut Context<'_>,
+        hud: &hl2_bevy::canvas_renderer::Hud,
+    ) {
+        let (Some(game), Some(ui)) = (context.gameplay.as_deref(), context.console.as_deref_mut())
+        else {
+            return;
+        };
+        let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
+        let view = hud.world_view();
+        let details = self.geometry.draw(game, &ui.source, view, [width, height]);
+        self.geometry_top = details.map_or(height, |d| draw_details(self, ui, &d, height));
     }
 }
 pub(super) fn refresh_loading_status(
@@ -121,7 +132,8 @@ fn profiling_rows(
         }),
     )
 }
-/// The geometry panel stacks up from the bottom edge, above the F1 footer when that is shown.
+/// The geometry panel stacks up from the bottom edge, above the F1 footer when the last frame
+/// showed that (it is drawn later, over the menus).
 /// Returns where it starts.
 fn draw_details(
     state: &State,

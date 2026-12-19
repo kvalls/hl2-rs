@@ -223,7 +223,8 @@ name, origin, angles and materials. A prop or an item is bright cyan, with its m
 origin, angles, size and skin. `debug_geometry 2` also outlines every other brush (dim
 orange) and prop (dim cyan) on the screen, the nearest 24 with their number; after a turn
 it takes about a quarter of a second to find them all. `debug_geometry 0` turns it off;
-with no argument it prints the mode. A prop shows the box around its model; characters and
+with no argument it prints the mode. All of it is drawn over the map and under the menus
+and the console, so it never crosses their text. A prop shows the box around its model; characters and
 terrain are not outlined.
 
 ## Debug objectives (timed playtests)

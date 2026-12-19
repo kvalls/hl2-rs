@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — Geometry outlines go under the console
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New hook `RuntimeExtension::present_under_ui`, called after the HUD and before the menus and the console are drawn. `debug_geometry` draws its outlines and panel there; the F1, F4 and other debug panels stay on top.
+- Why — Owner request: the outlines crossed the text of the open console.
+- Tested how — Background captures of d1_trainstation_02 with `debug_geometry 2`, console closed and open. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — The outlines show on the map as before and stop at the console window. The menu's dimming covers them too.
+- Still broken or **not tested** — No unit test covers the drawing order. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-19 — `map_ext reload` restores broken glass
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

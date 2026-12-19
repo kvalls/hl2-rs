@@ -53,6 +53,14 @@ pub trait RuntimeExtension: Send + Sync + 'static {
     }
     fn ui_before(&mut self, _context: &mut Context<'_>, _input: &UiInput<'_>) {}
     fn ui_after(&mut self, _context: &mut Context<'_>, _input: &UiInput<'_>) {}
+    /// Draw over the game view and its HUD but under the menus and the console.
+    fn present_under_ui(
+        &mut self,
+        _context: &mut Context<'_>,
+        _hud: &mut crate::canvas_renderer::Hud,
+    ) {
+    }
+    /// Draw over everything, menus and console included.
     fn present(
         &mut self,
         _context: &mut Context<'_>,

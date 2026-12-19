@@ -557,6 +557,14 @@ pub fn present(
         .single()
         .ok()
         .and_then(|(at, projection)| crate::extensions::WorldView::of(at, projection));
+    sim.with_extensions(|extension, simulation| {
+        let mut context = crate::extensions::Context {
+            simulation,
+            gameplay: Some(&mut game),
+            console: Some(&mut ui),
+        };
+        extension.present_under_ui(&mut context, &mut hud);
+    });
     ui.source.draw(clock.elapsed_secs_f64());
     sim.with_extensions(|extension, simulation| {
         extension.present(
