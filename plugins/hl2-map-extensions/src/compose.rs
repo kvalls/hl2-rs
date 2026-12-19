@@ -38,11 +38,14 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
     let mut cuts = Vec::new();
     let mut leaves = Vec::new();
     for facade in &building.facades {
+        let panel = facade.panel.as_deref().and_then(|p| catalog.panel(p));
         let Some(cut) = plan_cut(facade, catalog, world) else {
+            edits += panel.map_or(0, |p| repaint(facade, p, world));
             continue;
         };
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
+        edits += panel.map_or(0, |p| repaint(facade, p, world));
         let site = (cut.facing, cut.depth);
         edits += crate::placed::place(facade, site, catalog, world, &mut leaves);
         let recognized = &cut.holes[..cut.recognized];
@@ -239,6 +242,43 @@ fn cut_brushes(facade: &Facade, cut: &Cut, reveal: Option<&Panel>, world: &mut W
     }
     made_by(world, facade, first..world.brushes.len());
     edits
+}
+
+/// Paints the facade's face with `panel`: the outer sides of its brushes (or of what the
+/// openings left of them) that lie in the face's box. Their baked light stays.
+fn repaint(facade: &Facade, panel: &Panel, world: &mut World) -> usize {
+    use hl2_map_edit::brush::{Paint, Texture, bounds, find, paint, side_at};
+    let Some(facing) = Facing::parse(&facade.normal) else {
+        return 0;
+    };
+    let face = Aabb::from_bounds(facade.face_box);
+    let (from, to) = (face.min[facing.axis] - 1., face.max[facing.axis] + 1.);
+    let look = Paint {
+        material: Some(panel.material.clone()),
+        texture: Some(Texture {
+            repeat: panel.repeat,
+            offset: Vec2::ZERO,
+        }),
+    };
+    let own: Vec<Aabb> = facade
+        .cut_brushes
+        .iter()
+        .map(|&b| Aabb::from_bounds(b))
+        .collect();
+    let mut painted = 0;
+    for index in find(world, face) {
+        let Some(b) = bounds(world, index) else {
+            continue;
+        };
+        let listed = own.iter().any(|o| {
+            let o = o.expanded(0.5);
+            o.contains(b.min) && o.contains(b.max)
+        });
+        if listed && (from..=to).contains(&side_at(b, facing)) {
+            painted += paint(world, index, facing, &look).unwrap_or(0);
+        }
+    }
+    painted
 }
 
 /// Records brushes of the facade's cut as made by it.

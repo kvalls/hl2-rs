@@ -1,5 +1,12 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: indoor and outdoor wall panels
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: panels `wall.indoor.plaster`, `.tile`, `.wood` and `wall.outdoor.brick`, `.metal`, `.siding`, `.stone`. A facade may name a `panel`: its face is repainted around the openings through `hl2_map_edit::brush::paint`, keeping the baked light.
+- Why — Owner: a couple of various outdoor and indoor wall panels. Rooms only draw their insides, so an outdoor panel needed a way onto the map's own wall.
+- Tested how — Unit test: the repainted area is the face less its openings, at the panel's repeat, with the light where it was; an unknown panel is refused. A test on the installation finds every material the descriptors name. Background captures on d1_trainstation_02: each outdoor panel on the station's street wall, each indoor one in a room, no warnings.
+
 ## 2026-12-19 — Map extensions: a sliding door and a tilting window
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -78,6 +78,11 @@ fn facade(f: &Facade, catalog: &Catalog) -> Result<(), String> {
             .glass(glass)
             .ok_or(format!("unknown glass {glass}"))?;
     }
+    if let Some(panel) = &f.panel {
+        catalog
+            .panel(panel)
+            .ok_or(format!("unknown panel {panel}"))?;
+    }
     if !f.openings_px.is_empty() && f.texture_px.is_none() {
         return Err("openings_px needs texture_px".to_owned());
     }

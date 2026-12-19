@@ -298,6 +298,86 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
     assert_eq!(OpenedRegion::leaf_point(&world.opened, street), street);
 }
 
+/// A facade's `panel` repaints what the openings leave of its face, texture at the panel's
+/// repeat, and keeps the face's baked light; without openings it paints the whole face.
+#[test]
+fn a_panel_repaints_the_facade_around_its_openings() {
+    let area = |world: &World, material: &str| -> f32 {
+        let faces = world
+            .surfaces
+            .iter()
+            .filter(|s| s.material.contains(material));
+        faces
+            .filter(|s| s.lightmap == Some(0))
+            .flat_map(|s| s.indices.chunks(3).map(move |t| (s, t)))
+            .map(|(s, t)| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| s.vertices[i as usize].position);
+                (b - a).cross(c - a).length() / 2.
+            })
+            .sum()
+    };
+    let descriptors = [
+        PANELS,
+        &[r#"{ "id": "o", "kind": "panel", "material": "brick/outer", "thickness": 8, "repeat": 64 }"#],
+    ]
+    .concat();
+    let openings = r#""texture_px": [512, 512],
+    "openings_px": [[128, 128, 384, 384]],"#;
+    for (from, to, hole) in [
+        (
+            r#""cut_brushes""#,
+            r#""panel": "o", "cut_brushes""#,
+            64. * 128.,
+        ),
+        (openings, r#""panel": "o","#, 0.),
+    ] {
+        let map = map().replace(from, to);
+        let mut world = facade_world();
+        let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+        extensions.extend("hl2", "m", &mut world);
+        assert_eq!(area(&world, "window_a"), 0.);
+        assert!((area(&world, "brick/outer") - (128. * 256. - hole)).abs() < 0.1);
+        let faces = world.surfaces.iter();
+        for v in faces
+            .filter(|s| s.material == "brick/outer")
+            .flat_map(|s| &s.vertices)
+        {
+            let uv = Vec2::new(v.position.y, -v.position.z) / 64.;
+            assert!(v.uv.distance(uv) < 1e-4);
+            let light = Vec2::new(v.position.y / 128., 1. - v.position.z / 256.) * 0.5;
+            assert!(v.light_uv.distance(light) < 1e-4);
+        }
+    }
+    let map = map().replace(r#""cut_brushes""#, r#""panel": "nope", "cut_brushes""#);
+    assert!(MapExtensions::parse(&descriptors, &[&map]).is_err());
+}
+
+/// Every material the built-in panels and leaves name is in the installation.
+#[test]
+#[ignore = "needs the owned installation"]
+fn owned_materials_of_the_descriptors_exist() {
+    use source_assets::{install, vpk::Vfs};
+    let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
+    let catalog = Catalog::parse(DESCRIPTORS).unwrap();
+    let mut seen = 0;
+    for d in catalog.descriptors.values() {
+        let materials = match d {
+            Descriptor::Panel(p) => vec![&p.material],
+            Descriptor::Glass(g) => vec![&g.material],
+            Descriptor::Leaf(l) => (l.picture.iter().map(|p| &p.material))
+                .chain(l.pane.iter().map(|p| &p.material))
+                .collect(),
+            _ => Vec::new(),
+        };
+        for material in materials {
+            seen += 1;
+            let path = format!("materials/{material}.vmt");
+            assert!(vfs.read(&path).is_ok(), "{}: no {path}", d.id());
+        }
+    }
+    assert!(seen > 15);
+}
+
 #[test]
 fn unknown_door_opening_is_rejected() {
     let room = room_with_openings(r#"[{ "opening": "nope", "at": 64 }]"#);

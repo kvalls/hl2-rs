@@ -319,6 +319,9 @@ pub struct Facade {
     /// Glass descriptor filling every recognized opening (`openings_px`).
     #[serde(default)]
     pub glass: Option<String>,
+    /// Panel the face is repainted with, around its openings (the map's own material if unset).
+    #[serde(default)]
+    pub panel: Option<String>,
 }
 
 /// A flight of solid steps from one storey to the next. The step count follows from the

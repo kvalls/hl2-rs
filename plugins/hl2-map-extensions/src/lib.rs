@@ -43,6 +43,13 @@ use std::collections::BTreeMap;
 
 const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/wall.plaster.json"),
+    include_str!("../entities/wall.indoor.plaster.json"),
+    include_str!("../entities/wall.indoor.tile.json"),
+    include_str!("../entities/wall.indoor.wood.json"),
+    include_str!("../entities/wall.outdoor.brick.json"),
+    include_str!("../entities/wall.outdoor.metal.json"),
+    include_str!("../entities/wall.outdoor.siding.json"),
+    include_str!("../entities/wall.outdoor.stone.json"),
     include_str!("../entities/floor.wood.json"),
     include_str!("../entities/ceiling.plaster.json"),
     include_str!("../entities/reveal.concrete.json"),
