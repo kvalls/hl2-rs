@@ -424,6 +424,10 @@ mod tests {
             lines[1],
             "  made by b/g/hall/wall_min_x, the point at [32, 32] in its frame"
         );
+        assert_eq!(lines[0], "brush 0  64 wide, 64 high, 64 deep");
+        // The numbers of a map file's wall: the generator's frame gives the same.
+        let on = "  on its -x side: 32 right, 32 up from its bottom left corner";
+        assert_eq!(lines[3], on);
         let crosshair = dump_of(&world).crosshair.unwrap();
         assert_eq!(crosshair.made_by.as_deref(), Some("b/g/hall/wall_min_x"));
         assert_eq!(crosshair.in_frame, Some([32., 32.]));

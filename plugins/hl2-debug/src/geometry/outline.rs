@@ -155,6 +155,17 @@ impl Survey {
             let [x, y, z] = (b.max - b.min).to_array();
             lines.push(format!("size {x:.0} x {y:.0} x {z:.0}"));
         }
+        lines.push(format!(
+            "under the crosshair: {}, {distance:.0} units away",
+            spaced(point)
+        ));
+        if let Some(frame) = frame {
+            let local = frame.inverse().transform_point3(point);
+            lines.push(format!(
+                "from its origin, turned with it: {}",
+                spaced(local)
+            ));
+        }
         match shape {
             Shape::Prop(n) => {
                 let instance = &world.model_instances[n];
@@ -168,10 +179,6 @@ impl Survey {
             }
             Shape::Brush(_) => {}
         }
-        lines.push(format!(
-            "under the crosshair: {}, {distance:.0} units away",
-            spaced(point)
-        ));
         lines
     }
 
@@ -247,7 +254,7 @@ fn label(world: &World, shape: Shape, segments: &[[Vec2; 2]]) -> Option<(Vec2, S
 }
 
 fn spaced(v: Vec3) -> String {
-    let [x, y, z] = v.to_array().map(|c| (c * 10.).round() / 10. + 0.);
+    let [x, y, z] = v.to_array().map(command::tenth);
     format!("{x} {y} {z}")
 }
 

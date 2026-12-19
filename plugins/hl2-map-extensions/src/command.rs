@@ -30,6 +30,8 @@ pub enum Op {
     Materials(String),
     /// The map's static props around the player, within a radius.
     Props(Option<String>),
+    /// The wall under the crosshair, the space behind it and a building to start from.
+    Wall,
 }
 
 /// The console effect: an object only this plugin's adapter reads.
@@ -64,12 +66,16 @@ const OPS: &[(&str, &str)] = &[
         "props",
         "props [radius]: list the map's static props around you (256 units), as a map file's remove_static_props names them",
     ),
+    (
+        "wall",
+        "measure the wall under the crosshair and the free space behind it, and print a building for a map file",
+    ),
 ];
 
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|clear|push|reload|builtin|status|props> [file|folder|json|radius]: load map extensions and edit them live",
+        help: "map_ext <load|clear|push|reload|builtin|status|props|wall> [file|folder|json|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -102,6 +108,7 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("reload", []) => Op::Reload,
         ("builtin", []) => Op::Builtin,
         ("status", []) => Op::Status,
+        ("wall", []) => Op::Wall,
         ("props", []) => Op::Props(None),
         ("props", [radius]) if radius.parse::<f32>().is_ok() => Op::Props(Some(radius.clone())),
         _ => return None,

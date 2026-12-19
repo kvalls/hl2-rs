@@ -36,6 +36,10 @@ impl Facing {
         n[self.axis] = self.sign;
         n
     }
+    /// Which way along its axis is right for someone who looks at a wall that faces this way.
+    pub fn right(self) -> f32 {
+        (-self.normal()).cross(Vec3::Z)[1 - self.axis]
+    }
     /// The two in-plane axes, in increasing order.
     pub fn tangents(self) -> (usize, usize) {
         match self.axis {
@@ -146,6 +150,17 @@ impl Aabb {
             }
         }
         (min.is_finite() && max.is_finite()).then_some(Self { min, max })
+    }
+    /// Where `point` lies on the box's `side`: on a wall, from its bottom left corner as seen
+    /// from in front, to the right and up; on a floor or a ceiling, from its lowest x and y.
+    pub fn on_side(self, side: Facing, point: Vec3) -> Vec2 {
+        let (a, b) = side.tangents();
+        let from_min = point - self.min;
+        let across = match side.axis != 2 && side.right() < 0. {
+            true => self.max[a] - point[a],
+            false => from_min[a],
+        };
+        Vec2::new(across, from_min[b])
     }
     /// Where a ray (unit `direction`) enters the box, if it does before `limit`.
     pub fn ray_entry(self, origin: Vec3, direction: Vec3, limit: f32) -> Option<f32> {

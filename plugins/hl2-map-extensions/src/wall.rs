@@ -22,7 +22,7 @@ impl Front {
             sign: -out.sign,
         };
         let along = 1 - out.axis;
-        let left = match right(facing) > 0. {
+        let left = match facing.right() > 0. {
             true => min[along],
             false => max[along],
         };
@@ -35,13 +35,19 @@ impl Front {
     /// A `size` rectangle whose bottom left corner is at `(x, y)`: along the wall and up, in
     /// world units.
     pub fn rect(&self, [x, y]: [f32; 2], size: Vec2) -> Rect {
-        let near = self.left + right(self.facing) * x;
-        let far = near + right(self.facing) * size.x;
+        let near = self.left + self.facing.right() * x;
+        let far = near + self.facing.right() * size.x;
         let low = self.bottom + y;
         Rect {
             min: Vec2::new(near.min(far), low),
             max: Vec2::new(near.max(far), low + size.y),
         }
+    }
+    /// Where a place along the wall and up, in world units, is from its corner: `rect`'s inverse.
+    #[cfg(any(test, feature = "bevy"))]
+    pub fn local(&self, at: Vec2) -> Vec2 {
+        let x = (at.x - self.left) * self.facing.right();
+        Vec2::new(x, at.y - self.bottom)
     }
     /// The frame `x` and `y` are measured in, on the wall whose plane is at `at`.
     pub fn frame(&self, at: f32) -> modkit_core::Frame {
@@ -50,12 +56,7 @@ impl Front {
         (origin[self.facing.axis], origin[along]) = (at, self.left);
         modkit_core::Frame {
             origin,
-            axes: [Vec3::AXES[along] * right(self.facing), Vec3::Z],
+            axes: [Vec3::AXES[along] * self.facing.right(), Vec3::Z],
         }
     }
-}
-
-/// Which way along its axis is right for someone who looks at a wall that faces `facing`.
-pub(crate) fn right(facing: Facing) -> f32 {
-    (-facing.normal()).cross(Vec3::Z)[1 - facing.axis]
 }

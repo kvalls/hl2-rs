@@ -449,9 +449,10 @@ fn commands_parse_and_resolve_against_the_world() {
     let Outcome::Report(lines) = resolve("look").unwrap() else {
         panic!("look reports")
     };
-    assert!(lines[0].starts_with("brush 0 0 0 0 64 64 64"), "{lines:?}");
-    assert!(lines[1].contains("side +z"), "{lines:?}");
-    assert_eq!(lines.len(), 8);
+    assert_eq!(lines[0], "brush 0  64 along x, 64 along y, 64 thick");
+    assert!(lines[2].starts_with("  on its +z side: "), "{lines:?}");
+    assert!(lines[9].contains("bounds 0 0 0 64 64 64 "), "{lines:?}");
+    assert_eq!(lines.len(), 10);
     let Outcome::Report(lines) = resolve("find 200 200 200").unwrap() else {
         panic!("find reports")
     };
@@ -502,7 +503,7 @@ fn look_boxes_stand_on_or_sink_into_the_surface_and_snap_along_it() {
     let Outcome::Report(lines) = resolve("look").unwrap() else {
         panic!("look reports")
     };
-    assert!(lines[1].contains("side +z at 30.0 35.0 64.0"), "{lines:?}");
+    assert!(lines[1].contains("crosshair: 30 35 64, "), "{lines:?}");
     assert_eq!(resolve("grid 16").unwrap(), Outcome::Grid(16.));
     assert!(command::parse(&words("add @look 0 8 8 m")).is_err());
     assert!(command::parse(&words("grid -1")).is_err());
@@ -734,4 +735,40 @@ fn a_live_paint_matches_the_stored_one_and_leaves_decals() {
     let before = shown(&unsure);
     assert!(apply_live(&mut unsure, &paint("+z", "metal/c")).is_none());
     assert_eq!(shown(&unsure), before);
+}
+
+/// A point on a wall is measured as someone in front of it sees it, whichever way it faces; a
+/// sloped brush has no such corner and says so.
+#[test]
+fn a_looked_at_brush_gives_its_size_and_the_point_on_its_side() {
+    let mut world = World::default();
+    let b = Aabb::from_bounds([[0., 0., 0.], [100., 20., 50.]]);
+    let sides = Sides::all("wall/a", Default::default());
+    brush::add(&mut world, b, &sides, brush::SOLID);
+    let seen = |world: &World, from: Vec3, direction: Vec3| {
+        let hit = brush::hit(world, (from, direction), 1000., brush::VISIBLE).unwrap();
+        crate::command::info(world, hit.brush, Some((hit, "here")))
+    };
+    let lines = seen(&world, Vec3::new(30., -50., 10.), Vec3::Y);
+    assert_eq!(lines[0], "brush 0  100 wide, 50 high, 20 deep");
+    assert_eq!(lines[1], "  here: 30 0 10, 50 units away");
+    let on = "  on its -y side: 30 right, 10 up from its bottom left corner";
+    assert_eq!(lines[2], on);
+    let lines = seen(&world, Vec3::new(30., 80., 10.), -Vec3::Y);
+    assert!(lines[2].contains("+y side: 70 right, 10 up"), "{lines:?}");
+    let lines = seen(&world, Vec3::new(-50., 5., 10.), Vec3::X);
+    assert_eq!(lines[0], "brush 0  20 wide, 50 high, 100 deep");
+    assert!(lines[2].contains("-x side: 15 right, 10 up"), "{lines:?}");
+
+    let normal = Vec3::new(0., -1., 1.).normalize();
+    let distance = normal.dot(Vec3::new(0., 0., 25.));
+    world.brushes[0]
+        .planes
+        .push(modkit_core::Plane { normal, distance });
+    let lines = seen(&world, Vec3::new(30., -50., 30.), Vec3::Y);
+    assert_eq!(
+        lines[0],
+        "brush 0  not a box; around it 100 x 20 x 50 (x, y, z)"
+    );
+    assert_eq!(lines[2], "  from its lowest corner: 30 5 30");
 }

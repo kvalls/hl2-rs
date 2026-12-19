@@ -107,7 +107,7 @@ impl RuntimeExtension for Live {
 impl Live {
     /// Runs a command, or queues it when it has to wait for the map.
     fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
-        let reads = matches!(op, Op::Status | Op::Materials(_) | Op::Props(_));
+        let reads = matches!(op, Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall);
         // A map on its way in takes a changed set afterwards; brushes need it there.
         let edits = matches!(op, Op::Brush(_) | Op::Undo);
         if !reads && (self.swapping || edits && context.simulation.loading) {
@@ -135,6 +135,13 @@ impl Live {
             Op::Brush(words) => self.brush(context, &words),
             Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
             Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
+            Op::Wall => match context.gameplay.as_deref() {
+                Some(game) => {
+                    let ray = (context.simulation.eye(), context.simulation.forward());
+                    crate::measure::report(&game.world, ray).map(Done::Report)
+                }
+                None => Err("map_ext wall: no map is loaded".to_owned()),
+            },
             Op::Props(radius) => match context.gameplay.as_deref() {
                 Some(game) => {
                     let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);

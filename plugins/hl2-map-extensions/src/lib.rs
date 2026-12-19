@@ -28,6 +28,8 @@ mod live_tests;
 mod lower;
 #[cfg(test)]
 mod lower_tests;
+#[cfg(any(test, feature = "bevy"))]
+mod measure;
 mod placed;
 mod plan;
 mod props;

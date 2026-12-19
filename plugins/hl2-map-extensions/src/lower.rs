@@ -9,7 +9,7 @@ use crate::format::{Motion, Opening};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{self, SIDES, Style, WallOpening};
 use crate::plan::{self, Choices, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
-use crate::wall::{Front, right};
+use crate::wall::Front;
 use glam::Vec2;
 
 /// Rooms facing each other across at most this gap can be joined by an opening.
@@ -421,7 +421,7 @@ fn lower_fixtures<'a>(
             };
             // The builders measure from the room's min corner.
             let at = at.map(|[x, y]| match wall {
-                Some((seen, room)) if right(seen.facing) < 0. => {
+                Some((seen, room)) if seen.facing.right() < 0. => {
                     let along = 1 - seen.facing.axis;
                     [room.max[along] - room.min[along] - x, y]
                 }

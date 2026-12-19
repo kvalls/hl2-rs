@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 const SOLID: u32 = 1;
 /// Contents a player, a shot or a look stops at (Source SDK `public/bspflags.h`): solid, window,
 /// grate, player clip and monster clip.
-const BLOCKS: u32 = SOLID | 2 | 8 | 0x10000 | 0x20000;
+pub(crate) const BLOCKS: u32 = SOLID | 2 | 8 | 0x10000 | 0x20000;
 
 /// Openings of one facade in its tangent plane, and the depth they go through.
 struct Cut {

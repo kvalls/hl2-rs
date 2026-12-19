@@ -210,6 +210,7 @@ fn map_ext_arguments_parse() {
     assert_eq!(parse(&words("reload")), Some(Op::Reload));
     assert_eq!(parse(&words("builtin")), Some(Op::Builtin));
     assert_eq!(parse(&words("status")), Some(Op::Status));
+    assert_eq!(parse(&words("wall")), Some(Op::Wall));
     assert_eq!(parse(&words("push")), None);
     assert_eq!(parse(&words("load a b")), None);
     assert_eq!(parse(&words("brush look")), None);

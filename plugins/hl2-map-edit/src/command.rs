@@ -404,31 +404,33 @@ fn find(world: &World, at: [f32; 3], radius: f32) -> Vec<String> {
     lines
 }
 
-/// One line: index, bounds and contents.
+/// One line: index, size along x, y and z, bounds (as the commands take them) and contents.
 pub fn summary(world: &World, index: usize) -> String {
     let b = brush::bounds(world, index).map(bounds_of);
     let contents = world.brushes.get(index).map_or(0, |b| b.contents);
     match b {
-        Some(b) => format!("brush {index} {} contents {contents:#x}", show(b)),
-        None => format!("brush {index}: not an axial brush"),
+        Some(b) => {
+            let [x, y, z] = [0, 1, 2].map(|a| tenth(b[1][a] - b[0][a]));
+            let box_of = box_of(b, contents);
+            format!("brush {index}  size {x} x {y} x {z}  {box_of}")
+        }
+        None => format!("brush {index}: not an axial brush  contents {contents:#x}"),
     }
 }
 
-/// The summary, then one line per side; with a hit, where it was (`at` names how it was
-/// aimed: "under the crosshair", "at that pixel").
+/// What the brush commands name a brush by, and its contents.
+fn box_of(b: Bounds, contents: u32) -> String {
+    format!("bounds {}  contents {contents:#x}", show(b))
+}
+
+/// The summary, then one line per side; with a hit, the brush's size as seen from there and
+/// where the hit is first (`at` names how it was aimed: "under the crosshair", "at that pixel").
 pub fn info(world: &World, index: usize, hit: Option<(brush::Hit, &str)>) -> Vec<String> {
-    let mut lines = vec![summary(world, index)];
-    lines.extend(made_by(world, index, hit.map(|(h, _)| h.point)));
-    if let Some((hit, at)) = hit {
-        lines.push(format!(
-            "  {at}: side {} at {:.1} {:.1} {:.1}, {:.0} units away",
-            side_name(facing_of(hit.normal)),
-            hit.point.x,
-            hit.point.y,
-            hit.point.z,
-            hit.distance
-        ));
-    }
+    let mut lines = match hit {
+        Some((hit, at)) => seen(world, hit, at),
+        None => vec![summary(world, index)],
+    };
+    lines.splice(1..1, made_by(world, index, hit.map(|(h, _)| h.point)));
     for side in brush::sides(world, index).unwrap_or_default() {
         let face = match side.face {
             Some((material, repeat)) if material != side.material => {
@@ -444,7 +446,56 @@ pub fn info(world: &World, index: usize, hit: Option<(brush::Hit, &str)>) -> Vec
         };
         lines.push(format!("  {} {material}{face}", side_name(side.facing)));
     }
+    let own = brush::bounds(world, index).filter(|_| hit.is_some());
+    lines.extend(own.map(|b| {
+        let box_of = box_of(bounds_of(b), world.brushes[index].contents);
+        format!("  {box_of}")
+    }));
     lines
+}
+
+/// A brush as someone looking at it measures it: its size, the point aimed at in the world, and
+/// the same point on the side it is on ([`Aabb::on_side`], as map files place things on a wall).
+fn seen(world: &World, hit: brush::Hit, at: &str) -> Vec<String> {
+    let brush = world.brushes.get(hit.brush);
+    let index = hit.brush;
+    let [x, y, z] = hit.point.to_array().map(tenth);
+    let point = format!("  {at}: {x} {y} {z}, {:.0} units away", hit.distance);
+    let Some(b) = brush.and_then(Aabb::enclosing) else {
+        return vec![format!("brush {index}: no size"), point];
+    };
+    let size = (b.max - b.min).to_array().map(tenth);
+    let side = facing_of(hit.normal);
+    let [along, deep] = [size[1 - side.axis.min(1)], size[side.axis]];
+    let high = size[2];
+    // A sloped side has no corner to measure from: the box around the brush has.
+    if brush.and_then(Aabb::of_brush).is_none() || hit.normal[side.axis].abs() < 0.999 {
+        let [w, d, h] = size;
+        let [x, y, z] = (hit.point - b.min).to_array().map(tenth);
+        return vec![
+            format!("brush {index}  not a box; around it {w} x {d} x {h} (x, y, z)"),
+            point,
+            format!("  from its lowest corner: {x} {y} {z}"),
+        ];
+    }
+    let [right, up] = b.on_side(side, hit.point).to_array().map(tenth);
+    let name = side_name(side);
+    let (size, local) = match side.axis {
+        2 => (
+            format!("{} along x, {} along y, {high} thick", size[0], size[1]),
+            format!("  on its {name} side: {right} along x, {up} along y from its lowest corner"),
+        ),
+        _ => (
+            format!("{along} wide, {high} high, {deep} deep"),
+            format!("  on its {name} side: {right} right, {up} up from its bottom left corner"),
+        ),
+    };
+    vec![format!("brush {index}  {size}"), point, local]
+}
+
+/// To a tenth of a unit, and never `-0`.
+pub fn tenth(v: f32) -> f32 {
+    (v * 10.).round() / 10. + 0.
 }
 
 /// The part of a generator that made a brush (`World::provenance`), and where `point` lies in
@@ -485,7 +536,7 @@ fn bounds_of(b: Aabb) -> Bounds {
 
 /// Bounds as the six numbers the commands take.
 pub fn show(b: Bounds) -> String {
-    let n: Vec<String> = b.iter().flatten().map(|v| format!("{v}")).collect();
+    let n: Vec<String> = b.iter().flatten().map(|v| format!("{}", v + 0.)).collect();
     n.join(" ")
 }
 

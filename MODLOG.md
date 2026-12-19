@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — Brush sizes in the geometry panel, and `map_ext wall`
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `debug_geometry`, `brush_look` and `debug_pick` start with a brush's width, height and depth, then give the point aimed at in the world and on the brush's side; the bounds moved to the last line, and `brush_find` lists sizes. Brush entities and props give the point from their own origin. New read-only `map_ext wall` (`measure.rs`) measures the wall under the crosshair and the free space behind it and prints a building to paste. `Facing::right` moved to `hl2-map-edit`, so the panel and map files measure a wall the same way (`Aabb::on_side`).
+- Why — Owner request: six bounds numbers say little to a reader. Finding a wall's corner and the room behind it was the slow part of writing a facade.
+- Tested how — New unit tests; one pastes the printed building into a map file and builds it, at street level and upstairs. In the game on d1_trainstation_02: eight directions measured, two printed buildings loaded live from one file, doors opened, rooms seen from inside. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — Both buildings load without a problem reported. `debug_geometry 1` costs 0.19 ms and mode 2 1.26 ms on the station hallway view.
+- Still broken or **not tested** — Space is sampled every 16 units: a thinner obstacle behind a wall can be missed. Sloped and diagonal walls are refused. Ground made of terrain. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-19 — Geometry outlines go under the console
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

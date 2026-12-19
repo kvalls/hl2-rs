@@ -6,7 +6,7 @@ use crate::format::{Motion, Opening, Slide};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{Building, Room, Storey, WallOpening};
 use crate::lower::{MAX_GAP, kit, room_named, street, wall_seen};
-use crate::wall::{Front, right};
+use crate::wall::Front;
 use glam::Vec2;
 
 /// An opening in its building: its storey, the room it is in the wall of, and the rectangle it
@@ -123,7 +123,7 @@ fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
 /// The rectangle of an open leaf: its opening's, one size further.
 fn parked(hole: &Hole, slide: Slide) -> Rect {
     let size = hole.rect.max - hole.rect.min;
-    let left = Vec2::new(-right(hole.seen.facing), 0.);
+    let left = Vec2::new(-hole.seen.facing.right(), 0.);
     let by = size
         * match slide {
             Slide::Up => Vec2::Y,
