@@ -5,6 +5,7 @@
 use crate::brush::{self, Paint, SIDES, Sides, Texture};
 use crate::fill;
 use crate::geometry::{Aabb, Facing};
+use crate::sky;
 use glam::Vec2;
 use modkit_core::World;
 use serde::{Deserialize, Serialize};
@@ -218,7 +219,7 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
             let index = named(world, *brush)?;
             let shown = most_shown(world, index);
             let mut surfaces = brush::removed(world, index)?;
-            surfaces.extend(fill::uncovered(world, aabb(*brush)?, &shown));
+            surfaces.extend(uncover(world, aabb(*brush)?, &shown));
             Ok(Change {
                 removed: vec![index],
                 surfaces,
@@ -249,6 +250,14 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
         _ => Err("needs a reload".into()),
     };
     Some(check(edit).and_then(|()| live(world)))
+}
+
+/// What taking a brush out of `region` brings to light: faces on the solid sides around (their
+/// surfaces are returned), and the sky.
+fn uncover(world: &mut World, region: Aabb, fallback: &str) -> Vec<usize> {
+    let surfaces = fill::uncovered(world, region, fallback);
+    sky::opened(world, region);
+    surfaces
 }
 
 /// The material a brush shows, for neighbours that have none.
@@ -290,7 +299,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             let index = find(world, *brush)?;
             let shown = most_shown(world, index);
             let changed = brush::remove(world, index)?;
-            Ok(changed + 1 + fill::uncovered(world, aabb(*brush)?, &shown).len())
+            Ok(changed + 1 + uncover(world, aabb(*brush)?, &shown).len())
         }
         Edit::Reshape {
             brush,
@@ -302,7 +311,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             let shown = most_shown(world, index);
             let to = aabb([*min, *max])?;
             let changed = brush::reshape(world, index, to, texture.map(Into::into))?;
-            Ok(changed + fill::uncovered(world, aabb(*brush)?, &shown).len())
+            Ok(changed + uncover(world, aabb(*brush)?, &shown).len())
         }
         Edit::Cut {
             brush,
@@ -318,7 +327,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 min: b.min.max(hole.min),
                 max: b.max.min(hole.max),
             };
-            Ok(changed + fill::uncovered(world, open, material).len())
+            Ok(changed + uncover(world, open, material).len())
         }
         Edit::Paint {
             brush,

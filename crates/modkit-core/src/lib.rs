@@ -156,7 +156,8 @@ impl Brush {
 }
 /// A box (Source units) a world extension opened where the map's visibility data says solid.
 /// Draws touching it are never culled by that data, and an eye inside it reads the map's leaf
-/// data (such as which skies show) at `anchor`, a point in the open space it looks onto.
+/// data (such as which skies show) at `anchor`, a point in the open space it looks onto. The
+/// sky shows through it: it is drawn for every eye the data lets see the box.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpenedRegion {
     pub min: Vec3,

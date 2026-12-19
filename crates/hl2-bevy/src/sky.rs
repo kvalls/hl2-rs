@@ -34,6 +34,8 @@ pub struct Sky {
     error: Option<String>,
     /// Extension-opened space, whose eye reads sky flags at its anchor (the leaf there is solid).
     opened: Vec<modkit_core::OpenedRegion>,
+    /// Whether the visibility cluster last looked from sees into opened space.
+    sees_opened: Option<(i16, bool)>,
 }
 pub(crate) fn scaled_eye(b: &modkit_core::BackgroundCamera, eye: glam::Vec3) -> glam::Vec3 {
     b.origin + eye / b.scale
@@ -73,16 +75,54 @@ impl Sky {
         Self { volume_fog,bsp, background, faces: sky.map_or(serde_json::Value::Null, |s| serde_json::json!({
             "name":s.name,"faces":s.faces.iter().map(|f|serde_json::json!({"suffix":f.suffix,"texture":f.texture,
             "width":f.image.width,"height":f.image.height,"uv_transform":f.transform.rows()})).collect::<Vec<_>>()
-        })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None, opened: Vec::new() }
+        })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None, opened: Vec::new(), sees_opened: None }
     }
     pub fn with_opened(mut self, opened: Vec<modkit_core::OpenedRegion>) -> Self {
         self.opened = opened;
         self
     }
     /// Which skies the leaf at `eye` shows; an eye in extension-opened space reads its anchor.
+    /// An eye that sees such space sees the sky through it, which the map's leaves cannot tell.
     fn sky_at(&self, eye: glam::Vec3) -> anyhow::Result<SkyVisibility> {
-        self.bsp
-            .sky_visibility(modkit_core::OpenedRegion::leaf_point(&self.opened, eye))
+        let at = modkit_core::OpenedRegion::leaf_point(&self.opened, eye);
+        let mut visible = self.bsp.sky_visibility(at)?;
+        if !visible.background_visible() && !self.opened.is_empty() {
+            visible.sky_3d = at != eye || self.sees_opened(eye)?;
+        }
+        Ok(visible)
+    }
+    /// Whether the map's visibility data lets `eye` see one of the opened boxes.
+    fn sees_opened(&self, eye: glam::Vec3) -> anyhow::Result<bool> {
+        let cluster = self.bsp.cluster(eye)?;
+        if let Some((_, sees)) = self.sees_opened.filter(|(c, _)| *c == cluster) {
+            return Ok(sees);
+        }
+        for r in &self.opened {
+            // The box was solid: what can be seen is the open space it borders.
+            if self.bsp.bounds_in_pvs(eye, r.min - 1., r.max + 1.)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Follows the boxes opened since, and keeps the answer for the cluster `eye` is in: it is
+    /// asked every frame and only changes with the cluster.
+    fn follow(&mut self, opened: &[modkit_core::OpenedRegion], eye: glam::Vec3) {
+        if self.opened.len() != opened.len() {
+            self.opened = opened.to_vec();
+            self.sees_opened = None;
+        }
+        if self.opened.is_empty() {
+            return;
+        }
+        let Ok(cluster) = self.bsp.cluster(eye) else {
+            return;
+        };
+        if self.sees_opened.is_none_or(|(c, _)| c != cluster) {
+            self.sees_opened = None;
+            let sees = self.sees_opened(eye).unwrap_or_default();
+            self.sees_opened = Some((cluster, sees));
+        }
     }
     pub fn bounds_in_pvs(
         &self,
@@ -240,6 +280,7 @@ type SkyFaces<'w, 's> =
 
 pub fn present(
     mut sky: ResMut<Sky>,
+    game: Option<Res<crate::gameplay::Gameplay>>,
     frame: Option<Res<crate::video::GameFrame>>,
     warmup: Option<Res<crate::rendering::variant_warmup::VariantWarmup>>,
     mut world: Query<(&Transform, &mut Camera, &Projection), With<FlyCamera>>,
@@ -250,6 +291,9 @@ pub fn present(
         return;
     };
     let eye = glam::Vec3::from_array(bevy_to_source(world_transform.translation).to_array());
+    if let Some(game) = game {
+        sky.follow(&game.world.opened, eye);
+    }
     sky.visible = match sky.sky_at(eye) {
         Ok(v) => v,
         Err(e) => {
@@ -363,6 +407,39 @@ mod tests {
         assert_eq!(sky_layers(true, false), RenderLayers::layer(3));
         assert_eq!(sky_layers(false, true), RenderLayers::layer(4));
         assert_eq!(sky_layers(false, false), RenderLayers::none());
+    }
+
+    /// The sky shows through an opened box to the eyes the map's data lets see it, and only to
+    /// them: checked from points of a map whose leaves there show no sky.
+    #[test]
+    #[ignore = "needs the owned game"]
+    fn an_opened_box_shows_the_sky_to_those_who_can_see_it() {
+        use source_assets::{install, vpk::Vfs};
+        let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
+        let data = vfs.read("maps/d1_canals_03.bsp").unwrap().unwrap();
+        let mut sky = Sky::new(Bsp::parse(&data).unwrap(), None, None, Vec::new());
+        let shown = |sky: &Sky, at| sky.sky_at(at).unwrap().background_visible();
+        let grid = (0..64 * 64 * 16).map(|i| glam::IVec3::new(i % 64, i / 64 % 64, i / 4096));
+        let points = grid.map(|g| (g - glam::IVec3::new(32, 32, 12)).as_vec3() * 96.);
+        let dark = |p: &glam::Vec3| sky.bsp.cluster(*p).unwrap() >= 0 && !shown(&sky, *p);
+        let rooms: Vec<_> = points.filter(dark).collect();
+        let opened = modkit_core::OpenedRegion {
+            min: rooms[0] - 8.,
+            max: rooms[0] + 8.,
+            anchor: rooms[0],
+        };
+        sky.follow(&[opened], rooms[0]);
+        assert!(shown(&sky, rooms[0]));
+        let seen = rooms.iter().filter(|p| shown(&sky, **p)).count();
+        println!("{seen} of {} skyless points see the box", rooms.len());
+        assert!(seen < rooms.len(), "the others stay as they were");
+        for &at in &rooms {
+            let before = shown(&sky, at);
+            sky.follow(&[opened], at);
+            assert_eq!(shown(&sky, at), before, "the kept answer is the same");
+        }
+        sky.follow(&[], rooms[0]);
+        assert!(!shown(&sky, rooms[0]));
     }
 
     #[test]

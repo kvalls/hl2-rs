@@ -127,7 +127,7 @@ fn open_side(
 fn material(world: &World, index: usize, side: usize, fallback: &str) -> Option<String> {
     let sides = world.brush_side_materials.get(index);
     let own = sides.and_then(|m| m.get(side)).map_or("", String::as_str);
-    if own.to_ascii_lowercase().starts_with("tools/toolsskybox") {
+    if crate::sky::is_sky(own) {
         return None;
     }
     let mut all = std::iter::once(own).chain(sides.into_iter().flatten().map(String::as_str));

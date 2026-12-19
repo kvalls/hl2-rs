@@ -74,6 +74,19 @@ impl SourceVisibility {
         self.open = open;
         self
     }
+    /// Starts a frame: clears its counters, follows the boxes live edits opened since, and
+    /// returns the last frame's view clusters.
+    fn begin(&mut self, opened: &[modkit_core::OpenedRegion]) -> Vec<i16> {
+        if self.open.len() != opened.len() {
+            self.open = opened.to_vec();
+        }
+        (self.checked, self.culled) = (0, 0);
+        (self.reused, self.listed) = (0, 0);
+        if self.index.is_some() {
+            self.error = None;
+        }
+        std::mem::take(&mut self.clusters)
+    }
     fn row(&mut self, eye: glam::Vec3) -> anyhow::Result<Option<Arc<PvsRow>>> {
         let Some(index) = &self.index else {
             return Ok(None);
@@ -236,14 +249,7 @@ pub fn present(
     ),
 ) {
     let _timing = crate::performance::scope(performance.as_deref(), "source_pvs");
-    visibility.checked = 0;
-    visibility.culled = 0;
-    let previous_clusters = std::mem::take(&mut visibility.clusters);
-    visibility.reused = 0;
-    visibility.listed = 0;
-    if visibility.index.is_some() {
-        visibility.error = None;
-    }
+    let previous_clusters = visibility.begin(&game.world.opened);
     let world_layers = RenderLayers::layer(0).with(5);
     let mut rows = std::mem::take(&mut visibility.views);
     rows.clear();

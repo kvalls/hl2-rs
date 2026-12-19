@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-19 — Edits that open a view of the sky show it
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-edit`: `sky.rs` looks around from the box a `remove`, `reshape`, `move`, `cut` or lift opens; if the sky shell or the outside of the level shows, the box goes into `World::opened`.
+  - `hl2-bevy`: the sky is drawn for an eye in an opened box, and for one whose leaf shows no sky but whose visibility data reaches such a box. Boxes opened live are followed at once.
+- Why — Owner: a gap onto the sky shell should look as retail would, where a sky brush shows the sky.
+- Correction — The entry below called the white strip beside the d1_trainstation_02 stairs a gap with nothing drawn. It is the map's sky: that leaf shows it, and `sky_day01_01` is pale at and below the horizon, which a dim room's exposure turns white. What was missing is the sky seen from inside the opened box, which was black.
+- Tested how:
+  - Unit tests: a wall with the sky behind it, a cut and a moved wall record their box, the same live and at load; a pillar in a closed room and a wall with another behind it do not.
+  - Installed d1_canals_03: of 425 points whose leaf shows no sky, the 172 that can see an opened box get it, the others do not.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal): from inside the lifted wall's box the area past the street was black and now shows the sky, live and after a reload.
+  - Cost: mean frame 19.61 ms before and 19.59 ms after 24 live removals, 19.42 ms with them loaded. The look around: 0.9 to 1.1 ms mean, 6.0 ms at worst.
+- Still broken or not tested — No side-by-side with the native game, which cannot take a wall out. In about two thirds of the removals tried the look around finds sky or the outside, often only through undrawn sides; that costs a sky pass where the map had none.
+
 ## 2026-12-19 — Live brush editing, step 7: lift a map brush into a placed one
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
