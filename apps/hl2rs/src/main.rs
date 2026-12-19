@@ -25,12 +25,12 @@ fn main() -> anyhow::Result<()> {
     {
         // One instance: the map loader applies it, and `map_ext` swaps its set while playing.
         let extensions = std::sync::Arc::new(
-            hl2_map_extensions::MapExtensions::builtin().map_err(anyhow::Error::msg)?,
+            hl2_map_extensions::MapExtensions::unloaded().map_err(anyhow::Error::msg)?,
         );
-        // A folder of extension files to edit live; the first map load already reads it.
-        if let Some(folder) = std::env::var_os("HL2_RS_MAP_EXTENSIONS") {
+        // An extension file or folder for the first map load already.
+        if let Some(path) = std::env::var_os("HL2_RS_MAP_EXTENSIONS") {
             extensions
-                .load_folder(Some(&folder.to_string_lossy()))
+                .load(Some(&path.to_string_lossy()))
                 .map_err(anyhow::Error::msg)?;
         }
         hl2_map_extensions::register(&mut application.ui).map_err(anyhow::Error::msg)?;

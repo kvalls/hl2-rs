@@ -2,7 +2,8 @@
 //! and compose rooms behind them from reusable building-block descriptors.
 //!
 //! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
-//! The `map_ext` console command reloads them from a folder or takes pushed JSON in game.
+//! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
+//! JSON or the built-in ones).
 
 #[cfg(feature = "bevy")]
 pub mod bevy;
@@ -240,20 +241,29 @@ impl Library {
         let files = self.maps.iter().filter(|m| m.is_for(game, map));
         files.flat_map(|m| m.placed.iter().cloned()).collect()
     }
+    /// The names of the map files.
+    fn files(&self) -> impl Iterator<Item = String> {
+        self.maps.iter().map(MapExtension::file_name)
+    }
     /// How many descriptors and map files the set holds.
     pub fn counts(&self) -> (usize, usize) {
         (self.catalog.descriptors.len(), self.maps.len())
     }
 }
 
-/// The plugin's contributor. It starts with the built-in descriptors and map files; the
-/// `map_ext` command can swap in a folder's files or pushed JSON while the game runs (see
-/// `live`), and the next load of a map uses the current set.
+/// The plugin's contributor. The game starts with [`MapExtensions::unloaded`], which changes no
+/// map; the `map_ext` command loads map files while the game runs (see `live`), and the next
+/// load of a map uses the current set.
 pub struct MapExtensions {
     state: std::sync::Mutex<live::State>,
 }
 
 impl MapExtensions {
+    /// The built-in descriptors and no map file.
+    pub fn unloaded() -> Result<Self, String> {
+        Self::parse(DESCRIPTORS, &[])
+    }
+    /// The built-in descriptors and map files.
     pub fn builtin() -> Result<Self, String> {
         Self::parse(DESCRIPTORS, MAPS)
     }

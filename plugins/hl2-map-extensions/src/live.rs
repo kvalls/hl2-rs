@@ -1,6 +1,7 @@
 //! The set in use and how it changes while the game runs: a folder of descriptor and map files
-//! read again on the loading worker at the next map load, or one descriptor or map file pushed
-//! as JSON. A set that fails to parse or check is reported and the previous one kept.
+//! (or one map file of it) read again on the loading worker at the next map load, or one
+//! descriptor or map file pushed as JSON. It starts without map files, so maps stay as they are
+//! until one is loaded. A set that fails to parse or check is reported and the previous one kept.
 
 use crate::format::{Descriptor, MapExtension};
 use crate::{Applied, DESCRIPTORS, Library, MAPS, MapExtensions};
@@ -18,6 +19,8 @@ pub struct State {
     pub(crate) library: Arc<Library>,
     /// The folder the set comes from, if any; `None` for the built-in set or pushed edits.
     pub(crate) folder: Option<PathBuf>,
+    /// The map files of the folder in use, by lower-case file name; `None` for all of them.
+    pub(crate) only: Option<BTreeSet<String>>,
     /// Read the folder again at the next map load.
     pub(crate) reread: bool,
     /// Lines for the console since it last asked.
@@ -40,6 +43,7 @@ impl State {
         Self {
             library: Arc::new(library),
             folder: None,
+            only: None,
             reread: false,
             report: Vec::new(),
             last: None,
@@ -61,7 +65,7 @@ impl MapExtensions {
     /// The set the next map load uses. Runs on the loading worker: writes a pending `edits`
     /// file, then reads the folder if a reload asked for it.
     pub(crate) fn current(&self) -> Arc<Library> {
-        let (pending, folder) = {
+        let (pending, folder, only) = {
             let mut state = self.state();
             let pending = state.pending.take();
             if !std::mem::take(&mut state.reread) {
@@ -69,10 +73,10 @@ impl MapExtensions {
                 self.write_pending(pending);
                 return self.state().library.clone();
             }
-            (pending, state.folder.clone())
+            (pending, state.folder.clone(), state.only.clone())
         };
         self.write_pending(pending);
-        let read = folder.as_deref().map(read_folder);
+        let read = folder.as_deref().map(|f| read_folder(f, only.as_ref()));
         let mut state = self.state();
         match (folder, read) {
             (Some(folder), Some(Ok(library))) => {
@@ -113,38 +117,94 @@ impl MapExtensions {
         self.state().report.push(line);
     }
 
-    /// Uses `folder` (or the last one, or [`DEFAULT_FOLDER`]) from the next map load on.
-    /// A folder that is not there is an error at once (no map reload for nothing): one
-    /// directory check per command; the files are read on the loading worker.
-    pub fn load_folder(&self, folder: Option<&str>) -> Result<String, String> {
+    /// Uses a map file alone, or every file of a folder (the last one, or [`DEFAULT_FOLDER`],
+    /// when given none), from the next map load on. A path that is not there and a map file
+    /// that does not parse are errors at once (no map reload for nothing); the set is read and
+    /// checked on the loading worker.
+    pub fn load(&self, path: Option<&str>) -> Result<Loaded, String> {
+        let file = path.map(Path::new).filter(|p| {
+            let json = p.extension();
+            json.is_some_and(|x| x.eq_ignore_ascii_case("json"))
+        });
+        let Some(file) = file else {
+            let folder = path.map(PathBuf::from);
+            let folder = folder.or_else(|| self.state().folder.clone());
+            return Ok(Loaded {
+                line: self.read_at_next_load(folder, None)?,
+                map: None,
+            });
+        };
+        let bad = |e: String| format!("map_ext load: {}: {e}", file.display());
+        let folder = file.parent().filter(|maps| maps.ends_with("maps"));
+        let (Some(folder), Some(name)) = (folder.and_then(Path::parent), file.file_name()) else {
+            return Err(bad("a map file is in a folder's maps/".into()));
+        };
+        let text = std::fs::read_to_string(file).map_err(|e| bad(e.to_string()))?;
+        let parsed: MapExtension = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+        let folder = match folder.as_os_str().is_empty() {
+            true => Path::new("."),
+            false => folder,
+        };
+        let only = BTreeSet::from([name.to_string_lossy().to_ascii_lowercase()]);
+        Ok(Loaded {
+            line: self.read_at_next_load(Some(folder.to_owned()), Some(only))?,
+            map: Some(parsed.map),
+        })
+    }
+
+    /// Drops every map file: maps load as they are installed again. Descriptors go back to the
+    /// built-in ones and there is nothing left to `undo`.
+    pub fn clear(&self) -> Result<String, String> {
+        let library = Library::parse(DESCRIPTORS, &[])?;
         let mut state = self.state();
-        let folder = folder
-            .map(PathBuf::from)
-            .or_else(|| state.folder.clone())
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
+        (state.folder, state.only, state.reread) = (None, None, false);
+        state.pushed.clear();
+        state.history.clear();
+        state.library = Arc::new(library);
+        Ok("map_ext: no map files loaded".to_owned())
+    }
+
+    fn read_at_next_load(
+        &self,
+        folder: Option<PathBuf>,
+        only: Option<BTreeSet<String>>,
+    ) -> Result<String, String> {
+        let mut state = self.state();
+        let folder = folder.unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
         if !folder.join("maps").is_dir() || !folder.join("entities").is_dir() {
             return Err(format!(
                 "map_ext: {} has no entities/ and maps/ folders; run the game from a checkout or use map_ext load <folder>",
                 folder.display()
             ));
         }
-        let line = format!("map_ext: reading {} at the next map load", folder.display());
-        state.folder = Some(folder);
+        let what = match &only {
+            Some(files) => files.iter().cloned().collect::<Vec<_>>().join(", ") + " of ",
+            None => String::new(),
+        };
+        let line = format!(
+            "map_ext: reading {what}{} at the next map load",
+            folder.display()
+        );
+        (state.folder, state.only) = (Some(folder), only);
         state.reread = true;
         Ok(line)
     }
 
-    /// Reads the folder in use again at the next map load, or [`DEFAULT_FOLDER`] if there is
-    /// none yet (the built-in set only changes with a rebuild).
+    /// Reads the files in use again at the next map load, or all of [`DEFAULT_FOLDER`] if
+    /// there is no folder yet (the built-in set only changes with a rebuild).
     pub fn reload(&self) -> Result<String, String> {
-        self.load_folder(None)
+        let (folder, only) = {
+            let state = self.state();
+            (state.folder.clone(), state.only.clone())
+        };
+        self.read_at_next_load(folder, only)
     }
 
-    /// Back to the descriptors and map files built into the plugin.
+    /// Loads the descriptors and map files built into the plugin.
     pub fn use_builtin(&self) -> Result<String, String> {
         let library = Library::parse(DESCRIPTORS, MAPS)?;
         let mut state = self.state();
-        (state.folder, state.reread) = (None, false);
+        (state.folder, state.only, state.reread) = (None, None, false);
         state.pushed.clear();
         state.library = Arc::new(library);
         Ok("map_ext: built-in set".to_owned())
@@ -198,12 +258,27 @@ impl MapExtensions {
     pub fn status(&self) -> String {
         let state = self.state();
         let (descriptors, maps) = state.library.counts();
+        if state.reread {
+            return "map_ext: files are read at the next map load".to_owned();
+        }
+        if maps == 0 {
+            return format!("map_ext: {descriptors} descriptors, no map files loaded");
+        }
         let source = state
             .folder
             .as_ref()
             .map_or("built in or pushed".to_owned(), |f| f.display().to_string());
-        format!("map_ext: {descriptors} descriptors, {maps} map files; source: {source}")
+        let files = state.library.files().collect::<Vec<_>>().join(", ");
+        format!("map_ext: {descriptors} descriptors, {maps} map files ({files}); source: {source}")
     }
+}
+
+/// What `load` took in.
+#[derive(Debug)]
+pub struct Loaded {
+    pub line: String,
+    /// The map a single file is for.
+    pub map: Option<String>,
 }
 
 fn replace(texts: &mut Vec<String>, json: &str, same: impl Fn(&String) -> bool) {
@@ -218,10 +293,11 @@ fn refs(texts: &[String]) -> Vec<&str> {
 }
 
 /// Every `entities/*.json` and `maps/*.json` of `folder`, each checked to parse on its own (so
-/// an error names its file), then the whole set.
-pub fn read_folder(folder: &Path) -> Result<Library, String> {
-    let descriptors = read_json(&folder.join("entities"))?;
-    let maps = read_json(&folder.join("maps"))?;
+/// an error names its file), then the whole set; `only` these map files (one that is gone is
+/// left out).
+pub fn read_folder(folder: &Path, only: Option<&BTreeSet<String>>) -> Result<Library, String> {
+    let descriptors = read_json(&folder.join("entities"), None)?;
+    let maps = read_json(&folder.join("maps"), only)?;
     for (path, text) in &descriptors {
         serde_json::from_str::<Descriptor>(text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
@@ -234,13 +310,20 @@ pub fn read_folder(folder: &Path) -> Result<Library, String> {
     Library::parse(&refs(&descriptors), &refs(&maps))
 }
 
-fn read_json(dir: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+fn read_json(
+    dir: &Path,
+    only: Option<&BTreeSet<String>>,
+) -> Result<Vec<(PathBuf, String)>, String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut paths: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|p| {
             p.extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+        })
+        .filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            only.is_none_or(|only| only.contains(&name.to_ascii_lowercase()))
         })
         .collect();
     paths.sort();

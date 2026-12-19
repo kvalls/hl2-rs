@@ -1,20 +1,24 @@
-//! `map_ext`: changes the map extension set while the game runs, from the local console, `+`
-//! startup commands or the remote console. `load`, `push`, `builtin`, `reload`, brush edits and
-//! `undo` then load the current map again where the player stands (the Bevy adapter does that).
+//! `map_ext`: loads and changes map extensions while the game runs, from the local console, `+`
+//! startup commands or the remote console. `load`, `push`, `builtin`, `clear`, `reload`, brush
+//! edits and `undo` then load the current map again where the player stands (the Bevy adapter
+//! does that).
 
 use source_ui::console::command::{Arg, Outcome, Spec};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", content = "value", rename_all = "snake_case")]
 pub enum Op {
-    /// Read a folder's `entities/` and `maps/` (off the frame, at the map load).
+    /// Use one map file, or a folder's `entities/` and `maps/` (read off the frame, at the map
+    /// load).
     Load(Option<String>),
+    /// No map files: maps as they are installed.
+    Clear,
     /// One descriptor or map file as inline JSON; the console tokenizer strips `"`, so it is
     /// written with `'`.
     Push(String),
     /// Read the folder in use again (the plugin's own if none) and reload the map.
     Reload,
-    /// Back to the built-in files.
+    /// Use the built-in files.
     Builtin,
     Status,
     /// A `brush` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
@@ -35,7 +39,11 @@ pub struct Request {
 const OPS: &[(&str, &str)] = &[
     (
         "load",
-        "load [folder]: use a folder's entities/ and maps/ (default: the plugin's own) and reload the map in place",
+        "load [file|folder]: use one map file (<folder>/maps/<map>_ext.json), or all of a folder's entities/ and maps/ (default: the last one or the plugin's own), and reload the map in place; nothing is loaded at the start",
+    ),
+    (
+        "clear",
+        "unload every map file and reload in place: the map as installed",
     ),
     (
         "push",
@@ -43,11 +51,11 @@ const OPS: &[(&str, &str)] = &[
     ),
     (
         "reload",
-        "read the folder in use again (or the plugin's own) and reload the map in place",
+        "read the files in use again (or the plugin's own folder) and reload the map in place",
     ),
     (
         "builtin",
-        "go back to the built-in files and reload in place",
+        "use the files built into the plugin and reload in place",
     ),
     ("status", "print the set in use and where it comes from"),
     (
@@ -67,7 +75,7 @@ const OPS: &[(&str, &str)] = &[
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|push|reload|builtin|status|brush|undo|materials> [folder|json|brush command|name]: edit map extensions live",
+        help: "map_ext <load|clear|push|reload|builtin|status|brush|undo|materials> [file|folder|json|brush command|name]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -92,7 +100,8 @@ pub fn parse(args: &[String]) -> Option<Op> {
     let (op, rest) = args.split_first()?;
     Some(match (op.to_ascii_lowercase().as_str(), rest) {
         ("load", []) => Op::Load(None),
-        ("load", [folder]) => Op::Load(Some(folder.clone())),
+        ("load", [path]) => Op::Load(Some(path.clone())),
+        ("clear", []) => Op::Clear,
         ("push", words) if !words.is_empty() => Op::Push(words.join(" ").replace('\'', "\"")),
         ("reload", []) => Op::Reload,
         ("builtin", []) => Op::Builtin,

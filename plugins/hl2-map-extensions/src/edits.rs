@@ -108,6 +108,12 @@ impl MapExtensions {
         }
         let path = folder.join("maps").join(file.file_name());
         let old = state.text(&path, &file)?;
+        if old.is_some() && !state.has(&path, &file) {
+            return Err(format!(
+                "map_ext brush: {} has edits that are not loaded; map_ext load {0} first",
+                path.display()
+            ));
+        }
         let mut doc = Doc::parse(old.as_deref(), &file)?;
         let given = change(&mut doc);
         let new = doc.text()?;
@@ -124,9 +130,17 @@ impl MapExtensions {
         if state.history.len() > HISTORY {
             state.history.remove(0);
         }
-        // The set has a live change already; a first one also turns from the built-in files to
-        // the folder's.
+        // The set has a live change already; a first one also turns from the built-in files in
+        // use to the folder's.
         state.reread |= !now || state.folder.is_none();
+        if state.folder.is_none() {
+            let built_in = state.library.files();
+            let files = built_in.filter(|name| !state.pushed.contains(name));
+            state.only = Some(files.collect());
+        }
+        if let Some(only) = &mut state.only {
+            only.insert(file.file_name());
+        }
         state.folder = Some(folder);
         Ok((file.file_name(), given))
     }
@@ -202,6 +216,12 @@ impl State {
             return Ok(self.library.source_of(file));
         }
         self.written(path)
+    }
+
+    /// Whether the set has the file, or will have what waits to be written to it.
+    fn has(&self, path: &Path, file: &MapExtension) -> bool {
+        self.library.source_of(file).is_some()
+            || self.pending.as_ref().is_some_and(|(p, _)| p == path)
     }
 
     /// The text waiting to be written to `path`, or the one there.

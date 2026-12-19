@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions load only on command
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: the game starts with no map file, so every map is as installed. `map_ext load` takes one map file or a folder, `map_ext clear` unloads, `status` names what is loaded, and a command that comes while a map loads takes effect once it is in. A brush edit joins the loaded files; it is refused when the map's `edits` file exists and is not loaded.
+- Why — Owner: load an extension on demand, with a command, like an objective plan.
+- Tested how — Unit tests for the empty start, one file of a folder with a broken one beside it, reload, clear and the refused edit. Live `--background --mute` on d1_trainstation_02: retail at the start, extended after `load`, retail after `clear`. The test comparing the plugin folder with the built-in set no longer counts `edits` files, which the game writes there.
+- Still broken or not tested — `+map_ext load` at startup: not tested.
+
 ## 2026-12-19 — Openings onto the nothing outside the level show no sky
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

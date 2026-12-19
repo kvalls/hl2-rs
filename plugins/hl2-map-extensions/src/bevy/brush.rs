@@ -86,6 +86,12 @@ impl Live {
         if context.simulation.loading {
             return;
         }
+        if std::mem::take(&mut self.reload_after_load) {
+            if let Some(ui) = context.console.as_deref_mut() {
+                self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
+            }
+            return;
+        }
         let done = match self.queued.pop_front() {
             Some(Op::Brush(words)) => self.brush(context, words),
             Some(Op::Undo) => self.undo(context),

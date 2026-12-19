@@ -21,6 +21,7 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         extensions,
         pending: None,
         grid: 1.,
+        reload_after_load: false,
         queued: VecDeque::new(),
         vfs: None,
         placed: PlacedBrushes::default(),
@@ -40,6 +41,8 @@ struct Live {
     pending: Option<(String, Pose)>,
     /// Snap for `@look` boxes (`brush grid`); whole units at first.
     grid: f32,
+    /// The set changed while a map loaded: load it again once it is in.
+    reload_after_load: bool,
     /// Brush commands and `undo`s that came while a map loaded, run one a frame once it is in.
     queued: VecDeque<Op>,
     /// The mounted content, for the material checks and list.
@@ -54,10 +57,8 @@ impl RuntimeExtension for Live {
             return false;
         };
         let done = match request.map_ext {
-            Op::Load(folder) => self
-                .extensions
-                .load_folder(folder.as_deref())
-                .map(Done::Edited),
+            Op::Load(path) => self.load(context, path.as_deref()),
+            Op::Clear => self.extensions.clear().map(Done::Edited),
             Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
             Op::Reload => self.extensions.reload().map(Done::Edited),
             Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
@@ -111,6 +112,24 @@ impl RuntimeExtension for Live {
 }
 
 impl Live {
+    /// Uses a map file or folder; a file for another map than the one being played waits for it.
+    fn load(&self, context: &Context<'_>, path: Option<&str>) -> Result<Done, String> {
+        let loaded = self.extensions.load(path)?;
+        let game = context.gameplay.as_deref();
+        let playing = game.filter(|_| !context.simulation.background_level);
+        let other = loaded.map.filter(|map| {
+            playing.is_none_or(|g| !g.world.name.eq_ignore_ascii_case(map))
+                && !context.simulation.loading
+        });
+        Ok(match other {
+            Some(map) => Done::Report(vec![
+                loaded.line,
+                format!("map_ext: it is for {map}; run map {map}"),
+            ]),
+            None => Done::Edited(loaded.line),
+        })
+    }
+
     /// Prints what a request came to; a stored change reloads the map in place.
     fn finish(&mut self, context: &mut Context<'_>, done: Result<Done, String>) {
         let Some(ui) = context.console.as_deref_mut() else {
@@ -120,6 +139,11 @@ impl Live {
             Ok(Done::Report(lines)) => lines.into_iter().for_each(|line| ui.source.log(line)),
             Ok(Done::Edited(line)) => {
                 ui.source.log(line);
+                // The map on its way in may have been extended already: load it again once it is.
+                if context.simulation.loading {
+                    self.reload_after_load = true;
+                    return;
+                }
                 self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
             }
             Err(error) => ui.source.log(error),
