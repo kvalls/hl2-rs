@@ -260,6 +260,15 @@ pub enum Attacker {
     Player,
     Entity(usize),
 }
+impl Attacker {
+    /// The activator of an output it causes; the player's id stands for nobody too.
+    pub fn activator(self) -> usize {
+        match self {
+            Self::Entity(id) => id,
+            Self::None | Self::Player => usize::MAX,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Damage {
     pub target: DamageTarget,

@@ -314,8 +314,8 @@ pub use bodygroups::{
     body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
 };
 pub use chunks::{
-    brush_break_sound, brush_chunk_set, brush_material, hammer_breakable_keys, shoot_model,
-    shooter_models, used_chunk_models,
+    brush_break_sound, brush_chunk_set, brush_material, has_prop_data, shoot_model, shooter_models,
+    used_chunk_models,
 };
 use collision::static_collision;
 pub mod ai_activities;
@@ -631,6 +631,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     let mut report = ModelReport::default();
     let cache = read_placed(world, vfs, root_lod, &mut report);
     let mut collision_attempted = BTreeSet::new();
+    let mut breaks_read = BTreeSet::new();
     let mut physics_attempted = BTreeSet::new();
     let mut ragdolls_read = BTreeSet::new();
     let mut collision_modes_reported = BTreeSet::new();
@@ -644,7 +645,6 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             ((material, lightmap, background, None), surface)
         })
         .collect();
-    let hammer_breakable = chunks::hammer_breakable_keys(world);
     let gone = world.removed_static_props.clone();
     let instances = world.model_instances.iter().enumerate();
     for (index, instance) in instances.filter(|(index, _)| !gone.contains(index)) {
@@ -663,17 +663,16 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             &mut collision_attempted,
         );
         record_npc_mass(&world.entities, &mut world.model_mass, instance, model.mass);
-        // Breakable props: prop_data health from the MDL keyvalues, plus .phy break blocks
-        // when either prop_data or Hammer `health` makes an instance breakable.
+        // Breakable props: prop_data from the MDL keyvalues, plus .phy break blocks.
         chunks::record_prop_breaks(
             (
                 &mut world.model_prop_health,
                 &mut world.model_prop_data,
                 &mut world.model_breaks,
+                &mut breaks_read,
             ),
             vfs,
             &prop_data,
-            &hammer_breakable,
             instance,
             model.keyvalues.as_deref(),
         );

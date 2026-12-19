@@ -426,7 +426,7 @@ impl Scene {
     }
 
     /// Queues spawned items / resupplies when `item_item_crate` breaks (`CItem_ItemCrate::OnBreak`).
-    pub(crate) fn on_item_crate_break(&mut self, world: &World, id: usize) {
+    pub(crate) fn on_item_crate_break(&mut self, world: &World, id: usize, breaker: usize) {
         let Some(e) = world.entities.get(id) else {
             return;
         };
@@ -434,7 +434,7 @@ impl Scene {
             return;
         }
         let origin = self.states.get(id).map_or(Vec3::ZERO, |s| s.origin);
-        self.fire(id, "OnCacheInteraction", usize::MAX);
+        self.fire(id, "OnCacheInteraction", breaker);
         let Some(class) = e.get("ItemClass").map(str::trim).filter(|s| !s.is_empty()) else {
             return;
         };
@@ -1033,7 +1033,7 @@ mod tests {
         inv.owned.insert("weapon_smg1".into(), 45);
 
         // Breaking the item crate queues pending dynamic resupplies (index 0 has ALWAYS_SPAWN).
-        scene.on_item_crate_break(&world, 0);
+        scene.on_item_crate_break(&world, 0, usize::MAX);
         scene.tick_crates(&world, &mut inv, &weapons, Vec3::ZERO);
         assert!(scene
             .crates

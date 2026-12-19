@@ -1290,17 +1290,12 @@ impl Inventory {
                     if state.killed {
                         continue;
                     }
-                    let npc = entity.class().starts_with("npc_");
-                    let data = hits::prop_data_of(world, id);
-                    let health = hits::spawn_health(world, entity, id);
-                    if !npc && !hits::breaks(world, entity, id) {
+                    if !entity.class().starts_with("npc_") {
+                        self.damage_prop(world, scene, physics, (id, &damage));
                         continue;
                     }
+                    let health = hits::spawn_health(world, entity, id);
                     self.hits += 1;
-                    // CBreakableProp::OnTakeDamage: m_hLastAttacker (combat characters only).
-                    if !npc && by_character {
-                        scene.prop_attackers.insert(id, damage.attacker);
-                    }
                     if damage.dissolve {
                         // The native dissolver keeps a timed ragdoll and effects.
                         // Here its lethal result removes the live collider while
@@ -1308,50 +1303,14 @@ impl Inventory {
                         state.value = 0.;
                     } else {
                         if state.value <= 0. {
-                            state.value = if npc {
-                                class_health.or(health).unwrap_or(40.)
-                            } else {
-                                health.unwrap_or(40.)
-                            };
+                            state.value = class_health.or(health).unwrap_or(40.);
                         }
-                        let mut amount = if npc {
-                            damage.amount
-                        } else {
-                            breakable_damage(damage.amount, damage.kind, data)
-                        };
-                        // CBreakableProp::OnTakeDamage's fire rules (prop_data
-                        // fire_interactions; *_override props keep their own data out).
-                        if let Some(own) =
-                            data.filter(|_| !npc && !entity.class().ends_with("_override"))
-                        {
-                            let center = physics
-                                .entity_body(id)
-                                .and_then(|b| physics.center_of_mass(b))
-                                .unwrap_or(state.origin);
-                            let size = physics
-                                .entity_extents(id)
-                                .map_or(16., |e| (e.x + e.y) * 0.5);
-                            match scene.fires.prop_damage(
-                                id,
-                                own.into(),
-                                &mut state.value,
-                                health.unwrap_or(40.),
-                                amount,
-                                damage.kind,
-                                damage.origin,
-                                center,
-                                size,
-                                scene.time,
-                            ) {
-                                Some(a) => amount = a,
-                                None => continue,
-                            }
-                        }
+                        let amount = damage.amount;
                         // CNPC_BaseZombie::OnTakeDamage_Alive: burning zombies take only
                         // their own flame's damage; enough burn damage ignites them for
                         // 100 s with health capped to about ten seconds of burning
                         // (FLAME_DIRECT_DAMAGE_PER_SEC x (ZOMBIE_BURN_TIME +- noise)).
-                        let zombie = npc && crate::ai::zombie::is_zombie_class(entity.class());
+                        let zombie = crate::ai::zombie::is_zombie_class(entity.class());
                         let max = scene
                             .npc_max_health
                             .get(&id)
@@ -1379,13 +1338,11 @@ impl Inventory {
                         // breathing patches. COND_LIGHT/HEAVY_DAMAGE and the attacker's
                         // memory only come from an FL_NPC or FL_CLIENT attacker (an
                         // entityflame is its own attacker): no damage amount otherwise.
-                        if npc {
-                            let player = matches!(damage.attacker, Attacker::Player);
-                            let felt = if by_character { amount } else { 0. };
-                            let (along, kind) = (damage.direction, damage.kind);
-                            let report = NpcDamage::new(id, player, felt, along, kind);
-                            scene.npc_damage.push(report);
-                        }
+                        let player = matches!(damage.attacker, Attacker::Player);
+                        let felt = if by_character { amount } else { 0. };
+                        let (along, kind) = (damage.direction, damage.kind);
+                        let report = NpcDamage::new(id, player, felt, along, kind);
+                        scene.npc_damage.push(report);
                         // The rest of OnTakeDamage_Alive: a lethal blast releases the crab
                         // (headless, not modeled yet), then ShouldBecomeTorso / BecomeTorso.
                         if zombie {
@@ -1396,27 +1353,11 @@ impl Inventory {
                     scene.fire(id, "OnDamaged", usize::MAX);
                     if dead {
                         let origin = scene.states[id].origin;
-                        hits::flame_out(scene, id, origin, npc);
+                        hits::flame_out(scene, id, origin, true);
                         self.kills += 1;
-                        scene.fire(id, if npc { "OnDeath" } else { "OnBreak" }, usize::MAX);
-                        if npc {
-                            scene.record_npc_death(id, damage.attacker);
-                            hits::npc_death_force(scene, id, &damage);
-                        }
-                        if !npc {
-                            hits::break_sound(world, scene, physics, id);
-                        }
-                        // CBreakableProp::Break: an explosive prop (prop_data
-                        // explosive_damage/radius over the ExplodeDamage/ExplodeRadius
-                        // keyvalues, not on *_override props) calls ExplosionCreate at its
-                        // center with both scaled by the model scale; env_explosion takes
-                        // integers and a zero radius means magnitude x 2.5.
-                        if !npc && entity.class().starts_with("prop_physics") {
-                            hits::prop_explosion(scene, physics, entity, id, data, damage.attacker);
-                        }
-                        if !npc {
-                            hits::record_prop_break(world, scene, physics, id);
-                        }
+                        scene.fire(id, "OnDeath", usize::MAX);
+                        scene.record_npc_death(id, damage.attacker);
+                        hits::npc_death_force(scene, id, &damage);
                         hits::remove_killed(scene, entity, id);
                         physics.set_entity(
                             id,

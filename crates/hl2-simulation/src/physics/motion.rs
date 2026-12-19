@@ -1,7 +1,8 @@
 //! Hammer `MotionDisabled` / `EnableMotion` / `DisableMotion` and `damagetoenablemotion` state.
 
 use super::Physics;
-use rapier3d::prelude::{RigidBodyHandle, RigidBodyType};
+use glam::Vec3;
+use rapier3d::prelude::{MassProperties, RigidBodyHandle, RigidBodyType};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -89,6 +90,38 @@ impl Physics {
         } else {
             let mass = body.mass();
             (mass > 0.).then_some(mass)
+        }
+    }
+
+    /// IPhysicsObject::SetMass on an entity's body: the inertia goes with the mass. False when
+    /// the entity has no body.
+    pub(crate) fn set_entity_mass(&mut self, id: usize, mass: f32) -> bool {
+        let Some(&handle) = self.dynamic.get(&id) else {
+            return false;
+        };
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return false;
+        };
+        let props = body.mass_properties().local_mprops;
+        let scale = mass / props.mass().max(1e-6);
+        let changed = MassProperties::with_principal_inertia_frame(
+            props.local_com,
+            mass,
+            props.principal_inertia() * scale,
+            props.principal_inertia_local_frame,
+        );
+        // The colliders carry no density: their mass is the authored additional mass.
+        body.set_additional_mass_properties(changed, true);
+        body.recompute_mass_properties_from_colliders(&self.colliders);
+        self.drag_geometry.remove(&handle);
+        true
+    }
+
+    /// Moves a body's velocity toward `velocity` (units/s) by `share`.
+    pub(crate) fn blend_velocity(&mut self, body: RigidBodyHandle, velocity: Vec3, share: f32) {
+        if let Some(body) = self.bodies.get_mut(body).filter(|b| b.is_dynamic()) {
+            let blended = (velocity * super::SCALE).lerp(body.linvel(), 1. - share);
+            body.set_linvel(blended, true);
         }
     }
 

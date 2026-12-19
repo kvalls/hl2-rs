@@ -14,7 +14,6 @@ use bevy::{
 /// breakable_skin; propdata chunk models only where a prop uses them.
 pub fn gib_models(world: &modkit_core::World) -> std::collections::BTreeSet<(String, i32)> {
     let mut gibs = std::collections::BTreeSet::new();
-    let hammer_breakable = source_assets::models::hammer_breakable_keys(world);
     for instance in &world.model_instances {
         let key = instance.asset_key();
         if let Some(list) = world.model_breaks.get(&key) {
@@ -28,8 +27,7 @@ pub fn gib_models(world: &modkit_core::World) -> std::collections::BTreeSet<(Str
                     .iter()
                     .find(|(set, _)| set.starts_with(name))
             });
-            let breakable = data.health > 0. || hammer_breakable.contains(&key);
-            if let Some((_, models)) = set.filter(|_| breakable && data.breakable_count > 0) {
+            if let Some((_, models)) = set.filter(|_| data.breakable_count > 0) {
                 for model in models {
                     gibs.insert((model.clone(), data.breakable_skin));
                 }

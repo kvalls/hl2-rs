@@ -65,10 +65,10 @@ pub fn bullet_impulse(ammo_type: &str) -> f32 {
     }
 }
 
-/// A prop_physics or item_item_crate's prop_data, from its model.
+/// A prop's prop_data, from its model.
 pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
     let entity = world.entities.get(id)?;
-    if !entity.class().starts_with("prop_physics") && entity.class() != "item_item_crate" {
+    if !source_assets::models::has_prop_data(entity.class()) {
         return None;
     }
     world
@@ -79,10 +79,14 @@ pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
 }
 
 /// CPropData::ParsePropData: prop_data's health overrides the keyvalue (not on *_override props);
-/// 0 or none is no health.
-pub(super) fn spawn_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
+/// 0 or none is no health, and
+/// a plain prop_dynamic does not read the key (CBaseProp::KeyValue).
+pub(crate) fn spawn_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
     prop_health(world, entity, id)
-        .or_else(|| entity.get("health").and_then(|s| s.parse::<f32>().ok()))
+        .or_else(|| {
+            let key = entity.get("health")?;
+            (entity.class() != "prop_dynamic").then(|| key.trim().parse().ok())?
+        })
         .filter(|v| *v > 0.)
 }
 
@@ -95,7 +99,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
 /// Whether damage can break this prop: a prop_physics with health.
 /// Health 0 or none is DAMAGE_EVENTS_ONLY (prop_data 0, or a prop_physics with neither prop_data
 /// health nor a health keyvalue).
-pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
+pub(crate) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     let class = entity.class();
     let prop = class.starts_with("prop_physics") || class == "item_item_crate";
     if prop_health(world, entity, id) == Some(0.)
@@ -228,7 +232,7 @@ pub(super) fn npc_death_force(scene: &mut Scene, id: usize, damage: &Damage) {
 }
 
 /// CBreakableProp::Break's explosion. `attacker` is the damage's.
-pub(super) fn prop_explosion(
+pub(crate) fn prop_explosion(
     scene: &mut Scene,
     physics: &Physics,
     entity: &Entity,
@@ -383,7 +387,6 @@ pub(crate) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Phys
             brush_chunks: Some((mins, maxs, chunk_set)),
         });
     }
-    scene.on_item_crate_break(world, id);
 }
 
 /// A bullet or club's damage kind against a breakable.
@@ -541,7 +544,7 @@ pub fn player_damage_refused(world: &World, scene: &Scene, id: usize) -> bool {
 }
 
 /// MyCombatCharacterPointer: the player and live NPCs.
-pub(super) fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
+pub(crate) fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
     match attacker {
         Attacker::Player => true,
         Attacker::Entity(id) => {
@@ -676,11 +679,7 @@ pub(super) fn wake_on_damage(
     attacker: Attacker,
 ) {
     if amount > 0. && physics.enable_motion_on_damage(id, amount) {
-        let activator = match attacker {
-            Attacker::Entity(a) => a,
-            _ => usize::MAX,
-        };
-        scene.fire(id, "OnMotionEnabled", activator);
+        scene.fire(id, "OnMotionEnabled", attacker.activator());
     }
 }
 

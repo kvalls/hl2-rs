@@ -1,22 +1,29 @@
 //! Which propdata chunk models a map's breakable props can break into.
 use modkit_core::{Entity, ModelInstance, World};
-use std::collections::BTreeSet;
+use std::collections::{btree_map::Entry, BTreeSet};
 
-fn has_prop_data(kind: &str) -> bool {
-    kind.starts_with("prop_physics") || kind == "item_item_crate"
+/// The classes of CBreakableProp whose model's prop_data counts (Source SDK
+/// `game/server/props.cpp`).
+pub fn has_prop_data(kind: &str) -> bool {
+    kind.starts_with("prop_physics")
+        || matches!(
+            kind,
+            "item_item_crate" | "prop_dynamic" | "prop_dynamic_override"
+        )
 }
 
 pub(super) type PropBreakTables<'a> = (
     &'a mut std::collections::BTreeMap<String, f32>,
     &'a mut std::collections::BTreeMap<String, modkit_core::PropData>,
     &'a mut std::collections::BTreeMap<String, Vec<modkit_core::BreakModel>>,
+    // The models already read, with or without anything to record.
+    &'a mut BTreeSet<String>,
 );
 
 pub(super) fn record_prop_breaks(
-    (model_prop_health, model_prop_data, model_breaks): PropBreakTables<'_>,
+    (model_prop_health, model_prop_data, model_breaks, read): PropBreakTables<'_>,
     vfs: &crate::vpk::Vfs,
     prop_data: &[crate::keyvalues::Entry],
-    hammer_breakable: &BTreeSet<String>,
     instance: &ModelInstance,
     keyvalues: Option<&str>,
 ) {
@@ -24,6 +31,9 @@ pub(super) fn record_prop_breaks(
         return;
     }
     let asset_key = instance.asset_key();
+    if !read.insert(asset_key.clone()) {
+        return;
+    }
     if !model_prop_health.contains_key(&asset_key) {
         if let Some(data) =
             keyvalues.and_then(|text| super::prop_data::resolve_prop_data(prop_data, text))
@@ -32,10 +42,8 @@ pub(super) fn record_prop_breaks(
             model_prop_data.insert(asset_key.clone(), data);
         }
     }
-    let prop_health = model_prop_health.get(&asset_key).copied().unwrap_or(0.);
-    if !model_breaks.contains_key(&asset_key)
-        && (prop_health > 0. || hammer_breakable.contains(&asset_key))
-    {
+    // CBreakableProp::Precache: whatever its health, a Break input can break it.
+    if let Entry::Vacant(entry) = model_breaks.entry(asset_key) {
         let phy = format!("{}.phy", strip_mdl_ext(&instance.model));
         let gibs = vfs
             .read(&phy)
@@ -45,7 +53,7 @@ pub(super) fn record_prop_breaks(
             .map(|entries| crate::phy::break_models(&entries))
             .unwrap_or_default();
         if !gibs.is_empty() {
-            model_breaks.insert(asset_key, gibs);
+            entry.insert(gibs);
         }
     }
 }
@@ -63,29 +71,6 @@ pub fn strip_mdl_ext(path: &str) -> &str {
     } else {
         path
     }
-}
-
-/// Hammer `health` keyvalue on `instance`'s entity, or `0.` when absent/invalid.
-pub fn hammer_health(world: &World, instance: &ModelInstance) -> f32 {
-    instance
-        .entity
-        .and_then(|id| world.entities.get(id))
-        .and_then(|e| e.get("health"))
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .unwrap_or(0.)
-}
-
-/// Asset keys of breakable props (`prop_physics*`, `item_item_crate`) with Hammer `health > 0`.
-pub fn hammer_breakable_keys(world: &World) -> BTreeSet<String> {
-    world
-        .model_instances
-        .iter()
-        .filter(|i| {
-            (i.kind.starts_with("prop_physics") || i.kind == "item_item_crate")
-                && hammer_health(world, i) > 0.
-        })
-        .map(ModelInstance::asset_key)
-        .collect()
 }
 
 /// A breakable brush's `material` (Source SDK `game/server/func_break.cpp` CBreakable::KeyValue):
@@ -136,10 +121,8 @@ pub fn brush_break_sound(entity: &Entity) -> Option<&'static str> {
 /// breakable brushes) use.
 pub fn used_chunk_models(world: &World) -> Vec<String> {
     let mut models = Vec::new();
-    let hammer_keys = hammer_breakable_keys(world);
     for (key, data) in &world.model_prop_data {
-        let breakable = data.health > 0. || hammer_keys.contains(key);
-        if !breakable || data.breakable_count <= 0 || world.model_breaks.contains_key(key) {
+        if data.breakable_count <= 0 || world.model_breaks.contains_key(key) {
             continue;
         }
         let Some(name) = &data.breakable_model else {
@@ -204,7 +187,7 @@ mod tests {
     use modkit_core::PropData;
 
     #[test]
-    fn mdl_extension_helpers_and_hammer_breakables_are_case_insensitive() {
+    fn mdl_extension_helpers_and_chunks_of_a_prop_without_health() {
         assert!(has_mdl_ext("models/props_junk/wood_crate002a.MDL"));
         assert!(!has_mdl_ext("models/props_junk/crate"));
         assert_eq!(
@@ -262,9 +245,6 @@ mod tests {
         world.breakable_chunks =
             vec![("WoodChunks".into(), vec!["models/wood_chunk01.mdl".into()])];
 
-        let keys = hammer_breakable_keys(&world);
-        assert!(keys.contains("models/a.mdl#0"));
-        assert!(keys.contains("models/b.mdl#0"));
         assert_eq!(
             used_chunk_models(&world),
             vec!["models/wood_chunk01.mdl".to_string()]

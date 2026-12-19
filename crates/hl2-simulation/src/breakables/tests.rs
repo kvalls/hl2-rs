@@ -4,7 +4,7 @@ use crate::projectiles::DamageTarget;
 use glam::Vec3;
 
 /// A named breakable whose outputs mark what fired, and a counter that shows the health share.
-fn scene(class: &str, pairs: &[(&str, &str)]) -> (World, Scene, Physics) {
+pub(super) fn scene(class: &str, pairs: &[(&str, &str)]) -> (World, Scene, Physics) {
     let entity = |pairs: &[(&str, &str)]| Entity {
         properties: pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
     };
@@ -35,11 +35,17 @@ fn scene(class: &str, pairs: &[(&str, &str)]) -> (World, Scene, Physics) {
 }
 
 /// The counters' values: breaks, health share, damage seen.
-fn seen(scene: &Scene) -> [f32; 3] {
+pub(super) fn seen(scene: &Scene) -> [f32; 3] {
     [1, 2, 3].map(|id| scene.states[id].value)
 }
 
-fn send(world: &World, scene: &mut Scene, physics: &mut Physics, input: &str, value: &str) {
+pub(super) fn send(
+    world: &World,
+    scene: &mut Scene,
+    physics: &mut Physics,
+    input: &str,
+    value: &str,
+) {
     assert!(scene.send_named("crate", input, value, 0.));
     for _ in 0..3 {
         scene.tick(world, Vec3::splat(9999.), 0.015);
@@ -47,7 +53,12 @@ fn send(world: &World, scene: &mut Scene, physics: &mut Physics, input: &str, va
     }
 }
 
-fn hit(world: &World, scene: &mut Scene, physics: &mut Physics, (amount, kind): (f32, u32)) {
+pub(super) fn hit(
+    world: &World,
+    scene: &mut Scene,
+    physics: &mut Physics,
+    (amount, kind): (f32, u32),
+) {
     let damage = Damage {
         target: DamageTarget::Entity(0),
         amount,

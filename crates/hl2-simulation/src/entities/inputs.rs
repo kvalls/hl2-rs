@@ -123,18 +123,22 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("item_dynamic_resupply", |scene, d| {
         scene.resupply_input(d.id, d.input)
     }),
-    ("prop_physics", motion),
-    ("prop_physics_override", motion),
-    ("prop_physics_multiplayer", motion),
-    ("item_item_crate", motion),
-    ("func_physbox", |scene, d| {
-        motion(scene, d) || breakable(scene, d)
-    }),
+    ("prop_physics", moving_breakable),
+    ("prop_physics_override", moving_breakable),
+    ("prop_physics_multiplayer", moving_breakable),
+    ("item_item_crate", moving_breakable),
+    ("prop_dynamic", breakable),
+    ("prop_dynamic_override", breakable),
+    ("func_physbox", moving_breakable),
     ("func_physbox_multiplayer", motion),
 ];
 
 fn breakable(scene: &mut Scene, d: &Delivery) -> bool {
     scene.breakable_input(d.world, d.id, (d.input, d.value), d.pending.activator)
+}
+
+fn moving_breakable(scene: &mut Scene, d: &Delivery) -> bool {
+    motion(scene, d) || breakable(scene, d)
 }
 
 fn motion(scene: &mut Scene, d: &Delivery) -> bool {

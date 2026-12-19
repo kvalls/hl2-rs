@@ -602,6 +602,7 @@ impl Gameplay {
             .breakable_surfs
             .tick_pieces(physics, self.scene.time, TICK);
         self.touch_breakable_surfs(physics, player);
+        self.scene.touch_breakables(&self.world, physics, player);
         self.inventory
             .apply_projectile_damage(damage, &self.world, &mut self.scene, physics);
         // Explosive props broken by that damage explode before their gibs spawn; chains
@@ -728,6 +729,12 @@ impl Gameplay {
             &mut self.scene,
             &mut physics.launched,
             &mut physics.thrown_by_player,
+            &held,
+        );
+        hl2_simulation::breakables::contact::queue_brush_damage(
+            physics,
+            &self.world,
+            &mut self.scene,
             &held,
         );
         // VPhysicsUpdate: a sleeping prop forgets that the player threw it.
