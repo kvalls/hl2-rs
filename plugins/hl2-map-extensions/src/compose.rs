@@ -32,7 +32,7 @@ pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> (usize
         .filter_map(|b| crate::lower::building(b, catalog).ok())
         .map(|b| apply_building(&b, catalog, world, &mut problems))
         .sum();
-    let file = ext.file_name();
+    let file = ext.stem();
     let lines = problems.iter().map(|p| format!("map_ext: {file} {p}"));
     (edits, lines.collect())
 }

@@ -1,0 +1,196 @@
+// Units are map units; z is height. "corner", "min", "max" and "origin" are map coordinates.
+// On a wall, x and y start at its bottom left corner as you face it: x to the right, y up.
+// x and y give a door's or window's bottom left corner, and a lamp's middle. y is 0 if left out.
+// Everything you can place, with its keys and their defaults, is listed at the end of the file.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "remove_static_props": [
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] }
+  ],
+  "buildings": [
+    {
+      "building_id": "station_west",
+      "kit": "room.basic",
+
+      // Parts of the map's own outer wall, with every door and window onto the street.
+      "facades": [
+        {
+          "facade_id": "main",
+          "corner": [-3072, -912, 0],
+          "facing": 0, // degrees: 0 = +x, 90 = +y, 180 = -x, 270 = -y
+          "width": 128,
+          "height": 448,
+          // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
+          "openings": [
+            // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
+            // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
+            // and "tilt", how far a tilting window opens (default: 15 degrees).
+            { "opening": "door.plain", "x": 8, "to": "hall" },
+            { "opening": "window.tilting", "x": 65, "y": 72, "to": "hall" },
+            { "opening": "glass.window", "x": 47, "y": 202.25, "width": 34, "height": 97.25, "to": "front" },
+            { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "to": "attic" }
+          ]
+        },
+        {
+          "facade_id": "side",
+          "corner": [-3088, -1056, 192],
+          "facing": 0,
+          "width": 128,
+          "height": 128,
+          "openings": [
+            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 10.25, "width": 34, "height": 97.25, "tilt": 10, "to": "side2" }
+          ]
+        }
+      ],
+
+      "storeys": [
+        {
+          "storey_id": "ground",
+          "z": [0, 184], // floor, ceiling
+          "style": { "walls": "wall.indoor.wood", "ceiling": "floor.wood.planks" },
+          "rooms": [
+            {
+              "room_id": "hall",
+              "min": [-3424, -928],
+              "max": [-3104, -768],
+              // Room walls list only doors to other rooms, once per door.
+              "wall_min_y": {
+                "openings": [{ "opening": "door.sliding", "x": 72, "to": "side1" }],
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 166, "y": 80 }]
+              },
+              // On a floor or ceiling, x and y start at the room's "min".
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 284, "y": 136, "yaw": 180 }]
+            },
+            {
+              "room_id": "side1",
+              "min": [-3424, -1120],
+              "max": [-3104, -936],
+              "style": { "walls": "wall.indoor.tile" },
+              "ceiling": { "panel": "ceiling.plaster" },
+              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 154, "y": 80 }] }
+            }
+          ]
+        },
+        {
+          "storey_id": "upper",
+          "z": [192, 312],
+          "style": { "walls": "wall.indoor.plaster", "floor": "floor.wood.planks", "ceiling": "floor.metal" },
+          "rooms": [
+            {
+              "room_id": "front",
+              "min": [-3424, -928],
+              "max": [-3104, -768],
+              "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 66, "to": "side2" }] },
+              "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
+            },
+            {
+              "room_id": "side2",
+              "min": [-3424, -1120],
+              "max": [-3104, -936],
+              "ceiling": { "panel": "ceiling.metal", "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+            }
+          ]
+        },
+        {
+          "storey_id": "attic",
+          "z": [320, 464],
+          "style": { "floor": "floor.metal", "ceiling": "ceiling.wood" },
+          "rooms": [
+            {
+              "room_id": "attic",
+              "min": [-3424, -928],
+              "max": [-3104, -768],
+              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+/*
+  REFERENCE: everything this file can name, with its keys and their defaults.
+  "required" keys have no default. A name or key that is not known is an error in the console.
+  What a thing is made of (its material, model, speed or light) is set in entities/<name>.json (or .jsonc).
+  Files there that are only parts of these (door.wood, window.frame.wood, lamp.wall.cage.model, ...)
+  are not placed by name.
+
+  DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
+    "opening"          own size    "width", "height"      extra key
+    door.plain         48 x 108    fixed (a model)
+    door.frosted       60 x 108    fixed (two models)
+    door.sliding       48 x 108    any size               "slide": "left" ("right", "up", "down")
+    window.wood        56 x 64     fixed (a model)
+    window.tilting     56 x 64     each over 16           "tilt": 15 (degrees, up to 90)
+    Parts that fill the size you give them:
+    glass.window                 none        both required
+    door.sliding.leaf            none        both required          "slide": "left"
+    window.tilting.sash          none        both required, over 16 "tilt": 15
+    window.tilting.narrow.sash   none        both required, over 10 "tilt": 15
+    Keys of every opening:
+      "x"       required; its left edge, as seen from the side that lists it
+      "y"       0; its bottom edge
+      "depth"   half the wall; how far in the middle of the door or window is
+                (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2)
+      "to"      required; the "room_id" behind it
+    A sliding door needs wall beside it, on the side it slides to, that hides the whole leaf.
+    Glass and windows break; "ent_fire <name> Break" does it from the console.
+
+  LAMPS ("fixtures" of a floor, ceiling or wall)
+    lamp.ceiling.dome    for ceilings
+    lamp.wall.cage       for walls
+      "x", "y"   the middle of the surface; give both or neither
+
+  STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
+    stairs.wood    48 wide, 18 deep per step; "x", "y" are the middle of the foot
+    ladder.metal   its hatch is 52 x 52; "x", "y" are its foot at the wall behind it
+      "x", "y"    required; from the room's "min"
+      "yaw"       0; where the stairs climb to, or the ladder faces: 0, 90, 180 or 270
+      "link_id"   its number in the list; only names it in messages
+
+  PANELS ("walls", "floor", "ceiling" of a "style", or "panel" of one surface or "repaint")
+    with thickness 8:
+      wall.plaster         wall.indoor.plaster   wall.indoor.tile      wall.indoor.wood
+      wall.outdoor.brick   wall.outdoor.metal    wall.outdoor.siding   wall.outdoor.stone
+      floor.wood           ceiling.plaster
+    with thickness 0 (on a wall, give it a "thickness"):
+      floor.wood.planks    floor.metal    ceiling.wood    ceiling.metal    reveal.concrete
+    with thickness 1, made for frames:
+      trim.wood            trim.metal     trim.painted
+
+  BUILDING
+    "building_id"   required
+    "kit"           required; room.basic is the only one: walls wall.plaster, floor floor.wood,
+                    ceiling ceiling.plaster, sides of holes reveal.concrete
+    "style"         the kit's; a storey's "style" goes over it, then a room's, then a surface's "panel"
+      "walls", "floor", "ceiling"   a panel
+      "thickness"                   the wall panel's own
+    "facades"       none
+      "facade_id", "corner", "facing", "width", "height"   required
+      "repaint"     none: the map's own material stays; { "panel": required, "y": 0 }
+      "openings"    none
+    "storeys"       none; from the lowest up
+      "storey_id"   its number in the list
+      "z"           required; [floor, ceiling]
+      "style"       the building's
+      "rooms"       none
+        "room_id", "min", "max"   required
+        "style"                   the storey's
+        "floor", "ceiling"        { "panel": the style's, "fixtures": none }
+        "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"
+                                  { "panel": the style's, "thickness": the style's, "openings": none, "fixtures": none }
+        "links"                   none
+
+  THE MAP ITSELF (keys beside "buildings"; all none by default)
+    "name"                  none; a second file for the same map needs one, and is then maps/<map>_<name>
+    "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
+    "brushes"               changes to the map's own brushes, in order; "brush" is [min, max] of an existing one
+      { "op": "add", "min": required, "max": required, "material": required, "sides": none or { "+z": "a/material" }, "texture": T }
+      { "op": "remove", "brush": required }
+      { "op": "reshape", "brush": required, "min": required, "max": required, "texture": each face's own }
+      { "op": "cut", "brush": required, "hole": [min, max], "material": required, "texture": T }
+      { "op": "paint", "brush": required, "side": "-x" to "+z" or "all", "material" or "texture": one required }
+      T is { "repeat": 128, "offset": [0, 0] }: units per tile, and a shift in units
+*/

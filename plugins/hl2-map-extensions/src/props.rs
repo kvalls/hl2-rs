@@ -33,7 +33,7 @@ pub(crate) fn remove(file: &MapExtension, world: &mut World) -> (usize, Vec<Stri
             }
             None => problems.push(format!(
                 "map_ext: {} remove_static_props {}: no {} at {:?}",
-                file.file_name(),
+                file.stem(),
                 n + 1,
                 prop.model,
                 prop.origin

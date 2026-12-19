@@ -53,7 +53,7 @@ fn pushed_descriptors_replace_by_id_and_bad_pushes_keep_the_set() {
     assert!(materials(&extensions).iter().all(|m| m == "wood/floor"));
     // A pushed map file replaces the one for the same map.
     let wider = MAP.replace("[64, 64]", "[256, 64]");
-    assert!(extensions.push(&wider).unwrap().contains("m_ext.json"));
+    assert!(extensions.push(&wider).unwrap().contains("map file m_ext"));
     assert!(extensions.status().contains("1 map files"));
     let mut world = World::default();
     extensions.extend("hl2", "m", &mut world);
@@ -122,7 +122,7 @@ fn map_files_apply_only_when_loaded() {
     assert!(extensions.status().contains("no map files loaded"));
     extensions.use_builtin().unwrap();
     assert!(station(&extensions) > 0);
-    assert!(extensions.status().contains("d1_trainstation_02_ext.json"));
+    assert!(extensions.status().contains("d1_trainstation_02_ext"));
     extensions.clear().unwrap();
     assert_eq!(station(&extensions), 0);
 
@@ -141,7 +141,7 @@ fn map_files_apply_only_when_loaded() {
     assert_eq!(loaded.map.as_deref(), Some("m"));
     assert_eq!(materials(&extensions).len(), 6);
     let status = extensions.status();
-    assert!(status.contains("1 map files (m_ext.json)"), "{status}");
+    assert!(status.contains("1 map files (m_ext)"), "{status}");
     for (bad, why) in [
         (file("n_ext.json"), "n_ext.json"),
         (file("gone.json"), "gone.json"),
@@ -261,7 +261,7 @@ fn the_plugin_source_folder_reads_like_the_built_in_set() {
     let library = crate::live::read_folder(&root, None).unwrap();
     let builtin = crate::Library::parse(crate::DESCRIPTORS, crate::MAPS).unwrap();
     let shipped = |library: &crate::Library| {
-        let files = library.files().filter(|f| !f.ends_with("_edits.json"));
+        let files = library.files().filter(|f| !f.ends_with("_edits"));
         (library.counts().0, files.collect::<Vec<_>>())
     };
     assert_eq!(shipped(&library), shipped(&builtin));
@@ -329,7 +329,7 @@ fn the_edits_file_applies_after_the_others_whatever_their_order() {
     assert!(!painted(&extensions));
     let report = extensions.take_report().join("\n");
     assert!(
-        report.contains("m_edits.json brush edit 1: no brush"),
+        report.contains("m_edits brush edit 1: no brush"),
         "{report}"
     );
     // A bad edit is refused when the set is checked.
@@ -362,7 +362,7 @@ fn placed_brushes_are_stored_read_back_and_undone_live() {
     let mut first = placed_box(0.);
     assert!(extensions.store_placed("other", &first).is_err());
     let (id, file) = extensions.store_placed("m", &first).unwrap();
-    assert_eq!((id, file.as_str()), (1, "m_edits.json"));
+    assert_eq!((id, file.as_str()), (1, "m_edits"));
     first.id = id;
     let mut second = placed_box(100.);
     second.id = extensions.store_placed("m", &second).unwrap().0;
@@ -644,5 +644,35 @@ fn the_map_on_screen_keeps_its_set_until_another_build_is_shown() {
     assert!(materials(&extensions).is_empty());
     extensions.on_screen("m");
     assert_eq!(made(&extensions), 0);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// `.jsonc` files load like `.json` ones, an `edits` file stays the one it is, and the same file
+/// under both extensions is refused.
+#[test]
+fn files_may_be_json_or_jsonc() {
+    let commented = format!("/* rooms */ {BOX} // end");
+    let root = folder(
+        "jsonc",
+        &[("w.jsonc", PANEL), ("r.json", KIT)],
+        &[("m_ext.jsonc", &commented), ("m_edits.jsonc", PAINT)],
+    );
+    let file = |name: &str| root.join("maps").join(name);
+    let extensions = MapExtensions::unloaded().unwrap();
+    let loaded = extensions.load(file("m_ext.jsonc").to_str()).unwrap();
+    assert_eq!(loaded.map.as_deref(), Some("m"));
+    materials(&extensions);
+    assert!(extensions.status().contains("(m_ext)"));
+    extensions.load(root.to_str()).unwrap();
+    materials(&extensions);
+    let (_, name) = extensions.store_placed("m", &placed_box(0.)).unwrap();
+    assert_eq!(name, "m_edits");
+    let text = std::fs::read_to_string(file("m_edits.jsonc")).unwrap();
+    assert!(text.contains("placed") && !file("m_edits.json").exists());
+    std::fs::write(file("m_ext.json"), BOX).unwrap();
+    extensions.reload().unwrap();
+    materials(&extensions);
+    let report = extensions.take_report().join("\n");
+    assert!(report.contains("the same file twice"), "{report}");
     let _ = std::fs::remove_dir_all(root);
 }

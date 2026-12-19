@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extension files may be JSONC; the station file lists everything it can place
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: map files and descriptors are `.json` or `.jsonc`, read the same way, with `//` and `/* */` comments and a comma after the last item; the same file under both names is refused, and console lines name a file without its extension. `d1_trainstation_02_ext.json` is now `.jsonc` and ends with a reference of every door, window, lamp, stairs, ladder and panel, their keys and default values. Its rooms have the owner's newer ceilings and no brick facade.
+- Why — Owner request.
+- Tested how — Unit tests: comments, the place an error names, `.jsonc` files and edits, and every entry of the reference built with its defaults left out and spelled out, with the same result (a descriptor missing from the reference fails the test). The file loaded live in the game.
+- Still broken or not tested — Windows: not tested.
+
 ## 2026-12-19 — Breakable brushes take their inputs and follow the retail health rules
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

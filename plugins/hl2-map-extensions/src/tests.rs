@@ -773,7 +773,7 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
 
 /// A digest of everything an extension writes into a world, to prove a restructure of the
 /// format builds the same thing.
-fn digest(world: &World) -> u64 {
+pub(crate) fn digest(world: &World) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     let v3 = |h: &mut DefaultHasher, v: Vec3| v.to_array().map(f32::to_bits).hash(h);

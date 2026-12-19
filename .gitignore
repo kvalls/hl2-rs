@@ -51,6 +51,8 @@
 !/plugins/*/assets/display/*.json
 !/plugins/*/maps/*.json
 !/plugins/*/entities/*.json
+!/plugins/*/maps/*.jsonc
+!/plugins/*/entities/*.jsonc
 !/crates/**/Cargo.toml
 !/crates/**/src/**/*.rs
 !/crates/source-assets/tests/replay_coords.rs

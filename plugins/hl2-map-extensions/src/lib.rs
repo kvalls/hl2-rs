@@ -1,7 +1,8 @@
 //! Map extensions (optional, non-retail): per-map files that cut recognized facade openings
 //! and compose rooms behind them from reusable building-block descriptors.
 //!
-//! Data is built into the plugin: `entities/*.json` descriptors and `maps/<map>_ext.json` files.
+//! Data is built into the plugin: `entities/` descriptors and `maps/<map>_ext` files, `.json` or
+//! `.jsonc`.
 //! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
 //! JSON or the built-in ones).
 
@@ -30,6 +31,8 @@ mod lower_tests;
 mod placed;
 mod plan;
 mod props;
+#[cfg(test)]
+mod reference_tests;
 mod slide;
 #[cfg(test)]
 mod tests;
@@ -87,7 +90,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/ladder.metal.model.json"),
 ];
 
-const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
+const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.jsonc")];
 
 /// Building-block descriptors by id.
 #[derive(Clone, Default)]
@@ -227,8 +230,7 @@ impl Library {
             .collect::<Result<Vec<_>, _>>()?;
         for map in &parsed {
             for building in &map.buildings {
-                lower::building(building, &catalog)
-                    .map_err(|e| format!("{}: {e}", map.file_name()))?;
+                lower::building(building, &catalog).map_err(|e| format!("{}: {e}", map.stem()))?;
             }
             map.check_edits()?;
         }
@@ -252,7 +254,7 @@ impl Library {
     /// Takes a map file's new text (`None`: the file is gone) without checking the rest again.
     fn set_source(&mut self, file: &MapExtension, text: Option<&str>) -> Result<(), String> {
         let new = text.map(json::parse::<MapExtension>).transpose();
-        let new = new.map_err(|e| format!("{}: {e}", file.file_name()))?;
+        let new = new.map_err(|e| format!("{}: {e}", file.stem()))?;
         if let Some(i) = self.maps.iter().position(|m| m.same_file(file)) {
             self.maps.remove(i);
             self.sources.maps.remove(i);
@@ -270,7 +272,7 @@ impl Library {
     }
     /// The names of the map files.
     fn files(&self) -> impl Iterator<Item = String> {
-        self.maps.iter().map(MapExtension::file_name)
+        self.maps.iter().map(MapExtension::stem)
     }
     /// How many descriptors and map files the set holds.
     pub fn counts(&self) -> (usize, usize) {
@@ -359,7 +361,7 @@ impl Library {
                     Ok(n) => applied.edits += n,
                     Err(e) => applied.problems.push(format!(
                         "map_ext: {} brush edit {}: {e}",
-                        file.file_name(),
+                        file.stem(),
                         i + 1
                     )),
                 }

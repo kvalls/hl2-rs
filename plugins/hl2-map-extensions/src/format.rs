@@ -1,5 +1,5 @@
-//! Data formats: reusable building-block descriptors (`entities/*.json`) and per-map extension
-//! files (`maps/<map>_ext.json`). Descriptors name installed materials and sizes only, never assets.
+//! Data formats: reusable building-block descriptors (`entities/`) and per-map extension
+//! files (`maps/<map>_ext.jsonc`). Descriptors name installed materials and sizes only, never assets.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -274,9 +274,9 @@ impl MapExtension {
     pub fn check_edits(&self) -> Result<(), String> {
         for (i, edit) in self.brushes.iter().enumerate() {
             hl2_map_edit::edit::check(edit)
-                .map_err(|e| format!("{} brush edit {}: {e}", self.file_name(), i + 1))?;
+                .map_err(|e| format!("{} brush edit {}: {e}", self.stem(), i + 1))?;
         }
-        let error = |e: String| Err(format!("{} placed brush {e}", self.file_name()));
+        let error = |e: String| Err(format!("{} placed brush {e}", self.stem()));
         if !self.placed.is_empty() && !self.name.eq_ignore_ascii_case(EDITS) {
             return error(format!("only the {EDITS} file has them"));
         }
@@ -298,14 +298,13 @@ impl MapExtension {
     pub fn same_file(&self, other: &Self) -> bool {
         self.is_for(&other.game, &other.map) && self.name.eq_ignore_ascii_case(&other.name)
     }
-    /// Where the file lives in a folder: `maps/<map>_ext.json`, or `maps/<map>_<name>.json`.
-    pub fn file_name(&self) -> String {
-        let map = self.map.to_ascii_lowercase();
-        if self.name.is_empty() {
-            format!("{map}_ext.json")
-        } else {
-            format!("{map}_{}.json", self.name.to_ascii_lowercase())
-        }
+    /// The file's name without its extension: `<map>_ext`, or `<map>_<name>`.
+    pub fn stem(&self) -> String {
+        let name = match self.name.is_empty() {
+            true => "ext",
+            false => &self.name,
+        };
+        format!("{}_{name}", self.map).to_ascii_lowercase()
     }
 }
 

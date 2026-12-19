@@ -1,9 +1,9 @@
 //! Brush edits made from the console: each `brush` command that changes the map's own brushes
-//! appends one edit to the map's `edits` file (`maps/<map>_edits.json` in the folder in use,
+//! appends one edit to the map's `edits` file (`maps/<map>_edits` in the folder in use,
 //! the plugin's own by default), each one on a placed brush changes that brush's record there,
 //! and `undo` puts the file back as it was. An edit the map is
 //! built again for is written on the worker just before the folder is read again, so one swap
-//! saves and shows it; one the live map already took is written at once. No other file is ever written.
+//! saves and shows it; one the live map already took is written at once. No other file is ever written, and comments in this one go with the next edit.
 
 use crate::format::{EDITS, MapExtension};
 use crate::live::{DEFAULT_FOLDER, State};
@@ -107,7 +107,7 @@ impl MapExtensions {
                 folder.display()
             ));
         }
-        let path = folder.join("maps").join(file.file_name());
+        let path = crate::json::file(&folder.join("maps"), &file.stem());
         let old = state.text(&path, &file)?;
         if old.is_some() && !state.has(&path, &file) {
             return Err(format!(
@@ -119,7 +119,7 @@ impl MapExtensions {
         let given = change(&mut doc);
         let new = doc.text()?;
         crate::json::parse::<MapExtension>(&new)
-            .map_err(|e| format!("{}: {e}", file.file_name()))
+            .map_err(|e| format!("{}: {e}", file.stem()))
             .and_then(|changed| changed.check_edits())
             .map_err(|e| format!("brush: {e}; the file is left as it is"))?;
         let new = Some(new);
@@ -140,10 +140,10 @@ impl MapExtensions {
             state.only = Some(files.collect());
         }
         if let Some(only) = &mut state.only {
-            only.insert(file.file_name());
+            only.insert(file.stem());
         }
         state.folder = Some(folder);
-        Ok((file.file_name(), given))
+        Ok((file.stem(), given))
     }
 
     /// Puts the last changed `edits` file back as it was before its last change. A change to
@@ -154,7 +154,8 @@ impl MapExtensions {
         let step = state.history.pop().ok_or("brush_undo: nothing to undo")?;
         let line = format!("brush_undo: {}", step.path.display());
         let file = map.and_then(|map| state.edits_file(map).ok());
-        let file = file.map(|(folder, file)| (folder.join("maps").join(file.file_name()), file));
+        let file = file
+            .map(|(folder, file)| (crate::json::file(&folder.join("maps"), &file.stem()), file));
         let shown = file.filter(|(path, _)| *path == step.path);
         let now = match &shown {
             Some((path, file)) => state.text(path, file)?,
@@ -213,7 +214,7 @@ impl State {
     /// The text of an `edits` file as the next change finds it: its pushed one, or `written`.
     fn text(&self, path: &Path, file: &MapExtension) -> Result<Option<String>, String> {
         let waiting = self.pending.as_ref().is_some_and(|(p, _)| p == path);
-        if self.pushed.contains(&file.file_name()) && self.folder.is_some() && !waiting {
+        if self.pushed.contains(&file.stem()) && self.folder.is_some() && !waiting {
             return Ok(self.library.source_of(file));
         }
         self.written(path)
@@ -244,7 +245,7 @@ impl State {
         let bad = |e| format!("brush: {e}");
         write(path, text.as_deref()).map_err(bad)?;
         self.pending.take_if(|(pending, _)| pending == path);
-        self.pushed.remove(&file.file_name());
+        self.pushed.remove(&file.stem());
         let shown = self.shown.as_mut().map(|shown| &mut shown.library);
         let shared = shown
             .as_ref()
@@ -274,7 +275,7 @@ struct Doc {
 
 impl Doc {
     fn parse(text: Option<&str>, file: &MapExtension) -> Result<Self, String> {
-        let bad = |e: serde_json::Error| format!("brush: {}: {e}", file.file_name());
+        let bad = |e: serde_json::Error| format!("brush: {}: {e}", file.stem());
         let mut rest: serde_json::Map<String, serde_json::Value> = match text {
             Some(text) => crate::json::parse(text).map_err(bad)?,
             None => serde_json::Map::new(),

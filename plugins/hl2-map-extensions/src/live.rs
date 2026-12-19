@@ -38,7 +38,7 @@ pub struct State {
     pub(crate) library: Arc<Library>,
     /// The folder the set comes from, if any; `None` for the built-in set or pushed edits.
     pub(crate) folder: Option<PathBuf>,
-    /// The map files of the folder in use, by lower-case file name; `None` for all of them.
+    /// The map files of the folder in use, by name (`MapExtension::stem`); `None` for all of them.
     pub(crate) only: Option<BTreeSet<String>>,
     /// Read the folder again when a map is next built.
     pub(crate) reread: bool,
@@ -175,10 +175,9 @@ impl MapExtensions {
     /// when given none), for the maps built from now on. A path that is not there and a map file
     /// that does not parse are errors at once; the set is read and checked on the worker.
     pub fn load(&self, path: Option<&str>) -> Result<Loaded, String> {
-        let file = path.map(Path::new).filter(|p| {
-            let json = p.extension();
-            json.is_some_and(|x| x.eq_ignore_ascii_case("json"))
-        });
+        let file = path
+            .map(Path::new)
+            .filter(|p| crate::json::stem(p).is_some());
         let Some(file) = file else {
             let folder = path.map(PathBuf::from);
             let folder = folder.or_else(|| self.state().folder.clone());
@@ -189,7 +188,8 @@ impl MapExtensions {
         };
         let bad = |e: String| format!("map_ext load: {}: {e}", file.display());
         let folder = file.parent().filter(|maps| maps.ends_with("maps"));
-        let (Some(folder), Some(name)) = (folder.and_then(Path::parent), file.file_name()) else {
+        let (Some(folder), Some(name)) = (folder.and_then(Path::parent), crate::json::stem(file))
+        else {
             return Err(bad("a map file is in a folder's maps/".into()));
         };
         let text = std::fs::read_to_string(file).map_err(|e| bad(e.to_string()))?;
@@ -198,7 +198,7 @@ impl MapExtensions {
             true => Path::new("."),
             false => folder,
         };
-        let only = BTreeSet::from([name.to_string_lossy().to_ascii_lowercase()]);
+        let only = BTreeSet::from([name]);
         Ok(Loaded {
             line: self.read_next(Some(folder.to_owned()), Some(only))?,
             map: Some(parsed.map),
@@ -284,8 +284,8 @@ impl MapExtensions {
                 crate::json::parse::<MapExtension>(text).is_ok_and(|m| m.same_file(&pushed))
             };
             replace(&mut sources.maps, json, same);
-            file = Some(pushed.file_name());
-            format!("map file {}", pushed.file_name())
+            file = Some(pushed.stem());
+            format!("map file {}", pushed.stem())
         } else {
             return Err(
                 "map_ext push: neither a descriptor (`kind`) nor a map file (`map`)".into(),
@@ -341,7 +341,7 @@ fn refs(texts: &[String]) -> Vec<&str> {
     texts.iter().map(String::as_str).collect()
 }
 
-/// Every `entities/*.json` and `maps/*.json` of `folder`, each checked to parse on its own (so
+/// Every data file in `entities/` and `maps/` of `folder`, each checked to parse on its own (so
 /// an error names its file), then the whole set; `only` these map files (one that is gone is
 /// left out).
 pub fn read_folder(folder: &Path, only: Option<&BTreeSet<String>>) -> Result<Library, String> {
@@ -363,20 +363,19 @@ fn read_json(
     only: Option<&BTreeSet<String>>,
 ) -> Result<Vec<(PathBuf, String)>, String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
-        })
-        .filter(|p| {
-            let name = p.file_name().unwrap_or_default().to_string_lossy();
-            only.is_none_or(|only| only.contains(&name.to_ascii_lowercase()))
-        })
-        .collect();
-    paths.sort();
-    paths
-        .into_iter()
+    let mut files = BTreeMap::new();
+    for path in entries.filter_map(|entry| entry.ok().map(|e| e.path())) {
+        let wanted = |name: &String| only.is_none_or(|only| only.contains(name));
+        let Some(name) = crate::json::stem(&path).filter(wanted) else {
+            continue;
+        };
+        if let Some(other) = files.insert(name, path.clone()) {
+            let (a, b) = (path.display(), other.display());
+            return Err(format!("{a} and {b} are the same file twice; keep one"));
+        }
+    }
+    files
+        .into_values()
         .map(|path| {
             let size = std::fs::metadata(&path).map_or(0, |m| m.len());
             if size > MAX_FILE_BYTES {

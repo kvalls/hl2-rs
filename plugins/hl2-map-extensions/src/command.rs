@@ -41,7 +41,7 @@ pub struct Request {
 const OPS: &[(&str, &str)] = &[
     (
         "load",
-        "load [file|folder]: use one map file (<folder>/maps/<map>_ext.json), or all of a folder's entities/ and maps/ (default: the last one or the plugin's own), and change the running map to match; nothing is loaded at the start",
+        "load [file|folder]: use one map file (<folder>/maps/<map>_ext.jsonc or .json), or all of a folder's entities/ and maps/ (default: the last one or the plugin's own), and change the running map to match; nothing is loaded at the start",
     ),
     (
         "clear",
