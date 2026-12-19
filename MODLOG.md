@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — Pack lightmap uploads without per-byte growth (O49)
+
+- Agent/model — Started by Codex desktop, gpt-6.3-astra (the packing change, its test, the design note and the A/B runs), which stopped at its usage limit. Finished by Claude Code desktop, claude-opus-5-5 (analysis, changed-build traces, replays, validation, documents).
+- Changed — `rendering/lightstyles.rs`: `packed_layers` collects each half-float as a two-byte array into an exactly sized buffer and flattens it without copying. Plain pages, the three directional layers and styled-page updates use it.
+- Why — Traces put 67-81 ms of a map install in drawing setup, and most of it was this packing, one byte at a time with no known final size.
+- Tested how — New test `lightmap_upload_preserves_half_bits_and_direction_order` (all 65,536 values and the layer order, byte for byte). Seven alternating release series of the console-map, campaign and campaign-squad routes (3 before, 4 after). One traced run per side and route. The console_map, campaign, campaign_transfer, campaign_squad and submenus replays pass. Workspace tests (2,680), strict Clippy, fmt, architecture, replay coordinates, Python checks and plugin selections pass on macOS.
+- Result — Whole install, medians: Station 02 console load 72.1 -> 24.0 ms, Station changelevels 70.9 -> 15.8 ms, City 17 changelevels 70.4 -> 15.1 ms, ranges apart on every route. [Timings](docs/performance.md#lightmap-upload-packing-2026-12-19).
+- Still broken or **not tested** — The background_reveal replay fails with and without this change (three runs each): 5.6% of pixels differ against its 5% limit. The camera is the same in both images; the sun glow and the plaza screen appear after the install frame. O49 stays open: the longest frame after an install (183-1,206 ms traced, both sides), request-to-first-cue times for an accepted and a missing map, and the timing of a superseded background request. Windows runtime and foreground pacing.
+- Next — Name that longest frame, then O6.
+
 ## 2026-12-19 — Constraints of disabled props no longer crash the physics step
 
 - Agent/model — Claude Code desktop, claude-opus-5-5. No subagents.

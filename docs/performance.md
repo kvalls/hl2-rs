@@ -1,4 +1,28 @@
 # Performance measurements - 2026-10-05
+## Lightmap upload packing (2026-12-19)
+
+Apple M1 Pro CPU and GPU, macOS Metal, release `01a10068` before and with the
+change, 1280×720, muted background window, uncapped `--profile`. The `console-map`,
+`campaign` and `campaign-squad` replay routes, runs in the order B A B B A A B.
+Host load was not sampled. Main-thread ms of each route's last map load, median (range).
+
+| Route | `install_draws` before → after | Whole install before → after | Request to installed before → after |
+|---|---:|---:|---:|
+| Station 02 console load | 67.9 (67.8–74.6) → 18.7 (12.5–32.3) | 72.1 (71.9–80.4) → 24.0 (17.0–43.8) | 740 → 697 |
+| Station changelevels | 65.9 (65.6–68.5) → 11.2 (10.0–11.3) | 70.9 (70.7–74.7) → 15.8 (14.8–16.4) | 456 → 407 |
+| City 17 changelevels | 65.8 (65.0–66.3) → 10.8 (10.2–11.2) | 70.4 (68.7–71.8) → 15.1 (14.1–16.3) | 483 → 422 |
+
+The ranges of both install columns do not overlap on any route. One `trace-chrome`
+run per side, every map install on the three routes (tracing adds its own cost):
+
+| Span | Before | After |
+|---|---:|---:|
+| `campaign::poll` on the install frame | 72–105 | 17–31 |
+| First `apply_lightstyles` of a map with styled pages (Station 02) | 62.8 | 14.8 |
+| Install to the first gameplay tick | 87–138 | 34–64 |
+
+Not changed: Bevy's mesh extraction after the install (34–154 ms) and the longest frame
+within two seconds of it (183–1,206 ms, both sides).
 ## Studio lighting (2026-12-18)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release `a3d63b15` before and with

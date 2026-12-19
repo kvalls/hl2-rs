@@ -1,5 +1,16 @@
 # Design
 
+## O49 lightmap upload
+
+Measure console loads and Station and City 17 changelevels. Test one change
+to the install and styled-page paths. Pack each half-float as a two-byte
+array into an exactly sized buffer, then flatten without copying. Preserve
+channel order, directional layers, page lifetime and reveal timing. Check
+byte identity, failure recovery, transfer witnesses and alternating runs.
+Keep the change only for a repeatable improvement in main-thread work.
+
+Result (2026-12-19): kept. [Timings](performance.md#lightmap-upload-packing-2026-12-19).
+
 ## Studio normals and reflections (2026-12-18)
 
 Keep the authored VVD tangent and handedness through VTX indexing, batch

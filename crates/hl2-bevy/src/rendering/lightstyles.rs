@@ -51,7 +51,17 @@ pub struct LightmapWrites {
 }
 
 fn bytes(rgba: &[u16]) -> Vec<u8> {
-    rgba.iter().flat_map(|t| t.to_le_bytes()).collect()
+    packed_layers([rgba])
+}
+
+// Keep the exact word count through collection, including the three directional
+// layers. Flattening the byte pairs reuses the allocation on every platform.
+fn packed_layers<const N: usize>(layers: [&[u16]; N]) -> Vec<u8> {
+    let mut pairs = Vec::with_capacity(layers.iter().map(|layer| layer.len()).sum());
+    for layer in layers {
+        pairs.extend(layer.iter().copied().map(u16::to_le_bytes));
+    }
+    pairs.into_flattened()
 }
 
 fn image(lightmap: &modkit_core::Lightmap) -> Image {
@@ -69,10 +79,7 @@ fn image(lightmap: &modkit_core::Lightmap) -> Image {
 }
 
 fn bump_image(width: u16, height: u16, bump: &[Vec<u16>; 3]) -> Image {
-    let data: Vec<u8> = bump
-        .iter()
-        .flat_map(|layer| layer.iter().flat_map(|t| t.to_le_bytes()))
-        .collect();
+    let data = packed_layers(bump.each_ref().map(Vec::as_slice));
     Image::new(
         Extent3d {
             width: width.into(),
@@ -277,6 +284,20 @@ impl Plugin for LightmapWritesPlugin {
 mod tests {
     use super::*;
     use modkit_core::{Lightmap, World};
+
+    #[test]
+    fn lightmap_upload_preserves_half_bits_and_direction_order() {
+        let words: Vec<_> = (0..=u16::MAX).collect();
+        let expected: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        assert_eq!(bytes(&words), expected);
+        assert!(bytes(&[]).is_empty());
+        let layers = [vec![0x1234; 4], vec![0x5678; 4], vec![0x9abc; 4]];
+        let image = bump_image(1, 1, &layers);
+        let expected = [[0x34, 0x12], [0x78, 0x56], [0xbc, 0x9a]]
+            .map(|pair| pair.repeat(4))
+            .concat();
+        assert_eq!(image.data.unwrap(), expected);
+    }
 
     #[test]
     fn upload_builds_array_texture_only_for_bumped_pages() {

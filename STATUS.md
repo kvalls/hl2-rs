@@ -2,10 +2,11 @@
 
 ## Independent work first
 
-Start [O49](docs/optimization-backlog.md#work-order-by-dependency) with console and
-changelevel traces through the first playable frame. The owner confirmed
-the Station and City 17 playtest. No repeat comparison is due. O6 and O10
-follow. For retail work, check outside-volume followers first.
+[O49](docs/optimization-backlog.md#work-order-by-dependency): map installs fell from
+about 71 to 16 ms on the main thread ([timings](docs/performance.md#lightmap-upload-packing-2026-12-19)).
+Next, name the longest frame after an install and measure the request-to-cue
+times. The owner confirmed the Station and City 17 playtest. No repeat
+comparison is due. O6 and O10 follow. For retail work, check outside-volume followers first.
 
 O55, O1 and O3 await the [owner comparisons](docs/retail-differences.md#human-playtest-queue).
 Foreground timing is a separate requirement. O33 remains rejected.
