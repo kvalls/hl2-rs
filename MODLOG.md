@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: a sliding door and a tilting window
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`:
+  - A `leaf` descriptor (`leaf.rs`): a brush model built to the size of its opening, showing part of a texture, or glass in a frame, or a plain panel. It slides (`func_door`) or tilts about its lower edge into the room (`func_door_rotating`).
+  - `door.sliding` (metal, 48 × 108) and `window.tilting` (wood frame and glass, 56 × 64, 20 degrees). `slide` on a placed opening picks up, down, left or right.
+  - `slide.rs` refuses a layout whose open leaf would lie in a room or across another opening, on its own storey or the next ones.
+  - The leaves are baked with the rooms; a side to the street takes the light of the nearest map face.
+  - The check for unknown names in descriptors is one function.
+- Why — Owner: a sliding door with a choice of direction, and a framed window that tilts into the room.
+- Tested how — Unit tests on all four walls: the way each slide goes, the side the sash tilts to, the sash's faces and brushes, the picture upright on both sides, light, and refused layouts. Live `--background --mute` on d1_trainstation_02: the door opens left, right, up and down, and the street window tilts into the hall, with no warnings.
+- Still broken or not tested — No door sounds (the simulation plays none for brush doors). The sash's glass does not break. Opened with `ent_fire`, not with the Use key.
+
 ## 2026-12-19 — Map extensions: a door without slits and a frosted glass door
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -142,6 +142,8 @@ pub struct WallOpening {
     #[serde(default)]
     pub sill: f32,
     pub to: Option<String>,
+    /// Which way its sliding leaf opens, as seen from this room (the descriptor's if unset).
+    pub slide: Option<crate::format::Slide>,
 }
 
 /// A `Fixture` descriptor on a surface. `at` is measured on the surface from the room's low

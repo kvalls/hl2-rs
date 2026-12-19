@@ -36,13 +36,15 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
     let reveal = catalog.panel(&kit.reveal);
     let mut edits = 0;
     let mut cuts = Vec::new();
+    let mut leaves = Vec::new();
     for facade in &building.facades {
         let Some(cut) = plan_cut(facade, catalog, world) else {
             continue;
         };
         edits += cut_brushes(facade, &cut, reveal, world);
         edits += cut_faces(facade, &cut, world);
-        edits += crate::placed::place(facade, (cut.facing, cut.depth), catalog, world);
+        let site = (cut.facing, cut.depth);
+        edits += crate::placed::place(facade, site, catalog, world, &mut leaves);
         let recognized = &cut.holes[..cut.recognized];
         edits += crate::placed::glaze(facade, (cut.facing, cut.depth, recognized), catalog, world);
         // The map's visibility data calls the opened space solid: each hole reads it from just
@@ -72,7 +74,7 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
             holes: &c.holes,
         })
         .collect();
-    edits += crate::building::build(building, kit, &facades, catalog, world);
+    edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
     // The rooms read the map's leaf data outside the building's first opening.
     let anchor = cuts
         .first()

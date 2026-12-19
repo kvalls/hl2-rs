@@ -1,0 +1,147 @@
+//! Where a sliding leaf ends up once open: inside the walls of its building, never in a room or
+//! across another opening of the same wall, on its own storey or the next ones.
+
+use crate::Catalog;
+use crate::format::{Motion, Slide};
+use crate::geometry::{Facing, Rect};
+use crate::layout::{Building, Room, Storey, WallOpening};
+use crate::lower::MAX_GAP;
+use glam::Vec2;
+
+/// An opening in its building: its storey, room and wall, and the rectangle it takes there
+/// (along the wall, up), in world units.
+struct Hole<'a> {
+    storey: &'a Storey,
+    room: &'a Room,
+    facing: Facing,
+    opening: &'a WallOpening,
+    rect: Rect,
+    path: String,
+}
+
+impl Hole<'_> {
+    /// The plane of the wall's face in the room.
+    fn plane(&self) -> f32 {
+        match self.facing.sign > 0. {
+            true => self.room.max[self.facing.axis],
+            false => self.room.min[self.facing.axis],
+        }
+    }
+    /// Whether two openings go through the same wall, listed from either side of it.
+    fn shares_wall(&self, other: &Hole) -> bool {
+        let out = (other.plane() - self.plane()) * self.facing.sign;
+        let across = other.facing.sign != self.facing.sign;
+        let reach = if across { MAX_GAP } else { 0.5 };
+        other.facing.axis == self.facing.axis && (-0.5..=reach).contains(&out)
+    }
+}
+
+/// Every sliding leaf of the building has a place in the walls to slide to, and no other
+/// opening names a direction. Errors name the opening's path.
+pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String> {
+    let holes = holes(building, catalog);
+    for hole in &holes {
+        let size = catalog.opening(&hole.opening.opening);
+        let kit = size.and_then(|o| catalog.leaf(o.leaf.as_deref()?));
+        match kit.map(|k| k.motion) {
+            Some(Motion::Slide(own)) => {
+                let parked = parked(hole, hole.opening.slide.unwrap_or(own));
+                fits(hole, parked, building, &holes)
+            }
+            _ if hole.opening.slide.is_some() => {
+                Err(format!("{} has no leaf that slides", hole.opening.opening))
+            }
+            _ => Ok(()),
+        }
+        .map_err(|e| format!("{}: {e}", hole.path))?;
+    }
+    Ok(())
+}
+
+fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
+    let mut holes = Vec::new();
+    for (s, storey) in building.storeys.iter().enumerate() {
+        let id = storey.id.clone().unwrap_or_else(|| s.to_string());
+        for room in &storey.rooms {
+            for (side, key, wall) in room.walls() {
+                let facing = Facing::parse(side).expect("a wall side");
+                for (n, opening) in wall.openings.iter().enumerate() {
+                    let Some(size) = catalog.opening(&opening.opening) else {
+                        continue;
+                    };
+                    let at = room.min[1 - facing.axis] + opening.at;
+                    let min = Vec2::new(at - size.width / 2., storey.z[0] + opening.sill);
+                    holes.push(Hole {
+                        storey,
+                        room,
+                        facing,
+                        opening,
+                        rect: Rect {
+                            min,
+                            max: min + Vec2::new(size.width, size.height),
+                        },
+                        path: format!("{}/{id}/{}/{key}/openings/{n}", building.id, room.id),
+                    });
+                }
+            }
+        }
+    }
+    holes
+}
+
+/// The rectangle of an open leaf: its opening's, one size further.
+fn parked(hole: &Hole, slide: Slide) -> Rect {
+    let size = hole.rect.max - hole.rect.min;
+    // Left, looking out of the room, is up the axis on the walls at max x and min y.
+    let left = if (hole.facing.axis == 0) == (hole.facing.sign > 0.) {
+        Vec2::X
+    } else {
+        Vec2::NEG_X
+    };
+    let by = size
+        * match slide {
+            Slide::Up => Vec2::Y,
+            Slide::Down => Vec2::NEG_Y,
+            Slide::Left => left,
+            Slide::Right => -left,
+        };
+    Rect {
+        min: hole.rect.min + by,
+        max: hole.rect.max + by,
+    }
+}
+
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.min.cmplt(b.max).all() && b.min.cmplt(a.max).all()
+}
+
+fn fits(hole: &Hole, parked: Rect, building: &Building, holes: &[Hole]) -> Result<(), String> {
+    let (axis, along) = (hole.facing.axis, 1 - hole.facing.axis);
+    let (from, to) = (hole.room.min[along], hole.room.max[along]);
+    if hole.opening.to.is_some() && (parked.min.x < from || parked.max.x > to) {
+        return Err(format!(
+            "its leaf slides out of the {}-unit wall",
+            to - from
+        ));
+    }
+    let others = holes.iter().filter(|h| !std::ptr::eq(*h, hole));
+    for other in others {
+        if hole.shares_wall(other) && overlap(parked, other.rect) {
+            return Err(format!("its leaf slides into {}", other.path));
+        }
+    }
+    let depth = hole.plane() + 0.5 * hole.facing.sign;
+    let others = building.storeys.iter();
+    for storey in others.filter(|s| !std::ptr::eq(*s, hole.storey)) {
+        for room in &storey.rooms {
+            let inside = Rect {
+                min: Vec2::new(room.min[along], storey.z[0]),
+                max: Vec2::new(room.max[along], storey.z[1]),
+            };
+            if room.min[axis] < depth && depth < room.max[axis] && overlap(parked, inside) {
+                return Err(format!("its leaf slides into the room {}", room.id));
+            }
+        }
+    }
+    Ok(())
+}

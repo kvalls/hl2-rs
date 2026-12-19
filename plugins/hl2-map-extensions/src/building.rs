@@ -6,6 +6,7 @@ use crate::Catalog;
 use crate::fixtures::{self, Lighting};
 use crate::format::{Panel, RoomKit};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
+use crate::leaf::{self, Leaf};
 use crate::links;
 use crate::placed::{Frame, place_opening};
 use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
@@ -79,12 +80,13 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
     shells
 }
 
-/// Builds the building's links, doors, rooms and fixtures, and bakes them.
-pub fn build(
+/// Builds the building's links, doors, rooms and fixtures, and bakes them with the moving
+/// leaves of its facades (`leaves`) and doors.
+pub(crate) fn build(
     building: &Building,
-    kit: &RoomKit,
+    (kit, catalog): (&RoomKit, &Catalog),
     facades: &[FacadeCut],
-    catalog: &Catalog,
+    mut leaves: Vec<Leaf>,
     world: &mut World,
 ) -> usize {
     let Some(reveal) = catalog.panel(&kit.reveal) else {
@@ -130,7 +132,7 @@ pub fn build(
                 (kit, reveal),
                 catalog,
                 &mut shells,
-                world,
+                (world, &mut leaves),
             );
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
@@ -148,8 +150,11 @@ pub fn build(
         ambient: Vec3::from(kit.ambient),
         occluders: &occluders,
     };
+    let lent = leaf::lend(world, &leaves);
     let surfaces = first..world.surfaces.len();
-    edits + fixtures::furnish(&building.id, &levels, catalog, (surfaces, lighting), world)
+    edits += fixtures::furnish(&building.id, &levels, catalog, (surfaces, lighting), world);
+    leaf::take_back(world, &lent);
+    edits
 }
 
 fn holds(inner: Aabb, p: Vec2) -> bool {
@@ -232,7 +237,7 @@ fn interior_door(
     (kit, reveal): (&RoomKit, &Panel),
     catalog: &Catalog,
     shells: &mut [Shell],
-    world: &mut World,
+    (world, leaves): (&mut World, &mut Vec<Leaf>),
 ) -> usize {
     let find = |id: &str| shells.iter().position(|r| r.storey == storey && r.id == id);
     let (Some(a), Some(b)) = (find(&door.rooms[0]), find(&door.rooms[1])) else {
@@ -314,12 +319,14 @@ fn interior_door(
     let frame = Frame {
         facing: Facing { axis, sign: -sign },
         depth_mid: (near + far) / 2.,
+        inward: -sign,
     };
     let slot = PlacedOpening {
         opening: door.opening.clone(),
         at: [door.at, bottom],
+        slide: door.slide,
     };
-    5 + place_opening(&slot, (&frame, &name), catalog, world)
+    5 + place_opening(&slot, (&frame, &name), catalog, world, leaves)
 }
 
 /// A room's six faces, inward, minus their holes; and a slab outside each (`slab` under the

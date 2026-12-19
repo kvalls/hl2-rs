@@ -1,12 +1,14 @@
-//! What placed openings bring with them: entities from templates (a door, a window frame) and
-//! breakable glass panes built as brush models of their own.
+//! What placed openings bring with them: entities from templates (a door, a window frame),
+//! breakable glass panes built as brush models of their own, and moving leaves (`leaf`).
 
 use crate::Catalog;
 use crate::format::{EntityKit, Facade, GlassKit, Opening};
 use crate::geometry::{Aabb, Facing, Rect, quad};
+use crate::leaf::{self, Leaf};
 use crate::plan::PlacedOpening;
 use glam::{Vec2, Vec3};
-use modkit_core::{BrushModel, Entity, World};
+use modkit_core::{Brush, BrushModel, Entity, Surface, World};
+use std::collections::BTreeMap;
 
 const SOLID: u32 = 1;
 
@@ -14,11 +16,26 @@ const SOLID: u32 = 1;
 pub(crate) struct Frame {
     pub(crate) facing: Facing,
     pub(crate) depth_mid: f32,
+    /// The sign of the way into the room that lists the opening: `facing`'s between rooms,
+    /// the other one on a facade.
+    pub(crate) inward: f32,
 }
 
 impl Frame {
+    /// The way into the room that lists the opening.
+    pub(crate) fn room(&self) -> Facing {
+        Facing {
+            axis: self.facing.axis,
+            sign: self.inward,
+        }
+    }
     /// A point `along` the opening from its first edge, `up` from the sill, `out` from mid-depth.
-    fn point(&self, slot: &PlacedOpening, opening: &Opening, [along, up, out]: [f32; 3]) -> Vec3 {
+    pub(crate) fn point(
+        &self,
+        slot: &PlacedOpening,
+        opening: &Opening,
+        [along, up, out]: [f32; 3],
+    ) -> Vec3 {
         let (a, b) = self.facing.tangents();
         let mut p = Vec3::ZERO;
         p[a] = slot.at[0] - opening.width / 2. + along;
@@ -42,25 +59,28 @@ pub fn place(
     (facing, depth): (Facing, (f32, f32)),
     catalog: &Catalog,
     world: &mut World,
+    leaves: &mut Vec<Leaf>,
 ) -> usize {
     let frame = Frame {
         facing,
         depth_mid: (depth.0 + depth.1) / 2.,
+        inward: -facing.sign,
     };
     let mut placed = 0;
     for (n, slot) in facade.placed.iter().enumerate() {
         let name = format!("{}_{n}", facade.id);
-        placed += place_opening(slot, (&frame, &name), catalog, world);
+        placed += place_opening(slot, (&frame, &name), catalog, world, leaves);
     }
     placed
 }
 
-/// Appends one placed opening's entities and glass, named `name`.
+/// Appends one placed opening's entities, glass and moving leaf, named `name`.
 pub(crate) fn place_opening(
     slot: &PlacedOpening,
     (frame, name): (&Frame, &str),
     catalog: &Catalog,
     world: &mut World,
+    leaves: &mut Vec<Leaf>,
 ) -> usize {
     let Some(opening) = catalog.opening(&slot.opening) else {
         return 0;
@@ -84,6 +104,11 @@ pub(crate) fn place_opening(
             world,
         );
         placed += 1;
+    }
+    if let Some(kit) = opening.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
+        let leaf = leaf::add(kit, (slot, opening), (frame, name), catalog, world);
+        placed += usize::from(leaf.is_some());
+        leaves.extend(leaf);
     }
     placed
 }
@@ -130,25 +155,49 @@ fn add_pane(
             };
             let mut face = quad(&kit.material, facing, half[facing.axis] * sign, rect, 1.);
             // The texture spans the pane once.
-            for v in &mut face.vertices {
-                v.uv = Vec2::new(
-                    (v.position[a] + half[a]) / size.x,
-                    1. - (v.position[b] + half[b]) / size.y,
-                );
-            }
+            span(&mut face, facing, rect, [Vec2::ZERO, Vec2::ONE]);
             face
         })
         .collect();
+    spawn_model(
+        world,
+        (&kit.classname, name, origin),
+        (surfaces, vec![pane.brush(SOLID)], pane),
+        &kit.keyvalues,
+    );
+}
+
+/// Maps the part `[min, max]` of a texture onto the rectangle a face fills, upright and left to
+/// right as seen from in front of it.
+pub(crate) fn span(face: &mut Surface, facing: Facing, rect: Rect, [from, to]: [Vec2; 2]) {
+    let (a, b) = facing.tangents();
+    let right = (-facing.normal()).cross(Vec3::Z)[a];
+    let size = rect.max - rect.min;
+    for v in &mut face.vertices {
+        let at = (Vec2::new(v.position[a], v.position[b]) - rect.min) / size;
+        let u = if right > 0. { at.x } else { 1. - at.x };
+        v.uv = from + Vec2::new(u, 1. - at.y) * (to - from);
+    }
+}
+
+/// Appends a brush model of its own (faces and brushes local to `origin`, within `bounds`) and
+/// the entity that shows it; returns the model's index.
+pub(crate) fn spawn_model(
+    world: &mut World,
+    (classname, name, origin): (&str, &str, Vec3),
+    (surfaces, brushes, bounds): (Vec<Surface>, Vec<Brush>, Aabb),
+    keyvalues: &BTreeMap<String, String>,
+) -> usize {
     let id = world.brush_models.iter().map(|m| m.id).max().unwrap_or(0) + 1;
     world.brush_models.push(BrushModel {
         id,
         surfaces,
-        brushes: vec![pane.brush(SOLID)],
-        mins: pane.min,
-        maxs: pane.max,
+        brushes,
+        mins: bounds.min,
+        maxs: bounds.max,
     });
     let mut properties = vec![
-        ("classname".to_owned(), kit.classname.clone()),
+        ("classname".to_owned(), classname.to_owned()),
         ("targetname".to_owned(), name.to_owned()),
         ("model".to_owned(), format!("*{id}")),
         (
@@ -156,8 +205,9 @@ fn add_pane(
             format!("{} {} {}", origin.x, origin.y, origin.z),
         ),
     ];
-    properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
+    properties.extend(keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
     world.entities.push(Entity { properties });
+    world.brush_models.len() - 1
 }
 
 /// Fills every recognized opening of `facade` (`holes`, tangent-plane rectangles) with a pane
@@ -174,6 +224,7 @@ pub fn glaze(
     let frame = Frame {
         facing,
         depth_mid: (depth.0 + depth.1) / 2.,
+        inward: -facing.sign,
     };
     let (a, b) = facing.tangents();
     for (n, hole) in holes.iter().enumerate() {

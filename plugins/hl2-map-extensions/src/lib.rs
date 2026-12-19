@@ -14,7 +14,10 @@ mod edits;
 mod fixtures;
 pub mod format;
 pub mod layout;
+mod leaf;
 pub use hl2_map_edit::geometry;
+#[cfg(test)]
+mod leaf_tests;
 mod links;
 mod live;
 #[cfg(test)]
@@ -24,12 +27,13 @@ mod lower;
 mod lower_tests;
 mod placed;
 mod plan;
+mod slide;
 #[cfg(test)]
 mod tests;
 
 use format::{
-    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, MapExtension, Opening, Panel, RoomKit,
-    StairsKit,
+    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Opening, Panel,
+    RoomKit, StairsKit,
 };
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
@@ -48,6 +52,12 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/door.frosted.json"),
     include_str!("../entities/door.frosted.left.json"),
     include_str!("../entities/door.frosted.right.json"),
+    include_str!("../entities/door.sliding.json"),
+    include_str!("../entities/door.sliding.leaf.json"),
+    include_str!("../entities/window.tilting.json"),
+    include_str!("../entities/window.tilting.sash.json"),
+    include_str!("../entities/trim.metal.json"),
+    include_str!("../entities/trim.wood.json"),
     include_str!("../entities/window.wood.json"),
     include_str!("../entities/window.frame.wood.json"),
     include_str!("../entities/glass.window.json"),
@@ -84,48 +94,39 @@ impl Catalog {
         }
         let catalog = Self { descriptors };
         for d in catalog.descriptors.values() {
-            if let Descriptor::Opening(o) = d {
-                for entity in &o.entities {
-                    catalog
-                        .entity(entity)
-                        .ok_or(format!("opening {} names unknown entity {entity}", o.id))?;
-                }
-                if let Some(glass) = &o.glass {
-                    catalog
-                        .glass(glass)
-                        .ok_or(format!("opening {} names unknown glass {glass}", o.id))?;
-                }
-            }
-            if let Descriptor::Ladder(l) = d {
-                for entity in &l.entities {
-                    catalog
-                        .entity(entity)
-                        .ok_or(format!("ladder {} names unknown entity {entity}", l.id))?;
-                }
-            }
-            if let Descriptor::Stairs(s) = d {
-                for part in [&s.treads, &s.risers, &s.sides] {
-                    catalog
-                        .panel(part)
-                        .ok_or(format!("stairs {} names unknown panel {part}", s.id))?;
-                }
-            }
-            if let Descriptor::Fixture(f) = d {
-                for entity in &f.entities {
-                    catalog
-                        .entity(entity)
-                        .ok_or(format!("fixture {} names unknown entity {entity}", f.id))?;
-                }
-            }
-            if let Descriptor::Room(kit) = d {
-                for part in [&kit.floor, &kit.ceiling, &kit.walls, &kit.reveal] {
-                    catalog
-                        .panel(part)
-                        .ok_or(format!("room {} names unknown panel {part}", kit.id))?;
-                }
-            }
+            catalog
+                .check_parts(d)
+                .map_err(|part| format!("{} names unknown {part}", d.id()))?;
         }
         Ok(catalog)
+    }
+    /// Every descriptor `d` names is there; else what is missing.
+    fn check_parts(&self, d: &Descriptor) -> Result<(), String> {
+        let known = |found: bool, what: &str, id: &str| match found {
+            true => Ok(()),
+            false => Err(format!("{what} {id}")),
+        };
+        let entity = |id: &String| known(self.entity(id).is_some(), "entity", id);
+        let panel = |id: &String| known(self.panel(id).is_some(), "panel", id);
+        match d {
+            Descriptor::Opening(o) => {
+                let glass = |id: &String| known(self.glass(id).is_some(), "glass", id);
+                let leaf = |id: &String| known(self.leaf(id).is_some(), "leaf", id);
+                o.entities.iter().try_for_each(entity)?;
+                o.glass.iter().try_for_each(glass)?;
+                o.leaf.iter().try_for_each(leaf)
+            }
+            Descriptor::Ladder(l) => l.entities.iter().try_for_each(entity),
+            Descriptor::Fixture(f) => f.entities.iter().try_for_each(entity),
+            Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
+                .into_iter()
+                .try_for_each(panel),
+            Descriptor::Room(r) => [&r.floor, &r.ceiling, &r.walls, &r.reveal]
+                .into_iter()
+                .try_for_each(panel),
+            Descriptor::Leaf(l) => panel(&l.edge),
+            Descriptor::Panel(_) | Descriptor::Entity(_) | Descriptor::Glass(_) => Ok(()),
+        }
     }
     pub fn panel(&self, id: &str) -> Option<&Panel> {
         match self.descriptors.get(id)? {
@@ -142,6 +143,12 @@ impl Catalog {
     pub fn glass(&self, id: &str) -> Option<&GlassKit> {
         match self.descriptors.get(id)? {
             Descriptor::Glass(g) => Some(g),
+            _ => None,
+        }
+    }
+    pub fn leaf(&self, id: &str) -> Option<&LeafKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Leaf(l) => Some(l),
             _ => None,
         }
     }

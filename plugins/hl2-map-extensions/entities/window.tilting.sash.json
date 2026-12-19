@@ -1,0 +1,10 @@
+{
+  "id": "window.tilting.sash",
+  "kind": "leaf",
+  "classname": "func_door_rotating",
+  "thickness": 2,
+  "edge": "trim.wood",
+  "pane": { "material": "glass/glasswindow017a", "frame": 4 },
+  "motion": { "tilt": 20 },
+  "keyvalues": { "speed": "40", "wait": "-1", "spawnflags": "304" }
+}

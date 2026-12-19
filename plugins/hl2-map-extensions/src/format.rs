@@ -18,6 +18,8 @@ pub enum Descriptor {
     Entity(EntityKit),
     /// A breakable pane filling an opening.
     Glass(GlassKit),
+    /// A moving leaf filling an opening: a sliding door, a tilting window.
+    Leaf(LeafKit),
     /// A fitting placed on a room surface: entities (a lamp model) and the light it gives.
     Fixture(Fixture),
     /// Stairs between storeys, with the stairwell they cut.
@@ -49,6 +51,66 @@ pub struct Opening {
     /// Glass descriptor filling the opening as a breakable pane.
     #[serde(default)]
     pub glass: Option<String>,
+    /// Leaf descriptor filling the opening as a moving brush.
+    #[serde(default)]
+    pub leaf: Option<String>,
+}
+
+/// A moving leaf: a brush model `thickness` deep, the size of its opening, spawned as
+/// `classname` with `keyvalues` and those of its `motion`. Its faces show `picture`, or a
+/// `pane` of glass framed by the `edge` panel, or that panel alone; its edges show the panel.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeafKit {
+    pub id: String,
+    /// `func_door` for a slide, `func_door_rotating` for a tilt.
+    pub classname: String,
+    pub thickness: f32,
+    pub edge: String,
+    #[serde(default)]
+    pub picture: Option<Picture>,
+    #[serde(default)]
+    pub pane: Option<Pane>,
+    pub motion: Motion,
+    #[serde(default)]
+    pub keyvalues: BTreeMap<String, String>,
+}
+
+/// Part of a texture, stretched over a face: `face_px` is `[x0, y0, x1, y1]` (y down) in a
+/// texture of `texture_px`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Picture {
+    pub material: String,
+    pub texture_px: [f32; 2],
+    pub face_px: [f32; 4],
+}
+
+/// Glass set in a frame `frame` units wide.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pane {
+    pub material: String,
+    pub frame: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    /// Into the wall, its own size away.
+    Slide(Slide),
+    /// About its lower edge, the top coming into the room by this many degrees.
+    Tilt(f32),
+}
+
+/// Which way a leaf slides, left and right as seen from inside the room that lists its opening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Slide {
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 /// A breakable pane: a thin brush model of `material` spanning its opening, spawned as
@@ -137,6 +199,7 @@ impl Descriptor {
             Self::Opening(o) => &o.id,
             Self::Entity(e) => &e.id,
             Self::Glass(g) => &g.id,
+            Self::Leaf(l) => &l.id,
             Self::Fixture(f) => &f.id,
             Self::Stairs(s) => &s.id,
             Self::Ladder(l) => &l.id,

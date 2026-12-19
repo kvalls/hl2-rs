@@ -11,7 +11,7 @@ use crate::layout::{self, SIDES, Style};
 use crate::plan::{self, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
 
 /// Rooms facing each other across at most this gap can be joined by an opening.
-const MAX_GAP: f32 = 32.;
+pub(crate) const MAX_GAP: f32 = 32.;
 
 pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Building, String> {
     let kit = catalog
@@ -63,6 +63,7 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
         check_doors_once(&lowered, &path)?;
         storeys.push(lowered);
     }
+    crate::slide::check(b, catalog)?;
     Ok(plan::Building {
         id: b.id.clone(),
         kit: b.kit.clone(),
@@ -271,6 +272,7 @@ fn lower_opening(
             rooms: [room.id.clone(), to.clone()],
             at: world_at,
             sill: opening.sill,
+            slide: opening.slide,
         });
         return Ok(());
     }
@@ -287,6 +289,7 @@ fn lower_opening(
     facades[index].placed.push(PlacedOpening {
         opening: opening.opening.clone(),
         at: [world_at, storey.z[0] + opening.sill],
+        slide: opening.slide,
     });
     Ok(())
 }

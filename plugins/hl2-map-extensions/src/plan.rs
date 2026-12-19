@@ -2,7 +2,7 @@
 //! each room's panels resolved through the style cascade and every opening, fixture and link
 //! placed in world coordinates.
 
-use crate::format::Facade;
+use crate::format::{Facade, Slide};
 
 pub struct Building {
     pub id: String,
@@ -58,6 +58,7 @@ pub struct InteriorDoor {
     pub rooms: [String; 2],
     pub at: f32,
     pub sill: f32,
+    pub slide: Option<Slide>,
 }
 
 /// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
@@ -66,6 +67,8 @@ pub struct InteriorDoor {
 pub struct PlacedOpening {
     pub opening: String,
     pub at: [f32; 2],
+    /// Which way its leaf slides, if not the descriptor's.
+    pub slide: Option<Slide>,
 }
 
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's

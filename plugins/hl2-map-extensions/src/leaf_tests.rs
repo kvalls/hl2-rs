@@ -1,0 +1,247 @@
+//! Moving leaves: which way they slide and tilt on every wall, what a layout may not ask of
+//! them, how they are built and how they are lit.
+
+use crate::{DESCRIPTORS, MapExtensions};
+use glam::{EulerRot, Quat, Vec3};
+use modkit_core::world_extension::WorldExtension;
+use modkit_core::{BrushModel, Entity, World};
+
+/// The wall of room `a` the opening is in, the way out of the room through it, and the way to
+/// the left of someone in the room who looks at it.
+const WALLS: [(&str, Vec3, Vec3); 4] = [
+    ("wall_max_x", Vec3::X, Vec3::Y),
+    ("wall_min_x", Vec3::NEG_X, Vec3::NEG_Y),
+    ("wall_max_y", Vec3::Y, Vec3::NEG_X),
+    ("wall_min_y", Vec3::NEG_Y, Vec3::X),
+];
+
+/// Two 256-unit rooms with 8 units between them, `a` listing `openings` in its wall towards `b`.
+fn rooms(wall: &str, towards: Vec3, openings: &str) -> String {
+    let b = towards * 264.;
+    format!(
+        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
+          "storeys": [{{ "storey_id": "g", "z": [0, 128], "rooms": [
+            {{ "room_id": "a", "min": [0, 0], "max": [256, 256],
+               "ceiling": {{ "fixtures": [{{ "fixture": "lamp.ceiling.dome" }}] }},
+               "{wall}": {{ "openings": {openings} }} }},
+            {{ "room_id": "b", "min": [{}, {}], "max": [{}, {}] }} ] }}] }}] }}"#,
+        b.x,
+        b.y,
+        b.x + 256.,
+        b.y + 256.
+    )
+}
+
+fn built(wall: &str, towards: Vec3, opening: &str) -> World {
+    let map = rooms(wall, towards, &format!("[{opening}]"));
+    let mut world = World::default();
+    let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]).unwrap();
+    extensions.extend("hl2", "m", &mut world);
+    world
+}
+
+fn leaf<'a>(world: &'a World, class: &str) -> (&'a Entity, &'a BrushModel) {
+    let entity = world.entities.iter().find(|e| e.class() == class).unwrap();
+    let id: usize = entity.get("model").unwrap()[1..].parse().unwrap();
+    let model = world.brush_models.iter().find(|m| m.id == id).unwrap();
+    (entity, model)
+}
+
+/// The way a brush door goes: `movedir` as Source reads it (pitch down, then yaw).
+fn movedir(entity: &Entity) -> Vec3 {
+    let angles: Vec<f32> = (entity.get("movedir").unwrap().split(' '))
+        .map(|a| a.parse::<f32>().unwrap().to_radians())
+        .collect();
+    Quat::from_euler(EulerRot::ZYX, angles[1], angles[0], 0.) * Vec3::X
+}
+
+#[test]
+fn a_door_slides_the_way_seen_from_the_room_that_lists_it() {
+    for (wall, out, left) in WALLS {
+        let ways = [
+            ("", left),
+            (r#", "slide": "left""#, left),
+            (r#", "slide": "right""#, -left),
+            (r#", "slide": "up""#, Vec3::Z),
+            (r#", "slide": "down""#, Vec3::NEG_Z),
+        ];
+        for (slide, way) in ways {
+            let opening =
+                format!(r#"{{ "opening": "door.sliding", "at": 128, "to": "b"{slide} }}"#);
+            let world = built(wall, out, &opening);
+            let (entity, model) = leaf(&world, "func_door");
+            let got = movedir(entity);
+            assert!(got.distance(way) < 1e-5, "{wall}{slide}: {got}");
+            // It fills its 48 × 108 doorway, in the middle of the wall.
+            let size = model.maxs - model.mins;
+            let expected = out.abs() * 4. + left.abs() * 48. + Vec3::Z * 108.;
+            assert!(size.distance(expected) < 1e-3, "{wall}: {size}");
+            let centre = Vec3::new(128., 128., 54.) + out * 132.;
+            assert_eq!(
+                entity.get("origin").unwrap(),
+                format!("{} {} {}", centre.x, centre.y, centre.z)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
+    for (wall, out, _) in WALLS {
+        let opening = r#"{ "opening": "window.tilting", "at": 128, "sill": 40, "to": "b" }"#;
+        let world = built(wall, out, opening);
+        let (entity, model) = leaf(&world, "func_door_rotating");
+        let flags: u32 = entity.get("spawnflags").unwrap().parse().unwrap();
+        let degrees: f32 = entity.get("distance").unwrap().parse().unwrap();
+        assert_eq!(degrees, 20.);
+        let axis = match flags & (64 | 128) {
+            64 => Vec3::X,
+            128 => Vec3::Y,
+            _ => panic!("{wall}: turns about {flags}"),
+        };
+        assert_eq!(axis.dot(out), 0.);
+        let sign = if flags & 2 != 0 { -1. } else { 1. };
+        let top = Quat::from_axis_angle(axis, sign * degrees.to_radians()) * (Vec3::Z * 64.);
+        assert!(top.dot(-out) > 21., "{wall}: the top goes to {top}");
+        // Hinged on its lower edge, at the sill.
+        assert_eq!((model.mins.z, model.maxs.z), (0., 64.));
+        assert!(entity.get("origin").unwrap().ends_with(" 40"));
+    }
+}
+
+/// A sash is four solid bars around a pane one can see and not walk through.
+#[test]
+fn a_sash_is_a_frame_around_glass() {
+    let opening = r#"{ "opening": "window.tilting", "at": 128, "sill": 40, "to": "b" }"#;
+    let world = built("wall_max_x", Vec3::X, opening);
+    let (_, model) = leaf(&world, "func_door_rotating");
+    let contents: Vec<u32> = model.brushes.iter().map(|b| b.contents).collect();
+    assert_eq!(contents, [1, 1, 1, 1, 2]);
+    let area = |material: &str| -> f32 {
+        (model
+            .surfaces
+            .iter()
+            .filter(|s| s.material.starts_with(material)))
+        .flat_map(|s| s.indices.chunks(3).map(move |t| (s, t)))
+        .map(|(s, t)| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| s.vertices[i as usize].position);
+            (b - a).cross(c - a).length() / 2.
+        })
+        .sum()
+    };
+    // Two panes of 48 × 56; the frame's faces around them, its outer and its inner edges.
+    assert!((area("glass/") - 2. * 48. * 56.).abs() < 0.1);
+    let frame = 2. * (56. * 64. - 48. * 56.) + 2. * 2. * (56. + 64.) + 2. * 2. * (48. + 56.);
+    assert!((area("wood/") - frame).abs() < 0.1);
+    // Wound clockwise seen from the front, as compiled faces are.
+    for s in &model.surfaces {
+        for t in s.indices.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| s.vertices[i as usize].position);
+            let normal = s.vertices[t[0] as usize].normal;
+            assert!((b - a).cross(c - a).dot(normal) < 0., "a face looks inward");
+        }
+    }
+}
+
+/// The picture on a sliding door is upright and reads left to right on both sides.
+#[test]
+fn a_picture_is_upright_and_unmirrored_on_both_sides() {
+    for (wall, out, _) in WALLS {
+        let opening = r#"{ "opening": "door.sliding", "at": 128, "to": "b" }"#;
+        let world = built(wall, out, opening);
+        let (_, model) = leaf(&world, "func_door");
+        let pictured = model
+            .surfaces
+            .iter()
+            .filter(|s| s.material.contains("door"));
+        let mut sides = 0;
+        for face in pictured {
+            sides += 1;
+            let right = (-face.vertices[0].normal).cross(Vec3::Z);
+            for v in &face.vertices {
+                let (u, top) = (v.position.dot(right) > 0., v.position.z > 0.);
+                let expected = [
+                    if u { 208.5 } else { 15.5 } / 256.,
+                    if top { 80. } else { 512. } / 512.,
+                ];
+                assert!(v.uv.distance(expected.into()) < 1e-4, "{wall}: {:?}", v.uv);
+            }
+        }
+        assert_eq!(sides, 2);
+    }
+}
+
+/// A leaf is lit where it stands closed: its side to the lamp's room is brighter than the one
+/// to the dark room, and the room's own faces are left as they were.
+#[test]
+fn a_leaf_is_lit_with_the_rooms() {
+    let opening = r#"{ "opening": "door.sliding", "at": 128, "to": "b" }"#;
+    let world = built("wall_max_x", Vec3::X, opening);
+    let (_, model) = leaf(&world, "func_door");
+    assert!(model.surfaces.iter().all(|s| s.lightmap.is_some()));
+    let side = |sign: f32| {
+        let mut faces = model.surfaces.iter();
+        faces.find(|s| s.vertices[0].normal.x == sign).unwrap()
+    };
+    let spot = |sign: f32| {
+        side(sign)
+            .vertices
+            .iter()
+            .map(|v| v.light_uv)
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(spot(-1.), spot(1.));
+    let doors = |s: &&modkit_core::Surface| s.material.contains("metaldoor");
+    assert_eq!(world.surfaces.iter().filter(doors).count(), 0);
+}
+
+#[test]
+fn a_layout_cannot_slide_a_door_where_it_does_not_fit() {
+    let error = |openings: &str| {
+        let map = rooms("wall_max_x", Vec3::X, openings);
+        match MapExtensions::parse(DESCRIPTORS, &[&map]) {
+            Ok(_) => panic!("accepted: {openings}"),
+            Err(e) => e,
+        }
+    };
+    let e = error(r#"[{ "opening": "door.plain", "at": 128, "to": "b", "slide": "up" }]"#);
+    assert!(e.contains("has no leaf that slides"), "{e}");
+    let e = error(r#"[{ "opening": "door.sliding", "at": 200, "to": "b" }]"#);
+    assert!(e.contains("slides out of the 256-unit wall"), "{e}");
+    let e = error(
+        r#"[{ "opening": "door.sliding", "at": 100, "to": "b" }, { "opening": "door.plain", "at": 160, "to": "b" }]"#,
+    );
+    assert!(
+        e.ends_with("slides into b/g/a/wall_max_x/openings/1"),
+        "{e}"
+    );
+}
+
+/// Up and down reach the next storeys: not into a doorway there, nor into a room that lies
+/// across the wall's line, but fine where the wall goes on.
+#[test]
+fn a_door_cannot_slide_into_the_next_storey() {
+    let result = |upper: &str| {
+        let door = r#"[{ "opening": "door.sliding", "at": 128, "to": "b", "slide": "up" }]"#;
+        let map = rooms("wall_max_x", Vec3::X, door);
+        let ground = map.strip_suffix("] }] }").unwrap();
+        let storey = format!(r#"{{ "storey_id": "u", "z": [136, 264], "rooms": {upper} }}"#);
+        let map = format!("{ground}, {storey} ] }}] }}");
+        MapExtensions::parse(DESCRIPTORS, &[&map]).map(|_| ())
+    };
+    let (c, d) = (
+        r#"{ "room_id": "c", "min": [0, 0], "max": [256, 256]"#,
+        r#"{ "room_id": "d", "min": [264, 0], "max": [520, 256] }"#,
+    );
+    assert_eq!(result(&format!("[{c} }}, {d}]")), Ok(()));
+    let doorway =
+        r#""wall_max_x": { "openings": [{ "opening": "door.plain", "at": 128, "to": "d" }] }"#;
+    let e = result(&format!("[{c}, {doorway} }}, {d}]")).unwrap_err();
+    assert!(
+        e.ends_with("slides into b/u/c/wall_max_x/openings/0"),
+        "{e}"
+    );
+    let wide = r#"[{ "room_id": "c", "min": [0, 0], "max": [520, 256] }]"#;
+    let e = result(wide).unwrap_err();
+    assert!(e.ends_with("slides into the room c"), "{e}");
+}
