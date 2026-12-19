@@ -148,6 +148,9 @@ impl Batch {
                         batch.light_uvs.push(self.light_uvs[i]);
                         batch.colors.push(self.colors[i]);
                         batch.normals.push(self.normals[i]);
+                        if let Some(t) = self.tangents.get(i) {
+                            batch.tangents.push(*t);
+                        }
                         batch.skin.push(self.skin[i].clone());
                         if flex {
                             batch.flex.push(self.flex[i]);

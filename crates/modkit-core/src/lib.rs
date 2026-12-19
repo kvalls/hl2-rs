@@ -83,6 +83,9 @@ pub struct FlexSource {
     pub model: usize,
     pub mesh: usize,
     pub vertex_ids: Vec<u16>,
+    /// VVD tangent S and binormal sign, indexed by mesh-local vertex ID.
+    #[serde(default)]
+    pub tangents: Vec<[f32; 4]>,
     /// Baked static-prop lighting (VHV) stores one colour record per VTX strip
     /// group, in strip-group vertex order. For every emitted vertex this holds
     /// the flat record ordinal (body part -> submodel -> LOD -> mesh -> strip

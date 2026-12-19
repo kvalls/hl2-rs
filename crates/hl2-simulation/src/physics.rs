@@ -1144,14 +1144,8 @@ impl Physics {
     }
     pub fn set_entity(&mut self, id: usize, origin: Vec3, rotation: Quat, enabled: bool) {
         let dynamic = self.dynamic.get(&id).copied();
-        if dynamic
-            .and_then(|h| self.bodies.get(h))
-            .is_some_and(|body| body.is_enabled() != enabled)
-        {
-            self.bodies
-                .get_mut(dynamic.unwrap())
-                .unwrap()
-                .set_enabled(enabled);
+        if let Some(handle) = dynamic {
+            self.set_body_enabled(handle, enabled);
         }
         if let Some(&(hull, mins, maxs)) = self.npc_hulls.get(&id) {
             let at = pose(origin + (mins + maxs) * 0.5, Quat::IDENTITY);

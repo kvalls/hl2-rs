@@ -98,8 +98,8 @@ fn light_spot(slot: i32, i: u32) -> vec4<f32> {
 // SDK lightmappedgeneric_ps2_3_x.h CUBEMAP: reflection of the eye vector about the face
 // normal, sampled in Source axes. Retail integer HDR stores cubemaps as linear/16 and
 // multiplies by ENV_MAP_SCALE 16 (shaderapidx9 c30.z), so texels are capped at 16.
-// Tangent frame along the texture's s/t axes from screen-space derivatives (no per-vertex
-// tangents): SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
+// World geometry derives the texture frame from screen-space derivatives.
+// SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
 // GetBumpNormals orients that frame with s and t, flipping it on left-handed faces.
 // Directional bump weights project onto the SDK tangent-space basis.
 const BUMP_BASIS_0: vec3<f32> = vec3<f32>(0.8164966, 0.0, 0.5773503);
@@ -140,6 +140,15 @@ fn studio_normal_bound() -> bool {
     return (u32(material.envmap_saturation.w + 0.5) & 64u) != 0u;
 }
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
+    @if(VERTEX_TANGENTS) {
+        // Studio VVD tangent S follows the same pose as the normal. W signs mirrored islands.
+        let tangent = mesh.world_tangent;
+        let side = cross(n, tangent.xyz);
+        if abs(tangent.w) > 0.5 && dot(side, side) > 1e-10 && dot(bump, bump) > 1e-10 {
+            let axis = normalize(side);
+            return normalize(bump.x * cross(axis, n) + bump.y * sign(tangent.w) * axis + bump.z * n);
+        }
+    }
     let p = mesh.world_position.xyz;
     let dp1 = dpdx(p);
     let dp2 = dpdy(p);
@@ -178,7 +187,12 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32>
     var n = normalize(mesh.world_normal);
     if (flags & 8u) != 0u { n = bump_normal(mesh, n, tangent_normal(mask.rgb, layer)); }
     let to_eye = view.world_position - mesh.world_position.xyz;
-    let r = 2.0 * dot(n, to_eye) * n - to_eye;
+    var r = 2.0 * dot(n, to_eye) * n - to_eye;
+    @if(SOURCE_MODEL_LIT) {
+        // The viewmodel is drawn in camera space. Cubemaps are in the world.
+        let slot = light_slot_index(mesh.instance_index);
+        if light_params(slot).x > 0.5 { r = (light_basis(slot) * vec4(r, 0.0)).xyz; }
+    }
     var spec = min(textureSample(envmap_texture, envmap_sampler, vec3(r.x, -r.z, r.y)).rgb, vec3(16.0));
     spec *= factor;
     spec *= material.envmap_tint.xyz;

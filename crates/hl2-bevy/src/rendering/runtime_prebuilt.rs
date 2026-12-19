@@ -576,6 +576,7 @@ mod tests {
                 model: 0,
                 mesh: 0,
                 vertex_ids: vec![0, 1, 2],
+                tangents: Vec::new(),
                 baked_vertices: Vec::new(),
             }),
             vertices: [

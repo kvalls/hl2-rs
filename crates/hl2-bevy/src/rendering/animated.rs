@@ -55,6 +55,7 @@ impl AnimatedMesh {
             vertices: Arc::new(lod::Vertices {
                 bind: std::mem::take(&mut batch.skin),
                 normals: batch.normals.clone(),
+                tangents: batch.tangents.clone(),
                 flex: if flexes {
                     std::mem::take(&mut batch.flex)
                 } else {

@@ -48,6 +48,7 @@ pub fn level_for(switches: &[f32], metric: f32) -> usize {
 pub(crate) struct Vertices {
     pub(crate) bind: Vec<(glam::Vec3, Option<modkit_core::animation::Weights>)>,
     pub(super) normals: Vec<glam::Vec3>,
+    pub(super) tangents: Vec<[f32; 4]>,
     pub(super) flex: Vec<Option<[u16; 3]>>,
 }
 
@@ -577,6 +578,7 @@ impl Coarser<'_> {
             let skin = std::mem::take(&mut batch.skin);
             let flex = std::mem::take(&mut batch.flex);
             let normals = batch.normals.clone();
+            let tangents = batch.tangents.clone();
             let mut mesh = batch.mesh();
             if self.has_animation {
                 if let Some(joint_count) = self.joint_count {
@@ -596,6 +598,7 @@ impl Coarser<'_> {
                     Arc::new(Vertices {
                         bind: skin,
                         normals,
+                        tangents,
                         flex,
                     })
                 }),

@@ -75,6 +75,25 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
   `hl2-debug` reads geometry through it too: the `<shot>.json` written beside each screenshot, `debug_pick` and the `debug_geometry` overlay (docs/non-retail-features.md). The core hands extensions the world camera for both: `RuntimeExtension::screenshot` gets the shot's path, size and `WorldView` when `screenshot` reserves the file, and `Hud::world_view` gives the current frame's.
 - **Not in scope.** Lighting the new faces (they have no lightmap), visibility data for the new space, door entities, navigation, saving, and automatic recognition at load (openings are recorded in the extension file).
 
+## O49 lightmap upload
+
+Measure console loads and Station and City 17 changelevels. Test one change
+to the install and styled-page paths. Pack each half-float as a two-byte
+array into an exactly sized buffer, then flatten without copying. Preserve
+channel order, directional layers, page lifetime and reveal timing. Check
+byte identity, failure recovery, transfer witnesses and alternating runs.
+Keep the change only for a repeatable improvement in main-thread work.
+
+Result (2026-12-19): kept. [Timings](performance.md#lightmap-upload-packing-2026-12-19).
+
+## Studio normals and reflections (2026-12-18)
+
+Keep the authored VVD tangent and handedness through VTX indexing, batch
+splits, LOD selection and skinning. Use this frame for directional lighting
+and cubemap reflections on bumped studio meshes. Retain derivatives for
+missing frames. Rotate viewmodel reflection rays into world lighting space.
+Check the installed Station doors, Canals drum and a posed actor with a weapon.
+
 ## Water and refraction gates (2026-12-18)
 
 Resolve the underwater Refract overlay from the volume material and its

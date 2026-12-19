@@ -12,6 +12,7 @@ fn face() -> Batch {
     ];
     let n = positions.len();
     Batch {
+        tangents: Vec::new(),
         decal_layer: None,
         cell: None,
         uvs: (0..n).map(|i| [i as f32, 0.]).collect(),

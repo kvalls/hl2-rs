@@ -339,12 +339,39 @@ mod tests {
                         && instance.origin.distance(glam::Vec3::from_array(hinge)) < 0.1
                 })
                 .unwrap_or_else(|| panic!("missing door at {hinge:?}"));
-            assert!(
-                world.model_assets[&door.asset_key()]
-                    .iter()
-                    .any(|part| part.material == name && !part.indices.is_empty()),
-                "{name}"
+            let part = world.model_assets[&door.asset_key()]
+                .iter()
+                .find(|part| part.material == name && !part.indices.is_empty())
+                .unwrap();
+            let mut batch = crate::rendering::Batch::default();
+            batch.append(
+                part,
+                bevy::math::Mat4::IDENTITY,
+                Some(&map.materials[&name]),
             );
+            let mesh = batch.mesh();
+            let tangents = mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_TANGENT);
+            assert_eq!(tangents.is_some(), bumped);
+            if bumped {
+                let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) = tangents else {
+                    panic!("missing VVD tangents")
+                };
+                let source = part.flex_source.as_ref().unwrap();
+                assert_eq!(values.len(), part.vertices.len());
+                assert!(values.iter().any(|t| t[3].abs() == 1.));
+                for (t, &id) in values.iter().zip(&source.vertex_ids) {
+                    let [x, y, z, w] = source.tangents[usize::from(id)];
+                    if t[3] != 0. {
+                        assert_eq!(t[3], w);
+                        assert!(
+                            glam::Vec3::new(x, z, -y)
+                                .normalize()
+                                .distance(glam::Vec3::new(t[0], t[1], t[2]))
+                                < 1e-5
+                        );
+                    }
+                }
+            }
         }
     }
 }

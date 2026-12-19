@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-19 — Pack lightmap uploads without per-byte growth (O49)
+
+- Agent/model — Started by Codex desktop, gpt-6.3-astra (the packing change, its test, the design note and the A/B runs), which stopped at its usage limit. Finished by Claude Code desktop, claude-opus-5-5 (analysis, changed-build traces, replays, validation, documents).
+- Changed — `rendering/lightstyles.rs`: `packed_layers` collects each half-float as a two-byte array into an exactly sized buffer and flattens it without copying. Plain pages, the three directional layers and styled-page updates use it.
+- Why — Traces put 67-81 ms of a map install in drawing setup, and most of it was this packing, one byte at a time with no known final size.
+- Tested how — New test `lightmap_upload_preserves_half_bits_and_direction_order` (all 65,536 values and the layer order, byte for byte). Seven alternating release series of the console-map, campaign and campaign-squad routes (3 before, 4 after). One traced run per side and route. The console_map, campaign, campaign_transfer, campaign_squad and submenus replays pass. Workspace tests (2,680), strict Clippy, fmt, architecture, replay coordinates, Python checks and plugin selections pass on macOS.
+- Result — Whole install, medians: Station 02 console load 72.1 -> 24.0 ms, Station changelevels 70.9 -> 15.8 ms, City 17 changelevels 70.4 -> 15.1 ms, ranges apart on every route. [Timings](docs/performance.md#lightmap-upload-packing-2026-12-19).
+- Still broken or **not tested** — The background_reveal replay fails with and without this change (three runs each): 5.6% of pixels differ against its 5% limit. The camera is the same in both images; the sun glow and the plaza screen appear after the install frame. O49 stays open: the longest frame after an install (183-1,206 ms traced, both sides), request-to-first-cue times for an accepted and a missing map, and the timing of a superseded background request. Windows runtime and foreground pacing.
+- Next — Name that longest frame, then O6.
+
+## 2026-12-19 — Constraints of disabled props no longer crash the physics step
+
+- Agent/model — Claude Code desktop, claude-opus-5-5. No subagents.
+- Changed — `Physics::set_body_enabled` (physics/motion.rs) switches an entity's body and its joints together: a joint works only while both its bodies are enabled. `set_entity` uses it.
+- Why — ep1_c17_02a, ep1_c17_02b and ep2_outland_03 panicked in Rapier's joint solver (`interaction_groups.rs`, both sides fixed) on the first step. Each map has a `point_template` prop constrained to the world: a hospital desk on ball sockets (02a), two hinged crank gears (02b), a mine cart bucket fixed to a corpse that has no body yet, so to the world (outland_03). Such props are held out of the world until ForceSpawn, so their body is disabled before the first step. Rapier 0.36 disables the joint with that body, then enables it again when it processes the enabled world body of the same joint. The solver gets a joint with nothing to move. It only happens while at least half of the map's bodies are awake, because Rapier then scans every joint; otherwise it visits only joints of awake bodies.
+- Tested how — New unit test `constraints_rest_while_their_prop_is_disabled` (synthetic prop, no game files; it hit the same panic before the fix). A temporary trace of joints without a moving body on the three maps, with the entities read from the maps. Packaged background runs of the three maps, 1,800 frames each. Three more runs of 1,200 frames with `ent_fire <template> ForceSpawn` delayed to 3 s, about 18 s of play after it. Workspace tests (2679 passed, 0 failed), strict Clippy, fmt, architecture (physics.rs baseline 2,673 -> 2,667 lines), replay coordinates, Python checks and plugin selections on macOS.
+- Result — Before: all three exit with the panic. After: all three run 32 s (about 2,260 ticks) without one. The constraints work again when the prop is enabled (unit test), which is what ForceSpawn does to a held prop; the ForceSpawn runs also end without a panic. All checks pass.
+- Cost — Nothing per tick: the joints are visited only when a body's enabled state changes. Frame time not measured.
+- Still broken or **not tested** — Packaged replays, Windows, and how the released props look and move in play. Constraints are joined only at map load, so further copies of a template are not constrained.
+- Next — Look at the crank gears and the mine cart after their spawns in play.
+
+## Independent work and human playtest dependencies
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Marked playtest holds in both backlogs and separated foreground, hardware and engine dependencies. Recorded the owner's transition confirmation.
+- Why — Keep independent checks moving while the owner handles gameplay comparisons.
+- Tested how — Checked open item labels, unchanged measurement criteria, links and the documentation diff.
+- Result — O49 is eligible for measurement. O55, O1 and O3 await specific visual checks.
+- Still **not tested** — No new runtime measurements or gameplay comparisons in this documentation change.
+- Next — Trace O49 through first playable frame, then measure O6 and O10.
+
 ## 2026-12-19 — Breakable props take their inputs; things break by touch, weight and impact
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
@@ -709,6 +740,15 @@
 - Result — The room renders with installed materials, and the cut opening shows the plaza from inside and the room from outside. The face's texture repeats twice, so the opening is cut twice.
 - Still broken or **not tested** — The frame-time difference (+0.15 to +0.23 ms) was measured once in one order and is not attributed. The added surfaces have no visibility data and may draw every frame. The new faces have no lightmap. There are no doors and no way in without flight. Collision inside the room, navigation, saves, Windows, and runs with the plugin alone (no other plugins) are **not tested**. The replay suite was not run.
 - Next — Performance is set aside for the proof of concept (owner, 2026-12-18). Add door openings and a walkable entrance. Generate openings from the recognition tool instead of recording them by hand.
+## 2026-12-18 — Studio lighting and viewmodel cubemaps
+
+- Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
+- Changed — Carry VVD tangents and handedness through mesh splits, LODs and skinning. Use the same frame for diffuse bumps and reflections. Rotate viewmodel cubemap rays into world space.
+- Why — Triangle derivatives can disagree at seams. Camera-space reflections can follow the weapon when the player turns.
+- Tested how — Seven focused tests, five packaged macOS views, diagnostic tangent and reflection checks, workspace validation (2,678 Rust tests), Windows cross-check.
+- Result — All passed. [Frame means](docs/performance.md#studio-lighting-2026-12-18) for reflective doors rose from 3.956 to 4.260 ms and the plain control from 2.792 to 3.216 ms. Cost attribution remains open.
+- Still broken or **not tested** — Merged static props use derivatives. Plaza light identity, native moving seams and brightness, foreground pacing and Windows runtime remain open.
+- Next — Match Canals brightness and moving weapon reflections to retail before O1/O3 profiling.
 
 ## 2026-12-18 — Underwater distortion and masked refraction
 
