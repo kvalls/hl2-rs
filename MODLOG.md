@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Openings onto the nothing outside the level show no sky
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-edit` `sky.rs`: only a sky brush in view records an opened box; a look that leaves the level no longer does.
+- Why — Owner: as retail. The map compiler marks areas that see a sky face (Source SDK `utils/vrad/lightmap.cpp`); an opening onto the outside is a leak. The entry below had counted it as sky.
+- Tested how — Unit test: an outer wall with nothing behind it records no box, one with a sky brush behind it still does. On three installed maps 288 of 487 removals now record one (359 before); a finer look from the middle of each box finds a sky brush in 313, so a small or distant patch can be missed. Workspace tests, clippy, architecture and isolation checks; one test fails, only because of an uncommitted local edits file in the plugin's `maps/` folder.
+- Still broken or not tested — Not rerun live: the host side is unchanged. Outer sides past the opened box stay undrawn, where a compile would give them faces.
+
 ## 2026-12-19 — Edits that open a view of the sky show it
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -20,7 +20,8 @@ pub fn is_sky(material: &str) -> bool {
     start.is_some_and(|m| m.eq_ignore_ascii_case(SKY))
 }
 
-/// Records `region` as opened if the sky, or the nothing outside the level, shows through it.
+/// Records `region` as opened if a sky brush shows through it. The nothing outside the level is
+/// no sky: a compiled map would have leaked there.
 pub fn opened(world: &mut World, region: Aabb) {
     if shows(world, region) {
         let anchor = beside(world, region);
@@ -32,7 +33,7 @@ pub fn opened(world: &mut World, region: Aabb) {
     }
 }
 
-/// Whether a look around from inside `region` finds the sky or leaves the level.
+/// Whether a look around from inside `region` finds the sky.
 fn shows(world: &World, region: Aabb) -> bool {
     let picker = Picker::new(world, SOLID);
     let (centre, half) = middle(region);
@@ -42,7 +43,7 @@ fn shows(world: &World, region: Aabb) -> bool {
         grid().any(|to| {
             // Off the diagonals, which run along the seams between brushes.
             let Some(hit) = picker.hit((from, to + SKEW), FAR) else {
-                return true;
+                return false;
             };
             let planes = world.brushes[hit.brush].planes.iter();
             let side = { planes }.position(|p| p.normal.dot(hit.normal) > 0.999);
@@ -128,6 +129,12 @@ mod tests {
         brush::add(&mut behind, b, &sides, SOLID);
         apply(&mut behind, &remove(wall)).unwrap();
         assert!(behind.opened.is_empty());
+
+        // Out of the level, where there is no sky brush.
+        let mut leaked = level();
+        let west = remove([[-110., -110., 0.], [-100., 110., 100.]]);
+        apply(&mut leaked, &west).unwrap();
+        assert!(leaked.opened.is_empty());
     }
 
     /// A hole cut through the wall and a wall moved off open the view too.
