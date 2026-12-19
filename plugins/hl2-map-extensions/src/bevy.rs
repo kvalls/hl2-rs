@@ -22,6 +22,7 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         grid: 1.,
         changed_while_loading: false,
         swapping: false,
+        restore: false,
         queued: VecDeque::new(),
         vfs: None,
         placed: PlacedBrushes::default(),
@@ -45,6 +46,8 @@ struct Live {
     changed_while_loading: bool,
     /// The running map is being changed to match the set.
     swapping: bool,
+    /// The next change also brings back what was broken or killed in play (`reload`).
+    restore: bool,
     /// Commands that came while a map loaded or changed, run one a frame after it.
     queued: VecDeque<Op>,
     /// The mounted content, for the material checks and list.
@@ -73,6 +76,7 @@ impl RuntimeExtension for Live {
         self.vfs = Some(vfs.clone());
         self.placed.map_installed();
         self.swapping = false;
+        self.restore = false;
         self.extensions.on_screen(&game.world.name);
     }
 
@@ -121,7 +125,11 @@ impl Live {
             Op::Load(path) => self.load(context, path.as_deref()),
             Op::Clear => self.extensions.clear().map(Done::Edited),
             Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
-            Op::Reload => self.extensions.reload().map(Done::Edited),
+            Op::Reload => {
+                let reloaded = self.extensions.reload();
+                self.restore = reloaded.is_ok();
+                reloaded.map(Done::Edited)
+            }
             Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
             Op::Undo => self.undo(context),
             Op::Brush(words) => self.brush(context, &words),

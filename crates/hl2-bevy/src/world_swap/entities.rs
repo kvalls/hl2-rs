@@ -53,14 +53,20 @@ pub(crate) struct Lineup {
 }
 
 /// Entities equal in everything continue, save the children of one that does not: they go with
-/// their parent and come back on the new one.
-pub(crate) fn line_up(before: &[Added], after: &[Added]) -> Lineup {
+/// their parent and come back on the new one. Those `lost` in play (places in `before`) come
+/// back too, if the live map can make them.
+pub(crate) fn line_up(before: &[Added], after: &[Added], lost: &[usize]) -> Lineup {
     let mut same = HashMap::<String, Vec<usize>>::new();
     for (i, entity) in before.iter().enumerate().rev() {
         same.entry(entity.content()).or_default().push(i);
     }
     let find = |e: &Added| same.get_mut(&e.content()).and_then(Vec::pop);
     let mut kept: Vec<Option<usize>> = after.iter().map(find).collect();
+    for (entity, kept) in after.iter().zip(&mut kept) {
+        if live_class(entity) && kept.is_some_and(|i| lost.contains(&i)) {
+            *kept = None;
+        }
+    }
     loop {
         let continued = |i: &usize| kept.contains(&Some(*i));
         let gone: Vec<usize> = (0..before.len()).filter(|i| !continued(i)).collect();
@@ -82,13 +88,17 @@ pub(crate) fn line_up(before: &[Added], after: &[Added]) -> Lineup {
     }
 }
 
+fn live_class(entity: &Added) -> bool {
+    let class = entity.entity.class().to_ascii_lowercase();
+    LIVE.contains(&class.as_str())
+}
+
 /// Why the live map cannot take one of the entities that come, if it cannot.
 pub(crate) fn refused(after: &[Added], lineup: &Lineup) -> Option<String> {
     let new = after.iter().zip(&lineup.kept).filter(|(_, k)| k.is_none());
-    let class = |e: &Added| e.entity.class().to_ascii_lowercase();
-    let mut classes = new.map(|(e, _)| class(e));
-    let other = classes.find(|c| !LIVE.contains(&c.as_str()))?;
-    Some(format!("it adds a {other}"))
+    let (other, _) = new.into_iter().find(|(e, _)| !live_class(e))?;
+    let class = other.entity.class().to_ascii_lowercase();
+    Some(format!("it adds a {class}"))
 }
 
 #[cfg(test)]
@@ -134,12 +144,30 @@ mod tests {
             kept: vec![Some(3), None, None, Some(0), None],
             gone: vec![1, 2],
         };
-        let lineup = line_up(&before, &after);
+        let lineup = line_up(&before, &after, &[]);
         assert_eq!(lineup, expected);
         assert_eq!(refused(&after, &lineup), None);
         let npc = [added(&[("classname", "npc_citizen")], 0.)];
-        let why = refused(&npc, &line_up(&[], &npc));
+        let why = refused(&npc, &line_up(&[], &npc, &[]));
         assert_eq!(why.as_deref(), Some("it adds a npc_citizen"));
-        assert_eq!(refused(&npc, &line_up(&npc, &npc)), None, "already there");
+        assert_eq!(
+            refused(&npc, &line_up(&npc, &npc, &[])),
+            None,
+            "already there"
+        );
+    }
+
+    /// Glass broken in play comes back on its sash, which stays; a lost sash takes its glass
+    /// along. What the live map cannot make stays lost rather than refusing the swap.
+    #[test]
+    fn what_was_lost_in_play_comes_back() {
+        let sash = added(&[("classname", "func_door"), ("targetname", "sash")], 8.);
+        let glass = [("classname", "func_breakable"), ("parentname", "sash")];
+        let npc = added(&[("classname", "npc_citizen")], 0.);
+        let all = [sash, added(&glass, 2.), npc];
+        let lineup = |lost: &[usize]| line_up(&all, &all, lost);
+        assert_eq!(lineup(&[1, 2]).kept, [Some(0), None, Some(2)]);
+        assert_eq!(lineup(&[1, 2]).gone, [1]);
+        assert_eq!(lineup(&[0]).kept, [None, None, Some(2)]);
     }
 }

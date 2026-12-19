@@ -11,14 +11,15 @@ impl Live {
     /// Makes the running map what the set in use makes of it; `finish_swap` sees to the rest.
     pub(super) fn show(&mut self, context: &mut Context<'_>) {
         if context.simulation.loading {
-            // The map on its way in may have been built already.
+            // The map on its way in may have been built already; it has nothing to restore.
+            self.restore = false;
             self.changed_while_loading = true;
             return;
         }
         let playing = !context.simulation.background_level;
         let game = context.gameplay.as_deref_mut().filter(|_| playing);
         if let Some((game, shown)) = game.zip(self.extensions.shown()) {
-            game.swap_world(shown);
+            game.swap_world(shown, std::mem::take(&mut self.restore));
             self.swapping = true;
         } else if let Some(ui) = context.console.as_deref_mut() {
             self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);

@@ -13,14 +13,17 @@ pub(crate) use triangles::append;
 use crate::assets::work::Work;
 use crate::audio::{Audio, preparation::ladder_cues, reuse::AudioReuse};
 use crate::effects::Effects;
-use crate::gameplay::{Gameplay, Swapped, world_swap::Extended};
+use crate::gameplay::{
+    Gameplay, Swapped,
+    world_swap::{Extended, Request},
+};
 use crate::rendering::world_cells::WorldSources;
 use crate::rendering::{LightmapPages, ModelCache, SourceMaterial, WorldMaterials};
 use crate::simulation::Simulation;
 use crate::ui_host::Console;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Assets, Image, Mesh, Res, ResMut, Resource};
-use modkit_core::{World, world_extension::WorldExtension};
+use modkit_core::World;
 use source_assets::vpk::Vfs;
 use std::sync::Arc;
 use std::time::Instant;
@@ -101,8 +104,8 @@ pub(crate) fn poll(mut swaps: ResMut<WorldSwaps>, mut host: Host, mut drawing: D
     if host.game.exchange.request.is_none() {
         return;
     }
-    let before = host.game.exchange.request.take().expect("checked above");
-    match start(&swaps, before, &host, &drawing) {
+    let request = host.game.exchange.request.take().expect("checked above");
+    match start(&swaps, request, &host, &drawing) {
         Ok(job) => swaps.job = Some((Instant::now(), job)),
         Err(error) => host.game.exchange.outcome = Some(Err(error)),
     }
@@ -110,7 +113,7 @@ pub(crate) fn poll(mut swaps: ResMut<WorldSwaps>, mut host: Host, mut drawing: D
 
 fn start(
     swaps: &WorldSwaps,
-    before: Arc<dyn WorldExtension>,
+    Request { before, restore }: Request,
     host: &Host,
     drawing: &Drawing,
 ) -> Result<Work<Prepared>, String> {
@@ -135,6 +138,11 @@ fn start(
         versions: [then.collect(), now.clone()],
         pages: swaps.extended.pages.clone(),
         live_pages: host.game.world.lightmaps.len(),
+        entities: swaps.extended.entities.clone(),
+        lost: match restore {
+            true => host.game.scene.killed().collect(),
+            false => Default::default(),
+        },
         root_lod: video.root_lod(),
         quality: (video.picmip(), video.hdr.is_hdr(), compressed),
         known: cache.definitions.keys().cloned().collect(),

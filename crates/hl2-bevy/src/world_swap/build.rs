@@ -32,6 +32,10 @@ pub(super) struct Input {
     /// keeps the order they came in.
     pub(super) pages: Option<Vec<usize>>,
     pub(super) live_pages: usize,
+    /// The live ids of the extensions' entities, as `pages`.
+    pub(super) entities: Option<Vec<usize>>,
+    /// Live entities destroyed in play that should come back.
+    pub(super) lost: BTreeSet<usize>,
     pub(super) root_lod: usize,
     pub(super) quality: (i32, bool, bool),
     /// Materials already in.
@@ -247,7 +251,13 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     };
     old.renumber(&|page| live_page(&old_pages, page));
     new.renumber(&|page| live_page(&pages, page));
-    let lineup = line_up(&old.entities, &new.entities);
+    let live_id = |i: usize| match &input.entities {
+        Some(ids) => ids.get(i).copied(),
+        None => Some(base.entities + i),
+    };
+    let is_lost = |i: &usize| live_id(*i).is_some_and(|id| input.lost.contains(&id));
+    let lost: Vec<usize> = (0..old.entities.len()).filter(is_lost).collect();
+    let lineup = line_up(&old.entities, &new.entities, &lost);
     if let Some(why) = refused(&new.entities, &lineup) {
         bail!("{why}");
     }

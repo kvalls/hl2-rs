@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — `map_ext reload` restores broken glass
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `Gameplay::swap_world` takes `restore`: extension entities destroyed in play come back though their content is the same (`world_swap/entities.rs` `line_up`). `map_ext reload` asks for it; `load`, `push`, `clear`, `builtin` and brush edits do not. `Scene::follow_map_entities` seats a child on a parent that stayed by both spawn poses, so new glass fits a window that stands open.
+- Why — Owner request. A reload put in only what the file changed, so broken glass stayed broken.
+- Tested how — New tests `what_was_lost_in_play_comes_back` and `a_child_spawned_late_sits_on_its_parent_as_it_stands`; a broken pane added to the installed-map test `a_swap_leaves_what_a_load_gives`. In the game on d1_trainstation_02: windows opened, all extension glass broken by `ent_fire`, reloaded twice, broken again. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — The four panes come back, 1.1 ms on the frame; the one looked at sits in its sash tilted by 10 degrees. The second reload changes nothing. The new panes break again.
+- Still broken or **not tested** — The map's own broken entities stay broken. Shards already on the floor stay. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-19 — Pack lightmap uploads without per-byte growth (O49)
 
 - Agent/model — Started by Codex desktop, gpt-6.3-astra (the packing change, its test, the design note and the A/B runs), which stopped at its usage limit. Finished by Claude Code desktop, claude-opus-5-5 (analysis, changed-build traces, replays, validation, documents).

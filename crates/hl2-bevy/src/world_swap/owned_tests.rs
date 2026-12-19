@@ -166,6 +166,8 @@ impl Live {
             versions: versions.map(|v| vec![Arc::new(Fake(v)) as Arc<dyn WorldExtension>]),
             pages: self.extended.pages.clone(),
             live_pages: self.game.world.lightmaps.len(),
+            entities: self.extended.entities.clone(),
+            lost: self.game.scene.killed().collect(),
             root_lod: video.root_lod(),
             quality: (video.picmip(), video.hdr.is_hdr(), true),
             known: Default::default(),
@@ -291,6 +293,11 @@ fn a_swap_leaves_what_a_load_gives() {
     assert_eq!((again.surfaces, again.brushes), (0, 0));
     assert_eq!((again.entities, again.props), ([0, 0, 4], [0, 0]));
     assert_eq!(live.game.world.entities.len(), count);
+    // Glass broken in play comes back, on the door that stayed.
+    let glass = live.extended.entities.as_ref().unwrap()[1];
+    live.game.scene.remove_now(glass);
+    assert_eq!(live.swap(1).entities, [1, 1, 3]);
+    live.check(&fresh[1], base);
     // The second crate stays; the door's glass goes with it though it is the same.
     assert_eq!(live.swap(2).entities, [3, 3, 1]);
     live.check(&fresh[2], base);

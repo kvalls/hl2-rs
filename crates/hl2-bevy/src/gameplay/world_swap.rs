@@ -12,9 +12,15 @@ use std::sync::Arc;
 /// A swap asked for and what came of the last one.
 #[derive(Default)]
 pub(crate) struct Exchange {
-    /// The extension as it was when the running map got its present content.
-    pub(crate) request: Option<Arc<dyn WorldExtension>>,
+    pub(crate) request: Option<Request>,
     pub(crate) outcome: Option<Result<Swapped, String>>,
+}
+
+pub(crate) struct Request {
+    /// The extension as it was when the running map got its present content.
+    pub(crate) before: Arc<dyn WorldExtension>,
+    /// Bring back its entities destroyed in play.
+    pub(crate) restore: bool,
 }
 
 /// What a swap changed.
@@ -58,10 +64,12 @@ impl Gameplay {
     /// Asks the host to make the running map what its extensions would make of it now.
     /// `before` stands in for the extension of the same id to tell what that one made of the
     /// map as it is: its `extend` must do what the extension did then, live edits included.
+    /// With `restore`, the extensions' entities that were destroyed in play (broken, killed)
+    /// come back as they spawn; without, they stay gone as long as their content is the same.
     /// The outcome comes a moment later (`take_world_swap`); after an error the map is as it
     /// was, and only a load shows the change.
-    pub fn swap_world(&mut self, before: Arc<dyn WorldExtension>) {
-        self.exchange.request = Some(before);
+    pub fn swap_world(&mut self, before: Arc<dyn WorldExtension>, restore: bool) {
+        self.exchange.request = Some(Request { before, restore });
     }
 
     /// What came of the last `swap_world`, once.

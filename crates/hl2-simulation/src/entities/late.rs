@@ -11,11 +11,44 @@ impl Scene {
         }
     }
 
+    /// The entities removed so far, by the map, the player or the game.
+    pub fn killed(&self) -> impl Iterator<Item = usize> + '_ {
+        let killed = self.states.iter().enumerate().filter(|(_, s)| s.killed);
+        killed.map(|(id, _)| id)
+    }
+
+    /// Both spawn poses say how a child sits on its parent, wherever the parent went since.
+    fn seat_on_parent(&mut self, world: &World, id: usize, added: &[usize]) {
+        let Some(parent) = self.states[id].parent.as_ref() else {
+            return;
+        };
+        if parent.attachment.is_some() || added.contains(&parent.entity) {
+            return;
+        }
+        let spawned = |id: usize| {
+            let mut unreported = Default::default();
+            Self::initial_state(world, &world.entities[id], &mut unreported)
+        };
+        let (child, parent) = (spawned(id), spawned(parent.entity));
+        let (origin, rotation) = match super::movers::travels(world.entities[id].class()) {
+            true => (child.base_origin, child.base_rotation),
+            false => (child.origin, child.rotation),
+        };
+        let back = parent.rotation.inverse();
+        if let Some(seat) = self.states[id].parent.as_mut() {
+            seat.origin = back * (origin - parent.origin);
+            seat.rotation = (back * rotation).normalize();
+        }
+        self.follow_parent(world, id);
+    }
+
     /// After `removed` entities went and `added` ones were spawned (`spawn_entity`), gives the
-    /// new ones what the map's start gives its own: parents, dynamic lights and ladders.
+    /// new ones what the map's start gives its own: parents, dynamic lights and ladders. A
+    /// child of a parent that stayed takes its place on it as it stands now (an open window).
     pub fn follow_map_entities(&mut self, world: &World, removed: &[usize], added: &[usize]) {
         for &id in added {
             self.setup_parent_for(world, id);
+            self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
         }
         let ladder = |id: &usize| {
@@ -35,6 +68,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::{Scene, World};
+    use glam::{Quat, Vec3};
     use modkit_core::Entity;
 
     fn entity(pairs: &[(&str, &str)]) -> Entity {
@@ -42,6 +76,36 @@ mod tests {
         Entity {
             properties: own.collect(),
         }
+    }
+
+    /// New glass on a window that stands open sits in its sash, not where the closed one was.
+    #[test]
+    fn a_child_spawned_late_sits_on_its_parent_as_it_stands() {
+        let sash = entity(&[
+            ("classname", "func_door_rotating"),
+            ("targetname", "sash"),
+            ("origin", "100 0 0"),
+        ]);
+        let glass = entity(&[
+            ("classname", "func_breakable"),
+            ("parentname", "sash"),
+            ("origin", "110 0 0"),
+        ]);
+        let mut world = World {
+            entities: vec![sash, glass.clone()],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let turned = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        scene.states[0].rotation = turned;
+        scene.remove_now(1);
+        assert_eq!(scene.killed().collect::<Vec<_>>(), [1]);
+        let new = scene.spawn_entity(&mut world, glass);
+        scene.follow_map_entities(&world, &[1], &[new]);
+        let state = &scene.states[new];
+        let at = Vec3::new(100., 10., 0.);
+        assert!(state.origin.distance(at) < 1e-3, "{}", state.origin);
+        assert!(state.rotation.angle_between(turned) < 1e-3);
     }
 
     /// A door replaced by one of the same name: its glass goes with it, the new glass rides
