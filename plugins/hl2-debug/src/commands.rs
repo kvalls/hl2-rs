@@ -271,7 +271,7 @@ const fn debug_pick_spec<C: Host>() -> Spec<C> {
 const fn debug_geometry_spec<C: Host>() -> Spec<C> {
     command(
         "debug_geometry",
-        "debug_geometry [0|1|2]: outline the brush under the crosshair with a label (1), and the brushes near it (2)",
+        "debug_geometry [0|1|2]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan",
         &[Arg::Values(&["0", "1", "2"])],
         debug_geometry,
     )

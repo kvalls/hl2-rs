@@ -1,4 +1,5 @@
 //! Shared developer overlay painter. Fonts are supplied by the host.
+use crate::geometry::{Details, Outline, Shape};
 use glam::{Vec2, vec2};
 use source_ui::{
     canvas::{Canvas, Color, WHITE},
@@ -27,6 +28,29 @@ fn text(
         font.draw_baseline(value, origin, size, scale, color);
     }
 }
+/// The height of the F1 footer for these lines; 0 without one.
+pub fn footer_height(lines: &[String]) -> f32 {
+    match lines.len().saturating_sub(4) {
+        0 => 0.,
+        rows => 12. + FOOTER_ROW * rows as f32,
+    }
+}
+
+/// Joins lines into rows no wider than `limit`, in order; the first one stays alone.
+fn packed(lines: &[String], limit: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let line = line.trim();
+        let joined = rows.last().filter(|_| n > 1);
+        let joined = joined.map(|row| format!("{row}  |  {line}"));
+        match joined.filter(|row| width(row) <= limit) {
+            Some(row) => *rows.last_mut().expect("a row") = row,
+            None => rows.push(line.to_owned()),
+        }
+    }
+    rows
+}
+
 impl OverlayPainter<'_> {
     /// Four compact header rows and a footer of the remaining lines, the last at the bottom.
     /// Font data is bundled under its own MIT license, independent of installed game content.
@@ -63,7 +87,7 @@ impl OverlayPainter<'_> {
         }
         let footer = lines.get(4..).unwrap_or_default();
         if !footer.is_empty() {
-            let height = 12. + FOOTER_ROW * footer.len() as f32;
+            let height = footer_height(lines);
             let top = self.canvas.height() - height;
             let colour = Color::new(0.025, 0.045, 0.07, 0.85);
             self.canvas
@@ -121,21 +145,50 @@ impl OverlayPainter<'_> {
         self.draw_debug_lines_panel(lines, top, lines.len())
     }
 
-    /// `debug_geometry`: brush box outlines and their labels over the world.
-    /// Labels stay below `top` (the developer panels).
-    pub fn draw_outlines(&self, outlines: &[crate::geometry::Outline], top: f32) {
-        // Far ones first, so the crosshair brush and its label end on top.
+    /// `debug_geometry`: outlines over the world, orange for brushes and cyan for props, bright
+    /// under the crosshair.
+    pub fn draw_outlines(&self, outlines: &[Outline]) {
+        // Far ones first, so what is under the crosshair ends on top.
         for outline in outlines.iter().rev() {
-            let (colour, width) = if outline.focus {
-                (Color::from_rgba(255, 200, 60, 255), 2.)
-            } else {
-                (Color::from_rgba(90, 200, 255, 170), 1.)
+            let (colour, width) = match outline.focus {
+                true => (highlight(outline.shape, 1.), 3.),
+                false => (dim(outline.shape, 0.5), 1.),
             };
             for &[a, b] in &outline.segments {
                 self.line(a, b, width, colour);
             }
-            self.label(outline, colour, top);
         }
+        for outline in outlines.iter().rev() {
+            if let (Some(font), Some((at, text))) = (self.font, &outline.label) {
+                let colour = dim(outline.shape, 1.);
+                font.draw_baseline(text, *at + vec2(3., 12.), 13., 1., colour);
+            }
+        }
+    }
+
+    /// `debug_geometry`'s panel: what is under the crosshair, across the canvas with its lower
+    /// edge at `bottom`, above the F1 footer or where that would be. Returns its top edge.
+    pub fn draw_details(&self, details: &Details, bottom: f32) -> f32 {
+        let Some(font) = self.font else {
+            return bottom;
+        };
+        let (left, size, row) = (20., 16., 22.);
+        let limit = self.canvas.width() - 2. * left;
+        let rows = packed(&details.lines, limit, |text| font.width(text, size));
+        let height = 12. + row * rows.len() as f32;
+        let top = bottom - height;
+        let backing = Color::new(0.025, 0.045, 0.07, 0.85);
+        self.canvas
+            .rectangle(0., top, self.canvas.width(), height, backing);
+        for (n, text) in rows.iter().enumerate() {
+            let colour = match n {
+                0 => highlight(details.shape, 1.),
+                _ => WHITE,
+            };
+            let baseline = vec2(left, top + row * (n + 1) as f32);
+            font.draw_baseline(text, baseline, size, 1., colour);
+        }
+        top
     }
 
     fn line(&self, a: Vec2, b: Vec2, width: f32, colour: Color) {
@@ -143,36 +196,19 @@ impl OverlayPainter<'_> {
         self.canvas
             .polygon([a - side, b - side, b + side, a + side].map(|p| (p, colour)));
     }
+}
 
-    fn label(&self, outline: &crate::geometry::Outline, colour: Color, top: f32) {
-        let Some(font) = self.font else {
-            return;
-        };
-        let (size, row) = if outline.focus {
-            (16., 19.)
-        } else {
-            (13., 15.)
-        };
-        let width = outline
-            .label
-            .iter()
-            .map(|line| font.width(line, size))
-            .fold(0., f32::max);
-        let height = row * outline.label.len() as f32 + 6.;
-        let screen = vec2(self.canvas.width(), self.canvas.height());
-        // Kept on the image: a label near the right or bottom edge moves in.
-        let at = outline
-            .anchor
-            .min(screen - vec2(width + 12., height))
-            .max(vec2(0., top));
-        let backing = Color::new(0.025, 0.045, 0.07, 0.8);
-        self.canvas
-            .rectangle(at.x, at.y, width + 12., height, backing);
-        for (row_index, line) in outline.label.iter().enumerate() {
-            let colour = if row_index == 0 { colour } else { WHITE };
-            let baseline = at + vec2(6., row * (row_index + 1) as f32);
-            font.draw_baseline(line, baseline, size, 1., colour);
-        }
+fn dim(shape: Shape, alpha: f32) -> Color {
+    match shape.is_prop() {
+        true => Color::new(0., 0.6, 0.65, alpha),
+        false => Color::new(0.75, 0.4, 0., alpha),
+    }
+}
+
+fn highlight(shape: Shape, alpha: f32) -> Color {
+    match shape.is_prop() {
+        true => Color::new(0., 0.95, 1., alpha),
+        false => Color::new(1., 0.55, 0., alpha),
     }
 }
 
@@ -347,6 +383,23 @@ mod tests {
         assert_eq!(
             trace(ProfilerState::Idle, None),
             ["Trace (trace-chrome): idle  00:00:00.000  |  starts with gameplay"]
+        );
+    }
+
+    #[test]
+    fn details_share_rows_while_they_fit() {
+        let lines = [
+            "brush 1 0 0 0",
+            "  under it",
+            "  +x a",
+            "  -x b",
+            "  +y cccc",
+        ];
+        let lines = lines.map(str::to_owned);
+        let rows = super::packed(&lines, 20., |text| text.len() as f32);
+        assert_eq!(
+            rows,
+            ["brush 1 0 0 0", "under it  |  +x a", "-x b  |  +y cccc"]
         );
     }
 

@@ -2,9 +2,10 @@
 //! written on a thread), `debug_pick` from the last shot's camera, and the `debug_geometry`
 //! mode.
 
-use crate::geometry::{Camera, dump, pick};
+use crate::geometry::{Camera, Details, Survey, dump, pick};
 use glam::Vec2;
 use hl2_bevy::extensions::{Context, Shot, WorldView};
+use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::ui_host::Console;
 use std::path::PathBuf;
 
@@ -12,8 +13,9 @@ use std::path::PathBuf;
 pub struct Geometry {
     /// The camera of the last screenshot, for `debug_pick`.
     last: Option<(PathBuf, Camera)>,
-    /// `debug_geometry`: 0 off, 1 the brush under the crosshair, 2 also those near it.
+    /// `debug_geometry`: 0 off, 1 what is under the crosshair, 2 also the rest of the screen.
     mode: u8,
+    survey: Survey,
 }
 
 impl Geometry {
@@ -49,12 +51,7 @@ impl Geometry {
     }
 
     /// `debug_pick <x> <y>`: the brush a pixel of the last shot shows.
-    pub fn pick(
-        &self,
-        game: Option<&hl2_bevy::gameplay::Gameplay>,
-        ui: &mut Console,
-        [x, y]: [f32; 2],
-    ) {
+    pub fn pick(&self, game: Option<&Gameplay>, ui: &mut Console, [x, y]: [f32; 2]) {
         let Some((path, camera)) = &self.last else {
             ui.source.log("debug_pick: take a screenshot first");
             return;
@@ -79,25 +76,29 @@ impl Geometry {
         }
     }
 
-    /// `debug_geometry`: outlines and labels over the frame, from its world camera.
+    /// `debug_geometry`: outlines over the frame, from its world camera. Returns what is under
+    /// the crosshair, for the panel (`OverlayPainter::draw_details`).
     pub fn draw(
-        &self,
-        world: &modkit_core::World,
+        &mut self,
+        game: &Gameplay,
         ui: &hl2_ui::console::Console,
         view: Option<WorldView>,
         [width, height]: [f32; 2],
-        top: f32,
-    ) {
-        let Some(view) = view.filter(|_| self.mode > 0) else {
-            return;
-        };
+    ) -> Option<Details> {
+        let view = view.filter(|_| self.mode > 0)?;
         let camera = camera(view, [width as u32, height as u32]);
-        let outlines = crate::geometry::outlines(world, &camera, self.mode);
+        let pose = |id: usize| {
+            let state = game.scene.states.get(id).filter(|s| s.is_visible())?;
+            let worn = (state.parent.as_ref()).is_some_and(|p| p.attachment.is_some());
+            (!worn).then_some((state.origin, state.rotation))
+        };
+        let (outlines, details) = self.survey.look(&game.world, &camera, &pose, self.mode);
         crate::overlay::OverlayPainter {
             canvas: &ui.canvas,
             font: ui.overlay_font(),
         }
-        .draw_outlines(&outlines, top);
+        .draw_outlines(&outlines);
+        details
     }
 
     /// `debug_geometry [mode]`.

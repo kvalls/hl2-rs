@@ -44,11 +44,10 @@ impl State {
                 bodies: sim.physics.bodies.len(),
             });
         }
-        // Brush outlines go under the panels, their labels below them (as last drawn).
+        // Outlines go under the panels.
         let view = hud.world_view();
-        let top = self.overlay_bottom;
-        self.geometry
-            .draw(&game.world, &ui.source, view, [width, height], top);
+        let details = self.geometry.draw(game, &ui.source, view, [width, height]);
+        let floor = details.map_or(height, |d| draw_details(self, ui, &d, height));
         // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);
@@ -70,7 +69,7 @@ impl State {
             self.rows = self
                 .font
                 .as_ref()
-                .map_or(0, |font| font.rows_fit(stack_top, height));
+                .map_or(0, |font| font.rows_fit(stack_top, floor));
         }
     }
 }
@@ -121,6 +120,24 @@ fn profiling_rows(
             bytes: t.bytes,
         }),
     )
+}
+/// The geometry panel stacks up from the bottom edge, above the F1 footer when that is shown.
+/// Returns where it starts.
+fn draw_details(
+    state: &State,
+    ui: &hl2_bevy::ui_host::Console,
+    details: &crate::geometry::Details,
+    height: f32,
+) -> f32 {
+    let painter = crate::overlay::OverlayPainter {
+        canvas: &ui.source.canvas,
+        font: ui.source.overlay_font(),
+    };
+    let bottom = match crate::overlay::footer_height(&state.lines) {
+        0. => height,
+        footer => height - footer - OVERLAY_GAP,
+    };
+    painter.draw_details(details, bottom)
 }
 fn draw_debug_overlays(
     state: &State,

@@ -10,7 +10,9 @@ use modkit_core::World;
 use serde::Serialize;
 
 mod outline;
-pub use outline::{Outline, outlines};
+mod shape;
+pub use outline::{Details, Outline, Survey};
+pub use shape::Shape;
 
 /// An image rectangle `[x0, y0, x1, y1]` in pixels.
 type Rect = [f32; 4];
@@ -483,7 +485,13 @@ mod tests {
         let (ms, _) = time(&|| brush::sides(&world, index).map_or(0, |s| s.len()));
         eprintln!("sides: {ms:.3} ms, {} surfaces", world.surfaces.len());
         for mode in [1, 2] {
-            let (ms, found) = time(&|| outlines(&world, &camera, mode).len());
+            let survey = std::cell::RefCell::new(Survey::default());
+            let look = || {
+                let mut survey = survey.borrow_mut();
+                survey.look(&world, &camera, &|_| None, mode).0.len()
+            };
+            look();
+            let (ms, found) = time(&look);
             eprintln!("debug_geometry {mode}: {ms:.3} ms, {found} outlines");
         }
         let (ms, found) = time(&|| dump(&world, &camera, Vec3::ZERO).brushes.len());
@@ -491,33 +499,93 @@ mod tests {
             "screenshot dump: {ms:.3} ms, {found} brushes, {} in the map",
             world.brushes.len()
         );
-        assert!(!outlines(&world, &camera, 1).is_empty());
+    }
+
+    /// What a settled mode draws: mode 2 has swept the whole screen.
+    fn look(world: &World, camera: &Camera, mode: u8) -> (Vec<Outline>, Option<Details>) {
+        let mut survey = Survey::default();
+        let pose = |id: usize| Some((Vec3::new(0., 100. * id as f32, 0.), glam::Quat::IDENTITY));
+        (0..16).for_each(|_| drop(survey.look(world, camera, &pose, mode)));
+        survey.look(world, camera, &pose, mode)
     }
 
     #[test]
     fn outlines_follow_the_mode_and_cut_at_the_camera() {
         let world = world();
-        assert!(outlines(&world, &camera(), 0).is_empty());
-        let focus = outlines(&world, &camera(), 1);
+        assert_eq!(look(&world, &camera(), 0), (Vec::new(), None));
+        let (focus, details) = look(&world, &camera(), 1);
         assert_eq!(focus.len(), 1);
-        assert!(focus[0].focus && focus[0].brush == 0);
+        assert!(focus[0].focus && focus[0].shape == Shape::Brush(0));
         assert_eq!(focus[0].segments.len(), 12, "a box has 12 edges");
-        assert!(
-            focus[0].label[0].starts_with("brush 0 "),
-            "{:?}",
-            focus[0].label
-        );
-        // Mode 2 adds the brushes near the camera, the hidden one included.
-        let near = outlines(&world, &camera(), 2);
-        assert_eq!(near.iter().map(|o| o.brush).collect::<Vec<_>>(), [0, 1]);
-        // Standing inside the cube: its edges are cut at the camera, the front ones kept.
-        let inside = Camera {
-            origin: Vec3::splat(32.),
+        let lines = details.unwrap().lines;
+        assert!(lines[0].starts_with("brush 0 "), "{lines:?}");
+        // Looking past the front cube, mode 2 outlines it and the one behind, which mode 1
+        // would not: neither is under the crosshair.
+        let aside = Camera {
+            origin: Vec3::new(-200., 200., 32.),
+            forward: Vec3::new(0.95, -0.3, 0.).normalize(),
+            right: Vec3::new(-0.3, -0.95, 0.).normalize(),
             ..camera()
         };
-        let cut = outlines(&world, &inside, 2);
-        let segments = &cut.iter().find(|o| o.brush == 0).unwrap().segments;
-        assert!(!segments.is_empty() && segments.len() < 12, "{segments:?}");
-        assert!(segments.iter().flatten().all(|p| p.is_finite()));
+        assert!(look(&world, &aside, 1).0.is_empty());
+        let seen = look(&world, &aside, 2).0;
+        let shapes: Vec<Shape> = seen.iter().map(|o| o.shape).collect();
+        assert_eq!(shapes, [Shape::Brush(0), Shape::Brush(1)]);
+        assert!(seen.iter().all(|o| !o.focus && o.label.is_some()));
+        // Standing inside the cube: its edges are cut at the camera, the front ones kept.
+        let inside = Camera {
+            origin: Vec3::new(-0.5, 32., 32.),
+            ..camera()
+        };
+        let cut = look(&world, &inside, 1).0;
+        assert!(cut[0].segments.iter().flatten().all(|p| p.is_finite()));
+    }
+
+    /// Props count where their mesh is, and stand in front of brushes as they do on the screen.
+    #[test]
+    fn a_prop_under_the_crosshair_is_the_focus() {
+        let mut world = world();
+        // Half of a 16-unit square facing -x: one of its two triangles.
+        let rect = hl2_map_edit::geometry::Rect {
+            min: Vec2::ZERO,
+            max: Vec2::splat(16.),
+        };
+        let facing = hl2_map_edit::geometry::Facing { axis: 0, sign: -1. };
+        let mut mesh = hl2_map_edit::geometry::quad("m/b", facing, 0., rect, 1.);
+        mesh.indices.truncate(3);
+        world
+            .model_assets
+            .insert("models/a.mdl#0".into(), vec![mesh]);
+        let at = |y: f32, z: f32| modkit_core::ModelInstance {
+            background: false,
+            model: "models/a.mdl".into(),
+            origin: Vec3::new(-50., y, z),
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "static_prop".into(),
+            solid: true,
+            solid_mode: None,
+            entity: None,
+        };
+        // The crosshair meets its box at [3, 11] or [13, 5] of the square: a triangle holds one.
+        let places = [(29., 21.), (19., 27.)].map(|(y, z)| {
+            world.model_instances = vec![at(y, z)];
+            let found = look(&world, &camera(), 1).1.unwrap().shape;
+            (found.is_prop(), at(y, z))
+        });
+        assert_ne!(places[0].0, places[1].0);
+        let (_, on) = places.into_iter().find(|p| p.0).unwrap();
+        let origin = on.origin;
+        world.model_instances = vec![on];
+        let (seen, details) = look(&world, &camera(), 2);
+        assert_eq!((seen[0].shape, seen[0].focus), (Shape::Prop(0), true));
+        assert_eq!(seen[0].segments.len(), 12);
+        assert!(seen[1..].iter().any(|o| o.shape == Shape::Brush(0)));
+        let lines = details.unwrap().lines;
+        assert_eq!(lines[0], "static prop 0 models/a.mdl");
+        let origin = format!("origin {} {} {}", origin.x, origin.y, origin.z);
+        assert!(lines.contains(&origin), "{lines:?}");
     }
 }

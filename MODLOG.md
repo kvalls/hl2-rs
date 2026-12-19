@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Geometry debug mode: a bottom panel, and everything on the screen
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-debug`: `debug_geometry` describes what is under the crosshair in a full-width panel above the F1 footer, or at the bottom edge without it, in place of a label over the scene. Props and items count as well as brushes and brush entities: bright orange or cyan under the crosshair, dim for the rest of the screen (mode 2). Mode 2 covers the whole screen, not only 24 brushes near the player, and slanted brushes are outlined too.
+- Why — Owner request.
+- Tested how — Unit tests; captures on d1_trainstation_02 with the F1 overlay on and off, a brush, a prop and a window pane under the crosshair. Cost on that map without entities or models: mode 1 0.18 ms a frame, mode 2 1.24 ms (0.23 before, for 24 brushes); in the game at 1280 x 720 the frame time with mode 2 on is not above that with it off (20.0 and 21.6 ms, twice). Nothing runs while it is off.
+- Still broken or not tested — Characters and terrain are not outlined. Props show their box, not their mesh.
+
 ## 2026-12-19 — Brush commands of their own
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -212,14 +212,19 @@ A brush a generator made (`World::provenance`) names its maker in all three: the
 adds `made by station_west/ground/hall/wall_min_y, the point at [210, 64] in its frame`,
 and the dump gives `made_by` for each brush and `in_frame` for the crosshair. The frame is
 the one its file measures in: for a map-extension wall, along it from its low end and up
-from the floor (an opening's `at` and `sill`); for a floor, ceiling or link, from the
+from the floor (an opening's `x` and `y`); for a floor, ceiling or link, from the
 room's min corner. Facade brushes name the facade, without a frame.
 
-`debug_geometry 1` outlines the brush under the crosshair in gold, with a label: its
-index, bounds and contents, the point aimed at, and each side's material, face and
-texture repeat. `debug_geometry 2` also outlines the brushes within 384 units in blue with
-their index. `debug_geometry 0` turns it off; with no argument it prints the mode.
-Outlines are boxes: a brush that is not axis-aligned gets its label only.
+`debug_geometry 1` outlines what is under the crosshair and describes it in a panel across
+the screen, above the F1 footer or at the bottom edge when F1 is off. A brush is bright
+orange, with its index, bounds and contents, the point aimed at, and each side's material,
+face and texture repeat; so is a brush entity (a door, a window pane), with its class,
+name, origin, angles and materials. A prop or an item is bright cyan, with its model,
+origin, angles, size and skin. `debug_geometry 2` also outlines every other brush (dim
+orange) and prop (dim cyan) on the screen, the nearest 24 with their number; after a turn
+it takes about a quarter of a second to find them all. `debug_geometry 0` turns it off;
+with no argument it prints the mode. A prop shows the box around its model; characters and
+terrain are not outlined.
 
 ## Debug objectives (timed playtests)
 
