@@ -47,7 +47,8 @@ fn a_live_paint_batches_as_a_reload_would() {
     let first = live.surfaces.len();
     live.surfaces.extend(painted);
     for (index, surface) in live.surfaces.iter().enumerate().skip(first) {
-        sources.adopt(index, surface, &map.materials[&surface.material]);
+        let definition = &map.materials[&surface.material];
+        sources.adopt(index, surface, definition, (None, None));
     }
     let (after, ..) = collect_map_batches(&map, &Status::default(), false, true);
     // Blended surfaces are numbered anew by each load: compared by material, not by key.

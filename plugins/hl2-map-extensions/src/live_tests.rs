@@ -66,7 +66,7 @@ fn pushed_descriptors_replace_by_id_and_bad_pushes_keep_the_set() {
 }
 
 #[test]
-fn a_folder_is_read_at_the_next_load_and_a_broken_file_is_named() {
+fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
     let extensions = MapExtensions::parse(&[PANEL, KIT], &[MAP]).unwrap();
     let metal = PANEL.replace("plaster/wall", "metal/m");
     let good = folder(
@@ -75,7 +75,7 @@ fn a_folder_is_read_at_the_next_load_and_a_broken_file_is_named() {
         &[("m_ext.json", MAP)],
     );
     let line = extensions.load(Some(good.to_str().unwrap())).unwrap();
-    assert!(line.line.contains("next map load") && line.map.is_none());
+    assert!(line.line.contains("reading") && line.map.is_none());
     assert!(materials(&extensions).iter().all(|m| m == "metal/m"));
     let report = extensions.take_report().join("\n");
     assert!(report.contains("2 descriptors and 1 map files"), "{report}");
@@ -612,5 +612,37 @@ fn brush_edits_are_written_by_the_next_load_and_undone() {
     assert!(!edits.exists(), "the file the edits made is gone again");
     assert!(extensions.undo(Some("m")).is_err());
     assert!(root.join("maps").join("m_ext.json").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the running map shows stays what it was built from until a new build is on screen, and
+/// takes the edits made on it, so the two differ by what a swap has to change.
+#[test]
+fn the_map_on_screen_keeps_its_set_until_another_build_is_shown() {
+    let root = folder("shown", &[], &[("m_ext.json", BOX)]);
+    let extensions = MapExtensions::unloaded().unwrap();
+    assert!(extensions.shown().is_none());
+    let made = |extensions: &MapExtensions| {
+        let mut world = World::default();
+        extensions.shown().unwrap().extend("hl2", "m", &mut world);
+        let brushes = world.brushes.iter();
+        brushes.filter(|b| !b.planes.is_empty()).count()
+    };
+    extensions.load(Some(root.to_str().unwrap())).unwrap();
+    assert!(!materials(&extensions).is_empty());
+    // Another map built meanwhile is not the one that comes on screen.
+    extensions.extend("hl2", "n", &mut World::default());
+    extensions.on_screen("M");
+    let whole = made(&extensions);
+    let remove = r#"{ "op": "remove", "brush": [[0, 0, 0], [64, 16, 64]] }"#;
+    let remove = serde_json::from_str(remove).unwrap();
+    extensions.brush_edit_live("m", &remove).unwrap();
+    let less = made(&extensions);
+    assert!(less < whole, "a live edit is on screen: {less} of {whole}");
+    extensions.clear().unwrap();
+    assert_eq!(made(&extensions), less, "not built yet");
+    assert!(materials(&extensions).is_empty());
+    extensions.on_screen("m");
+    assert_eq!(made(&extensions), 0);
     let _ = std::fs::remove_dir_all(root);
 }

@@ -98,6 +98,7 @@ impl Gameplay {
             model_draws: Vec::new(),
             surface_edits: Vec::new(),
             brush_reshapes: Vec::new(),
+            exchange: Default::default(),
         };
         game.sync_pickup_blocked();
         game

@@ -62,11 +62,6 @@ impl PreparedAudio {
         collect_weapon_cues(game, &mut cues);
         // Player-ally speech (talker response rules: scene speak sounds, die sounds).
         cues.extend(game.ai.speech_cues());
-        // Studio client sound events: viewmodels and NPC sequences (5004 sounds and
-        // CL_EVENT_FOOTSTEP names).
-        for rig in game.world.rigs.values() {
-            cues.extend(hl2_simulation::sounds::animation_sound_names(rig));
-        }
         cues.extend(
             cues::FIXED
                 .iter()
@@ -75,7 +70,7 @@ impl PreparedAudio {
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
                 .map(str::to_owned),
         );
-        collect_entity_cues(&game.world, &mut cues);
+        cues.extend(world_cues(&game.world));
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient
             .values()
@@ -138,6 +133,26 @@ fn collect_soundscapes(
     soundscapes
 }
 
+/// The cues of a world's entities and of its models' animations.
+pub(crate) fn world_cues(world: &modkit_core::World) -> BTreeSet<String> {
+    let mut cues = BTreeSet::new();
+    // Studio client sound events: viewmodels and NPC sequences (5004 sounds and
+    // CL_EVENT_FOOTSTEP names).
+    for rig in world.rigs.values() {
+        cues.extend(hl2_simulation::sounds::animation_sound_names(rig));
+    }
+    collect_entity_cues(world, &mut cues);
+    cues
+}
+
+/// What climbing a ladder plays.
+pub(crate) fn ladder_cues(game: &crate::gameplay::Gameplay) -> BTreeSet<String> {
+    let ladder = game.impacts.step_surface("ladder");
+    let steps = [ladder.step_left, ladder.step_right].into_iter().flatten();
+    let mount = hl2_simulation::player_ladders::MOUNT_SOUND.to_owned();
+    steps.chain([mount]).collect()
+}
+
 fn collect_entity_cues(world: &modkit_core::World, cues: &mut BTreeSet<String>) {
     for entity in &world.entities {
         if entity.class() == "npc_launcher" {
@@ -163,9 +178,7 @@ fn collect_entity_cues(world: &modkit_core::World, cues: &mut BTreeSet<String>) 
 
 fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<String>) {
     if game.scene.trains.player_ladders.has_ladders() {
-        let ladder = game.impacts.step_surface("ladder");
-        cues.extend([ladder.step_left, ladder.step_right].into_iter().flatten());
-        cues.insert(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+        cues.extend(ladder_cues(game));
     }
     if !game.world.water_brushes.is_empty() {
         for property in ["water", "wade"] {

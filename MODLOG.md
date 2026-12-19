@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions load into the running map
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `map_ext load | push | clear | reload | builtin`, and the brush edits that needed a reload, change the running map instead of loading it again. Only what differs changes: faces, collision, static props, baked light pages and entities that are the same stay, with their state. Core: `Gameplay::swap_world` / `take_world_swap` and the `world_swap` worker, `Physics::replace_world_brushes` / `set_static_prop`, `Scene::follow_map_entities`. A material read while the game runs now says it is water, as one read with the map does.
+- Why — Owner request.
+- Tested how — Unit tests; on the owned d1_trainstation_02 a swap in, over another version and out leaves the faces, brushes, 4,000 rays and hulls, entities and static props of a fresh load. In the game (remote console): the station extension loaded, reloaded and cleared live; four views equal to the same views after a load, and to the retail one after `clear`, with and without the geometry overlay; a spawned barrel, the walking policeman and the game clock went on as in a run without a swap; doors that came with a swap opened and stayed open over a reload; a window that came with one broke under the crowbar; a placed brush went with `clear` and came back with `load`; a lifted wall kept its baked light over a swap, equal to a fresh load, and `brush_undo` put it back.
+- Result — 160 to 210 ms on a worker, 1 to 7 ms on the frame; worst frame 39 ms against 19.5 ms; the frame time afterwards is unchanged (19.35 and 19.46 ms). M1 Pro, 1280 x 720.
+- Failed on the way — A pushed water brush went in as flat blue glass instead of being refused: late materials carried no water description. Fixed and tested.
+- Still broken or not tested — Water, two-layer materials and entity classes outside doors, breakables, ladders, lights, `func_brush` and props still load the map again (the console says why). `ent_fire` `Break` does nothing to a `func_breakable`, loaded or live. Sounds were not listened to. Climbing a ladder that came live was checked by unit test, not played. Removed entities leave unused numbers until the next load. Windows: not tested.
+
 ## 2026-12-19 — Geometry debug mode: a bottom panel, and everything on the screen
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

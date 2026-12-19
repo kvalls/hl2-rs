@@ -136,19 +136,35 @@ impl PlayerLadders {
     pub(crate) fn spawn(&mut self, world: &modkit_core::World) {
         self.brushes.brushes = modkit_core::BrushSet::new(world.ladder_brushes.clone());
         self.next_hint = 0.;
-        self.spawn_lines(&world.entities);
+        self.spawn_lines(&world.entities, |_| true);
     }
 
-    fn spawn_lines(&mut self, entities: &[Entity]) {
+    /// Follows ladder entities that came or went after the map loaded: those `live` keeps are
+    /// the map's ladders now, the ones that stayed enabled or disabled as they were. A player
+    /// on a ladder lets go.
+    pub(crate) fn respawn(&mut self, entities: &[Entity], live: impl Fn(usize) -> bool) {
+        let before = self.ladders.iter().map(|l| (l.map_index, l.enabled));
+        let before: std::collections::BTreeMap<usize, bool> = before.collect();
+        self.spawn_lines(entities, live);
+        for ladder in &mut self.ladders {
+            if let Some(enabled) = before.get(&ladder.map_index) {
+                ladder.enabled = *enabled;
+            }
+        }
+    }
+
+    fn spawn_lines(&mut self, entities: &[Entity], live: impl Fn(usize) -> bool) {
         let nodes: Vec<_> = entities
             .iter()
-            .filter(|e| e.class() == "info_ladder_dismount")
-            .map(|e| (e.origin(), e.get("target").filter(|s| !s.is_empty())))
+            .enumerate()
+            .filter(|(id, e)| e.class() == "info_ladder_dismount" && live(*id))
+            .map(|(_, e)| (e.origin(), e.get("target").filter(|s| !s.is_empty())))
             .collect();
         let mut consumed = BTreeSet::new();
         self.ladders = entities
             .iter()
             .enumerate()
+            .filter(|(id, _)| live(*id))
             .filter_map(|(map_index, e)| {
                 let (a, b) = match e.class() {
                     "func_useableladder" => {
@@ -266,6 +282,12 @@ impl PlayerLadders {
         }
         self.fix_ends(world);
         self.try_mount(player, world, forward, Input::default(), cap, true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lines(&self) -> Vec<(usize, bool)> {
+        let ladders = self.ladders.iter();
+        ladders.map(|l| (l.map_index, l.enabled)).collect()
     }
 
     pub fn has_ladders(&self) -> bool {
@@ -662,11 +684,14 @@ mod tests {
             ])
         };
         let mut ladders = PlayerLadders::default();
-        ladders.spawn_lines(&[
-            endpoint("top", "base", "30 0 100"),
-            endpoint("base", "top", "30 0 0"),
-            endpoint("unpaired", "missing", "0 0 0"),
-        ]);
+        ladders.spawn_lines(
+            &[
+                endpoint("top", "base", "30 0 100"),
+                endpoint("base", "top", "30 0 0"),
+                endpoint("unpaired", "missing", "0 0 0"),
+            ],
+            |_| true,
+        );
         assert_eq!(ladders.ladders.len(), 1);
         let player = Player::new(Vec3::new(10., 0., 65.));
         let hall = Hall { block_exit: false };
@@ -723,18 +748,21 @@ mod tests {
     #[test]
     fn climbs_then_uses_only_a_clear_dismount_or_jumps_off() {
         let mut ladders = PlayerLadders::default();
-        ladders.spawn_lines(&[
-            entity(&[
-                ("classname", "func_useableladder"),
-                ("point0", "0 0 0"),
-                ("point1", "0 0 100"),
-                ("StartDisabled", "1"),
-            ]),
-            entity(&[
-                ("classname", "info_ladder_dismount"),
-                ("origin", "30 0 100"),
-            ]),
-        ]);
+        ladders.spawn_lines(
+            &[
+                entity(&[
+                    ("classname", "func_useableladder"),
+                    ("point0", "0 0 0"),
+                    ("point1", "0 0 100"),
+                    ("StartDisabled", "1"),
+                ]),
+                entity(&[
+                    ("classname", "info_ladder_dismount"),
+                    ("origin", "30 0 100"),
+                ]),
+            ],
+            |_| true,
+        );
         let hall = Hall { block_exit: true };
         let mut player = Player::new(Vec3::new(-24., 0., 64.));
         assert!(!ladders.use_key(&player, &hall, Vec3::X, 190.));

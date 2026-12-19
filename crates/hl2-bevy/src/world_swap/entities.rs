@@ -1,0 +1,145 @@
+//! The entities an extension added to a map, before and after its content changed: which stay
+//! as they are in play, which go and which come.
+use modkit_core::{BrushModel, Entity, ModelInstance};
+use std::collections::HashMap;
+
+/// What the live map can make of an entity without a load, as `start_logic` and the host's
+/// install make more of other classes (sounds, sprites, ropes, NPC templates).
+const LIVE: &[&str] = &[
+    "func_breakable",
+    "func_brush",
+    "func_door",
+    "func_door_rotating",
+    "func_useableladder",
+    "info_ladder_dismount",
+    "light",
+    "light_dynamic",
+    "prop_door_rotating",
+    "prop_dynamic",
+    "prop_dynamic_override",
+    "prop_physics",
+    "prop_physics_multiplayer",
+    "prop_physics_override",
+];
+
+/// An entity with the model only it has.
+#[derive(Clone, Debug)]
+pub(crate) struct Added {
+    pub(crate) entity: Entity,
+    /// Its brush model, wound as a decoded map's.
+    pub(crate) brush: Option<BrushModel>,
+    pub(crate) instance: Option<ModelInstance>,
+}
+
+impl Added {
+    /// Everything that tells it from another; a brush model counts by what it is, as its
+    /// number depends on the models before it.
+    fn content(&self) -> String {
+        let own = self.entity.properties.iter();
+        let own: Vec<_> = own
+            .filter(|(k, v)| !(k.eq_ignore_ascii_case("model") && v.starts_with('*')))
+            .collect();
+        let brush = self.brush.as_ref().map(|b| (&b.surfaces, &b.brushes));
+        format!("{own:?}{brush:?}")
+    }
+}
+
+/// How the entities before and after line up, by their places in the two lists.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Lineup {
+    /// For each entity after, the one before it continues.
+    pub(crate) kept: Vec<Option<usize>>,
+    pub(crate) gone: Vec<usize>,
+}
+
+/// Entities equal in everything continue, save the children of one that does not: they go with
+/// their parent and come back on the new one.
+pub(crate) fn line_up(before: &[Added], after: &[Added]) -> Lineup {
+    let mut same = HashMap::<String, Vec<usize>>::new();
+    for (i, entity) in before.iter().enumerate().rev() {
+        same.entry(entity.content()).or_default().push(i);
+    }
+    let find = |e: &Added| same.get_mut(&e.content()).and_then(Vec::pop);
+    let mut kept: Vec<Option<usize>> = after.iter().map(find).collect();
+    loop {
+        let continued = |i: &usize| kept.contains(&Some(*i));
+        let gone: Vec<usize> = (0..before.len()).filter(|i| !continued(i)).collect();
+        let name = |e: &Added, key: &str| e.entity.get(key).map(str::to_ascii_lowercase);
+        let new = after.iter().zip(&kept).filter(|(_, kept)| kept.is_none());
+        let changed = new.map(|(e, _)| e).chain(gone.iter().map(|&i| &before[i]));
+        let changed: Vec<String> = changed.filter_map(|e| name(e, "targetname")).collect();
+        let orphan = |e: &Added| name(e, "parentname").is_some_and(|p| changed.contains(&p));
+        let more = after.iter().zip(&kept);
+        let more = more.filter(|(e, kept)| kept.is_some() && orphan(e)).count();
+        if more == 0 {
+            return Lineup { kept, gone };
+        }
+        for (entity, kept) in after.iter().zip(&mut kept) {
+            if orphan(entity) {
+                *kept = None;
+            }
+        }
+    }
+}
+
+/// Why the live map cannot take one of the entities that come, if it cannot.
+pub(crate) fn refused(after: &[Added], lineup: &Lineup) -> Option<String> {
+    let new = after.iter().zip(&lineup.kept).filter(|(_, k)| k.is_none());
+    let class = |e: &Added| e.entity.class().to_ascii_lowercase();
+    let mut classes = new.map(|(e, _)| class(e));
+    let other = classes.find(|c| !LIVE.contains(&c.as_str()))?;
+    Some(format!("it adds a {other}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Added, Lineup, line_up, refused};
+    use modkit_core::{Brush, BrushModel, Entity};
+
+    fn added(pairs: &[(&str, &str)], size: f32) -> Added {
+        let own = pairs.iter().map(|&(k, v)| (k.into(), v.into()));
+        let (mins, maxs) = (glam::Vec3::ZERO, glam::Vec3::splat(size));
+        Added {
+            entity: Entity {
+                properties: own.collect(),
+            },
+            brush: (size > 0.).then(|| BrushModel {
+                id: pairs.len(),
+                surfaces: Vec::new(),
+                brushes: vec![Brush::cuboid(mins, maxs, 1)],
+                mins,
+                maxs,
+            }),
+            instance: None,
+        }
+    }
+
+    /// A door in a new place keeps its entity though its model has another number; a resized
+    /// sash goes with its glass, which comes back on the new one.
+    #[test]
+    fn equal_entities_continue_and_children_follow_their_parent() {
+        let door = |model| added(&[("classname", "func_door"), ("model", model)], 8.);
+        let sash = |size| added(&[("classname", "func_door"), ("targetname", "Sash")], size);
+        let glass = added(
+            &[("classname", "func_breakable"), ("parentname", "sash")],
+            2.,
+        );
+        let pane = added(
+            &[("classname", "func_breakable"), ("parentname", "other")],
+            2.,
+        );
+        let before = [door("*7"), sash(8.), glass.clone(), pane.clone()];
+        let after = [pane, glass, sash(9.), door("*5"), door("*6")];
+        let expected = Lineup {
+            kept: vec![Some(3), None, None, Some(0), None],
+            gone: vec![1, 2],
+        };
+        let lineup = line_up(&before, &after);
+        assert_eq!(lineup, expected);
+        assert_eq!(refused(&after, &lineup), None);
+        let npc = [added(&[("classname", "npc_citizen")], 0.)];
+        let why = refused(&npc, &line_up(&[], &npc));
+        assert_eq!(why.as_deref(), Some("it adds a npc_citizen"));
+        assert_eq!(refused(&npc, &line_up(&npc, &npc)), None, "already there");
+    }
+}

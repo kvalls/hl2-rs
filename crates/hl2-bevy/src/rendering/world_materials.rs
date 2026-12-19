@@ -72,6 +72,28 @@ impl WorldMaterials {
         (name, definition): (&str, &MaterialData),
         lightmap: Option<usize>,
     ) -> SourceMaterial {
+        let plain = (&ModelCubemaps::default(), None);
+        self.material(cache, pages, (name, definition), (lightmap, plain))
+    }
+
+    /// The material of static prop faces that reflect a cubemap sample.
+    pub(super) fn prop_material(
+        &self,
+        cache: &ModelCache,
+        pages: &LightmapPages,
+        shown: (&str, &MaterialData),
+        (cubemaps, sample): (&ModelCubemaps, usize),
+    ) -> SourceMaterial {
+        self.material(cache, pages, shown, (None, (cubemaps, Some(sample))))
+    }
+
+    fn material(
+        &self,
+        cache: &ModelCache,
+        pages: &LightmapPages,
+        (name, definition): (&str, &MaterialData),
+        (lightmap, (cubemaps, sample)): (Option<usize>, (&ModelCubemaps, Option<usize>)),
+    ) -> SourceMaterial {
         let images = DrawImages {
             uploaded: &self.uploaded,
             lightmaps: pages.handles(),
@@ -82,14 +104,14 @@ impl WorldMaterials {
             flashlight: &cache.flashlight,
             missing: &cache.missing,
             plain_materials: cache.plain,
-            cubemaps: &ModelCubemaps::default(),
+            cubemaps,
         };
         let reflections = Envmaps {
             world: &self.uploaded.envmaps,
             masks: &self.uploaded.envmap_masks,
             plain: cache.plain,
         };
-        let map_face = (false, false, None, false);
+        let map_face = (false, false, sample, false);
         let white = Vec4::ONE;
         build_draw_material(
             &images,

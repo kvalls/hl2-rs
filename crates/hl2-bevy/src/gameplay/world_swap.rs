@@ -1,0 +1,285 @@
+//! The running map taking on a new version of what an extension made of it: only what differs
+//! changes, so the player, NPCs, props and everything else keep their state.
+
+use super::{Gameplay, WorldChange};
+use crate::assets::DecalLayer;
+use crate::world_swap::{NewFaces, Prepared, append, unchanged};
+use hl2_simulation::physics::Physics;
+use modkit_core::{Lightmap, ModelInstance, Surface, World, world_extension::WorldExtension};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// A swap asked for and what came of the last one.
+#[derive(Default)]
+pub(crate) struct Exchange {
+    /// The extension as it was when the running map got its present content.
+    pub(crate) request: Option<Arc<dyn WorldExtension>>,
+    pub(crate) outcome: Option<Result<Swapped, String>>,
+}
+
+/// What a swap changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Swapped {
+    /// The live number of each lightmap page the extensions add, after the map's own.
+    pub pages: Vec<usize>,
+    /// How many pages the map has of its own: their numbers stay.
+    pub base_pages: usize,
+    pub surfaces: usize,
+    pub brushes: usize,
+    /// Entities that came, went and stayed as they were.
+    pub entities: [usize; 3],
+    /// Static props that came and went.
+    pub props: [usize; 2],
+    /// Milliseconds on the worker and on the main thread.
+    pub worker_ms: f64,
+    pub install_ms: f64,
+}
+
+/// What the extensions' part of the running map is, by its places in the live world.
+#[derive(Default)]
+pub(crate) struct Extended {
+    /// `None` after a load: the entities and lightmap pages follow the map's own, in order.
+    pub(crate) entities: Option<Vec<usize>>,
+    pub(crate) pages: Option<Vec<usize>>,
+    /// Surfaces drawn in an order of their own (static decals over one another).
+    pub(crate) layered: BTreeSet<usize>,
+}
+
+/// What the host's draws need to follow.
+#[derive(Default)]
+pub(crate) struct Followup {
+    /// New layered surfaces.
+    pub(crate) layers: Vec<(usize, DecalLayer)>,
+    /// Lightmap pages nothing shows any more.
+    pub(crate) unused_pages: Vec<usize>,
+}
+
+impl Gameplay {
+    /// Asks the host to make the running map what its extensions would make of it now.
+    /// `before` stands in for the extension of the same id to tell what that one made of the
+    /// map as it is: its `extend` must do what the extension did then, live edits included.
+    /// The outcome comes a moment later (`take_world_swap`); after an error the map is as it
+    /// was, and only a load shows the change.
+    pub fn swap_world(&mut self, before: Arc<dyn WorldExtension>) {
+        self.exchange.request = Some(before);
+    }
+
+    /// What came of the last `swap_world`, once.
+    pub fn take_world_swap(&mut self) -> Option<Result<Swapped, String>> {
+        self.exchange.outcome.take()
+    }
+
+    /// Installs a prepared swap, or refuses it and changes nothing.
+    pub(crate) fn install_swap(
+        &mut self,
+        new: &mut Prepared,
+        extended: &mut Extended,
+        physics: &mut Physics,
+    ) -> Result<(Swapped, Followup), String> {
+        let before = self.entities_before(new, extended)?;
+        let props = props_that_go(&self.world, &new.props[0])?;
+        let coming = new.lineup.kept.iter().filter(|k| k.is_none()).count();
+        self.check_capacity(coming, spawn_limit())?;
+        let cut = self.cut_faces(new)?;
+        let mut follow = Followup::default();
+        let mut brushes = Vec::new();
+        let mut returned = Vec::new();
+        let change = self.edit_world(physics, |world| {
+            let count = world.brushes.len().max(new.world.brushes.len());
+            let changed = |i: &usize| !unchanged(world, &new.world, *i);
+            brushes = (0..count).filter(changed).collect();
+            let mut surfaces: BTreeSet<usize> = cut.iter().map(|(i, _)| *i).collect();
+            for (i, surface) in cut {
+                world.surfaces[i] = surface;
+            }
+            for faces in new.added.drain(..) {
+                let layer = faces.layer;
+                let index = add_faces(world, faces, &extended.layered);
+                if let Some(layer) = layer {
+                    extended.layered.insert(index);
+                    follow.layers.push((index, layer));
+                }
+                surfaces.insert(index);
+            }
+            take_world_data(world, &mut new.world);
+            for &i in &props {
+                world.model_instances[i] = gone(&world.model_instances[i]);
+            }
+            let first = world.model_instances.len();
+            world.model_instances.append(&mut new.props[1]);
+            returned.extend(first..world.model_instances.len());
+            Ok::<_, String>(WorldChange {
+                surfaces: surfaces.into_iter().collect(),
+                ..Default::default()
+            })
+        })?;
+        follow.unused_pages = self.swap_pages(new, extended);
+        if !brushes.is_empty() {
+            let set = std::mem::take(&mut new.brushes);
+            physics.replace_world_brushes(&self.world, &brushes, set);
+        }
+        for &i in props.iter().chain(&returned) {
+            physics.set_static_prop(&self.world, i, returned.contains(&i));
+        }
+        let counts = self.swap_entities(new, (before, extended), physics)?;
+        physics.refresh_entity_queries();
+        let swapped = Swapped {
+            pages: new.pages.clone(),
+            base_pages: new.base_pages,
+            surfaces: change.surfaces.len(),
+            brushes: brushes.len(),
+            entities: counts,
+            props: [returned.len(), props.len()],
+            ..Default::default()
+        };
+        Ok((swapped, follow))
+    }
+
+    /// The live ids of the entities the extensions added so far.
+    fn entities_before(&self, new: &Prepared, extended: &Extended) -> Result<Vec<usize>, String> {
+        let first = new.base_entities;
+        let ids = extended.entities.clone();
+        let ids = ids.unwrap_or_else(|| (first..first + new.before.len()).collect());
+        let class = |id: &usize| self.world.entities.get(*id).map(|e| e.class());
+        let expected = new.before.iter().map(|class| Some(class.as_str()));
+        if !ids.iter().map(class).eq(expected) {
+            return Err("the running map has other entities than its extensions make".into());
+        }
+        Ok(ids)
+    }
+
+    /// The surfaces that lose triangles, as they will be.
+    fn cut_faces(&self, new: &mut Prepared) -> Result<Vec<(usize, Surface)>, String> {
+        let surfaces = self.world.surfaces.iter().enumerate();
+        let cut = surfaces.filter_map(|(i, surface)| Some((i, new.removed.take(surface)?)));
+        let cut = cut.collect();
+        match new.removed.count() {
+            0 => Ok(cut),
+            n => Err(format!(
+                "{n} faces to take out are not on the running map as its extensions make them"
+            )),
+        }
+    }
+
+    /// Adds the new lightmap pages and empties those nothing uses now, whose numbers stay.
+    fn swap_pages(&mut self, new: &mut Prepared, extended: &mut Extended) -> Vec<usize> {
+        let world = Arc::make_mut(&mut self.world);
+        let old = extended.pages.take();
+        let mut unused = old.unwrap_or_else(|| (new.base_pages..world.lightmaps.len()).collect());
+        unused.retain(|page| !new.pages.contains(page));
+        for &page in &unused {
+            world.lightmaps[page] = Lightmap {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+                bump: None,
+            };
+        }
+        world.lightmaps.extend(new.new_pages.iter().cloned());
+        extended.pages = Some(new.pages.clone());
+        unused
+    }
+
+    /// Removes the entities that go and spawns those that come; counts those that came, went
+    /// and stayed.
+    fn swap_entities(
+        &mut self,
+        new: &mut Prepared,
+        (before, extended): (Vec<usize>, &mut Extended),
+        physics: &mut Physics,
+    ) -> Result<[usize; 3], String> {
+        let gone: Vec<usize> = new.lineup.gone.iter().map(|&i| before[i]).collect();
+        for &id in &gone {
+            self.scene.remove_now(id);
+            physics.remove_brush_entity(id);
+            let state = &self.scene.states[id];
+            physics.set_entity(id, state.origin, state.rotation, false);
+        }
+        let mut live = Vec::with_capacity(new.entities.len());
+        let mut spawned = Vec::new();
+        for (added, kept) in new.entities.drain(..).zip(&new.lineup.kept) {
+            if let Some(i) = *kept {
+                live.push(before[i]);
+                continue;
+            }
+            let id = match added.brush {
+                Some(model) => self.insert_brush_entity(model, added.entity, physics)?,
+                None => {
+                    let instance = added.instance.map(|instance| ModelInstance {
+                        entity: Some(self.world.entities.len()),
+                        ..instance
+                    });
+                    let drawn = instance.is_some();
+                    let id = self.insert_entity(added.entity, instance, physics)?;
+                    self.model_draws.extend(drawn.then_some(id));
+                    id
+                }
+            };
+            live.push(id);
+            spawned.push(id);
+        }
+        self.scene.follow_map_entities(&self.world, &gone, &spawned);
+        extended.entities = Some(live);
+        let stayed = new.lineup.kept.len() - spawned.len();
+        Ok([spawned.len(), gone.len(), stayed])
+    }
+}
+
+fn spawn_limit() -> usize {
+    hl2_simulation::ai::spawn::MAX_EDICTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The places of the static props that go.
+fn props_that_go(world: &World, props: &[ModelInstance]) -> Result<Vec<usize>, String> {
+    let place = |gone: &ModelInstance| {
+        world.model_instances.iter().position(|i| {
+            i.entity.is_none()
+                && i.model == gone.model
+                && (i.origin, i.angles) == (gone.origin, gone.angles)
+        })
+    };
+    let missing = |p: &ModelInstance| format!("static prop {} is not on the running map", p.model);
+    let props = props.iter().map(|p| place(p).ok_or_else(|| missing(p)));
+    props.collect()
+}
+
+/// What stays in the place of a static prop that went: others are known by their places.
+fn gone(prop: &ModelInstance) -> ModelInstance {
+    ModelInstance {
+        model: String::new(),
+        kind: String::new(),
+        solid: false,
+        ..prop.clone()
+    }
+}
+
+/// Puts new faces on the map, on a surface that draws the same way if there is one; returns
+/// its index.
+fn add_faces(world: &mut World, faces: NewFaces, layered: &BTreeSet<usize>) -> usize {
+    let key = faces.surface.key();
+    let probe = |i: &usize| world.surface_cubemap_probes.get(i).copied();
+    let mut same = (0..world.surfaces.len()).filter(|i| {
+        world.surfaces[*i].key() == key && !layered.contains(i) && probe(i) == faces.probe
+    });
+    if let Some(index) = same.next().filter(|_| faces.layer.is_none()) {
+        append(&mut world.surfaces[index], &faces.surface);
+        return index;
+    }
+    let index = world.surfaces.len();
+    world.surfaces.push(faces.surface);
+    if let Some(probe) = faces.probe {
+        world.surface_cubemap_probes.insert(index, probe);
+    }
+    index
+}
+
+/// Takes the new version's brushes with what goes by them, and the tables of its models.
+fn take_world_data(world: &mut World, new: &mut World) {
+    world.brushes = std::mem::take(&mut new.brushes);
+    world.brush_side_materials = std::mem::take(&mut new.brush_side_materials);
+    world.provenance = std::mem::take(&mut new.provenance);
+    world.opened = std::mem::take(&mut new.opened);
+    let props = std::mem::take(&mut new.material_surfaceprops);
+    world.material_surfaceprops.extend(props);
+    world.merge_model_tables(std::mem::take(new));
+}

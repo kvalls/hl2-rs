@@ -19,10 +19,33 @@ use std::{
 
 /// A decoded material, its `$surfaceprop` and what could not be read.
 #[derive(Default)]
-struct Loaded {
-    material: MaterialData,
+pub(crate) struct Loaded {
+    pub(crate) material: MaterialData,
     surfaceprop: Option<String>,
     errors: Vec<String>,
+}
+
+/// Uploads materials loaded after the map for its faces and models, and notes what they are
+/// made of for marks, sounds and the sun.
+pub(crate) fn install(
+    loaded: BTreeMap<String, Loaded>,
+    (cache, textures): (&mut ModelCache, &mut WorldMaterials),
+    images: &mut Assets<Image>,
+    (game, effects): (&mut Gameplay, &mut Effects),
+) {
+    let mut materials = BTreeMap::new();
+    for (name, loaded) in loaded {
+        for error in &loaded.errors {
+            bevy::log::warn!("{error}");
+        }
+        effects.sun_depth.material_loaded(&name, &loaded.material);
+        game.impacts
+            .material_loaded(name.clone(), loaded.surfaceprop);
+        materials.insert(name, loaded.material);
+    }
+    if !materials.is_empty() {
+        textures.add(cache, images, materials);
+    }
 }
 
 struct Job {
@@ -81,7 +104,7 @@ impl RuntimeMaterials {
     }
 }
 
-fn load(vfs: &Vfs, name: &str, quality: (i32, bool, bool)) -> Loaded {
+pub(crate) fn load(vfs: &Vfs, name: &str, quality: (i32, bool, bool)) -> Loaded {
     let (mut textures, mut frames) = (BTreeMap::new(), BTreeMap::new());
     let (mut decoded, mut errors) = (0, Vec::new());
     let material = assets::load_material(
@@ -126,17 +149,7 @@ pub(crate) fn poll(
             runtime.start(name, quality);
         }
     }
-    let mut materials = BTreeMap::new();
-    for (name, loaded) in runtime.finished() {
-        for error in &loaded.errors {
-            bevy::log::warn!("{error}");
-        }
-        effects.sun_depth.material_loaded(&name, &loaded.material);
-        game.impacts
-            .material_loaded(name.clone(), loaded.surfaceprop);
-        materials.insert(name, loaded.material);
-    }
-    if !materials.is_empty() {
-        textures.add(&mut cache, &mut images, materials);
-    }
+    let finished = runtime.finished();
+    let drawing = (&mut *cache, &mut *textures);
+    install(finished, drawing, &mut images, (&mut game, &mut effects));
 }

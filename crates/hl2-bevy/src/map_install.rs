@@ -221,8 +221,9 @@ fn insert_runtime_loaders(
     ));
     commands.insert_resource(runtime_npcs::RuntimeNpcs::new(
         loaded.vfs.clone(),
-        audio_reuse,
+        audio_reuse.clone(),
     ));
+    commands.insert_resource(crate::world_swap::WorldSwaps::new(loaded, audio_reuse));
 }
 
 /// Takes the previous map's `R` out of the world just before its replacement is inserted and frees

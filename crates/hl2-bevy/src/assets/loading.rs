@@ -317,6 +317,28 @@ fn parallel_resources(
     Ok((audio_work, aux_work, physics_work))
 }
 
+/// The decoded `world` with its extensions' edits, its faces wound for rendering and its static
+/// decals on them; returns the decals that keep an order, which are not in its surfaces.
+pub(crate) fn extend_world(
+    world: &mut World,
+    vfs: &Vfs,
+    (extensions, game, map): (
+        &[Arc<dyn modkit_core::world_extension::WorldExtension>],
+        &str,
+        &str,
+    ),
+    decal_errors: &mut Vec<String>,
+) -> Vec<(modkit_core::Surface, super::DecalLayer)> {
+    let applied =
+        modkit_core::world_extension::apply_world_extensions(extensions, game, map, world);
+    for (id, edits) in applied {
+        bevy::log::info!("map extension {id}: {edits} edits on {game}/{map}");
+    }
+    normalize_bsp_render_winding(world);
+    // Static infodecals land on world brush faces only, before static props are merged.
+    add_static_decals(world, vfs, decal_errors)
+}
+
 struct PreparedWorld {
     arrivals: hl2_simulation::campaign::Arrivals,
     decal_layers: Vec<super::DecalLayer>,
@@ -335,19 +357,10 @@ fn prepare_world(
 ) -> Result<PreparedWorld> {
     mode.cancel.check()?;
     let mut world = bsp.world(map).context("decode Source world")?;
-    for (id, edits) in modkit_core::world_extension::apply_world_extensions(
-        &mode.world_extensions,
-        game,
-        map,
-        &mut world,
-    ) {
-        bevy::log::info!("map extension {id}: {edits} edits on {game}/{map}");
-    }
     world.warnings.extend(vfs.warnings.iter().cloned());
-    normalize_bsp_render_winding(&mut world);
-    // Static infodecals land on world brush faces only, before static props are merged.
     let mut decal_errors = Vec::new();
-    let layered = add_static_decals(&mut world, vfs, &mut decal_errors);
+    let extensions = (&mode.world_extensions[..], game, map);
+    let layered = extend_world(&mut world, vfs, extensions, &mut decal_errors);
     // F4 / npc_create spawn pool: hidden templates required by map entities or script commands.
     let empty = std::collections::BTreeSet::new();
     let extras = if mode.background {

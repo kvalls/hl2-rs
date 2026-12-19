@@ -108,7 +108,7 @@ impl Sky {
     /// Follows the boxes opened since, and keeps the answer for the cluster `eye` is in: it is
     /// asked every frame and only changes with the cluster.
     fn follow(&mut self, opened: &[modkit_core::OpenedRegion], eye: glam::Vec3) {
-        if self.opened.len() != opened.len() {
+        if self.opened != opened {
             self.opened = opened.to_vec();
             self.sees_opened = None;
         }

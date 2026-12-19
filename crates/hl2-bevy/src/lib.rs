@@ -56,6 +56,7 @@ pub mod ui_host;
 mod ui_system;
 pub mod video;
 mod visibility;
+mod world_swap;
 use anyhow::Result;
 use bevy::{audio::AddAudioSource, prelude::*, render::renderer::RenderAdapterInfo};
 pub(crate) use map_install::{StartupAssets, install_loaded_map};

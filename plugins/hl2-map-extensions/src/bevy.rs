@@ -1,16 +1,15 @@
 //! Bevy adapter: runs `map_ext` requests (brush commands against the world on screen, from the
-//! player's eye: `brush`) and loads the current map again where the player stands, so an edit
-//! shows up in seconds.
+//! player's eye: `brush`) and makes the running map what the changed set makes of it (`swap`).
 
 mod brush;
 mod placed;
+mod swap;
 
 use crate::MapExtensions;
 use crate::command::{Op, Request};
 use brush::Done;
 use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension, UiInput};
 use hl2_bevy::gameplay::Gameplay;
-use hl2_bevy::simulation::Simulation;
 use placed::PlacedBrushes;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -21,7 +20,8 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         extensions,
         pending: None,
         grid: 1.,
-        reload_after_load: false,
+        changed_while_loading: false,
+        swapping: false,
         queued: VecDeque::new(),
         vfs: None,
         placed: PlacedBrushes::default(),
@@ -41,9 +41,11 @@ struct Live {
     pending: Option<(String, Pose)>,
     /// Snap for `@look` boxes (`brush grid`); whole units at first.
     grid: f32,
-    /// The set changed while a map loaded: load it again once it is in.
-    reload_after_load: bool,
-    /// Brush commands and `undo`s that came while a map loaded, run one a frame once it is in.
+    /// The set changed while a map loaded, which may have the old one: compare once it is in.
+    changed_while_loading: bool,
+    /// The running map is being changed to match the set.
+    swapping: bool,
+    /// Commands that came while a map loaded or changed, run one a frame after it.
     queued: VecDeque<Op>,
     /// The mounted content, for the material checks and list.
     vfs: Option<Arc<source_assets::vpk::Vfs>>,
@@ -56,43 +58,22 @@ impl RuntimeExtension for Live {
         let Ok(request) = serde_json::from_value::<Request>(event.clone()) else {
             return false;
         };
-        let done = match request.map_ext {
-            Op::Load(path) => self.load(context, path.as_deref()),
-            Op::Clear => self.extensions.clear().map(Done::Edited),
-            Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
-            Op::Reload => self.extensions.reload().map(Done::Edited),
-            Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
-            Op::Undo if context.simulation.loading => {
-                self.queued.push_back(Op::Undo);
-                Ok(Done::Report(vec![
-                    "brush_undo: queued until the map is in".into(),
-                ]))
-            }
-            Op::Undo => self.undo(context),
-            Op::Brush(words) => self.brush(context, words),
-            Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
-            Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
-            Op::Props(radius) => match context.gameplay.as_deref() {
-                Some(game) => {
-                    let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);
-                    let feet = context.simulation.player.feet;
-                    Ok(Done::Report(crate::props::near(&game.world, feet, radius)))
-                }
-                None => Err("map_ext props: no map is loaded".to_owned()),
-            },
-        };
+        let done = self.run(context, request.map_ext);
         self.finish(context, done);
         true
     }
 
     fn ui_before(&mut self, context: &mut Context<'_>, _input: &UiInput<'_>) {
         self.restore_placed(context);
+        self.finish_swap(context);
         self.run_queued(context);
     }
 
-    fn map_installed(&mut self, _game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
+    fn map_installed(&mut self, game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
         self.vfs = Some(vfs.clone());
         self.placed.map_installed();
+        self.swapping = false;
+        self.extensions.on_screen(&game.world.name);
     }
 
     fn loading(&mut self, context: &mut Context<'_>, event: &MapLoad<'_>) {
@@ -120,6 +101,43 @@ impl RuntimeExtension for Live {
 }
 
 impl Live {
+    /// Runs a command, or queues it when it has to wait for the map.
+    fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
+        let reads = matches!(op, Op::Status | Op::Materials(_) | Op::Props(_));
+        // A map on its way in takes a changed set afterwards; brushes need it there.
+        let edits = matches!(op, Op::Brush(_) | Op::Undo);
+        if !reads && (self.swapping || edits && context.simulation.loading) {
+            let name = match &op {
+                Op::Brush(words) => format!("brush_{}", words.join(" ")),
+                Op::Undo => "brush_undo".into(),
+                _ => "map_ext".into(),
+            };
+            self.queued.push_back(op);
+            return Ok(Done::Report(vec![format!(
+                "{name}: queued until the map is in"
+            )]));
+        }
+        match op {
+            Op::Load(path) => self.load(context, path.as_deref()),
+            Op::Clear => self.extensions.clear().map(Done::Edited),
+            Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
+            Op::Reload => self.extensions.reload().map(Done::Edited),
+            Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
+            Op::Undo => self.undo(context),
+            Op::Brush(words) => self.brush(context, &words),
+            Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
+            Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
+            Op::Props(radius) => match context.gameplay.as_deref() {
+                Some(game) => {
+                    let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);
+                    let feet = context.simulation.player.feet;
+                    Ok(Done::Report(crate::props::near(&game.world, feet, radius)))
+                }
+                None => Err("map_ext props: no map is loaded".to_owned()),
+            },
+        }
+    }
+
     /// Uses a map file or folder; a file for another map than the one being played waits for it.
     fn load(&self, context: &Context<'_>, path: Option<&str>) -> Result<Done, String> {
         let loaded = self.extensions.load(path)?;
@@ -138,7 +156,7 @@ impl Live {
         })
     }
 
-    /// Prints what a request came to; a stored change reloads the map in place.
+    /// Prints what a request came to; the running map follows a changed set.
     fn finish(&mut self, context: &mut Context<'_>, done: Result<Done, String>) {
         let Some(ui) = context.console.as_deref_mut() else {
             return;
@@ -147,40 +165,9 @@ impl Live {
             Ok(Done::Report(lines)) => lines.into_iter().for_each(|line| ui.source.log(line)),
             Ok(Done::Edited(line)) => {
                 ui.source.log(line);
-                // The map on its way in may have been extended already: load it again once it is.
-                if context.simulation.loading {
-                    self.reload_after_load = true;
-                    return;
-                }
-                self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
+                self.show(context);
             }
             Err(error) => ui.source.log(error),
-        }
-    }
-
-    /// Loads the gameplay map again and remembers where the player stands and looks.
-    fn reload_in_place(
-        &mut self,
-        sim: &Simulation,
-        game: Option<&Gameplay>,
-        ui: &mut hl2_bevy::ui_host::Console,
-    ) {
-        let map = game
-            .filter(|_| !sim.loading && !sim.background_level)
-            .map(|game| game.world.name.clone());
-        let Some(map) = map else {
-            ui.source
-                .log("map_ext: no gameplay map; the set applies at the next map load");
-            return;
-        };
-        let pose = Pose {
-            feet: sim.player.feet,
-            yaw: sim.yaw,
-            pitch: sim.pitch,
-        };
-        self.pending = Some((map.clone(), pose));
-        for effect in ui.source.execute(&format!("map {map}")) {
-            ui.source.defer(effect);
         }
     }
 }

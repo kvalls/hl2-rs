@@ -73,7 +73,15 @@ impl WorldSources {
     }
     /// Gives `surface`, which an edit appended to the map as `World::surfaces[index]`, the
     /// batch key the install gives a map face: one of the map's when it has it, else a new one.
-    pub(super) fn adopt(&mut self, index: usize, surface: &Surface, definition: &MaterialData) {
+    /// `cubemap` is the sample a static prop's faces reflect, `layer` the order of a static
+    /// decal that has one.
+    pub(crate) fn adopt(
+        &mut self,
+        index: usize,
+        surface: &Surface,
+        definition: &MaterialData,
+        (cubemap, layer): (Option<usize>, Option<DecalLayer>),
+    ) {
         let known = self.of_surface.get(index).is_some_and(|&k| k != NONE);
         if known || surface.indices.is_empty() {
             return;
@@ -82,12 +90,12 @@ impl WorldSources {
             true => Owner::SkyWorld,
             false => Owner::World,
         };
-        let alone = mesh_build::sorts_alone(Some(definition));
+        let alone = layer.is_some() || mesh_build::sorts_alone(Some(definition));
         let last = self.keys.iter().map(|k| k.key.4).max().unwrap_or(0);
         let order = if alone { last + 1 } else { 0 };
         let material = surface.material.clone();
-        let key = (owner, material, surface.lightmap, None, order);
-        self.record(&key, Source::Surface(index as u32), None);
+        let key = (owner, material, surface.lightmap, cubemap, order);
+        self.record(&key, Source::Surface(index as u32), layer);
     }
     /// The tag of a draw of `key` holding `cell`, when `key` is a world batch.
     pub(super) fn draw(&self, key: &BatchKey, cell: Option<[i32; 3]>) -> Option<WorldDraw> {

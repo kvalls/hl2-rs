@@ -77,7 +77,7 @@ impl SourceVisibility {
     /// Starts a frame: clears its counters, follows the boxes live edits opened since, and
     /// returns the last frame's view clusters.
     fn begin(&mut self, opened: &[modkit_core::OpenedRegion]) -> Vec<i16> {
-        if self.open.len() != opened.len() {
+        if self.open != opened {
             self.open = opened.to_vec();
         }
         (self.checked, self.culled) = (0, 0);

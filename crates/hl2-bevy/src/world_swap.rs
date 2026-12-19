@@ -1,0 +1,214 @@
+//! Makes the running map what its extensions would make of it now, without a load
+//! (`Gameplay::swap_world`): a worker builds the map as they left it and as they would now
+//! (`build`), and the difference goes in at once when every asset it needs is here
+//! (`Gameplay::install_swap`). Frames without a swap do nothing.
+
+mod build;
+mod entities;
+mod triangles;
+
+pub(crate) use build::{NewFaces, Prepared};
+pub(crate) use triangles::append;
+
+use crate::assets::work::Work;
+use crate::audio::{Audio, preparation::ladder_cues, reuse::AudioReuse};
+use crate::effects::Effects;
+use crate::gameplay::{Gameplay, Swapped, world_swap::Extended};
+use crate::rendering::world_cells::WorldSources;
+use crate::rendering::{LightmapPages, ModelCache, SourceMaterial, WorldMaterials};
+use crate::simulation::Simulation;
+use crate::ui_host::Console;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{Assets, Image, Mesh, Res, ResMut, Resource};
+use modkit_core::{World, world_extension::WorldExtension};
+use source_assets::vpk::Vfs;
+use std::sync::Arc;
+use std::time::Instant;
+
+pub(crate) fn unchanged(a: &World, b: &World, brush: usize) -> bool {
+    build::unchanged(a, b, brush)
+}
+
+/// The map's content, what its extensions made, and the swap being prepared.
+#[derive(Resource)]
+pub(crate) struct WorldSwaps {
+    vfs: Arc<Vfs>,
+    audio: Arc<AudioReuse>,
+    game: String,
+    extended: Extended,
+    job: Option<(Instant, Work<Prepared>)>,
+}
+
+impl WorldSwaps {
+    pub(crate) fn new(loaded: &crate::assets::LoadedMap, audio: Arc<AudioReuse>) -> Self {
+        let surfaces = loaded.world.surfaces.len();
+        let extended = Extended {
+            layered: (surfaces - loaded.decal_layers.len()..surfaces).collect(),
+            ..Default::default()
+        };
+        Self {
+            vfs: loaded.vfs.clone(),
+            audio,
+            game: loaded.game.clone(),
+            extended,
+            job: None,
+        }
+    }
+}
+
+/// What the worker reads and the install changes.
+#[derive(SystemParam)]
+pub(crate) struct Host<'w> {
+    game: ResMut<'w, Gameplay>,
+    sim: ResMut<'w, Simulation>,
+    console: Res<'w, Console>,
+    options: Option<Res<'w, crate::Options>>,
+    caps: Option<Res<'w, crate::TextureCaps>>,
+    audio: Option<ResMut<'w, Audio>>,
+}
+
+#[derive(SystemParam)]
+pub(crate) struct Drawing<'w> {
+    cache: Option<ResMut<'w, ModelCache>>,
+    textures: Option<ResMut<'w, WorldMaterials>>,
+    pages: Option<ResMut<'w, LightmapPages>>,
+    sources: Option<ResMut<'w, WorldSources>>,
+    effects: ResMut<'w, Effects>,
+    images: ResMut<'w, Assets<Image>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<SourceMaterial>>,
+}
+
+/// Starts the swap asked for and installs the one that is ready.
+pub(crate) fn poll(mut swaps: ResMut<WorldSwaps>, mut host: Host, mut drawing: Drawing) {
+    if let Some((started, job)) = &swaps.job {
+        let started = *started;
+        let Some(result) = job.poll() else {
+            return;
+        };
+        swaps.job = None;
+        let worker_ms = started.elapsed().as_secs_f64() * 1000.;
+        let installing = Instant::now();
+        let extended = &mut swaps.extended;
+        let outcome = result.and_then(|new| install(new, extended, &mut host, &mut drawing));
+        let outcome = outcome.map(|swapped| Swapped {
+            worker_ms,
+            install_ms: installing.elapsed().as_secs_f64() * 1000.,
+            ..swapped
+        });
+        host.game.exchange.outcome = Some(outcome);
+    }
+    if host.game.exchange.request.is_none() {
+        return;
+    }
+    let before = host.game.exchange.request.take().expect("checked above");
+    match start(&swaps, before, &host, &drawing) {
+        Ok(job) => swaps.job = Some((Instant::now(), job)),
+        Err(error) => host.game.exchange.outcome = Some(Err(error)),
+    }
+}
+
+fn start(
+    swaps: &WorldSwaps,
+    before: Arc<dyn WorldExtension>,
+    host: &Host,
+    drawing: &Drawing,
+) -> Result<Work<Prepared>, String> {
+    let options = host.options.as_deref().ok_or("no map extensions here")?;
+    let cache = drawing.cache.as_deref().ok_or("the map is not drawn yet")?;
+    let now = options.world_extensions.clone();
+    if !now.iter().any(|e| e.id() == before.id()) {
+        return Err(format!(
+            "{} is not one of the game's extensions",
+            before.id()
+        ));
+    }
+    let then = now.iter().map(|e| match e.id() == before.id() {
+        true => before.clone(),
+        false => e.clone(),
+    });
+    let video = &host.console.source.config.video;
+    let compressed = host.caps.as_deref().is_some_and(|c| c.bc);
+    let input = build::Input {
+        vfs: swaps.vfs.clone(),
+        name: (swaps.game.clone(), host.game.world.name.clone()),
+        versions: [then.collect(), now.clone()],
+        pages: swaps.extended.pages.clone(),
+        live_pages: host.game.world.lightmaps.len(),
+        root_lod: video.root_lod(),
+        quality: (video.picmip(), video.hdr.is_hdr(), compressed),
+        known: cache.definitions.keys().cloned().collect(),
+        waves: host
+            .audio
+            .as_deref()
+            .map(Audio::loaded_wave_paths)
+            .unwrap_or_default(),
+        audio: swaps.audio.clone(),
+        ladder_cues: ladder_cues(&host.game),
+    };
+    Work::spawn("hl2-world-swap", move |cancel| {
+        build::prepare(&input, &cancel)
+    })
+}
+
+/// Puts a prepared swap in with its materials, gibs and sounds, or refuses it whole.
+fn install(
+    mut new: Prepared,
+    extended: &mut Extended,
+    host: &mut Host,
+    drawing: &mut Drawing,
+) -> Result<Swapped, String> {
+    let Drawing {
+        cache: Some(cache),
+        textures: Some(textures),
+        pages: Some(pages),
+        sources: Some(sources),
+        effects,
+        images,
+        meshes,
+        materials,
+    } = drawing
+    else {
+        return Err("the map is not drawn yet".into());
+    };
+    if let Some(material) = built_at_load(&new, cache) {
+        return Err(format!("{material} is water or a moving two-layer effect"));
+    }
+    let game = &mut *host.game;
+    let loaded = std::mem::take(&mut new.materials);
+    let caches = (&mut **cache, &mut **textures);
+    crate::runtime_materials::install(loaded, caches, images, (game, effects));
+    let gibs = std::mem::take(&mut new.gibs);
+    effects.add_models(gibs, cache, meshes, materials);
+    if let Some(audio) = host.audio.as_deref_mut() {
+        audio.merge_late(std::mem::take(&mut new.audio), &mut game.scene.lipsync);
+    }
+    let first_page = game.world.lightmaps.len();
+    let (swapped, follow) = game.install_swap(&mut new, extended, &mut host.sim.physics)?;
+    pages.append(&game.world.lightmaps[first_page..], images);
+    pages.forget(&follow.unused_pages);
+    for (index, layer) in follow.layers {
+        let surface = &game.world.surfaces[index];
+        let definition = &cache.definitions[&surface.material];
+        sources.adopt(index, surface, definition, (None, Some(layer)));
+    }
+    Ok(swapped)
+}
+
+/// A material of the changed faces that is drawn only through what the load builds with the map.
+fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
+    let built = |material: &&str| {
+        let late = new.materials.get(*material).map(|m| &m.material);
+        let definition = cache.definitions.get(*material).or(late);
+        definition.is_some_and(|d| d.water.is_some() || d.two_texture.is_some())
+    };
+    let models = new.entities.iter().filter_map(|e| e.brush.as_ref());
+    let faces = new.added.iter().map(|faces| &faces.surface);
+    let faces = faces.chain(models.flat_map(|m| &m.surfaces));
+    let shown = faces.map(|s| s.material.as_str());
+    let mut shown = shown.chain(new.removed.materials());
+    shown.find(built).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod owned_tests;

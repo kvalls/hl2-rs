@@ -140,20 +140,7 @@ impl Live {
             return;
         };
         self.placed.restore = false;
-        let light = self.extensions.lifted_light().into_iter();
-        self.placed.light = light.map(|(id, light)| (id, light.into())).collect();
-        let mut lines = Vec::new();
-        for record in self.extensions.placed(&map) {
-            let id = record.id;
-            let mut materials = record.sides.values().map(|side| side.material.as_str());
-            let held = materials
-                .try_for_each(|material| self.check_entity_material(Some(material)))
-                .and_then(|()| spawned(self.placed.lit(record), live(context)?));
-            match held {
-                Ok(held) => self.placed.held.push(held),
-                Err(e) => lines.push(format!("{e}; placed brush {id} is left out")),
-            }
-        }
+        let mut lines = self.follow_records(context, &map, |page| page);
         let count = self.placed.held.len();
         if count > 0 {
             lines.push(format!(
@@ -163,6 +150,55 @@ impl Live {
         if let Some(ui) = context.console.as_deref_mut() {
             lines.into_iter().for_each(|line| ui.source.log(line));
         }
+    }
+
+    /// Makes the placed brushes on `map` those of the set it was just built from: new records
+    /// are spawned, changed ones follow in place, the rest stay. `page` gives the live number of
+    /// a lightmap page of that build. Returns what could not be placed.
+    pub(super) fn follow_records(
+        &mut self,
+        context: &mut Context<'_>,
+        map: &str,
+        page: impl Fn(usize) -> usize,
+    ) -> Vec<String> {
+        let light = self.extensions.lifted_light().into_iter();
+        let light = light.map(|(id, mut light)| {
+            light.iter_mut().for_each(|lit| lit.page = page(lit.page));
+            (id, light.into())
+        });
+        self.placed.light = light.collect();
+        let mut records: BTreeMap<u32, Option<Placed>> = BTreeMap::new();
+        for held in &self.placed.held {
+            if held.record.id != 0 {
+                records.insert(held.record.id, None);
+            }
+        }
+        let now = self.extensions.placed(map);
+        records.extend(now.into_iter().map(|record| (record.id, Some(record))));
+        let mut lines = Vec::new();
+        for (id, record) in records {
+            if let Err(e) = self.follow_record(context, id, record) {
+                lines.push(format!("{e}; placed brush {id} is left out"));
+            }
+        }
+        lines
+    }
+
+    fn follow_record(
+        &mut self,
+        context: &mut Context<'_>,
+        id: u32,
+        record: Option<Placed>,
+    ) -> Result<(), String> {
+        for side in record.iter().flat_map(|record| record.sides.values()) {
+            self.check_entity_material(Some(&side.material))?;
+        }
+        let light = self.placed.light.get(&id).cloned().unwrap_or_default();
+        let held = self.placed.held.iter().find(|held| held.record.id == id);
+        if held.is_some_and(|held| held.light != light) {
+            self.put_back(context, id, None)?;
+        }
+        self.put_back(context, id, record).map(drop)
     }
 
     pub(super) fn list_placed(&self) -> Vec<String> {
@@ -226,7 +262,7 @@ impl Live {
         self.placed.light.insert(id, held.light.clone());
         self.placed.held.push(held);
         let removal = live_edit(context, &Edit::Remove { brush }, self.vfs.as_deref());
-        lines.extend(removal.unwrap_or_else(|| Err(bad("reload to see it".into())))?);
+        lines.extend(removal.unwrap_or_else(|| Err(bad("load the map to see it".into())))?);
         Ok(lines)
     }
 
@@ -319,7 +355,8 @@ impl Live {
         )])
     }
 
-    /// Takes back the last stored change: live for placed brushes, by a reload for others.
+    /// Takes back the last stored change: at once for placed brushes, for others by building the
+    /// map again.
     pub(super) fn undo(&mut self, context: &mut Context<'_>) -> Result<Done, String> {
         let map = context.gameplay.as_deref().map(|g| g.world.name.clone());
         let undone = self.extensions.undo(map.as_deref())?;

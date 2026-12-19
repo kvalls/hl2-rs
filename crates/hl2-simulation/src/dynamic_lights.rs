@@ -59,10 +59,15 @@ impl DynamicLights {
     /// CDynamicLight::KeyValue and Spawn: on, its spawnflags as flags, `pitch` overriding the
     /// angles' pitch (negated) and, with a target, the first think 0.1 s after spawn.
     pub fn spawn(&mut self, world: &World, time: f64) {
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "light_dynamic" {
-                continue;
-            }
+        for id in 0..world.entities.len() {
+            self.spawn_one(world, id, time);
+        }
+    }
+
+    /// `spawn` for entity `id`, when it is a light_dynamic (one created after the map loaded).
+    pub(crate) fn spawn_one(&mut self, world: &World, id: usize, time: f64) {
+        let e = &world.entities[id];
+        if e.class() == "light_dynamic" {
             let mut angles = triple(e.get("angles").unwrap_or(""));
             let pitch = number(e, "pitch", 0.);
             if pitch != 0. {

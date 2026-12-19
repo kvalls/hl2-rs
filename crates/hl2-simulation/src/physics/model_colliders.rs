@@ -127,6 +127,29 @@ pub(super) fn insert_prop_body(
     Some(body)
 }
 
+impl super::Physics {
+    /// Puts the colliders of static prop `index` of `World::model_instances` in or takes them
+    /// out, for a map whose static props changed while it runs. Queries see new ones after the
+    /// next `refresh_entity_queries`.
+    pub fn set_static_prop(&mut self, world: &modkit_core::World, index: usize, present: bool) {
+        let own = self.static_prop_colliders.iter();
+        let own: Vec<_> = own.filter(|(_, i)| **i == index).map(|(c, _)| *c).collect();
+        let boxes = own.iter().filter_map(|&c| self.colliders.get(c));
+        let boxes: Vec<_> = boxes.map(|c| c.compute_aabb()).collect();
+        for collider in own {
+            self.static_prop_colliders.remove(&collider);
+            self.forget_fixed_collider(collider);
+        }
+        self.wake_bodies_at(&boxes);
+        if present {
+            let start = self.changed_entity_colliders.len();
+            let instance = &world.model_instances[index];
+            let key = (Some(start), Some(index));
+            self.add_model_instance(world, instance, &mut Default::default(), key);
+        }
+    }
+}
+
 pub(super) fn apply_surface(
     builder: ColliderBuilder,
     material: Option<&SurfaceMaterial>,

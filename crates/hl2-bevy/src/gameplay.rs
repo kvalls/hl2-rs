@@ -14,6 +14,8 @@ use timing::timed;
 mod weapon_loads;
 mod world_edits;
 pub use world_edits::WorldChange;
+pub(crate) mod world_swap;
+pub use world_swap::Swapped;
 mod weapons_stage;
 mod zombies;
 use anyhow::Result;
@@ -250,6 +252,7 @@ pub struct Gameplay {
     /// Brush entities placed or given a new shape, which the host draws again next frame (once
     /// their materials are in).
     pub brush_reshapes: Vec<usize>,
+    pub(crate) exchange: world_swap::Exchange,
 }
 
 impl Gameplay {

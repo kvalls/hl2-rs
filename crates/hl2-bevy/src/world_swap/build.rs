@@ -1,0 +1,350 @@
+//! The worker's part of a swap: the map as an extension left it and as it would leave it now,
+//! both built by the load's own steps, and the difference between them.
+use super::entities::{Added, Lineup, line_up, refused};
+use super::triangles::Triangles;
+use crate::assets::{
+    DecalLayer,
+    late_models::{Gibs, finish_models, model_materials},
+    loading::extend_world,
+    work::Cancellation,
+};
+use crate::audio::{late::PreparedLateAudio, preparation, reuse::AudioReuse};
+use crate::runtime_materials::{self, Loaded};
+use anyhow::{Context, Result, bail};
+use modkit_core::{
+    Brush, BrushModel, BrushSet, Lightmap, ModelInstance, Surface, World,
+    world_extension::WorldExtension,
+};
+use source_assets::{bsp::Bsp, vpk::Vfs};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+pub(super) type Extensions = Vec<Arc<dyn WorldExtension>>;
+
+/// What the worker needs of the running map.
+pub(super) struct Input {
+    pub(super) vfs: Arc<Vfs>,
+    /// Game folder and map.
+    pub(super) name: (String, String),
+    /// The extensions as the running map has them, and as it should.
+    pub(super) versions: [Extensions; 2],
+    /// The live number of each lightmap page the extensions added; `None` after a load, which
+    /// keeps the order they came in.
+    pub(super) pages: Option<Vec<usize>>,
+    pub(super) live_pages: usize,
+    pub(super) root_lod: usize,
+    pub(super) quality: (i32, bool, bool),
+    /// Materials already in.
+    pub(super) known: BTreeSet<String>,
+    pub(super) waves: BTreeSet<String>,
+    pub(super) audio: Arc<AudioReuse>,
+    pub(super) ladder_cues: BTreeSet<String>,
+}
+
+/// Triangles to add, under one surface key.
+pub(crate) struct NewFaces {
+    pub(crate) surface: Surface,
+    /// Where the cubemap a static prop's faces reflect was built.
+    pub(crate) probe: Option<glam::Vec3>,
+    pub(crate) layer: Option<DecalLayer>,
+}
+
+/// The difference, in the live map's numbering, and the new version's own data.
+pub(crate) struct Prepared {
+    /// The new version's brushes, openings and provenance, and the tables of models it needs;
+    /// its surfaces, entities and lightmaps are in the fields below.
+    pub(crate) world: World,
+    pub(crate) brushes: BrushSet,
+    pub(crate) removed: Triangles,
+    pub(crate) added: Vec<NewFaces>,
+    /// The map's own lightmap pages and entities.
+    pub(crate) base_pages: usize,
+    pub(crate) base_entities: usize,
+    /// The live number of each page the extensions add now; the new ones follow the last.
+    pub(crate) pages: Vec<usize>,
+    pub(crate) new_pages: Vec<Lightmap>,
+    /// Classes of the entities before, to check the live ones by.
+    pub(crate) before: Vec<String>,
+    pub(crate) entities: Vec<Added>,
+    pub(crate) lineup: Lineup,
+    /// Static props: those that go, and those that come.
+    pub(crate) props: [Vec<ModelInstance>; 2],
+    pub(crate) materials: BTreeMap<String, Loaded>,
+    pub(crate) gibs: Gibs,
+    pub(crate) audio: PreparedLateAudio,
+}
+
+/// The map's own counts, before any extension.
+struct Base {
+    entities: usize,
+    models: usize,
+    pages: usize,
+}
+
+/// One version of the map, with what the extensions added taken apart.
+struct Version {
+    world: World,
+    layered: Vec<(Surface, DecalLayer)>,
+    entities: Vec<Added>,
+    removed_props: BTreeSet<usize>,
+}
+
+impl Version {
+    fn new(mut world: World, input: &Input, extensions: &Extensions, base: &Base) -> Result<Self> {
+        let (game, map) = (&input.name.0, &input.name.1);
+        let mut errors = Vec::new();
+        let extensions = (&extensions[..], game.as_str(), map.as_str());
+        let layered = extend_world(&mut world, &input.vfs, extensions, &mut errors);
+        let short = world.entities.len() < base.entities
+            || world.brush_models.len() < base.models
+            || world.lightmaps.len() < base.pages;
+        if short {
+            bail!("an extension took out entities, brush models or lightmaps of the map");
+        }
+        let mut models: BTreeMap<usize, BrushModel> = world
+            .brush_models
+            .split_off(base.models)
+            .into_iter()
+            .map(|model| (model.id, model))
+            .collect();
+        // Wound back: `Gameplay::insert_brush_entity` takes a model as decoded.
+        crate::assets::render_winding(models.values_mut().flat_map(|m| &mut m.surfaces));
+        let entities = world.entities.split_off(base.entities);
+        let entities = entities.into_iter().map(|entity| {
+            let model = entity.get("model").and_then(|m| m.strip_prefix('*'));
+            let model = model.and_then(|id| id.parse::<usize>().ok());
+            Added {
+                brush: model.and_then(|id| models.remove(&id)),
+                instance: None,
+                entity,
+            }
+        });
+        Ok(Self {
+            entities: entities.collect(),
+            removed_props: std::mem::take(&mut world.removed_static_props),
+            world,
+            layered,
+        })
+    }
+
+    /// Gives every face its live lightmap page.
+    fn renumber(&mut self, pages: &dyn Fn(usize) -> usize) {
+        let models = self.entities.iter_mut().filter_map(|e| e.brush.as_mut());
+        let faces = self.world.surfaces.iter_mut();
+        let faces = faces.chain(self.layered.iter_mut().map(|(surface, _)| surface));
+        for surface in faces.chain(models.flat_map(|m| &mut m.surfaces)) {
+            surface.lightmap = surface.lightmap.map(pages);
+        }
+    }
+
+    /// Reads the models of the entities `fresh` and of the static props only this version has
+    /// (`other` lacks them), and merges those props into the faces, as the load does for all.
+    fn read_models(&mut self, input: &Input, (other, fresh): (&BTreeSet<usize>, &[usize])) {
+        let world = &mut self.world;
+        let props = 0..world.model_instances.len();
+        let shown = |i: &usize| other.contains(i) && !self.removed_props.contains(i);
+        world.removed_static_props = props.filter(|i| !shown(i)).collect();
+        world.background_entities.clear();
+        world.entities = fresh
+            .iter()
+            .map(|&i| self.entities[i].entity.clone())
+            .collect();
+        source_assets::models::append_models_lod(world, &input.vfs, input.root_lod);
+        for instance in &world.model_instances {
+            if let Some(entity) = instance.entity {
+                self.entities[fresh[entity]].instance = Some(instance.clone());
+            }
+        }
+        world.model_instances.retain(|i| i.entity.is_none());
+    }
+}
+
+fn same_brush(a: &Brush, b: &Brush) -> bool {
+    let plane = |p: &modkit_core::Plane| (p.normal, p.distance);
+    a.contents == b.contents && a.planes.iter().map(plane).eq(b.planes.iter().map(plane))
+}
+
+/// Whether brush `index` is in both worlds and collides and sounds the same.
+pub(super) fn unchanged(a: &World, b: &World, index: usize) -> bool {
+    let brushes = a.brushes.get(index).zip(b.brushes.get(index));
+    brushes.is_some_and(|(a, b)| same_brush(a, b))
+        && a.brush_side_materials.get(index) == b.brush_side_materials.get(index)
+}
+
+/// What the live map derives once per load and no swap follows.
+fn check_base(old: &World, new: &World) -> Result<()> {
+    let brushes = |w: &World| [w.ladder_brushes.clone(), w.water_brushes.clone()].concat();
+    let (a, b) = (brushes(old), brushes(new));
+    if a.len() != b.len() || !a.iter().zip(&b).all(|(a, b)| same_brush(a, b)) {
+        bail!("water or ladder brushes change");
+    }
+    let mut entities = old.entities.iter().zip(&new.entities);
+    if entities.any(|(a, b)| a.properties != b.properties) {
+        bail!("the map's own entities change");
+    }
+    let faces = |m: &BrushModel| format!("{:?}{:?}", m.surfaces, m.brushes);
+    let mut models = old.brush_models.iter().zip(&new.brush_models);
+    if models.any(|(a, b)| a.surfaces.len() != b.surfaces.len() || faces(a) != faces(b)) {
+        bail!("the map's own brush entities change shape");
+    }
+    Ok(())
+}
+
+/// The live numbers of the old pages and of the new ones, and the pages the live map lacks.
+fn number_pages(
+    old: &[Lightmap],
+    new: &[Lightmap],
+    live: (Option<Vec<usize>>, usize, usize),
+) -> Result<(Vec<usize>, Vec<usize>, Vec<Lightmap>)> {
+    let (known, base, live_pages) = live;
+    let old_pages = known.unwrap_or_else(|| (base..live_pages).collect());
+    if old_pages.len() != old.len() {
+        bail!("the running map has other lightmap pages than its extensions make");
+    }
+    let mut added = Vec::new();
+    let mut pages = Vec::with_capacity(new.len());
+    for page in new {
+        let same = |p: &Lightmap| {
+            (p.width, p.height) == (page.width, page.height)
+                && p.rgba == page.rgba
+                && p.bump == page.bump
+        };
+        match old.iter().position(same) {
+            Some(i) => pages.push(old_pages[i]),
+            None => {
+                pages.push(live_pages + added.len());
+                added.push(page.clone());
+            }
+        }
+    }
+    Ok((old_pages, pages, added))
+}
+
+/// Builds both versions and their difference; runs on a worker.
+pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> {
+    let map = &input.name.1;
+    let bytes = input.vfs.read(&format!("maps/{map}.bsp"))?;
+    let bytes = bytes.with_context(|| format!("maps/{map}.bsp not found"))?;
+    let decoded = Bsp::parse_with(&bytes, input.quality.1)?.world(map)?;
+    drop(bytes);
+    cancel.check()?;
+    let base = Base {
+        entities: decoded.entities.len(),
+        models: decoded.brush_models.len(),
+        pages: decoded.lightmaps.len(),
+    };
+    let mut old = Version::new(decoded.clone(), input, &input.versions[0], &base)?;
+    let mut new = Version::new(decoded, input, &input.versions[1], &base)?;
+    cancel.check()?;
+    check_base(&old.world, &new.world)?;
+    let live = (input.pages.clone(), base.pages, input.live_pages);
+    let lightmaps = (&old.world.lightmaps, &new.world.lightmaps);
+    let (old_pages, pages, new_pages) =
+        number_pages(&lightmaps.0[base.pages..], &lightmaps.1[base.pages..], live)?;
+    let live_page = |own: &[usize], page: usize| match page.checked_sub(base.pages) {
+        Some(i) => own[i],
+        None => page,
+    };
+    old.renumber(&|page| live_page(&old_pages, page));
+    new.renumber(&|page| live_page(&pages, page));
+    let lineup = line_up(&old.entities, &new.entities);
+    if let Some(why) = refused(&new.entities, &lineup) {
+        bail!("{why}");
+    }
+    let before = old.entities.iter().map(|e| e.entity.class().to_owned());
+    let before = before.collect();
+    // Only its faces are compared from here on.
+    old.world.brush_side_materials.clear();
+    let removed = [&new.removed_props, &old.removed_props].map(Clone::clone);
+    let fresh = lineup.kept.iter().enumerate();
+    let fresh: Vec<usize> = fresh.filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
+    old.read_models(input, (&removed[0], &[]));
+    new.read_models(input, (&removed[1], &fresh));
+    cancel.check()?;
+    let layered = old.layered.iter().map(|(surface, _)| surface);
+    let mut left = Triangles::of(old.world.surfaces.iter().chain(layered));
+    let added = new_faces(&mut new, &mut left);
+    let gibs = finish_models(&mut new.world, &input.vfs, input.root_lod);
+    let materials = load_materials(input, &new, &added, &gibs);
+    cancel.check()?;
+    let audio = load_audio(input, &new.world);
+    let props = [&mut old.world, &mut new.world].map(|w| std::mem::take(&mut w.model_instances));
+    Ok(Prepared {
+        brushes: BrushSet::new(new.world.brushes.clone()),
+        world: new.world,
+        removed: left,
+        added,
+        base_pages: base.pages,
+        base_entities: base.entities,
+        pages,
+        new_pages,
+        before,
+        entities: new.entities,
+        lineup,
+        props,
+        materials,
+        gibs,
+        audio,
+    })
+}
+
+/// The faces only the new version has; `left` keeps those only the old one had.
+fn new_faces(new: &mut Version, left: &mut Triangles) -> Vec<NewFaces> {
+    let probes = std::mem::take(&mut new.world.surface_cubemap_probes);
+    let surfaces = std::mem::take(&mut new.world.surfaces).into_iter();
+    let surfaces = surfaces.enumerate().map(|(i, surface)| NewFaces {
+        surface,
+        probe: probes.get(&i).copied(),
+        layer: None,
+    });
+    let layered = std::mem::take(&mut new.layered).into_iter();
+    let layered = layered.map(|(surface, layer)| NewFaces {
+        surface,
+        probe: None,
+        layer: Some(layer),
+    });
+    let mut added = Vec::new();
+    for mut faces in surfaces.chain(layered) {
+        if let Some(rest) = left.take(&faces.surface) {
+            faces.surface = rest;
+        }
+        if !faces.surface.indices.is_empty() {
+            added.push(faces);
+        }
+    }
+    added
+}
+
+/// Reads the materials the new faces and models show that the map does not have yet.
+fn load_materials(
+    input: &Input,
+    new: &Version,
+    added: &[NewFaces],
+    gibs: &Gibs,
+) -> BTreeMap<String, Loaded> {
+    let models = new.entities.iter().filter_map(|e| e.brush.as_ref());
+    let faces = added.iter().map(|faces| &faces.surface);
+    let faces = faces.chain(models.flat_map(|m| &m.surfaces));
+    let mut names = model_materials(&new.world, gibs);
+    names.extend(faces.map(|s| s.material.clone()));
+    let missing = names.into_iter().filter(|name| !input.known.contains(name));
+    missing
+        .map(|name| {
+            let loaded = runtime_materials::load(&input.vfs, &name, input.quality);
+            (name, loaded)
+        })
+        .collect()
+}
+
+/// Decodes the sounds of the new entities that the map does not have yet.
+fn load_audio(input: &Input, world: &World) -> PreparedLateAudio {
+    let mut cues = preparation::world_cues(world);
+    let breaks = world.entities.iter();
+    let breaks = breaks.filter_map(source_assets::models::brush_break_sound);
+    cues.extend(breaks.map(str::to_owned));
+    let ladder = |e: &modkit_core::Entity| e.class() == "func_useableladder";
+    if world.entities.iter().any(ladder) {
+        cues.extend(input.ladder_cues.iter().cloned());
+    }
+    crate::audio::late::prepare_npc_audio(&input.vfs, &input.audio, &input.waves, &cues)
+}

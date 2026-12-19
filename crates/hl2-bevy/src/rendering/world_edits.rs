@@ -5,6 +5,7 @@
 //! page did not have) gets one, made as the install makes a world draw. Shadow receivers
 //! follow. Frames without an edit do nothing.
 
+use super::cubemaps::ModelCubemaps;
 use super::lightstyles::LightmapPages;
 use super::world_cells::{KeySources, Source, WorldDraw, WorldSources};
 use super::{Batch, DrawTriangles, ModelCache, SourceMaterial, WorldMaterials, lod, map_draw};
@@ -27,6 +28,7 @@ type Draws<'w, 's> = Query<'w, 's, (Entity, &'static WorldDraw, &'static Mesh3d)
 pub(crate) struct NewDraws<'w> {
     textures: Option<Res<'w, WorldMaterials>>,
     pages: Option<Res<'w, LightmapPages>>,
+    cubemaps: Option<Res<'w, ModelCubemaps>>,
     materials: ResMut<'w, Assets<SourceMaterial>>,
 }
 
@@ -40,7 +42,7 @@ impl NewDraws<'_> {
         (world, cache): (&modkit_core::World, &ModelCache),
         batch: Batch,
     ) {
-        let (owner, name, lightmap, ..) = &key.key;
+        let (owner, name, lightmap, cubemap, _) = &key.key;
         let (Some(textures), Some(pages)) = (&self.textures, &self.pages) else {
             return;
         };
@@ -51,7 +53,13 @@ impl NewDraws<'_> {
             return;
         }
         let triangles = batch.indices.len() / 3;
-        let material = textures.world_material(cache, pages, (name, definition), *lightmap);
+        let material = match (cubemap, &self.cubemaps) {
+            (Some(cubemap), Some(cubemaps)) => {
+                let prop = (&**cubemaps, *cubemap);
+                textures.prop_material(cache, pages, (name, definition), prop)
+            }
+            _ => textures.world_material(cache, pages, (name, definition), *lightmap),
+        };
         let mut draw = commands.spawn((
             crate::campaign::MapOwned,
             Name::new(name.clone()),
@@ -102,7 +110,12 @@ pub(crate) fn refresh_world_draws(
     let world = &game.world;
     for &index in &changed {
         if let Some(surface) = world.surfaces.get(index) {
-            sources.adopt(index, surface, &cache.definitions[&surface.material]);
+            let probe = world.surface_cubemap_probes.get(&index);
+            let cubemap = probe.zip(new.cubemaps.as_ref());
+            let cubemap = cubemap.and_then(|(at, samples)| samples.pick(*at));
+            let place = (cubemap.map(|(index, _)| index), None);
+            let definition = &cache.definitions[&surface.material];
+            sources.adopt(index, surface, definition, place);
         }
     }
     for key in sources.keys_of(&changed) {

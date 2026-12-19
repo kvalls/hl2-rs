@@ -6,7 +6,7 @@ use modkit_core::{BrushModel, Entity, ModelInstance};
 use std::sync::{Arc, atomic::Ordering};
 
 impl Gameplay {
-    fn check_capacity(&self, count: usize, limit: usize) -> Result<(), String> {
+    pub(super) fn check_capacity(&self, count: usize, limit: usize) -> Result<(), String> {
         if limit == 0 {
             return Ok(());
         }

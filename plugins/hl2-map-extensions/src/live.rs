@@ -1,11 +1,12 @@
 //! The set in use and how it changes while the game runs: a folder of descriptor and map files
-//! (or one map file of it) read again on the loading worker at the next map load, or one
-//! descriptor or map file pushed as JSON. It starts without map files, so maps stay as they are
-//! until one is loaded. A set that fails to parse or check is reported and the previous one kept.
+//! (or one map file of it) read again on the worker that next builds a map, or one descriptor or
+//! map file pushed as JSON. It starts without map files, so maps stay as they are until one is
+//! loaded. A set that fails to parse or check is reported and the previous one kept.
 
 use crate::format::{Descriptor, MapExtension};
-use crate::{Applied, DESCRIPTORS, Library, MAPS, MapExtensions};
+use crate::{Applied, DESCRIPTORS, ID, Library, MAPS, MapExtensions};
 use hl2_map_edit::baked::Lit;
+use modkit_core::{World, world_extension::WorldExtension};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
@@ -15,17 +16,39 @@ pub const DEFAULT_FOLDER: &str = "plugins/hl2-map-extensions";
 /// Largest file a folder load reads.
 const MAX_FILE_BYTES: u64 = 1 << 20;
 
+/// A map the extensions built, and the set it shows with its live edits.
+#[derive(Clone)]
+pub(crate) struct Shown {
+    name: (String, String),
+    pub(crate) library: Arc<Library>,
+    light: BTreeMap<u32, Vec<Lit>>,
+}
+
+/// Makes of a map what the running one shows, whatever the set in use is by now.
+impl WorldExtension for Shown {
+    fn id(&self) -> &str {
+        ID
+    }
+    fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
+        self.library.apply(game, map, world).edits
+    }
+}
+
 pub struct State {
     pub(crate) library: Arc<Library>,
     /// The folder the set comes from, if any; `None` for the built-in set or pushed edits.
     pub(crate) folder: Option<PathBuf>,
     /// The map files of the folder in use, by lower-case file name; `None` for all of them.
     pub(crate) only: Option<BTreeSet<String>>,
-    /// Read the folder again at the next map load.
+    /// Read the folder again when a map is next built.
     pub(crate) reread: bool,
     /// Lines for the console since it last asked.
     report: Vec<String>,
-    /// The game and map the last load extended, which `brush` commands edit.
+    /// The map on screen; changes to the set show once it is made from the new one.
+    pub(crate) shown: Option<Shown>,
+    /// Maps built on a worker that are not on screen yet, the newest last.
+    built: Vec<Shown>,
+    /// The game and map last built, which `brush` commands edit.
     pub(crate) last: Option<(String, String)>,
     /// The baked light of that map's lifted brushes, by placed brush id.
     pub(crate) light: BTreeMap<u32, Vec<Lit>>,
@@ -46,6 +69,8 @@ impl State {
             only: None,
             reread: false,
             report: Vec::new(),
+            shown: None,
+            built: Vec::new(),
             last: None,
             light: BTreeMap::new(),
             pending: None,
@@ -62,8 +87,8 @@ impl MapExtensions {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The set the next map load uses. Runs on the loading worker: writes a pending `edits`
-    /// file, then reads the folder if a reload asked for it.
+    /// The set a map is built from. Runs on a worker: writes a pending `edits` file, then reads
+    /// the folder if it is to be read again.
     pub(crate) fn current(&self) -> Arc<Library> {
         let (pending, folder, only) = {
             let mut state = self.state();
@@ -96,15 +121,27 @@ impl MapExtensions {
         state.library.clone()
     }
 
-    pub(crate) fn note_edits(&self, (game, map): (&str, &str), applied: Applied) {
+    pub(crate) fn note_edits(
+        &self,
+        (game, map): (&str, &str),
+        library: Arc<Library>,
+        applied: Applied,
+    ) {
         let Applied {
             edits,
             problems,
             light,
         } = applied;
         let mut state = self.state();
-        state.light = light;
-        state.last = Some((game.to_owned(), map.to_owned()));
+        let name = (game.to_owned(), map.to_owned());
+        state.light = light.clone();
+        state.last = Some(name.clone());
+        state.built.retain(|built| built.name != name);
+        state.built.push(Shown {
+            name,
+            library,
+            light,
+        });
         if edits > 0 {
             state
                 .report
@@ -113,14 +150,30 @@ impl MapExtensions {
         state.report.extend(problems);
     }
 
+    /// The map last built under this name is on screen now.
+    pub fn on_screen(&self, map: &str) {
+        let mut state = self.state();
+        let built = std::mem::take(&mut state.built).into_iter().rev();
+        let mut built = built.filter(|b| b.name.1.eq_ignore_ascii_case(map));
+        state.shown = built.next();
+        if let Some(shown) = state.shown.clone() {
+            (state.last, state.light) = (Some(shown.name), shown.light);
+        }
+    }
+
+    /// What the running map shows, to tell what a changed set changes on it.
+    pub fn shown(&self) -> Option<Arc<dyn WorldExtension>> {
+        let shown = self.state().shown.clone()?;
+        Some(Arc::new(shown))
+    }
+
     pub(crate) fn report(&self, line: String) {
         self.state().report.push(line);
     }
 
     /// Uses a map file alone, or every file of a folder (the last one, or [`DEFAULT_FOLDER`],
-    /// when given none), from the next map load on. A path that is not there and a map file
-    /// that does not parse are errors at once (no map reload for nothing); the set is read and
-    /// checked on the loading worker.
+    /// when given none), for the maps built from now on. A path that is not there and a map file
+    /// that does not parse are errors at once; the set is read and checked on the worker.
     pub fn load(&self, path: Option<&str>) -> Result<Loaded, String> {
         let file = path.map(Path::new).filter(|p| {
             let json = p.extension();
@@ -130,7 +183,7 @@ impl MapExtensions {
             let folder = path.map(PathBuf::from);
             let folder = folder.or_else(|| self.state().folder.clone());
             return Ok(Loaded {
-                line: self.read_at_next_load(folder, None)?,
+                line: self.read_next(folder, None)?,
                 map: None,
             });
         };
@@ -147,7 +200,7 @@ impl MapExtensions {
         };
         let only = BTreeSet::from([name.to_string_lossy().to_ascii_lowercase()]);
         Ok(Loaded {
-            line: self.read_at_next_load(Some(folder.to_owned()), Some(only))?,
+            line: self.read_next(Some(folder.to_owned()), Some(only))?,
             map: Some(parsed.map),
         })
     }
@@ -164,7 +217,7 @@ impl MapExtensions {
         Ok("map_ext: no map files loaded".to_owned())
     }
 
-    fn read_at_next_load(
+    fn read_next(
         &self,
         folder: Option<PathBuf>,
         only: Option<BTreeSet<String>>,
@@ -181,23 +234,20 @@ impl MapExtensions {
             Some(files) => files.iter().cloned().collect::<Vec<_>>().join(", ") + " of ",
             None => String::new(),
         };
-        let line = format!(
-            "map_ext: reading {what}{} at the next map load",
-            folder.display()
-        );
+        let line = format!("map_ext: reading {what}{}", folder.display());
         (state.folder, state.only) = (Some(folder), only);
         state.reread = true;
         Ok(line)
     }
 
-    /// Reads the files in use again at the next map load, or all of [`DEFAULT_FOLDER`] if
-    /// there is no folder yet (the built-in set only changes with a rebuild).
+    /// Reads the files in use again, or all of [`DEFAULT_FOLDER`] if there is no folder yet
+    /// (the built-in set only changes with a rebuild).
     pub fn reload(&self) -> Result<String, String> {
         let (folder, only) = {
             let state = self.state();
             (state.folder.clone(), state.only.clone())
         };
-        self.read_at_next_load(folder, only)
+        self.read_next(folder, only)
     }
 
     /// Loads the descriptors and map files built into the plugin.

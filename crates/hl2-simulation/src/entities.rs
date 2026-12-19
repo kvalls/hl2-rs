@@ -17,6 +17,7 @@ mod microphones;
 pub use microphones::Speaker;
 mod io;
 mod io_trace;
+mod late;
 pub use io_trace::IoTrace;
 mod movers;
 mod tick_flags;

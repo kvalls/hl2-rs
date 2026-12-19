@@ -110,6 +110,24 @@ pub(super) fn upload(world: &modkit_core::World, images: &mut Assets<Image>) -> 
 }
 
 impl LightmapPages {
+    /// Uploads pages the running map got, numbered after the ones it has.
+    pub(crate) fn append(&mut self, new: &[modkit_core::Lightmap], images: &mut Assets<Image>) {
+        for page in new {
+            self.handles.push(images.add(image(page)));
+            let bump = page.bump.as_deref();
+            let bump = bump.map(|b| images.add(bump_image(page.width, page.height, b)));
+            self.bump_handles.push(bump);
+        }
+    }
+
+    /// Lets go of pages no face shows; their numbers stay taken.
+    pub(crate) fn forget(&mut self, pages: &[usize]) {
+        for &page in pages {
+            self.handles[page] = Handle::default();
+            self.bump_handles[page] = None;
+        }
+    }
+
     pub(super) fn handles(&self) -> &[Handle<Image>] {
         &self.handles
     }

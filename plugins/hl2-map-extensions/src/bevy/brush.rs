@@ -1,9 +1,7 @@
 //! The `brush_*` commands in the game: commands resolved from the player's eye
-//! on the world on screen, edits checked against the installed materials, and commands that
-//! arrive while a map loads queued until it is in.
+//! on the world on screen, and edits checked against the installed materials.
 
 use super::Live;
-use crate::command::Op;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
@@ -18,25 +16,20 @@ const MATERIALS_LIMIT: usize = 40;
 pub(super) enum Done {
     /// Lines to print; nothing to reload.
     Report(Vec<String>),
-    /// Stored: reload in place, printing this line.
+    /// The set changed: print this line and make the running map match.
     Edited(String),
 }
 
 impl Live {
-    /// Runs a brush command now, or queues it while a map loads.
+    /// Runs a brush command on the map on screen.
     pub(super) fn brush(
         &mut self,
         context: &mut Context<'_>,
-        words: Vec<String>,
+        words: &[String],
     ) -> Result<Done, String> {
-        if context.simulation.loading {
-            let line = format!("brush: queued until the map is in: {}", words.join(" "));
-            self.queued.push_back(Op::Brush(words));
-            return Ok(Done::Report(vec![line]));
-        }
         let game = editable(context.simulation, context.gameplay.as_deref())
             .map_err(|why| format!("brush: {why}"))?;
-        let command = hl2_map_edit::command::parse(&words)?;
+        let command = hl2_map_edit::command::parse(words)?;
         let view = View {
             origin: context.simulation.eye(),
             direction: context.simulation.forward(),
@@ -76,25 +69,6 @@ impl Live {
                 }
             }
         }
-    }
-
-    /// The next queued command, once no map is loading. Called every frame.
-    pub(super) fn run_queued(&mut self, context: &mut Context<'_>) {
-        if context.simulation.loading {
-            return;
-        }
-        if std::mem::take(&mut self.reload_after_load) {
-            if let Some(ui) = context.console.as_deref_mut() {
-                self.reload_in_place(context.simulation, context.gameplay.as_deref(), ui);
-            }
-            return;
-        }
-        let done = match self.queued.pop_front() {
-            Some(Op::Brush(words)) => self.brush(context, words),
-            Some(Op::Undo) => self.undo(context),
-            _ => return,
-        };
-        self.finish(context, done);
     }
 
     /// Refuses an edit naming a material the installation does not have.
@@ -157,7 +131,7 @@ fn installed(vfs: &Vfs, material: &str) -> bool {
 }
 
 /// Whether the host draws a material only through what it builds with the map: water surfaces
-/// and `UnlitTwoTexture`. A map face painted with one shows after a reload.
+/// and `UnlitTwoTexture`. A map face painted with one shows after a load.
 fn built_at_load(vfs: &Vfs, material: &str) -> bool {
     let shader = |path: &str| {
         let data = vfs.read(path).ok()??;
@@ -195,8 +169,8 @@ fn editable<'a>(
     }
 }
 
-/// Applies an edit the live map takes without a reload (`hl2_map_edit::edit::apply_live`),
-/// the same way the next load will from the stored file; `None` for edits that need a reload.
+/// Applies an edit the live map takes at once (`hl2_map_edit::edit::apply_live`), the same way
+/// a load will from the stored file; `None` for edits the map is built again for.
 pub(super) fn live_edit(
     context: &mut Context<'_>,
     edit: &Edit,

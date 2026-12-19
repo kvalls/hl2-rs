@@ -307,10 +307,15 @@ impl Scene {
             Some((n, a)) => (n.trim(), Some(a.trim().to_owned())),
             None => (spec.trim(), None),
         };
-        let Some(parent) = world.entities.iter().position(|p| {
-            p.get("targetname")
-                .is_some_and(|t| t.eq_ignore_ascii_case(name))
-        }) else {
+        let named = |id: &usize| {
+            let own = world.entities[*id].get("targetname");
+            own.is_some_and(|t| t.eq_ignore_ascii_case(name))
+        };
+        // One that replaced a removed entity of its name comes after it.
+        let alive = |id: &usize| self.states.get(*id).is_some_and(|s| !s.killed);
+        let mut all = 0..world.entities.len();
+        let parent = all.clone().find(|id| alive(id) && named(id));
+        let Some(parent) = parent.or_else(|| all.find(named)) else {
             return;
         };
         // An NPC rides a train it is parented to (d1_trainstation_01's passengers on

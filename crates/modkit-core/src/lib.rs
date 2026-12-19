@@ -618,6 +618,7 @@ impl World {
         merge(&mut self.model_assets, loaded.model_assets);
         merge(&mut self.model_lods, loaded.model_lods);
         merge(&mut self.model_collision, loaded.model_collision);
+        merge(&mut self.model_surfaceprops, loaded.model_surfaceprops);
         merge(&mut self.rigs, loaded.rigs);
         merge(&mut self.illumination, loaded.illumination);
         merge(&mut self.model_physics, loaded.model_physics);

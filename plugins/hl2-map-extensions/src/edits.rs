@@ -1,18 +1,19 @@
 //! Brush edits made from the console: each `brush` command that changes the map's own brushes
 //! appends one edit to the map's `edits` file (`maps/<map>_edits.json` in the folder in use,
 //! the plugin's own by default), each one on a placed brush changes that brush's record there,
-//! and `undo` puts the file back as it was. An edit that needs a reload is written on the
-//! loading worker just before the folder is read again, so it is saved and shown by the same
-//! reload; one the live map already took is written at once. No other file is ever written.
+//! and `undo` puts the file back as it was. An edit the map is
+//! built again for is written on the worker just before the folder is read again, so one swap
+//! saves and shows it; one the live map already took is written at once. No other file is ever written.
 
-use crate::MapExtensions;
 use crate::format::{EDITS, MapExtension};
 use crate::live::{DEFAULT_FOLDER, State};
+use crate::{Library, MapExtensions};
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
 use hl2_map_edit::entity::Placed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Most `undo` steps kept.
 const HISTORY: usize = 64;
@@ -28,7 +29,7 @@ pub(crate) struct Step {
 pub struct Undone {
     pub line: String,
     /// The placed brushes the step changed, by id, as they are now (`None`: gone); `None` when
-    /// the step changed the map's own brushes, which takes a reload.
+    /// the step changed the map's own brushes, for which the map is built again.
     pub placed: Option<Vec<(u32, Option<Placed>)>>,
 }
 
@@ -244,8 +245,23 @@ impl State {
         write(path, text.as_deref()).map_err(bad)?;
         self.pending.take_if(|(pending, _)| pending == path);
         self.pushed.remove(&file.file_name());
-        let library = std::sync::Arc::make_mut(&mut self.library);
-        library.set_source(file, text.as_deref()).map_err(bad)
+        let shown = self.shown.as_mut().map(|shown| &mut shown.library);
+        let shared = shown
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(s, &self.library));
+        let set = |library: &mut Arc<Library>| {
+            Arc::make_mut(library)
+                .set_source(file, text.as_deref())
+                .map_err(bad)
+        };
+        set(&mut self.library)?;
+        // The running map has the change too.
+        match shown {
+            Some(shown) if shared => *shown = self.library.clone(),
+            Some(shown) => set(shown)?,
+            None => {}
+        }
+        Ok(())
     }
 }
 

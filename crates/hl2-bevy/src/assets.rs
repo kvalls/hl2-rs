@@ -2,6 +2,8 @@
 mod blend;
 pub(crate) mod cubemaps;
 mod decal_order;
+pub(crate) mod late_models;
+pub use late_models::prepare_model_with_options;
 pub(crate) mod detail;
 pub(crate) mod envmap_select;
 pub(crate) mod faces;
@@ -32,7 +34,6 @@ use modkit_core::World;
 use source_assets::{
     bsp::Bsp,
     keyvalues::{self, Entry, Value},
-    models,
     sky::UvTransform,
     vpk::{self, Vfs},
     vtf::{self, GpuImage, Image},
@@ -285,87 +286,6 @@ pub fn load_with_config(
 }
 /// [`load_with_config`] reporting its stages to `progress` (a console's loading dialog).
 pub use loading::load_with_progress;
-
-/// A model loaded after the map (late precache, DESIGN 14r part B): its world tables
-/// (`world`: one prop_physics instance through the map's model loader: mesh, rig,
-/// .phy solid/pieces, propdata, breaks, illumination), the materials not already
-/// loaded, and its studio hull.
-pub struct PreparedModel {
-    pub world: World,
-    pub materials: BTreeMap<String, MaterialData>,
-    pub hull: (glam::Vec3, glam::Vec3),
-    /// Its breakable gibs/chunks by render key (the map preloads these per prop).
-    pub gibs: BTreeMap<String, Vec<modkit_core::Surface>>,
-}
-/// Load a model on a worker thread with explicit video configuration and block-compression support.
-pub fn prepare_model_with_options(
-    vfs: &Vfs,
-    model: &str,
-    class: &str,
-    known: &std::collections::BTreeSet<String>,
-    config: &hl2_ui::config::Config,
-    allow_bc: bool,
-) -> Result<PreparedModel> {
-    let root_lod = config.video.root_lod();
-    let picmip = config.video.picmip();
-    let hdr = config.video.hdr.is_hdr();
-    let mut world = World {
-        entities: vec![modkit_core::Entity {
-            properties: vec![
-                ("classname".into(), class.into()),
-                ("model".into(), model.into()),
-            ],
-        }],
-        ..Default::default()
-    };
-    let report = models::append_models_lod(&mut world, vfs, root_lod);
-    if world.model_assets.is_empty() {
-        bail!("{model}: {}", report.errors.join("; "));
-    }
-    let _ = models::append_break_physics(&mut world, vfs);
-    let rig_failures = models::append_rigs(&mut world, vfs, &[]);
-    world.warnings.extend(rig_failures);
-    let hull = models::read_hull(vfs, model)?;
-    let mut gibs = BTreeMap::new();
-    for (path, skin) in crate::effects::gib_models(&world) {
-        match crate::effects::read_effect_model_lod(vfs, &path, skin, root_lod) {
-            Ok(surfaces) => {
-                gibs.insert(hl2_simulation::gibs::render_key(&path, skin), surfaces);
-            }
-            Err(e) => world.warnings.push(format!("{path}: {e:#}")),
-        }
-    }
-    let mut materials = BTreeMap::new();
-    let (mut cache, mut frames, mut decoded, mut errors) =
-        (BTreeMap::new(), BTreeMap::new(), 0usize, Vec::new());
-    let names: std::collections::BTreeSet<String> = world
-        .model_assets
-        .values()
-        .chain(gibs.values())
-        .flatten()
-        .map(|s| s.material.clone())
-        .filter(|m| !known.contains(m))
-        .collect();
-    for name in names {
-        let material = load_material(
-            vfs,
-            &name,
-            &mut cache,
-            &mut frames,
-            &mut decoded,
-            &mut errors,
-            (picmip, hdr, allow_bc),
-        );
-        materials.insert(name, material);
-    }
-    world.warnings.extend(errors);
-    Ok(PreparedModel {
-        world,
-        materials,
-        hull,
-        gibs,
-    })
-}
 
 /// BSP surfedges retain clockwise triangles, but vmdl's Strip::indices already
 /// reverses model triangles to CCW. Normalize BSP render copies before static
@@ -810,6 +730,7 @@ pub(crate) fn load_material(
         );
         return material;
     }
+    material.water = water::Water::parse(&definition);
     let image = (|| -> Result<(String, Arc<GpuImage>)> {
         let base = definition
             .properties

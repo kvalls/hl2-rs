@@ -279,8 +279,8 @@ impl Library {
 }
 
 /// The plugin's contributor. The game starts with [`MapExtensions::unloaded`], which changes no
-/// map; the `map_ext` command loads map files while the game runs (see `live`), and the next
-/// load of a map uses the current set.
+/// map; the `map_ext` command loads map files while the game runs (see `live`), and the running
+/// map follows.
 pub struct MapExtensions {
     state: std::sync::Mutex<live::State>,
 }
@@ -302,15 +302,18 @@ impl MapExtensions {
     }
 }
 
+/// The contributor's id.
+const ID: &str = "hl2-map-extensions";
+
 impl WorldExtension for MapExtensions {
     fn id(&self) -> &str {
-        "hl2-map-extensions"
+        ID
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
         let library = self.current();
         let applied = library.apply(game, map, world);
         let edits = applied.edits;
-        self.note_edits((game, map), applied);
+        self.note_edits((game, map), library, applied);
         edits
     }
 }

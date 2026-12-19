@@ -258,6 +258,12 @@ pub(super) fn add_presentation_systems(app: &mut App) {
 fn add_runtime_entity_systems(app: &mut App) {
     app.add_systems(
         PostUpdate,
+        crate::world_swap::poll
+            .run_if(resource_exists::<crate::world_swap::WorldSwaps>)
+            .before(crate::runtime_materials::poll),
+    )
+    .add_systems(
+        PostUpdate,
         crate::runtime_materials::poll
             .run_if(resource_exists::<crate::runtime_materials::RuntimeMaterials>)
             .before(rendering::refresh_world_draws)

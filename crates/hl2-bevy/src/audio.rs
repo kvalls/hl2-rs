@@ -74,7 +74,7 @@ pub(crate) mod deferred;
 #[cfg(test)]
 mod deferred_tests;
 pub(crate) mod late;
-mod preparation;
+pub(crate) mod preparation;
 pub(crate) mod reuse;
 #[derive(Resource)]
 pub struct Audio {
