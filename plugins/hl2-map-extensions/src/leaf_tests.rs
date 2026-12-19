@@ -1,8 +1,10 @@
 //! Moving leaves: which way they slide and tilt on every wall, what a layout may not ask of
 //! them, how they are built and how they are lit.
 
+use crate::geometry::Aabb;
 use crate::{DESCRIPTORS, MapExtensions};
 use glam::{EulerRot, Quat, Vec3};
+use hl2_map_edit::brush::{self, Sides, Texture};
 use modkit_core::world_extension::WorldExtension;
 use modkit_core::{BrushModel, Entity, World};
 
@@ -152,6 +154,50 @@ fn a_leaf_in_a_facade_moves_as_seen_from_the_room() {
     // About +y, backwards: the top goes to -x, into the room.
     let flags: u32 = sash.get("spawnflags").unwrap().parse().unwrap();
     assert_eq!(flags & (2 | 64 | 128), 2 | 128);
+}
+
+/// A facade's `leaf` fills the windows painted on its texture, at their size. On a face that
+/// repeats the texture three times, the box picks the middle one, and the wall keeps its
+/// material.
+#[test]
+fn a_facade_leaf_takes_the_size_of_the_painted_window() {
+    let map = |extra: &str| {
+        format!(
+            r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
+              "facades": [{{ "facade_id": "f", "material": "wall", "normal": "+x", {extra}
+                "texture_px": [512, 512], "openings_px": [[128, 64, 384, 448]],
+                "face_box": [[-1, 128, 0], [1, 256, 128]], "cut_brushes": [[[-16, 0, 0], [0, 384, 128]]] }}],
+              "storeys": [{{ "z": [0, 128], "rooms": [{{ "room_id": "a", "min": [-216, 100], "max": [-16, 300] }}] }}] }}] }}"#
+        )
+    };
+    let mut world = World::default();
+    let wall = Aabb {
+        min: Vec3::new(-16., 0., 0.),
+        max: Vec3::new(0., 384., 128.),
+    };
+    let texture = Texture::default();
+    brush::add(&mut world, wall, &Sides::all("brick/wall", texture), 1);
+    let sash = r#""leaf": "window.tilting.narrow.sash","#;
+    let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(sash)]).unwrap();
+    extensions.extend("hl2", "m", &mut world);
+    let of = |class: &str| world.entities.iter().filter(|e| e.class() == class).count();
+    assert_eq!((of("func_brush"), of("func_door_rotating")), (1, 1));
+    // The painted window is 64 × 96, 16 above the ground: the frame fills it, the sash what
+    // the frame leaves.
+    let (frame, casing) = leaf(&world, "func_brush");
+    assert_eq!(casing.maxs - casing.mins, Vec3::new(8., 64., 96.));
+    assert_eq!(frame.get("origin"), Some("-8 192 64"));
+    let (entity, model) = leaf(&world, "func_door_rotating");
+    assert_eq!(model.maxs - model.mins, Vec3::new(2., 60., 92.));
+    assert_eq!(entity.get("origin"), Some("-8 192 18"));
+    assert!(world.surfaces.iter().any(|s| s.material == "brick/wall"));
+
+    let refused = |extra: &str| MapExtensions::parse(DESCRIPTORS, &[&map(extra)]).is_err();
+    assert!(refused(r#""leaf": "nope","#));
+    assert!(refused(r#""leaf": "door.sliding.leaf","#));
+    assert!(refused(
+        r#""leaf": "window.tilting.sash", "glass": "glass.window","#
+    ));
 }
 
 /// A sash is four solid bars around a pane one can see and not walk through.

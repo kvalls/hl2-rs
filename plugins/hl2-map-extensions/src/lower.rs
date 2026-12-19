@@ -5,7 +5,7 @@
 //! (`station_west/ground/hall/wall_max_x/openings/0`).
 
 use crate::Catalog;
-use crate::format::Facade;
+use crate::format::{Facade, Motion};
 use crate::geometry::Facing;
 use crate::layout::{self, SIDES, Style};
 use crate::plan::{self, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
@@ -77,6 +77,15 @@ fn facade(f: &Facade, catalog: &Catalog) -> Result<(), String> {
         catalog
             .glass(glass)
             .ok_or(format!("unknown glass {glass}"))?;
+    }
+    if let Some(leaf) = &f.leaf {
+        let kit = catalog.leaf(leaf).ok_or(format!("unknown leaf {leaf}"))?;
+        if f.glass.is_some() {
+            return Err("glass and leaf both fill its openings".to_owned());
+        }
+        if matches!(kit.motion, Motion::Slide(_)) {
+            return Err(format!("{leaf} slides: place it in a room's wall"));
+        }
     }
     if let Some(panel) = &f.panel {
         catalog

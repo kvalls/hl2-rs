@@ -22,6 +22,14 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
+    /// The frame of openings cut `depth` through a facade: the room is behind it.
+    fn in_facade(facing: Facing, depth: (f32, f32)) -> Self {
+        Self {
+            facing,
+            depth_mid: (depth.0 + depth.1) / 2.,
+            inward: -facing.sign,
+        }
+    }
     /// The way into the room that lists the opening.
     pub(crate) fn room(&self) -> Facing {
         Facing {
@@ -61,11 +69,7 @@ pub fn place(
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let frame = Frame {
-        facing,
-        depth_mid: (depth.0 + depth.1) / 2.,
-        inward: -facing.sign,
-    };
+    let frame = Frame::in_facade(facing, depth);
     let mut placed = 0;
     for (n, slot) in facade.placed.iter().enumerate() {
         let name = format!("{}_{n}", facade.id);
@@ -211,20 +215,41 @@ pub(crate) fn spawn_model(
 }
 
 /// Fills every recognized opening of `facade` (`holes`, tangent-plane rectangles) with a pane
-/// of its `glass` sized to the hole; the facade texture's painted frame stays around it.
+/// of its `glass` or its moving `leaf`, sized to the hole; the facade texture's painted frame
+/// stays around it.
 pub fn glaze(
     facade: &Facade,
     (facing, depth, holes): (Facing, (f32, f32), &[Rect]),
     catalog: &Catalog,
     world: &mut World,
+    leaves: &mut Vec<Leaf>,
 ) -> usize {
+    let frame = Frame::in_facade(facing, depth);
+    if let Some(kit) = facade.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
+        let before = leaves.len();
+        for (n, hole) in holes.iter().enumerate() {
+            let size = hole.max - hole.min;
+            let opening = Opening {
+                id: kit.id.clone(),
+                width: size.x,
+                height: size.y,
+                entities: Vec::new(),
+                glass: None,
+                leaf: None,
+            };
+            let slot = PlacedOpening {
+                opening: kit.id.clone(),
+                at: [hole.min.x + size.x / 2., hole.min.y],
+                slide: None,
+            };
+            let name = format!("{}_window_{n}", facade.id);
+            let added = leaf::add(kit, (&slot, &opening), (&frame, &name), catalog, world);
+            leaves.extend(added);
+        }
+        return leaves.len() - before;
+    }
     let Some(kit) = facade.glass.as_deref().and_then(|g| catalog.glass(g)) else {
         return 0;
-    };
-    let frame = Frame {
-        facing,
-        depth_mid: (depth.0 + depth.1) / 2.,
-        inward: -facing.sign,
     };
     let (a, b) = facing.tangents();
     for (n, hole) in holes.iter().enumerate() {

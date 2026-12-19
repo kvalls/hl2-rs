@@ -49,7 +49,8 @@ fn apply_building(building: &Building, catalog: &Catalog, world: &mut World) -> 
         let site = (cut.facing, cut.depth);
         edits += crate::placed::place(facade, site, catalog, world, &mut leaves);
         let recognized = &cut.holes[..cut.recognized];
-        edits += crate::placed::glaze(facade, (cut.facing, cut.depth, recognized), catalog, world);
+        let site = (cut.facing, cut.depth, recognized);
+        edits += crate::placed::glaze(facade, site, catalog, world, &mut leaves);
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
         for &hole in &cut.holes {
@@ -156,7 +157,8 @@ fn plan_cut(facade: &Facade, catalog: &Catalog, world: &World) -> Option<Cut> {
     })
 }
 
-/// Maps the facade's pixel openings to tangent-plane rectangles through the face's own UVs.
+/// Maps the facade's pixel openings to tangent-plane rectangles through the face's own UVs. The
+/// face may reach out of the facade's box: only the openings inside it count.
 fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect> {
     let (Some(texture_px), false) = (facade.texture_px, facade.openings_px.is_empty()) else {
         return Vec::new();
@@ -169,8 +171,14 @@ fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect>
         .iter()
         .filter(|s| matches(&s.material, &facade.material))
     {
-        for t in planar_triangles(surface, region, facing) {
-            corners.extend((0..3).map(|k| &surface.vertices[surface.indices[t * 3 + k] as usize]));
+        for t in surface.indices.as_chunks::<3>().0 {
+            let tri = t.map(|i| &surface.vertices[i as usize]);
+            let p = tri.map(|v| v.position);
+            let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+            let flat = hi[facing.axis] - lo[facing.axis] < 0.5;
+            if flat && lo.cmplt(region.max).all() && hi.cmpgt(region.min).all() {
+                corners.extend(tri);
+            }
         }
     }
     let (Some(v0), Some(v1), Some(v2)) = (corners.first(), corners.get(1), corners.get(2)) else {
@@ -194,6 +202,10 @@ fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect>
         (lo.min(v.uv), hi.max(v.uv))
     });
     let size = Vec2::from_array(texture_px);
+    let inside = |r: &Rect| {
+        (r.min.x >= region.min[a] && r.max.x <= region.max[a])
+            && (r.min.y >= region.min[b] && r.max.y <= region.max[b])
+    };
     let mut holes = Vec::new();
     for px in &facade.openings_px {
         let (o0, o1) = (
@@ -207,10 +219,11 @@ fn recognized_holes(facade: &Facade, facing: Facing, world: &World) -> Vec<Rect>
                 let (u0, u1) = (o0 + k, o1 + k);
                 if u0.cmpge(lo - 1e-3).all() && u1.cmple(hi + 1e-3).all() {
                     let (p0, p1) = (to_plane(u0), to_plane(u1));
-                    holes.push(Rect {
+                    let hole = Rect {
                         min: p0.min(p1),
                         max: p0.max(p1),
-                    });
+                    };
+                    holes.extend(inside(&hole).then_some(hole));
                 }
             }
         }

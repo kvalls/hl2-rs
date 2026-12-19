@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — A tilting window as large as the one painted on the wall
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: a facade's `leaf` fills its recognized windows with a tilting one of their size, as `glass` does with a pane. `face_box` may cover part of a longer face, and only the windows inside it count. `window.tilting.narrow.sash` has slimmer bars. The plaza map uses it in the second upstairs room (34 × 97 units); the wall keeps its material.
+- Why — Owner: a tilting window in that room, the size of the facade's window, with the original facade material.
+- Tested how — Unit test on a face that repeats the texture three times: one window, frame and sash sizes, wall material kept, wrong leaves refused. On d1_trainstation_02: background captures from the room and the street, and a scripted Use press opens and closes it. No warnings.
+- Result — 19.31 ms mean in the room (Apple M1 Pro, Metal, background, 5 s), as the other views.
+
 ## 2026-12-19 — The plaza building uses the new doors, window and panels
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -26,6 +26,16 @@
           "normal": "+x",
           "cut_brushes": [[[-3104, -912, 0], [-3072, -768, 64]], [[-3088, -912, 64], [-3072, -784, 192]]],
           "cut_materials": ["building_template/building_trainstation_template002j"]
+        },
+        {
+          "facade_id": "station_west_side2",
+          "material": "building_template/building_trainstation_template002b",
+          "face_box": [[-3088, -1056, 192], [-3088, -928, 320]],
+          "normal": "+x",
+          "texture_px": [512, 512],
+          "openings_px": [[188, 82, 324, 471]],
+          "cut_brushes": [[[-3104, -1312, 192], [-3088, -928, 320]]],
+          "leaf": "window.tilting.narrow.sash"
         }
       ],
       "storeys": [

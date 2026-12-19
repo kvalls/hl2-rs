@@ -308,7 +308,7 @@ pub struct Facade {
     pub id: String,
     /// Material of the face (a map's cubemap-patched copy matches by its base name).
     pub material: String,
-    /// Box enclosing the face.
+    /// Box enclosing the face, or the part of it whose recognized openings are meant.
     pub face_box: Bounds,
     /// Outward axis of the face: `+x`, `-x`, `+y`, `-y`.
     pub normal: String,
@@ -333,6 +333,9 @@ pub struct Facade {
     /// Glass descriptor filling every recognized opening (`openings_px`).
     #[serde(default)]
     pub glass: Option<String>,
+    /// Leaf descriptor, one that tilts, filling every recognized opening instead of glass.
+    #[serde(default)]
+    pub leaf: Option<String>,
     /// Panel the face is repainted with, around its openings (the map's own material if unset).
     #[serde(default)]
     pub panel: Option<String>,

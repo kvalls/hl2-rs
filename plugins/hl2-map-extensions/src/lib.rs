@@ -63,6 +63,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/door.sliding.leaf.json"),
     include_str!("../entities/window.tilting.json"),
     include_str!("../entities/window.tilting.sash.json"),
+    include_str!("../entities/window.tilting.narrow.sash.json"),
     include_str!("../entities/trim.metal.json"),
     include_str!("../entities/trim.wood.json"),
     include_str!("../entities/trim.painted.json"),
