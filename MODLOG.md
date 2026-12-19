@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: openings set their size and depth
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: `width` and `height` work on every opening built to size, and `depth` on all of them (from the face an opening is listed on to the middle of the door or window; mid-wall if unset).
+- Why — Owner request.
+- Tested how — Unit tests: a sliding door of its own size and depth on all four walls, a framed window at its own depth behind a facade, and the refusals (models resized, a depth out of the wall, a sliding leaf that would leave it).
+- Still broken or not tested — Openings with models (`door.plain`, `door.frosted`, `window.wood`) keep their size.
+
 ## 2026-12-19 — Map extensions: rooms are hollowed out of the map's brushes
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

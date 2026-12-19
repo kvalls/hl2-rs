@@ -171,9 +171,13 @@ pub struct WallOpening {
     pub x: f32,
     #[serde(default)]
     pub y: f32,
-    /// Its size, for a descriptor that has none.
+    /// Its size, the hole's: the descriptor's if unset. What is built to size (glass, a leaf and its
+    /// frame) follows it; a model cannot, so an opening with one keeps the descriptor's.
     pub width: Option<f32>,
     pub height: Option<f32>,
+    /// How deep in the wall the middle of the door or window stands, from the face it is listed on;
+    /// halfway through if unset.
+    pub depth: Option<f32>,
     pub to: Option<String>,
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
     /// unset).

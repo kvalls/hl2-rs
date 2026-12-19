@@ -323,6 +323,7 @@ fn interior_door(
     let frame = Frame {
         facing: Facing { axis, sign: -sign },
         depth_mid: (near + far) / 2.,
+        face: near,
         inward: -sign,
         front: listed.facing,
     };
@@ -330,6 +331,7 @@ fn interior_door(
         opening: door.opening.clone(),
         at: [door.at, bottom],
         slide: door.slide,
+        depth: door.depth,
     };
     5 + place_opening(&slot, (&frame, &name), catalog, world, leaves)
 }

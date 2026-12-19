@@ -97,6 +97,40 @@ fn a_door_slides_the_way_seen_from_the_room_that_lists_it() {
     }
 }
 
+/// A leaf takes the width and height its opening gives, and stands `depth` into the wall from the
+/// face it is listed on, which the hole in the wall follows.
+#[test]
+fn an_opening_sets_its_size_and_depth() {
+    for (wall, out, left) in WALLS {
+        let opening = r#"{ "opening": "door.sliding", "x": 100, "width": 64, "height": 96, "depth": 3, "to": "b" }"#;
+        let world = built(wall, out, opening);
+        let (entity, model) = leaf(&world, "func_door");
+        let size = model.maxs - model.mins;
+        let expected = out.abs() * 4. + left.abs() * 64. + Vec3::Z * 96.;
+        assert!(size.distance(expected) < 1e-3, "{wall}: {size}");
+        // 132 is the middle of a door that starts 100 from the left end of the 256-unit wall.
+        let centre = Vec3::new(128., 128., 48.) + out * 131. + left * (128. - 132.);
+        let origin = format!("{} {} {}", centre.x, centre.y, centre.z);
+        assert_eq!(entity.get("origin").unwrap(), origin, "{wall}");
+    }
+    // From the street the same depth is behind the facade's face.
+    let rooms = r#"[{ "room_id": "a", "min": [-216, 0], "max": [-16, 256] }]"#;
+    let window = r#"{ "opening": "window.wood", "x": 32, "y": 16, "depth": 5, "to": "a" }"#;
+    let map = facade(window, 256, rooms);
+    let mut world = World::default();
+    let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]).unwrap();
+    extensions.extend("hl2", "m", &mut world);
+    let (glass, _) = leaf(&world, "func_breakable");
+    assert!(glass.get("origin").unwrap().starts_with("-5 "));
+    // A leaf that slides has to stay inside the 8-unit wall.
+    let shallow = r#"[{ "opening": "door.sliding", "x": 100, "depth": 1, "to": "b" }]"#;
+    let map = self::rooms("wall_max_x", Vec3::X, shallow);
+    let Err(e) = MapExtensions::parse(DESCRIPTORS, &[&map]) else {
+        panic!("accepted");
+    };
+    assert!(e.contains("only from 2 to 6"), "{e}");
+}
+
 #[test]
 fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
     for (wall, out, _) in WALLS {
@@ -207,8 +241,15 @@ fn a_leaf_takes_the_size_the_file_gives() {
     assert!(e.contains("needs a width and a height"), "{e}");
     let e = refused(r#""width": 64"#, r#""width": 8"#);
     assert!(e.contains("does not fit 8 by 96"), "{e}");
-    let e = refused("window.tilting.narrow.sash", "window.tilting");
-    assert!(e.contains("has its own size, 56 wide and 64 high"), "{e}");
+    let e = refused("window.tilting.narrow.sash", "door.plain");
+    assert!(
+        e.contains("models, which keep their size: 48 wide and 108 high"),
+        "{e}"
+    );
+    for depth in ["-1", "17"] {
+        let e = refused(r#""y": 16"#, &format!(r#""y": 16, "depth": {depth}"#));
+        assert!(e.contains("is not in the wall, 16 units thick"), "{e}");
+    }
 }
 
 /// A sash is four solid bars around a pane one can see and not walk through.

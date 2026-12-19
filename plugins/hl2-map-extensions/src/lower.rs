@@ -5,7 +5,7 @@
 //! (`station_west/ground/hall/wall_max_x/openings/0`).
 
 use crate::Catalog;
-use crate::format::Opening;
+use crate::format::{Motion, Opening};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{self, SIDES, Style, WallOpening};
 use crate::plan::{self, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
@@ -109,6 +109,7 @@ fn facade(
                 "the wall of {to} is not in line with the other rooms'; list it on a facade of its own"
             )));
         }
+        stands_in(opening, &kit, (face - plane).abs(), catalog).map_err(error)?;
         inner = Some(plane);
         placed.push(slot(kit, rect, opening));
     }
@@ -182,18 +183,24 @@ pub(crate) fn room_named<'a>(
     rooms.find(|(_, r)| r.id == id)
 }
 
-/// What an opening places, with its size: an `opening` descriptor, or one of glass or a leaf
-/// alone at the size the file gives.
+/// What an opening places, with its size: an `opening` descriptor, at its own size or the one the
+/// file gives, or one of glass or a leaf alone at the file's.
 pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String> {
     let id = &o.opening;
-    if let Some(kit) = catalog.opening(id) {
-        return match (o.width, o.height) {
-            (None, None) => Ok(kit.clone()),
-            _ => Err(format!(
-                "{id} has its own size, {} wide and {} high",
-                kit.width, kit.height
-            )),
+    if let Some(own) = catalog.opening(id) {
+        let kit = Opening {
+            width: o.width.unwrap_or(own.width),
+            height: o.height.unwrap_or(own.height),
+            ..own.clone()
         };
+        if (kit.width, kit.height) != (own.width, own.height) && !own.entities.is_empty() {
+            return Err(format!(
+                "{id} is made of models, which keep their size: {} wide and {} high",
+                own.width, own.height
+            ));
+        }
+        holds_frame(&kit, catalog)?;
+        return Ok(kit);
     }
     let (glass, leaf) = (catalog.glass(id), catalog.leaf(id));
     if glass.is_none() && leaf.is_none() {
@@ -202,20 +209,52 @@ pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String>
     let (Some(width), Some(height)) = (o.width, o.height) else {
         return Err(format!("{id} needs a width and a height"));
     };
-    let frame = leaf.map_or(0., |l| {
-        let casing = l.casing.as_ref().map_or(0., |c| c.width);
-        casing + l.pane.as_ref().map_or(0., |p| p.frame)
-    });
-    if width.min(height) <= 2. * frame {
-        return Err(format!("{id} does not fit {width} by {height}"));
-    }
-    Ok(Opening {
+    let kit = Opening {
         id: id.clone(),
         width,
         height,
         entities: Vec::new(),
         glass: glass.map(|_| id.clone()),
         leaf: leaf.map(|_| id.clone()),
+    };
+    holds_frame(&kit, catalog)?;
+    Ok(kit)
+}
+
+/// An opening has room for its leaf's frame and some glass or wood inside it.
+fn holds_frame(kit: &Opening, catalog: &Catalog) -> Result<(), String> {
+    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+    let frame = leaf.map_or(0., |l| {
+        let casing = l.casing.as_ref().map_or(0., |c| c.width);
+        casing + l.pane.as_ref().map_or(0., |p| p.frame)
+    });
+    if kit.width.min(kit.height) <= 2. * frame {
+        return Err(format!(
+            "{} does not fit {} by {}",
+            kit.id, kit.width, kit.height
+        ));
+    }
+    Ok(())
+}
+
+/// An opening's `depth` is inside its wall, `thick` units through, and a leaf that slides into
+/// the wall does not show on either face of it.
+fn stands_in(o: &WallOpening, kit: &Opening, thick: f32, catalog: &Catalog) -> Result<(), String> {
+    let Some(depth) = o.depth else {
+        return Ok(());
+    };
+    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+    let hidden = leaf.filter(|l| matches!(l.motion, Motion::Slide(_)));
+    let half = hidden.map_or(0., |l| l.thickness / 2.);
+    if (half..=thick - half).contains(&depth) {
+        return Ok(());
+    }
+    Err(match hidden {
+        Some(_) => format!(
+            "depth {depth}: its leaf slides into the {thick}-unit wall only from {half} to {}",
+            thick - half
+        ),
+        None => format!("depth {depth} is not in the wall, {thick} units thick"),
     })
 }
 
@@ -246,6 +285,7 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
         at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
         opening,
         slide: listed.slide,
+        depth: listed.depth,
     }
 }
 
@@ -419,7 +459,8 @@ fn lower_opening(
     let to = opening.to.as_ref();
     let to = to.ok_or("it needs `to`, the room behind it; a street door goes on a facade")?;
     let other = storey.rooms.iter().find(|r| &r.id == to);
-    joins(wall, other.ok_or(format!("unknown room {to}"))?, rect)?;
+    let gap = joins(wall, other.ok_or(format!("unknown room {to}"))?, rect)?;
+    stands_in(opening, &kit, gap, catalog)?;
     let placed = slot(kit, rect, opening);
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
@@ -428,12 +469,14 @@ fn lower_opening(
         at: placed.at[0],
         sill: opening.y,
         slide: opening.slide,
+        depth: opening.depth,
     });
     Ok(())
 }
 
-/// The room across the wall faces it within the joining gap and spans the opening.
-fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<(), String> {
+/// The room across the wall faces it within the joining gap and spans the opening; returns the
+/// gap, the wall's thickness.
+fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<f32, String> {
     let facing = wall.facing();
     let (axis, along) = (facing.axis, 1 - facing.axis);
     let gap = if facing.sign > 0. {
@@ -443,7 +486,7 @@ fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<(), String>
     };
     let spans = other.min[along] <= rect.min.x && rect.max.x <= other.max[along];
     if (0. ..=MAX_GAP).contains(&gap) && spans {
-        Ok(())
+        Ok(gap)
     } else {
         Err(format!("{} is not across this wall", other.id))
     }

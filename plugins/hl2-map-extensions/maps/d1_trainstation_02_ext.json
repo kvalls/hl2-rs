@@ -22,7 +22,8 @@
           "height": 448,
           "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
-            // "to" is the room behind. Width and height only where the opening has no size of its own.
+            // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
+            // its own), and "depth" from this face to the middle of the door or window (default: mid-wall).
             { "opening": "door.plain", "x": 8, "to": "hall" },
             { "opening": "window.tilting", "x": 65, "y": 72, "to": "hall" },
             { "opening": "glass.window", "x": 47, "y": 202.25, "width": 34, "height": 97.25, "to": "front" },

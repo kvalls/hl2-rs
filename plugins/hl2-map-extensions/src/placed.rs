@@ -15,7 +15,10 @@ const SOLID: u32 = 1;
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
     pub(crate) facing: Facing,
+    /// Where what is placed stands across the wall: its middle at first.
     pub(crate) depth_mid: f32,
+    /// The plane of the wall's face on the side it is listed from.
+    pub(crate) face: f32,
     /// The sign of the way into the room that lists the opening: `facing`'s between rooms,
     /// the other one on a facade.
     pub(crate) inward: f32,
@@ -30,6 +33,11 @@ impl Frame {
         Self {
             facing,
             depth_mid: (depth.0 + depth.1) / 2.,
+            face: if facing.sign > 0. {
+                depth.0.max(depth.1)
+            } else {
+                depth.0.min(depth.1)
+            },
             inward: -facing.sign,
             front: facing,
         }
@@ -39,6 +47,14 @@ impl Frame {
         Facing {
             axis: self.facing.axis,
             sign: self.inward,
+        }
+    }
+    /// The frame of one opening: at its own depth if it has one.
+    fn at_depth_of(&self, slot: &PlacedOpening) -> Self {
+        let own = slot.depth.map(|d| self.face - d * self.front.sign);
+        Self {
+            depth_mid: own.unwrap_or(self.depth_mid),
+            ..*self
         }
     }
     /// A point `along` the opening from its first edge, `up` from the sill, `out` from mid-depth.
@@ -85,6 +101,7 @@ pub(crate) fn place_opening(
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
+    let frame = &frame.at_depth_of(slot);
     let opening = &slot.opening;
     let mut placed = 0;
     for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {

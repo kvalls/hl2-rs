@@ -73,6 +73,7 @@ pub struct InteriorDoor {
     pub at: f32,
     pub sill: f32,
     pub slide: Option<Slide>,
+    pub depth: Option<f32>,
 }
 
 /// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
@@ -83,6 +84,8 @@ pub struct PlacedOpening {
     pub at: [f32; 2],
     /// Which way its leaf slides, if not the descriptor's.
     pub slide: Option<Slide>,
+    /// How deep it stands in the wall from the face it is listed on; in the middle if unset.
+    pub depth: Option<f32>,
 }
 
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's
