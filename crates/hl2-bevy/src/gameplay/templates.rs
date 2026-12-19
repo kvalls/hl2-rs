@@ -2,7 +2,7 @@
 use super::Gameplay;
 use glam::Vec3;
 use hl2_simulation::{ai::spawn, physics::Physics};
-use modkit_core::{Entity, ModelInstance};
+use modkit_core::{BrushModel, Entity, ModelInstance};
 use std::sync::{Arc, atomic::Ordering};
 
 impl Gameplay {
@@ -125,7 +125,7 @@ impl Gameplay {
     /// gets. Returns the entity id.
     pub fn insert_brush_entity(
         &mut self,
-        mut model: modkit_core::BrushModel,
+        mut model: BrushModel,
         mut entity: Entity,
         physics: &mut Physics,
     ) -> Result<usize, String> {
@@ -162,10 +162,9 @@ impl Gameplay {
         Ok(())
     }
 
-    /// Puts a brush entity, a map's or a runtime one, at a new origin and/or Source angles (pitch, yaw,
-    /// roll in degrees) now:
-    /// traces meet it there at once and the next frame draws it there. A simulated physics
-    /// object's body moves with its velocity kept.
+    /// Puts a brush entity, a map's or a runtime one, at a new origin and/or Source angles
+    /// (pitch, yaw, roll in degrees) now: traces meet it there at once and the next frame
+    /// draws it there. A simulated physics object's body moves with its velocity kept.
     pub fn place_brush_entity(
         &mut self,
         id: usize,
@@ -185,6 +184,48 @@ impl Gameplay {
         physics.teleport_body(id, state.origin, Some(state.rotation));
         physics.set_entity(id, state.origin, state.rotation, state.collides());
         physics.refresh_entity_queries();
+        Ok(())
+    }
+
+    /// Gives a brush entity placed after the map loaded (`insert_brush_entity`) the shape
+    /// `reshape` makes of its model (surfaces and brushes local to its origin, wound as a
+    /// decoded map's; the old ones it reads are wound for rendering): collision changes now
+    /// and the next frame draws it, at the same pose. The map's own brush entities are
+    /// refused, as their baked light and other load-time data would not follow.
+    pub fn reshape_brush_entity(
+        &mut self,
+        id: usize,
+        physics: &mut Physics,
+        reshape: impl FnOnce(&BrushModel) -> Result<BrushModel, String>,
+    ) -> Result<(), String> {
+        self.check_brush_entity(id)?;
+        let name = self.world.entities[id].get("model").unwrap_or_default();
+        let models = &self.world.brush_models;
+        let model = models.iter().position(|m| name == format!("*{}", m.id));
+        let sharing = self.world.entities.iter();
+        let sharing = sharing.filter(|e| e.get("model") == Some(name)).count();
+        // A runtime copy of a map entity shares the map's model.
+        let model = model
+            .filter(|_| self.runtime_entities.contains(&id) && sharing == 1)
+            .ok_or_else(|| format!("entity {id} is not a brush placed after the map loaded"))?;
+        if physics.dynamic.contains_key(&id) {
+            return Err(format!("entity {id} is a simulated physics object"));
+        }
+        let mut shape = reshape(&models[model])?;
+        shape.id = models[model].id;
+        crate::assets::render_winding(shape.surfaces.iter_mut());
+        if Arc::strong_count(&self.world) > 1 {
+            self.world_copies += 1;
+        }
+        Arc::make_mut(&mut self.world).brush_models[model] = shape;
+        physics.remove_brush_entity(id);
+        physics.add_brush_entity(&self.world, id);
+        let state = &self.scene.states[id];
+        physics.set_entity(id, state.origin, state.rotation, state.collides());
+        physics.refresh_entity_queries();
+        if !self.brush_reshapes.contains(&id) {
+            self.brush_reshapes.push(id);
+        }
         Ok(())
     }
 
@@ -461,6 +502,101 @@ mod tests {
         assert!((origin - to).length() < 0.01, "{origin}");
         assert!((rotation * Vec3::X - Vec3::Y).length() < 0.01, "{rotation}");
         assert!((game.scene.states[0].origin - to).length() < 0.01);
+    }
+
+    /// A placed brush takes its new shape at its current pose at once; a refused shape, the
+    /// map's own brush entities and a model two entities share are left as they were.
+    #[test]
+    fn a_placed_brush_is_reshaped_where_it_stands() {
+        let cube = |half: Vec3| modkit_core::BrushModel {
+            id: 1,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+            mins: -half,
+            maxs: half,
+        };
+        let retail = &[("classname", "func_brush"), ("model", "*1")];
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![entity(retail)],
+            brush_models: vec![cube(Vec3::ONE)],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        let placed = entity(&[("classname", "func_brush"), ("origin", "100 0 0")]);
+        let id = game
+            .insert_brush_entity(cube(Vec3::splat(16.)), placed.clone(), &mut physics)
+            .unwrap();
+        let (to, turn) = (Vec3::X * 300., Vec3::new(0., 90., 0.));
+        game.place_brush_entity(id, Some(to), Some(turn), &mut physics)
+            .unwrap();
+        let hit = |p: &Physics, y: f32| {
+            let hit = p.projectile_ray(Vec3::new(50., y, 0.), Vec3::new(400., y, 0.), &[]);
+            hit.map(|h| h.position.x.round())
+        };
+        assert_eq!((hit(&physics, 0.), hit(&physics, 60.)), (Some(284.), None));
+        let refused = game.reshape_brush_entity(id, &mut physics, |_| Err("no".into()));
+        assert_eq!(refused, Err("no".into()));
+        assert!(game.brush_reshapes.is_empty());
+        assert_eq!(hit(&physics, 0.), Some(284.));
+        // Long along its own x, which the turn points along world y.
+        let long = |_: &modkit_core::BrushModel| Ok(cube(Vec3::new(64., 8., 8.)));
+        for _ in 0..2 {
+            game.reshape_brush_entity(id, &mut physics, long).unwrap();
+            assert_eq!(
+                (hit(&physics, 0.), hit(&physics, 60.)),
+                (Some(292.), Some(292.))
+            );
+        }
+        assert_eq!(game.brush_reshapes, [id], "drawn once");
+        assert_eq!(game.world.entities[id].get("model"), Some("*2"));
+        assert_eq!(game.world_copies, 0, "in place");
+        let map = game.reshape_brush_entity(0, &mut physics, long);
+        assert!(map.unwrap_err().contains("not a brush placed"));
+        game.insert_entity(game.world.entities[id].clone(), None, &mut physics)
+            .unwrap();
+        assert!(game.reshape_brush_entity(id, &mut physics, long).is_err());
+    }
+
+    /// A body asleep on a placed brush wakes and falls when the brush shrinks from under it.
+    #[test]
+    fn a_body_at_rest_falls_when_the_brush_under_it_shrinks() {
+        let cube = |id, half: Vec3| modkit_core::BrushModel {
+            id,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush::cuboid(-half, half, 1)],
+            mins: -half,
+            maxs: half,
+        };
+        let mut world = World {
+            entities: vec![entity(&[
+                ("classname", "func_physbox"),
+                ("model", "*1"),
+                ("origin", "40 0 17"),
+            ])],
+            brush_models: vec![cube(1, Vec3::splat(8.))],
+            ..Default::default()
+        };
+        let solid = modkit_core::PhysicsSolid {
+            mass: 35.,
+            surfaceprop: "metal".into(),
+            ..Default::default()
+        };
+        world.brush_model_physics.insert(1, solid);
+        let mut game = Gameplay::synthetic(world);
+        let mut physics = Physics::new(&game.world);
+        let floor = entity(&[("classname", "func_brush"), ("origin", "0 0 0")]);
+        let id = game
+            .insert_brush_entity(cube(0, Vec3::new(64., 64., 8.)), floor, &mut physics)
+            .unwrap();
+        let settle = |physics: &mut Physics| {
+            (0..400).for_each(|_| physics.tick(0.015));
+            physics.entity_pose(0).unwrap().0.z
+        };
+        assert!((settle(&mut physics) - 16.).abs() < 1.);
+        assert!(physics.bodies[physics.dynamic[&0]].is_sleeping());
+        game.reshape_brush_entity(id, &mut physics, |_| Ok(cube(0, Vec3::splat(8.))))
+            .unwrap();
+        assert!(settle(&mut physics) < -100.);
     }
 
     /// A placed brush model takes an id past every compiled one, physics solids included,

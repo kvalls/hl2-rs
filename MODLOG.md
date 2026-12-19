@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 4: resize a placed brush
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core: `Gameplay::reshape_brush_entity` gives a brush placed after the map loaded a new model made from its old one: the model is replaced in place, its colliders are swapped at its current pose and published to queries at once, and its id is queued in `Gameplay::brush_reshapes`. The map's own brush entities, simulated bodies and a model shared by two entities are refused.
+  - Host: `rendering::refresh_brush_draws` (before `runtime_props::poll`) rebuilds each reshaped brush's meshes in place, keeping material and light; when its set of materials changed it drops the draws and queues new ones. Nothing runs without a reshape.
+  - `hl2-map-edit`: `size <entity> <box>` and `entity::resized`, which keeps each side's material and its texture in place. `hl2-map-extensions` runs it live.
+- Why — Owner: resizing a brush must be as easy as moving it; console commands only for now.
+- Tested how:
+  - Unit tests: a moved and turned brush is met at its new shape at once, twice in a row, with one redraw queued and no world copy; refusals leave it unchanged; a body asleep on a brush falls when it shrinks; the draw keeps its entity and mesh with new bounds, and changed materials queue new draws; per-side material and texture position; the grammar.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal): a 64×20×80 box halved in height, turned 40° and grown in five steps, seen in screenshots, no load, gone after `kill`; the map's entity 6, an empty box and a killed brush are refused. Round trip 0.08–0.09 s against 0.09 s for `getpos_feet`. `perf_record`, 6 s each: mean frame 19.50 ms resized, 19.47 ms as spawned, 19.52 ms with no brush.
+  - Workspace clippy `-D warnings --all-features`, architecture check, validation script.
+- Result — Placed brushes can be resized live from the console.
+- Still broken or not tested — A brush grown into the player or a prop overlaps them. The size is not saved (step 6). The map's own brush entities cannot be resized. Decals already on a resized brush were not checked.
+- Next — Step 5: paint.
+
 ## 2026-12-19 — Live brush editing, step 3: move and rotate brush entities
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

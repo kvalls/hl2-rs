@@ -97,6 +97,7 @@ impl Gameplay {
             weapon_load_failed: BTreeSet::new(),
             model_draws: Vec::new(),
             surface_edits: Vec::new(),
+            brush_reshapes: Vec::new(),
         };
         game.sync_pickup_blocked();
         game

@@ -247,6 +247,8 @@ pub struct Gameplay {
     pub model_draws: Vec<usize>,
     /// Map surfaces edited live, whose draws and indexes the host refreshes next frame.
     pub surface_edits: Vec<usize>,
+    /// Brush entities given a new shape, whose drawn meshes the host rebuilds next frame.
+    pub brush_reshapes: Vec<usize>,
 }
 
 impl Gameplay {

@@ -19,7 +19,7 @@ mod animated;
 pub use animated::{AnimatedMesh, present_entities};
 pub(crate) mod breakable_surf;
 mod brush_draws;
-pub(crate) use brush_draws::build_brush_draws;
+pub(crate) use brush_draws::{build_brush_draws, refresh_brush_draws};
 mod cpu_skin;
 pub(crate) mod cubemaps;
 pub(crate) mod detail_props;

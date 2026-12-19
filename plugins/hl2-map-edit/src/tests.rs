@@ -564,6 +564,15 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
         let outcome = resolve(&command, &World::default(), view).unwrap();
         assert_eq!(outcome, Outcome::Place(expected), "{text}");
     }
+    let size = parse(&words("size 12 -8 -8 0 8 8 64")).unwrap();
+    assert!(!size.edits(), "live, not stored");
+    let expected = crate::entity::Size {
+        entity: 12,
+        min: [-8., -8., 0.],
+        max: [8., 8., 64.],
+    };
+    let outcome = resolve(&size, &World::default(), view).unwrap();
+    assert_eq!(outcome, Outcome::Size(expected));
     let by = [1., 2., 3.];
     let look = parse(&words("move look 1 2 3")).unwrap();
     let brush = Target::Look;
@@ -576,6 +585,8 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
         "rotate look 0 45 0",
         "move 12 1 2",
         "rotate 12 0 nan 0",
+        "size 12 0 0 0 8 8",
+        "size look 0 0 0 8 8 8",
     ] {
         assert!(parse(&words(bad)).is_err(), "{bad}");
     }

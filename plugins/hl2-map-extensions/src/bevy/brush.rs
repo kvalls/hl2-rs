@@ -9,7 +9,7 @@ use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
-use hl2_map_edit::entity::{BrushEntity, Pose};
+use hl2_map_edit::entity::{self, BrushEntity, Pose, Size};
 use source_assets::vpk::Vfs;
 
 /// Most materials `map_ext materials` lists.
@@ -53,6 +53,7 @@ impl Live {
             Outcome::Spawn(spec) => spawn(context, &spec).map(Done::Report),
             Outcome::Kill(id) => kill(context, id).map(Done::Report),
             Outcome::Place(pose) => place(context, pose).map(Done::Report),
+            Outcome::Size(size) => resize(context, size).map(Done::Report),
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
                 self.grid = units;
@@ -192,6 +193,24 @@ fn place(context: &mut Context<'_>, pose: Pose) -> Result<Vec<String>, String> {
         pose.entity,
         moved.unwrap_or_default(),
         turned.unwrap_or_default()
+    )])
+}
+
+/// Resizes a placed brush entity now, to bounds about its own origin.
+fn resize(context: &mut Context<'_>, size: Size) -> Result<Vec<String>, String> {
+    let game = context
+        .gameplay
+        .as_deref_mut()
+        .ok_or("map_ext brush: no gameplay map")?;
+    let physics = &mut context.simulation.physics;
+    game.reshape_brush_entity(size.entity, physics, |model| {
+        entity::resized(model, size.min, size.max)
+    })
+    .map_err(|e| format!("map_ext brush size: {e}"))?;
+    let [a, b] = [size.min, size.max].map(|p| p.map(|v| v.to_string()).join(" "));
+    Ok(vec![format!(
+        "map_ext brush: entity {} sized {a} to {b} about its origin",
+        size.entity
     )])
 }
 

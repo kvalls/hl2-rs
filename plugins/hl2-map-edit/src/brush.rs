@@ -202,11 +202,23 @@ fn push_face(
     b: Aabb,
     texture: Texture,
 ) {
+    world
+        .surfaces
+        .push(face(material, (facing, at), b, texture));
+}
+
+/// The face of box `b` on the plane `facing.axis = at`, front toward `facing`.
+pub(crate) fn face(
+    material: &str,
+    (facing, at): (Facing, f32),
+    b: Aabb,
+    texture: Texture,
+) -> Surface {
     let mut face = box_face(material, facing, at, b, texture.repeat);
     for v in &mut face.vertices {
         v.uv = texture.uv(v.position, facing);
     }
-    world.surfaces.push(face);
+    face
 }
 
 /// Deletes a brush and its faces; returns how many surfaces changed.

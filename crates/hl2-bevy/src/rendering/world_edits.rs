@@ -48,7 +48,7 @@ pub(crate) fn refresh_world_draws(
 }
 
 /// A draw of the key being rebuilt: its entity, cell and mesh.
-type Target = (Entity, Option<[i32; 3]>, Handle<Mesh>);
+pub(super) type Target = (Entity, Option<[i32; 3]>, Handle<Mesh>);
 
 /// The batch of a world key from the surfaces now in the world, appended as the install did.
 fn key_batch(key: &KeySources, world: &modkit_core::World, materials: &Materials) -> Batch {
@@ -101,7 +101,12 @@ fn nearest(targets: &[Target], cell: [i32; 3]) -> usize {
 }
 
 /// Puts `chunk` in the draw's mesh with fresh bounds, or removes a draw left empty.
-fn replace(commands: &mut Commands, meshes: &mut Assets<Mesh>, target: &Target, chunk: Batch) {
+pub(super) fn replace(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    target: &Target,
+    chunk: Batch,
+) {
     let (entity, _, handle) = target;
     if chunk.indices.is_empty() {
         commands.entity(*entity).despawn();

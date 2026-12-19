@@ -20,11 +20,12 @@
 //! brush kill <entity>                     removes a brush entity, spawned or the map's, live
 //! brush move <entity> <x y z>             puts a brush entity's origin there, live
 //! brush rotate <entity> <pitch yaw roll>  turns a brush entity to these angles, live
+//! brush size <entity> <box>              gives a placed brush entity these local bounds, live
 //! ```
 
 use crate::brush;
 use crate::edit::{Bounds, Edit, TextureSpec};
-use crate::entity::Pose;
+use crate::entity::{Pose, Size};
 use crate::geometry::{Aabb, Facing};
 use glam::Vec3;
 use modkit_core::World;
@@ -34,7 +35,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +92,7 @@ pub enum Command {
     },
     Kill(usize),
     Place(Pose),
+    Size(Size),
 }
 
 /// Where the player looks from and toward, and the snap for `@look` boxes (0: none).
@@ -115,6 +117,8 @@ pub enum Outcome {
     Kill(usize),
     /// A brush entity to move or turn now.
     Place(Pose),
+    /// A placed brush entity to resize now.
+    Size(Size),
 }
 
 impl Command {
@@ -128,6 +132,7 @@ impl Command {
                 | Command::Spawn { .. }
                 | Command::Kill(_)
                 | Command::Place(_)
+                | Command::Size(_)
         )
     }
 }
@@ -180,6 +185,11 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             origin: None,
             angles: Some(args.point()?),
         }),
+        "size" => {
+            let entity = args.entity()?;
+            let [min, max] = args.bounds()?;
+            Command::Size(Size { entity, min, max })
+        }
         "reshape" | "resize" => Command::Reshape {
             brush: args.target()?,
             to: args.place()?,
@@ -272,6 +282,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
         }
         Command::Kill(id) => Outcome::Kill(*id),
         Command::Place(pose) => Outcome::Place(*pose),
+        Command::Size(size) => Outcome::Size(*size),
         Command::Reshape { brush, to } => {
             let brush = target(brush)?;
             let [min, max] = place(to, true)?;
