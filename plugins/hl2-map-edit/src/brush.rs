@@ -377,8 +377,16 @@ pub fn paint(
     painted(world, index, side, paint, |_| true).map(|added| added.len())
 }
 
+/// Whether `paint_live` can paint a side: it shows its recorded material, or nothing at all.
+/// Any other face may be a decal, which only a reload tells apart from the side's own.
+pub fn paints_live(world: &World, index: usize, side: Facing) -> bool {
+    let sides = sides(world, index).unwrap_or_default();
+    let own = sides.into_iter().find(|s| s.facing == side);
+    own.is_none_or(|s| s.face.is_none() || shows(world, index, side, &s.material))
+}
+
 /// `paint` on a map that is running, whose surfaces also hold decals and static props: only the
-/// side's own faces (those of the material it shows) are painted. Returns the surfaces that
+/// side's own faces (those of its recorded material) are painted. Returns the surfaces that
 /// changed, in order.
 pub fn paint_live(
     world: &mut World,
@@ -386,15 +394,10 @@ pub fn paint_live(
     side: Facing,
     paint: &Paint,
 ) -> Result<Vec<usize>, String> {
-    let shown = sides(world, index)
-        .and_then(|sides| sides.into_iter().find(|s| s.facing == side))
-        .and_then(|s| {
-            let recorded = !s.material.is_empty() && shows(world, index, side, &s.material);
-            let face = s.face.map(|(material, _)| material);
-            if recorded { Some(s.material) } else { face }
-        });
-    let own =
-        |s: &Surface| (shown.as_ref()).is_some_and(|shown| s.material.eq_ignore_ascii_case(shown));
+    let sides = sides(world, index).unwrap_or_default();
+    let recorded = sides.into_iter().find(|s| s.facing == side);
+    let recorded = recorded.map(|s| s.material).unwrap_or_default();
+    let own = |s: &Surface| s.material.eq_ignore_ascii_case(&recorded);
     let mut changed = Vec::new();
     for (from, to) in painted(world, index, side, paint, own)? {
         changed.extend([from, to]);
@@ -599,10 +602,13 @@ fn clip_surface(surface: &mut Surface, facing: Facing, at: f32, rect: Rect) -> V
 
 /// Whether a triangle lies on the plane `facing.axis = at` and faces `facing`. Judged by the
 /// vertex normal (decoded faces carry their plane's), not the winding, which hosts may flip for
-/// rendering after the edits ran.
+/// rendering after the edits ran. A static prop's triangle (it has bone weights), which a
+/// running map keeps among its surfaces, is never a brush's.
 fn on_side(tri: [&Vertex; 3], facing: Facing, at: f32) -> bool {
-    tri.iter()
-        .all(|v| (v.position[facing.axis] - at).abs() <= 0.5)
+    tri[0].skin.is_none()
+        && tri
+            .iter()
+            .all(|v| (v.position[facing.axis] - at).abs() <= 0.5)
         && tri[0].normal.dot(facing.normal()) > 0.5
 }
 

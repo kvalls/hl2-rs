@@ -702,4 +702,34 @@ fn a_live_paint_matches_the_stored_one_and_leaves_decals() {
     let all = apply_live(&mut live, &paint("all", "metal/b")).unwrap();
     assert_eq!(all.unwrap().surfaces.len(), 12);
     assert_eq!(live.brush_side_materials[0], ["metal/b"; 6]);
+
+    // A hidden side with only a static prop's triangles on it: the prop stays as it is, even
+    // one that shares the side's material.
+    let bones = modkit_core::animation::Weights {
+        bones: [0; 3],
+        weights: [1., 0., 0.],
+    };
+    for material in ["props/fence", "metal/b"] {
+        let mut hidden = live.clone();
+        hidden.surfaces.retain(|s| s.material == "metal/b");
+        hidden.surfaces.truncate(1);
+        let prop = &mut hidden.surfaces[0];
+        prop.material = material.into();
+        for vertex in &mut prop.vertices {
+            vertex.skin = Some(bones.clone());
+        }
+        let change = apply_live(&mut hidden, &paint("all", "metal/c")).unwrap();
+        assert_eq!(change.unwrap().surfaces, [0usize; 0]);
+        assert_eq!(hidden.surfaces.len(), 1);
+        assert_eq!(hidden.surfaces[0].material, material);
+        assert_eq!(hidden.brush_side_materials[0], ["metal/c"; 6]);
+    }
+    // A side that shows only another material, maybe a decal's, goes through a reload.
+    let mut unsure = live.clone();
+    for surface in &mut unsure.surfaces {
+        surface.material = "decals/blood1".into();
+    }
+    let before = shown(&unsure);
+    assert!(apply_live(&mut unsure, &paint("+z", "metal/c")).is_none());
+    assert_eq!(shown(&unsure), before);
 }

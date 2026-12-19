@@ -193,14 +193,23 @@ pub struct Change {
 }
 
 /// Whether the live map takes `edit` without a reload (`apply_live`).
-pub fn takes_live(edit: &Edit) -> bool {
-    matches!(edit, Edit::Remove { .. } | Edit::Paint { .. })
+pub fn takes_live(world: &World, edit: &Edit) -> bool {
+    match edit {
+        Edit::Remove { .. } => true,
+        Edit::Paint { brush, side, .. } => {
+            let sides = facings(side).unwrap_or_default();
+            named(world, *brush).map_or(true, |index| {
+                (sides.into_iter()).all(|facing| brush::paints_live(world, index, facing))
+            })
+        }
+        _ => false,
+    }
 }
 
 /// Applies an edit the live map takes without a reload, the same way `apply` would (today
 /// `remove` and `paint`); `None` for edits that still need one.
 pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, String>> {
-    if !takes_live(edit) {
+    if !takes_live(world, edit) {
         return None;
     }
     let live = |world: &mut World| match edit {

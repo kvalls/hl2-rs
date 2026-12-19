@@ -153,15 +153,28 @@ fn installed(vfs: &Vfs, material: &str) -> bool {
 /// Whether the host draws a material only through what it builds with the map: water surfaces
 /// and `UnlitTwoTexture`. A map face painted with one shows after a reload.
 fn built_at_load(vfs: &Vfs, material: &str) -> bool {
-    let path = format!("materials/{}.vmt", material.to_ascii_lowercase());
-    let Ok(Some(data)) = vfs.read(&path) else {
-        return false;
+    let shader = |path: &str| {
+        let data = vfs.read(path).ok()??;
+        let text = String::from_utf8_lossy(&data).into_owned();
+        let definition = source_assets::keyvalues::parse(&text).ok()?;
+        Some((definition.first()?.key.to_ascii_lowercase(), text))
     };
-    let definition = source_assets::keyvalues::parse(&String::from_utf8_lossy(&data));
-    let shader = definition
-        .ok()
-        .and_then(|d| d.first().map(|e| e.key.to_ascii_lowercase()));
-    shader.is_some_and(|s| s.starts_with("water") || s == "unlittwotexture")
+    let mut path = format!("materials/{}.vmt", material.to_ascii_lowercase());
+    // A map's own variant of a material patches another, which may be one too.
+    for _ in 0..8 {
+        let Some((name, text)) = shader(&path) else {
+            return false;
+        };
+        if name != "patch" {
+            return name.starts_with("water") || name == "unlittwotexture";
+        }
+        let include = source_assets::keyvalues::value(&text, "include");
+        let Some(include) = include.ok().flatten() else {
+            return false;
+        };
+        path = include.to_ascii_lowercase().replace('\\', "/");
+    }
+    false
 }
 
 /// The gameplay map brush commands read and edit, or why there is none now.
@@ -276,10 +289,11 @@ fn live_edit(
     vfs: Option<&Vfs>,
 ) -> Option<Result<Vec<String>, String>> {
     let reloads = |m: &&str| vfs.is_some_and(|vfs| built_at_load(vfs, m));
-    if !hl2_map_edit::edit::takes_live(edit) || edit.materials().iter().any(reloads) {
+    let game = context.gameplay.as_deref_mut()?;
+    let live = hl2_map_edit::edit::takes_live(&game.world, edit);
+    if !live || edit.materials().iter().any(reloads) {
         return None;
     }
-    let game = context.gameplay.as_deref_mut()?;
     let physics = &mut context.simulation.physics;
     let applied = game.edit_world(physics, |world| {
         // As the load does for every side material: what friction follows from.
