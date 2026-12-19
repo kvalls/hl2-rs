@@ -1,4 +1,4 @@
-//! `map_ext brush` and `map_ext materials` in the game: commands resolved from the player's eye
+//! The `brush_*` commands in the game: commands resolved from the player's eye
 //! on the world on screen, edits checked against the installed materials, and commands that
 //! arrive while a map loads queued until it is in.
 
@@ -11,7 +11,7 @@ use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
 use source_assets::vpk::Vfs;
 
-/// Most materials `map_ext materials` lists.
+/// Most materials `brush_materials` lists.
 const MATERIALS_LIMIT: usize = 40;
 
 /// What a brush command came to.
@@ -30,15 +30,12 @@ impl Live {
         words: Vec<String>,
     ) -> Result<Done, String> {
         if context.simulation.loading {
-            let line = format!(
-                "map_ext brush: queued until the map is in: {}",
-                words.join(" ")
-            );
+            let line = format!("brush: queued until the map is in: {}", words.join(" "));
             self.queued.push_back(Op::Brush(words));
             return Ok(Done::Report(vec![line]));
         }
         let game = editable(context.simulation, context.gameplay.as_deref())
-            .map_err(|why| format!("map_ext brush: {why}"))?;
+            .map_err(|why| format!("brush: {why}"))?;
         let command = hl2_map_edit::command::parse(&words)?;
         let view = View {
             origin: context.simulation.eye(),
@@ -46,7 +43,7 @@ impl Live {
             grid: self.grid,
         };
         let outcome = hl2_map_edit::command::resolve(&command, &game.world, view)
-            .map_err(|e| format!("map_ext brush: {e}"))?;
+            .map_err(|e| format!("brush: {e}"))?;
         let map = game.world.name.clone();
         match outcome {
             Outcome::Spawn(spec) => {
@@ -66,7 +63,7 @@ impl Live {
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
                 self.grid = units;
-                Ok(Done::Report(vec![format!("map_ext brush: grid {units}")]))
+                Ok(Done::Report(vec![format!("brush: grid {units}")]))
             }
             Outcome::Edit(edit) => {
                 self.check_materials(&edit)?;
@@ -110,7 +107,7 @@ impl Live {
     fn check_material(&self, material: &str) -> Result<(), String> {
         match &self.vfs {
             Some(vfs) if !installed(vfs, material) => Err(format!(
-                "map_ext brush: no material {material}; map_ext materials <part of a name> lists them"
+                "brush: no material {material}; brush_materials <part of a name> lists them"
             )),
             _ => Ok(()),
         }
@@ -124,7 +121,7 @@ impl Live {
         self.check_material(material)?;
         match &self.vfs {
             Some(vfs) if built_at_load(vfs, material) => Err(format!(
-                "map_ext brush: {material} is water or a moving two-layer effect, which only the map's own brushes show"
+                "brush: {material} is water or a moving two-layer effect, which only the map's own brushes show"
             )),
             _ => Ok(()),
         }
@@ -133,7 +130,7 @@ impl Live {
     /// Installed materials whose name contains `pattern`.
     pub(super) fn materials(&self, pattern: &str) -> Vec<String> {
         let Some(vfs) = &self.vfs else {
-            return vec!["map_ext materials: no map is mounted yet".into()];
+            return vec!["brush_materials: no map is mounted yet".into()];
         };
         let pattern = pattern.to_ascii_lowercase();
         let found: Vec<String> = vfs
@@ -146,7 +143,7 @@ impl Live {
             .collect();
         let mut lines: Vec<String> = found.iter().take(MATERIALS_LIMIT).cloned().collect();
         match found.len() {
-            0 => lines.push(format!("map_ext materials: none contain {pattern}")),
+            0 => lines.push(format!("brush_materials: none contain {pattern}")),
             n if n > MATERIALS_LIMIT => lines.push(format!("... {} more", n - MATERIALS_LIMIT)),
             _ => {}
         }
@@ -236,13 +233,9 @@ pub(super) fn live_edit(
         removed
             .chain(painted)
             .map(|(done, brush)| {
-                format!("map_ext brush: {done} brush {brush} live ({surfaces} surfaces changed)")
+                format!("brush: {done} brush {brush} live ({surfaces} surfaces changed)")
             })
             .collect()
     };
-    Some(
-        applied
-            .map(report)
-            .map_err(|e| format!("map_ext brush: {e}")),
-    )
+    Some(applied.map(report).map_err(|e| format!("brush: {e}")))
 }

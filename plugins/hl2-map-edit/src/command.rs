@@ -1,29 +1,29 @@
-//! The `brush` command grammar, shared by every console that offers it: words in, a query or an
-//! [`Edit`] out. A brush is named by its bounds (six numbers) or `look`, the brush under the
+//! The grammar of the brush commands, shared by every console that offers them: words in, a
+//! query or an [`Edit`] out. A brush is named by its bounds (six numbers) or `look`, the brush under the
 //! player's crosshair; `look` as a side is the side the crosshair is on. A box is six numbers or
 //! `@look <sx sy sz>`: a box of that size (world axes) centred on the crosshair point, standing
 //! out of the surface for `add` and `reshape`, sunk into it for `cut`; the point snaps to the
 //! grid along the surface.
 //!
 //! ```text
-//! brush find <x y z> [radius]               brushes near a point
-//! brush info <brush>                        bounds, contents, side materials and texture
-//! brush look                                info for the brush under the crosshair, and the point
-//! brush grid <units>                        snap for @look boxes (0: none)
-//! brush add <box> <material> [repeat]
-//! brush remove <brush>
-//! brush reshape <brush> <box>
-//! brush move <brush> <dx dy dz>
-//! brush cut <brush> <box> <material>
-//! brush paint <brush> <side|look|all> <material|-> [repeat [offset u v]]
-//! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
-//! brush lift <brush>                      turns a map brush into a placed one, live
-//! brush list                              the placed brush entities
-//! brush kill <entity>                     removes a brush entity, spawned or the map's, live
-//! brush move <entity> <x y z>             puts a brush entity's origin there, live
-//! brush rotate <entity> <pitch yaw roll>  turns a brush entity to these angles, live
-//! brush size <entity> <box>               gives a placed brush entity these local bounds, live
-//! brush paint <entity> <side|all> <material|-> [repeat [offset u v]]
+//! find <x y z> [radius]                   brushes near a point
+//! info <brush>                            bounds, contents, side materials and texture
+//! look                                    info for the brush under the crosshair, and the point
+//! grid <units>                            snap for @look boxes (0: none)
+//! add <box> <material> [repeat]
+//! remove <brush>
+//! reshape <brush> <box>
+//! move <brush> <dx dy dz>
+//! cut <brush> <box> <material>
+//! paint <brush> <side|look|all> <material|-> [repeat [offset u v]]
+//! spawn <box> <material> [repeat]         a box brush entity, live (no reload); prints its id
+//! lift <brush>                            turns a map brush into a placed one, live
+//! list                                    the placed brush entities
+//! kill <entity>                           removes a brush entity, spawned or the map's, live
+//! move <entity> <x y z>                   puts a brush entity's origin there, live
+//! rotate <entity> <pitch yaw roll>        turns a brush entity to these angles, live
+//! size <entity> <box>                     gives a placed brush entity these local bounds, live
+//! paint <entity> <side|all> <material|-> [repeat [offset u v]]
 //!                                         paints a placed brush entity, in its own frame, live
 //! ```
 
@@ -39,7 +39,8 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | lift <brush> | list | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+/// The error for words that are missing: whoever offers the command prints its help.
+pub const MISSING: &str = "";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -153,9 +154,9 @@ impl Command {
     }
 }
 
-/// Parses the words after `brush`.
+/// Parses a command: its name below, then its words.
 pub fn parse(words: &[String]) -> Result<Command, String> {
-    let (op, rest) = words.split_first().ok_or(USAGE)?;
+    let (op, rest) = words.split_first().ok_or(MISSING)?;
     let mut args = Args { words: rest };
     let command = match op.to_ascii_lowercase().as_str() {
         "find" => {
@@ -168,7 +169,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         "grid" => {
             let units = args.number()?;
             if units < 0. {
-                return Err(format!("brush grid {units}: 0 or more"));
+                return Err(format!("{units}: 0 or more"));
             }
             Command::Grid(units)
         }
@@ -180,7 +181,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
                 offset: [0.; 2],
             },
         },
-        "remove" | "delete" => Command::Remove(args.target()?),
+        "remove" => Command::Remove(args.target()?),
         "spawn" => Command::Spawn {
             bounds: args.place()?,
             material: args.word()?,
@@ -208,7 +209,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             let [min, max] = args.bounds()?;
             Command::Size(Size { entity, min, max })
         }
-        "reshape" | "resize" => Command::Reshape {
+        "reshape" => Command::Reshape {
             brush: args.target()?,
             to: args.place()?,
         },
@@ -222,10 +223,10 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             material: args.word()?,
         },
         "paint" => args.paint()?,
-        _ => return Err(USAGE.into()),
+        _ => return Err(format!("no brush command {op}")),
     };
     if !args.words.is_empty() {
-        return Err(format!("brush {op}: unexpected {}", args.words.join(" ")));
+        return Err(format!("unexpected {}", args.words.join(" ")));
     }
     Ok(command)
 }
@@ -494,7 +495,7 @@ struct Args<'a> {
 
 impl Args<'_> {
     fn word(&mut self) -> Result<String, String> {
-        let (first, rest) = self.words.split_first().ok_or(USAGE)?;
+        let (first, rest) = self.words.split_first().ok_or(MISSING)?;
         self.words = rest;
         Ok(first.clone())
     }

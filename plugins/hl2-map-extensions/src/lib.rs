@@ -7,6 +7,7 @@
 
 #[cfg(feature = "bevy")]
 pub mod bevy;
+pub mod brush_commands;
 mod building;
 pub mod command;
 mod compose;
@@ -365,7 +366,8 @@ impl Library {
     }
 }
 
-/// Registers the `map_ext` console command.
+/// Registers the `map_ext` and `brush_*` console commands.
 pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), String> {
-    extensions.commands(&[command::spec()])
+    extensions.commands(&[command::spec()])?;
+    extensions.commands(brush_commands::SPECS)
 }

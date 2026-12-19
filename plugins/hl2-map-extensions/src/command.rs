@@ -1,7 +1,7 @@
 //! `map_ext`: loads and changes map extensions while the game runs, from the local console, `+`
-//! startup commands or the remote console. `load`, `push`, `builtin`, `clear`, `reload`, brush
-//! edits and `undo` then load the current map again where the player stands (the Bevy adapter
-//! does that).
+//! startup commands or the remote console. `load`, `push`, `builtin`, `clear` and
+//! `reload` then load the current map again where the player stands (the Bevy adapter does that).
+//! The `brush_*` commands (`brush_commands`) send their requests through here too.
 
 use source_ui::console::command::{Arg, Outcome, Spec};
 
@@ -21,7 +21,7 @@ pub enum Op {
     /// Use the built-in files.
     Builtin,
     Status,
-    /// A `brush` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
+    /// The words of a `brush_*` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
     /// `edits` file and shown by reloading in place.
     Brush(Vec<String>),
     /// Takes back the last brush edit, live for placed brushes, else by reloading in place.
@@ -61,18 +61,6 @@ const OPS: &[(&str, &str)] = &[
     ),
     ("status", "print the set in use and where it comes from"),
     (
-        "brush",
-        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place (remove and paint show at once); spawn, lift (a map brush), list, kill, move, rotate, size and paint with an entity id act on placed brushes, at once",
-    ),
-    (
-        "undo",
-        "take back the last brush edit: at once for a placed brush, else by reloading in place",
-    ),
-    (
-        "materials",
-        "materials <part of a name>: list installed materials, for brush add, cut and paint",
-    ),
-    (
         "props",
         "props [radius]: list the map's static props around you (256 units), as a map file's remove_static_props names them",
     ),
@@ -81,7 +69,7 @@ const OPS: &[(&str, &str)] = &[
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|clear|push|reload|builtin|status|brush|undo|materials|props> [file|folder|json|brush command|name|radius]: load map extensions and edit them live",
+        help: "map_ext <load|clear|push|reload|builtin|status|props> [file|folder|json|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -95,9 +83,11 @@ fn run(
     args: &[String],
 ) -> Outcome<hl2_ui::console::Effect> {
     let op = parse(args).ok_or_else(|| spec.usage())?;
-    if let Op::Brush(words) = &op {
-        hl2_map_edit::command::parse(words)?;
-    }
+    request(op)
+}
+
+/// The effect that hands a request to the adapter.
+pub(crate) fn request(op: Op) -> Outcome<hl2_ui::console::Effect> {
     let request = serde_json::to_value(Request { map_ext: op }).map_err(|e| e.to_string())?;
     Ok(Some(hl2_ui::console::Effect::Extension(request)))
 }
@@ -112,9 +102,6 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("reload", []) => Op::Reload,
         ("builtin", []) => Op::Builtin,
         ("status", []) => Op::Status,
-        ("brush", words) => Op::Brush(words.to_vec()),
-        ("undo", []) => Op::Undo,
-        ("materials", [pattern]) => Op::Materials(pattern.clone()),
         ("props", []) => Op::Props(None),
         ("props", [radius]) if radius.parse::<f32>().is_ok() => Op::Props(Some(radius.clone())),
         _ => return None,

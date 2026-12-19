@@ -210,22 +210,50 @@ fn map_ext_arguments_parse() {
     assert_eq!(parse(&words("reload")), Some(Op::Reload));
     assert_eq!(parse(&words("builtin")), Some(Op::Builtin));
     assert_eq!(parse(&words("status")), Some(Op::Status));
-    assert_eq!(parse(&words("undo")), Some(Op::Undo));
-    assert_eq!(
-        parse(&words("brush paint look look metal/a")),
-        Some(Op::Brush(words("paint look look metal/a")))
-    );
     assert_eq!(parse(&words("push")), None);
     assert_eq!(parse(&words("load a b")), None);
-    assert_eq!(parse(&words("undo now")), None);
-    assert_eq!(
-        parse(&words("materials wood")),
-        Some(Op::Materials("wood".into()))
-    );
-    assert_eq!(parse(&words("materials")), None);
+    assert_eq!(parse(&words("brush look")), None);
 }
 
-/// Nothing in the folder is left out of the build, save `edits` files: the `brush` commands
+/// Each `brush_*` command takes its own words, and names itself in its help.
+#[test]
+fn every_brush_command_parses_its_words() {
+    use crate::brush_commands::{SPECS, parse};
+    let words = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let examples = [
+        ("brush_look", "", "now"),
+        ("brush_info", "look", ""),
+        ("brush_find", "1 2 3 64", "1 2"),
+        ("brush_grid", "8", "-1"),
+        ("brush_materials", "wood", ""),
+        ("brush_add", "@look 8 8 8 metal/a 64", "@look 8 8 8"),
+        ("brush_remove", "0 0 0 8 8 8", "0 0 0"),
+        ("brush_reshape", "look @look 8 8 8", "look"),
+        ("brush_cut", "look @look 8 8 8 metal/a", "look"),
+        ("brush_paint", "look look metal/a", "look +z"),
+        ("brush_move", "look 0 0 8", "look"),
+        ("brush_spawn", "0 0 0 8 8 8 metal/a", "metal/a"),
+        ("brush_lift", "look", ""),
+        ("brush_list", "", "all"),
+        ("brush_rotate", "12 0 90 0", "door 0 90 0"),
+        ("brush_size", "12 0 0 0 8 8 8", "12"),
+        ("brush_kill", "12", ""),
+        ("brush_undo", "", "now"),
+    ];
+    assert_eq!(SPECS.len(), examples.len());
+    for (spec, (name, good, bad)) in SPECS.iter().zip(examples) {
+        assert_eq!(spec.name, name);
+        assert!(spec.help.starts_with(name), "{name}");
+        assert!(parse(name, &words(good)).is_ok(), "{name} {good}");
+        assert!(parse(name, &words(bad)).is_err(), "{name} {bad}");
+    }
+    assert_eq!(
+        parse("brush_paint", &words("look look metal/a")),
+        Ok(Op::Brush(words("paint look look metal/a")))
+    );
+}
+
+/// Nothing in the folder is left out of the build, save `edits` files: the `brush_*` commands
 /// write those there, for whoever plays from the checkout.
 #[test]
 fn the_plugin_source_folder_reads_like_the_built_in_set() {

@@ -45,16 +45,16 @@ impl MapExtensions {
     }
 
     fn record(&self, map: &str, edit: &Edit, now: bool) -> Result<String, String> {
-        hl2_map_edit::edit::check(edit).map_err(|e| format!("map_ext brush: {e}"))?;
+        hl2_map_edit::edit::check(edit).map_err(|e| format!("brush: {e}"))?;
         let (name, ()) = self.change(map, now, |doc| doc.brushes.push(edit.clone()))?;
         let edit = serde_json::to_string(edit).unwrap_or_default();
-        Ok(format!("map_ext brush: {name} edit {edit}"))
+        Ok(format!("brush: {name} edit {edit}"))
     }
 
     /// Writes a placed brush's record: the one with its id, or a new one for id 0. Returns the
     /// id and the file's name.
     pub fn store_placed(&self, map: &str, placed: &Placed) -> Result<(u32, String), String> {
-        placed.check().map_err(|e| format!("map_ext brush: {e}"))?;
+        placed.check().map_err(|e| format!("brush: {e}"))?;
         let (name, id) = self.change(map, true, |doc| doc.put(placed.clone()))?;
         Ok((id, name))
     }
@@ -62,7 +62,7 @@ impl MapExtensions {
     /// Writes a lifted brush: the map brush's removal and its record, one change to `undo`.
     /// Returns the record's id and the file's name.
     pub fn store_lifted(&self, map: &str, placed: &Placed) -> Result<(u32, String), String> {
-        let brush = placed.lifted.ok_or("map_ext brush lift: no map brush")?;
+        let brush = placed.lifted.ok_or("brush_lift: no map brush")?;
         let (name, id) = self.change(map, true, |doc| {
             doc.brushes.push(Edit::Remove { brush });
             doc.put(placed.clone())
@@ -102,7 +102,7 @@ impl MapExtensions {
         let (folder, file) = state.edits_file(map)?;
         if !folder.join("maps").is_dir() {
             return Err(format!(
-                "map_ext brush: {} has no maps/ folder; use map_ext load <folder>",
+                "brush: {} has no maps/ folder; use map_ext load <folder>",
                 folder.display()
             ));
         }
@@ -110,7 +110,7 @@ impl MapExtensions {
         let old = state.text(&path, &file)?;
         if old.is_some() && !state.has(&path, &file) {
             return Err(format!(
-                "map_ext brush: {} has edits that are not loaded; map_ext load {0} first",
+                "brush: {} has edits that are not loaded; map_ext load {0} first",
                 path.display()
             ));
         }
@@ -120,7 +120,7 @@ impl MapExtensions {
         crate::json::parse::<MapExtension>(&new)
             .map_err(|e| format!("{}: {e}", file.file_name()))
             .and_then(|changed| changed.check_edits())
-            .map_err(|e| format!("map_ext brush: {e}; the file is left as it is"))?;
+            .map_err(|e| format!("brush: {e}; the file is left as it is"))?;
         let new = Some(new);
         match now {
             true => state.write(&path, &file, &new)?,
@@ -150,8 +150,8 @@ impl MapExtensions {
     /// made live; any other is written by the reload the caller starts.
     pub fn undo(&self, map: Option<&str>) -> Result<Undone, String> {
         let mut state = self.state();
-        let step = state.history.pop().ok_or("map_ext undo: nothing to undo")?;
-        let line = format!("map_ext undo: {}", step.path.display());
+        let step = state.history.pop().ok_or("brush_undo: nothing to undo")?;
+        let line = format!("brush_undo: {}", step.path.display());
         let file = map.and_then(|map| state.edits_file(map).ok());
         let file = file.map(|(folder, file)| (folder.join("maps").join(file.file_name()), file));
         let shown = file.filter(|(path, _)| *path == step.path);
@@ -162,7 +162,7 @@ impl MapExtensions {
         if now != step.new {
             state.history.clear();
             return Err(format!(
-                "map_ext undo: {} was changed since by hand; nothing undone, earlier steps dropped",
+                "brush_undo: {} was changed since by hand; nothing undone, earlier steps dropped",
                 step.path.display()
             ));
         }
@@ -203,7 +203,7 @@ impl State {
         let last = self.last.as_ref();
         let last = last.filter(|(_, last)| last.eq_ignore_ascii_case(map));
         let (game, _) =
-            last.ok_or_else(|| format!("map_ext brush: {map} was not loaded with extensions"))?;
+            last.ok_or_else(|| format!("brush: {map} was not loaded with extensions"))?;
         let folder = self.folder.clone();
         let folder = folder.unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
         Ok((folder, MapExtension::edits_for(game, map)))
@@ -240,7 +240,7 @@ impl State {
         file: &MapExtension,
         text: &Option<String>,
     ) -> Result<(), String> {
-        let bad = |e| format!("map_ext brush: {e}");
+        let bad = |e| format!("brush: {e}");
         write(path, text.as_deref()).map_err(bad)?;
         self.pending.take_if(|(pending, _)| pending == path);
         self.pushed.remove(&file.file_name());
@@ -258,7 +258,7 @@ struct Doc {
 
 impl Doc {
     fn parse(text: Option<&str>, file: &MapExtension) -> Result<Self, String> {
-        let bad = |e: serde_json::Error| format!("map_ext brush: {}: {e}", file.file_name());
+        let bad = |e: serde_json::Error| format!("brush: {}: {e}", file.file_name());
         let mut rest: serde_json::Map<String, serde_json::Value> = match text {
             Some(text) => crate::json::parse(text).map_err(bad)?,
             None => serde_json::Map::new(),
@@ -352,6 +352,6 @@ fn read_small(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("map_ext brush: {}: {e}", path.display())),
+        Err(e) => Err(format!("brush: {}: {e}", path.display())),
     }
 }

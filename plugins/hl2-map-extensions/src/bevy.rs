@@ -65,7 +65,7 @@ impl RuntimeExtension for Live {
             Op::Undo if context.simulation.loading => {
                 self.queued.push_back(Op::Undo);
                 Ok(Done::Report(vec![
-                    "map_ext undo: queued until the map is in".into(),
+                    "brush_undo: queued until the map is in".into(),
                 ]))
             }
             Op::Undo => self.undo(context),

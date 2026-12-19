@@ -50,7 +50,7 @@ impl PlacedBrushes {
     fn of(&mut self, entity: usize) -> Result<&mut Held, String> {
         let held = self.held.iter_mut().find(|held| held.entity == entity);
         held.ok_or_else(|| {
-            format!("map_ext brush: entity {entity} is not a placed brush; map_ext brush list shows them")
+            format!("brush: entity {entity} is not a placed brush; brush_list shows them")
         })
     }
 }
@@ -60,7 +60,7 @@ fn live<'a>(
     context: &'a mut Context<'_>,
 ) -> Result<(&'a mut Gameplay, &'a mut Simulation), String> {
     let game = context.gameplay.as_deref_mut();
-    let game = game.ok_or("map_ext brush: no gameplay map")?;
+    let game = game.ok_or("brush: no gameplay map")?;
     Ok((game, context.simulation))
 }
 
@@ -74,7 +74,7 @@ fn spawned(
 ) -> Result<Held, String> {
     let entity = game
         .insert_brush_entity(record.model(&light), record.entity(), &mut sim.physics)
-        .map_err(|e| format!("map_ext brush spawn: {e}"))?;
+        .map_err(|e| format!("brush_spawn: {e}"))?;
     Ok(Held {
         entity,
         record,
@@ -157,7 +157,7 @@ impl Live {
         let count = self.placed.held.len();
         if count > 0 {
             lines.push(format!(
-                "map_ext: {count} placed brushes; map_ext brush list shows their entity ids"
+                "map_ext: {count} placed brushes; brush_list shows their entity ids"
             ));
         }
         if let Some(ui) = context.console.as_deref_mut() {
@@ -167,7 +167,7 @@ impl Live {
 
     pub(super) fn list_placed(&self) -> Vec<String> {
         if self.placed.held.is_empty() {
-            return vec!["map_ext brush: no placed brushes".into()];
+            return vec!["brush: no placed brushes".into()];
         }
         self.placed.held.iter().map(Held::line).collect()
     }
@@ -180,12 +180,12 @@ impl Live {
     ) -> Result<Vec<String>, String> {
         let record = Placed::from(spec);
         let checked = record.check();
-        checked.map_err(|e| format!("map_ext brush spawn: {e}"))?;
+        checked.map_err(|e| format!("brush_spawn: {e}"))?;
         let held = spawned((record, Light::default()), live(context)?)?;
         let entity = held.entity;
         self.placed.held.push(held);
         let done = format!(
-            "map_ext brush: spawned entity {entity}, {} to {}, {}",
+            "brush: spawned entity {entity}, {} to {}, {}",
             point(spec.min),
             point(spec.max),
             spec.material
@@ -201,7 +201,7 @@ impl Live {
         context: &mut Context<'_>,
         (map, brush): (&str, Bounds),
     ) -> Result<Vec<String>, String> {
-        let bad = |e| format!("map_ext brush lift: {e}");
+        let bad = |e| format!("brush_lift: {e}");
         let (game, _) = live(context)?;
         let (record, light) = hl2_map_edit::lift::lift(&game.world, brush).map_err(bad)?;
         for side in record.sides.values() {
@@ -219,7 +219,7 @@ impl Live {
         };
         held.record.id = id;
         let mut lines = vec![format!(
-            "map_ext brush: lifted entity {} at {}; saved in {file} as placed {id}",
+            "brush: lifted entity {} at {}; saved in {file} as placed {id}",
             held.entity,
             point(held.record.origin)
         )];
@@ -238,16 +238,14 @@ impl Live {
     ) -> Result<Vec<String>, String> {
         let (game, sim) = live(context)?;
         game.remove_brush_entity(entity, &mut sim.physics)
-            .map_err(|e| format!("map_ext brush kill: {e}"))?;
+            .map_err(|e| format!("brush_kill: {e}"))?;
         let held = self.placed.held.iter().position(|h| h.entity == entity);
         let saved = match held.map(|i| self.placed.held.remove(i).record.id) {
             None => MAPS_OWN.to_owned(),
             Some(0) => String::new(),
             Some(id) => saved(self.extensions.drop_placed(map, id)),
         };
-        Ok(vec![format!(
-            "map_ext brush: killed entity {entity}{saved}"
-        )])
+        Ok(vec![format!("brush: killed entity {entity}{saved}")])
     }
 
     /// Moves or turns a brush entity now, a placed one or the map's.
@@ -256,7 +254,7 @@ impl Live {
         context: &mut Context<'_>,
         (map, pose): (&str, Pose),
     ) -> Result<Vec<String>, String> {
-        let bad = |e| format!("map_ext brush: {e}");
+        let bad = |e| format!("brush: {e}");
         let (game, sim) = live(context)?;
         let saved = match self.placed.of(pose.entity) {
             Ok(held) => {
@@ -275,7 +273,7 @@ impl Live {
         let moved = pose.origin.map(|p| format!(" to {}", point(p)));
         let turned = pose.angles.map(|a| format!(" turned to {}", point(a)));
         Ok(vec![format!(
-            "map_ext brush: entity {}{}{}{saved}",
+            "brush: entity {}{}{}{saved}",
             pose.entity,
             moved.unwrap_or_default(),
             turned.unwrap_or_default()
@@ -291,9 +289,9 @@ impl Live {
         let held = self.placed.of(size.entity)?;
         (held.record.sized(size))
             .and_then(|record| held.change_to(record, live(context)?))
-            .map_err(|e| format!("map_ext brush size: {e}"))?;
+            .map_err(|e| format!("brush_size: {e}"))?;
         Ok(vec![format!(
-            "map_ext brush: entity {} sized {} to {} about its origin{}",
+            "brush: entity {} sized {} to {} about its origin{}",
             size.entity,
             point(size.min),
             point(size.max),
@@ -310,10 +308,10 @@ impl Live {
         let held = self.placed.of(painting.entity)?;
         (held.record.painted(painting))
             .and_then(|record| held.change_to(record, live(context)?))
-            .map_err(|e| format!("map_ext brush paint: {e}"))?;
+            .map_err(|e| format!("brush_paint: {e}"))?;
         let material = painting.material.as_ref().map(|m| format!(" with {m}"));
         Ok(vec![format!(
-            "map_ext brush: entity {} painted on {}{}{}",
+            "brush: entity {} painted on {}{}{}",
             painting.entity,
             painting.side,
             material.unwrap_or_default(),
@@ -331,8 +329,8 @@ impl Live {
         let mut lines = vec![undone.line];
         for (id, record) in changes {
             lines.push(match self.put_back(context, id, record) {
-                Ok(line) => format!("map_ext undo: {line}"),
-                Err(e) => format!("map_ext undo: placed brush {id}: {e}"),
+                Ok(line) => format!("brush_undo: {line}"),
+                Err(e) => format!("brush_undo: placed brush {id}: {e}"),
             });
         }
         Ok(Done::Report(lines))

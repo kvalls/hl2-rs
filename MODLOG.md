@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Brush commands of their own
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: `map_ext brush <word>` is now `brush_<word>` (`brush_add`, `brush_paint`, ...), and `map_ext undo` and `materials` are `brush_undo` and `brush_materials`. The old spellings are gone.
+- Why — Owner request: completion lists the commands after `brush_`, and each one's help names its own words.
+- Tested how — Unit test of every command's words and help; run in the game from the remote console.
+- Still broken or not tested — Materials do not complete; `brush_materials` lists them.
+
 ## 2026-12-19 — Parented breakable glass; tilting windows that break
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
