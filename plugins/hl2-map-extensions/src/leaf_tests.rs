@@ -109,6 +109,36 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
     }
 }
 
+/// In a facade (`facing` +x, the room behind it) the room is on the inner side: the sash tilts
+/// and the door slides as from there.
+#[test]
+fn a_leaf_in_a_facade_moves_as_seen_from_the_room() {
+    let map = |opening: &str| {
+        format!(
+            r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
+              "facades": [{{ "facade_id": "f", "material": "wall", "normal": "+x",
+                "face_box": [[-1, 0, 0], [1, 256, 128]], "cut_brushes": [[[-16, 0, 0], [0, 256, 128]]] }}],
+              "storeys": [{{ "z": [0, 128], "rooms": [{{ "room_id": "a", "min": [-216, 0], "max": [-16, 256],
+                "wall_max_x": {{ "openings": [{opening}] }} }}] }}] }}] }}"#
+        )
+    };
+    let built = |opening: &str| {
+        let mut world = World::default();
+        let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(opening)]).unwrap();
+        extensions.extend("hl2", "m", &mut world);
+        world
+    };
+    let world = built(r#"{ "opening": "door.sliding", "at": 128 }"#);
+    let (door, _) = leaf(&world, "func_door");
+    assert!(movedir(door).distance(Vec3::Y) < 1e-5);
+    assert_eq!(door.get("origin"), Some("-8 128 54"));
+    let world = built(r#"{ "opening": "window.tilting", "at": 128, "sill": 40 }"#);
+    let (sash, _) = leaf(&world, "func_door_rotating");
+    // About +y, backwards: the top goes to -x, into the room.
+    let flags: u32 = sash.get("spawnflags").unwrap().parse().unwrap();
+    assert_eq!(flags & (2 | 64 | 128), 2 | 128);
+}
+
 /// A sash is four solid bars around a pane one can see and not walk through.
 #[test]
 fn a_sash_is_a_frame_around_glass() {

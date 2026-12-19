@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: an open sliding door can be closed again
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `door.sliding` keeps a 4-unit edge out of the wall when open (`lip` 4, was -1).
+- Why — A scripted run pressing Use showed that the open door lay wholly in the wall, where the Use ray cannot reach it, so it stayed open for good.
+- Tested how — Scripted Use presses on d1_trainstation_02 (the same action as the key): the sliding door and the tilting window open and close again, and one press opens both frosted leaves. New unit test: in a facade the sash tilts and the door slides as seen from the room.
+- Result — Frame time with the new door, window and panels (Apple M1 Pro, Metal, background, 6 s each): street view 19.57 ms as installed, 19.65 ms with the earlier extension, 19.46 ms with the new one; hall 19.62 ms before, 19.65 ms after. No measurable cost, though the run may be paced near that rate.
+
 ## 2026-12-19 — Map extensions: indoor and outdoor wall panels
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
@@ -18,7 +26,7 @@
   - The check for unknown names in descriptors is one function.
 - Why — Owner: a sliding door with a choice of direction, and a framed window that tilts into the room.
 - Tested how — Unit tests on all four walls: the way each slide goes, the side the sash tilts to, the sash's faces and brushes, the picture upright on both sides, light, and refused layouts. Live `--background --mute` on d1_trainstation_02: the door opens left, right, up and down, and the street window tilts into the hall, with no warnings.
-- Still broken or not tested — No door sounds (the simulation plays none for brush doors). The sash's glass does not break. Opened with `ent_fire`, not with the Use key.
+- Still broken or not tested — No door sounds (the simulation plays none for brush doors). The sash's glass does not break. A sideways slide in a facade is not checked against windows recognized from its texture. An open sliding door first vanished into the wall whole; see the entry above.
 
 ## 2026-12-19 — Map extensions: a door without slits and a frosted glass door
 
