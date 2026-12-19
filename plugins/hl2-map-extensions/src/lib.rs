@@ -30,6 +30,8 @@ use format::{
     Descriptor, EntityKit, Fixture, GlassKit, LadderKit, MapExtension, Opening, Panel, RoomKit,
     StairsKit,
 };
+use hl2_map_edit::baked::Lit;
+use hl2_map_edit::edit::Edit;
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
@@ -269,27 +271,48 @@ impl WorldExtension for MapExtensions {
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
         let library = self.current();
-        let (edits, problems) = library.apply(game, map, world);
-        self.note_edits((game, map), edits, problems);
+        let applied = library.apply(game, map, world);
+        let edits = applied.edits;
+        self.note_edits((game, map), applied);
         edits
     }
+}
+
+/// What applying a map's files came to.
+#[derive(Default)]
+pub(crate) struct Applied {
+    edits: usize,
+    /// Console lines about edits that failed.
+    problems: Vec<String>,
+    /// The baked light of the map brushes that were lifted, by placed brush id.
+    light: BTreeMap<u32, Vec<Lit>>,
 }
 
 impl Library {
     /// Applies the map's files: each one's buildings, then its brush edits, with the `edits`
     /// file last (the `brush` commands name brushes as the world stands after the others).
-    /// A brush edit that fails is reported and skipped. Returns the edits and the reports.
-    fn apply(&self, game: &str, map: &str, world: &mut World) -> (usize, Vec<String>) {
+    /// A brush edit that fails is reported and skipped.
+    fn apply(&self, game: &str, map: &str, world: &mut World) -> Applied {
         let mut files: Vec<&MapExtension> =
             self.maps.iter().filter(|m| m.is_for(game, map)).collect();
         files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
-        let (mut edits, mut problems) = (0, Vec::new());
+        let mut applied = Applied::default();
         for file in files {
-            edits += compose::apply(file, &self.catalog, world);
+            applied.edits += compose::apply(file, &self.catalog, world);
             for (i, edit) in file.brushes.iter().enumerate() {
+                if let Edit::Remove { brush } = edit {
+                    // Lifted out: its light goes with it, so it is read before the brush goes.
+                    let lifted = file.placed.iter().filter(|p| p.lifted == Some(*brush));
+                    if let Some(p) =
+                        lifted.min_by_key(|p| (applied.light.contains_key(&p.id), p.id))
+                    {
+                        let light = hl2_map_edit::lift::light(world, *brush);
+                        applied.light.entry(p.id).or_insert(light);
+                    }
+                }
                 match hl2_map_edit::edit::apply(world, edit) {
-                    Ok(n) => edits += n,
-                    Err(e) => problems.push(format!(
+                    Ok(n) => applied.edits += n,
+                    Err(e) => applied.problems.push(format!(
                         "map_ext: {} brush edit {}: {e}",
                         file.file_name(),
                         i + 1
@@ -297,7 +320,7 @@ impl Library {
                 }
             }
         }
-        (edits, problems)
+        applied
     }
 }
 

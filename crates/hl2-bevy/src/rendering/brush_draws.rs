@@ -1,22 +1,57 @@
-//! Draws of a brush entity created after the map loaded: one mesh per material of its brush
-//! model, local to the entity like a map brush entity's, lit per entity like a model (it has
-//! no baked lightmap), with the components that follow the entity's pose and hide it when
-//! killed.
+//! Draws of a brush entity created after the map loaded: one mesh per material and lightmap
+//! page of its brush model, local to the entity like a map brush entity's, with the components
+//! that follow the entity's pose and hide it when killed. Faces on a page of the map's show its
+//! baked light wherever the entity goes, as a map brush entity's do; the others are lit per
+//! entity like a model.
 
+use super::lightstyles::LightmapPages;
 use super::{
-    DrawTriangles, ModelCache, SourceEntity, SourceMaterial, face_split, lod, runtime, world_edits,
+    Batch, DrawTriangles, ModelCache, SourceEntity, SourceMaterial, WorldMaterials, face_split,
+    lod, runtime, world_edits,
 };
 use crate::gameplay::Gameplay;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Assets, Commands, Entity, Mesh, Mesh3d, MeshMaterial3d, Name, Query, Res, ResMut, Transform,
+    Assets, Commands, Component, Entity, Mesh, Mesh3d, MeshMaterial3d, Name, Query, Res, ResMut,
+    Transform,
 };
+
+/// The map's textures and lightmap pages, for faces with baked light.
+#[derive(SystemParam)]
+pub(crate) struct BakedLight<'w> {
+    textures: Option<Res<'w, WorldMaterials>>,
+    pages: Option<Res<'w, LightmapPages>>,
+}
+
+/// The lightmap page a runtime brush draw shows.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BakedPage(usize);
+
+/// A brush model's batches by material and lightmap page.
+fn batches(
+    surfaces: &[modkit_core::Surface],
+    cache: &ModelCache,
+    entity: (&modkit_core::World, usize),
+) -> Vec<(String, Option<BakedPage>, Batch)> {
+    let mut pages = std::collections::BTreeMap::<Option<usize>, Vec<modkit_core::Surface>>::new();
+    for surface in surfaces {
+        let page = pages.entry(surface.lightmap).or_default();
+        page.push(surface.clone());
+    }
+    let batches = pages.into_iter().flat_map(|(page, surfaces)| {
+        let own = face_split::model_batches(&surfaces, 1., cache, entity, true);
+        own.into_iter()
+            .map(move |(name, batch)| (name, page.map(BakedPage), batch))
+    });
+    batches.collect()
+}
 
 /// Spawns the draws of runtime brush entity `id`; returns how many. Its materials must be
 /// in (`ModelCache::definitions`).
 pub(crate) fn build_brush_draws(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<SourceMaterial>),
-    cache: &ModelCache,
+    (cache, baked): (&ModelCache, &BakedLight),
     world: &modkit_core::World,
     (id, transform): (usize, Transform),
 ) -> usize {
@@ -25,13 +60,20 @@ pub(crate) fn build_brush_draws(
     };
     let mut shared = lod::SharedLevels::for_map(&cache.faces);
     let modulation = super::entity_modulation(world, id);
-    let batches = face_split::model_batches(&model.surfaces, 1., cache, (world, id), true);
+    let batches = batches(&model.surfaces, cache, (world, id));
     let count = batches.len();
-    for (name, batch) in batches {
+    for (name, page, batch) in batches {
         let fallback = super::MaterialData::default();
         let definition = cache.definitions.get(&name).unwrap_or(&fallback);
-        let lit = !definition.unlit && !definition.camera;
-        let material = materials.add(runtime::draw_material(cache, definition, lit, modulation));
+        let map = page.zip(baked.textures.as_ref().zip(baked.pages.as_ref()));
+        let lit = map.is_none() && !definition.unlit && !definition.camera;
+        let material = match map {
+            Some((BakedPage(page), (textures, pages))) => {
+                textures.world_material(cache, pages, (&name, definition), Some(page))
+            }
+            None => runtime::draw_material(cache, definition, lit, modulation),
+        };
+        let material = materials.add(material);
         let triangles = batch.indices.len() / 3;
         let mesh = shared.mesh_for_draw(batch, &name, None, meshes, true);
         let mut draw = commands.spawn((
@@ -44,6 +86,9 @@ pub(crate) fn build_brush_draws(
             crate::visibility::PvsDraw::default(),
             DrawTriangles(triangles),
         ));
+        if let Some(page) = page {
+            draw.insert(page);
+        }
         if lit {
             let lighting = super::lighting::ModelLit::new(
                 Some(id),
@@ -78,7 +123,7 @@ pub(crate) fn refresh_brush_draws(
     mut game: ResMut<Gameplay>,
     cache: Option<Res<ModelCache>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    draws: Query<(Entity, &SourceEntity, &Name, &Mesh3d)>,
+    draws: Query<(Entity, &SourceEntity, &Name, &Mesh3d, Option<&BakedPage>)>,
 ) {
     if game.brush_reshapes.is_empty() {
         return;
@@ -101,12 +146,17 @@ pub(crate) fn refresh_brush_draws(
             continue;
         }
         let surfaces = brush_model(&game.world, id).map_or(&[][..], |m| &m.surfaces);
-        let batches = face_split::model_batches(surfaces, 1., &cache, (&game.world, id), true);
+        let batches = batches(surfaces, &cache, (&game.world, id));
         let own: Vec<_> = draws.iter().filter(|d| d.1.0 == id).collect();
-        let drawn = |name: &String| own.iter().find(|d| d.2.as_str() == name);
-        if own.len() == batches.len() && batches.iter().all(|(name, _)| drawn(name).is_some()) {
-            for (name, batch) in batches {
-                if let Some((entity, _, _, mesh)) = drawn(&name) {
+        let drawn = |name: &String, page: Option<BakedPage>| {
+            let same = |d: &&(_, _, &Name, _, Option<&BakedPage>)| {
+                d.2.as_str() == name && d.4.copied() == page
+            };
+            own.iter().find(same)
+        };
+        if own.len() == batches.len() && batches.iter().all(|b| drawn(&b.0, b.1).is_some()) {
+            for (name, page, batch) in batches {
+                if let Some((entity, _, _, mesh, _)) = drawn(&name, page) {
                     let target = (*entity, None, mesh.0.clone());
                     world_edits::replace(&mut commands, &mut meshes, &target, batch);
                 }
@@ -145,6 +195,25 @@ mod tests {
             lightmap: None,
             flex_source: None,
         }
+    }
+
+    /// Faces on a lightmap page draw apart from those lit like a model, one draw per page.
+    #[test]
+    fn batches_follow_material_and_page() {
+        let mut cache = ModelCache::default();
+        cache.definitions.insert("a".into(), Default::default());
+        let on = |page| Surface {
+            lightmap: page,
+            ..face("a", 8.)
+        };
+        let surfaces = [on(Some(1)), on(None), on(Some(2)), on(Some(1))];
+        let world = modkit_core::World::default();
+        let batches = batches(&surfaces, &cache, (&world, 0));
+        let drawn: Vec<_> = batches
+            .iter()
+            .map(|(_, page, batch)| (page.map(|p| p.0), batch.indices.len() / 3))
+            .collect();
+        assert_eq!(drawn, [(None, 1), (Some(1), 2), (Some(2), 1)]);
     }
 
     /// A reshaped brush keeps its draws, with the new shape in the same mesh; one whose

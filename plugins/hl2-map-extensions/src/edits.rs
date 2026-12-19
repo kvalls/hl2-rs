@@ -8,9 +8,10 @@
 use crate::MapExtensions;
 use crate::format::{EDITS, MapExtension};
 use crate::live::{DEFAULT_FOLDER, State};
+use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
 use hl2_map_edit::entity::Placed;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Most `undo` steps kept.
@@ -58,10 +59,26 @@ impl MapExtensions {
         Ok((id, name))
     }
 
+    /// Writes a lifted brush: the map brush's removal and its record, one change to `undo`.
+    /// Returns the record's id and the file's name.
+    pub fn store_lifted(&self, map: &str, placed: &Placed) -> Result<(u32, String), String> {
+        let brush = placed.lifted.ok_or("map_ext brush lift: no map brush")?;
+        let (name, id) = self.change(map, true, |doc| {
+            doc.brushes.push(Edit::Remove { brush });
+            doc.put(placed.clone())
+        })?;
+        Ok((id, name))
+    }
+
     /// Takes a placed brush's record out of the file; returns the file's name.
     pub fn drop_placed(&self, map: &str, id: u32) -> Result<String, String> {
         let (name, ()) = self.change(map, true, |doc| doc.placed.retain(|p| p.id != id))?;
         Ok(name)
+    }
+
+    /// The baked light of the brushes the last load lifted, by placed brush id.
+    pub fn lifted_light(&self) -> BTreeMap<u32, Vec<Lit>> {
+        self.state().light.clone()
     }
 
     /// The placed brushes the last load of `map` read, for the game to spawn.

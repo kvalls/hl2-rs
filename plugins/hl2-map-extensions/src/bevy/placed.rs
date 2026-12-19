@@ -2,22 +2,33 @@
 //! is built from. A command changes the record, the live entity and the map's `edits` file;
 //! a map load spawns the file's records the same way, and `undo` puts records back live.
 
-use super::{Live, brush::Done};
+use super::Live;
+use super::brush::{Done, live_edit};
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
+use hl2_map_edit::baked::Lit;
+use hl2_map_edit::edit::{Bounds, Edit};
 use hl2_map_edit::entity::{BrushEntity, Painting, Placed, Pose, Size};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// A live placed brush and its record.
 struct Held {
     entity: usize,
     record: Placed,
+    light: Light,
 }
+
+/// The baked light a lifted brush keeps; empty for others.
+type Light = Arc<[Lit]>;
 
 /// The placed brushes of the map on screen.
 #[derive(Default)]
 pub(super) struct PlacedBrushes {
     held: Vec<Held>,
+    /// The light of every lifted brush, by record id: one `kill` removed can come back.
+    light: BTreeMap<u32, Light>,
     /// A map was installed and its records are still to be spawned.
     restore: bool,
 }
@@ -26,7 +37,14 @@ impl PlacedBrushes {
     /// The old map's entities are gone with it.
     pub(super) fn map_installed(&mut self) {
         self.held.clear();
+        self.light.clear();
         self.restore = true;
+    }
+
+    /// A record with the light its brush had in the map.
+    fn lit(&self, record: Placed) -> (Placed, Light) {
+        let light = self.light.get(&record.id).cloned();
+        (record, light.unwrap_or_default())
     }
 
     fn of(&mut self, entity: usize) -> Result<&mut Held, String> {
@@ -50,11 +68,18 @@ fn point(p: [f32; 3]) -> String {
     p.map(|v| v.to_string()).join(" ")
 }
 
-fn spawned(record: Placed, (game, sim): (&mut Gameplay, &mut Simulation)) -> Result<Held, String> {
+fn spawned(
+    (record, light): (Placed, Light),
+    (game, sim): (&mut Gameplay, &mut Simulation),
+) -> Result<Held, String> {
     let entity = game
-        .insert_brush_entity(record.model(), record.entity(), &mut sim.physics)
+        .insert_brush_entity(record.model(&light), record.entity(), &mut sim.physics)
         .map_err(|e| format!("map_ext brush spawn: {e}"))?;
-    Ok(Held { entity, record })
+    Ok(Held {
+        entity,
+        record,
+        light,
+    })
 }
 
 impl Held {
@@ -65,7 +90,9 @@ impl Held {
         (game, sim): (&mut Gameplay, &mut Simulation),
     ) -> Result<(), String> {
         if !self.record.same_shape(&record) {
-            game.reshape_brush_entity(self.entity, &mut sim.physics, |_| Ok(record.model()))?;
+            game.reshape_brush_entity(self.entity, &mut sim.physics, |_| {
+                Ok(record.model(&self.light))
+            })?;
             self.record = Placed {
                 origin: self.record.origin,
                 angles: self.record.angles,
@@ -113,13 +140,15 @@ impl Live {
             return;
         };
         self.placed.restore = false;
+        let light = self.extensions.lifted_light().into_iter();
+        self.placed.light = light.map(|(id, light)| (id, light.into())).collect();
         let mut lines = Vec::new();
         for record in self.extensions.placed(&map) {
             let id = record.id;
             let mut materials = record.sides.values().map(|side| side.material.as_str());
             let held = materials
                 .try_for_each(|material| self.check_entity_material(Some(material)))
-                .and_then(|()| spawned(record, live(context)?));
+                .and_then(|()| spawned(self.placed.lit(record), live(context)?));
             match held {
                 Ok(held) => self.placed.held.push(held),
                 Err(e) => lines.push(format!("{e}; placed brush {id} is left out")),
@@ -152,7 +181,7 @@ impl Live {
         let record = Placed::from(spec);
         let checked = record.check();
         checked.map_err(|e| format!("map_ext brush spawn: {e}"))?;
-        let held = spawned(record, live(context)?)?;
+        let held = spawned((record, Light::default()), live(context)?)?;
         let entity = held.entity;
         self.placed.held.push(held);
         let done = format!(
@@ -162,6 +191,43 @@ impl Live {
             spec.material
         );
         Ok(vec![done + &self.store(map, entity)])
+    }
+
+    /// Turns a map brush into a placed one now, standing where it stood and looking the same:
+    /// its removal and its record are one stored change. Nothing happens if it cannot be
+    /// stored: a record without the removal would put it on the map twice.
+    pub(super) fn lift(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, brush): (&str, Bounds),
+    ) -> Result<Vec<String>, String> {
+        let bad = |e| format!("map_ext brush lift: {e}");
+        let (game, _) = live(context)?;
+        let (record, light) = hl2_map_edit::lift::lift(&game.world, brush).map_err(bad)?;
+        for side in record.sides.values() {
+            self.check_entity_material(Some(&side.material))?;
+        }
+        let mut held = spawned((record, light.into()), live(context)?)?;
+        let stored = self.extensions.store_lifted(map, &held.record);
+        let (id, file) = match stored {
+            Ok(stored) => stored,
+            Err(e) => {
+                let (game, sim) = live(context)?;
+                game.remove_brush_entity(held.entity, &mut sim.physics)?;
+                return Err(e);
+            }
+        };
+        held.record.id = id;
+        let mut lines = vec![format!(
+            "map_ext brush: lifted entity {} at {}; saved in {file} as placed {id}",
+            held.entity,
+            point(held.record.origin)
+        )];
+        self.placed.light.insert(id, held.light.clone());
+        self.placed.held.push(held);
+        let removal = live_edit(context, &Edit::Remove { brush }, self.vfs.as_deref());
+        lines.extend(removal.unwrap_or_else(|| Err(bad("reload to see it".into())))?);
+        Ok(lines)
     }
 
     /// Removes a brush entity now, a placed one or the map's.
@@ -293,7 +359,7 @@ impl Live {
                 Ok(format!("entity {entity} is gone"))
             }
             (None, Some(record)) => {
-                let held = spawned(record, (game, sim))?;
+                let held = spawned(self.placed.lit(record), (game, sim))?;
                 let line = held.line();
                 self.placed.held.push(held);
                 Ok(format!("back as {line}"))

@@ -4,11 +4,13 @@
 //! entity and its model are built from it, the same when it is placed and when a map's `edits`
 //! file brings it back.
 
-use crate::brush::{self, SIDES};
-use crate::edit::{self, TextureSpec};
+use crate::baked::{self, Lit};
+use crate::brush::{self, SIDES, Texture};
+use crate::edit::{self, Bounds, TextureSpec};
 use crate::geometry::{Aabb, Facing};
-use glam::Vec3;
-use modkit_core::{BrushModel, Entity};
+use crate::polygon::{self, Polygon};
+use glam::{Vec2, Vec3};
+use modkit_core::{BrushModel, Entity, Surface, Vertex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -38,8 +40,23 @@ pub const CLASS: &str = "func_brush";
 #[serde(deny_unknown_fields)]
 pub struct Side {
     pub material: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "edit::is_default")]
     pub texture: TextureSpec,
+    /// Of a lifted brush, in place of `texture`: each texture coordinate's change per unit
+    /// along the side's two tangent axes, and its value at the brush's origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<[[f32; 3]; 2]>,
+}
+
+impl Side {
+    /// Texture coordinates at a point of the side.
+    fn uv(&self, p: Vec3, facing: Facing) -> Vec2 {
+        let (a, b) = facing.tangents();
+        match self.mapping {
+            Some(m) => Vec2::from_array(m.map(|[u, v, at]| u * p[a] + v * p[b] + at)),
+            None => Texture::from(self.texture).uv(p, facing),
+        }
+    }
 }
 
 /// A placed brush: a box about its own origin, its pose and its six sides.
@@ -54,12 +71,26 @@ pub struct Placed {
     pub angles: [f32; 3],
     pub min: [f32; 3],
     pub max: [f32; 3],
+    /// What it is made of (`CONTENTS_*`): solid, unless lifted from a window or grate.
+    #[serde(default = "solid", skip_serializing_if = "is_solid")]
+    pub contents: u32,
+    /// The map brush it was lifted from, whose baked light it keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifted: Option<Bounds>,
     /// By name, `-x` to `+z`: all six.
     pub sides: BTreeMap<String, Side>,
 }
 
 fn unturned(angles: &[f32; 3]) -> bool {
     *angles == [0.; 3]
+}
+
+fn solid() -> u32 {
+    brush::SOLID
+}
+
+fn is_solid(contents: &u32) -> bool {
+    *contents == brush::SOLID
 }
 
 impl From<&BrushEntity> for Placed {
@@ -79,7 +110,12 @@ impl From<&BrushEntity> for Placed {
                 offset: offset.map(|v| if repeat > 0. { v.rem_euclid(repeat) } else { v }),
             };
             let material = spec.material.to_ascii_lowercase();
-            (facing.name().to_owned(), Side { material, texture })
+            let side = Side {
+                material,
+                texture,
+                mapping: None,
+            };
+            (facing.name().to_owned(), side)
         };
         Self {
             id: 0,
@@ -87,6 +123,8 @@ impl From<&BrushEntity> for Placed {
             angles: [0.; 3],
             min: (-half).to_array(),
             max: half.to_array(),
+            contents: brush::SOLID,
+            lifted: None,
             sides: SIDES.into_iter().map(side).collect(),
         }
     }
@@ -108,6 +146,18 @@ impl Placed {
         for (name, side) in &self.sides {
             edit::facing(name)?;
             edit::check_paint(Some(&side.material), Some(&side.texture))?;
+            if !side
+                .mapping
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|v| v.is_finite())
+            {
+                return Err(format!("side {name}: a number of mapping is not finite"));
+            }
+        }
+        if let Some(lifted) = self.lifted {
+            edit::aabb(lifted)?;
         }
         Ok(())
     }
@@ -116,19 +166,18 @@ impl Placed {
         Aabb::from_bounds([self.min, self.max])
     }
 
-    /// Its brush model, local to its origin; the host gives it an id.
-    pub fn model(&self) -> BrushModel {
+    /// Its brush model, local to its origin; the host gives it an id. `light` is the baked
+    /// light of the map brush it was lifted from ([`crate::lift::light`]), empty for others.
+    pub fn model(&self, light: &[Lit]) -> BrushModel {
         let b = self.bounds();
-        let face = |facing: Facing| {
-            let side = self.sides.get(facing.name())?;
-            let at = brush::side_at(b, facing);
-            let texture = side.texture.into();
-            Some(brush::face(&side.material, (facing, at), b, texture))
+        let faces = |facing: Facing| {
+            let side = self.sides.get(facing.name());
+            side.map_or_else(Vec::new, |side| faces(side, facing, b, light))
         };
         BrushModel {
             id: 0,
-            surfaces: SIDES.into_iter().filter_map(face).collect(),
-            brushes: vec![b.brush(brush::SOLID)],
+            surfaces: SIDES.into_iter().flat_map(faces).collect(),
+            brushes: vec![b.brush(self.contents)],
             mins: b.min,
             maxs: b.max,
         }
@@ -183,10 +232,66 @@ impl Placed {
             if let Some(material) = &painting.material {
                 side.material = material.to_ascii_lowercase();
             }
-            side.texture = painting.texture.unwrap_or(side.texture);
+            if let Some(texture) = painting.texture {
+                (side.texture, side.mapping) = (texture, None);
+            }
         }
         painted.check().map(|()| painted)
     }
+}
+
+/// One side's faces: a single one, or lit by `light` where the map brush had light there and,
+/// beyond, by the nearest of it.
+fn faces(side: &Side, facing: Facing, b: Aabb, light: &[Lit]) -> Vec<Surface> {
+    let at = brush::side_at(b, facing);
+    let normal = facing.normal();
+    let mut whole = brush::face(&side.material, (facing, at), b, side.texture.into());
+    for v in &mut whole.vertices {
+        v.uv = side.uv(v.position, facing);
+    }
+    if light.is_empty() {
+        return vec![whole];
+    }
+    let mut rest = vec![whole.vertices.iter().map(|v| v.position).collect()];
+    let mut within = b.brush(brush::SOLID).planes;
+    within.retain(|p| p.normal.dot(normal).abs() < 0.5);
+    // Where the brush was lit; a side moved by a resize keeps it.
+    let mut pieces: Vec<(Polygon, &Lit)> = Vec::new();
+    let mut own: Vec<Lit> = Vec::new();
+    for lit in light.iter().filter(|l| l.normal.dot(normal) > 0.999) {
+        let to = at - lit.position[0][facing.axis];
+        own.push(lit.clone().moved(normal.abs() * to));
+    }
+    for lit in &own {
+        rest = polygon::outside(rest, &polygon::prism(lit.position, normal));
+        pieces.push((polygon::inside(&lit.position, &within), lit));
+    }
+    for polygon in rest {
+        let centre = polygon.iter().sum::<Vec3>() / polygon.len() as f32;
+        let nearest = baked::nearest(&own, centre, normal);
+        if let Some(lit) = nearest.or_else(|| baked::nearest(light, centre, normal)) {
+            pieces.push((polygon, lit));
+        }
+    }
+    let mut pages = BTreeMap::<usize, Surface>::new();
+    for (polygon, lit) in pieces {
+        let surface = pages.entry(lit.page).or_insert_with(|| Surface {
+            lightmap: Some(lit.page),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            ..whole.clone()
+        });
+        for position in polygon::triangles(&polygon, normal, true).concat() {
+            surface.indices.push(surface.vertices.len() as u32);
+            surface.vertices.push(Vertex {
+                uv: side.uv(position, facing),
+                light_uv: lit.at(position),
+                position,
+                ..whole.vertices[0].clone()
+            });
+        }
+    }
+    pages.into_values().collect()
 }
 
 /// Paint for a placed brush entity: `side` is `-x` to `+z` in its own frame, or `all`.
@@ -227,7 +332,7 @@ mod tests {
     }
 
     fn top(placed: &Placed) -> Surface {
-        let surfaces = placed.model().surfaces;
+        let surfaces = placed.model(&[]).surfaces;
         let mut top = surfaces
             .into_iter()
             .filter(|s| s.vertices[0].normal.z > 0.5);
@@ -249,7 +354,7 @@ mod tests {
         let entity = placed.entity();
         assert_eq!(entity.get("origin"), Some("132 16 8"));
         assert_eq!(entity.get("classname"), Some(CLASS));
-        let model = placed.model();
+        let model = placed.model(&[]);
         assert_eq!(model.mins, Vec3::new(-32., -16., -8.));
         assert_eq!(model.maxs, Vec3::new(32., 16., 8.));
         assert_eq!((model.surfaces.len(), model.brushes.len()), (6, 1));
@@ -281,7 +386,7 @@ mod tests {
         };
         let grown = placed.sized(size([-32., -16., -8.], [96., 16., 40.]));
         let grown = grown.unwrap();
-        assert_eq!(grown.model().maxs, Vec3::new(96., 16., 40.));
+        assert_eq!(grown.model(&[]).maxs, Vec3::new(96., 16., 40.));
         assert_eq!(top(&grown).material, "dev/top");
         assert!(top(&grown).vertices.iter().all(|v| v.position.z == 40.));
         assert_eq!(uv(&grown, -32.), uv(&placed, -32.));

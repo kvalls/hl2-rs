@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 7: lift a map brush into a placed one
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-edit`: `brush lift` (`lift.rs`), faces for what an edit uncovers (`fill.rs`, used by `remove`, `reshape`, `move` and `cut`), baked light kept or taken from the nearest lit face (`baked.rs`), convex polygon cutting under them (`polygon.rs`). A placed brush's record can hold an exact texture mapping, its contents and the map brush it came from.
+  - `hl2-map-extensions`: a lift is stored as one change (the removal and the record); a load reads the light of lifted brushes before it takes them out of the map.
+  - `hl2-bevy`: a runtime brush model's faces that name a lightmap page draw with the map's lightmapped material, one draw per material and page; others stay lit like a model.
+- Why — Owner: step 7 of the live editing plan, with the holes filled and the baked light kept.
+- Tested how:
+  - Unit tests: a lifted brush shows the texture and light of every point it showed in the map; hidden, resized and painted sides; grates, clips and unlit brushes; holes filled the same live and at load, with the right winding, texture and page; no fill under another brush, on the sky or twice; slopes; cuts and moves; store, load and undo; draws by page.
+  - Every brush of d1_trainstation_02, d1_canals_03 and d3_c17_07 tried on the installed maps with a throwaway test: 2,935 lifted; every sixth removed (487, 448 needed faces) and 100 rays cast from the middle of each opened box. Those ending on a solid side in the box found it drawn, save about 40 of 47,400 at box rims and one box whose middle lies on a seam; 939 ended on a sky side in the box (47 boxes), which is not filled. The rays found a bug the unit tests had not: a map triangle without an area kept a whole plane from being filled (fixed, with a test).
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal), aimed with `debug_geometry`: the plaster wall by the stairs looks the same lifted as before, moves and turns with its light, leaves floor and wall faces behind, comes back the same after a reload, and the last `undo` puts the map as it was.
+  - Cost: mean frame 21.57 and 21.56 ms before, 21.70 and 21.57 ms with the brush lifted (6 s each, alternating). Worst frame of the lift itself 25.8 ms (51 ms before the triangles around were gathered once instead of per face).
+  - Workspace clippy `-D warnings --all-features`, architecture and isolation checks pass. The validation script fails one test, `the_plugin_source_folder_reads_like_the_built_in_set`, only because of an uncommitted local edits file in the plugin's `maps/` folder.
+- Result — The map's own walls can be moved, turned, resized and painted live, saved and undone.
+- Still broken or not tested — Sky sides are not filled: the lifted wall stood on the sky shell around the level, so a white strip shows beside the stairs, partly the floor of its own box (`debug_pick`: brush 486, all `tools/toolsskybox`). Filled faces take the nearest light: the wall behind the lifted one is black because it continues a wall the map leaves almost unlit. Decals on a lifted brush are lost. Displacements, level transitions and an HDR and LDR switch were not tested.
+- Next — Owner: player tools over these commands, when wanted.
+
 ## 2026-12-19 — Live brush editing, step 6: save, reload and undo placed brushes
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -3,6 +3,7 @@
 //! edits apply in order (a reshaped brush is named by its new bounds afterwards).
 
 use crate::brush::{self, Paint, SIDES, Sides, Texture};
+use crate::fill;
 use crate::geometry::{Aabb, Facing};
 use glam::Vec2;
 use modkit_core::World;
@@ -88,7 +89,7 @@ fn default_repeat() -> f32 {
     128.
 }
 
-fn is_default(spec: &TextureSpec) -> bool {
+pub(crate) fn is_default(spec: &TextureSpec) -> bool {
     *spec == TextureSpec::default()
 }
 
@@ -215,7 +216,9 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
     let live = |world: &mut World| match edit {
         Edit::Remove { brush } => {
             let index = named(world, *brush)?;
-            let surfaces = brush::removed(world, index)?;
+            let shown = most_shown(world, index);
+            let mut surfaces = brush::removed(world, index)?;
+            surfaces.extend(fill::uncovered(world, aabb(*brush)?, &shown));
             Ok(Change {
                 removed: vec![index],
                 surfaces,
@@ -248,8 +251,15 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
     Some(check(edit).and_then(|()| live(world)))
 }
 
+/// The material a brush shows, for neighbours that have none.
+fn most_shown(world: &World, index: usize) -> String {
+    let sides = world.brush_side_materials.get(index);
+    let shown = sides.and_then(|m| m.iter().find(|m| brush::is_shown(m)));
+    shown.cloned().unwrap_or_default()
+}
+
 /// The brush with bounds `b`.
-fn named(world: &World, b: Bounds) -> Result<usize, String> {
+pub(crate) fn named(world: &World, b: Bounds) -> Result<usize, String> {
     let b = Aabb::from_bounds(b);
     brush::by_bounds(world, b)
         .ok_or_else(|| format!("no brush with bounds {:?}..{:?}", b.min, b.max))
@@ -278,7 +288,9 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
         }
         Edit::Remove { brush } => {
             let index = find(world, *brush)?;
-            brush::remove(world, index).map(|n| n + 1)
+            let shown = most_shown(world, index);
+            let changed = brush::remove(world, index)?;
+            Ok(changed + 1 + fill::uncovered(world, aabb(*brush)?, &shown).len())
         }
         Edit::Reshape {
             brush,
@@ -287,7 +299,10 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             texture,
         } => {
             let index = find(world, *brush)?;
-            brush::reshape(world, index, aabb([*min, *max])?, texture.map(Into::into))
+            let shown = most_shown(world, index);
+            let to = aabb([*min, *max])?;
+            let changed = brush::reshape(world, index, to, texture.map(Into::into))?;
+            Ok(changed + fill::uncovered(world, aabb(*brush)?, &shown).len())
         }
         Edit::Cut {
             brush,
@@ -297,7 +312,13 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
         } => {
             let index = find(world, *brush)?;
             let walls = Sides::all(material, (*texture).into());
-            brush::cut(world, index, aabb(*hole)?, &walls)
+            let (b, hole) = (aabb(*brush)?, aabb(*hole)?);
+            let changed = brush::cut(world, index, hole, &walls)?;
+            let open = Aabb {
+                min: b.min.max(hole.min),
+                max: b.max.min(hole.max),
+            };
+            Ok(changed + fill::uncovered(world, open, material).len())
         }
         Edit::Paint {
             brush,

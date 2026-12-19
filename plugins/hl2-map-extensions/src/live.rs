@@ -3,8 +3,9 @@
 //! as JSON. A set that fails to parse or check is reported and the previous one kept.
 
 use crate::format::{Descriptor, MapExtension};
-use crate::{DESCRIPTORS, Library, MAPS, MapExtensions};
-use std::collections::BTreeSet;
+use crate::{Applied, DESCRIPTORS, Library, MAPS, MapExtensions};
+use hl2_map_edit::baked::Lit;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
 
@@ -23,6 +24,8 @@ pub struct State {
     report: Vec<String>,
     /// The game and map the last load extended, which `brush` commands edit.
     pub(crate) last: Option<(String, String)>,
+    /// The baked light of that map's lifted brushes, by placed brush id.
+    pub(crate) light: BTreeMap<u32, Vec<Lit>>,
     /// An `edits` file to write (or, `None`, delete) on the loading worker before the folder
     /// is read; `brush` commands and `undo` set it.
     pub(crate) pending: Option<(PathBuf, Option<String>)>,
@@ -40,6 +43,7 @@ impl State {
             reread: false,
             report: Vec::new(),
             last: None,
+            light: BTreeMap::new(),
             pending: None,
             pushed: BTreeSet::new(),
             history: Vec::new(),
@@ -88,13 +92,14 @@ impl MapExtensions {
         state.library.clone()
     }
 
-    pub(crate) fn note_edits(
-        &self,
-        (game, map): (&str, &str),
-        edits: usize,
-        problems: Vec<String>,
-    ) {
+    pub(crate) fn note_edits(&self, (game, map): (&str, &str), applied: Applied) {
+        let Applied {
+            edits,
+            problems,
+            light,
+        } = applied;
         let mut state = self.state();
+        state.light = light;
         state.last = Some((game.to_owned(), map.to_owned()));
         if edits > 0 {
             state

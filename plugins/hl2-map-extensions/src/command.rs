@@ -52,7 +52,7 @@ const OPS: &[(&str, &str)] = &[
     ("status", "print the set in use and where it comes from"),
     (
         "brush",
-        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place (remove and paint show at once); spawn, list, kill, move, rotate, size and paint with an entity id act on placed brushes, at once",
+        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place (remove and paint show at once); spawn, lift (a map brush), list, kill, move, rotate, size and paint with an entity id act on placed brushes, at once",
     ),
     (
         "undo",

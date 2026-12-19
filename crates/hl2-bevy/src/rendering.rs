@@ -19,7 +19,7 @@ mod animated;
 pub use animated::{AnimatedMesh, present_entities};
 pub(crate) mod breakable_surf;
 mod brush_draws;
-pub(crate) use brush_draws::{brush_model, build_brush_draws, refresh_brush_draws};
+pub(crate) use brush_draws::{BakedLight, brush_model, build_brush_draws, refresh_brush_draws};
 mod draw_material;
 mod world_materials;
 pub(crate) use world_materials::WorldMaterials;

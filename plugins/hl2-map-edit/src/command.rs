@@ -17,6 +17,7 @@
 //! brush cut <brush> <box> <material>
 //! brush paint <brush> <side|look|all> <material|-> [repeat [offset u v]]
 //! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
+//! brush lift <brush>                      turns a map brush into a placed one, live
 //! brush list                              the placed brush entities
 //! brush kill <entity>                     removes a brush entity, spawned or the map's, live
 //! brush move <entity> <x y z>             puts a brush entity's origin there, live
@@ -38,7 +39,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | list | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | lift <brush> | list | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +94,7 @@ pub enum Command {
         material: String,
         texture: TextureSpec,
     },
+    Lift(Target),
     List,
     Kill(usize),
     Place(Pose),
@@ -118,6 +120,8 @@ pub enum Outcome {
     Grid(f32),
     /// A brush entity to create now.
     Spawn(crate::entity::BrushEntity),
+    /// The map brush with these bounds to become a placed one ([`crate::lift::lift`]).
+    Lift(Bounds),
     /// The placed brush entities are asked for.
     List,
     /// A brush entity to remove now.
@@ -131,7 +135,7 @@ pub enum Outcome {
 }
 
 impl Command {
-    /// Whether it changes the map's own brushes (and so is stored as an [`Edit`]).
+    /// Whether it comes to a single [`Edit`] of the map's own brushes.
     pub fn edits(&self) -> bool {
         !matches!(
             self,
@@ -139,6 +143,7 @@ impl Command {
                 | Command::Info(_)
                 | Command::Grid(_)
                 | Command::Spawn { .. }
+                | Command::Lift(_)
                 | Command::List
                 | Command::Kill(_)
                 | Command::Place(_)
@@ -184,6 +189,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
                 offset: [0.; 2],
             },
         },
+        "lift" => Command::Lift(args.target()?),
         "list" => Command::List,
         "kill" => Command::Kill(args.entity()?),
         // Four words: an entity id and a point; a map brush takes its bounds or `look`.
@@ -226,11 +232,10 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
 
 /// Turns a command into a report or an edit against the current world.
 pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, String> {
-    let ray = view;
-    let look = || look(world, ray);
+    let look = || look(world, view);
     let place = |p: &Place, out: bool| place(world, view, p, out);
     let target = |t: &Target| -> Result<Bounds, String> {
-        let index = index(world, t, ray)?;
+        let index = index(world, t, view)?;
         brush::bounds(world, index)
             .map(bounds_of)
             .ok_or_else(|| format!("brush {index}: not an axial brush"))
@@ -241,7 +246,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
         Command::Info(t) => {
             let hit = matches!(t, Target::Look).then(|| look().ok()).flatten();
             let hit = hit.map(|hit| (hit, "under the crosshair"));
-            Outcome::Report(info(world, index(world, t, ray)?, hit))
+            Outcome::Report(info(world, index(world, t, view)?, hit))
         }
         Command::Add {
             bounds,
@@ -271,6 +276,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
                 texture: *texture,
             })
         }
+        Command::Lift(t) => Outcome::Lift(target(t)?),
         Command::List => Outcome::List,
         Command::Kill(id) => Outcome::Kill(*id),
         Command::Place(pose) => Outcome::Place(*pose),

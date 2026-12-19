@@ -41,6 +41,14 @@ impl Sides {
     }
 }
 
+/// Whether faces of a material are drawn: tool materials (`tools/toolsnodraw`) mark sides that
+/// are not, except the plain black one.
+pub fn is_shown(material: &str) -> bool {
+    let material = material.to_ascii_lowercase();
+    !material.is_empty()
+        && (!material.starts_with("tools/") || material.starts_with("tools/toolsblack"))
+}
+
 /// The first brush a ray meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
@@ -604,7 +612,7 @@ fn clip_surface(surface: &mut Surface, facing: Facing, at: f32, rect: Rect) -> V
 /// vertex normal (decoded faces carry their plane's), not the winding, which hosts may flip for
 /// rendering after the edits ran. A static prop's triangle (it has bone weights), which a
 /// running map keeps among its surfaces, is never a brush's.
-fn on_side(tri: [&Vertex; 3], facing: Facing, at: f32) -> bool {
+pub(crate) fn on_side(tri: [&Vertex; 3], facing: Facing, at: f32) -> bool {
     tri[0].skin.is_none()
         && tri
             .iter()
@@ -612,7 +620,7 @@ fn on_side(tri: [&Vertex; 3], facing: Facing, at: f32) -> bool {
         && tri[0].normal.dot(facing.normal()) > 0.5
 }
 
-fn touches(tri: [&Vertex; 3], (a, b): (usize, usize), rect: Rect) -> bool {
+pub(crate) fn touches(tri: [&Vertex; 3], (a, b): (usize, usize), rect: Rect) -> bool {
     let lo = tri.iter().fold(Vec2::MAX, |m, v| {
         m.min(Vec2::new(v.position[a], v.position[b]))
     });

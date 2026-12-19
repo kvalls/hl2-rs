@@ -53,6 +53,7 @@ impl Live {
                 self.check_entity_material(Some(&spec.material))?;
                 self.spawn_placed(context, (&map, &spec)).map(Done::Report)
             }
+            Outcome::Lift(brush) => self.lift(context, (&map, brush)).map(Done::Report),
             Outcome::List => Ok(Done::Report(self.list_placed())),
             Outcome::Kill(id) => self.kill_brush(context, (&map, id)).map(Done::Report),
             Outcome::Place(pose) => self.pose_brush(context, (&map, pose)).map(Done::Report),
@@ -193,7 +194,7 @@ fn editable<'a>(
 
 /// Applies an edit the live map takes without a reload (`hl2_map_edit::edit::apply_live`),
 /// the same way the next load will from the stored file; `None` for edits that need a reload.
-fn live_edit(
+pub(super) fn live_edit(
     context: &mut Context<'_>,
     edit: &Edit,
     vfs: Option<&Vfs>,

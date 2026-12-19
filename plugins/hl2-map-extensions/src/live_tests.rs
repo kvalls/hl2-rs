@@ -302,6 +302,50 @@ fn placed_brushes_are_stored_read_back_and_undone_live() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A lifted brush is one stored change: the next load takes the map brush out, gives back the
+/// same record and reads the light its faces had; one undo takes both back.
+#[test]
+fn a_lifted_brush_is_stored_with_its_removal_and_lit_by_the_map() {
+    let root = folder("lift", &[], &[("m_ext.json", BOX)]);
+    let edits = root.join("maps").join("m_edits.json");
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    let load = || {
+        let mut world = World::default();
+        // The map file's box, with the baked light a compiled one has.
+        extensions.extend("hl2", "m", &mut world);
+        world
+    };
+    let world = load();
+    let mut map = World::default();
+    let bounds = [[128., 0., 0.], [192., 64., 64.]];
+    let add =
+        serde_json::json!({ "op": "add", "min": bounds[0], "max": bounds[1], "material": "m/lit" });
+    hl2_map_edit::edit::apply(&mut map, &serde_json::from_value(add).unwrap()).unwrap();
+    map.surfaces.iter_mut().for_each(|s| s.lightmap = Some(3));
+    let (mut placed, light) = hl2_map_edit::lift::lift(&map, bounds).unwrap();
+    assert_eq!(light.len(), 12);
+    let (id, _) = extensions.store_lifted("m", &placed).unwrap();
+    placed.id = id;
+    assert_eq!(extensions.placed("m"), std::slice::from_ref(&placed));
+
+    let mut loaded = map.clone();
+    extensions.extend("hl2", "m", &mut loaded);
+    assert!(loaded.brushes[0].planes.is_empty(), "out of the map");
+    assert_eq!(extensions.lifted_light(), [(id, light)].into());
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(text.contains(r#""op":"remove""#) && text.contains(r#""lifted":[["#));
+
+    let undone = extensions.undo(Some("m")).unwrap();
+    assert!(undone.placed.is_none(), "by a reload");
+    let mut back = map.clone();
+    extensions.extend("hl2", "m", &mut back);
+    assert_eq!(back.brushes[0].planes.len(), 6);
+    assert!(extensions.placed("m").is_empty() && extensions.lifted_light().is_empty());
+    assert_eq!(load().brushes.len(), world.brushes.len());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Pushing some other file keeps what was placed since the folder was read: on the map the
 /// push loads, and in the file the next change extends.
 #[test]

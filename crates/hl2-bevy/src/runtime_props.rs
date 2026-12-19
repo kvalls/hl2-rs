@@ -148,6 +148,7 @@ pub struct RenderAssets<'w> {
     materials: ResMut<'w, Assets<SourceMaterial>>,
     images: ResMut<'w, Assets<Image>>,
     inverse_binds: ResMut<'w, Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
+    baked: rendering::BakedLight<'w>,
 }
 
 fn prepare_prop_worker(
@@ -389,6 +390,7 @@ pub fn poll(
             == 0
         {
             let assets = (&mut *render.meshes, &mut *render.materials);
+            let cache = (&**cache, &render.baked);
             rendering::build_brush_draws(&mut commands, assets, cache, &world, (id, transform));
         }
     }
