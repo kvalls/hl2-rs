@@ -86,7 +86,7 @@ fn insert_entity_draw(
 
 /// Monitor screens draw on layer 5, which the monitor camera skips; world brushes also on the
 /// layer a Reflect world water reflection draws.
-fn insert_layers(draw: &mut EntityCommands, cx: &MapDrawContext) {
+fn insert_layers(draw: &mut EntityCommands, cx: &MaterialDraw) {
     use bevy::camera::visibility::RenderLayers;
     let base = if cx.definition.camera { 5 } else { 0 };
     if matches!(cx.owner, Owner::World) {
@@ -99,13 +99,18 @@ fn insert_layers(draw: &mut EntityCommands, cx: &MapDrawContext) {
     }
 }
 
-pub(crate) fn insert_map_draw_components(
-    draw: &mut EntityCommands,
-    cx: &MapDrawContext,
-    handle: &Handle<Mesh>,
-    animation: Option<&AnimatedMesh>,
-    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
-) {
+/// What a draw's layers, ordering and material-driven components follow from.
+pub(crate) struct MaterialDraw<'a> {
+    pub owner: &'a Owner,
+    pub name: &'a str,
+    pub triangles: usize,
+    pub definition: &'a MaterialData,
+    pub world: &'a modkit_core::World,
+    pub two_textures: &'a TwoTextures,
+}
+
+/// The components of any map draw that follow from its owner and material.
+pub(crate) fn insert_material_components(draw: &mut EntityCommands, cx: &MaterialDraw) {
     use super::main_pass::RefractionOrder;
     if cx.definition.refract.is_some() {
         draw.insert(RefractionOrder::Glass);
@@ -174,6 +179,24 @@ pub(crate) fn insert_map_draw_components(
             second: second.clone(),
         });
     }
+}
+
+pub(crate) fn insert_map_draw_components(
+    draw: &mut EntityCommands,
+    cx: &MapDrawContext,
+    handle: &Handle<Mesh>,
+    animation: Option<&AnimatedMesh>,
+    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
+) {
+    let material = MaterialDraw {
+        owner: cx.owner,
+        name: cx.name,
+        triangles: cx.triangles,
+        definition: cx.definition,
+        world: cx.world,
+        two_textures: cx.two_textures,
+    };
+    insert_material_components(draw, &material);
     if let Owner::NpcWeapon(_, key) = cx.owner {
         draw.insert(NpcWeaponDraw(key.clone()));
     }

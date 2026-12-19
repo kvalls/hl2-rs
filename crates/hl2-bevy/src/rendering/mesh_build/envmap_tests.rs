@@ -99,20 +99,7 @@ fn synthetic_loaded_map(
 }
 
 fn empty_uploaded() -> UploadedTextures {
-    UploadedTextures {
-        handles: BTreeMap::new(),
-        bases: BTreeMap::new(),
-        seconds: BTreeMap::new(),
-        irises: BTreeMap::new(),
-        overlays: BTreeMap::new(),
-        two_textures: BTreeMap::new(),
-        envmaps: BTreeMap::new(),
-        envmap_masks: BTreeMap::new(),
-        auxes: BTreeMap::new(),
-        bumps2: BTreeMap::new(),
-        details: BTreeMap::new(),
-        phong_exponents: BTreeMap::new(),
-    }
+    UploadedTextures::default()
 }
 
 fn make_image_handles(n: usize) -> (Handle<Image>, Handle<Image>, Vec<Handle<Image>>) {
@@ -133,18 +120,20 @@ fn resolve_test_geometry(
     let portal_windows = crate::rendering::portal_windows::PortalWindows::default();
     let cx = PrepareContext {
         loaded,
-        uploaded,
-        lightmaps: &[],
-        bump_lightmaps: &[],
-        bump_fallback: white,
-        white,
-        black_cube,
-        flashlight: white,
-        missing: white,
-        plain_materials,
         cpu_skinning: false,
         portal_windows: &portal_windows,
-        cubemaps: cubes,
+        images: crate::rendering::draw_material::DrawImages {
+            uploaded,
+            lightmaps: &[],
+            bump_lightmaps: &[],
+            bump_fallback: white,
+            white,
+            black_cube,
+            flashlight: white,
+            missing: white,
+            plain_materials,
+            cubemaps: cubes,
+        },
     };
     let mut mat_assets = Assets::<SourceMaterial>::default();
     let mut ecs_world = bevy::prelude::World::new();

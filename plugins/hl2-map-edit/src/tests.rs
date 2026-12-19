@@ -1,5 +1,5 @@
 use crate::brush::{self, Paint, SIDES, Sides, Texture};
-use crate::edit::{self, Edit};
+use crate::edit::{self, Edit, TextureSpec};
 use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
 use modkit_core::{Vertex, World};
@@ -573,6 +573,23 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
     };
     let outcome = resolve(&size, &World::default(), view).unwrap();
     assert_eq!(outcome, Outcome::Size(expected));
+    // An id then a side names an entity; six numbers still name a map brush.
+    let paint = parse(&words("paint 12 all wood/a 64 8")).unwrap();
+    assert!(!paint.edits(), "live, not stored");
+    let expected = crate::entity::Painting {
+        entity: 12,
+        side: "all".into(),
+        material: Some("wood/a".into()),
+        texture: Some(TextureSpec {
+            repeat: 64.,
+            offset: [8., 0.],
+        }),
+    };
+    let outcome = resolve(&paint, &World::default(), view).unwrap();
+    assert_eq!(outcome, Outcome::PaintEntity(expected));
+    let map = parse(&words("paint 0 0 0 64 64 64 +z wood/a")).unwrap();
+    assert!(matches!(map, Command::Paint { .. }) && map.edits());
+    assert!(parse(&words("paint 12 look wood/a")).is_err());
     let by = [1., 2., 3.];
     let look = parse(&words("move look 1 2 3")).unwrap();
     let brush = Target::Look;
@@ -625,11 +642,64 @@ fn a_live_removal_matches_the_stored_one_and_lists_its_changes() {
     assert!(live.surfaces[..6].iter().all(|s| s.indices.is_empty()));
     assert!(live.surfaces[6..].iter().all(|s| !s.indices.is_empty()));
     assert!(apply_live(&mut live, &remove).unwrap().is_err(), "gone");
-    let paint = Edit::Paint {
+    let reshape = Edit::Reshape {
         brush: [[100., 100., 100.], [132., 132., 132.]],
-        side: "+z".into(),
-        material: Some("n".into()),
+        min: [100.; 3],
+        max: [140.; 3],
         texture: None,
     };
-    assert!(apply_live(&mut live, &paint).is_none(), "still a reload");
+    assert!(apply_live(&mut live, &reshape).is_none(), "still a reload");
+}
+
+/// A live paint makes the surfaces the stored one does on load and lists them, but leaves a
+/// decal lying on the side, which the running map keeps among its surfaces.
+#[test]
+fn a_live_paint_matches_the_stored_one_and_leaves_decals() {
+    use crate::edit::{Edit, apply, apply_live};
+    let brush = [[0., 0., 0.], [64., 64., 64.]];
+    let paint = |side: &str, material: &str| Edit::Paint {
+        brush,
+        side: side.into(),
+        material: Some(material.into()),
+        texture: Some(TextureSpec {
+            repeat: 32.,
+            offset: [4., 0.],
+        }),
+    };
+    let mut stored = one_cube();
+    let mut live = stored.clone();
+    let edit = paint("+z", "Wood/Floor");
+    apply(&mut stored, &edit).unwrap();
+    let change = apply_live(&mut live, &edit).unwrap().unwrap();
+    let shown = |w: &World| {
+        let faces = w.surfaces.iter().map(|s| {
+            let uv = s.vertices.iter().map(|v| v.uv).collect::<Vec<_>>();
+            (s.material.clone(), s.indices.clone(), uv)
+        });
+        faces.collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&live), shown(&stored));
+    assert_eq!(live.brush_side_materials, stored.brush_side_materials);
+    assert_eq!((change.painted, change.removed), (vec![0], vec![]));
+    assert_eq!(change.surfaces.len(), 2, "the old face and the new one");
+    assert_eq!(change.surfaces.last(), Some(&(live.surfaces.len() - 1)));
+
+    // A decal on the painted side: the next paint moves the face alone.
+    let mut decal = live.surfaces.last().unwrap().clone();
+    decal.material = "decals/blood1".into();
+    live.surfaces.push(decal);
+    apply_live(&mut live, &paint("+z", "metal/a"))
+        .unwrap()
+        .unwrap();
+    let drawn = |material: &str| {
+        let own = live.surfaces.iter().filter(|s| s.material == material);
+        own.map(|s| s.indices.len() / 3).sum::<usize>()
+    };
+    assert_eq!(drawn("decals/blood1"), 2);
+    assert_eq!(drawn("metal/a"), 2);
+    assert_eq!(drawn("wood/floor"), 0);
+
+    let all = apply_live(&mut live, &paint("all", "metal/b")).unwrap();
+    assert_eq!(all.unwrap().surfaces.len(), 12);
+    assert_eq!(live.brush_side_materials[0], ["metal/b"; 6]);
 }

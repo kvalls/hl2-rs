@@ -374,6 +374,60 @@ pub fn paint(
     side: Facing,
     paint: &Paint,
 ) -> Result<usize, String> {
+    painted(world, index, side, paint, |_| true).map(|added| added.len())
+}
+
+/// `paint` on a map that is running, whose surfaces also hold decals and static props: only the
+/// side's own faces (those of the material it shows) are painted. Returns the surfaces that
+/// changed, in order.
+pub fn paint_live(
+    world: &mut World,
+    index: usize,
+    side: Facing,
+    paint: &Paint,
+) -> Result<Vec<usize>, String> {
+    let shown = sides(world, index)
+        .and_then(|sides| sides.into_iter().find(|s| s.facing == side))
+        .and_then(|s| {
+            let recorded = !s.material.is_empty() && shows(world, index, side, &s.material);
+            let face = s.face.map(|(material, _)| material);
+            if recorded { Some(s.material) } else { face }
+        });
+    let own =
+        |s: &Surface| (shown.as_ref()).is_some_and(|shown| s.material.eq_ignore_ascii_case(shown));
+    let mut changed = Vec::new();
+    for (from, to) in painted(world, index, side, paint, own)? {
+        changed.extend([from, to]);
+    }
+    changed.sort_unstable();
+    Ok(changed)
+}
+
+/// Whether a face of `material` lies on a brush's side.
+fn shows(world: &World, index: usize, side: Facing, material: &str) -> bool {
+    let Some(b) = bounds(world, index) else {
+        return false;
+    };
+    let (at, rect) = (side_at(b, side), side_rect(b, side));
+    let own = world.surfaces.iter();
+    own.filter(|s| s.material.eq_ignore_ascii_case(material))
+        .any(|s| {
+            s.indices.as_chunks::<3>().0.iter().any(|t| {
+                let tri = t.map(|i| &s.vertices[i as usize]);
+                on_side(tri, side, at) && touches(tri, side.tangents(), rect)
+            })
+        })
+}
+
+/// Paints the faces on one side of a brush whose surface `own` takes; returns, for each surface
+/// faces left, that surface and the new one they moved to.
+fn painted(
+    world: &mut World,
+    index: usize,
+    side: Facing,
+    paint: &Paint,
+    own: impl Fn(&Surface) -> bool,
+) -> Result<Vec<(usize, usize)>, String> {
     let b = bounds(world, index).ok_or_else(|| format!("brush {index}: not an axial brush"))?;
     pad_materials(world);
     let plane = world.brushes[index]
@@ -391,7 +445,10 @@ pub fn paint(
     }
     let (at, rect) = (side_at(b, side), side_rect(b, side));
     let mut moved = Vec::new();
-    for surface in &mut world.surfaces {
+    for (from, surface) in world.surfaces.iter_mut().enumerate() {
+        if !own(surface) {
+            continue;
+        }
         let inside = clip_surface(surface, side, at, rect);
         if inside.is_empty() {
             continue;
@@ -417,11 +474,12 @@ pub fn paint(
             painted.vertices.extend(tri);
             painted.indices.extend([base, base + 1, base + 2]);
         }
-        moved.push(painted);
+        moved.push((from, painted));
     }
-    let edits = moved.len();
-    world.surfaces.extend(moved);
-    Ok(edits)
+    let first = world.surfaces.len();
+    let (from, surfaces): (Vec<_>, Vec<_>) = moved.into_iter().unzip();
+    world.surfaces.extend(surfaces);
+    Ok(from.into_iter().zip(first..).collect())
 }
 
 /// What one side of a brush shows: its recorded material and, from its first face, the face's

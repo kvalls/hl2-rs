@@ -708,6 +708,7 @@ pub(super) fn texture_handle_owned(
     handle
 }
 
+#[derive(Default)]
 pub(super) struct UploadedTextures {
     pub handles: std::collections::BTreeMap<String, Handle<Image>>,
     pub bases: std::collections::BTreeMap<String, Handle<Image>>,
@@ -721,6 +722,26 @@ pub(super) struct UploadedTextures {
     pub bumps2: std::collections::BTreeMap<String, Handle<Image>>,
     pub details: std::collections::BTreeMap<String, Handle<Image>>,
     pub phong_exponents: std::collections::BTreeMap<String, Handle<Image>>,
+}
+
+impl UploadedTextures {
+    /// The maps from a material name to one of its textures, in a fixed order.
+    pub(super) fn by_material(
+        &mut self,
+    ) -> [&mut std::collections::BTreeMap<String, Handle<Image>>; 10] {
+        [
+            &mut self.bases,
+            &mut self.seconds,
+            &mut self.irises,
+            &mut self.overlays,
+            &mut self.envmaps,
+            &mut self.envmap_masks,
+            &mut self.auxes,
+            &mut self.bumps2,
+            &mut self.details,
+            &mut self.phong_exponents,
+        ]
+    }
 }
 
 type PendingGpuImages =
@@ -834,8 +855,23 @@ pub(super) fn upload_map_textures(
     (filtering, nearest): (hl2_ui::config::Filtering, bool),
     missing: &Handle<Image>,
 ) -> UploadedTextures {
-    let mut handles = std::collections::BTreeMap::new();
-    let mut drained = drain_material_gpu_images(&mut loaded.materials, camera_target, missing);
+    let fallbacks = (camera_target, missing);
+    let materials = &mut loaded.materials;
+    let uploaded = upload_textures(materials, Default::default(), images, fallbacks, filtering);
+    unfilter(images, uploaded.handles.values(), nearest);
+    uploaded
+}
+
+/// Uploads the decoded textures of `materials` that `handles` does not hold yet; returns
+/// `handles` with them and each material's own.
+pub(super) fn upload_textures(
+    materials: &mut std::collections::BTreeMap<String, MaterialData>,
+    mut handles: std::collections::BTreeMap<String, Handle<Image>>,
+    images: &mut Assets<Image>,
+    (camera_target, missing): (&Handle<Image>, &Handle<Image>),
+    filtering: hl2_ui::config::Filtering,
+) -> UploadedTextures {
+    let mut drained = drain_material_gpu_images(materials, camera_target, missing);
     for (key, (arc, repeat, srgb)) in drained.pending {
         match std::sync::Arc::try_unwrap(arc) {
             Ok(owned) => {
@@ -871,9 +907,8 @@ pub(super) fn upload_map_textures(
     let bumps2 = resolve(drained.bump_keys);
     let details = resolve(drained.detail_keys);
     let phong_exponents = resolve(drained.phong_keys);
-    let two_textures = upload_two_textures(&loaded.materials, &mut handles, images, filtering);
-    let envmaps = upload_envmaps(&loaded.materials, &mut handles, images, filtering);
-    unfilter(images, handles.values(), nearest);
+    let two_textures = upload_two_textures(materials, &mut handles, images, filtering);
+    let envmaps = upload_envmaps(materials, &mut handles, images, filtering);
     UploadedTextures {
         handles,
         bases: drained.bases,

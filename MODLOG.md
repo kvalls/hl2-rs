@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 5: paint
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core: `Physics::repaint_world_brush` gives a painted map brush its new side friction. `Impacts::surfaces_changed` updates only the triangles of the changed surfaces (it rebuilt the whole index before), and `material_loaded` notes a late material's surface type. `WorldChange::painted_brushes`.
+  - Host: the uploaded map textures are kept (`rendering/world_materials.rs`) and one material builder serves the install and live draws (`rendering/draw_material.rs`, split from `mesh_build.rs`). `WorldSources::adopt` gives appended surfaces their batch keys, and `refresh_world_draws` makes a draw for a key without one. `runtime_materials.rs` loads materials the map did not have on a worker; `refresh_world_draws` and `refresh_brush_draws` wait for them with the old look kept. Placed brushes are first drawn through the same path. Sun occlusion falls back to the material for appended surfaces.
+  - `hl2-map-edit`: `paint <entity> <side|all> ...`, `entity::painted`, `brush::paint_live`, side `all` for map brushes too. `hl2-map-extensions` runs both live; spawn no longer refuses materials the map had not loaded.
+- Why — Owner: applying materials, scale and offset must be as easy as leaving a decal; console commands only for now.
+- Tested how:
+  - Unit tests: live paint gives the surfaces and side materials the stored edit gives and leaves a decal on the wall; `all`; a placed brush keeps its other sides and mapping; friction both ways against a fresh load; an index updated through 40 edits answers as a new one; a face waits for its material, then draws, moves between draws and joins one; the grammar.
+  - Installed map (`a_live_paint_batches_as_a_reload_would`, ignored by default): a third of d1_trainstation_02's lit faces repainted, same triangles per material and lightmap page as a reload.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal), brush chosen and confirmed with `debug_geometry 1`: brush 1000's wall painted with a brick the map had not loaded looks the same live and after a reload in the screenshots; a placed box painted with metal, then with a see-through glass. Water painted on the wall reloads the map; on a placed box it is refused. Round trip 0.09–0.14 s against 0.08–0.10 s for a query.
+  - Cost: mean frame 19.13 ms with a painted wall, 19.29 ms without (6 s each). One paint took 2.8–3.6 ms for the edit, 0.3–0.4 ms for the impact index (a full rebuild took 45 ms, which made a 55–63 ms frame), about 0.1 ms for draws and 10 ms for shadow receivers; the worst frame in the recordings is now 20–32 ms.
+  - Workspace clippy `-D warnings --all-features`, architecture check and isolation checks pass. The validation script fails one test, `the_plugin_source_folder_reads_like_the_built_in_set`, only because of an uncommitted local edits file in the plugin's `maps/` folder.
+- Result — Map walls and placed brushes can be painted live from the console, with any installed material except the two kinds built with the map.
+- Still broken or not tested — Paint on placed brushes is not saved (step 6). Shadow receivers are still rebuilt whole at each map edit. The flashlight's depth was not checked after painting a solid wall with a see-through material. A surface type no loaded material used may have no sounds until a reload (not tested).
+- Next — Step 6: save, reload and undo placed brushes.
+
 ## 2026-12-19 — Live brush editing, step 4: resize a placed brush
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

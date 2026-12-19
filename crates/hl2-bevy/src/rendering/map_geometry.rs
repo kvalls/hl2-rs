@@ -239,18 +239,20 @@ mod tests {
         );
         let cx = mesh_build::PrepareContext {
             loaded: &map,
-            uploaded: &uploaded,
-            lightmaps: &[],
-            bump_lightmaps: &[],
-            bump_fallback: &image,
-            white: &image,
-            black_cube: &image,
-            flashlight: &image,
-            missing: &image,
-            plain_materials: false,
             cpu_skinning: false,
             portal_windows: &crate::rendering::portal_windows::PortalWindows::default(),
-            cubemaps: &crate::rendering::cubemaps::ModelCubemaps::default(),
+            images: crate::rendering::draw_material::DrawImages {
+                uploaded: &uploaded,
+                lightmaps: &[],
+                bump_lightmaps: &[],
+                bump_fallback: &image,
+                white: &image,
+                black_cube: &image,
+                flashlight: &image,
+                missing: &image,
+                plain_materials: false,
+                cubemaps: &crate::rendering::cubemaps::ModelCubemaps::default(),
+            },
         };
         let mut world = bevy::prelude::World::new();
         let skeletons = mesh_build::resolve_draws(

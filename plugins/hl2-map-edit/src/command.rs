@@ -15,17 +15,19 @@
 //! brush reshape <brush> <box>
 //! brush move <brush> <dx dy dz>
 //! brush cut <brush> <box> <material>
-//! brush paint <brush> <side|look> <material|-> [repeat [offset u v]]
+//! brush paint <brush> <side|look|all> <material|-> [repeat [offset u v]]
 //! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
 //! brush kill <entity>                     removes a brush entity, spawned or the map's, live
 //! brush move <entity> <x y z>             puts a brush entity's origin there, live
 //! brush rotate <entity> <pitch yaw roll>  turns a brush entity to these angles, live
-//! brush size <entity> <box>              gives a placed brush entity these local bounds, live
+//! brush size <entity> <box>               gives a placed brush entity these local bounds, live
+//! brush paint <entity> <side|all> <material|-> [repeat [offset u v]]
+//!                                         paints a placed brush entity, in its own frame, live
 //! ```
 
 use crate::brush;
 use crate::edit::{Bounds, Edit, TextureSpec};
-use crate::entity::{Pose, Size};
+use crate::entity::{Painting, Pose, Size};
 use crate::geometry::{Aabb, Facing};
 use glam::Vec3;
 use modkit_core::World;
@@ -35,7 +37,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush> <side|look> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +95,7 @@ pub enum Command {
     Kill(usize),
     Place(Pose),
     Size(Size),
+    PaintEntity(Painting),
 }
 
 /// Where the player looks from and toward, and the snap for `@look` boxes (0: none).
@@ -119,6 +122,8 @@ pub enum Outcome {
     Place(Pose),
     /// A placed brush entity to resize now.
     Size(Size),
+    /// A placed brush entity to paint now.
+    PaintEntity(Painting),
 }
 
 impl Command {
@@ -133,6 +138,7 @@ impl Command {
                 | Command::Kill(_)
                 | Command::Place(_)
                 | Command::Size(_)
+                | Command::PaintEntity(_)
         )
     }
 }
@@ -203,28 +209,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             hole: args.place()?,
             material: args.word()?,
         },
-        "paint" => {
-            let brush = args.target()?;
-            let side = args.word()?;
-            let material = args.word()?;
-            let texture = match args.optional_number()? {
-                None => None,
-                Some(repeat) => {
-                    let u = args.optional_number()?.unwrap_or(0.);
-                    let v = args.optional_number()?.unwrap_or(0.);
-                    Some(TextureSpec {
-                        repeat,
-                        offset: [u, v],
-                    })
-                }
-            };
-            Command::Paint {
-                brush,
-                side: (!side.eq_ignore_ascii_case("look")).then_some(side),
-                material: (material != "-").then_some(material),
-                texture,
-            }
-        }
+        "paint" => args.paint()?,
         _ => return Err(USAGE.into()),
     };
     if !args.words.is_empty() {
@@ -283,6 +268,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
         Command::Kill(id) => Outcome::Kill(*id),
         Command::Place(pose) => Outcome::Place(*pose),
         Command::Size(size) => Outcome::Size(*size),
+        Command::PaintEntity(painting) => Outcome::PaintEntity(painting.clone()),
         Command::Reshape { brush, to } => {
             let brush = target(brush)?;
             let [min, max] = place(to, true)?;
@@ -521,6 +507,47 @@ impl Args<'_> {
     }
     fn bounds(&mut self) -> Result<Bounds, String> {
         Ok([self.point()?, self.point()?])
+    }
+    /// A map brush (six numbers or `look`) or an entity (an id, then a side) with its paint.
+    fn paint(&mut self) -> Result<Command, String> {
+        let number = |word: Option<&String>| word.is_some_and(|w| w.parse::<f32>().is_ok());
+        let entity = number(self.words.first()) && !number(self.words.get(1));
+        let entity = entity.then(|| self.entity()).transpose()?;
+        let brush = match entity {
+            None => Some(self.target()?),
+            Some(_) => None,
+        };
+        let side = self.word()?;
+        let material = self.word()?;
+        let material = (material != "-").then_some(material);
+        let texture = match self.optional_number()? {
+            None => None,
+            Some(repeat) => Some(TextureSpec {
+                repeat,
+                offset: [
+                    self.optional_number()?.unwrap_or(0.),
+                    self.optional_number()?.unwrap_or(0.),
+                ],
+            }),
+        };
+        let look = side.eq_ignore_ascii_case("look");
+        Ok(match (entity, brush) {
+            (Some(entity), _) => {
+                crate::edit::facings(&side)?;
+                Command::PaintEntity(Painting {
+                    entity,
+                    side,
+                    material,
+                    texture,
+                })
+            }
+            (None, brush) => Command::Paint {
+                brush: brush.unwrap_or(Target::Look),
+                side: (!look).then_some(side),
+                material,
+                texture,
+            },
+        })
     }
     fn place(&mut self) -> Result<Place, String> {
         if self

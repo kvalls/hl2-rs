@@ -12,7 +12,7 @@ use bevy::prelude::{
 };
 
 /// Spawns the draws of runtime brush entity `id`; returns how many. Its materials must be
-/// ones the map loaded (`ModelCache::definitions`).
+/// in (`ModelCache::definitions`).
 pub(crate) fn build_brush_draws(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<SourceMaterial>),
@@ -58,16 +58,21 @@ pub(crate) fn build_brush_draws(
 }
 
 /// The brush model entity `id` names.
-fn brush_model(world: &modkit_core::World, id: usize) -> Option<&modkit_core::BrushModel> {
+pub(crate) fn brush_model(
+    world: &modkit_core::World,
+    id: usize,
+) -> Option<&modkit_core::BrushModel> {
     let model = world.entities[id].get("model")?.strip_prefix('*')?;
     let model = model.parse::<usize>().ok()?;
     world.brush_models.iter().find(|b| b.id == model)
 }
 
-/// Draws the brush entities reshaped since the last frame (`Gameplay::reshape_brush_entity`):
-/// each draw's mesh is rebuilt in place, keeping its material and light. An entity whose
-/// materials changed gets new draws instead. Runs before `runtime_props::poll`, which makes
-/// those; frames without a reshape do nothing.
+/// Draws the brush entities placed or reshaped since the last frame
+/// (`Gameplay::insert_brush_entity`, `reshape_brush_entity`): each draw's mesh is rebuilt in
+/// place, keeping its material and light. An entity whose materials changed, or without draws,
+/// gets new ones instead. One that shows a material still loading (`runtime_materials`) keeps
+/// its old draws until it is in. Runs before `runtime_props::poll`, which makes new draws;
+/// frames without a change do nothing.
 pub(crate) fn refresh_brush_draws(
     mut commands: Commands,
     mut game: ResMut<Gameplay>,
@@ -82,6 +87,14 @@ pub(crate) fn refresh_brush_draws(
     let Some(cache) = cache else {
         return;
     };
+    let killed = |id: usize| game.scene.states.get(id).is_some_and(|s| s.killed);
+    let ready = |id: &usize| {
+        let surfaces = brush_model(&game.world, *id).map_or(&[][..], |m| &m.surfaces);
+        (surfaces.iter()).all(|s| cache.definitions.contains_key(&s.material))
+    };
+    let live = reshaped.into_iter().filter(|&id| !killed(id));
+    let (reshaped, waiting): (Vec<usize>, Vec<usize>) = live.partition(ready);
+    game.brush_reshapes = waiting;
     for id in reshaped {
         // Not drawn yet: its first draws will have the new shape.
         if game.model_draws.contains(&id) {
@@ -155,7 +168,9 @@ mod tests {
         game.brush_reshapes = vec![0];
         let mut app = World::new();
         app.init_resource::<Assets<Mesh>>();
-        app.init_resource::<ModelCache>();
+        let mut cache = ModelCache::default();
+        cache.definitions.insert("a".into(), Default::default());
+        app.insert_resource(cache);
         let mut old = face_split::model_batches(
             &[face("a", 8.)],
             1.,
@@ -180,7 +195,13 @@ mod tests {
         let world = std::sync::Arc::get_mut(&mut game.world).unwrap();
         world.brush_models[0].surfaces[0].material = "b".into();
         app.run_system_once(refresh_brush_draws).unwrap();
+        assert!(app.get_entity(draw).is_ok(), "\"b\" is not loaded yet");
+        assert_eq!(app.resource::<Gameplay>().brush_reshapes, [0]);
+        let mut cache = app.resource_mut::<ModelCache>();
+        cache.definitions.insert("b".into(), Default::default());
+        app.run_system_once(refresh_brush_draws).unwrap();
         assert!(app.get_entity(draw).is_err());
+        assert!(app.resource::<Gameplay>().brush_reshapes.is_empty());
         assert_eq!(app.resource::<Gameplay>().model_draws, [0]);
     }
 }

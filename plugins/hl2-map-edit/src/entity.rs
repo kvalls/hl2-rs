@@ -3,8 +3,8 @@
 //! rotated as an entity, with no map reload.
 
 use crate::brush::{self, Sides, Texture};
-use crate::edit::TextureSpec;
-use crate::geometry::Aabb;
+use crate::edit::{self, TextureSpec};
+use crate::geometry::{Aabb, Facing};
 use glam::{Vec2, Vec3};
 use modkit_core::{BrushModel, Entity, World};
 
@@ -84,6 +84,50 @@ pub fn resized(model: &BrushModel, min: [f32; 3], max: [f32; 3]) -> Result<Brush
     if b.is_empty() {
         return Err("an empty box: min must be below max on every axis".into());
     }
+    let (_, contents, faces) = faces(model)?;
+    Ok(built(model.id, b, contents, &faces))
+}
+
+/// The box brush model `model` with a side (or every side) painted: a new material, a new
+/// texture mapping in the brush's own frame, or both; a part left out stays.
+pub fn painted(model: &BrushModel, painting: &Painting) -> Result<BrushModel, String> {
+    let painted = edit::facings(&painting.side)?;
+    edit::check_paint(painting.material.as_deref(), painting.texture.as_ref())?;
+    let (b, contents, mut faces) = faces(model)?;
+    for face in faces.iter_mut().filter(|f| painted.contains(&f.facing)) {
+        if let Some(material) = &painting.material {
+            face.material = material.to_ascii_lowercase();
+        }
+        if let Some(texture) = painting.texture {
+            face.texture = texture.into();
+        }
+    }
+    Ok(built(model.id, b, contents, &faces))
+}
+
+/// What one side of a box brush model shows.
+struct Face {
+    facing: Facing,
+    material: String,
+    texture: Texture,
+}
+
+fn built(id: usize, b: Aabb, contents: u32, faces: &[Face]) -> BrushModel {
+    let face = |f: &Face| {
+        let at = brush::side_at(b, f.facing);
+        brush::face(&f.material, (f.facing, at), b, f.texture)
+    };
+    BrushModel {
+        id,
+        surfaces: faces.iter().map(face).collect(),
+        brushes: vec![b.brush(contents)],
+        mins: b.min,
+        maxs: b.max,
+    }
+}
+
+/// The box, contents and faces of a single-box brush model.
+fn faces(model: &BrushModel) -> Result<(Aabb, u32, Vec<Face>), String> {
     let old = match &model.brushes[..] {
         [brush] => Aabb::of_brush(brush).map(|old| (old, brush)),
         _ => None,
@@ -94,7 +138,7 @@ pub fn resized(model: &BrushModel, min: [f32; 3], max: [f32; 3]) -> Result<Brush
         surfaces: model.surfaces.clone(),
         ..Default::default()
     };
-    let mut surfaces = Vec::new();
+    let mut faces = Vec::new();
     for side in brush::sides(&world, 0).into_iter().flatten() {
         let Some((material, repeat)) = side.face else {
             continue;
@@ -109,17 +153,24 @@ pub fn resized(model: &BrushModel, min: [f32; 3], max: [f32; 3]) -> Result<Brush
         let offset = corner.map_or(Vec2::ZERO, |v| {
             v.uv * repeat - Vec2::new(v.position[a], -v.position[c])
         });
-        let at = brush::side_at(b, side.facing);
-        let texture = Texture { repeat, offset };
-        surfaces.push(brush::face(&material, (side.facing, at), b, texture));
+        faces.push(Face {
+            facing: side.facing,
+            material,
+            texture: Texture { repeat, offset },
+        });
     }
-    Ok(BrushModel {
-        id: model.id,
-        surfaces,
-        brushes: vec![b.brush(brush.contents)],
-        mins: b.min,
-        maxs: b.max,
-    })
+    Ok((old, brush.contents, faces))
+}
+
+/// Paint for a placed brush entity: `side` is `-x` to `+z` in its own frame, or `all`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Painting {
+    pub entity: usize,
+    pub side: String,
+    /// `None` keeps each side's material.
+    pub material: Option<String>,
+    /// `None` keeps each side's texture mapping.
+    pub texture: Option<TextureSpec>,
 }
 
 /// New local bounds for a placed brush entity.
@@ -204,6 +255,32 @@ mod tests {
         };
         assert!((uv(&grown, -32.) - uv(&model, -32.)).length() < 1e-4);
         assert!((uv(&grown, 96.) - uv(&model, -32.) - Vec2::X * 2.).length() < 1e-4);
+        let paint = |side: &str, material: Option<&str>, texture| Painting {
+            entity: 0,
+            side: side.into(),
+            material: material.map(str::to_owned),
+            texture,
+        };
+        // A material alone keeps the mapping, a mapping alone the material.
+        let painted = |p: &Painting| super::painted(&model, p);
+        let gold = painted(&paint("+z", Some("Metal/Gold"), None)).unwrap();
+        assert_eq!(top(&gold).material, "metal/gold");
+        let same = |a: f32| (uv(&gold, a) - uv(&model, a)).length() < 1e-4;
+        assert!(same(-32.) && same(32.));
+        let others = gold.surfaces.iter().filter(|s| s.material == "dev/wall");
+        assert_eq!((others.count(), gold.surfaces.len()), (5, 6));
+        assert_eq!((gold.mins, gold.maxs), (model.mins, model.maxs));
+        let half = TextureSpec {
+            repeat: 32.,
+            offset: [0.; 2],
+        };
+        let finer = painted(&paint("all", None, Some(half))).unwrap();
+        assert_eq!(top(&finer).material, "dev/top");
+        assert!((uv(&finer, -32.).x + 1.).abs() < 1e-4);
+        let zero = TextureSpec { repeat: 0., ..half };
+        assert!(painted(&paint("all", None, Some(zero))).is_err());
+        assert!(painted(&paint("+z", None, None)).is_err(), "no paint");
+        assert!(painted(&paint("up", Some("a"), None)).is_err());
         assert!(resized(&model, [0.; 3], [8., 0., 8.]).is_err(), "empty");
         model.brushes.push(model.brushes[0].clone());
         assert!(resized(&model, [0.; 3], [8.; 3]).is_err(), "two brushes");

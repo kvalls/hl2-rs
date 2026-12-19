@@ -7,8 +7,14 @@ use hl2_simulation::physics::Physics;
 use modkit_core::World;
 use std::{collections::BTreeMap, sync::Arc};
 
+/// How each map surface blocks the sun, the moving models, and each material's mode (for
+/// surfaces a live edit appends to the map's).
 #[derive(Default, Clone)]
-pub(crate) struct Depth(Arc<[Mode]>, pub(super) moving::Scene);
+pub(crate) struct Depth(
+    Arc<[Mode]>,
+    pub(super) moving::Scene,
+    Arc<BTreeMap<String, Mode>>,
+);
 
 #[derive(Clone)]
 enum Mode {
@@ -129,10 +135,22 @@ impl Depth {
             modes.insert(name.to_owned(), m.clone());
             m
         };
-        Self(
-            world.surfaces.iter().map(|s| mode(&s.material)).collect(),
-            moving::Scene::load(world, mode),
-        )
+        let surfaces = world.surfaces.iter().map(|s| mode(&s.material)).collect();
+        let moving = moving::Scene::load(world, mode);
+        Self(surfaces, moving, Arc::new(modes))
+    }
+
+    /// Notes how a material loaded after the map blocks the sun; `material` still has its
+    /// decoded textures.
+    pub(crate) fn material_loaded(&mut self, name: &str, material: &MaterialData) {
+        if !self.0.is_empty() && !self.2.contains_key(name) {
+            Arc::make_mut(&mut self.2).insert(name.to_owned(), Mode::new(material));
+        }
+    }
+
+    fn mode(&self, world: &World, surface: usize) -> Option<&Mode> {
+        let appended = || self.2.get(&world.surfaces.get(surface)?.material);
+        self.0.get(surface).or_else(appended)
     }
 
     pub(super) fn obstructed(
@@ -158,8 +176,7 @@ impl Depth {
                 dir,
                 distance,
                 |i, uv, front| {
-                    self.0
-                        .get(i)
+                    self.mode(&game.world, i)
                         .is_some_and(|mode| mode.covers(uv, front, game.scene.time as f32))
                 },
             )

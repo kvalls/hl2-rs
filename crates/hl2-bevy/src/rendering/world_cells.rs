@@ -2,9 +2,13 @@
 //! batch, which surfaces fed each key, and the tag each world draw carries, so an edit to the
 //! live map rebuilds only the draws its surfaces are in.
 
-use super::{Batch, mesh_build::BatchKey};
+use super::{
+    Batch, MaterialData, Owner,
+    mesh_build::{self, BatchKey},
+};
 use crate::assets::DecalLayer;
 use bevy::prelude::{Component, Resource};
+use modkit_core::Surface;
 use std::collections::{BTreeMap, BTreeSet};
 
 const CELL: f64 = 1024.;
@@ -66,6 +70,24 @@ impl WorldSources {
             }
             self.of_surface[s] = id;
         }
+    }
+    /// Gives `surface`, which an edit appended to the map as `World::surfaces[index]`, the
+    /// batch key the install gives a map face: one of the map's when it has it, else a new one.
+    pub(super) fn adopt(&mut self, index: usize, surface: &Surface, definition: &MaterialData) {
+        let known = self.of_surface.get(index).is_some_and(|&k| k != NONE);
+        if known || surface.indices.is_empty() {
+            return;
+        }
+        let owner = match surface.background {
+            true => Owner::SkyWorld,
+            false => Owner::World,
+        };
+        let alone = mesh_build::sorts_alone(Some(definition));
+        let last = self.keys.iter().map(|k| k.key.4).max().unwrap_or(0);
+        let order = if alone { last + 1 } else { 0 };
+        let material = surface.material.clone();
+        let key = (owner, material, surface.lightmap, None, order);
+        self.record(&key, Source::Surface(index as u32), None);
     }
     /// The tag of a draw of `key` holding `cell`, when `key` is a world batch.
     pub(super) fn draw(&self, key: &BatchKey, cell: Option<[i32; 3]>) -> Option<WorldDraw> {

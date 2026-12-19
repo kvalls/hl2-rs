@@ -1,9 +1,10 @@
 //! Parallel pre-building of root and coarser LOD meshes during map installation.
+use super::draw_material::{DrawImages, build_draw_material};
 use super::world_cells::{Source, WorldDraw, WorldSources};
 use super::{
-    AnimatedMesh, Batch, ModelLighting, Owner, SourceEntity, SourceMaterial, WeaponMesh,
-    entity_modulation, face_split, lod,
-    material::{self, UploadedTextures, alpha_mode, make_material},
+    AnimatedMesh, Batch, Owner, SourceEntity, SourceMaterial, WeaponMesh, entity_modulation,
+    face_split, lod,
+    material::{self, alpha_mode},
     npc_weapon_draws,
 };
 use crate::{
@@ -13,7 +14,7 @@ use crate::{
 use bevy::{
     asset::{Assets, Handle},
     math::{Mat4, Vec3, Vec4},
-    prelude::{AlphaMode, Commands, Image, Transform, Visibility},
+    prelude::{AlphaMode, Commands, Transform, Visibility},
 };
 use modkit_core::Surface;
 use std::{
@@ -45,18 +46,14 @@ pub(super) struct PreparedDraw {
 
 pub(super) struct PrepareContext<'a> {
     pub loaded: &'a LoadedMap,
-    pub uploaded: &'a UploadedTextures,
-    pub lightmaps: &'a [Handle<Image>],
-    pub bump_lightmaps: &'a [Option<Handle<Image>>],
-    pub bump_fallback: &'a Handle<Image>,
-    pub white: &'a Handle<Image>,
-    pub black_cube: &'a Handle<Image>,
-    pub flashlight: &'a Handle<Image>,
-    pub missing: &'a Handle<Image>,
-    pub plain_materials: bool,
+    pub images: DrawImages<'a>,
     pub cpu_skinning: bool,
     pub portal_windows: &'a super::portal_windows::PortalWindows,
-    pub cubemaps: &'a super::cubemaps::ModelCubemaps,
+}
+
+/// Whether each surface of a material sorts on its own (blended), so it never shares a batch.
+pub(super) fn sorts_alone(definition: Option<&MaterialData>) -> bool {
+    definition.is_some_and(|m| matches!(alpha_mode(m), AlphaMode::Blend | AlphaMode::Add))
 }
 
 pub(super) fn collect_map_batches(
@@ -88,10 +85,7 @@ pub(super) fn collect_map_batches(
             .and_then(|at| {
                 crate::assets::cubemaps::nearest(loaded.cubemaps.iter().map(|s| s.origin), at)
             });
-        let draw_id = if layer.is_some()
-            || definition
-                .is_some_and(|m| matches!(alpha_mode(m), AlphaMode::Blend | AlphaMode::Add))
-        {
+        let draw_id = if layer.is_some() || sorts_alone(definition) {
             transparent_id += 1;
             transparent_id
         } else {
@@ -258,21 +252,21 @@ pub(super) fn resolve_draws(
     status: &Status,
 ) -> BTreeMap<Owner, crate::gpu_skinning::Skeleton> {
     let reflections = super::cubemaps::Envmaps {
-        world: &cx.uploaded.envmaps,
-        masks: &cx.uploaded.envmap_masks,
-        plain: cx.plain_materials,
+        world: &cx.images.uploaded.envmaps,
+        masks: &cx.images.uploaded.envmap_masks,
+        plain: cx.images.plain_materials,
     };
     let mut material_handles = BTreeMap::new();
     let mut skeletons = BTreeMap::<Owner, crate::gpu_skinning::Skeleton>::new();
     let fallback = MaterialData::default();
     for request in &geometry.requests {
         let definition = cx.loaded.materials.get(&request.name).unwrap_or(&fallback);
-        let reflects = request.lit && definition.model_envmap && !cx.plain_materials;
+        let reflects = request.lit && definition.model_envmap && !cx.images.plain_materials;
         let static_cubemap = (!request.lit
             && definition.model_envmap
-            && !cx.plain_materials
+            && !cx.images.plain_materials
             && (definition.envmap_mask_path.is_none()
-                || cx.uploaded.envmap_masks.contains_key(&request.name)))
+                || cx.images.uploaded.envmap_masks.contains_key(&request.name)))
         .then_some(request.cubemap)
         .flatten();
         let (material, shared_lit_key) = resolve_draw_material(
@@ -346,17 +340,22 @@ fn prepare_glass(
         .breakable_surfs
         .get(id)
         .filter(|w| !w.tile)
-        .and_then(|_| cx.uploaded.bases.get(crate::assets::glass_edges::ATLAS));
+        .and_then(|_| {
+            cx.images
+                .uploaded
+                .bases
+                .get(crate::assets::glass_edges::ATLAS)
+        });
     let cracked = definition
         .crack_material
         .as_ref()
-        .filter(|n| cx.uploaded.bases.contains_key(*n))
+        .filter(|n| cx.images.uploaded.bases.contains_key(*n))
         .or(Some(&request.name))
         .and_then(|name| {
             let def = cx.loaded.materials.get(name)?;
-            cx.uploaded.bases.get(name)?;
+            cx.images.uploaded.bases.get(name)?;
             let mut material = build_draw_material(
-                cx,
+                &cx.images,
                 name,
                 def,
                 request.lightmap,
@@ -443,7 +442,7 @@ fn resolve_draw_material(
         .entry(mat_key)
         .or_insert_with(|| {
             let mut mat = build_draw_material(
-                cx,
+                &cx.images,
                 name,
                 definition,
                 lm,
@@ -468,104 +467,6 @@ fn resolve_draw_material(
         })
         .clone();
     (handle, shared_lit_key)
-}
-
-fn build_draw_material(
-    cx: &PrepareContext<'_>,
-    name: &str,
-    definition: &MaterialData,
-    lm: Option<usize>,
-    modulation: Vec4,
-    (lit, reflects, static_cubemap, is_model): (bool, bool, Option<usize>, bool),
-    reflections: &super::cubemaps::Envmaps<'_>,
-) -> SourceMaterial {
-    let mut material = make_material(
-        definition,
-        cx.uploaded.bases.get(name).unwrap_or(cx.missing).clone(),
-        lm.and_then(|index| cx.lightmaps.get(index))
-            .unwrap_or(cx.white)
-            .clone(),
-        (cx.uploaded.irises.get(name))
-            .or_else(|| cx.uploaded.overlays.get(name))
-            .or_else(|| cx.uploaded.seconds.get(name))
-            .cloned(),
-        (cx.white, cx.black_cube, cx.flashlight),
-    );
-    if let Some((base, second)) = cx.uploaded.two_textures.get(name) {
-        material.base = base[0].clone();
-        material.iris = second[0].clone();
-        material.tint = Vec3::from_array(std::array::from_fn(|i| {
-            crate::monitors::linear_modulation(definition.tint[i] * modulation[i])
-        }))
-        .extend(1.);
-    } else {
-        material::apply_entity_modulation(&mut material, modulation);
-    }
-    if cx.uploaded.seconds.contains_key(name)
-        && !definition.camera
-        && definition.two_texture.is_none()
-    {
-        material.parameters.w = material::BLEND_SECOND_BASE;
-        if let (Some(first), Some(second)) = (
-            cx.uploaded.envmap_masks.get(name),
-            cx.uploaded.bumps2.get(name),
-        ) {
-            material.envmap_mask = first.clone();
-            material.bump2 = second.clone();
-            material.aux_params.y = if definition.terrain_ssbump { 2. } else { 1. };
-        }
-    }
-    reflections.bind(
-        &mut material,
-        name,
-        is_model,
-        reflects || static_cubemap.is_some(),
-    );
-    if let Some((_, cube)) = static_cubemap.and_then(|idx| cx.cubemaps.0.get(idx)) {
-        material.envmap = cube.clone();
-        material.envmap_tint.w = 1.;
-    }
-    material.lightmap_bump = cx.bump_fallback.clone();
-    if lit {
-        material::bind_lit_textures(
-            &mut material,
-            definition,
-            cx.uploaded.envmap_masks.get(name),
-            cx.uploaded.phong_exponents.get(name),
-            cx.plain_materials,
-        );
-    } else if let Some(mask) = cx
-        .uploaded
-        .envmap_masks
-        .get(name)
-        .filter(|_| !is_model && definition.diffuse_bump && !cx.plain_materials)
-    {
-        material.envmap_mask = mask.clone();
-        material.aux_params.z = if definition.ssbump { 2. } else { 1. };
-        if let Some(Some(bump_page)) = (!definition.unlit)
-            .then(|| lm.and_then(|index| cx.bump_lightmaps.get(index)))
-            .flatten()
-        {
-            material.lightmap_bump = bump_page.clone();
-            material.lighting.params.y = 1.;
-        }
-    }
-    material::bind_aux(
-        &mut material,
-        definition,
-        cx.uploaded.auxes.get(name),
-        cx.white,
-    );
-    material::bind_detail(
-        &mut material,
-        definition,
-        cx.uploaded.details.get(name),
-        cx.plain_materials,
-    );
-    if lit {
-        material.lighting = ModelLighting::fallback(definition.half_lambert);
-    }
-    material
 }
 
 /// The joint count of a draw's skeleton, planned or spawned.

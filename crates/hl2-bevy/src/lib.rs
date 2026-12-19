@@ -36,6 +36,7 @@ pub mod performance;
 pub mod priority;
 pub mod rcon;
 pub mod rendering;
+pub(crate) mod runtime_materials;
 pub mod runtime_npcs;
 pub mod runtime_props;
 pub mod runtime_weapons;

@@ -13,14 +13,17 @@ use std::sync::Arc;
 pub struct WorldChange {
     /// Map brushes taken out (emptied in place: brush indices never move).
     pub removed_brushes: Vec<usize>,
-    /// Map surfaces whose triangles changed.
+    /// Map brushes whose side materials changed.
+    pub painted_brushes: Vec<usize>,
+    /// Map surfaces whose triangles changed, ones appended to the map's included.
     pub surfaces: Vec<usize>,
 }
 
 impl Gameplay {
     /// Applies `edit` to the live map: the world changes in place (copied first if another
-    /// holder shares it), removed brushes stop colliding now, the impact surface index is
-    /// rebuilt, and the changed surfaces' draws and shadow receivers follow next frame.
+    /// holder shares it), removed brushes stop colliding now and painted ones take their new
+    /// materials' friction, the impact surface index follows, and the changed surfaces'
+    /// draws and shadow receivers follow next frame.
     pub fn edit_world<E>(
         &mut self,
         physics: &mut Physics,
@@ -33,11 +36,24 @@ impl Gameplay {
         for &brush in &change.removed_brushes {
             physics.remove_world_brush(brush);
         }
+        for &brush in &change.painted_brushes {
+            physics.repaint_world_brush(&self.world, brush);
+        }
         if !change.surfaces.is_empty() {
-            self.impacts.surfaces_changed(&self.world);
+            self.impacts.surfaces_changed(&self.world, &change.surfaces);
             self.surface_edits.extend(&change.surfaces);
         }
         Ok(change)
+    }
+
+    /// The materials of the edited surfaces and brushes whose draws the host has not refreshed.
+    pub(crate) fn edited_materials(&self) -> impl Iterator<Item = &str> {
+        let world = self.surface_edits.iter();
+        let world = world.filter_map(|&s| self.world.surfaces.get(s));
+        let brushes = self.brush_reshapes.iter();
+        let brushes = brushes.filter_map(|&id| crate::rendering::brush_model(&self.world, id));
+        let surfaces = world.chain(brushes.flat_map(|m| &m.surfaces));
+        surfaces.map(|s| s.material.as_str())
     }
 }
 
@@ -71,6 +87,7 @@ mod tests {
             Ok::<_, ()>(WorldChange {
                 removed_brushes: vec![0],
                 surfaces: vec![4, 7],
+                ..Default::default()
             })
         });
         assert_eq!(change.unwrap().removed_brushes, [0]);

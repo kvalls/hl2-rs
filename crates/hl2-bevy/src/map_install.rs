@@ -212,6 +212,8 @@ fn insert_runtime_loaders(
     );
     commands.insert_resource(rendering::FlexModels(loaded.flexes.clone()));
     commands.insert_resource(runtime_props::RuntimeProps::new(loaded.vfs.clone()));
+    let materials = crate::runtime_materials::RuntimeMaterials::new(loaded.vfs.clone());
+    commands.insert_resource(materials);
     commands.insert_resource(runtime_weapons::RuntimeWeapons::new(
         loaded.vfs.clone(),
         audio_reuse.clone(),

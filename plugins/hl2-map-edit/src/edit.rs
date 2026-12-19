@@ -106,13 +106,33 @@ pub fn facing(side: &str) -> Result<Facing, String> {
     Facing::parse(side).ok_or_else(|| format!("side {side}: use -x, +x, -y, +y, -z or +z"))
 }
 
+/// The sides a paint names: one, or `all`.
+pub fn facings(side: &str) -> Result<Vec<Facing>, String> {
+    if side.eq_ignore_ascii_case("all") {
+        return Ok(SIDES.to_vec());
+    }
+    Facing::parse(side)
+        .map(|side| vec![side])
+        .ok_or_else(|| format!("side {side}: use -x, +x, -y, +y, -z, +z or all"))
+}
+
+/// Refuses a texture mapping without a size.
+fn texture(spec: &TextureSpec) -> Result<(), String> {
+    (spec.repeat.is_finite() && spec.repeat > 0.)
+        .then_some(())
+        .ok_or_else(|| format!("texture repeat {}: must be above 0", spec.repeat))
+}
+
+/// Checks what a paint puts on a side: something, and a usable texture mapping.
+pub fn check_paint(material: Option<&str>, spec: Option<&TextureSpec>) -> Result<(), String> {
+    if material.is_none() && spec.is_none() {
+        return Err("paint: give a material, a texture or both".into());
+    }
+    spec.map_or(Ok(()), texture)
+}
+
 /// Checks an edit on its own (boxes, sides, texture), before any world is at hand.
 pub fn check(edit: &Edit) -> Result<(), String> {
-    let texture = |spec: &TextureSpec| {
-        (spec.repeat.is_finite() && spec.repeat > 0.)
-            .then_some(())
-            .ok_or_else(|| format!("texture repeat {}: must be above 0", spec.repeat))
-    };
     match edit {
         Edit::Add {
             min,
@@ -155,11 +175,8 @@ pub fn check(edit: &Edit) -> Result<(), String> {
             texture: spec,
         } => {
             aabb(*brush)?;
-            facing(side)?;
-            if material.is_none() && spec.is_none() {
-                return Err("paint: give a material, a texture or both".into());
-            }
-            spec.as_ref().map_or(Ok(()), texture)
+            facings(side)?;
+            check_paint(material.as_deref(), spec.as_ref())
         }
     }
 }
@@ -169,43 +186,70 @@ pub fn check(edit: &Edit) -> Result<(), String> {
 pub struct Change {
     /// Map brushes taken out of the map (emptied in place: indices never move).
     pub removed: Vec<usize>,
-    /// Map surfaces whose triangles changed, in order.
+    /// Map brushes whose side materials changed.
+    pub painted: Vec<usize>,
+    /// Map surfaces whose triangles changed, appended ones included, in order.
     pub surfaces: Vec<usize>,
 }
 
 /// Whether the live map takes `edit` without a reload (`apply_live`).
 pub fn takes_live(edit: &Edit) -> bool {
-    matches!(edit, Edit::Remove { .. })
+    matches!(edit, Edit::Remove { .. } | Edit::Paint { .. })
 }
 
 /// Applies an edit the live map takes without a reload, the same way `apply` would (today
-/// `remove`); `None` for edits that still need one.
+/// `remove` and `paint`); `None` for edits that still need one.
 pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, String>> {
-    let Edit::Remove { brush } = edit else {
+    if !takes_live(edit) {
         return None;
+    }
+    let live = |world: &mut World| match edit {
+        Edit::Remove { brush } => {
+            let index = named(world, *brush)?;
+            let surfaces = brush::removed(world, index)?;
+            Ok(Change {
+                removed: vec![index],
+                surfaces,
+                ..Default::default()
+            })
+        }
+        Edit::Paint {
+            brush,
+            side,
+            material,
+            texture,
+        } => {
+            let index = named(world, *brush)?;
+            let paint = Paint {
+                material: material.clone(),
+                texture: texture.map(Into::into),
+            };
+            let mut surfaces = std::collections::BTreeSet::new();
+            for facing in facings(side)? {
+                surfaces.extend(brush::paint_live(world, index, facing, &paint)?);
+            }
+            Ok(Change {
+                painted: vec![index],
+                surfaces: surfaces.into_iter().collect(),
+                ..Default::default()
+            })
+        }
+        _ => Err("needs a reload".into()),
     };
-    debug_assert!(takes_live(edit));
-    let b = Aabb::from_bounds(*brush);
-    let Some(index) = brush::by_bounds(world, b) else {
-        return Some(Err(format!(
-            "no brush with bounds {:?}..{:?}",
-            b.min, b.max
-        )));
-    };
-    Some(brush::removed(world, index).map(|surfaces| Change {
-        removed: vec![index],
-        surfaces,
-    }))
+    Some(check(edit).and_then(|()| live(world)))
+}
+
+/// The brush with bounds `b`.
+fn named(world: &World, b: Bounds) -> Result<usize, String> {
+    let b = Aabb::from_bounds(b);
+    brush::by_bounds(world, b)
+        .ok_or_else(|| format!("no brush with bounds {:?}..{:?}", b.min, b.max))
 }
 
 /// Applies one edit; returns how many brushes and surfaces changed.
 pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
     check(edit)?;
-    let find = |world: &World, b: Bounds| {
-        let b = Aabb::from_bounds(b);
-        brush::by_bounds(world, b)
-            .ok_or_else(|| format!("no brush with bounds {:?}..{:?}", b.min, b.max))
-    };
+    let find = named;
     match edit {
         Edit::Add {
             min,
@@ -257,7 +301,10 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 material: material.clone(),
                 texture: texture.map(Into::into),
             };
-            brush::paint(world, index, facing(side)?, &paint)
+            let sides = facings(side)?.into_iter();
+            sides
+                .map(|side| brush::paint(world, index, side, &paint))
+                .sum()
         }
     }
 }

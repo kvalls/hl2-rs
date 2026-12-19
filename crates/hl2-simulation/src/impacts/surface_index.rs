@@ -22,8 +22,12 @@ const SAMPLE_DEPTH: f32 = 1.;
 pub(crate) struct SurfaceIndex {
     tree: Bvh,
     build_time: std::time::Duration,
-    /// (surface, triangle) of each leaf, in surface then triangle order.
+    /// Whether the leaves are the miniature sky's surfaces, not the world's.
+    background: bool,
+    /// (surface, triangle) of each leaf; stale for the leaves in `free`.
     triangles: Vec<(u32, u32)>,
+    /// Leaves a live edit took out of the tree, for the next ones it adds.
+    free: Vec<u32>,
     /// Drawn triangle counts in the immutable map geometry, in surface order.
     surface_triangles: Vec<usize>,
 }
@@ -43,6 +47,18 @@ fn aabb((min, max): (GVec3, GVec3)) -> Aabb {
     )
 }
 
+/// The box of every point that can sample triangle `t` of `surface`.
+fn triangle_box(surface: &Surface, t: u32) -> Aabb {
+    let corners = [0, 1, 2].map(|k| {
+        let index = surface.indices[3 * t as usize + k];
+        surface.vertices[index as usize].position
+    });
+    let min = corners[0].min(corners[1]).min(corners[2]);
+    let max = corners[0].max(corners[1]).max(corners[2]);
+    let slack = (max - min) * SAMPLE_SLACK + GVec3::splat(SAMPLE_MARGIN);
+    aabb((min - slack, max + slack))
+}
+
 impl SurfaceIndex {
     pub fn new(surfaces: &[Surface]) -> Self {
         Self::layer(surfaces, false)
@@ -55,23 +71,50 @@ impl SurfaceIndex {
             .collect();
         let tree = Bvh::from_iter(
             BvhBuildStrategy::default(),
-            triangles.iter().enumerate().map(|(leaf, &(s, t))| {
-                let surface = &surfaces[s as usize];
-                let corners = [0, 1, 2].map(|k| {
-                    let index = surface.indices[3 * t as usize + k];
-                    surface.vertices[index as usize].position
-                });
-                let min = corners[0].min(corners[1]).min(corners[2]);
-                let max = corners[0].max(corners[1]).max(corners[2]);
-                let slack = (max - min) * SAMPLE_SLACK + GVec3::splat(SAMPLE_MARGIN);
-                (leaf, aabb((min - slack, max + slack)))
-            }),
+            (triangles.iter().enumerate())
+                .map(|(leaf, &(s, t))| (leaf, triangle_box(&surfaces[s as usize], t))),
         );
         Self {
             tree,
+            background,
             triangles,
+            free: Vec::new(),
             surface_triangles: surfaces.iter().map(drawn_triangles).collect(),
             build_time: started.elapsed(),
+        }
+    }
+    /// Takes the triangles of the surfaces `changed` lists (edited, or appended to the list)
+    /// anew; the rest of the tree stays, as building it again takes a frame or two.
+    fn update(&mut self, surfaces: &[Surface], changed: &[usize]) {
+        let changed: std::collections::BTreeSet<usize> = changed.iter().copied().collect();
+        let mut taken = vec![false; self.triangles.len()];
+        for &leaf in &self.free {
+            taken[leaf as usize] = true;
+        }
+        for (leaf, &(s, _)) in self.triangles.iter().enumerate() {
+            if !taken[leaf] && changed.contains(&(s as usize)) {
+                self.tree.remove(leaf as u32);
+                self.free.push(leaf as u32);
+            }
+        }
+        self.surface_triangles.resize(surfaces.len(), 0);
+        for &s in &changed {
+            let Some(surface) = surfaces.get(s) else {
+                continue;
+            };
+            self.surface_triangles[s] = drawn_triangles(surface);
+            if surface.background != self.background {
+                continue;
+            }
+            for t in 0..(surface.indices.len() / 3) as u32 {
+                let leaf = self.free.pop().unwrap_or(self.triangles.len() as u32);
+                if leaf as usize == self.triangles.len() {
+                    self.triangles.push((s as u32, t));
+                } else {
+                    self.triangles[leaf as usize] = (s as u32, t);
+                }
+                self.tree.insert(triangle_box(surface, t), leaf);
+            }
         }
     }
     /// Clones of this map share its static geometry. A changed batch layout needs a full scan.
@@ -86,24 +129,30 @@ impl SurfaceIndex {
     /// The drawn triangles whose boxes meet `bounds`, as (surface, triangle) in order.
     pub fn near(&self, bounds: (GVec3, GVec3)) -> Vec<(usize, usize)> {
         let bounds = aabb(bounds);
-        let mut leaves: Vec<u32> = self.tree.intersect_aabb(&bounds).collect();
-        leaves.sort_unstable();
-        (leaves.into_iter())
+        let leaves = self.tree.intersect_aabb(&bounds);
+        let mut near: Vec<(usize, usize)> = leaves
             .map(|leaf| self.triangles[leaf as usize])
             .map(|(s, t)| (s as usize, t as usize))
-            .collect()
+            .collect();
+        near.sort_unstable();
+        near
     }
 }
 
 impl super::Impacts {
-    /// Rebuilds the static surface indexes after the map's surfaces changed live (an editor
-    /// removing a brush), so marks land only where faces still are.
-    pub fn surfaces_changed(&mut self, world: &World) {
-        if self.world_index.is_some() {
-            self.world_index = Some(SurfaceIndex::new(&world.surfaces));
-        }
-        if self.sky_index.is_some() {
-            self.sky_index = Some(SurfaceIndex::layer(&world.surfaces, true));
+    /// Notes the `$surfaceprop` of a material loaded after the map, for the marks and sounds
+    /// of hits on faces that show it.
+    pub fn material_loaded(&mut self, material: String, surfaceprop: Option<String>) {
+        let prop = surfaceprop.unwrap_or_else(|| "default".into());
+        self.surfaceprops.entry(material).or_insert(prop);
+    }
+
+    /// Updates the static surface indexes after an editor changed the `changed` surfaces of
+    /// the live map, so marks land only where faces still are.
+    pub fn surfaces_changed(&mut self, world: &World, changed: &[usize]) {
+        let indexes = [&mut self.world_index, &mut self.sky_index];
+        for index in indexes.into_iter().flatten() {
+            index.update(&world.surfaces, changed);
         }
     }
 }
@@ -538,6 +587,40 @@ mod tests {
             received > 1000 && marked > 1000 && lit > 1000,
             "{received} {marked} {lit}"
         );
+    }
+
+    /// Every query on an index updated through many edits finds what a new one does.
+    #[test]
+    fn an_updated_index_finds_what_a_new_one_finds() {
+        let mut surfaces = surfaces();
+        let mut world = SurfaceIndex::new(&surfaces);
+        let mut sky = SurfaceIndex::layer(&surfaces, true);
+        for round in 0..40_usize {
+            let from = round * 7 % surfaces.len();
+            let half = surfaces[from].indices.len() / 6 * 3;
+            let mut moved = surfaces[from].clone();
+            moved.indices = surfaces[from].indices.split_off(half);
+            let mut changed = vec![from, surfaces.len()];
+            surfaces.push(moved);
+            if round % 5 == 4 {
+                let gone = round * 3 % surfaces.len();
+                surfaces[gone].indices.clear();
+                changed.extend([gone, gone]);
+            }
+            world.update(&surfaces, &changed);
+            sky.update(&surfaces, &changed);
+            assert!(world.covers(&surfaces) && sky.covers(&surfaces));
+            let new = SurfaceIndex::new(&surfaces);
+            let new_sky = SurfaceIndex::layer(&surfaces, true);
+            for x in -5..5 {
+                for size in [4., 40., 4000.] {
+                    let at = GVec3::new(x as f32 * 13., x as f32 * -9., 0.);
+                    let bounds = (at - size, at + size);
+                    assert_eq!(world.near(bounds), new.near(bounds), "{round} {at} {size}");
+                    assert_eq!(sky.near(bounds), new_sky.near(bounds), "{round} {at}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
-use hl2_map_edit::entity::{self, BrushEntity, Pose, Size};
+use hl2_map_edit::entity::{self, BrushEntity, Painting, Pose, Size};
 use source_assets::vpk::Vfs;
 
 /// Most materials `map_ext materials` lists.
@@ -50,10 +50,17 @@ impl Live {
             .map_err(|e| format!("map_ext brush: {e}"))?;
         let map = game.world.name.clone();
         match outcome {
-            Outcome::Spawn(spec) => spawn(context, &spec).map(Done::Report),
+            Outcome::Spawn(spec) => {
+                self.check_entity_material(Some(&spec.material))?;
+                spawn(context, &spec).map(Done::Report)
+            }
             Outcome::Kill(id) => kill(context, id).map(Done::Report),
             Outcome::Place(pose) => place(context, pose).map(Done::Report),
             Outcome::Size(size) => resize(context, size).map(Done::Report),
+            Outcome::PaintEntity(painting) => {
+                self.check_entity_material(painting.material.as_deref())?;
+                paint(context, &painting).map(Done::Report)
+            }
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
                 self.grid = units;
@@ -61,7 +68,7 @@ impl Live {
             }
             Outcome::Edit(edit) => {
                 self.check_materials(&edit)?;
-                match live_edit(context, &edit) {
+                match live_edit(context, &edit, self.vfs.as_deref()) {
                     Some(change) => change.and_then(|lines| {
                         let stored = self.extensions.brush_edit_live(&map, &edit)?;
                         Ok(Done::Report([lines, vec![stored]].concat()))
@@ -86,17 +93,32 @@ impl Live {
 
     /// Refuses an edit naming a material the installation does not have.
     fn check_materials(&self, edit: &Edit) -> Result<(), String> {
-        let Some(vfs) = &self.vfs else {
+        edit.materials()
+            .into_iter()
+            .try_for_each(|material| self.check_material(material))
+    }
+
+    fn check_material(&self, material: &str) -> Result<(), String> {
+        match &self.vfs {
+            Some(vfs) if !installed(vfs, material) => Err(format!(
+                "map_ext brush: no material {material}; map_ext materials <part of a name> lists them"
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a material a placed brush cannot show.
+    fn check_entity_material(&self, material: Option<&str>) -> Result<(), String> {
+        let Some(material) = material else {
             return Ok(());
         };
-        for material in edit.materials() {
-            if !installed(vfs, material) {
-                return Err(format!(
-                    "map_ext brush: no material {material}; map_ext materials <part of a name> lists them"
-                ));
-            }
+        self.check_material(material)?;
+        match &self.vfs {
+            Some(vfs) if built_at_load(vfs, material) => Err(format!(
+                "map_ext brush: {material} is water or a moving two-layer effect, which only the map's own brushes show"
+            )),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Installed materials whose name contains `pattern`.
@@ -128,6 +150,20 @@ fn installed(vfs: &Vfs, material: &str) -> bool {
     matches!(vfs.read_prefix(&path, 1), Ok(Some(_)))
 }
 
+/// Whether the host draws a material only through what it builds with the map: water surfaces
+/// and `UnlitTwoTexture`. A map face painted with one shows after a reload.
+fn built_at_load(vfs: &Vfs, material: &str) -> bool {
+    let path = format!("materials/{}.vmt", material.to_ascii_lowercase());
+    let Ok(Some(data)) = vfs.read(&path) else {
+        return false;
+    };
+    let definition = source_assets::keyvalues::parse(&String::from_utf8_lossy(&data));
+    let shader = definition
+        .ok()
+        .and_then(|d| d.first().map(|e| e.key.to_ascii_lowercase()));
+    shader.is_some_and(|s| s.starts_with("water") || s == "unlittwotexture")
+}
+
 /// The gameplay map brush commands read and edit, or why there is none now.
 fn editable<'a>(
     sim: &Simulation,
@@ -146,12 +182,7 @@ fn spawn(context: &mut Context<'_>, spec: &BrushEntity) -> Result<Vec<String>, S
         .gameplay
         .as_deref_mut()
         .ok_or("map_ext brush: no gameplay map")?;
-    if !loaded(&game.world, &spec.material) {
-        return Err(format!(
-            "map_ext brush spawn: {} is not a material this map loaded (others load later)",
-            spec.material
-        ));
-    }
+
     let (model, entity) = spec.build();
     let id = game
         .insert_brush_entity(model, entity, &mut context.simulation.physics)
@@ -214,43 +245,69 @@ fn resize(context: &mut Context<'_>, size: Size) -> Result<Vec<String>, String> 
     )])
 }
 
-/// A material some face of the map's draws, so its textures are on the GPU.
-fn loaded(world: &modkit_core::World, material: &str) -> bool {
-    let models = world.brush_models.iter().flat_map(|m| &m.surfaces);
-    world
-        .surfaces
-        .iter()
-        .chain(models)
-        .any(|s| s.material.eq_ignore_ascii_case(material))
+/// Paints a placed brush entity now; a material the map had not loaded shows once it is in.
+fn paint(context: &mut Context<'_>, painting: &Painting) -> Result<Vec<String>, String> {
+    let game = context
+        .gameplay
+        .as_deref_mut()
+        .ok_or("map_ext brush: no gameplay map")?;
+    let physics = &mut context.simulation.physics;
+    game.reshape_brush_entity(painting.entity, physics, |model| {
+        entity::painted(model, painting)
+    })
+    .map_err(|e| format!("map_ext brush paint: {e}"))?;
+    Ok(vec![format!(
+        "map_ext brush: entity {} painted on {}{}",
+        painting.entity,
+        painting.side,
+        painting
+            .material
+            .as_ref()
+            .map(|m| format!(" with {m}"))
+            .unwrap_or_default()
+    )])
 }
 
 /// Applies an edit the live map takes without a reload (`hl2_map_edit::edit::apply_live`),
 /// the same way the next load will from the stored file; `None` for edits that need a reload.
-fn live_edit(context: &mut Context<'_>, edit: &Edit) -> Option<Result<Vec<String>, String>> {
-    if !hl2_map_edit::edit::takes_live(edit) {
+fn live_edit(
+    context: &mut Context<'_>,
+    edit: &Edit,
+    vfs: Option<&Vfs>,
+) -> Option<Result<Vec<String>, String>> {
+    let reloads = |m: &&str| vfs.is_some_and(|vfs| built_at_load(vfs, m));
+    if !hl2_map_edit::edit::takes_live(edit) || edit.materials().iter().any(reloads) {
         return None;
     }
     let game = context.gameplay.as_deref_mut()?;
     let physics = &mut context.simulation.physics;
     let applied = game.edit_world(physics, |world| {
+        // As the load does for every side material: what friction follows from.
+        for material in edit.materials().into_iter().map(str::to_ascii_lowercase) {
+            let prop = vfs.and_then(|v| v.material_value(&material, "$surfaceprop").ok()?);
+            if let Some(prop) = prop {
+                let prop = prop.trim().to_lowercase();
+                world.material_surfaceprops.insert(material, prop);
+            }
+        }
         let change = hl2_map_edit::edit::apply_live(world, edit);
         let change = change.unwrap_or_else(|| Err("not a live edit".into()))?;
         Ok::<_, String>(WorldChange {
             removed_brushes: change.removed,
+            painted_brushes: change.painted,
             surfaces: change.surfaces,
         })
     });
     let report = |change: WorldChange| {
-        let brushes: Vec<_> = change
-            .removed_brushes
-            .iter()
-            .map(usize::to_string)
-            .collect();
         let surfaces = change.surfaces.len();
-        let brushes = brushes.join(" ");
-        vec![format!(
-            "map_ext brush: removed brush {brushes} live ({surfaces} surfaces changed)"
-        )]
+        let removed = change.removed_brushes.iter().map(|b| ("removed", b));
+        let painted = change.painted_brushes.iter().map(|b| ("painted", b));
+        removed
+            .chain(painted)
+            .map(|(done, brush)| {
+                format!("map_ext brush: {done} brush {brush} live ({surfaces} surfaces changed)")
+            })
+            .collect()
     };
     Some(
         applied

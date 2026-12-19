@@ -53,6 +53,25 @@ impl Physics {
         collider.map(|c| self.forget_fixed_collider(c)).is_some()
     }
 
+    /// Gives map brush `index` the friction and elasticity of its side materials after an
+    /// editor painted it, as a load with those materials would.
+    pub fn repaint_world_brush(&mut self, world: &World, index: usize) {
+        let collider = self.world_brush_colliders.get(index).copied().flatten();
+        let Some((c, brush)) = collider.zip(world.brushes.get(index)) else {
+            return;
+        };
+        let sides = brush_sides(world, index, brush);
+        if let Some(collider) = self.colliders.get_mut(c) {
+            let mut hooks = collider.active_hooks();
+            hooks.set(ActiveHooks::MODIFY_SOLVER_CONTACTS, sides.is_some());
+            collider.set_active_hooks(hooks);
+        }
+        match sides {
+            Some(sides) => drop(self.world_sides.sides.insert(c, sides)),
+            None => drop(self.world_sides.sides.remove(&c)),
+        }
+    }
+
     /// Removes a fixed collider and every table that names it.
     pub(super) fn forget_fixed_collider(&mut self, c: ColliderHandle) {
         self.colliders.remove(
@@ -109,5 +128,38 @@ mod tests {
         assert!(!physics.remove_world_brush(1), "no shape, no collider");
         assert!(!physics.remove_world_brush(0), "already gone");
         assert!(!physics.remove_world_brush(7));
+    }
+
+    /// A painted brush has the side materials a load with them gives it, both ways.
+    #[test]
+    fn a_painted_world_brush_takes_its_new_friction() {
+        let mut world = World {
+            brushes: vec![Brush::cuboid(Vec3::ZERO, Vec3::splat(64.), 1)],
+            brush_side_materials: vec![vec!["wall".into(); 6]],
+            ..Default::default()
+        };
+        for (name, friction) in [("default", 0.8), ("ice", 0.1)] {
+            let material = modkit_core::SurfaceMaterial {
+                friction,
+                ..Default::default()
+            };
+            world.surface_materials.insert(name.into(), material);
+        }
+        let props = &mut world.material_surfaceprops;
+        props.insert("glacier".into(), "ice".into());
+        let sides = |p: &Physics| {
+            let sides = p.world_sides.sides.values().next();
+            sides.map(|s| s.iter().map(|m| m.friction).collect::<Vec<_>>())
+        };
+        let mut physics = Physics::new(&world);
+        assert_eq!(sides(&physics), None);
+        world.brush_side_materials[0][4] = "glacier".into();
+        physics.repaint_world_brush(&world, 0);
+        assert_eq!(sides(&physics), sides(&Physics::new(&world)));
+        assert_eq!(sides(&physics).unwrap()[4], 0.1);
+        world.brush_side_materials[0][4] = "wall".into();
+        physics.repaint_world_brush(&world, 0);
+        assert_eq!(sides(&physics), None);
+        physics.repaint_world_brush(&world, 7);
     }
 }

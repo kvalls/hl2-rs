@@ -19,7 +19,10 @@ mod animated;
 pub use animated::{AnimatedMesh, present_entities};
 pub(crate) mod breakable_surf;
 mod brush_draws;
-pub(crate) use brush_draws::{build_brush_draws, refresh_brush_draws};
+pub(crate) use brush_draws::{brush_model, build_brush_draws, refresh_brush_draws};
+mod draw_material;
+mod world_materials;
+pub(crate) use world_materials::WorldMaterials;
 mod cpu_skin;
 pub(crate) mod cubemaps;
 pub(crate) mod detail_props;
@@ -520,18 +523,20 @@ pub fn spawn_map_filtered(
     let portal_windows = portal_windows::PortalWindows::from_world(&loaded.world);
     let prepare_cx = mesh_build::PrepareContext {
         loaded,
-        uploaded: &uploaded,
-        lightmaps: &lightmaps,
-        bump_lightmaps: &bump_lightmaps,
-        bump_fallback: &bump_fallback,
-        white: &white,
-        black_cube: &black_cube,
-        flashlight: &flashlight,
-        missing: &missing,
-        plain_materials,
         cpu_skinning,
         portal_windows: &portal_windows,
-        cubemaps: &cubes,
+        images: draw_material::DrawImages {
+            uploaded: &uploaded,
+            lightmaps: &lightmaps,
+            bump_lightmaps: &bump_lightmaps,
+            bump_fallback: &bump_fallback,
+            white: &white,
+            black_cube: &black_cube,
+            flashlight: &flashlight,
+            missing: &missing,
+            plain_materials,
+            cubemaps: &cubes,
+        },
     };
     mesh_build::resolve_draws(
         &mut geometry,
@@ -565,7 +570,7 @@ pub fn spawn_map_filtered(
     );
     commands.insert_resource(portal_windows);
     commands.insert_resource(ModelCache {
-        textures: uploaded.handles,
+        textures: std::mem::take(&mut uploaded.handles),
         definitions: loaded
             .materials
             .iter()
@@ -583,6 +588,8 @@ pub fn spawn_map_filtered(
         plain: plain_materials,
         faces: loaded.flexes.clone(),
     });
+    let sampling = (filtering, nearest);
+    commands.insert_resource(WorldMaterials::new(uploaded, camera_target, sampling));
 }
 
 fn spawn_prepared_draws(

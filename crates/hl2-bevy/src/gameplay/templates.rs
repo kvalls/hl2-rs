@@ -149,7 +149,7 @@ impl Gameplay {
         world.brush_models.push(model);
         let id = self.insert_reserved(entity, None, physics);
         physics.add_brush_entity(&self.world, id);
-        self.model_draws.push(id);
+        self.brush_reshapes.push(id);
         Ok(id)
     }
 
@@ -382,7 +382,7 @@ mod tests {
             .unwrap();
         physics.refresh_entity_queries();
         assert_eq!(game.world.entities[id].get("model"), Some("*1"));
-        assert_eq!(game.model_draws, [id]);
+        assert_eq!(game.brush_reshapes, [id]);
         assert_eq!(game.world_copies, 0, "the world grew in place");
         let ray = (Vec3::ZERO, Vec3::new(200., 0., 0.));
         let hit = physics.projectile_ray(ray.0, ray.1, &[]).unwrap();
@@ -526,6 +526,7 @@ mod tests {
         let id = game
             .insert_brush_entity(cube(Vec3::splat(16.)), placed.clone(), &mut physics)
             .unwrap();
+        assert_eq!(std::mem::take(&mut game.brush_reshapes), [id], "to draw");
         let (to, turn) = (Vec3::X * 300., Vec3::new(0., 90., 0.));
         game.place_brush_entity(id, Some(to), Some(turn), &mut physics)
             .unwrap();

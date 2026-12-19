@@ -319,7 +319,7 @@ pub struct Effects {
     light_visibility: hl2_simulation::env_lightglow::Visibility,
     sun_blocked_samples: usize,
     sun_time: f64,
-    sun_depth: sun_depth::Depth,
+    pub(crate) sun_depth: sun_depth::Depth,
     sky_blocked_samples: usize,
     dust_quads: std::ops::Range<usize>,
     dust_materials: Vec<String>,
