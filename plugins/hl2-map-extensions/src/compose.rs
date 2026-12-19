@@ -51,6 +51,8 @@ fn apply_building(
     let mut edits = 0;
     let mut cuts = Vec::new();
     let mut leaves = Vec::new();
+    let rooms = crate::building::rooms(building);
+    edits += hollow(&rooms, world);
     for facade in &building.facades {
         let cut = Cut::of(facade);
         if !cut.holes.is_empty() {
@@ -142,6 +144,34 @@ fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
     (min[a], max[a], min[b], max[b]) = (hole.min.x, hole.max.x, hole.min.y, hole.max.y);
     (min[cut.facing.axis], max[cut.facing.axis]) = cut.depth;
     Aabb { min, max }
+}
+
+/// Takes the map's brushes out of the rooms, as nothing solid may stand in one: the part of a
+/// brush that reaches into a room goes, with its faces there, and the rest stays.
+fn hollow(rooms: &[Aabb], world: &mut World) -> usize {
+    use hl2_map_edit::brush::{bounds, erase, find, side_at, side_rect, split};
+    let mut edits = 0;
+    for &room in rooms {
+        let reach = room.expanded(0.01);
+        for index in find(world, room.expanded(-0.1)) {
+            let blocks = world.brushes[index].contents & BLOCKS != 0;
+            let Some(b) = bounds(world, index).filter(|_| blocks) else {
+                continue;
+            };
+            edits += usize::from(split(world, index, &[room], ""));
+            let inside = Aabb {
+                min: b.min.max(room.min),
+                max: b.max.min(room.max),
+            };
+            for facing in hl2_map_edit::brush::SIDES {
+                let (at, axis) = (side_at(b, facing), facing.axis);
+                if (reach.min[axis]..=reach.max[axis]).contains(&at) {
+                    edits += erase(world, facing, at, side_rect(inside, facing));
+                }
+            }
+        }
+    }
+    edits
 }
 
 /// Splits every brush that blocks the way through an opening (`hl2_map_edit::brush::split`);

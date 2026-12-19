@@ -81,6 +81,11 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
     shells
 }
 
+/// The inside of every room.
+pub(crate) fn rooms(building: &Building) -> Vec<Aabb> {
+    shells(building).iter().map(|s| s.inner).collect()
+}
+
 /// Builds the building's links, doors, rooms and fixtures, and bakes them with the moving
 /// leaves of its facades (`leaves`) and doors.
 pub(crate) fn build(

@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: rooms are hollowed out of the map's brushes
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: the part of a map brush that reaches into a room goes, with its faces there; the rest stays.
+- Why — Owner report: a hole in the station's street wall. A wall block of the map (`-3200 -1184 64` to `-3088 -1056 192`) reached 96 units into the tiled side room, unseen but solid, and a saved brush edit had removed all of it, street side included.
+- Tested how — Unit test; d1_trainstation_02 without that edit, background captures: the street wall is whole, the block ends at the room's wall, the upstairs floor shows no patch.
+- Still broken or not tested — Slanted map brushes are left in a room.
+
 ## 2026-12-19 — Map files: facades declare their area and their openings
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

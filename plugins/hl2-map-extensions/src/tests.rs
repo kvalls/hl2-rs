@@ -344,6 +344,39 @@ fn a_panel_repaints_the_facade_around_its_openings() {
     assert!(MapExtensions::parse(&descriptors, &[&map]).is_err());
 }
 
+/// A map brush that reaches into a room loses that part, with the faces there; the rest of it
+/// still stands, so the outside looks as before.
+#[test]
+fn a_map_brush_is_taken_out_of_the_rooms() {
+    use hl2_map_edit::brush::{Sides, Texture, add};
+    let mut world = facade_world();
+    let block = Aabb {
+        min: Vec3::new(-100., -50., 0.),
+        max: Vec3::new(-16., 50., 100.),
+    };
+    add(
+        &mut world,
+        block,
+        &Sides::all("stone/block", Texture::default()),
+        1,
+    );
+    let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
+    extensions.extend("hl2", "m", &mut world);
+    let solid = |p: Vec3| {
+        let mut boxes = world.brushes.iter().filter_map(Aabb::of_brush);
+        boxes.any(|b| b.contains(p))
+    };
+    assert!(!solid(Vec3::new(-60., 25., 50.)), "in the room");
+    assert!(solid(Vec3::new(-60., -25., 50.)), "outside it");
+    let faces = world
+        .surfaces
+        .iter()
+        .filter(|s| s.material == "stone/block");
+    let corners = faces.flat_map(|s| s.indices.iter().map(|&i| s.vertices[i as usize].position));
+    let corners: Vec<Vec3> = corners.collect();
+    assert!(!corners.is_empty() && corners.iter().all(|p| p.y <= 0.1 || p.x >= -16.1));
+}
+
 /// What does not fit the map is said: an opening where the map has no wall, and a wall brush that
 /// reaches out of the painted area, which is left as it is.
 #[test]
