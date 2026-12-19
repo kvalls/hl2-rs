@@ -1,4 +1,5 @@
 //! Parallel pre-building of root and coarser LOD meshes during map installation.
+use super::world_cells::{Source, WorldDraw, WorldSources};
 use super::{
     AnimatedMesh, Batch, ModelLighting, Owner, SourceEntity, SourceMaterial, WeaponMesh,
     entity_modulation, face_split, lod,
@@ -38,6 +39,8 @@ pub(super) struct PreparedDraw {
     pub private_mesh: bool,
     pub batch: Option<Batch>,
     pub root_key: Option<lod::RootKey>,
+    /// Its batch key and cell, for a world draw.
+    pub world: Option<WorldDraw>,
 }
 
 pub(super) struct PrepareContext<'a> {
@@ -61,9 +64,10 @@ pub(super) fn collect_map_batches(
     status: &Status,
     cpu_skinning: bool,
     world_partition: bool,
-) -> (Vec<BatchEntry>, WeaponSkins) {
+) -> (Vec<BatchEntry>, WeaponSkins, WorldSources) {
     let world = &loaded.world;
     let mut batches: BTreeMap<BatchKey, Batch> = BTreeMap::new();
+    let mut sources = WorldSources::default();
     let mut transparent_id = 0usize;
     let mut append_layer = |surface: &Surface,
                             transform: Mat4,
@@ -76,7 +80,7 @@ pub(super) fn collect_map_batches(
             owner
         };
         if surface.indices.is_empty() {
-            return;
+            return None;
         }
         let definition = loaded.materials.get(&surface.material);
         let cubemap = probe
@@ -93,25 +97,27 @@ pub(super) fn collect_map_batches(
         } else {
             0
         };
-        batches
-            .entry((
-                owner,
-                surface.material.clone(),
-                surface.lightmap,
-                cubemap,
-                draw_id,
-            ))
-            .or_insert_with(|| Batch {
-                decal_layer: layer,
-                ..Default::default()
-            })
-            .append(surface, transform, definition);
+        let key = (
+            owner,
+            surface.material.clone(),
+            surface.lightmap,
+            cubemap,
+            draw_id,
+        );
+        let batch = batches.entry(key.clone()).or_insert_with(|| Batch {
+            decal_layer: layer,
+            ..Default::default()
+        });
+        batch.append(surface, transform, definition);
+        Some(key)
     };
     let (ordinary, layered) = world
         .surfaces
         .split_at(world.surfaces.len() - loaded.decal_layers.len());
-    for (surface, &layer) in layered.iter().zip(&loaded.decal_layers) {
-        append_layer(surface, Mat4::IDENTITY, Owner::World, Some(layer), None);
+    for (i, (surface, &layer)) in layered.iter().zip(&loaded.decal_layers).enumerate() {
+        let key = append_layer(surface, Mat4::IDENTITY, Owner::World, Some(layer), None);
+        let source = Source::Surface((ordinary.len() + i) as u32);
+        key.inspect(|key| sources.record(key, source, Some(layer)));
     }
     for (idx, surface) in ordinary.iter().enumerate() {
         if !loaded
@@ -119,20 +125,18 @@ pub(super) fn collect_map_batches(
             .get(&surface.material)
             .is_some_and(|m| m.water.is_some())
         {
-            append_layer(
-                surface,
-                Mat4::IDENTITY,
-                Owner::World,
-                None,
-                world.surface_cubemap_probes.get(&idx).copied(),
-            );
+            let probe = world.surface_cubemap_probes.get(&idx).copied();
+            let key = append_layer(surface, Mat4::IDENTITY, Owner::World, None, probe);
+            key.inspect(|key| sources.record(key, Source::Surface(idx as u32), None));
         }
     }
-    let mut append =
-        |surface: &Surface, transform, owner| append_layer(surface, transform, owner, None, None);
-    for surface in &world.overlays {
-        append(surface, Mat4::IDENTITY, Owner::World);
+    for (i, surface) in world.overlays.iter().enumerate() {
+        let key = append_layer(surface, Mat4::IDENTITY, Owner::World, None, None);
+        key.inspect(|key| sources.record(key, Source::Overlay(i as u32), None));
     }
+    let mut append = |surface: &Surface, transform, owner| {
+        append_layer(surface, transform, owner, None, None);
+    };
     collect_entity_batches(world, &mut append);
     for (id, key, scale) in npc_weapon_draws::npc_weapon_draws(world, &loaded.gameplay.ai) {
         if let Some(surfaces) = world.model_assets.get(&key) {
@@ -147,7 +151,7 @@ pub(super) fn collect_map_batches(
     stats.skipped_background_surfaces = 0;
     stats.world_partition = world_partition;
     let partitioned = partition_batches(batches, loaded, &mut stats, cpu_skinning, world_partition);
-    (partitioned, weapon_skins)
+    (partitioned, weapon_skins, sources)
 }
 
 fn collect_entity_batches(

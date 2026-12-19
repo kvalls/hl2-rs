@@ -40,18 +40,7 @@ impl Physics {
             return;
         }
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {
-            self.colliders.remove(
-                c,
-                &mut self.islands,
-                &mut self.bodies,
-                &mut self.soft,
-                false,
-            );
-            self.world_sides.clip_brushes.remove(&c);
-            self.world_brush_contents.remove(&c);
-            self.entity_player_clips.retain(|&p| p != c);
-            self.npc_collider_contents.remove(&c);
-            self.collider_materials.remove(&c);
+            self.forget_fixed_collider(c);
         }
     }
 

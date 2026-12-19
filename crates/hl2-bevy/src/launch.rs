@@ -258,6 +258,12 @@ pub(super) fn add_presentation_systems(app: &mut App) {
 fn add_runtime_entity_systems(app: &mut App) {
     app.add_systems(
         PostUpdate,
+        rendering::refresh_world_draws
+            .run_if(resource_exists::<crate::gameplay::Gameplay>)
+            .before(rendering::present_entities),
+    )
+    .add_systems(
+        PostUpdate,
         runtime_npcs::poll
             .run_if(resource_exists::<runtime_npcs::RuntimeNpcs>)
             .before(rendering::spawn_runtime_draws)

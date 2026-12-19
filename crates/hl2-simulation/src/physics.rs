@@ -26,6 +26,7 @@ mod player_convex;
 mod player_trace;
 mod rays;
 mod shadow_push;
+mod world_brushes;
 use drag_step::{apply_drag, apply_water_drag, drag_geometry};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
@@ -565,6 +566,8 @@ pub struct Physics {
     pub world_sides: WorldSideMaterials,
     npc_collider_contents: HashMap<ColliderHandle, u32>,
     player_world_brushes: BrushSet,
+    /// The collider of each map world brush, by brush index (none for a brush without a shape).
+    world_brush_colliders: Vec<Option<ColliderHandle>>,
     player_convex_cache: Mutex<player_convex::ConvexCache>,
     pub dynamic: BTreeMap<usize, RigidBodyHandle>,
     /// Surfaceprop of each authored VPhysics prop (entity id -> lowercase name).
@@ -645,40 +648,8 @@ impl Physics {
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
-        // World brushes use the "default" surfaceprop (friction/elasticity) when the
-        // table is loaded; brushes with other side materials also get per-contact
-        // side materials through WorldSideMaterials.
+        p.add_world_brush_colliders(world);
         let world_material = world_material(world);
-        for (index, brush) in world.brushes.iter().enumerate() {
-            if let Some(shape) = brush_shape(brush) {
-                let sides = brush_sides(world, index, brush);
-                let builder = world_material(ColliderBuilder::new(shape));
-                let builder = if sides.is_some() {
-                    builder.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
-                } else {
-                    builder
-                };
-                // Clip-only brushes: no contacts with physics objects (see clip_brushes).
-                let clip = brush.contents & MASK_SOLID == 0;
-                let builder = if clip {
-                    let hooks = builder.active_hooks | ActiveHooks::FILTER_CONTACT_PAIRS;
-                    builder.active_hooks(hooks)
-                } else {
-                    builder
-                };
-                let collider = p.colliders.insert(builder);
-                if clip {
-                    p.world_sides.clip_brushes.insert(collider);
-                }
-                if let Some(sides) = sides {
-                    p.world_sides.sides.insert(collider, sides);
-                }
-                p.world_brush_contents.insert(collider, brush.contents);
-                p.npc_collider_contents.insert(collider, brush.contents);
-            } else {
-                p.skipped += 1;
-            }
-        }
         for surface in &world.terrain {
             // Displacement triangles keep the BSP's clockwise-front winding (their
             // geometric normals point away from the face normal), while Rapier's

@@ -211,10 +211,20 @@ fn push_face(
 
 /// Deletes a brush and its faces; returns how many surfaces changed.
 pub fn remove(world: &mut World, index: usize) -> Result<usize, String> {
+    removed(world, index).map(|surfaces| surfaces.len())
+}
+
+/// Deletes a brush and its faces; returns the surfaces that changed, in order.
+pub fn removed(world: &mut World, index: usize) -> Result<Vec<usize>, String> {
     let b = bounds(world, index).ok_or_else(|| format!("brush {index}: not an axial brush"))?;
-    let mut edits = 0;
+    let mut edits = std::collections::BTreeSet::new();
     for facing in SIDES {
-        edits += erase(world, facing, side_at(b, facing), side_rect(b, facing));
+        edits.extend(erased(
+            world,
+            facing,
+            side_at(b, facing),
+            side_rect(b, facing),
+        ));
     }
     world.brushes[index] = Brush {
         planes: Vec::new(),
@@ -223,7 +233,7 @@ pub fn remove(world: &mut World, index: usize) -> Result<usize, String> {
     if let Some(materials) = world.brush_side_materials.get_mut(index) {
         materials.clear();
     }
-    Ok(edits)
+    Ok(edits.into_iter().collect())
 }
 
 /// Cuts `hole` through a brush: the brush splits into axial pieces around it, the hole is cut
@@ -471,11 +481,14 @@ fn side_face(world: &World, b: Aabb, facing: Facing) -> Option<(String, f32)> {
 /// Removes the part inside `rect` of every face on the plane `facing.axis = at` that faces
 /// `facing`; returns how many surfaces changed.
 pub fn erase(world: &mut World, facing: Facing, at: f32, rect: Rect) -> usize {
-    world
-        .surfaces
-        .iter_mut()
-        .map(|surface| usize::from(!clip_surface(surface, facing, at, rect).is_empty()))
-        .sum()
+    erased(world, facing, at, rect).len()
+}
+
+/// `erase`, returning the indices of the surfaces that changed.
+pub fn erased(world: &mut World, facing: Facing, at: f32, rect: Rect) -> Vec<usize> {
+    let surfaces = world.surfaces.iter_mut().enumerate();
+    let clip = |(i, s)| (!clip_surface(s, facing, at, rect).is_empty()).then_some(i);
+    surfaces.filter_map(clip).collect()
 }
 
 /// Cuts `rect` out of the faces of `surface` on the plane `facing.axis = at` facing `facing`,

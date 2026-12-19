@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 2: remove a map world brush without a reload
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - Core: `Gameplay::edit_world` runs an edit on the map world in place (copying it only if shared), removes the edited brushes from physics (`Physics::remove_world_brush`: the brush's fixed collider with its side, contents, clip and material records, through `forget_fixed_collider`, now shared with `remove_brush_entity`; `BrushSet::remove` empties the player's brush), rebuilds the impact surface index (`Impacts::surfaces_changed`) and queues the changed surfaces in `Gameplay::surface_edits`. `Physics::new` keeps world brush colliders by brush index (`physics/world_brushes.rs`).
+  - Host: the install tags every world draw with its batch key and spatial cell (`rendering/world_cells.rs`: `WorldSources` lists each key's surfaces and overlays in append order, `WorldDraw` sits on the draw; `spatial_chunks` moved there). `rendering::refresh_world_draws` drains `surface_edits` (nothing when empty), rebuilds each affected key's batch from the world as the install appends it, shares triangles out to the key's chunks by cell (nearest chunk for a cell with none), replaces the mesh in place with fresh bounds, triangle count and visibility state, removes a draw left empty, and refreshes shadow receivers (`MapShadows::surfaces_changed`).
+  - `hl2-map-edit`: `edit::apply_live` / `takes_live` (remove only) apply an edit as `apply` does and report the removed brushes and changed surfaces. `hl2-map-extensions`: `map_ext brush remove` applies live and stores the edit at once (`MapExtensions::brush_edit_live`); other edits keep the reload.
+- Why — Owner: brush edits live, no reload; removing retail brushes must be as easy as spawning one.
+- Tested how:
+  - Unit tests: `BrushSet::remove` stops traces; a removed world brush stops no bullet or hull sweep (shapeless, gone and out-of-range brushes refused); `edit_world` drops collision at once, queues surfaces and edits in place, a refused edit changes nothing; live and stored removals give the same world and list their surfaces; triangles return to their cells' draws, an unchunked key to its one draw; the source table.
+  - Owned-install test (`cargo test -p hl2-bevy --lib a_live_rebuild -- --ignored`): on d1_trainstation_02, half the triangles of every third surface removed; every rebuilt draw holds the triangles a fresh batch collection gives its key and cell (2 keys a reload would merge into one draw: same totals).
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal), scratch extension folder: `map_ext brush remove look` removes the plaster wall under the stairs (brush 997, 2 surfaces); the screenshot shows the opening, the look trace passes through, colliders 3997 → 3996, no load line, the edit written to the edits file at once. Round trip 0.10 s for a removal against 0.09–0.11 s for a read-only `look`; 52 fps before, 53 after.
+  - Workspace clippy `-D warnings --all-features`, architecture check (physics.rs 2673 → 2644, baseline tightened), validation script.
+- Result — A map brush, retail or added, can be removed live from the console; the stored edit gives the same world on the next load.
+- Still broken or not tested — Lightmaps stay baked and visibility stays as compiled on both the live and the reload path, so a hole into a sealed area shows what the compiled PVS allows. Walking through the hole was not checked live (console movement does not move a background player); bullets were checked by unit test only. The impact index and receivers rebuild was not timed separately (inside one frame of the round trip).
+- Next — Step 3: move and rotate.
+
 ## 2026-12-19 — Live brush editing: keep retail physboxes and placed brushes apart
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

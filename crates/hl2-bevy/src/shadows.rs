@@ -143,6 +143,18 @@ pub struct MapShadows {
 }
 
 impl MapShadows {
+    /// New receivers after the map's surfaces changed live; every shadow is laid again on
+    /// them next frame.
+    pub(crate) fn surfaces_changed(
+        &mut self,
+        world: &World,
+        materials: &BTreeMap<String, MaterialData>,
+    ) {
+        self.receivers = Arc::new(receivers(world, materials));
+        self.casters
+            .iter_mut()
+            .for_each(|caster| caster.moved = true);
+    }
     pub fn new(loaded: &LoadedMap) -> Self {
         let control = ShadowControl::from_world(&loaded.world);
         Self {

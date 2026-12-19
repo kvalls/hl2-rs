@@ -5,6 +5,7 @@ use super::{
     AnimatedMesh, Owner,
     lod::SharedLevels,
     mesh_build::{self, PreparedDraw, WeaponSkins},
+    world_cells::WorldSources,
 };
 use crate::{Status, assets::LoadedMap, gpu_skinning::Skeleton};
 use bevy::{asset::Handle, ecs::entity::Entity};
@@ -34,20 +35,22 @@ pub(crate) struct MapGeometry {
     meshes: usize,
     triangles: usize,
     partitioned_world_batches: usize,
+    /// The world batch keys and their surfaces, for live map edits.
+    pub(super) world_sources: WorldSources,
 }
 
 impl MapGeometry {
     /// Builds the geometry with the given CPU skinning and world partition options.
     pub(crate) fn build(loaded: &LoadedMap, cpu_skinning: bool, world_partition: bool) -> Self {
         let local = Status::default();
-        let (batches, weapon_skins) =
+        let (batches, weapon_skins, sources) =
             mesh_build::collect_map_batches(loaded, &local, cpu_skinning, world_partition);
         let partitioned_world_batches = local
             .0
             .lock()
             .expect("status lock")
             .partitioned_world_batches;
-        let mut geometry = Self::planned(batches, loaded, cpu_skinning);
+        let mut geometry = Self::planned(batches, sources, loaded, cpu_skinning);
         geometry.weapon_skins = weapon_skins;
         geometry.built_for = (cpu_skinning, world_partition);
         geometry.partitioned_world_batches = partitioned_world_batches;
@@ -59,6 +62,7 @@ impl MapGeometry {
     /// still holds its batch).
     pub(super) fn planned(
         batches: Vec<mesh_build::BatchEntry>,
+        world_sources: WorldSources,
         loaded: &LoadedMap,
         cpu_skinning: bool,
     ) -> Self {
@@ -71,6 +75,7 @@ impl MapGeometry {
             meshes: 0,
             triangles: 0,
             partitioned_world_batches: 0,
+            world_sources,
         };
         geometry.plan(batches, loaded, cpu_skinning);
         geometry
@@ -78,7 +83,9 @@ impl MapGeometry {
 
     fn plan(&mut self, batches: Vec<mesh_build::BatchEntry>, loaded: &LoadedMap, cpu: bool) {
         let mut joints = BTreeMap::<Owner, usize>::new();
-        for ((owner, name, lightmap, cubemap, _), mut batch) in batches {
+        for (key, mut batch) in batches {
+            let world = self.world_sources.draw(&key, batch.cell);
+            let (owner, name, lightmap, cubemap, _) = key;
             let definition = loaded.materials.get(&name);
             let lit = batch.model
                 && matches!(
@@ -120,6 +127,7 @@ impl MapGeometry {
                 private_mesh,
                 batch: Some(batch),
                 root_key: None,
+                world,
             });
         }
     }

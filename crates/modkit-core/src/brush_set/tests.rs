@@ -253,3 +253,21 @@ fn coordinate_limit_and_malformed_brushes_remain_exact() {
         ));
     }
 }
+
+#[test]
+fn a_removed_brush_stops_no_trace() {
+    let wall = Brush::cuboid(Vec3::new(50., -64., -64.), Vec3::new(60., 64., 64.), 1);
+    let far = Brush::cuboid(Vec3::new(150., -64., -64.), Vec3::new(160., 64., 64.), 1);
+    let mut set = BrushSet::new(vec![wall, far]);
+    let hull = (Vec3::splat(-16.), Vec3::splat(16.));
+    let sweep = |set: &BrushSet| set.trace(Vec3::ZERO, Vec3::X * 200., hull.0, hull.1, 1);
+    assert!((sweep(&set).fraction * 200. - 34.).abs() < 0.1);
+    set.remove(0);
+    assert!(
+        (sweep(&set).fraction * 200. - 134.).abs() < 0.1,
+        "the next brush stops it"
+    );
+    set.remove(1);
+    assert_eq!(sweep(&set).fraction, 1.);
+    set.remove(9);
+}

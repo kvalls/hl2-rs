@@ -4,7 +4,7 @@
 
 use super::Live;
 use hl2_bevy::extensions::Context;
-use hl2_bevy::gameplay::Gameplay;
+use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
@@ -58,7 +58,13 @@ impl Live {
             }
             Outcome::Edit(edit) => {
                 self.check_materials(&edit)?;
-                self.extensions.brush_edit(&map, &edit).map(Done::Edited)
+                match live_edit(context, &edit) {
+                    Some(change) => change.and_then(|lines| {
+                        let stored = self.extensions.brush_edit_live(&map, &edit)?;
+                        Ok(Done::Report([lines, vec![stored]].concat()))
+                    }),
+                    None => self.extensions.brush_edit(&map, &edit).map(Done::Edited),
+                }
             }
         }
     }
@@ -173,4 +179,39 @@ fn loaded(world: &modkit_core::World, material: &str) -> bool {
         .iter()
         .chain(models)
         .any(|s| s.material.eq_ignore_ascii_case(material))
+}
+
+/// Applies an edit the live map takes without a reload (`hl2_map_edit::edit::apply_live`),
+/// the same way the next load will from the stored file; `None` for edits that need a reload.
+fn live_edit(context: &mut Context<'_>, edit: &Edit) -> Option<Result<Vec<String>, String>> {
+    if !hl2_map_edit::edit::takes_live(edit) {
+        return None;
+    }
+    let game = context.gameplay.as_deref_mut()?;
+    let physics = &mut context.simulation.physics;
+    let applied = game.edit_world(physics, |world| {
+        let change = hl2_map_edit::edit::apply_live(world, edit);
+        let change = change.unwrap_or_else(|| Err("not a live edit".into()))?;
+        Ok::<_, String>(WorldChange {
+            removed_brushes: change.removed,
+            surfaces: change.surfaces,
+        })
+    });
+    let report = |change: WorldChange| {
+        let brushes: Vec<_> = change
+            .removed_brushes
+            .iter()
+            .map(usize::to_string)
+            .collect();
+        let surfaces = change.surfaces.len();
+        let brushes = brushes.join(" ");
+        vec![format!(
+            "map_ext brush: removed brush {brushes} live ({surfaces} surfaces changed)"
+        )]
+    };
+    Some(
+        applied
+            .map(report)
+            .map_err(|e| format!("map_ext brush: {e}")),
+    )
 }

@@ -2,7 +2,8 @@
 //! edit to the map's `edits` file (`maps/<map>_edits.json` in the folder in use, the plugin's
 //! own by default), and `undo` puts the file back as it was. The file is written on the
 //! loading worker just before the folder is read again, so an edit is saved and shown by the
-//! same reload, and a later `reload` cannot lose it. No other file is ever written.
+//! same reload, and a later `reload` cannot lose it; an edit the live map took without a
+//! reload is written at once as well. No other file is ever written.
 
 use crate::MapExtensions;
 use crate::format::{EDITS, MapExtension};
@@ -16,6 +17,16 @@ const HISTORY: usize = 64;
 impl MapExtensions {
     /// Appends `edit` to the `edits` file of `map`, the gameplay map the last load extended.
     pub fn brush_edit(&self, map: &str, edit: &Edit) -> Result<String, String> {
+        self.record(map, edit, false)
+    }
+
+    /// `brush_edit` for an edit already made to the live map: the file is written now, as no
+    /// reload follows, and again unchanged by the next load (so later edits extend it).
+    pub fn brush_edit_live(&self, map: &str, edit: &Edit) -> Result<String, String> {
+        self.record(map, edit, true)
+    }
+
+    fn record(&self, map: &str, edit: &Edit, now: bool) -> Result<String, String> {
         hl2_map_edit::edit::check(edit).map_err(|e| format!("map_ext brush: {e}"))?;
         let mut state = self.state();
         let game = match &state.last {
@@ -45,6 +56,10 @@ impl MapExtensions {
             _ => read_small(&path)?,
         };
         let text = append(old.as_deref(), &file, edit)?;
+        if now {
+            std::fs::write(&path, &text)
+                .map_err(|e| format!("map_ext brush: could not write {}: {e}", path.display()))?;
+        }
         state.history.push((path.clone(), old));
         if state.history.len() > HISTORY {
             state.history.remove(0);

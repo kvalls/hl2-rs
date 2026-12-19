@@ -12,6 +12,8 @@ mod tick_stages;
 mod timing;
 use timing::timed;
 mod weapon_loads;
+mod world_edits;
+pub use world_edits::WorldChange;
 mod weapons_stage;
 mod zombies;
 use anyhow::Result;
@@ -243,6 +245,8 @@ pub struct Gameplay {
     pub weapon_load_failed: std::collections::BTreeSet<String>,
     /// Runtime entities whose model draws the host builds next frame (dropped weapons).
     pub model_draws: Vec<usize>,
+    /// Map surfaces edited live, whose draws and indexes the host refreshes next frame.
+    pub surface_edits: Vec<usize>,
 }
 
 impl Gameplay {

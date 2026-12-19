@@ -95,6 +95,19 @@ impl SurfaceIndex {
     }
 }
 
+impl super::Impacts {
+    /// Rebuilds the static surface indexes after the map's surfaces changed live (an editor
+    /// removing a brush), so marks land only where faces still are.
+    pub fn surfaces_changed(&mut self, world: &World) {
+        if self.world_index.is_some() {
+            self.world_index = Some(SurfaceIndex::new(&world.surfaces));
+        }
+        if self.sky_index.is_some() {
+            self.sky_index = Some(SurfaceIndex::layer(&world.surfaces, true));
+        }
+    }
+}
+
 #[derive(serde::Serialize)]
 struct IndexReport {
     triangles: usize,

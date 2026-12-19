@@ -263,7 +263,7 @@ fn static_prop_cubemaps_split_reflective_props_and_merge_non_reflective_props() 
         materials,
         vec![cube_sample(c0, "c0"), cube_sample(c1, "c1")],
     );
-    let (batches, _) = collect_map_batches(&loaded, &Status::default(), false, false);
+    let (batches, ..) = collect_map_batches(&loaded, &Status::default(), false, false);
     assert_eq!(
         batches
             .iter()
@@ -279,7 +279,7 @@ fn static_prop_cubemaps_split_reflective_props_and_merge_non_reflective_props() 
     assert_eq!(plain_batches[0].0.3, None);
     assert_eq!(plain_batches[0].1.indices.len(), 6);
 
-    let mut geometry = MapGeometry::planned(batches, &loaded, false);
+    let mut geometry = MapGeometry::planned(batches, Default::default(), &loaded, false);
     let (white, black_cube, handles) = make_image_handles(3);
     let (cube0, cube1, mask) = (handles[0].clone(), handles[1].clone(), handles[2].clone());
     let mut uploaded = empty_uploaded();
@@ -340,8 +340,8 @@ fn static_prop_cubemaps_guard_missing_masks_and_plain_materials() {
     let uploaded = empty_uploaded();
 
     for plain in [false, true] {
-        let (batches, _) = collect_map_batches(&loaded, &Status::default(), false, false);
-        let mut geometry = MapGeometry::planned(batches, &loaded, false);
+        let (batches, ..) = collect_map_batches(&loaded, &Status::default(), false, false);
+        let mut geometry = MapGeometry::planned(batches, Default::default(), &loaded, false);
         let mat_assets = resolve_test_geometry(
             &mut geometry,
             &loaded,
@@ -426,7 +426,7 @@ fn owned_ep1_background_static_props_reflect_and_keep_unlit_citadel_unlit() {
     }));
 
     let citadel_mats = model_materials("citadel");
-    let (batches, _) = collect_map_batches(&map, &Status::default(), false, false);
+    let (batches, ..) = collect_map_batches(&map, &Status::default(), false, false);
     let unlit_citadel: Vec<_> = batches
         .iter()
         .filter(|((_, name, _, _, _), _)| {

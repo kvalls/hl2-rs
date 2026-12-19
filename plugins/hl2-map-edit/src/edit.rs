@@ -164,6 +164,40 @@ pub fn check(edit: &Edit) -> Result<(), String> {
     }
 }
 
+/// What an edit applied to the live map changed, for the host to refresh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Change {
+    /// Map brushes taken out of the map (emptied in place: indices never move).
+    pub removed: Vec<usize>,
+    /// Map surfaces whose triangles changed, in order.
+    pub surfaces: Vec<usize>,
+}
+
+/// Whether the live map takes `edit` without a reload (`apply_live`).
+pub fn takes_live(edit: &Edit) -> bool {
+    matches!(edit, Edit::Remove { .. })
+}
+
+/// Applies an edit the live map takes without a reload, the same way `apply` would (today
+/// `remove`); `None` for edits that still need one.
+pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, String>> {
+    let Edit::Remove { brush } = edit else {
+        return None;
+    };
+    debug_assert!(takes_live(edit));
+    let b = Aabb::from_bounds(*brush);
+    let Some(index) = brush::by_bounds(world, b) else {
+        return Some(Err(format!(
+            "no brush with bounds {:?}..{:?}",
+            b.min, b.max
+        )));
+    };
+    Some(brush::removed(world, index).map(|surfaces| Change {
+        removed: vec![index],
+        surfaces,
+    }))
+}
+
 /// Applies one edit; returns how many brushes and surfaces changed.
 pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
     check(edit)?;

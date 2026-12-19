@@ -97,7 +97,7 @@ pub(super) fn model_batches_with(
 
 impl Batch {
     /// Every per-vertex list has one entry per position and the indices make triangles.
-    pub(super) fn consistent(&self) -> bool {
+    pub(crate) fn consistent(&self) -> bool {
         let n = self.positions.len();
         self.indices.len().is_multiple_of(3)
             && self.indices.iter().all(|i| (*i as usize) < n)

@@ -118,6 +118,14 @@ impl BrushSet {
     pub fn brushes(&self) -> &[Brush] {
         &self.brushes
     }
+    /// Takes brush `index` out of every trace (a brush removed after the set was built): it
+    /// keeps its place in the tree, whose box stays a safe bound, and matches no contents.
+    pub fn remove(&mut self, index: usize) {
+        if let Some(brush) = self.brushes.get_mut(index) {
+            brush.contents = 0;
+            brush.planes.clear();
+        }
+    }
     /// Brushes lacking a complete finite axial box; these are checked individually.
     pub fn unbounded_count(&self) -> usize {
         self.unbounded.len()

@@ -13,7 +13,6 @@ use bevy::{
 };
 use hl2_ui::extensions::RenderBudget;
 use modkit_core::Surface;
-use std::collections::BTreeMap;
 
 pub(crate) mod actor_poses;
 mod animated;
@@ -27,7 +26,10 @@ pub(crate) mod detail_props;
 pub(crate) mod drawing;
 pub(crate) mod face_flex;
 pub(crate) mod face_split;
+pub(crate) mod world_cells;
+mod world_edits;
 pub use face_flex::FlexModels;
+pub(crate) use world_edits::refresh_world_draws;
 mod lighting;
 pub(crate) use lighting::ModelLit;
 pub use lighting::{present_lighting, present_ragdoll_fades, present_render_colors};
@@ -280,37 +282,10 @@ pub(crate) struct Batch {
     pub(crate) skin: Vec<(glam::Vec3, Option<modkit_core::animation::Weights>)>,
     /// Studio (bodypart, mesh, mesh-local vertex) of each vertex, for facial flexes.
     pub(crate) flex: Vec<Option<[u16; 3]>>,
+    /// The 1024-unit cell of a world chunk (`world_cells`), none for a whole batch.
+    pub(crate) cell: Option<[i32; 3]>,
 }
 impl Batch {
-    /// Group whole triangles, never cut them at cell boundaries. Actual mesh
-    /// bounds (including spanning triangles) remain the culling bounds.
-    fn spatial_chunks(self) -> Vec<Self> {
-        const CELL: f64 = 1024.;
-        const MAX_CHUNKS: usize = 64;
-        if !self.consistent() || self.positions.iter().flatten().any(|v| !v.is_finite()) {
-            return vec![self];
-        }
-        let mut groups = BTreeMap::<[i32; 3], Vec<u32>>::new();
-        for triangle in self.indices.as_chunks::<3>().0 {
-            let [Some(a), Some(b), Some(c)] = triangle.map(|i| self.positions.get(i as usize))
-            else {
-                return vec![self];
-            };
-            let vertices = [a, b, c];
-            let cell = std::array::from_fn(|axis| {
-                ((vertices.iter().map(|p| f64::from(p[axis])).sum::<f64>() / 3.) / CELL).floor()
-                    as i32
-            });
-            groups.entry(cell).or_default().extend_from_slice(triangle);
-            if groups.len() > MAX_CHUNKS {
-                return vec![self];
-            }
-        }
-        if groups.len() <= 1 {
-            return vec![self];
-        }
-        self.regroup(groups.into_values().collect())
-    }
     fn reserve_for(&mut self, surface: &Surface) {
         let verts = surface.vertices.len();
         self.positions.reserve(verts);
@@ -571,8 +546,10 @@ pub fn spawn_map_filtered(
         draws,
         weapon_skins,
         mut shared_levels,
+        world_sources,
         ..
     } = geometry;
+    commands.insert_resource(world_sources);
     spawn_prepared_draws(
         draws,
         loaded,
@@ -644,6 +621,9 @@ fn spawn_prepared_draws(
         ));
         if let Some(glass) = item.glass {
             draw.insert(*glass);
+        }
+        if let Some(world) = item.world {
+            draw.insert(world);
         }
         let cx = MapDrawContext {
             owner: &item.owner,
@@ -889,6 +869,7 @@ mod tests {
     use super::*;
     use bevy::camera::primitives::{Aabb, MeshAabb};
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    use std::collections::BTreeMap;
     use std::sync::Arc;
     fn partition_fixture() -> Batch {
         let positions = vec![
@@ -901,6 +882,7 @@ mod tests {
         ];
         Batch {
             decal_layer: None,
+            cell: None,
             flex: Vec::new(),
             uvs: (0..6).map(|i| [i as f32 * 0.1, -i as f32]).collect(),
             light_uvs: (0..6).map(|i| [0.3, i as f32 * 0.2]).collect(),

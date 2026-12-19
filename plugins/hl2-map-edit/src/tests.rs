@@ -537,3 +537,45 @@ fn spawn_and_kill_resolve_to_live_brush_entity_outcomes() {
             .contains("an entity id")
     );
 }
+
+/// A live removal leaves the world a stored removal would, and names what changed: the
+/// brush and only the surfaces that lost triangles.
+#[test]
+fn a_live_removal_matches_the_stored_one_and_lists_its_changes() {
+    use crate::edit::{Edit, apply, apply_live};
+    let mut stored = one_cube();
+    brush::add(
+        &mut stored,
+        cube(100., 132.),
+        &Sides::all("m", Texture::default()),
+        brush::SOLID,
+    );
+    let mut live = stored.clone();
+    let remove = Edit::Remove {
+        brush: [[0., 0., 0.], [64., 64., 64.]],
+    };
+    apply(&mut stored, &remove).unwrap();
+    let change = apply_live(&mut live, &remove).unwrap().unwrap();
+    let faces = |w: &World| {
+        w.surfaces
+            .iter()
+            .map(|s| s.indices.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(faces(&live), faces(&stored));
+    let empty = |w: &World| w.brushes[0].planes.is_empty() && w.brushes[0].contents == 0;
+    assert!(empty(&live) && empty(&stored));
+    // The first cube's six faces emptied; the second cube's six untouched.
+    assert_eq!(change.removed, [0]);
+    assert_eq!(change.surfaces, (0..6).collect::<Vec<_>>());
+    assert!(live.surfaces[..6].iter().all(|s| s.indices.is_empty()));
+    assert!(live.surfaces[6..].iter().all(|s| !s.indices.is_empty()));
+    assert!(apply_live(&mut live, &remove).unwrap().is_err(), "gone");
+    let paint = Edit::Paint {
+        brush: [[100., 100., 100.], [132., 132., 132.]],
+        side: "+z".into(),
+        material: Some("n".into()),
+        texture: None,
+    };
+    assert!(apply_live(&mut live, &paint).is_none(), "still a reload");
+}

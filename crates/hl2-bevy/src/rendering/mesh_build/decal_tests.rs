@@ -29,7 +29,7 @@ fn canal_graffiti_keeps_placement_order_from_every_view_direction() {
     )
     .unwrap();
     let status = Status::default();
-    let (mut batches, _) = collect_map_batches(&map, &status, false, false);
+    let (mut batches, ..) = collect_map_batches(&map, &status, false, false);
     batches.retain(|((_, name, _, _, _), _)| matches!(name.as_str(), FIRST | LAST));
     let pages: Vec<_> = batches
         .iter()
@@ -51,7 +51,8 @@ fn canal_graffiti_keeps_placement_order_from_every_view_direction() {
             (key, Vec3::from(batch.mesh().get_aabb().unwrap().center))
         })
         .collect();
-    let mut geometry = crate::rendering::MapGeometry::planned(batches, &map, false);
+    let mut geometry =
+        crate::rendering::MapGeometry::planned(batches, Default::default(), &map, false);
     let image = Handle::default();
     let uploaded = material::upload_map_textures(
         &mut map,
