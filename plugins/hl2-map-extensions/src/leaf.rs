@@ -3,14 +3,14 @@
 //! room's walls, as a map compiler lights a brush entity where it stands closed.
 
 use crate::Catalog;
-use crate::format::{LeafKit, Motion, Opening, Picture, Slide};
+use crate::format::{Casing, LeafKit, Motion, Opening, Panel, Picture, Slide};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
 use crate::placed::{Frame, span, spawn_model};
 use crate::plan::PlacedOpening;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::baked::{Lit, nearest, touching};
 use hl2_map_edit::brush::{side_at, side_rect};
-use modkit_core::{Surface, World};
+use modkit_core::{Brush, Surface, World};
 use std::collections::BTreeMap;
 
 const SOLID: u32 = 1;
@@ -36,95 +36,172 @@ pub(crate) struct Leaf {
     street: Option<Facing>,
 }
 
-/// Builds the leaf `kit` into the opening at `slot` and appends its entity.
+/// Builds the leaf `kit` into the opening at `slot`, in its casing if it has one, and appends
+/// their entities.
 pub(crate) fn add(
     kit: &LeafKit,
     (slot, opening): (&PlacedOpening, &Opening),
     (frame, name): (&Frame, &str),
     catalog: &Catalog,
     world: &mut World,
-) -> Option<Leaf> {
-    let edge = catalog.panel(&kit.edge)?;
+) -> Vec<Leaf> {
+    let Some(edge) = catalog.panel(&kit.edge) else {
+        return Vec::new();
+    };
     let (a, b) = frame.facing.tangents();
     let axis = frame.facing.axis;
+    let around = kit.casing.as_ref().map_or(0., |c| c.width);
+    let (width, height) = (opening.width - 2. * around, opening.height - 2. * around);
     // A sliding leaf is built around its middle, a tilting one up from its lower edge, about
     // which it turns.
     let foot = match kit.motion {
-        Motion::Slide(_) => opening.height / 2.,
+        Motion::Slide(_) => height / 2.,
         Motion::Tilt(_) => 0.,
     };
-    let origin = frame.point(slot, opening, [opening.width / 2., foot, 0.]);
     let mut shape = Aabb {
         min: Vec3::splat(-kit.thickness / 2.),
         max: Vec3::splat(kit.thickness / 2.),
     };
-    (shape.min[a], shape.max[a]) = (-opening.width / 2., opening.width / 2.);
-    (shape.min[b], shape.max[b]) = (-foot, opening.height - foot);
+    (shape.min[a], shape.max[a]) = (-width / 2., width / 2.);
+    (shape.min[b], shape.max[b]) = (-foot, height - foot);
 
-    let (mut surfaces, mut glass) = (Vec::new(), Vec::new());
-    let mut brushes = vec![shape.brush(SOLID)];
-    let window = kit.pane.as_ref().map(|pane| {
-        let mut hole = shape;
-        for t in [a, b] {
-            (hole.min[t], hole.max[t]) = (shape.min[t] + pane.frame, shape.max[t] - pane.frame);
+    let mut glass = Vec::new();
+    let (mut surfaces, brushes) = if let Some(pane) = &kit.pane {
+        let hole = shrunk(shape, axis, pane.frame);
+        let (surfaces, mut brushes) = ring(shape, hole, axis, edge, true);
+        for sign in [1f32, -1.] {
+            let side = Facing { axis, sign };
+            let rect = side_rect(hole, side);
+            let mut face = quad(&pane.material, side, GLASS / 2. * sign, rect, 1.);
+            span(&mut face, side, rect, [Vec2::ZERO, Vec2::ONE]);
+            glass.push(face);
         }
-        (hole, pane)
-    });
-    for sign in [1f32, -1.] {
-        let side = Facing { axis, sign };
-        let (at, rect) = (side_at(shape, side), side_rect(shape, side));
-        match (&window, &kit.picture) {
-            (Some((hole, pane)), _) => {
-                for part in rect_minus(rect, &[side_rect(*hole, side)]) {
-                    surfaces.push(quad(&edge.material, side, at, part, edge.repeat));
-                }
-                let rect = side_rect(*hole, side);
-                let mut face = quad(&pane.material, side, GLASS / 2. * sign, rect, 1.);
-                span(&mut face, side, rect, [Vec2::ZERO, Vec2::ONE]);
-                glass.push(face);
-            }
-            (None, Some(picture)) => surfaces.push(pictured(picture, side, at, rect)),
-            (None, None) => surfaces.push(quad(&edge.material, side, at, rect, edge.repeat)),
-        }
-    }
-    for (axis, sign) in [(a, 1f32), (a, -1.), (b, 1.), (b, -1.)] {
-        let out = Facing { axis, sign };
-        let at = side_at(shape, out);
-        surfaces.push(box_face(&edge.material, out, at, shape, edge.repeat));
-        // The frame's inner sides face the glass.
-        if let Some((hole, _)) = &window {
-            let inner = Facing { axis, sign: -sign };
-            let at = side_at(*hole, out);
-            surfaces.push(box_face(&edge.material, inner, at, *hole, edge.repeat));
-        }
-    }
-    if let Some((hole, _)) = &window {
-        let mut through = *hole;
-        (through.min[axis], through.max[axis]) = (shape.min[axis] - 1., shape.max[axis] + 1.);
-        brushes = shape
-            .subtract(through)
-            .into_iter()
-            .map(|b| b.brush(SOLID))
-            .collect();
-        let mut pane = *hole;
+        let mut pane = hole;
         (pane.min[axis], pane.max[axis]) = (-GLASS / 2., GLASS / 2.);
         brushes.push(pane.brush(WINDOW));
-    }
+        (surfaces, brushes)
+    } else {
+        let sides = (0..3).flat_map(|axis| [1f32, -1.].map(|sign| Facing { axis, sign }));
+        let face = |side: Facing| {
+            let at = side_at(shape, side);
+            match &kit.picture {
+                Some(p) if side.axis == axis => pictured(p, side, at, side_rect(shape, side)),
+                _ => box_face(&edge.material, side, at, shape, edge.repeat),
+            }
+        };
+        (sides.map(face).collect(), vec![shape.brush(SOLID)])
+    };
     let lit = surfaces.len();
     surfaces.append(&mut glass);
+    let outside = frame.inward != frame.facing.sign;
+    let street = outside.then_some(frame.facing);
+    let origin = frame.point(slot, opening, [opening.width / 2., around + foot, 0.]);
     let model = spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
         &keys(kit, slot.slide, frame),
     );
-    let outside = frame.inward != frame.facing.sign;
-    Some(Leaf {
+    let mut added = vec![Leaf {
         model,
         lit,
         origin,
-        street: outside.then_some(frame.facing),
-    })
+        street,
+    }];
+    let casing = kit.casing.as_ref();
+    if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
+        let origin = frame.point(slot, opening, [opening.width / 2., opening.height / 2., 0.]);
+        let (surfaces, brushes, bounds) = cased(casing, panel, (kit, opening), frame);
+        let lit = surfaces.len();
+        let model = spawn_model(
+            world,
+            ("func_brush", name, origin),
+            (surfaces, brushes, bounds),
+            &BTreeMap::new(),
+        );
+        added.push(Leaf {
+            model,
+            lit,
+            origin,
+            street,
+        });
+    }
+    added
+}
+
+/// A casing around a leaf, about the opening's middle: a frame as large as the opening, and
+/// behind the closed leaf, on the side it does not open to, the stop it rests against.
+fn cased(
+    casing: &Casing,
+    panel: &Panel,
+    (kit, opening): (&LeafKit, &Opening),
+    frame: &Frame,
+) -> (Vec<Surface>, Vec<Brush>, Aabb) {
+    let axis = frame.facing.axis;
+    let (a, b) = frame.facing.tangents();
+    let mut half = Vec3::splat(casing.depth / 2.);
+    (half[a], half[b]) = (opening.width / 2., opening.height / 2.);
+    let outer = Aabb {
+        min: -half,
+        max: half,
+    };
+    let hole = shrunk(outer, axis, casing.width);
+    let (mut surfaces, mut brushes) = ring(outer, hole, axis, panel, false);
+    let mut stop = hole;
+    if frame.inward > 0. {
+        stop.max[axis] = -kit.thickness / 2.;
+    } else {
+        stop.min[axis] = kit.thickness / 2.;
+    }
+    let (faces, solids) = ring(stop, shrunk(stop, axis, casing.stop), axis, panel, false);
+    surfaces.extend(faces);
+    brushes.extend(solids);
+    (surfaces, brushes, outer)
+}
+
+/// `shape` less `by` on its four sides around `axis`.
+fn shrunk(shape: Aabb, axis: usize, by: f32) -> Aabb {
+    let mut inset = Vec3::splat(by);
+    inset[axis] = 0.;
+    Aabb {
+        min: shape.min + inset,
+        max: shape.max - inset,
+    }
+}
+
+/// The four bars of `shape` around a `hole` through it along `hole_axis`: their front, back and
+/// inner faces (and the `outer` ones), and their brushes.
+fn ring(
+    shape: Aabb,
+    hole: Aabb,
+    hole_axis: usize,
+    panel: &Panel,
+    outer: bool,
+) -> (Vec<Surface>, Vec<Brush>) {
+    let mut surfaces = Vec::new();
+    for axis in 0..3 {
+        for sign in [1f32, -1.] {
+            let side = Facing { axis, sign };
+            let at = side_at(shape, side);
+            if axis == hole_axis {
+                for part in rect_minus(side_rect(shape, side), &[side_rect(hole, side)]) {
+                    surfaces.push(quad(&panel.material, side, at, part, panel.repeat));
+                }
+                continue;
+            }
+            if outer {
+                surfaces.push(box_face(&panel.material, side, at, shape, panel.repeat));
+            }
+            let inner = Facing { axis, sign: -sign };
+            let at = side_at(hole, side);
+            surfaces.push(box_face(&panel.material, inner, at, hole, panel.repeat));
+        }
+    }
+    let mut through = hole;
+    through.min[hole_axis] -= 1.;
+    through.max[hole_axis] += 1.;
+    let bars = shape.subtract(through).into_iter();
+    (surfaces, bars.map(|b| b.brush(SOLID)).collect())
 }
 
 /// A face showing the part of a texture a picture names, upright and unmirrored.

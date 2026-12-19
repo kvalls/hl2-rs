@@ -32,8 +32,8 @@ mod slide;
 mod tests;
 
 use format::{
-    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Opening, Panel,
-    RoomKit, StairsKit,
+    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Motion, Opening,
+    Panel, RoomKit, StairsKit,
 };
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
@@ -65,6 +65,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/window.tilting.sash.json"),
     include_str!("../entities/trim.metal.json"),
     include_str!("../entities/trim.wood.json"),
+    include_str!("../entities/trim.painted.json"),
     include_str!("../entities/window.wood.json"),
     include_str!("../entities/window.frame.wood.json"),
     include_str!("../entities/glass.window.json"),
@@ -103,15 +104,15 @@ impl Catalog {
         for d in catalog.descriptors.values() {
             catalog
                 .check_parts(d)
-                .map_err(|part| format!("{} names unknown {part}", d.id()))?;
+                .map_err(|e| format!("{} {e}", d.id()))?;
         }
         Ok(catalog)
     }
-    /// Every descriptor `d` names is there; else what is missing.
+    /// Every descriptor `d` names is there, and its parts go together; else what is wrong.
     fn check_parts(&self, d: &Descriptor) -> Result<(), String> {
         let known = |found: bool, what: &str, id: &str| match found {
             true => Ok(()),
-            false => Err(format!("{what} {id}")),
+            false => Err(format!("names unknown {what} {id}")),
         };
         let entity = |id: &String| known(self.entity(id).is_some(), "entity", id);
         let panel = |id: &String| known(self.panel(id).is_some(), "panel", id);
@@ -131,7 +132,14 @@ impl Catalog {
             Descriptor::Room(r) => [&r.floor, &r.ceiling, &r.walls, &r.reveal]
                 .into_iter()
                 .try_for_each(panel),
-            Descriptor::Leaf(l) => panel(&l.edge),
+            Descriptor::Leaf(l) => {
+                panel(&l.edge)?;
+                l.casing.iter().try_for_each(|c| panel(&c.panel))?;
+                match (&l.casing, l.motion) {
+                    (Some(_), Motion::Slide(_)) => Err("slides, so it takes no casing".to_owned()),
+                    _ => Ok(()),
+                }
+            }
             Descriptor::Panel(_) | Descriptor::Entity(_) | Descriptor::Glass(_) => Ok(()),
         }
     }

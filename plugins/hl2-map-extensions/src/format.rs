@@ -71,6 +71,9 @@ pub struct LeafKit {
     pub picture: Option<Picture>,
     #[serde(default)]
     pub pane: Option<Pane>,
+    /// The fixed frame a tilting leaf sits in; the leaf fills what it leaves of the opening.
+    #[serde(default)]
+    pub casing: Option<Casing>,
     pub motion: Motion,
     #[serde(default)]
     pub keyvalues: BTreeMap<String, String>,
@@ -84,6 +87,17 @@ pub struct Picture {
     pub material: String,
     pub texture_px: [f32; 2],
     pub face_px: [f32; 4],
+}
+
+/// A fixed frame lining an opening, `width` wide and `depth` deep, with a `stop` standing that
+/// far in front of the leaf's edges on the side it does not open to.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Casing {
+    pub panel: String,
+    pub width: f32,
+    pub depth: f32,
+    pub stop: f32,
 }
 
 /// Glass set in a frame `frame` units wide.

@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Map extensions: the tilting window sits in a fixed frame
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: a tilting `leaf` may name a `casing`, a fixed `func_brush` frame lining the opening, with a stop the closed sash rests against. `window.tilting` has one, painted, 4 units wide and 8 deep; the sash inside is 48 × 56. The frame is baked with the sash. A sliding leaf with a casing is refused.
+- Why — Owner: nest the tilting window in a static frame like a real window.
+- Tested how — Unit tests on all four walls: the frame fills the opening, its stop stands over the sash's edges on the side away from the room only, the glass stays clear, and the sash tilts into the room. Background captures on d1_trainstation_02 from both sides, closed and open, and the scripted Use presses again.
+- Still broken or not tested — Nothing stops the player or a prop from standing in the sash's way: not tested. Frame time not measured again for the one added entity.
+
 ## 2026-12-19 — Map extensions: an open sliding door can be closed again
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

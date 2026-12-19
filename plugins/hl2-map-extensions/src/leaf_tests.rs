@@ -101,11 +101,26 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         };
         assert_eq!(axis.dot(out), 0.);
         let sign = if flags & 2 != 0 { -1. } else { 1. };
-        let top = Quat::from_axis_angle(axis, sign * degrees.to_radians()) * (Vec3::Z * 64.);
-        assert!(top.dot(-out) > 21., "{wall}: the top goes to {top}");
-        // Hinged on its lower edge, at the sill.
-        assert_eq!((model.mins.z, model.maxs.z), (0., 64.));
-        assert!(entity.get("origin").unwrap().ends_with(" 40"));
+        let top = Quat::from_axis_angle(axis, sign * degrees.to_radians()) * (Vec3::Z * 56.);
+        assert!(top.dot(-out) > 19., "{wall}: the top goes to {top}");
+        // Hinged on its lower edge, which stands on the casing.
+        assert_eq!((model.mins.z, model.maxs.z), (0., 56.));
+        assert!(entity.get("origin").unwrap().ends_with(" 44"));
+        // The casing fills the opening and does not move. Its stop stands behind the closed
+        // sash, on the side it does not open to, and over its edges.
+        let (_, casing) = leaf(&world, "func_brush");
+        let size = casing.maxs - casing.mins;
+        let expected = out.abs() * 8. + out.cross(Vec3::Z).abs() * 56. + Vec3::Z * 64.;
+        assert!(size.distance(expected) < 1e-3, "{wall}: {size}");
+        let solid = |p: Vec3| {
+            let inside =
+                |b: &modkit_core::Brush| b.planes.iter().all(|q| q.normal.dot(p) <= q.distance);
+            casing.brushes.iter().any(inside)
+        };
+        let left_of = |x: f32| out.cross(Vec3::Z) * x;
+        assert!(solid(left_of(27.)) && !solid(left_of(23.5)));
+        assert!(solid(left_of(23.5) + out * 2.) && !solid(left_of(23.5) - out * 2.));
+        assert!(!solid(Vec3::ZERO) && !solid(out * 2.));
     }
 }
 
@@ -159,9 +174,9 @@ fn a_sash_is_a_frame_around_glass() {
         })
         .sum()
     };
-    // Two panes of 48 × 56; the frame's faces around them, its outer and its inner edges.
-    assert!((area("glass/") - 2. * 48. * 56.).abs() < 0.1);
-    let frame = 2. * (56. * 64. - 48. * 56.) + 2. * 2. * (56. + 64.) + 2. * 2. * (48. + 56.);
+    // Two panes of 40 × 48; the frame's faces around them, its outer and its inner edges.
+    assert!((area("glass/") - 2. * 40. * 48.).abs() < 0.1);
+    let frame = 2. * (48. * 56. - 40. * 48.) + 2. * 2. * (48. + 56.) + 2. * 2. * (40. + 48.);
     assert!((area("wood/") - frame).abs() < 0.1);
     // Wound clockwise seen from the front, as compiled faces are.
     for s in &model.surfaces {

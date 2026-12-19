@@ -106,9 +106,9 @@ pub(crate) fn place_opening(
         placed += 1;
     }
     if let Some(kit) = opening.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
-        let leaf = leaf::add(kit, (slot, opening), (frame, name), catalog, world);
-        placed += usize::from(leaf.is_some());
-        leaves.extend(leaf);
+        let added = leaf::add(kit, (slot, opening), (frame, name), catalog, world);
+        placed += added.len();
+        leaves.extend(added);
     }
     placed
 }

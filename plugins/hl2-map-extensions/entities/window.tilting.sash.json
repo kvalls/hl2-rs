@@ -5,6 +5,7 @@
   "thickness": 2,
   "edge": "trim.wood",
   "pane": { "material": "glass/glasswindow017a", "frame": 4 },
+  "casing": { "panel": "trim.painted", "width": 4, "depth": 8, "stop": 1 },
   "motion": { "tilt": 20 },
   "keyvalues": { "speed": "40", "wait": "-1", "spawnflags": "304" }
 }
