@@ -341,7 +341,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
         command(
             "chat_mode",
-            "chat_mode <0|1>: route local console submissions to chat",
+            "chat_mode <0|1>: start each console line with \"say \"; erase it to enter a command",
             &[Arg::Values(&["0", "1"])],
             chat_mode,
         ),

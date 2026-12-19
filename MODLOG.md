@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-19 — Chat mode starts each console line with `say `
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — With `chat_mode 1` every new console line starts with `say ` (`LineEditor::set_prefill`). What follows it is sent as typed; a line with the `say ` erased runs as a command. The session greeting says so.
+- Why — Owner request: chat mode was invisible, and no command could be entered without turning it off.
+- Tested how — New unit tests for the editor, the routing and typing through the panel; a background capture of d1_trainstation_02 with the console open. Workspace tests, strict Clippy, fmt, architecture and Python checks pass on macOS.
+- Result — A message keeps its quotes and semicolons and is not saved to the history file, as before.
+- Still broken or **not tested** — Windows.
+- Next — Nothing planned.
+
 ## 2026-12-19 — Brush sizes in the geometry panel, and `map_ext wall`
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

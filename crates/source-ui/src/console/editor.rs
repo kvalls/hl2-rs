@@ -56,6 +56,8 @@ pub struct LineEditor {
     dismissed: Option<String>,
     /// Ctrl+R: the query and how many matches back.
     search: Option<(String, usize)>,
+    /// What each new line starts with, there to be typed after or erased.
+    prefill: String,
 }
 
 pub use selection::word_bounds;
@@ -69,6 +71,15 @@ pub(super) fn char_index(text: &str, chars: usize) -> usize {
 impl LineEditor {
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Starts this line, if nothing is typed in it yet, and every later one with `text`.
+    pub fn set_prefill(&mut self, text: &str) {
+        let untouched = self.text.is_empty() || self.text == self.prefill;
+        self.prefill = text.to_owned();
+        if untouched && self.history_browse.is_none() {
+            self.edited(self.prefill.clone(), usize::MAX);
+        }
     }
 
     /// Cursor position in characters.
@@ -547,14 +558,14 @@ impl LineEditor {
     pub fn submit(&mut self) -> String {
         self.anchor = None;
         self.accept_search();
-        let line = std::mem::take(&mut self.text);
-        self.cursor = 0;
+        let line = std::mem::replace(&mut self.text, self.prefill.clone());
+        self.cursor = self.text.chars().count();
         self.undo_stack.clear();
         self.history_browse = None;
         self.list = None;
         self.dismissed = None;
         let entry = line.trim();
-        if !entry.is_empty() {
+        if !entry.is_empty() && entry != self.prefill.trim() {
             self.history.retain(|h| h != entry);
             self.history.push(entry.to_owned());
             if self.history.len() > HISTORY_MAX {
@@ -572,6 +583,31 @@ mod tests {
     use crate::console::complete::Completion;
 
     const COMMANDS: &[&str] = &["fov", "mainmenu", "map", "maps", "voice_scale", "volume"];
+
+    #[test]
+    fn a_prefill_starts_each_line_and_can_be_erased() {
+        let mut e = LineEditor::default();
+        e.set_prefill("say ");
+        assert_eq!((e.text(), e.cursor()), ("say ", 4));
+        e.insert("hi");
+        assert_eq!(e.submit(), "say hi");
+        assert_eq!(e.text(), "say ");
+        e.delete_word_back();
+        e.insert("fov");
+        // Not over what is being typed.
+        e.set_prefill("");
+        assert_eq!(e.text(), "fov");
+        e.set_prefill("say ");
+        assert_eq!(e.submit(), "fov");
+        // Enter on the bare prefill is no entry; history comes back to it.
+        e.submit();
+        assert_eq!(e.history(), ["say hi", "fov"]);
+        e.step(true, false);
+        e.step(false, false);
+        assert_eq!(e.text(), "say ");
+        e.set_prefill("");
+        assert_eq!((e.text(), e.cursor()), ("", 0));
+    }
 
     /// An app's completion: the first word from its commands, `map`'s argument from its maps,
     /// by prefix.

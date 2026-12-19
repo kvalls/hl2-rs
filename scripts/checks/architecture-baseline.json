@@ -309,7 +309,7 @@
   "hl2-ui": 387,
   "modkit-core": 101,
   "source-assets": 170,
-  "source-ui": 168
+  "source-ui": 169
  },
  "test_files": {
   "crates/hl2-ui/src/console/tests.rs": 4458,

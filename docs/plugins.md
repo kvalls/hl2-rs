@@ -82,11 +82,11 @@ Ordinary motion blur, flight, spawning, camera behavior and simulation mechanism
 ### Local chat mode
 
 Ordinary launches start with `chat_mode 0`. The `hl2-session` greeting helper
-enables it immediately before announcing the connection. Enter `chat_mode 1` to send
-later console submissions as Player chat. A leading `say` is part of
-the message in this mode. Enter `chat_mode 0` by itself to resume local commands.
-The console log identifies chat-mode lines so the session watcher can relay
-command requests only while the mode is enabled. Ordinary `say` sends a message.
+enables it immediately before announcing the connection. While it is on, each new console line starts with `say `:
+type a message after it, or erase it to enter a command, `chat_mode 0` included.
+The message is sent as typed, quotes and semicolons too.
+The console log identifies chat-mode lines for the session watcher.
+Ordinary `say` sends a message.
 Remote and scripted commands still execute through their regular paths.
 
 ## Contracts

@@ -1,15 +1,19 @@
-//! Route local console submissions to player chat before command tokenization.
+//! Chat mode: each new console line starts with `say `. What follows it is sent as typed, before
+//! command tokenization; a line with the `say ` erased is a command.
 use hl2_ui::console::Console;
 use hl2_ui::console::remote::PLAYER_SPEAKER;
 use hl2_ui::extensions::LocalSubmit;
 use source_ui::console::panel::Level;
 
 const OWNER: &str = "hl2-debug";
+const PREFILL: &str = "say ";
 
 pub(super) fn configure(console: &mut Console, enabled: Option<bool>) -> Result<(), String> {
     if let Some(enabled) = enabled {
         let handler = enabled.then_some(route as LocalSubmit);
         console.extensions.set_local_submit(OWNER, handler)?;
+        let prefill = if enabled { PREFILL } else { "" };
+        console.shell.panel.editor.set_prefill(prefill);
     }
     let enabled = u8::from(console.extensions.has_local_submit(OWNER));
     console.log(format!("chat_mode = {enabled}"));
@@ -18,9 +22,12 @@ pub(super) fn configure(console: &mut Console, enabled: Option<bool>) -> Result<
 
 fn route(console: &mut Console, line: &str) -> bool {
     let (first, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-    let rest = rest.trim();
-    if first.eq_ignore_ascii_case("chat_mode") && matches!(rest, "" | "0" | "1") {
+    if !first.eq_ignore_ascii_case(PREFILL.trim_end()) {
         return false;
+    }
+    let line = rest.trim();
+    if line.is_empty() {
+        return true;
     }
     console.shell.panel.print_with_log_text(
         &console.canvas,
@@ -36,51 +43,36 @@ mod tests {
     use crate::ui_tests::console;
 
     #[test]
-    fn chat_mode_routes_only_editor_submissions_and_can_be_disabled_locally() {
+    fn chat_mode_sends_say_lines_as_typed_and_runs_the_rest() {
         let mut console = console();
-        console.submit_local("echo commands work");
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            "commands work"
-        );
+        let last = |console: &hl2_ui::console::Console| {
+            console.shell.panel.output.back().unwrap().text.clone()
+        };
         console.submit_local("chat_mode 1");
-        console.submit_local("sv_cheats 1; echo \"unfinished");
-        assert!(!console.cheats);
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            "Player: sv_cheats 1; echo \"unfinished"
-        );
-        console.submit_local("chat_mode 0; sv_cheats 1");
-        assert!(!console.cheats);
+        assert_eq!(console.shell.panel.editor.text(), "say ");
         console.shell.panel.keep_printed(true);
-        console.submit_local(r#"say 'hello'; "world""#);
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            r#"Player: say 'hello'; "world""#
-        );
+        console.submit_local(r#"say it's 'hello'; "world"#);
+        assert_eq!(last(&console), r#"Player: it's 'hello'; "world"#);
         assert_eq!(
             console.shell.panel.take_printed()[0].text,
-            r#"Player (chat mode): say 'hello'; "world""#
+            r#"Player (chat mode): it's 'hello'; "world"#
         );
-        console.execute("sv_cheats 1");
+        // Nothing to say is not sent.
+        console.submit_local("say");
+        assert!(console.shell.panel.take_printed().is_empty());
+        console.submit_local("sv_cheats 1");
         assert!(console.cheats);
-        console.submit_local("chat_mode 0");
+        console.submit_local("chat_mode 0; sv_cheats 0");
+        assert!(!console.cheats);
+        assert_eq!(console.shell.panel.editor.text(), "");
         console.shell.panel.take_printed();
         console.submit_local("say hello");
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            "Player: hello"
-        );
         assert_eq!(console.shell.panel.take_printed()[0].text, "Player: hello");
-        console.submit_local("echo back to commands");
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            "back to commands"
-        );
     }
 
+    /// Typed through the panel: a message goes after the `say `, a command after erasing it.
     #[test]
-    fn chat_mode_lines_stay_in_this_runs_history_but_are_not_saved() {
+    fn each_line_starts_with_say_and_messages_are_not_saved() {
         use source_ui::input::{Input, Key};
         let mut console = console();
         console.toggle();
@@ -92,18 +84,19 @@ mod tests {
             });
         };
         enter(&mut console, "chat_mode 1");
-        enter(&mut console, "echo \"hello\" there");
-        enter(&mut console, "chat_mode 0");
+        enter(&mut console, "hello there");
         assert_eq!(
-            console.take_changed_history().unwrap(),
-            ["chat_mode 1", "chat_mode 0"],
-            "a chat-mode message is not saved"
+            console.shell.panel.output.back().unwrap().text,
+            "Player: hello there"
         );
-        enter(&mut console, "echo \"hello\" there");
+        assert_eq!(console.shell.panel.editor.text(), "say ");
+        console.shell.panel.editor.kill_to_start();
+        enter(&mut console, "chat_mode 0");
+        enter(&mut console, "echo hello");
         assert_eq!(
             console.take_changed_history().unwrap(),
-            ["chat_mode 1", "chat_mode 0", "echo \"hello\" there"],
-            "the same text run as a command is saved"
+            ["chat_mode 1", "chat_mode 0", "echo hello"],
+            "a message is not saved"
         );
     }
 }

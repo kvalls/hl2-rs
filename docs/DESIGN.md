@@ -358,9 +358,10 @@ both shortcuts through the host input and packaged replay.
 ## Local console chat mode (2026-11-26)
 
 The debug plugin can install a session-local console submission handler.
-The input editor offers a line to the handler before tokenization. Chat
-uses the existing Player log path and preserves punctuation. The command
-that changes the active mode stays available. Programmatic and remote
+The input editor offers a line to the handler before tokenization. The
+editor starts each new line with `say ` (`LineEditor::set_prefill`); what
+follows it uses the existing Player log path and preserves punctuation, and
+a line with the `say ` erased is a command (2026-12-19). Programmatic and remote
 commands retain their command paths. After the watcher is ready, the
 greeting helper enables chat mode over RCON. Verify literal separators and
 quotes, the default and both transitions, and all plugin selections.

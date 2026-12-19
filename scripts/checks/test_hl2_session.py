@@ -460,8 +460,10 @@ class TestSession(unittest.TestCase):
     def test_greet_enables_chat_before_sending_the_greeting(self):
         for supported in (True, False):
             with self.subTest(supported=supported):
-                hint = ("Type a message" if supported else "Type say <message>")
-                greeting = f"Codex connected. {hint} in the console to talk to me."
+                hint = ("Type a message after say in the console to talk to me, "
+                        "or erase say to enter a command." if supported
+                        else "Type say <message> in the console to talk to me.")
+                greeting = f"Codex connected. {hint}"
                 mode_reply = "chat_mode = 1\n" if supported else "Unknown command\n"
                 with tempfile.TemporaryDirectory() as tmp, \
                      mock.patch.object(rcon, "wait_and_exec", side_effect=[mode_reply, f"Codex: {greeting}\n"]) as send, \
