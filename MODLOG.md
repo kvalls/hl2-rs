@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — The plaza building uses the new doors, window and panels
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `maps/d1_trainstation_02_ext.json`: the hall has wood walls, the tilting window and a sliding door to the tiled side room; upstairs has pale plaster and a frosted door; the street wall around the openings is brick.
+- Why — Owner request.
+- Tested how — The file loaded with `map_ext load`, background captures from the street and the rooms, and scripted Use presses on each piece: all open, and the sliding door and window close again. No warnings.
+- Result — Street view (Apple M1 Pro, Metal, background, 6 s each): 19.38 ms as installed, 19.35 ms extended.
+
 ## 2026-12-19 — Map extensions: the tilting window sits in a fixed frame
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

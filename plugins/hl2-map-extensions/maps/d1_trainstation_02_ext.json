@@ -9,6 +9,7 @@
         {
           "facade_id": "station_west_window",
           "material": "building_template/building_trainstation_template002b",
+          "panel": "wall.outdoor.brick",
           "face_box": [[-3088, -912, 192], [-3072, -784, 448]],
           "normal": "+x",
           "texture_px": [512, 512],
@@ -20,6 +21,7 @@
         {
           "facade_id": "station_west_door",
           "material": "building_template/building_trainstation_template002b",
+          "panel": "wall.outdoor.brick",
           "face_box": [[-3088, -912, 64], [-3072, -784, 192]],
           "normal": "+x",
           "cut_brushes": [[[-3104, -912, 0], [-3072, -768, 64]], [[-3088, -912, 64], [-3072, -784, 192]]],
@@ -30,7 +32,7 @@
         {
           "storey_id": "ground",
           "z": [0, 184],
-          "style": { "ceiling": "ceiling.wood" },
+          "style": { "walls": "wall.indoor.wood", "ceiling": "ceiling.wood" },
           "rooms": [
             {
               "room_id": "hall",
@@ -39,11 +41,11 @@
               "wall_max_x": {
                 "openings": [
                   { "opening": "door.plain", "at": 48 },
-                  { "opening": "window.wood", "at": 109, "sill": 72 }
+                  { "opening": "window.tilting", "at": 109, "sill": 72 }
                 ]
               },
               "wall_min_y": {
-                "openings": [{ "opening": "door.plain", "at": 224, "to": "side1" }],
+                "openings": [{ "opening": "door.sliding", "at": 224, "to": "side1" }],
                 "fixtures": [{ "fixture": "lamp.wall.cage", "at": [154, 80] }]
               },
               "links": [{ "link_id": "main", "link": "stairs.wood", "at": [284, 136], "yaw": 180 }]
@@ -52,6 +54,7 @@
               "room_id": "side1",
               "min": [-3424, -1120],
               "max": [-3104, -936],
+              "style": { "walls": "wall.indoor.tile" },
               "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "at": [154, 80] }] }
             }
           ]
@@ -59,13 +62,13 @@
         {
           "storey_id": "upper",
           "z": [192, 312],
-          "style": { "floor": "floor.wood.planks", "ceiling": "ceiling.metal" },
+          "style": { "walls": "wall.indoor.plaster", "floor": "floor.wood.planks", "ceiling": "ceiling.metal" },
           "rooms": [
             {
               "room_id": "front",
               "min": [-3424, -928],
               "max": [-3104, -768],
-              "wall_min_y": { "openings": [{ "opening": "door.plain", "at": 224, "to": "side2" }] },
+              "wall_min_y": { "openings": [{ "opening": "door.frosted", "at": 224, "to": "side2" }] },
               "links": [{ "link_id": "attic", "link": "ladder.metal", "at": [0, 48] }]
             },
             {
