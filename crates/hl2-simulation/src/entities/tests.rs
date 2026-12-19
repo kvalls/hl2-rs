@@ -1767,6 +1767,41 @@ fn a_parented_mover_rides_its_parent_and_travels_in_its_frame() {
     );
 }
 #[test]
+fn the_glass_of_a_door_moves_with_it_and_stands_for_it_when_used() {
+    // ep1_c17_02a's func_breakables parented to func_door_rotatings: CBreakable has no movement
+    // of its own, and CBasePlayer::FindUseEntity climbs to the parent from what has no use.
+    let door = [
+        ("origin", "0 0 0"),
+        ("distance", "90"),
+        ("speed", "900"),
+        ("wait", "-1"),
+    ];
+    let w = World {
+        entities: vec![
+            entity("func_door_rotating", "door", &door),
+            entity(
+                "func_breakable",
+                "glass",
+                &[("origin", "20 0 0"), ("parentname", "door")],
+            ),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&w);
+    assert!(scene.use_entity_at(&w, 1, Vec3::new(0., -50., 0.)));
+    for _ in 0..20 {
+        scene.tick(&w, Vec3::ZERO, 0.015);
+    }
+    let glass = scene.states[1].origin;
+    assert!(
+        glass.x.abs() < 1e-2 && (glass.y.abs() - 20.).abs() < 1e-2,
+        "{glass}"
+    );
+    // Broken, it leaves the door behind.
+    scene.remove_entity(1);
+    assert!(!scene.states[0].killed);
+}
+#[test]
 fn a_start_on_spawn_script_takes_its_actor_to_the_mark_after_a_second() {
     // SDK CAI_ScriptedSequence::Spawn: SF_SCRIPT_START_ON_SPAWN (16) thinks 1 s after spawn;
     // a named script then holds its NPC on the mark (m_iszIdle) until BeginSequence.

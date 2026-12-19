@@ -139,7 +139,7 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         let (entity, model) = leaf(&world, "func_door_rotating");
         let flags: u32 = entity.get("spawnflags").unwrap().parse().unwrap();
         let degrees: f32 = entity.get("distance").unwrap().parse().unwrap();
-        assert_eq!(degrees, 20.);
+        assert_eq!(degrees, 15.);
         let axis = match flags & (64 | 128) {
             64 => Vec3::X,
             128 => Vec3::Y,
@@ -148,10 +148,17 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         assert_eq!(axis.dot(out), 0.);
         let sign = if flags & 2 != 0 { -1. } else { 1. };
         let top = Quat::from_axis_angle(axis, sign * degrees.to_radians()) * (Vec3::Z * 56.);
-        assert!(top.dot(-out) > 19., "{wall}: the top goes to {top}");
+        assert!(top.dot(-out) > 14., "{wall}: the top goes to {top}");
         // Hinged on its lower edge, which stands on the casing.
         assert_eq!((model.mins.z, model.maxs.z), (0., 56.));
         assert!(entity.get("origin").unwrap().ends_with(" 44"));
+        // Its glass is a breakable pane of its own that moves with it, 4 units inside its edges.
+        let (glass, pane) = leaf(&world, "func_breakable");
+        assert_eq!(glass.get("parentname"), entity.get("targetname"));
+        assert!(glass.get("origin").unwrap().ends_with(" 72"));
+        let size = pane.maxs - pane.mins;
+        let expected = out.abs() * 0.4 + out.cross(Vec3::Z).abs() * 40. + Vec3::Z * 48.;
+        assert!(size.distance(expected) < 1e-3, "{wall}: {size}");
         // The casing fills the opening and does not move. Its stop stands behind the closed
         // sash, on the side it does not open to, and over its edges.
         let (_, casing) = leaf(&world, "func_brush");
@@ -167,6 +174,40 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         assert!(solid(left_of(27.)) && !solid(left_of(23.5)));
         assert!(solid(left_of(23.5) + out * 2.) && !solid(left_of(23.5) - out * 2.));
         assert!(!solid(Vec3::ZERO) && !solid(out * 2.));
+    }
+}
+
+/// An opening may set how far its window tilts; only one that tilts takes an angle.
+#[test]
+fn a_window_tilts_as_far_as_the_file_says() {
+    let set = |opening: &str, tilt: &str| {
+        let opening =
+            format!(r#"{{ "opening": "{opening}", "x": 104, "to": "b", "tilt": {tilt} }}"#);
+        rooms("wall_max_x", Vec3::X, &format!("[{opening}]"))
+    };
+    let parse = |map: &str| MapExtensions::parse(DESCRIPTORS, &[map]);
+    let extensions = parse(&set("window.tilting", "10")).unwrap();
+    let mut world = World::default();
+    extensions.extend("hl2", "m", &mut world);
+    let (entity, _) = leaf(&world, "func_door_rotating");
+    assert_eq!(entity.get("distance").unwrap(), "10");
+    for (opening, tilt, expected) in [
+        (
+            "window.tilting",
+            "0",
+            "tilt 0: it opens by up to 90 degrees",
+        ),
+        (
+            "window.tilting",
+            "91",
+            "tilt 91: it opens by up to 90 degrees",
+        ),
+        ("door.sliding", "10", "door.sliding has no leaf that tilts"),
+    ] {
+        let Err(e) = parse(&set(opening, tilt)) else {
+            panic!("accepted {opening} at {tilt}");
+        };
+        assert!(e.contains(expected), "{e}");
     }
 }
 
@@ -259,8 +300,10 @@ fn a_sash_is_a_frame_around_glass() {
     let world = built("wall_max_x", Vec3::X, opening);
     let (_, model) = leaf(&world, "func_door_rotating");
     let contents: Vec<u32> = model.brushes.iter().map(|b| b.contents).collect();
-    assert_eq!(contents, [1, 1, 1, 1, 2]);
-    let area = |material: &str| -> f32 {
+    assert_eq!(contents, [1, 1, 1, 1]);
+    let (_, glass) = leaf(&world, "func_breakable");
+    assert_eq!(glass.brushes[0].contents, 2);
+    let area = |model: &BrushModel, material: &str| -> f32 {
         (model
             .surfaces
             .iter()
@@ -273,9 +316,9 @@ fn a_sash_is_a_frame_around_glass() {
         .sum()
     };
     // Two panes of 40 × 48; the frame's faces around them, its outer and its inner edges.
-    assert!((area("glass/") - 2. * 40. * 48.).abs() < 0.1);
+    assert!((area(glass, "glass/") - 2. * 40. * 48.).abs() < 0.1);
     let frame = 2. * (48. * 56. - 40. * 48.) + 2. * 2. * (48. + 56.) + 2. * 2. * (40. + 48.);
-    assert!((area("wood/") - frame).abs() < 0.1);
+    assert!((area(model, "wood/") - frame).abs() < 0.1);
     // Wound clockwise seen from the front, as compiled faces are.
     for s in &model.surfaces {
         for t in s.indices.chunks(3) {

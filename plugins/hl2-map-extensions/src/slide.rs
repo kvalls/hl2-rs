@@ -48,6 +48,7 @@ pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String
     let holes = holes(building, catalog);
     for hole in &holes {
         let kit = hole.kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+        tilts(hole, kit.map(|k| k.motion)).map_err(|e| format!("{}: {e}", hole.path))?;
         match kit.map(|k| k.motion) {
             Some(Motion::Slide(own)) => {
                 let parked = parked(hole, hole.listed.slide.unwrap_or(own));
@@ -61,6 +62,18 @@ pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String
         .map_err(|e| format!("{}: {e}", hole.path))?;
     }
     Ok(())
+}
+
+/// Only a leaf that tilts takes an angle, up to level.
+fn tilts(hole: &Hole, motion: Option<Motion>) -> Result<(), String> {
+    match (hole.listed.tilt, motion) {
+        (None, _) => Ok(()),
+        (Some(degrees), Some(Motion::Tilt(_))) if degrees > 0. && degrees <= 90. => Ok(()),
+        (Some(degrees), Some(Motion::Tilt(_))) => {
+            Err(format!("tilt {degrees}: it opens by up to 90 degrees"))
+        }
+        _ => Err(format!("{} has no leaf that tilts", hole.listed.opening)),
+    }
 }
 
 fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {

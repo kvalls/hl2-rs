@@ -5,8 +5,8 @@
 use crate::Catalog;
 use crate::format::{Casing, LeafKit, Motion, Opening, Panel, Picture, Slide};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
-use crate::placed::{Frame, span, spawn_model};
-use crate::plan::PlacedOpening;
+use crate::placed::{Frame, add_pane, span, spawn_model};
+use crate::plan::{Choices, PlacedOpening};
 use glam::{Vec2, Vec3};
 use hl2_map_edit::baked::{Lit, nearest, touching};
 use hl2_map_edit::brush::{side_at, side_rect};
@@ -14,9 +14,6 @@ use modkit_core::{Brush, Surface, World};
 use std::collections::BTreeMap;
 
 const SOLID: u32 = 1;
-const WINDOW: u32 = 2;
-/// Thickness of a sash's glass.
-const GLASS: f32 = 0.4;
 /// How far around a leaf the map's light is looked for, for its side to the street.
 const STREET_LIGHT: f32 = 96.;
 
@@ -27,10 +24,8 @@ const ROTATE_PITCH: u32 = 128;
 
 /// A leaf put into the world, for its light.
 pub(crate) struct Leaf {
-    /// Index of its brush model, and how many of its surfaces, from the first, are lit (its
-    /// glass is not).
+    /// Index of its brush model.
     model: usize,
-    lit: usize,
     origin: Vec3,
     /// The way its outer side faces, when it stands in a facade.
     street: Option<Facing>,
@@ -66,21 +61,9 @@ pub(crate) fn add(
     (shape.min[a], shape.max[a]) = (-width / 2., width / 2.);
     (shape.min[b], shape.max[b]) = (-foot, height - foot);
 
-    let mut glass = Vec::new();
-    let (mut surfaces, brushes) = if let Some(pane) = &kit.pane {
-        let hole = shrunk(shape, axis, pane.frame);
-        let (surfaces, mut brushes) = ring(shape, hole, axis, edge, true);
-        for sign in [1f32, -1.] {
-            let side = Facing { axis, sign };
-            let rect = side_rect(hole, side);
-            let mut face = quad(&pane.material, side, GLASS / 2. * sign, rect, 1.);
-            span(&mut face, side, rect, [Vec2::ZERO, Vec2::ONE]);
-            glass.push(face);
-        }
-        let mut pane = hole;
-        (pane.min[axis], pane.max[axis]) = (-GLASS / 2., GLASS / 2.);
-        brushes.push(pane.brush(WINDOW));
-        (surfaces, brushes)
+    let hole = kit.pane.as_ref().map(|p| shrunk(shape, axis, p.frame));
+    let (surfaces, brushes) = if let Some(hole) = hole {
+        ring(shape, hole, axis, edge, true)
     } else {
         let sides = (0..3).flat_map(|axis| [1f32, -1.].map(|sign| Facing { axis, sign }));
         let face = |side: Facing| {
@@ -92,8 +75,6 @@ pub(crate) fn add(
         };
         (sides.map(face).collect(), vec![shape.brush(SOLID)])
     };
-    let lit = surfaces.len();
-    surfaces.append(&mut glass);
     let outside = frame.inward != frame.facing.sign;
     let street = outside.then_some(frame.facing);
     let origin = frame.point(slot, [opening.width / 2., around + foot, 0.]);
@@ -101,11 +82,18 @@ pub(crate) fn add(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
-        &keys(kit, slot.slide, frame),
+        &keys(kit, slot.choices, frame),
     );
+    let glass = kit.pane.as_ref().and_then(|p| catalog.glass(&p.glass));
+    if let (Some(glass), Some(hole)) = (glass, hole) {
+        let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
+        let size = hole.max - hole.min;
+        let pane = format!("{name}_glass");
+        let pane = (pane.as_str(), centre, Vec2::new(size[a], size[b]));
+        add_pane(glass, pane, Some(name), frame, world);
+    }
     let mut added = vec![Leaf {
         model,
-        lit,
         origin,
         street,
     }];
@@ -113,16 +101,14 @@ pub(crate) fn add(
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
         let origin = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
         let (surfaces, brushes, bounds) = cased(casing, panel, (kit, opening), frame);
-        let lit = surfaces.len();
         let model = spawn_model(
             world,
-            ("func_brush", name, origin),
+            ("func_brush", &format!("{name}_frame"), origin),
             (surfaces, brushes, bounds),
             &BTreeMap::new(),
         );
         added.push(Leaf {
             model,
-            lit,
             origin,
             street,
         });
@@ -216,14 +202,17 @@ fn pictured(picture: &Picture, side: Facing, at: f32, rect: Rect) -> Surface {
 }
 
 /// The descriptor's keyvalues with those of its motion: a slide's `movedir` (a placement's
-/// `slide` before the descriptor's own), a tilt's axis, side and `distance`.
-fn keys(kit: &LeafKit, slide: Option<Slide>, frame: &Frame) -> BTreeMap<String, String> {
+/// `slide` before the descriptor's own, as its `tilt`), a tilt's axis, side and `distance`.
+fn keys(kit: &LeafKit, choices: Choices, frame: &Frame) -> BTreeMap<String, String> {
     let room = frame.room();
     let mut keys = kit.keyvalues.clone();
     let mut set = |key: &str, value: String| keys.insert(key.to_owned(), value);
     match kit.motion {
         Motion::Slide(own) => {
-            set("movedir", movedir(slide.unwrap_or(own), frame.front));
+            set(
+                "movedir",
+                movedir(choices.slide.unwrap_or(own), frame.front),
+            );
         }
         Motion::Tilt(degrees) => {
             let along = room.tangents().0;
@@ -238,7 +227,7 @@ fn keys(kit: &LeafKit, slide: Option<Slide>, frame: &Frame) -> BTreeMap<String, 
             let own = kit.keyvalues.get("spawnflags");
             let own = own.and_then(|f| f.parse::<u32>().ok()).unwrap_or(0);
             set("spawnflags", (own | flags).to_string());
-            set("distance", degrees.to_string());
+            set("distance", choices.tilt.unwrap_or(degrees).to_string());
         }
     }
     keys
@@ -265,7 +254,7 @@ fn movedir(slide: Slide, front: Facing) -> String {
 pub(crate) fn lend(world: &mut World, leaves: &[Leaf]) -> Vec<(usize, usize)> {
     let mut lent = Vec::new();
     for leaf in leaves {
-        for i in 0..leaf.lit {
+        for i in 0..world.brush_models[leaf.model].surfaces.len() {
             let mut face = world.brush_models[leaf.model].surfaces[i].clone();
             for v in &mut face.vertices {
                 v.position += leaf.origin;

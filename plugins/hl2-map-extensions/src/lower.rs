@@ -8,7 +8,7 @@ use crate::Catalog;
 use crate::format::{Motion, Opening};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{self, SIDES, Style, WallOpening};
-use crate::plan::{self, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
+use crate::plan::{self, Choices, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
 use crate::wall::{Front, right};
 use glam::Vec2;
 
@@ -224,6 +224,10 @@ pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String>
 /// An opening has room for its leaf's frame and some glass or wood inside it.
 fn holds_frame(kit: &Opening, catalog: &Catalog) -> Result<(), String> {
     let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+    let pane = leaf.and_then(|l| l.pane.as_ref());
+    if let Some(p) = pane.filter(|p| catalog.glass(&p.glass).is_none()) {
+        return Err(format!("{}: unknown glass {}", kit.id, p.glass));
+    }
     let frame = leaf.map_or(0., |l| {
         let casing = l.casing.as_ref().map_or(0., |c| c.width);
         casing + l.pane.as_ref().map_or(0., |p| p.frame)
@@ -284,8 +288,11 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
     PlacedOpening {
         at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
         opening,
-        slide: listed.slide,
-        depth: listed.depth,
+        choices: Choices {
+            slide: listed.slide,
+            tilt: listed.tilt,
+            depth: listed.depth,
+        },
     }
 }
 
@@ -468,8 +475,7 @@ fn lower_opening(
         rooms: [room.id.clone(), to.clone()],
         at: placed.at[0],
         sill: opening.y,
-        slide: opening.slide,
-        depth: opening.depth,
+        choices: placed.choices,
     });
     Ok(())
 }

@@ -10,7 +10,7 @@ use glam::{Vec2, Vec3};
 use modkit_core::{Brush, BrushModel, Entity, Surface, World};
 use std::collections::BTreeMap;
 
-const SOLID: u32 = 1;
+const WINDOW: u32 = 2;
 
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
@@ -51,7 +51,7 @@ impl Frame {
     }
     /// The frame of one opening: at its own depth if it has one.
     fn at_depth_of(&self, slot: &PlacedOpening) -> Self {
-        let own = slot.depth.map(|d| self.face - d * self.front.sign);
+        let own = slot.choices.depth.map(|d| self.face - d * self.front.sign);
         Self {
             depth_mid: own.unwrap_or(self.depth_mid),
             ..*self
@@ -118,6 +118,7 @@ pub(crate) fn place_opening(
         add_pane(
             glass,
             (&format!("{name}_glass"), origin, size),
+            None,
             frame,
             world,
         );
@@ -146,10 +147,11 @@ pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Ent
 }
 
 /// A pane as a brush model of its own (local to its entity's origin, as a compiled brush entity
-/// is), with both faces showing the glass once across, and its entity.
-fn add_pane(
+/// is), with both faces showing the glass once across, and its entity, attached to `parent`.
+pub(crate) fn add_pane(
     kit: &GlassKit,
     (name, origin, size): (&str, Vec3, Vec2),
+    parent: Option<&str>,
     frame: &Frame,
     world: &mut World,
 ) {
@@ -177,11 +179,13 @@ fn add_pane(
             face
         })
         .collect();
+    let mut keyvalues = kit.keyvalues.clone();
+    keyvalues.extend(parent.map(|p| ("parentname".to_owned(), p.to_owned())));
     spawn_model(
         world,
         (&kit.classname, name, origin),
-        (surfaces, vec![pane.brush(SOLID)], pane),
-        &kit.keyvalues,
+        (surfaces, vec![pane.brush(WINDOW)], pane),
+        &keyvalues,
     );
 }
 

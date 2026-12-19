@@ -330,8 +330,7 @@ fn interior_door(
     let slot = PlacedOpening {
         opening: door.opening.clone(),
         at: [door.at, bottom],
-        slide: door.slide,
-        depth: door.depth,
+        choices: door.choices,
     };
     5 + place_opening(&slot, (&frame, &name), catalog, world, leaves)
 }

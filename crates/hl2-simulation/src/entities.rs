@@ -321,8 +321,9 @@ pub struct Parent {
 /// applied to them here (moving hierarchies remain unfinished).
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
-    // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    !matches!(class, "func_brush" | "func_monitor")
+    // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers). Nor
+    // has CBreakable: the glass of a door moves with it (ep1_c17_02a).
+    !matches!(class, "func_brush" | "func_monitor" | "func_breakable")
         && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()

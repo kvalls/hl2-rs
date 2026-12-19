@@ -72,8 +72,7 @@ pub struct InteriorDoor {
     pub rooms: [String; 2],
     pub at: f32,
     pub sill: f32,
-    pub slide: Option<Slide>,
-    pub depth: Option<f32>,
+    pub choices: Choices,
 }
 
 /// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
@@ -82,8 +81,15 @@ pub struct InteriorDoor {
 pub struct PlacedOpening {
     pub opening: Opening,
     pub at: [f32; 2],
-    /// Which way its leaf slides, if not the descriptor's.
+    pub choices: Choices,
+}
+
+/// What the file may settle for one opening.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Choices {
+    /// Which way its leaf slides, and how far it tilts in degrees, if not the descriptor's.
     pub slide: Option<Slide>,
+    pub tilt: Option<f32>,
     /// How deep it stands in the wall from the face it is listed on; in the middle if unset.
     pub depth: Option<f32>,
 }

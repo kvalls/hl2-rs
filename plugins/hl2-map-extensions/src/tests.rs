@@ -423,9 +423,7 @@ fn owned_materials_of_the_descriptors_exist() {
         let materials = match d {
             Descriptor::Panel(p) => vec![&p.material],
             Descriptor::Glass(g) => vec![&g.material],
-            Descriptor::Leaf(l) => (l.picture.iter().map(|p| &p.material))
-                .chain(l.pane.iter().map(|p| &p.material))
-                .collect(),
+            Descriptor::Leaf(l) => (l.picture.iter().map(|p| &p.material)).collect(),
             _ => Vec::new(),
         };
         for material in materials {

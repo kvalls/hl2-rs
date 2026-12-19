@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Parented breakable glass; tilting windows that break
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-simulation`: a `func_breakable` with a `parentname` follows its parent, and Use on a part without a use of its own goes to what it is attached to (SDK `CBasePlayer::FindUseEntity`). `hl2-map-extensions`: a leaf's `pane` names a `glass` descriptor and is a breakable entity attached to the sash; an opening's `tilt` sets the angle, 15 degrees by default (20 before); the side room's window on d1_trainstation_02 opens by 10.
+- Why — Owner request. The simulation change is also retail behavior: 17 installed maps attach breakables to doors, trains and props (ep1_c17_02a, ep1_c17_05, ep2_outland_05 and 06 to rotating doors), and they stayed behind before.
+- Tested how — Unit tests; d1_trainstation_02 by scripted input: Use on the glass opens the window, a crowbar hit breaks the pane in the open sash, the frame stays.
+- Still broken or not tested — The 17 installed maps themselves were not played.
+
 ## 2026-12-19 — Map extensions: openings set their size and depth
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

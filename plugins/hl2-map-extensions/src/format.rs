@@ -100,11 +100,11 @@ pub struct Casing {
     pub stop: f32,
 }
 
-/// Glass set in a frame `frame` units wide.
+/// A `glass` descriptor set in a frame `frame` units wide, as a breakable pane that moves with it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pane {
-    pub material: String,
+    pub glass: String,
     pub frame: f32,
 }
 

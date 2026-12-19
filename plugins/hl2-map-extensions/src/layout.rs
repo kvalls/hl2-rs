@@ -179,6 +179,8 @@ pub struct WallOpening {
     /// halfway through if unset.
     pub depth: Option<f32>,
     pub to: Option<String>,
+    /// How far its tilting leaf opens, in degrees (the descriptor's if unset).
+    pub tilt: Option<f32>,
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
     /// unset).
     pub slide: Option<crate::format::Slide>,

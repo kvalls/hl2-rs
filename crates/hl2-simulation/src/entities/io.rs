@@ -169,8 +169,15 @@ impl Scene {
             self.fire(id, "OnPressed", usize::MAX);
         } else {
             self.prop_player_used(world, id);
-            return crate::brush_solidity::is_breakable_prop(entity.class())
-                || entity.class().starts_with("npc_");
+            if crate::brush_solidity::is_breakable_prop(entity.class())
+                || entity.class().starts_with("npc_")
+            {
+                return true;
+            }
+            // CBasePlayer::FindUseEntity: a part that has no use of its own stands for what it
+            // is attached to, as the glass of a door does.
+            let parent = self.states[id].parent.as_ref().map(|p| p.entity);
+            return parent.is_some_and(|p| self.use_with_opener(world, p, opener));
         }
         true
     }

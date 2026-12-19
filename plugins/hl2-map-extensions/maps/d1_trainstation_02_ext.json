@@ -23,7 +23,8 @@
           "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
             // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
-            // its own), and "depth" from this face to the middle of the door or window (default: mid-wall).
+            // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
+            // and "tilt", how far a tilting window opens (default: 15 degrees).
             { "opening": "door.plain", "x": 8, "to": "hall" },
             { "opening": "window.tilting", "x": 65, "y": 72, "to": "hall" },
             { "opening": "glass.window", "x": 47, "y": 202.25, "width": 34, "height": 97.25, "to": "front" },
@@ -37,7 +38,7 @@
           "width": 128,
           "height": 128,
           "openings": [
-            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 10.25, "width": 34, "height": 97.25, "to": "side2" }
+            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 10.25, "width": 34, "height": 97.25, "tilt": 10, "to": "side2" }
           ]
         }
       ],
