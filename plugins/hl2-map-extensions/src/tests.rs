@@ -177,6 +177,63 @@ fn owned_plaza_facade_is_found_and_cut() {
     assert_eq!(world.brushes.len(), world.brush_side_materials.len());
 }
 
+/// The bounds of a model's surfaces in its idle pose, as drawn.
+fn idle_bounds(vfs: &source_assets::vpk::Vfs, model: &str) -> Aabb {
+    use source_assets::models;
+    let mut world = World::default();
+    models::append_rigs(&mut world, vfs, &[model.to_owned()]);
+    let bones = world.rigs.values().next().unwrap().matrices("idle", 0.);
+    let surfaces = models::read_model(vfs, model, 0).unwrap();
+    let posed = surfaces.iter().flat_map(|s| &s.vertices).map(|v| {
+        let skin = v.skin.as_ref().unwrap();
+        let of = |k: usize| bones[skin.bones[k] as usize].transform_point3(v.position);
+        (0..3).map(|k| of(k) * skin.weights[k]).sum::<Vec3>()
+    });
+    let empty = Aabb {
+        min: Vec3::MAX,
+        max: Vec3::MIN,
+    };
+    posed.fold(empty, |b, p| Aabb {
+        min: b.min.min(p),
+        max: b.max.max(p),
+    })
+}
+
+/// The leaves of every built-in hinged door fill their opening side by side, edge to edge:
+/// no slit to look through around or between them.
+#[test]
+#[ignore = "needs the owned installation"]
+fn owned_door_leaves_fill_their_openings() {
+    use source_assets::{install, vpk::Vfs};
+    let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
+    let catalog = Catalog::parse(DESCRIPTORS).unwrap();
+    for (id, leaves) in [("door.plain", 1), ("door.frosted", 2)] {
+        let opening = catalog.opening(id).unwrap();
+        let mut spans: Vec<_> = (opening.entities.iter())
+            .map(|e| {
+                let kit = catalog.entity(e).unwrap();
+                let b = idle_bounds(&vfs, &kit.keyvalues["model"]);
+                let turn = if kit.yaw == 180. { -1. } else { 1. };
+                let (y0, y1) = (b.min.y * turn, b.max.y * turn);
+                let up = [b.min.z, b.max.z].map(|z| z + kit.offset[1]);
+                assert!(up[0].abs() < 0.05 && (up[1] - opening.height).abs() < 0.05);
+                [y0.min(y1), y0.max(y1)].map(|y| y + kit.offset[0])
+            })
+            .collect();
+        spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert_eq!(spans.len(), leaves);
+        let mut reached = 0.;
+        for [from, to] in spans {
+            assert!(
+                (from - reached).abs() < 0.05,
+                "{id}: slit {reached}..{from}"
+            );
+            reached = to;
+        }
+        assert!((reached - opening.width).abs() < 0.05, "{id}: to {reached}");
+    }
+}
+
 /// A placed doorway at the foot of the facade, through a two-brush wall, into a room at
 /// street level.
 #[test]

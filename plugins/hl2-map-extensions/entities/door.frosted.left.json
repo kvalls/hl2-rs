@@ -1,0 +1,15 @@
+{
+  "id": "door.frosted.left",
+  "kind": "entity",
+  "classname": "prop_door_rotating",
+  "keyvalues": {
+    "model": "models/props_c17/door02_double.mdl",
+    "skin": "0",
+    "hardware": "1",
+    "distance": "94",
+    "speed": "100",
+    "returndelay": "-1",
+    "spawnflags": "8192"
+  },
+  "offset": [1, 54, 0]
+}
