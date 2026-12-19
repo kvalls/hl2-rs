@@ -238,10 +238,21 @@ pub struct MapExtension {
     /// Brush edits, applied in order after this file's buildings.
     #[serde(default)]
     pub brushes: Vec<hl2_map_edit::edit::Edit>,
+    /// Static props of the map taken out (`map_ext props` lists those nearby).
+    #[serde(default)]
+    pub remove_static_props: Vec<StaticProp>,
     /// Brush entities placed from the console, spawned once the map is in. Only the `edits`
     /// file has them.
     #[serde(default)]
     pub placed: Vec<hl2_map_edit::entity::Placed>,
+}
+
+/// One of the map's static props, by its model and where it stands.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticProp {
+    pub model: String,
+    pub origin: [f32; 3],
 }
 
 /// The name of the map file the `brush` commands write.
@@ -256,6 +267,7 @@ impl MapExtension {
             name: EDITS.to_owned(),
             buildings: Vec::new(),
             brushes: Vec::new(),
+            remove_static_props: Vec::new(),
             placed: Vec::new(),
         }
     }

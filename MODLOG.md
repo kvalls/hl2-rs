@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-19 — Map files can remove static props
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: `remove_static_props` lists props by model and origin; `map_ext props [radius]` prints those nearby in that form. `modkit-core`: `World::removed_static_props`. `source-assets`: the model loader skips the marked props, then drops them and renumbers the lighting origins. The plaza file removes the tree in front of the door.
+- Why — Owner request.
+- Tested how — Unit tests: matching, missing props reported, renumbering, the list. Installed ep1_background01: with one prop removed, every other prop vertex keeps its place and baked color. d1_trainstation_02, background captures: the tree is gone, and so is its collider. No warnings.
+- Result — Street view (Apple M1 Pro, Metal, background, 5 s each): 19.74 ms as installed, 19.75 ms extended.
+- Still broken or not tested — A removed prop's shadow in the baked light stays; none shows on the ground here.
+
 ## 2026-12-19 — A tilting window as large as the one painted on the wall
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -213,6 +213,11 @@ pub struct World {
     /// occupy the initial slots of model_instances when the loader batches geometry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub static_prop_lighting_origins: std::collections::BTreeMap<usize, Vec3>,
+    /// Static props a world extension took out, by their place in `model_instances`. They stay
+    /// there until the models load, as the BSP numbers each prop's baked lighting by it. Empty
+    /// for a retail map.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub removed_static_props: std::collections::BTreeSet<usize>,
     /// World-space `env_cubemap` sample origins from the BSP cubemaps lump.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cubemap_origins: Vec<Vec3>,

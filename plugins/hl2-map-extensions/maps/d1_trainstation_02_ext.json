@@ -1,6 +1,9 @@
 {
   "game": "hl2",
   "map": "d1_trainstation_02",
+  "remove_static_props": [
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] }
+  ],
   "buildings": [
     {
       "building_id": "station_west",

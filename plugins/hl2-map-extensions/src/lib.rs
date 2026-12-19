@@ -27,6 +27,7 @@ mod lower;
 mod lower_tests;
 mod placed;
 mod plan;
+mod props;
 mod slide;
 #[cfg(test)]
 mod tests;
@@ -335,6 +336,9 @@ impl Library {
         let mut applied = Applied::default();
         for file in files {
             applied.edits += compose::apply(file, &self.catalog, world);
+            let (removed, missing) = props::remove(file, world);
+            applied.edits += removed;
+            applied.problems.extend(missing);
             for (i, edit) in file.brushes.iter().enumerate() {
                 if let Edit::Remove { brush } = edit {
                     // Lifted out: its light goes with it, so it is read before the brush goes.

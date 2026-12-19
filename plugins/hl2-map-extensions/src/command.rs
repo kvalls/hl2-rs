@@ -28,6 +28,8 @@ pub enum Op {
     Undo,
     /// Installed materials whose name contains a word.
     Materials(String),
+    /// The map's static props around the player, within a radius.
+    Props(Option<String>),
 }
 
 /// The console effect: an object only this plugin's adapter reads.
@@ -70,12 +72,16 @@ const OPS: &[(&str, &str)] = &[
         "materials",
         "materials <part of a name>: list installed materials, for brush add, cut and paint",
     ),
+    (
+        "props",
+        "props [radius]: list the map's static props around you (256 units), as a map file's remove_static_props names them",
+    ),
 ];
 
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|clear|push|reload|builtin|status|brush|undo|materials> [file|folder|json|brush command|name]: load map extensions and edit them live",
+        help: "map_ext <load|clear|push|reload|builtin|status|brush|undo|materials|props> [file|folder|json|brush command|name|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -109,6 +115,8 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("brush", words) => Op::Brush(words.to_vec()),
         ("undo", []) => Op::Undo,
         ("materials", [pattern]) => Op::Materials(pattern.clone()),
+        ("props", []) => Op::Props(None),
+        ("props", [radius]) if radius.parse::<f32>().is_ok() => Op::Props(Some(radius.clone())),
         _ => return None,
     })
 }

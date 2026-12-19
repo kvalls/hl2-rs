@@ -72,6 +72,14 @@ impl RuntimeExtension for Live {
             Op::Brush(words) => self.brush(context, words),
             Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
             Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
+            Op::Props(radius) => match context.gameplay.as_deref() {
+                Some(game) => {
+                    let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);
+                    let feet = context.simulation.player.feet;
+                    Ok(Done::Report(crate::props::near(&game.world, feet, radius)))
+                }
+                None => Err("map_ext props: no map is loaded".to_owned()),
+            },
         };
         self.finish(context, done);
         true

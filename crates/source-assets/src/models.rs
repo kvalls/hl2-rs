@@ -575,6 +575,32 @@ fn append_instance_physics(
     }
 }
 
+/// Reads every model the world places, removed static props aside.
+fn read_placed(
+    world: &World,
+    vfs: &Vfs,
+    root_lod: usize,
+    report: &mut ModelReport,
+) -> BTreeMap<prefetch::ModelKey, ModelLevels> {
+    let mut seen = BTreeSet::new();
+    let keys: Vec<prefetch::ModelKey> = (world.model_instances.iter().enumerate())
+        .filter(|(index, _)| !world.removed_static_props.contains(index))
+        .map(|(_, i)| (i.model.to_lowercase(), i.skin, i.body))
+        .filter(|key| seen.insert(key.clone()))
+        .collect();
+    let mut cache = BTreeMap::new();
+    for (key, read) in keys.iter().zip(prefetch::read_all(vfs, &keys, root_lod)) {
+        match read {
+            Ok(levels) => drop(cache.insert(key.clone(), levels)),
+            Err(error) => report
+                .errors
+                .push(format!("{} skin {}: {error}", key.0, key.1)),
+        }
+    }
+    report.unique_models = cache.len();
+    cache
+}
+
 pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
     let mut physics_report = (0usize, Vec::new());
     let prop_data = vfs
@@ -603,21 +629,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     }
     append_entity_models(world, vfs);
     let mut report = ModelReport::default();
-    let mut seen = BTreeSet::new();
-    let keys: Vec<prefetch::ModelKey> = (world.model_instances.iter())
-        .map(|i| (i.model.to_lowercase(), i.skin, i.body))
-        .filter(|key| seen.insert(key.clone()))
-        .collect();
-    let mut cache = BTreeMap::new();
-    for (key, read) in keys.iter().zip(prefetch::read_all(vfs, &keys, root_lod)) {
-        match read {
-            Ok(levels) => drop(cache.insert(key.clone(), levels)),
-            Err(error) => report
-                .errors
-                .push(format!("{} skin {}: {error}", key.0, key.1)),
-        }
-    }
-    report.unique_models = cache.len();
+    let cache = read_placed(world, vfs, root_lod, &mut report);
     let mut collision_attempted = BTreeSet::new();
     let mut physics_attempted = BTreeSet::new();
     let mut ragdolls_read = BTreeSet::new();
@@ -633,7 +645,9 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         })
         .collect();
     let hammer_breakable = chunks::hammer_breakable_keys(world);
-    for (index, instance) in world.model_instances.iter().enumerate() {
+    let gone = world.removed_static_props.clone();
+    let instances = world.model_instances.iter().enumerate();
+    for (index, instance) in instances.filter(|(index, _)| !gone.contains(index)) {
         let key = (instance.model.to_lowercase(), instance.skin, instance.body);
         let Some(model) = cache.get(&key) else {
             continue;
@@ -732,6 +746,9 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             world.surface_cubemap_probes.insert(surface_index, origin);
         }
         world.surfaces.push(surface);
+    }
+    if !world.removed_static_props.is_empty() {
+        static_props::drop_removed(world);
     }
     append_runtime_body_variants(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;

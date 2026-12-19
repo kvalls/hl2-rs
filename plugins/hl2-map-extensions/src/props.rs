@@ -1,0 +1,135 @@
+//! The map's own static props: taken out by a map file, and listed for writing one.
+
+use crate::format::{MapExtension, StaticProp};
+use glam::Vec3;
+use modkit_core::{ModelInstance, World};
+
+/// How far a prop may stand from the place a map file gives for it.
+const NEAR: f32 = 1.;
+/// The most props `near` lists.
+const LISTED: usize = 20;
+
+/// The map's static props with their place in `World::model_instances`.
+fn placed(world: &World) -> impl Iterator<Item = (usize, &ModelInstance)> {
+    let all = world.model_instances.iter().enumerate();
+    all.filter(|(_, i)| i.kind == "static_prop")
+}
+
+/// Marks the static props the file removes; returns how many, and a console line for each it
+/// names that is not there.
+pub(crate) fn remove(file: &MapExtension, world: &mut World) -> (usize, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut removed = 0;
+    for (n, prop) in file.remove_static_props.iter().enumerate() {
+        let found = placed(world)
+            .filter(|(i, p)| !world.removed_static_props.contains(i) && is(prop, p))
+            .map(|(i, _)| i)
+            .next();
+        match found {
+            Some(index) => {
+                world.removed_static_props.insert(index);
+                removed += 1;
+            }
+            None => problems.push(format!(
+                "map_ext: {} remove_static_props {}: no {} at {:?}",
+                file.file_name(),
+                n + 1,
+                prop.model,
+                prop.origin
+            )),
+        }
+    }
+    (removed, problems)
+}
+
+fn is(prop: &StaticProp, instance: &ModelInstance) -> bool {
+    instance.model.eq_ignore_ascii_case(&prop.model)
+        && instance.origin.distance(Vec3::from(prop.origin)) <= NEAR
+}
+
+/// The static props within `radius` of `from`, nearest first, as a map file names them.
+pub(crate) fn near(world: &World, from: Vec3, radius: f32) -> Vec<String> {
+    let mut found: Vec<(f32, &ModelInstance)> = placed(world)
+        .map(|(_, p)| (p.origin.distance(from), p))
+        .filter(|(d, _)| *d <= radius)
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut lines = vec![format!(
+        "map_ext props: {} static props within {radius} units{}",
+        found.len(),
+        if found.len() > LISTED {
+            format!(", the nearest {LISTED}:")
+        } else {
+            String::new()
+        }
+    )];
+    lines.extend(found.iter().take(LISTED).map(|(d, p)| {
+        let [x, y, z] = p.origin.to_array();
+        format!(
+            r#"{{ "model": "{}", "origin": [{x}, {y}, {z}] }}  ({d:.0} units away)"#,
+            p.model
+        )
+    }));
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MapExtensions;
+    use modkit_core::world_extension::WorldExtension;
+
+    fn prop(model: &str, x: f32, kind: &str) -> ModelInstance {
+        ModelInstance {
+            background: false,
+            model: model.into(),
+            origin: Vec3::new(x, 0., 0.),
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: kind.into(),
+            solid: true,
+            solid_mode: Some(6),
+            entity: None,
+        }
+    }
+
+    fn street() -> World {
+        World {
+            model_instances: vec![
+                prop("models/tree.mdl", 0., "static_prop"),
+                prop("models/Tree.mdl", 100., "static_prop"),
+                prop("models/tree.mdl", 200., "prop_dynamic"),
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// The slots stay, so the props after a removed one keep their number: the map's baked
+    /// prop lighting goes by it.
+    #[test]
+    fn a_named_static_prop_is_marked_and_a_missing_one_reported() {
+        let map = r#"{ "game": "hl2", "map": "m", "remove_static_props": [
+            { "model": "models/tree.mdl", "origin": [100.4, 0, 0] },
+            { "model": "models/tree.mdl", "origin": [200, 0, 0] },
+            { "model": "models/bush.mdl", "origin": [0, 0, 0] } ] }"#;
+        let extensions = MapExtensions::parse(&[], &[map]).unwrap();
+        let mut world = street();
+        assert_eq!(extensions.extend("hl2", "m", &mut world), 1);
+        assert_eq!(world.removed_static_props, [1].into());
+        assert_eq!(world.model_instances.len(), 3);
+        let report = extensions.take_report();
+        assert_eq!(report.len(), 3, "{report:?}");
+        assert!(report[2].contains("no models/bush.mdl at"), "{report:?}");
+    }
+
+    #[test]
+    fn the_list_is_nearest_first_and_can_be_pasted() {
+        let lines = near(&street(), Vec3::new(90., 0., 0.), 95.);
+        assert_eq!(lines.len(), 3);
+        let json = lines[1].split("  (").next().unwrap();
+        let first: StaticProp = serde_json::from_str(json).unwrap();
+        assert_eq!(first.origin, [100., 0., 0.]);
+    }
+}

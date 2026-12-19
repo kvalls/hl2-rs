@@ -160,6 +160,22 @@ pub fn read_illumination(
     super::geometry::studio_illumination(&mdl)
 }
 
+/// Takes the removed static props out, once the rest have been matched with their baked
+/// lighting by number.
+pub(super) fn drop_removed(world: &mut modkit_core::World) {
+    let removed = std::mem::take(&mut world.removed_static_props);
+    let mut index = 0;
+    world.model_instances.retain(|_| {
+        index += 1;
+        !removed.contains(&(index - 1))
+    });
+    let origins = std::mem::take(&mut world.static_prop_lighting_origins);
+    world.static_prop_lighting_origins = (origins.into_iter())
+        .filter(|(index, _)| !removed.contains(index))
+        .map(|(index, origin)| (index - removed.range(..index).count(), origin))
+        .collect();
+}
+
 #[cfg(test)]
 mod tests {
     use super::{baked_color, baked_color_table};
@@ -279,5 +295,52 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0);
+    }
+
+    /// With one prop taken out, every other one keeps its place, light and all.
+    #[test]
+    #[ignore = "requires owned Half-Life 2 installation"]
+    fn owned_props_keep_their_light_when_one_is_removed() {
+        use crate::{bsp::Bsp, install, vpk::Vfs};
+        let install = install::discover().unwrap();
+        let mut vfs = Vfs::mount_game(&install, "episodic").unwrap();
+        let map = vfs.read("maps/ep1_background01.bsp").unwrap().unwrap();
+        let bsp = Bsp::parse(&map).unwrap();
+        vfs.mount_pak(bsp.lump(40)).unwrap();
+        let load = |removed: Option<usize>| {
+            let mut world = modkit_core::World {
+                model_instances: bsp.static_props.clone(),
+                removed_static_props: removed.into_iter().collect(),
+                ..Default::default()
+            };
+            super::super::append_models_lod(&mut world, &vfs, 0);
+            let mut vertices: Vec<_> = (world.surfaces.iter())
+                .flat_map(|s| s.vertices.iter().map(|v| (s.material.clone(), v)))
+                .map(|(m, v)| (m, v.position.to_array().map(f32::to_bits), v.color))
+                .collect();
+            vertices.sort();
+            (world, vertices)
+        };
+        let (_, all) = load(None);
+        let (world, rest) = load(Some(3));
+        assert_eq!(world.model_instances.len(), bsp.static_props.len() - 1);
+        assert!(world.removed_static_props.is_empty());
+        assert_eq!(world.model_instances[3].origin, bsp.static_props[4].origin);
+        assert!(!rest.is_empty() && rest.len() < all.len());
+        let mut all = all.iter();
+        assert!(rest.iter().all(|v| all.any(|a| a == v)));
+    }
+
+    #[test]
+    fn lighting_origins_follow_their_props() {
+        use glam::Vec3;
+        let mut world = modkit_core::World {
+            static_prop_lighting_origins: [(0, Vec3::X), (2, Vec3::Y), (5, Vec3::Z)].into(),
+            removed_static_props: [1, 2].into(),
+            ..Default::default()
+        };
+        super::drop_removed(&mut world);
+        let left = [(0, Vec3::X), (3, Vec3::Z)].into();
+        assert_eq!(world.static_prop_lighting_origins, left);
     }
 }
