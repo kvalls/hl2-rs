@@ -88,16 +88,25 @@ pub fn hammer_breakable_keys(world: &World) -> BTreeSet<String> {
         .collect()
 }
 
+/// A breakable brush's `material` (Source SDK `game/server/func_break.cpp` CBreakable::KeyValue):
+/// one out of range is wood (1), and one without the key glass (0), the first of the list.
+pub fn brush_material(entity: &Entity) -> i32 {
+    let material = entity
+        .get("material")
+        .map_or(0, |v| v.trim().parse().unwrap_or(0));
+    if (0..=10).contains(&material) {
+        material
+    } else {
+        1
+    }
+}
+
 /// Source SDK `CBreakable::Precache` chunk set name for `func_breakable` / `func_physbox`.
 pub fn brush_chunk_set(entity: &Entity) -> Option<&'static str> {
     if !matches!(entity.class(), "func_breakable" | "func_physbox") {
         return None;
     }
-    let material = entity
-        .get("material")
-        .and_then(|v| v.trim().parse::<i32>().ok())
-        .unwrap_or(1);
-    match material {
+    match brush_material(entity) {
         0 | 7 => Some("GlassChunks"),
         1 => Some("WoodChunks"),
         2 | 6 => Some("MetalChunks"),
@@ -111,11 +120,7 @@ pub fn brush_break_sound(entity: &Entity) -> Option<&'static str> {
     if !matches!(entity.class(), "func_breakable" | "func_physbox") {
         return None;
     }
-    let material = entity
-        .get("material")
-        .and_then(|v| v.trim().parse::<i32>().ok())
-        .unwrap_or(1);
-    match material {
+    match brush_material(entity) {
         0 => Some("Breakable.Glass"),
         1 => Some("Breakable.Crate"),
         2 => Some("Breakable.Metal"),
@@ -275,11 +280,11 @@ mod tests {
         };
         assert_eq!(
             brush_chunk_set(&brush("func_breakable", None)),
-            Some("WoodChunks")
+            Some("GlassChunks")
         );
         assert_eq!(
             brush_break_sound(&brush("func_breakable", None)),
-            Some("Breakable.Crate")
+            Some("Breakable.Glass")
         );
         assert_eq!(
             brush_chunk_set(&brush("func_physbox", Some("0"))),

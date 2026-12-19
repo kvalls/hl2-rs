@@ -314,8 +314,8 @@ pub use bodygroups::{
     body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
 };
 pub use chunks::{
-    brush_break_sound, brush_chunk_set, hammer_breakable_keys, shoot_model, shooter_models,
-    used_chunk_models,
+    brush_break_sound, brush_chunk_set, brush_material, hammer_breakable_keys, shoot_model,
+    shooter_models, used_chunk_models,
 };
 use collision::static_collision;
 pub mod ai_activities;
@@ -334,7 +334,7 @@ pub use ai_activities::{
     class_ai_activities, HUMANOID_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES, ZOMBIE_AI_ACTIVITIES,
 };
 pub use geometry::{read_model_levels, read_model_variant, root_lod_index, ModelLevels};
-pub use prop_data::resolve_prop_data;
+pub use prop_data::{brush_prop_data, resolve_prop_data, FUNC_BREAKABLE_DAMAGE};
 pub(crate) use root_motion::clip_root_motion;
 #[cfg(test)]
 use root_motion::{animation_motion, model_motion, MotionBudget};
@@ -609,7 +609,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         .flatten()
         .and_then(|data| crate::keyvalues::parse(&String::from_utf8_lossy(&data)).ok())
         .unwrap_or_default();
-    world.breakable_chunks = breakable_chunks(&prop_data);
+    prop_data::record_tables(world, &prop_data);
     load_surface_materials(world, vfs, &mut physics_report.1);
     // VBSP gives each world collision triangle its brush side's $surfaceprop
     // (ivp.cpp ConvertWorldBrushesToPhysCollide); resolve each side material once.

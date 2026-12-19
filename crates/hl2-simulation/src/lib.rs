@@ -4,6 +4,7 @@
 //! extracting it does not establish equivalence with Valve's VPhysics solver.
 
 pub mod breakable_surf;
+pub mod breakables;
 pub mod brush_solidity;
 pub mod drag;
 pub mod dynamic_lights;

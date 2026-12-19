@@ -42,6 +42,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_fire", beams::fire),
     ("env_firesource", beams::fire),
     ("env_firesensor", beams::fire),
+    ("func_breakable", breakable),
     ("func_breakable_surf", |scene, d| {
         let (parameter, activator) = (&d.pending.parameter, d.pending.activator);
         scene.breakable_surf_input(d.id, d.input, parameter, activator)
@@ -126,9 +127,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("prop_physics_override", motion),
     ("prop_physics_multiplayer", motion),
     ("item_item_crate", motion),
-    ("func_physbox", motion),
+    ("func_physbox", |scene, d| {
+        motion(scene, d) || breakable(scene, d)
+    }),
     ("func_physbox_multiplayer", motion),
 ];
+
+fn breakable(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.breakable_input(d.world, d.id, (d.input, d.value), d.pending.activator)
+}
 
 fn motion(scene: &mut Scene, d: &Delivery) -> bool {
     match d.input {

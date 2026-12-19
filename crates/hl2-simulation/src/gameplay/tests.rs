@@ -331,7 +331,11 @@ fn breakable_damage_applies_prop_data_modifiers() {
     // use the func_breakdmg_* convars.
     assert_eq!(breakable_damage(8., DMG_BULLET, None), 8.);
     assert_eq!(
-        breakable_damage(8., DMG_BULLET, Some(&FUNC_BREAKABLE_DAMAGE)),
+        breakable_damage(
+            8.,
+            DMG_BULLET,
+            Some(&source_assets::models::FUNC_BREAKABLE_DAMAGE)
+        ),
         4.
     );
 }

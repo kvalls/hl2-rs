@@ -92,7 +92,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
         .map(|d| d.health)
 }
 
-/// Whether damage can break this non-NPC: a breakable brush, or a prop_physics with health.
+/// Whether damage can break this prop: a prop_physics with health.
 /// Health 0 or none is DAMAGE_EVENTS_ONLY (prop_data 0, or a prop_physics with neither prop_data
 /// health nor a health keyvalue).
 pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
@@ -103,7 +103,7 @@ pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     {
         return false;
     }
-    prop || matches!(class, "func_breakable" | "func_physbox")
+    prop
 }
 
 /// The health a breakable has left: what damage has not taken yet, from its spawn health (40
@@ -111,6 +111,9 @@ pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
 pub fn breakable_health(world: &World, scene: &Scene, id: usize) -> Option<f32> {
     let entity = world.entities.get(id)?;
     let state = scene.states.get(id).filter(|s| !s.killed)?;
+    if crate::breakables::is_breakable_brush(entity.class()) {
+        return crate::breakables::damageable_health(world, scene, id);
+    }
     if entity.class().starts_with("npc_") || !breaks(world, entity, id) {
         return None;
     }
@@ -343,7 +346,7 @@ fn brush_bounds_of(world: &World, entity: &Entity) -> Option<(Vec3, Vec3)> {
 }
 
 /// The pose and motion a broken prop's gibs start from.
-pub(super) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
+pub(crate) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
     // PropBreakableCreateAll takes the prop's pose and motion.
     if let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) {
         let (origin, rotation, velocity, angular_velocity, center_of_mass) =
@@ -428,7 +431,7 @@ pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
     }
 }
 /// A killed entity's flame ends; an NPC's passes to its corpse.
-pub(super) fn flame_out(scene: &mut Scene, id: usize, origin: Vec3, npc: bool) {
+pub(crate) fn flame_out(scene: &mut Scene, id: usize, origin: Vec3, npc: bool) {
     if npc {
         let now = scene.time;
         scene.fires.burn_corpse(id, origin, now);
@@ -624,7 +627,7 @@ pub(super) fn ensure_health(scene: &mut Scene, e: &Entity, id: usize) {
 
 /// CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break cue from the world at the
 /// prop (it is about to be removed).
-pub(super) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
+pub(crate) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
     let instance_surfaceprop = || {
         world
             .model_instances

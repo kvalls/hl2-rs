@@ -404,6 +404,8 @@ pub struct Scene {
     pub globals: crate::globals::Globals,
     /// Damage dealt to entities by scene logic (trigger_hurt) this tick.
     pub entity_damage: Vec<crate::projectiles::Damage>,
+    /// Breakable brushes that broke and are still to be taken out (`breakables::finish`).
+    pub(crate) breaking: Vec<usize>,
     /// Burning props (CEntityFlame).
     pub fires: crate::fire::Fires,
     /// This tick's bullet impact effects, for the projectile effect list.

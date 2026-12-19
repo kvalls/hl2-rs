@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-19 — Breakable brushes take their inputs and follow the retail health rules
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-simulation`, new module `breakables`: `func_breakable` and `func_physbox` take `Break`, `SetHealth`, `AddHealth` and `RemoveHealth`, and fire `OnHealthChanged` with the share of health left, from inputs and damage alike; `OnBreak` carries who did it. Damage does nothing to one that is trigger-only or has no health (it broke at 40 before), below `minhealthdmg`, or to unbreakable glass, until `SetHealth` gives a brush without health some. The `propdata` number sets health and damage modifiers. A brush without `material` is glass, the first of the list (it was wood).
+- Why — Owner request. Source SDK `game/server/func_break.cpp` and `physobj.cpp`. The installed maps send `Break` to these brushes 463 times and `SetHealth` 8 times, 30 of them have an `OnHealthChanged`, and none of it did anything.
+- Tested how — Unit tests for each input, the share, the refusals, prop data, an output that breaks its own brush, and `OnDamaged` of a physics box that cannot be hurt; the installed propdata.txt has all 24 sections. In the game (remote console): the station extension's window breaks; on d1_town_01a a trigger-only window breaks, and its `OnBreak` breaks the boards behind it.
+- Still broken or not tested — `SetMass` (6 in the installed maps) and `physdamagescale` as inputs. Breaking on touch, under pressure, on the first physics hit or by physics impact (spawnflags 2, 4 and 512), explosions and spawned items of a brush. No sequence of a retail map was played through. Sounds were not listened to. Windows: not tested.
+
 ## 2026-12-19 — Map extensions load into the running map
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -289,6 +289,9 @@ pub struct World {
     /// damage table, propdata chunk sets).
     #[serde(default)]
     pub model_prop_data: std::collections::BTreeMap<String, PropData>,
+    /// Prop data of breakable brushes by their `propdata` keyvalue.
+    #[serde(default)]
+    pub brush_prop_data: std::collections::BTreeMap<i32, PropData>,
     /// scripts/propdata.txt "BreakableModels": chunk set name -> chunk models (smallest
     /// first), each model's physics under its skin-0 key when a map prop can use it.
     #[serde(default)]

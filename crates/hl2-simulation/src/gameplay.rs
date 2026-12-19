@@ -16,7 +16,7 @@ use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
 mod health;
-mod hits;
+pub(crate) mod hits;
 mod melee;
 use melee::melee_trace;
 mod precache;
@@ -247,14 +247,6 @@ pub(crate) struct EmptyFire {
     pub(crate) next_sound: f64,
 }
 
-/// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,
-/// func_breakdmg_explosive 1.25 (props.cpp convar defaults).
-const FUNC_BREAKABLE_DAMAGE: modkit_core::PropData = modkit_core::PropData {
-    dmg_bullets: 0.5,
-    dmg_club: 1.5,
-    dmg_explosive: 1.25,
-    ..modkit_core::PropData::DEFAULT
-};
 /// GetBreakableDamage (props.cpp) for a breakable with prop data (CBreakableProp,
 /// modifiers default 1): bullets x dmg.bullets (buckshot twice that), clubs x dmg.club,
 /// blasts x dmg.explosive, slash + crush x 10, time-based damage none.
@@ -1262,6 +1254,7 @@ impl Inventory {
         use crate::projectiles::DamageTarget;
         // func_breakable_surf windows take theirs first (breakable_surf).
         scene.breakable_surf_damage(&mut events);
+        crate::breakables::finish(world, scene, physics);
         for damage in events {
             if !damage.amount.is_finite() || damage.amount < 0. {
                 continue;
@@ -1276,6 +1269,9 @@ impl Inventory {
                     let Some(entity) = world.entities.get(id) else {
                         continue;
                     };
+                    if self.damage_breakable(world, scene, physics, (id, &damage)) {
+                        continue;
+                    }
                     if scene.states.get(id).is_none_or(|s| s.killed) {
                         continue;
                     }
@@ -1318,14 +1314,10 @@ impl Inventory {
                                 health.unwrap_or(40.)
                             };
                         }
-                        // CBreakable (func_breakable, func_physbox) starts from the
-                        // func_breakdmg_* convars instead of 1.
-                        let brush = matches!(entity.class(), "func_breakable" | "func_physbox")
-                            .then_some(&FUNC_BREAKABLE_DAMAGE);
                         let mut amount = if npc {
                             damage.amount
                         } else {
-                            breakable_damage(damage.amount, damage.kind, data.or(brush))
+                            breakable_damage(damage.amount, damage.kind, data)
                         };
                         // CBreakableProp::OnTakeDamage's fire rules (prop_data
                         // fire_interactions; *_override props keep their own data out).
