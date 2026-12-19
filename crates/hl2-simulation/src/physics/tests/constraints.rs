@@ -199,3 +199,39 @@ fn grab_controller_feels_rope_tension_and_releases_when_pulled_far() {
         "grab should break from rope tension when pulled far"
     );
 }
+
+/// A hidden or non-solid entity's body is disabled while its constraint to the world
+/// stays: Rapier must not solve that joint (it has no moving body), and the prop hangs
+/// from it again once the entity comes back.
+#[test]
+fn constraints_rest_while_their_prop_is_disabled() {
+    let (mut physics, body) = constrained_prop(&[
+        ("classname", "phys_ballsocket"),
+        ("attach1", "block"),
+        ("origin", "100 200 60"),
+    ]);
+    let set = |physics: &mut Physics, enabled| {
+        physics.set_entity(0, Vec3::ZERO, Quat::IDENTITY, enabled);
+    };
+    let start = physics.body_state(body).unwrap().position;
+    // With most bodies awake Rapier selects joints from the whole list, not by body.
+    for _ in 0..4 {
+        physics.bodies.insert(RigidBodyBuilder::dynamic());
+    }
+    // Disabled before the first step, as the first game tick does for hidden props.
+    set(&mut physics, false);
+    for _ in 0..10 {
+        physics.tick(TICK);
+    }
+    assert_eq!(physics.body_state(body).unwrap().position, start);
+    for _ in 0..2 {
+        set(&mut physics, true);
+        for _ in 0..100 {
+            physics.tick(TICK);
+        }
+        let held = physics.body_state(body).unwrap().position;
+        assert!(held.distance(start) < 1., "fell from {start} to {held}");
+        set(&mut physics, false);
+        physics.tick(TICK);
+    }
+}

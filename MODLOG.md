@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-19 — Constraints of disabled props no longer crash the physics step
+
+- Agent/model — Claude Code desktop, claude-opus-5-5. No subagents.
+- Changed — `Physics::set_body_enabled` (physics/motion.rs) switches an entity's body and its joints together: a joint works only while both its bodies are enabled. `set_entity` uses it.
+- Why — ep1_c17_02a, ep1_c17_02b and ep2_outland_03 panicked in Rapier's joint solver (`interaction_groups.rs`, both sides fixed) on the first step. Each map has a `point_template` prop constrained to the world: a hospital desk on ball sockets (02a), two hinged crank gears (02b), a mine cart bucket fixed to a corpse that has no body yet, so to the world (outland_03). Such props are held out of the world until ForceSpawn, so their body is disabled before the first step. Rapier 0.36 disables the joint with that body, then enables it again when it processes the enabled world body of the same joint. The solver gets a joint with nothing to move. It only happens while at least half of the map's bodies are awake, because Rapier then scans every joint; otherwise it visits only joints of awake bodies.
+- Tested how — New unit test `constraints_rest_while_their_prop_is_disabled` (synthetic prop, no game files; it hit the same panic before the fix). A temporary trace of joints without a moving body on the three maps, with the entities read from the maps. Packaged background runs of the three maps, 1,800 frames each. Three more runs of 1,200 frames with `ent_fire <template> ForceSpawn` delayed to 3 s, about 18 s of play after it. Workspace tests (2679 passed, 0 failed), strict Clippy, fmt, architecture (physics.rs baseline 2,673 -> 2,667 lines), replay coordinates, Python checks and plugin selections on macOS.
+- Result — Before: all three exit with the panic. After: all three run 32 s (about 2,260 ticks) without one. The constraints work again when the prop is enabled (unit test), which is what ForceSpawn does to a held prop; the ForceSpawn runs also end without a panic. All checks pass.
+- Cost — Nothing per tick: the joints are visited only when a body's enabled state changes. Frame time not measured.
+- Still broken or **not tested** — Packaged replays, Windows, and how the released props look and move in play. Constraints are joined only at map load, so further copies of a template are not constrained.
+- Next — Look at the crank gears and the mine cart after their spawns in play.
+
 ## Independent work and human playtest dependencies
 
 - Agent/model — Codex desktop, GPT-6 family, exact model ID not recorded.
