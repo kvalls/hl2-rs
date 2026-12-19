@@ -20,7 +20,7 @@ pub enum Op {
     /// A `brush` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
     /// `edits` file and shown by reloading in place.
     Brush(Vec<String>),
-    /// Takes back the last brush edit and reloads in place.
+    /// Takes back the last brush edit, live for placed brushes, else by reloading in place.
     Undo,
     /// Installed materials whose name contains a word.
     Materials(String),
@@ -52,9 +52,12 @@ const OPS: &[(&str, &str)] = &[
     ("status", "print the set in use and where it comes from"),
     (
         "brush",
-        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place (remove and paint show at once); spawn, kill, move, rotate, size and paint with an entity id act on placed brushes",
+        "brush <find|info|look|grid|add|remove|reshape|move|cut|paint> ...: read or edit brushes (boxes as 6 numbers or @look sx sy sz); edits go to maps/<map>_edits.json and reload in place (remove and paint show at once); spawn, list, kill, move, rotate, size and paint with an entity id act on placed brushes, at once",
     ),
-    ("undo", "take back the last brush edit and reload in place"),
+    (
+        "undo",
+        "take back the last brush edit: at once for a placed brush, else by reloading in place",
+    ),
     (
         "materials",
         "materials <part of a name>: list installed materials, for brush add, cut and paint",

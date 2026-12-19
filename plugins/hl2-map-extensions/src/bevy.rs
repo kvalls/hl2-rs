@@ -3,6 +3,7 @@
 //! shows up in seconds.
 
 mod brush;
+mod placed;
 
 use crate::MapExtensions;
 use crate::command::{Op, Request};
@@ -10,6 +11,7 @@ use brush::Done;
 use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension, UiInput};
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
+use placed::PlacedBrushes;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -21,6 +23,7 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         grid: 1.,
         queued: VecDeque::new(),
         vfs: None,
+        placed: PlacedBrushes::default(),
     })
 }
 
@@ -37,10 +40,12 @@ struct Live {
     pending: Option<(String, Pose)>,
     /// Snap for `@look` boxes (`brush grid`); whole units at first.
     grid: f32,
-    /// Brush commands that came while a map loaded, run one a frame once it is in.
-    queued: VecDeque<Vec<String>>,
+    /// Brush commands and `undo`s that came while a map loaded, run one a frame once it is in.
+    queued: VecDeque<Op>,
     /// The mounted content, for the material checks and list.
     vfs: Option<Arc<source_assets::vpk::Vfs>>,
+    /// The placed brushes on the map and their records.
+    placed: PlacedBrushes,
 }
 
 impl RuntimeExtension for Live {
@@ -56,7 +61,13 @@ impl RuntimeExtension for Live {
             Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
             Op::Reload => self.extensions.reload().map(Done::Edited),
             Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
-            Op::Undo => self.extensions.undo().map(Done::Edited),
+            Op::Undo if context.simulation.loading => {
+                self.queued.push_back(Op::Undo);
+                Ok(Done::Report(vec![
+                    "map_ext undo: queued until the map is in".into(),
+                ]))
+            }
+            Op::Undo => self.undo(context),
             Op::Brush(words) => self.brush(context, words),
             Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
             Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
@@ -66,11 +77,13 @@ impl RuntimeExtension for Live {
     }
 
     fn ui_before(&mut self, context: &mut Context<'_>, _input: &UiInput<'_>) {
+        self.restore_placed(context);
         self.run_queued(context);
     }
 
     fn map_installed(&mut self, _game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
         self.vfs = Some(vfs.clone());
+        self.placed.map_installed();
     }
 
     fn loading(&mut self, context: &mut Context<'_>, event: &MapLoad<'_>) {

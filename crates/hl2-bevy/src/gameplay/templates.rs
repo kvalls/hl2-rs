@@ -551,6 +551,19 @@ mod tests {
         assert_eq!(game.brush_reshapes, [id], "drawn once");
         assert_eq!(game.world.entities[id].get("model"), Some("*2"));
         assert_eq!(game.world_copies, 0, "in place");
+        // Placed with that pose and shape from the start, as a saved one is: met the same.
+        let turned = [
+            ("classname", "func_brush"),
+            ("origin", "300 0 100"),
+            ("angles", "0 90 0"),
+        ];
+        let shape = cube(Vec3::new(64., 8., 8.));
+        game.insert_brush_entity(shape, entity(&turned), &mut physics)
+            .unwrap();
+        physics.refresh_entity_queries();
+        let (from, to) = (Vec3::new(50., 60., 100.), Vec3::new(400., 60., 100.));
+        let hit = physics.projectile_ray(from, to, &[]).unwrap();
+        assert_eq!(hit.position.x.round(), 292.);
         let map = game.reshape_brush_entity(0, &mut physics, long);
         assert!(map.unwrap_err().contains("not a brush placed"));
         game.insert_entity(game.world.entities[id].clone(), None, &mut physics)

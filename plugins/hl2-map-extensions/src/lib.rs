@@ -61,7 +61,7 @@ const DESCRIPTORS: &[&str] = &[
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.json")];
 
 /// Building-block descriptors by id.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Catalog {
     descriptors: BTreeMap<String, Descriptor>,
 }
@@ -173,6 +173,7 @@ impl Catalog {
 
 /// A parsed, validated set of descriptors and map files, with the texts it came from (so one
 /// can be replaced and the whole set checked again).
+#[derive(Clone)]
 pub struct Library {
     catalog: Catalog,
     maps: Vec<MapExtension>,
@@ -199,10 +200,7 @@ impl Library {
                 lower::building(building, &catalog)
                     .map_err(|e| format!("{}: {e}", map.file_name()))?;
             }
-            for (i, edit) in map.brushes.iter().enumerate() {
-                hl2_map_edit::edit::check(edit)
-                    .map_err(|e| format!("{} brush edit {}: {e}", map.file_name(), i + 1))?;
-            }
+            map.check_edits()?;
         }
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
@@ -220,6 +218,25 @@ impl Library {
             .iter()
             .position(|m| m.same_file(file))
             .and_then(|i| self.sources.maps.get(i).cloned())
+    }
+    /// Takes a map file's new text (`None`: the file is gone) without checking the rest again.
+    fn set_source(&mut self, file: &MapExtension, text: Option<&str>) -> Result<(), String> {
+        let new = text.map(serde_json::from_str::<MapExtension>).transpose();
+        let new = new.map_err(|e| format!("{}: {e}", file.file_name()))?;
+        if let Some(i) = self.maps.iter().position(|m| m.same_file(file)) {
+            self.maps.remove(i);
+            self.sources.maps.remove(i);
+        }
+        if let (Some(new), Some(text)) = (new, text) {
+            self.maps.push(new);
+            self.sources.maps.push(text.to_owned());
+        }
+        Ok(())
+    }
+    /// The placed brushes of a map.
+    fn placed(&self, game: &str, map: &str) -> Vec<hl2_map_edit::entity::Placed> {
+        let files = self.maps.iter().filter(|m| m.is_for(game, map));
+        files.flat_map(|m| m.placed.iter().cloned()).collect()
     }
     /// How many descriptors and map files the set holds.
     pub fn counts(&self) -> (usize, usize) {

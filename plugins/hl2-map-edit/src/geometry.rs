@@ -26,6 +26,11 @@ impl Facing {
         };
         Some(Self { axis, sign })
     }
+    /// `-x` to `+z`, as `parse` reads it.
+    pub fn name(self) -> &'static str {
+        let names = [["-x", "+x"], ["-y", "+y"], ["-z", "+z"]];
+        names[self.axis][usize::from(self.sign > 0.)]
+    }
     pub fn normal(self) -> Vec3 {
         let mut n = Vec3::ZERO;
         n[self.axis] = self.sign;

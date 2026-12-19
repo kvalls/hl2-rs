@@ -3,13 +3,12 @@
 //! arrive while a map loads queued until it is in.
 
 use super::Live;
-use glam::Vec3;
+use crate::command::Op;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
-use hl2_map_edit::entity::{self, BrushEntity, Painting, Pose, Size};
 use source_assets::vpk::Vfs;
 
 /// Most materials `map_ext materials` lists.
@@ -35,7 +34,7 @@ impl Live {
                 "map_ext brush: queued until the map is in: {}",
                 words.join(" ")
             );
-            self.queued.push_back(words);
+            self.queued.push_back(Op::Brush(words));
             return Ok(Done::Report(vec![line]));
         }
         let game = editable(context.simulation, context.gameplay.as_deref())
@@ -52,14 +51,16 @@ impl Live {
         match outcome {
             Outcome::Spawn(spec) => {
                 self.check_entity_material(Some(&spec.material))?;
-                spawn(context, &spec).map(Done::Report)
+                self.spawn_placed(context, (&map, &spec)).map(Done::Report)
             }
-            Outcome::Kill(id) => kill(context, id).map(Done::Report),
-            Outcome::Place(pose) => place(context, pose).map(Done::Report),
-            Outcome::Size(size) => resize(context, size).map(Done::Report),
+            Outcome::List => Ok(Done::Report(self.list_placed())),
+            Outcome::Kill(id) => self.kill_brush(context, (&map, id)).map(Done::Report),
+            Outcome::Place(pose) => self.pose_brush(context, (&map, pose)).map(Done::Report),
+            Outcome::Size(size) => self.size_placed(context, (&map, size)).map(Done::Report),
             Outcome::PaintEntity(painting) => {
                 self.check_entity_material(painting.material.as_deref())?;
-                paint(context, &painting).map(Done::Report)
+                self.paint_placed(context, (&map, &painting))
+                    .map(Done::Report)
             }
             Outcome::Report(lines) => Ok(Done::Report(lines)),
             Outcome::Grid(units) => {
@@ -84,10 +85,11 @@ impl Live {
         if context.simulation.loading {
             return;
         }
-        let Some(words) = self.queued.pop_front() else {
-            return;
+        let done = match self.queued.pop_front() {
+            Some(Op::Brush(words)) => self.brush(context, words),
+            Some(Op::Undo) => self.undo(context),
+            _ => return,
         };
-        let done = self.brush(context, words);
         self.finish(context, done);
     }
 
@@ -108,7 +110,7 @@ impl Live {
     }
 
     /// Refuses a material a placed brush cannot show.
-    fn check_entity_material(&self, material: Option<&str>) -> Result<(), String> {
+    pub(super) fn check_entity_material(&self, material: Option<&str>) -> Result<(), String> {
         let Some(material) = material else {
             return Ok(());
         };
@@ -187,98 +189,6 @@ fn editable<'a>(
         None => Err("no gameplay map"),
         Some(game) => Ok(game),
     }
-}
-
-/// Creates a brush entity now: no reload, every other entity keeps its state.
-fn spawn(context: &mut Context<'_>, spec: &BrushEntity) -> Result<Vec<String>, String> {
-    let game = context
-        .gameplay
-        .as_deref_mut()
-        .ok_or("map_ext brush: no gameplay map")?;
-
-    let (model, entity) = spec.build();
-    let id = game
-        .insert_brush_entity(model, entity, &mut context.simulation.physics)
-        .map_err(|e| format!("map_ext brush spawn: {e}"))?;
-    let [a, b] = [spec.min, spec.max].map(|p| p.map(|v| v.to_string()).join(" "));
-    Ok(vec![format!(
-        "map_ext brush: spawned entity {id}, {a} to {b}, {}",
-        spec.material
-    )])
-}
-
-/// Removes a brush entity now, a spawned one or the map's.
-fn kill(context: &mut Context<'_>, id: usize) -> Result<Vec<String>, String> {
-    let game = context
-        .gameplay
-        .as_deref_mut()
-        .ok_or("map_ext brush: no gameplay map")?;
-    game.remove_brush_entity(id, &mut context.simulation.physics)
-        .map_err(|e| format!("map_ext brush kill: {e}"))?;
-    Ok(vec![format!("map_ext brush: killed entity {id}")])
-}
-
-/// Moves or turns a brush entity now, a spawned one or the map's.
-fn place(context: &mut Context<'_>, pose: Pose) -> Result<Vec<String>, String> {
-    let game = context
-        .gameplay
-        .as_deref_mut()
-        .ok_or("map_ext brush: no gameplay map")?;
-    let origin = pose.origin.map(Vec3::from);
-    let angles = pose.angles.map(Vec3::from);
-    let physics = &mut context.simulation.physics;
-    game.place_brush_entity(pose.entity, origin, angles, physics)
-        .map_err(|e| format!("map_ext brush: {e}"))?;
-    let show = |p: [f32; 3]| p.map(|v| v.to_string()).join(" ");
-    let moved = pose.origin.map(|p| format!(" to {}", show(p)));
-    let turned = pose.angles.map(|a| format!(" turned to {}", show(a)));
-    Ok(vec![format!(
-        "map_ext brush: entity {}{}{}",
-        pose.entity,
-        moved.unwrap_or_default(),
-        turned.unwrap_or_default()
-    )])
-}
-
-/// Resizes a placed brush entity now, to bounds about its own origin.
-fn resize(context: &mut Context<'_>, size: Size) -> Result<Vec<String>, String> {
-    let game = context
-        .gameplay
-        .as_deref_mut()
-        .ok_or("map_ext brush: no gameplay map")?;
-    let physics = &mut context.simulation.physics;
-    game.reshape_brush_entity(size.entity, physics, |model| {
-        entity::resized(model, size.min, size.max)
-    })
-    .map_err(|e| format!("map_ext brush size: {e}"))?;
-    let [a, b] = [size.min, size.max].map(|p| p.map(|v| v.to_string()).join(" "));
-    Ok(vec![format!(
-        "map_ext brush: entity {} sized {a} to {b} about its origin",
-        size.entity
-    )])
-}
-
-/// Paints a placed brush entity now; a material the map had not loaded shows once it is in.
-fn paint(context: &mut Context<'_>, painting: &Painting) -> Result<Vec<String>, String> {
-    let game = context
-        .gameplay
-        .as_deref_mut()
-        .ok_or("map_ext brush: no gameplay map")?;
-    let physics = &mut context.simulation.physics;
-    game.reshape_brush_entity(painting.entity, physics, |model| {
-        entity::painted(model, painting)
-    })
-    .map_err(|e| format!("map_ext brush paint: {e}"))?;
-    Ok(vec![format!(
-        "map_ext brush: entity {} painted on {}{}",
-        painting.entity,
-        painting.side,
-        painting
-            .material
-            .as_ref()
-            .map(|m| format!(" with {m}"))
-            .unwrap_or_default()
-    )])
 }
 
 /// Applies an edit the live map takes without a reload (`hl2_map_edit::edit::apply_live`),

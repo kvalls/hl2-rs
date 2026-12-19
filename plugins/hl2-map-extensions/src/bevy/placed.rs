@@ -1,0 +1,327 @@
+//! Placed brushes in the game: brush entities spawned from the console, each with the record it
+//! is built from. A command changes the record, the live entity and the map's `edits` file;
+//! a map load spawns the file's records the same way, and `undo` puts records back live.
+
+use super::{Live, brush::Done};
+use hl2_bevy::extensions::Context;
+use hl2_bevy::gameplay::Gameplay;
+use hl2_bevy::simulation::Simulation;
+use hl2_map_edit::entity::{BrushEntity, Painting, Placed, Pose, Size};
+
+/// A live placed brush and its record.
+struct Held {
+    entity: usize,
+    record: Placed,
+}
+
+/// The placed brushes of the map on screen.
+#[derive(Default)]
+pub(super) struct PlacedBrushes {
+    held: Vec<Held>,
+    /// A map was installed and its records are still to be spawned.
+    restore: bool,
+}
+
+impl PlacedBrushes {
+    /// The old map's entities are gone with it.
+    pub(super) fn map_installed(&mut self) {
+        self.held.clear();
+        self.restore = true;
+    }
+
+    fn of(&mut self, entity: usize) -> Result<&mut Held, String> {
+        let held = self.held.iter_mut().find(|held| held.entity == entity);
+        held.ok_or_else(|| {
+            format!("map_ext brush: entity {entity} is not a placed brush; map_ext brush list shows them")
+        })
+    }
+}
+
+/// The map to change and the simulation with its physics.
+fn live<'a>(
+    context: &'a mut Context<'_>,
+) -> Result<(&'a mut Gameplay, &'a mut Simulation), String> {
+    let game = context.gameplay.as_deref_mut();
+    let game = game.ok_or("map_ext brush: no gameplay map")?;
+    Ok((game, context.simulation))
+}
+
+fn point(p: [f32; 3]) -> String {
+    p.map(|v| v.to_string()).join(" ")
+}
+
+fn spawned(record: Placed, (game, sim): (&mut Gameplay, &mut Simulation)) -> Result<Held, String> {
+    let entity = game
+        .insert_brush_entity(record.model(), record.entity(), &mut sim.physics)
+        .map_err(|e| format!("map_ext brush spawn: {e}"))?;
+    Ok(Held { entity, record })
+}
+
+impl Held {
+    /// Gives the live entity the pose and shape of `record`, which becomes its own.
+    fn change_to(
+        &mut self,
+        record: Placed,
+        (game, sim): (&mut Gameplay, &mut Simulation),
+    ) -> Result<(), String> {
+        if !self.record.same_shape(&record) {
+            game.reshape_brush_entity(self.entity, &mut sim.physics, |_| Ok(record.model()))?;
+            self.record = Placed {
+                origin: self.record.origin,
+                angles: self.record.angles,
+                ..record.clone()
+            };
+        }
+        if (self.record.origin, self.record.angles) != (record.origin, record.angles) {
+            let (origin, angles) = (record.origin.into(), record.angles.into());
+            game.place_brush_entity(self.entity, Some(origin), Some(angles), &mut sim.physics)?;
+        }
+        self.record = record;
+        Ok(())
+    }
+
+    fn line(&self) -> String {
+        let record = &self.record;
+        let mut materials: Vec<&str> = (record.sides.values())
+            .map(|side| side.material.as_str())
+            .collect();
+        materials.sort_unstable();
+        materials.dedup();
+        let saved = match record.id {
+            0 => "not saved".to_owned(),
+            id => format!("placed {id}"),
+        };
+        format!(
+            "entity {} ({saved}) at {}, angles {}, box {} to {}, {}",
+            self.entity,
+            point(record.origin),
+            point(record.angles),
+            point(record.min),
+            point(record.max),
+            materials.join(" ")
+        )
+    }
+}
+
+impl Live {
+    /// Spawns the map's saved placed brushes once the map is in. Called every frame.
+    pub(super) fn restore_placed(&mut self, context: &mut Context<'_>) {
+        if !self.placed.restore || context.simulation.loading {
+            return;
+        }
+        let Some(map) = context.gameplay.as_deref().map(|g| g.world.name.clone()) else {
+            return;
+        };
+        self.placed.restore = false;
+        let mut lines = Vec::new();
+        for record in self.extensions.placed(&map) {
+            let id = record.id;
+            let mut materials = record.sides.values().map(|side| side.material.as_str());
+            let held = materials
+                .try_for_each(|material| self.check_entity_material(Some(material)))
+                .and_then(|()| spawned(record, live(context)?));
+            match held {
+                Ok(held) => self.placed.held.push(held),
+                Err(e) => lines.push(format!("{e}; placed brush {id} is left out")),
+            }
+        }
+        let count = self.placed.held.len();
+        if count > 0 {
+            lines.push(format!(
+                "map_ext: {count} placed brushes; map_ext brush list shows their entity ids"
+            ));
+        }
+        if let Some(ui) = context.console.as_deref_mut() {
+            lines.into_iter().for_each(|line| ui.source.log(line));
+        }
+    }
+
+    pub(super) fn list_placed(&self) -> Vec<String> {
+        if self.placed.held.is_empty() {
+            return vec!["map_ext brush: no placed brushes".into()];
+        }
+        self.placed.held.iter().map(Held::line).collect()
+    }
+
+    /// Creates a brush entity now: no reload, every other entity keeps its state.
+    pub(super) fn spawn_placed(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, spec): (&str, &BrushEntity),
+    ) -> Result<Vec<String>, String> {
+        let record = Placed::from(spec);
+        let checked = record.check();
+        checked.map_err(|e| format!("map_ext brush spawn: {e}"))?;
+        let held = spawned(record, live(context)?)?;
+        let entity = held.entity;
+        self.placed.held.push(held);
+        let done = format!(
+            "map_ext brush: spawned entity {entity}, {} to {}, {}",
+            point(spec.min),
+            point(spec.max),
+            spec.material
+        );
+        Ok(vec![done + &self.store(map, entity)])
+    }
+
+    /// Removes a brush entity now, a placed one or the map's.
+    pub(super) fn kill_brush(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, entity): (&str, usize),
+    ) -> Result<Vec<String>, String> {
+        let (game, sim) = live(context)?;
+        game.remove_brush_entity(entity, &mut sim.physics)
+            .map_err(|e| format!("map_ext brush kill: {e}"))?;
+        let held = self.placed.held.iter().position(|h| h.entity == entity);
+        let saved = match held.map(|i| self.placed.held.remove(i).record.id) {
+            None => MAPS_OWN.to_owned(),
+            Some(0) => String::new(),
+            Some(id) => saved(self.extensions.drop_placed(map, id)),
+        };
+        Ok(vec![format!(
+            "map_ext brush: killed entity {entity}{saved}"
+        )])
+    }
+
+    /// Moves or turns a brush entity now, a placed one or the map's.
+    pub(super) fn pose_brush(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, pose): (&str, Pose),
+    ) -> Result<Vec<String>, String> {
+        let bad = |e| format!("map_ext brush: {e}");
+        let (game, sim) = live(context)?;
+        let saved = match self.placed.of(pose.entity) {
+            Ok(held) => {
+                let record = held.record.posed(pose);
+                record.check().map_err(bad)?;
+                held.change_to(record, (game, sim)).map_err(bad)?;
+                self.store(map, pose.entity)
+            }
+            Err(_) => {
+                let (origin, angles) = (pose.origin.map(Into::into), pose.angles.map(Into::into));
+                game.place_brush_entity(pose.entity, origin, angles, &mut sim.physics)
+                    .map_err(bad)?;
+                MAPS_OWN.to_owned()
+            }
+        };
+        let moved = pose.origin.map(|p| format!(" to {}", point(p)));
+        let turned = pose.angles.map(|a| format!(" turned to {}", point(a)));
+        Ok(vec![format!(
+            "map_ext brush: entity {}{}{}{saved}",
+            pose.entity,
+            moved.unwrap_or_default(),
+            turned.unwrap_or_default()
+        )])
+    }
+
+    /// Resizes a placed brush now, to bounds about its own origin.
+    pub(super) fn size_placed(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, size): (&str, Size),
+    ) -> Result<Vec<String>, String> {
+        let held = self.placed.of(size.entity)?;
+        (held.record.sized(size))
+            .and_then(|record| held.change_to(record, live(context)?))
+            .map_err(|e| format!("map_ext brush size: {e}"))?;
+        Ok(vec![format!(
+            "map_ext brush: entity {} sized {} to {} about its origin{}",
+            size.entity,
+            point(size.min),
+            point(size.max),
+            self.store(map, size.entity)
+        )])
+    }
+
+    /// Paints a placed brush now; a material the map had not loaded shows once it is in.
+    pub(super) fn paint_placed(
+        &mut self,
+        context: &mut Context<'_>,
+        (map, painting): (&str, &Painting),
+    ) -> Result<Vec<String>, String> {
+        let held = self.placed.of(painting.entity)?;
+        (held.record.painted(painting))
+            .and_then(|record| held.change_to(record, live(context)?))
+            .map_err(|e| format!("map_ext brush paint: {e}"))?;
+        let material = painting.material.as_ref().map(|m| format!(" with {m}"));
+        Ok(vec![format!(
+            "map_ext brush: entity {} painted on {}{}{}",
+            painting.entity,
+            painting.side,
+            material.unwrap_or_default(),
+            self.store(map, painting.entity)
+        )])
+    }
+
+    /// Takes back the last stored change: live for placed brushes, by a reload for others.
+    pub(super) fn undo(&mut self, context: &mut Context<'_>) -> Result<Done, String> {
+        let map = context.gameplay.as_deref().map(|g| g.world.name.clone());
+        let undone = self.extensions.undo(map.as_deref())?;
+        let Some(changes) = undone.placed else {
+            return Ok(Done::Edited(undone.line));
+        };
+        let mut lines = vec![undone.line];
+        for (id, record) in changes {
+            lines.push(match self.put_back(context, id, record) {
+                Ok(line) => format!("map_ext undo: {line}"),
+                Err(e) => format!("map_ext undo: placed brush {id}: {e}"),
+            });
+        }
+        Ok(Done::Report(lines))
+    }
+
+    fn put_back(
+        &mut self,
+        context: &mut Context<'_>,
+        id: u32,
+        record: Option<Placed>,
+    ) -> Result<String, String> {
+        let (game, sim) = live(context)?;
+        let held = self.placed.held.iter().position(|h| h.record.id == id);
+        match (held, record) {
+            (Some(i), Some(record)) => {
+                let held = &mut self.placed.held[i];
+                held.change_to(record, (game, sim))?;
+                Ok(held.line())
+            }
+            (Some(i), None) => {
+                let entity = self.placed.held[i].entity;
+                game.remove_brush_entity(entity, &mut sim.physics)?;
+                self.placed.held.remove(i);
+                Ok(format!("entity {entity} is gone"))
+            }
+            (None, Some(record)) => {
+                let held = spawned(record, (game, sim))?;
+                let line = held.line();
+                self.placed.held.push(held);
+                Ok(format!("back as {line}"))
+            }
+            (None, None) => Ok(format!("placed brush {id} was not on the map")),
+        }
+    }
+
+    /// Saves the record of a live placed brush; says so, or why not.
+    fn store(&mut self, map: &str, entity: usize) -> String {
+        let extensions = self.extensions.clone();
+        let Ok(held) = self.placed.of(entity) else {
+            return String::new();
+        };
+        let stored = extensions.store_placed(map, &held.record);
+        saved(stored.map(|(id, file)| {
+            held.record.id = id;
+            format!("{file} as placed {id}")
+        }))
+    }
+}
+
+/// Said of a change to a brush entity the map came with.
+const MAPS_OWN: &str = " (the map's own: not saved)";
+
+fn saved(stored: Result<String, String>) -> String {
+    match stored {
+        Ok(place) => format!("; saved in {place}"),
+        Err(e) => format!("; NOT saved: {e}"),
+    }
+}

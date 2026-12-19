@@ -17,6 +17,7 @@
 //! brush cut <brush> <box> <material>
 //! brush paint <brush> <side|look|all> <material|-> [repeat [offset u v]]
 //! brush spawn <box> <material> [repeat]   a box brush entity, live (no reload); prints its id
+//! brush list                              the placed brush entities
 //! brush kill <entity>                     removes a brush entity, spawned or the map's, live
 //! brush move <entity> <x y z>             puts a brush entity's origin there, live
 //! brush rotate <entity> <pitch yaw roll>  turns a brush entity to these angles, live
@@ -37,7 +38,7 @@ pub const LOOK_RANGE: f32 = 8192.;
 /// Most brushes `find` lists.
 const FIND_LIMIT: usize = 24;
 
-pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
+pub const USAGE: &str = "brush find <x y z> [radius] | info <brush> | look | grid <units> | add <box> <material> [repeat] | remove <brush> | reshape <brush> <box> | move <brush> <dx dy dz> | cut <brush> <box> <material> | paint <brush|entity> <side|look|all> <material|-> [repeat [u v]] | spawn <box> <material> [repeat] | list | kill <entity> | move <entity> <x y z> | rotate <entity> <pitch yaw roll> | size <entity> <6 numbers, local box>; <brush> is a box (6 numbers) or look; <box> is 6 numbers or @look <sx sy sz>";
 
 /// A brush by bounds or the one under the crosshair.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +93,7 @@ pub enum Command {
         material: String,
         texture: TextureSpec,
     },
+    List,
     Kill(usize),
     Place(Pose),
     Size(Size),
@@ -116,6 +118,8 @@ pub enum Outcome {
     Grid(f32),
     /// A brush entity to create now.
     Spawn(crate::entity::BrushEntity),
+    /// The placed brush entities are asked for.
+    List,
     /// A brush entity to remove now.
     Kill(usize),
     /// A brush entity to move or turn now.
@@ -127,7 +131,7 @@ pub enum Outcome {
 }
 
 impl Command {
-    /// Whether it changes the map (and so is stored and reloads it).
+    /// Whether it changes the map's own brushes (and so is stored as an [`Edit`]).
     pub fn edits(&self) -> bool {
         !matches!(
             self,
@@ -135,6 +139,7 @@ impl Command {
                 | Command::Info(_)
                 | Command::Grid(_)
                 | Command::Spawn { .. }
+                | Command::List
                 | Command::Kill(_)
                 | Command::Place(_)
                 | Command::Size(_)
@@ -179,6 +184,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
                 offset: [0.; 2],
             },
         },
+        "list" => Command::List,
         "kill" => Command::Kill(args.entity()?),
         // Four words: an entity id and a point; a map brush takes its bounds or `look`.
         "move" if rest.len() == 4 && rest[0].parse::<usize>().is_ok() => Command::Place(Pose {
@@ -265,6 +271,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
                 texture: *texture,
             })
         }
+        Command::List => Outcome::List,
         Command::Kill(id) => Outcome::Kill(*id),
         Command::Place(pose) => Outcome::Place(*pose),
         Command::Size(size) => Outcome::Size(*size),

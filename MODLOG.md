@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-19 — Live brush editing, step 6: save, reload and undo placed brushes
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed:
+  - `hl2-map-edit`: `entity::Placed`, the record a placed brush is built from; `size` and `paint` change the record instead of reading the shape back from the live mesh. `brush list`.
+  - `hl2-map-extensions`: the edits file has a `placed` list, written at once by every change to a placed brush (`edits.rs`) and checked with the set. `bevy/placed.rs` keeps the live brushes with their records, spawns the file's after a load and applies an undo live. `undo` still reloads for the map's own brushes; one sent while a map loads waits for it.
+  - Hand changes to the edits file are safe: a live edit no longer leaves its text to be written again by the next load (which would have overwritten them), commands extend the file as it is on disk or refuse one the set's checks would, and `undo` refuses to put an older text over a file changed since.
+- Why — Owner: step 6 of the live editing plan.
+- Tested how:
+  - Unit tests: a record gives the box and texture a world brush of the same bounds has; size and paint keep what they do not name; exact JSON round trip; store, load, drop and undo of records one change at a time, mixed with edits of the map's own brushes and with another map on screen; hand-changed and pushed files; a push after live changes, which a review found would drop them from the map and then from the file; bad records refused; a brush spawned with angles is met where a turned one is.
+  - Live `--background --mute` on d1_trainstation_02 (Apple M1 Pro, Metal): two boxes placed, one turned, resized and painted, look the same in the screenshots before and after a reload; a killed one came back by `undo`, then five more undos took every change back with no load, and the file was gone.
+  - Cost: mean frame 19.13 ms with 50 saved brushes in view, 19.22 ms with none (6 s each); worst frame 20.14 ms over a move and its undo. Spawning 50 saved brushes after a load takes 2.0–2.2 ms, once. A push after placing a brush keeps all 51 on the map and in the file.
+  - Workspace clippy `-D warnings --all-features`, architecture and isolation checks pass. The validation script fails one test, `the_plugin_source_folder_reads_like_the_built_in_set`, only because of an uncommitted local edits file in the plugin's `maps/` folder.
+- Result — Placed brushes survive a reload and can be undone live.
+- Still broken or not tested — A fresh game start uses the built-in files, so saved edits show after `map_ext load`. Entity ids change at each load. Level transitions away and back were not tested.
+- Next — Step 7: lift a map brush out into a placed brush.
+
 ## 2026-12-19 — Live brush editing, step 5: paint
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

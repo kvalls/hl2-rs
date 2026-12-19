@@ -4,6 +4,7 @@
 
 use crate::format::{Descriptor, MapExtension};
 use crate::{DESCRIPTORS, Library, MAPS, MapExtensions};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
 
@@ -25,8 +26,10 @@ pub struct State {
     /// An `edits` file to write (or, `None`, delete) on the loading worker before the folder
     /// is read; `brush` commands and `undo` set it.
     pub(crate) pending: Option<(PathBuf, Option<String>)>,
-    /// Earlier texts of `edits` files, newest last, for `undo`.
-    pub(crate) history: Vec<(PathBuf, Option<String>)>,
+    /// The map files pushed as JSON, by name: the set has them, not the folder.
+    pub(crate) pushed: BTreeSet<String>,
+    /// Changes made to `edits` files, newest last, for `undo`.
+    pub(crate) history: Vec<crate::edits::Step>,
 }
 
 impl State {
@@ -38,6 +41,7 @@ impl State {
             report: Vec::new(),
             last: None,
             pending: None,
+            pushed: BTreeSet::new(),
             history: Vec::new(),
         }
     }
@@ -74,6 +78,7 @@ impl MapExtensions {
                     folder.display()
                 ));
                 state.library = Arc::new(library);
+                state.pushed.clear();
             }
             (_, Some(Err(error))) => state
                 .report
@@ -135,6 +140,7 @@ impl MapExtensions {
         let library = Library::parse(DESCRIPTORS, MAPS)?;
         let mut state = self.state();
         (state.folder, state.reread) = (None, false);
+        state.pushed.clear();
         state.library = Arc::new(library);
         Ok("map_ext: built-in set".to_owned())
     }
@@ -147,6 +153,7 @@ impl MapExtensions {
             serde_json::from_str(json).map_err(|e| format!("map_ext push: {e}"))?;
         let mut state = self.state();
         let mut sources = state.library.sources.clone();
+        let mut file = None;
         let what = if value.get("kind").is_some() {
             let id = value["id"]
                 .as_str()
@@ -163,6 +170,7 @@ impl MapExtensions {
                 serde_json::from_str::<MapExtension>(text).is_ok_and(|m| m.same_file(&pushed))
             };
             replace(&mut sources.maps, json, same);
+            file = Some(pushed.file_name());
             format!("map file {}", pushed.file_name())
         } else {
             return Err(
@@ -173,6 +181,7 @@ impl MapExtensions {
             .map_err(|e| format!("map_ext push: {e}; keeping the previous set"))?;
         state.library = Arc::new(library);
         state.reread = false;
+        state.pushed.extend(file);
         Ok(format!("map_ext: pushed {what}"))
     }
 

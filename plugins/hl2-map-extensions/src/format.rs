@@ -161,6 +161,10 @@ pub struct MapExtension {
     /// Brush edits, applied in order after this file's buildings.
     #[serde(default)]
     pub brushes: Vec<hl2_map_edit::edit::Edit>,
+    /// Brush entities placed from the console, spawned once the map is in. Only the `edits`
+    /// file has them.
+    #[serde(default)]
+    pub placed: Vec<hl2_map_edit::entity::Placed>,
 }
 
 /// The name of the map file the `brush` commands write.
@@ -175,7 +179,30 @@ impl MapExtension {
             name: EDITS.to_owned(),
             buildings: Vec::new(),
             brushes: Vec::new(),
+            placed: Vec::new(),
         }
+    }
+    /// Refuses malformed brush edits, placed brushes outside the `edits` file, ones that cannot
+    /// be built and ids that do not name one record.
+    pub fn check_edits(&self) -> Result<(), String> {
+        for (i, edit) in self.brushes.iter().enumerate() {
+            hl2_map_edit::edit::check(edit)
+                .map_err(|e| format!("{} brush edit {}: {e}", self.file_name(), i + 1))?;
+        }
+        let error = |e: String| Err(format!("{} placed brush {e}", self.file_name()));
+        if !self.placed.is_empty() && !self.name.eq_ignore_ascii_case(EDITS) {
+            return error(format!("only the {EDITS} file has them"));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for placed in &self.placed {
+            if placed.id == 0 || !ids.insert(placed.id) {
+                return error(format!("{}: ids are from 1, each used once", placed.id));
+            }
+            if let Err(e) = placed.check() {
+                return error(format!("{}: {e}", placed.id));
+            }
+        }
+        Ok(())
     }
     pub fn is_for(&self, game: &str, map: &str) -> bool {
         self.game.eq_ignore_ascii_case(game) && self.map.eq_ignore_ascii_case(map)

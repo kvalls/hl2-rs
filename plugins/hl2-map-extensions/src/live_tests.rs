@@ -180,6 +180,9 @@ const BOX: &str = r#"{ "game": "hl2", "map": "m", "brushes": [
 const PAINT: &str = r#"{ "game": "hl2", "map": "m", "name": "edits", "brushes": [
     { "op": "paint", "brush": [[0, 0, 0], [64, 16, 64]], "side": "+z", "material": "Edited/Top" } ] }"#;
 
+const PAINT_TOP: &str = r#"{ "op": "paint", "brush": [[0, 0, 0], [64, 16, 64]], "side": "+z",
+    "material": "edited/top" }"#;
+
 fn painted(extensions: &MapExtensions) -> bool {
     materials(extensions).iter().any(|m| m == "edited/top")
 }
@@ -214,6 +217,190 @@ fn the_edits_file_applies_after_the_others_whatever_their_order() {
     // A bad edit is refused when the set is checked.
     let bad = PAINT.replace(r#""side": "+z""#, r#""side": "up""#);
     assert!(extensions.push(&bad).unwrap_err().contains("brush edit 1"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn placed_box(at: f32) -> hl2_map_edit::entity::Placed {
+    (&hl2_map_edit::entity::BrushEntity {
+        min: [at, 0., 0.],
+        max: [at + 16., 16., 16.],
+        material: "metal/a".into(),
+        texture: Default::default(),
+    })
+        .into()
+}
+
+/// Placed brushes are records in the edits file: written at once, read back by a load, and
+/// undone one change at a time without one.
+#[test]
+fn placed_brushes_are_stored_read_back_and_undone_live() {
+    use hl2_map_edit::edit::Edit;
+    use hl2_map_edit::entity::{Painting, Pose};
+    let root = folder("placed", &[], &[("m_ext.json", BOX)]);
+    let edits = root.join("maps").join("m_edits.json");
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    materials(&extensions);
+    let mut first = placed_box(0.);
+    assert!(extensions.store_placed("other", &first).is_err());
+    let (id, file) = extensions.store_placed("m", &first).unwrap();
+    assert_eq!((id, file.as_str()), (1, "m_edits.json"));
+    first.id = id;
+    let mut second = placed_box(100.);
+    second.id = extensions.store_placed("m", &second).unwrap().0;
+    assert_eq!(second.id, 2);
+    let moved = first.posed(Pose {
+        entity: 0,
+        origin: Some([1., 2., 3.]),
+        angles: Some([0., 45., 0.]),
+    });
+    extensions.store_placed("m", &moved).unwrap();
+    let painting = Painting {
+        entity: 0,
+        side: "+z".into(),
+        material: Some("wood/b".into()),
+        texture: None,
+    };
+    let painted = moved.painted(&painting).unwrap();
+    extensions.store_placed("m", &painted).unwrap();
+    extensions.drop_placed("m", 2).unwrap();
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(
+        text.lines()
+            .any(|l| l.trim_start().starts_with(r#"{"id":1,"origin":[1.0,"#)),
+        "{text}"
+    );
+    materials(&extensions);
+    assert_eq!(extensions.placed("m"), std::slice::from_ref(&painted));
+    assert!(extensions.placed("other").is_empty());
+
+    // Each undo gives back what changed, on disk already, with no load in between.
+    let undo = || extensions.undo(Some("m")).unwrap().placed.unwrap();
+    assert_eq!(undo(), [(2, Some(second.clone()))]);
+    assert_eq!(undo(), [(1, Some(moved.clone()))]);
+    materials(&extensions);
+    assert_eq!(extensions.placed("m"), [moved, second.clone()]);
+    assert_eq!(undo(), [(1, Some(first.clone()))]);
+    assert_eq!(undo(), [(2, None)]);
+
+    // An edit of the map's own brushes keeps the records, and its undo needs a load. So does
+    // any undo with another map on screen.
+    let remove: Edit =
+        serde_json::from_str(r#"{ "op": "remove", "brush": [[0, 48, 0], [64, 64, 64]] }"#).unwrap();
+    extensions.brush_edit("m", &remove).unwrap();
+    second.id = extensions.store_placed("m", &placed_box(5.)).unwrap().0;
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(text.contains(r#""op":"remove""#) && text.contains(r#""id":2"#));
+    assert_eq!(undo(), [(2, None)]);
+    assert!(extensions.undo(Some("m")).unwrap().placed.is_none());
+    materials(&extensions);
+    assert_eq!(extensions.placed("m"), [first]);
+    assert!(extensions.undo(Some("n")).unwrap().placed.is_none());
+    materials(&extensions);
+    assert!(!edits.exists(), "back to no file");
+    assert!(extensions.placed("m").is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Pushing some other file keeps what was placed since the folder was read: on the map the
+/// push loads, and in the file the next change extends.
+#[test]
+fn a_push_keeps_live_changes() {
+    let root = folder("push", &[("w.json", PANEL)], &[("m_ext.json", BOX)]);
+    let edits = root.join("maps").join("m_edits.json");
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    materials(&extensions);
+    let ids = || {
+        materials(&extensions);
+        let placed = extensions.placed("m");
+        placed.iter().map(|p| p.id).collect::<Vec<_>>()
+    };
+    extensions.store_placed("m", &placed_box(0.)).unwrap();
+    extensions
+        .brush_edit_live("m", &serde_json::from_str(PAINT_TOP).unwrap())
+        .unwrap();
+    let panel = PANEL.replace("plaster/wall", "metal/m");
+    extensions.push(&panel).unwrap();
+    assert!(painted(&extensions));
+    assert_eq!(ids(), [1]);
+    assert_eq!(extensions.store_placed("m", &placed_box(9.)).unwrap().0, 2);
+    extensions.push(&panel).unwrap();
+    assert_eq!(ids(), [1, 2]);
+    // A hand change made after a push is extended too.
+    let text = std::fs::read_to_string(&edits).unwrap();
+    std::fs::write(&edits, text.replace("metal/a", "metal/hand")).unwrap();
+    extensions.store_placed("m", &placed_box(20.)).unwrap();
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(text.contains("metal/hand") && text.contains("edited/top"));
+    // Live changes do not bring the folder back at an ordinary load: what was pushed stays.
+    let walls = |material: &str| {
+        let library = extensions.current();
+        library
+            .catalog
+            .panel("w")
+            .is_some_and(|p| p.material == material)
+    };
+    assert!(walls("metal/m"));
+    extensions.undo(Some("m")).unwrap();
+    assert!(walls("metal/m"));
+    extensions.store_placed("m", &placed_box(20.)).unwrap();
+    // `reload` reads the folder.
+    extensions.reload().unwrap();
+    assert_eq!(ids(), [1, 2, 3]);
+    assert!(walls("plaster/wall"));
+    extensions.undo(Some("m")).unwrap();
+    extensions.push(&panel).unwrap();
+    assert_eq!(ids(), [1, 2]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A file changed by hand is extended as it is, and never put back over by `undo`.
+#[test]
+fn a_hand_changed_edits_file_is_kept() {
+    let root = folder("hand", &[], &[]);
+    let edits = root.join("maps").join("m_edits.json");
+    let extensions = MapExtensions::parse(&[], &[]).unwrap();
+    extensions.load_folder(root.to_str()).unwrap();
+    materials(&extensions);
+    extensions.store_placed("m", &placed_box(0.)).unwrap();
+    let text = std::fs::read_to_string(&edits).unwrap();
+    let by_hand = text.replace("metal/a", "metal/hand");
+    std::fs::write(&edits, &by_hand).unwrap();
+    let refused = extensions.undo(Some("m")).err().unwrap();
+    assert!(refused.contains("by hand"), "{refused}");
+    assert!(extensions.undo(Some("m")).is_err(), "steps dropped");
+    // A hand change the set would refuse is not extended, nor touched.
+    let broken = by_hand.replace(r#""id":1"#, r#""id":0"#);
+    std::fs::write(&edits, &broken).unwrap();
+    let refused = extensions.store_placed("m", &placed_box(9.)).unwrap_err();
+    assert!(refused.contains("ids are from 1"), "{refused}");
+    assert_eq!(std::fs::read_to_string(&edits).unwrap(), broken);
+    std::fs::write(&edits, &by_hand).unwrap();
+    // `reload` reads it and the next change extends it.
+    extensions.reload().unwrap();
+    materials(&extensions);
+    assert_eq!(extensions.placed("m")[0].sides["+x"].material, "metal/hand");
+    let (id, _) = extensions.store_placed("m", &placed_box(9.)).unwrap();
+    assert_eq!(id, 2);
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(text.contains("metal/hand") && text.contains("metal/a"));
+    // Pushed JSON is extended too, though the folder does not have it.
+    extensions
+        .push(&text.replace("metal/hand", "metal/pushed"))
+        .unwrap();
+    extensions.store_placed("m", &placed_box(20.)).unwrap();
+    let text = std::fs::read_to_string(&edits).unwrap();
+    assert!(text.contains("metal/pushed") && text.contains(r#""id":3"#));
+    // Bad records are refused when the set is checked.
+    for (bad, why) in [
+        (text.replace(r#""id":2"#, r#""id":1"#), "used once"),
+        (text.replace(r#""name": "edits""#, r#""name": "x""#), "only"),
+        (text.replace(r#""-z""#, r#""-w""#), "side -w"),
+    ] {
+        let error = extensions.push(&bad).unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -256,12 +443,12 @@ fn brush_edits_are_written_by_the_next_load_and_undone() {
             .count(),
         2
     );
-    extensions.undo().unwrap();
+    extensions.undo(Some("m")).unwrap();
     assert!(painted(&extensions));
-    extensions.undo().unwrap();
+    extensions.undo(Some("m")).unwrap();
     assert!(!painted(&extensions));
     assert!(!edits.exists(), "the file the edits made is gone again");
-    assert!(extensions.undo().is_err());
+    assert!(extensions.undo(Some("m")).is_err());
     assert!(root.join("maps").join("m_ext.json").exists());
     let _ = std::fs::remove_dir_all(root);
 }

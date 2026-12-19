@@ -1,18 +1,35 @@
-//! Brush edits made from the console: each `brush` command that changes the map appends one
-//! edit to the map's `edits` file (`maps/<map>_edits.json` in the folder in use, the plugin's
-//! own by default), and `undo` puts the file back as it was. The file is written on the
-//! loading worker just before the folder is read again, so an edit is saved and shown by the
-//! same reload, and a later `reload` cannot lose it; an edit the live map took without a
-//! reload is written at once as well. No other file is ever written.
+//! Brush edits made from the console: each `brush` command that changes the map's own brushes
+//! appends one edit to the map's `edits` file (`maps/<map>_edits.json` in the folder in use,
+//! the plugin's own by default), each one on a placed brush changes that brush's record there,
+//! and `undo` puts the file back as it was. An edit that needs a reload is written on the
+//! loading worker just before the folder is read again, so it is saved and shown by the same
+//! reload; one the live map already took is written at once. No other file is ever written.
 
 use crate::MapExtensions;
 use crate::format::{EDITS, MapExtension};
-use crate::live::DEFAULT_FOLDER;
+use crate::live::{DEFAULT_FOLDER, State};
 use hl2_map_edit::edit::Edit;
+use hl2_map_edit::entity::Placed;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Most `undo` steps kept.
 const HISTORY: usize = 64;
+
+/// One change to an `edits` file: its text before and after (`None`: no file).
+pub(crate) struct Step {
+    path: PathBuf,
+    old: Option<String>,
+    new: Option<String>,
+}
+
+/// What `undo` did to the file, and what is left to do for the map to show it.
+pub struct Undone {
+    pub line: String,
+    /// The placed brushes the step changed, by id, as they are now (`None`: gone); `None` when
+    /// the step changed the map's own brushes, which takes a reload.
+    pub placed: Option<Vec<(u32, Option<Placed>)>>,
+}
 
 impl MapExtensions {
     /// Appends `edit` to the `edits` file of `map`, the gameplay map the last load extended.
@@ -21,66 +38,118 @@ impl MapExtensions {
     }
 
     /// `brush_edit` for an edit already made to the live map: the file is written now, as no
-    /// reload follows, and again unchanged by the next load (so later edits extend it).
+    /// reload follows.
     pub fn brush_edit_live(&self, map: &str, edit: &Edit) -> Result<String, String> {
         self.record(map, edit, true)
     }
 
     fn record(&self, map: &str, edit: &Edit, now: bool) -> Result<String, String> {
         hl2_map_edit::edit::check(edit).map_err(|e| format!("map_ext brush: {e}"))?;
+        let (name, ()) = self.change(map, now, |doc| doc.brushes.push(edit.clone()))?;
+        let edit = serde_json::to_string(edit).unwrap_or_default();
+        Ok(format!("map_ext brush: {name} edit {edit}"))
+    }
+
+    /// Writes a placed brush's record: the one with its id, or a new one for id 0. Returns the
+    /// id and the file's name.
+    pub fn store_placed(&self, map: &str, placed: &Placed) -> Result<(u32, String), String> {
+        placed.check().map_err(|e| format!("map_ext brush: {e}"))?;
+        let (name, id) = self.change(map, true, |doc| doc.put(placed.clone()))?;
+        Ok((id, name))
+    }
+
+    /// Takes a placed brush's record out of the file; returns the file's name.
+    pub fn drop_placed(&self, map: &str, id: u32) -> Result<String, String> {
+        let (name, ()) = self.change(map, true, |doc| doc.placed.retain(|p| p.id != id))?;
+        Ok(name)
+    }
+
+    /// The placed brushes the last load of `map` read, for the game to spawn.
+    pub fn placed(&self, map: &str) -> Vec<Placed> {
+        let state = self.state();
+        match &state.last {
+            Some((game, last)) if last.eq_ignore_ascii_case(map) => state.library.placed(game, map),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Changes the `edits` file of `map`, at once (`now`) or on the next load; returns the
+    /// file's name and what `change` gave.
+    fn change<T>(
+        &self,
+        map: &str,
+        now: bool,
+        change: impl FnOnce(&mut Doc) -> T,
+    ) -> Result<(String, T), String> {
         let mut state = self.state();
-        let game = match &state.last {
-            Some((game, last)) if last.eq_ignore_ascii_case(map) => game.clone(),
-            _ => {
-                return Err(format!(
-                    "map_ext brush: {map} was not loaded with extensions"
-                ));
-            }
-        };
-        let folder = state
-            .folder
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
+        let (folder, file) = state.edits_file(map)?;
         if !folder.join("maps").is_dir() {
             return Err(format!(
                 "map_ext brush: {} has no maps/ folder; use map_ext load <folder>",
                 folder.display()
             ));
         }
-        let file = MapExtension::edits_for(&game, map);
         let path = folder.join("maps").join(file.file_name());
-        let old = match &state.pending {
-            Some((pending, text)) if *pending == path => text.clone(),
-            _ if state.folder.is_some() => state.library.source_of(&file),
-            // Switching from the built-in set: the folder's own file is the one to extend.
-            _ => read_small(&path)?,
-        };
-        let text = append(old.as_deref(), &file, edit)?;
-        if now {
-            std::fs::write(&path, &text)
-                .map_err(|e| format!("map_ext brush: could not write {}: {e}", path.display()))?;
+        let old = state.text(&path, &file)?;
+        let mut doc = Doc::parse(old.as_deref(), &file)?;
+        let given = change(&mut doc);
+        let new = doc.text()?;
+        serde_json::from_str::<MapExtension>(&new)
+            .map_err(|e| format!("{}: {e}", file.file_name()))
+            .and_then(|changed| changed.check_edits())
+            .map_err(|e| format!("map_ext brush: {e}; the file is left as it is"))?;
+        let new = Some(new);
+        match now {
+            true => state.write(&path, &file, &new)?,
+            false => state.pending = Some((path.clone(), new.clone())),
         }
-        state.history.push((path.clone(), old));
+        state.history.push(Step { path, old, new });
         if state.history.len() > HISTORY {
             state.history.remove(0);
         }
-        state.pending = Some((path, Some(text)));
-        (state.folder, state.reread) = (Some(folder), true);
-        Ok(format!(
-            "map_ext brush: {} edit {}",
-            file.file_name(),
-            serde_json::to_string(edit).unwrap_or_default()
-        ))
+        // The set has a live change already; a first one also turns from the built-in files to
+        // the folder's.
+        state.reread |= !now || state.folder.is_none();
+        state.folder = Some(folder);
+        Ok((file.file_name(), given))
     }
 
-    /// Puts the last changed `edits` file back as it was before its last edit.
-    pub fn undo(&self) -> Result<String, String> {
+    /// Puts the last changed `edits` file back as it was before its last change. A change to
+    /// placed brushes of `map`, the map on screen, is written at once and given back to be
+    /// made live; any other is written by the reload the caller starts.
+    pub fn undo(&self, map: Option<&str>) -> Result<Undone, String> {
         let mut state = self.state();
-        let (path, text) = state.history.pop().ok_or("map_ext undo: nothing to undo")?;
-        let line = format!("map_ext undo: {}", path.display());
-        state.pending = Some((path, text));
-        state.reread = state.folder.is_some();
-        Ok(line)
+        let step = state.history.pop().ok_or("map_ext undo: nothing to undo")?;
+        let line = format!("map_ext undo: {}", step.path.display());
+        let file = map.and_then(|map| state.edits_file(map).ok());
+        let file = file.map(|(folder, file)| (folder.join("maps").join(file.file_name()), file));
+        let shown = file.filter(|(path, _)| *path == step.path);
+        let now = match &shown {
+            Some((path, file)) => state.text(path, file)?,
+            None => state.written(&step.path)?,
+        };
+        if now != step.new {
+            state.history.clear();
+            return Err(format!(
+                "map_ext undo: {} was changed since by hand; nothing undone, earlier steps dropped",
+                step.path.display()
+            ));
+        }
+        let placed = match &shown {
+            Some((_, file)) => {
+                let [new, old] = [&step.new, &step.old].map(|t| Doc::parse(t.as_deref(), file));
+                old?.placed_since(&new?)
+            }
+            None => None,
+        };
+        match &shown {
+            Some((path, file)) if placed.is_some() => state.write(path, file, &step.old)?,
+            _ => {
+                state.pending = Some((step.path, step.old));
+                state.reread = state.folder.is_some();
+            }
+        }
+        Ok(Undone { line, placed })
     }
 
     /// Writes (or deletes) a pending `edits` file. Runs on the loading worker.
@@ -88,61 +157,160 @@ impl MapExtensions {
         let Some((path, text)) = pending else {
             return;
         };
-        let done = match &text {
-            Some(text) => std::fs::write(&path, text),
-            None => std::fs::remove_file(&path).or_else(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => Ok(()),
-                _ => Err(e),
-            }),
-        };
-        let line = match done {
+        let line = match write(&path, text.as_deref()) {
             Ok(()) if text.is_none() => format!("map_ext: removed {}", path.display()),
             Ok(()) => format!("map_ext: wrote {}", path.display()),
-            Err(e) => format!("map_ext: could not write {}: {e}", path.display()),
+            Err(e) => format!("map_ext: {e}"),
         };
         self.report(line);
     }
 }
 
-/// `old` (an `edits` file's text, or none yet) with `edit` appended to its `brushes`. Written
-/// one edit per line, fields in their own order, so the file reads like a log; other fields of
-/// the file are kept.
-fn append(old: Option<&str>, file: &MapExtension, edit: &Edit) -> Result<String, String> {
-    let bad = |e: serde_json::Error| format!("map_ext brush: {}: {e}", file.file_name());
-    let (mut doc, mut brushes) = match old {
-        Some(text) => {
-            let mut doc: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_str(text).map_err(bad)?;
-            let brushes = doc.remove("brushes").unwrap_or_default();
-            let brushes: Vec<Edit> = serde_json::from_value(brushes).map_err(bad)?;
-            (doc, brushes)
+impl State {
+    /// The folder and (empty) `edits` file of `map`, which the last load must have extended.
+    fn edits_file(&self, map: &str) -> Result<(PathBuf, MapExtension), String> {
+        let last = self.last.as_ref();
+        let last = last.filter(|(_, last)| last.eq_ignore_ascii_case(map));
+        let (game, _) =
+            last.ok_or_else(|| format!("map_ext brush: {map} was not loaded with extensions"))?;
+        let folder = self.folder.clone();
+        let folder = folder.unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
+        Ok((folder, MapExtension::edits_for(game, map)))
+    }
+
+    /// The text of an `edits` file as the next change finds it: its pushed one, or `written`.
+    fn text(&self, path: &Path, file: &MapExtension) -> Result<Option<String>, String> {
+        let waiting = self.pending.as_ref().is_some_and(|(p, _)| p == path);
+        if self.pushed.contains(&file.file_name()) && self.folder.is_some() && !waiting {
+            return Ok(self.library.source_of(file));
         }
-        None => (serde_json::Map::new(), Vec::new()),
-    };
-    for (key, value) in [
-        ("game", &file.game),
-        ("map", &file.map),
-        ("name", &EDITS.to_owned()),
-    ] {
-        doc.entry(key).or_insert_with(|| value.clone().into());
+        self.written(path)
     }
-    brushes.push(edit.clone());
-    let mut text = String::from("{\n");
-    for (key, value) in &doc {
-        let value = serde_json::to_string(value).map_err(|e| e.to_string())?;
-        text += &format!("  {}: {value},\n", serde_json::Value::from(key.as_str()));
+
+    /// The text waiting to be written to `path`, or the one there.
+    fn written(&self, path: &Path) -> Result<Option<String>, String> {
+        match &self.pending {
+            Some((pending, text)) if pending == path => Ok(text.clone()),
+            _ => read_small(path),
+        }
     }
-    text += "  \"brushes\": [\n";
-    for (i, edit) in brushes.iter().enumerate() {
-        let line = serde_json::to_string(edit).map_err(|e| e.to_string())?;
-        let comma = if i + 1 < brushes.len() { "," } else { "" };
-        text += &format!("    {line}{comma}\n");
+
+    /// Writes a file's new text now, and to the set as well: a push loads the map from the set
+    /// without reading the folder.
+    fn write(
+        &mut self,
+        path: &Path,
+        file: &MapExtension,
+        text: &Option<String>,
+    ) -> Result<(), String> {
+        let bad = |e| format!("map_ext brush: {e}");
+        write(path, text.as_deref()).map_err(bad)?;
+        self.pending.take_if(|(pending, _)| pending == path);
+        self.pushed.remove(&file.file_name());
+        let library = std::sync::Arc::make_mut(&mut self.library);
+        library.set_source(file, text.as_deref()).map_err(bad)
     }
-    text += "  ]\n}\n";
-    Ok(text)
 }
 
-/// A file that may not be there yet, read once when edits first go to a folder.
+/// An `edits` file taken apart: its placed brushes, its edits and its other fields.
+struct Doc {
+    rest: serde_json::Map<String, serde_json::Value>,
+    brushes: Vec<Edit>,
+    placed: Vec<Placed>,
+}
+
+impl Doc {
+    fn parse(text: Option<&str>, file: &MapExtension) -> Result<Self, String> {
+        let bad = |e: serde_json::Error| format!("map_ext brush: {}: {e}", file.file_name());
+        let mut rest: serde_json::Map<String, serde_json::Value> = match text {
+            Some(text) => serde_json::from_str(text).map_err(bad)?,
+            None => serde_json::Map::new(),
+        };
+        let mut take = |key| rest.remove(key).unwrap_or_else(|| Vec::<()>::new().into());
+        let (brushes, placed) = (take("brushes"), take("placed"));
+        for (key, value) in [
+            ("game", &file.game),
+            ("map", &file.map),
+            ("name", &EDITS.to_owned()),
+        ] {
+            rest.entry(key).or_insert_with(|| value.clone().into());
+        }
+        Ok(Self {
+            rest,
+            brushes: serde_json::from_value(brushes).map_err(bad)?,
+            placed: serde_json::from_value(placed).map_err(bad)?,
+        })
+    }
+
+    /// Replaces the record with `placed`'s id or adds one, with the next free id for 0.
+    fn put(&mut self, mut placed: Placed) -> u32 {
+        if placed.id == 0 {
+            placed.id = 1 + self.placed.iter().map(|p| p.id).max().unwrap_or(0);
+        }
+        let id = placed.id;
+        match self.placed.iter_mut().find(|p| p.id == id) {
+            Some(record) => *record = placed,
+            None => self.placed.push(placed),
+        }
+        id
+    }
+
+    /// The placed brushes that differ from `before`'s, by id, as they are here; `None` if the
+    /// edits differ too.
+    fn placed_since(&self, before: &Self) -> Option<Vec<(u32, Option<Placed>)>> {
+        if self.brushes != before.brushes {
+            return None;
+        }
+        let find = |doc: &Self, id| doc.placed.iter().find(|p| p.id == id).cloned();
+        let ids: BTreeSet<u32> = (self.placed.iter().chain(&before.placed))
+            .map(|p| p.id)
+            .collect();
+        let changed = ids.into_iter().map(|id| (id, find(self, id)));
+        Some(
+            changed
+                .filter(|(id, here)| *here != find(before, *id))
+                .collect(),
+        )
+    }
+
+    /// The file's text, one edit or placed brush per line, fields in their own order, so it
+    /// reads like a log.
+    fn text(&self) -> Result<String, String> {
+        let show = |e: serde_json::Error| e.to_string();
+        let mut fields = Vec::new();
+        for (key, value) in &self.rest {
+            let value = serde_json::to_string(value).map_err(show)?;
+            fields.push(format!("  {}: {value}", serde_json::Value::from(&**key)));
+        }
+        let edits = self.brushes.iter().map(serde_json::to_string);
+        let edits = edits.collect::<Result<Vec<_>, _>>().map_err(show)?;
+        let placed = self.placed.iter().map(serde_json::to_string);
+        let placed = placed.collect::<Result<Vec<_>, _>>().map_err(show)?;
+        for (key, lines) in [("brushes", edits), ("placed", placed)] {
+            if !lines.is_empty() {
+                fields.push(format!(
+                    "  \"{key}\": [\n    {}\n  ]",
+                    lines.join(",\n    ")
+                ));
+            }
+        }
+        Ok(format!("{{\n{}\n}}\n", fields.join(",\n")))
+    }
+}
+
+/// Writes a small file, or deletes it when there is no text.
+fn write(path: &Path, text: Option<&str>) -> Result<(), String> {
+    let done = match text {
+        Some(text) => std::fs::write(path, text),
+        None => std::fs::remove_file(path).or_else(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => Ok(()),
+            _ => Err(e),
+        }),
+    };
+    done.map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+/// A file that may not be there yet, read once per command.
 fn read_small(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),

@@ -573,6 +573,8 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
     };
     let outcome = resolve(&size, &World::default(), view).unwrap();
     assert_eq!(outcome, Outcome::Size(expected));
+    assert_eq!(parse(&words("list")), Ok(Command::List));
+    assert!(parse(&words("list all")).is_err());
     // An id then a side names an entity; six numbers still name a map brush.
     let paint = parse(&words("paint 12 all wood/a 64 8")).unwrap();
     assert!(!paint.edits(), "live, not stored");
