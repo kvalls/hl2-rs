@@ -67,13 +67,13 @@
           "openings": [
             { "opening": "window.tilting.narrow.sash", "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, "turn": 10, "to": "side2" },
             {
-              // As the window painted there, in frosted glass.
-              "opening": "window.tilting.narrow.sash", "x": 44.5, "y": 7.5, "width": 39, "height": 103, "depth": 5, "to": "side1",
+              // As the window painted there, in frosted glass, its bars with the paint of the original.
+              "opening": "window.tilting.station.sash", "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, "to": "side1",
               "windows": [
-                { "x": 2, "y": 2, "width": 14.3, "height": 59.3, "glass": "glass.frosted" },
-                { "x": 18.7, "y": 2, "width": 14.3, "height": 59.3, "glass": "glass.frosted" },
-                { "x": 2, "y": 63.7, "width": 14.3, "height": 33.3, "glass": "glass.frosted" },
-                { "x": 18.7, "y": 63.7, "width": 14.3, "height": 33.3, "glass": "glass.frosted" }
+                { "x": 1, "y": 1, "width": 15.4, "height": 60.4, "glass": "glass.frosted" },
+                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4, "glass": "glass.frosted" },
+                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted" },
+                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted" }
               ]
             }
           ]
@@ -174,6 +174,8 @@
     door.hinged.leaf             none        both required          "hinge": "left", "turn": 90
     window.tilting.sash          none        both required, over 16 "hinge": "bottom", "turn": 15
     window.tilting.narrow.sash   none        both required, over 10 "hinge": "bottom", "turn": 15
+    window.tilting.station.sash  none        both required, over 6  "hinge": "bottom", "turn": 15
+                                 (the window painted on the station's facade: its bars fit 40 x 103.5 at x 44, y 7.5)
     Keys of every opening:
       "x"       required; its left edge, as seen from the side that lists it
       "y"       0; its bottom edge
@@ -221,7 +223,7 @@
     with thickness 0 (on a wall, give it a "thickness"):
       floor.wood.planks    floor.metal    ceiling.wood    ceiling.metal    reveal.concrete
     with thickness 1, made for frames:
-      trim.wood            trim.metal     trim.painted
+      trim.wood            trim.metal     trim.painted          trim.station
 
   BUILDING
     "building_id"   required
