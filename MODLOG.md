@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Station entrance pavement
+
+- Agent/model: Codex gpt-6.3-astra.
+- Changed: Paint the hall approach with brush 116's map-specific concrete.
+- Why: The generic material lost the neighbouring pavement's reflection.
+- Tested how: macOS map extension tests and two packaged views across x = -2944.
+- Result: 94 passed, six ignored. Both tiles use the same material and repeat. Capture logging fixed two checker timeouts.
+- Still broken or not tested: Leaves and baked shadows vary. Windows **not tested**.
+- Next: Check the approach in motion.
+
 ## 2026-12-20 — Plain chat and snapshot shortcuts
 
 - Agent/model: Codex gpt-6.3-astra.

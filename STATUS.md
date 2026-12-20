@@ -1,5 +1,10 @@
 # STATUS
 
+Station pavement (2026-12-20): `map_check.py` with `--plain --shot` confirmed
+the same material at eyes `-3038,-966.7,65.6,-26.6,38.3` and `-3010,-880,118,0,60`.
+Two checks timed out waiting for the screenshot log despite saved PNGs.
+Starting the checker with `RUST_LOG=hl2_bevy::capture=info` resolved both views.
+
 Chat shortcuts (2026-12-20): The macOS release accepted `chat_mode 1` (plain)
 and the session greeting selected 2 (snapshot). Six chat tests cover the
 prefixes, draft preservation and binding commands. Physical keys and Windows

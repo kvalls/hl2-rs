@@ -160,7 +160,7 @@
     // The pavement goes on to the station wall at the hall door: the flower bed is parted there by a cut under
     // it, so the near part keeps its baked light, and painted.
     { "op": "cut", "brush": [[-3072, -1280, -16], [-2944, -768, 0]], "hole": [[-3072, -1024, -16], [-2944, -768, -15]], "material": "tools/toolsnodraw" },
-    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "concrete/concretefloor019a" }
+    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73" }
   ]
 }
 
