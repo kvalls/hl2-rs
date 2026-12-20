@@ -140,7 +140,20 @@ impl Catalog {
                 o.leaf.iter().try_for_each(leaf)
             }
             Descriptor::Ladder(l) => l.entities.iter().try_for_each(entity),
-            Descriptor::Fixture(f) => f.entities.iter().try_for_each(entity),
+            Descriptor::Fixture(f) => {
+                f.entities.iter().try_for_each(entity)?;
+                f.parts.iter().enumerate().try_for_each(|(n, part)| {
+                    let edit = hl2_map_edit::edit::Edit::Add {
+                        min: part.min,
+                        max: part.max,
+                        material: part.material.clone(),
+                        sides: part.sides.clone(),
+                        texture: part.texture,
+                        glow: part.glow.clone(),
+                    };
+                    hl2_map_edit::edit::check(&edit).map_err(|e| format!("part {n}: {e}"))
+                })
+            }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
                 .into_iter()
                 .try_for_each(panel),
@@ -366,8 +379,12 @@ impl Library {
             let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
             let mut before = bake::Before::new(world, reshapes);
             before.glows = file.brushes.iter().flat_map(Edit::glows).collect();
-            let (edits, uncut, leaves) =
-                compose::apply(file, file.local.as_deref().unwrap_or(&self.catalog), world);
+            let (edits, uncut, leaves) = compose::apply(
+                file,
+                file.local.as_deref().unwrap_or(&self.catalog),
+                world,
+                &mut before.glows,
+            );
             applied.edits += edits;
             applied.problems.extend(uncut);
             let sides = applied.edit_brushes(file, world);

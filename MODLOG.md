@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 - Brush-made fittings are fixtures of their room
+
+- Agent/model: OpenCode subq-savant-1.4-free.
+- Changed: a fixture descriptor takes `parts`, boxes built as brushes in the fixture's frame (along and across its surface, out into the room) with a brush edit's `material`, `sides`, `texture` and `glow` (`format.rs::FixturePart`, `fixtures.rs::box_of`); a side's local name maps to the room's axes, and a fixture's glowing sides join the light bake. The station file's TV, clock hands, thermometer and sauna benches are grouped as `tv.plasma`, `clock.hands`, `thermometer` and `bench.sauna`, placed on their rooms' walls, and their raw brush edits are gone.
+- Why: Owner: group the brush-made stuff into fixtures and nest it in the rooms' surfaces.
+- Tested how: unit test: a fixture's box is a brush at the right place in the wall's frame, 5 sides in its material and 1 in the side's, its faces mapped, and its glow recorded with the box and the room-facing side. `cargo test --locked -p hl2-map-extensions` 119 passed (7 ignored by default); strict Clippy, fmt and architecture on macOS. In a hidden game on d1_trainstation_02: the TV with its picture, the clock with its hands, the thermometer and the three bench steps.
+- Result: station digest b4b5e43b28795281, 659 edits, 67 labelled parts.
+- Still broken or **not tested**: a glowing part of a fixture in a turned building may not find its face in the bake; Windows and Linux.
+- Next: Nothing planned.
+
 ## 2026-12-20 - An arched window lined through the wall
 
 - Agent/model: OpenCode subq-savant-1.4-free, continuing Codex gpt-6.3-astra's session.

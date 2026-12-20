@@ -1,5 +1,13 @@
 # STATUS
 
+Brush fittings as fixtures (2026-12-20): a fixture may be made of boxes (`"parts"`), placed
+and nested like a lamp: the station's TV, clock hands, thermometer and sauna benches are
+grouped into `tv.plasma`, `clock.hands`, `thermometer` and `bench.sauna` on their rooms' walls,
+with their glow in the bake. `cargo test --locked -p hl2-map-extensions` 119 passed, 7 ignored
+by default; strict Clippy, fmt and architecture pass on macOS. Seen in a hidden game on
+d1_trainstation_02: all four in place. Station digest b4b5e43b28795281, 659 edits, 67 labelled
+parts. A glow in a turned building is untested; Windows **not tested**.
+
 Arch lined through the wall (2026-12-20): the arch's band now spans the wall
 from face to face and the room's side above it is filled with its own panel, so
 the window reads arched from inside too. `cargo test --locked -p hl2-map-extensions`

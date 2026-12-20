@@ -275,8 +275,31 @@ pub struct Fixture {
     pub id: String,
     #[serde(default)]
     pub entities: Vec<String>,
+    /// Boxes it is made of as brushes, in the same frame: a thermometer, a screen, benches.
+    #[serde(default)]
+    pub parts: Vec<FixturePart>,
     #[serde(default)]
     pub light: Option<LampLight>,
+}
+
+/// A box of a fixture, in its frame: along and across the room surface and out into the room,
+/// with the look a map brush edit gives.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixturePart {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub material: String,
+    /// Sides of the box in its own axes, `-x` to `+z` (z out of the surface), each with another
+    /// material.
+    #[serde(default)]
+    pub sides: BTreeMap<String, String>,
+    #[serde(default)]
+    pub texture: hl2_map_edit::edit::TextureSpec,
+    /// Sides that shine by themselves: their light whatever falls on them, 1 the material as
+    /// it is.
+    #[serde(default)]
+    pub glow: BTreeMap<String, f32>,
 }
 
 /// A lamp's light, in Source `light` terms: colour 0..255, brightness, and the distances at

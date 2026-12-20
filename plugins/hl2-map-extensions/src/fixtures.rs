@@ -1,17 +1,29 @@
-//! Room fixtures: places each storey's fixtures on its surfaces and adds a `light` per lamp (the
-//! light baker's source, as a compiled map keeps it) and a `light_dynamic` (which lights models).
+//! Room fixtures: places each storey's fixtures on its surfaces, adds their brush parts, and a
+//! `light` per lamp (the light baker's source, as a compiled map keeps it) and a
+//! `light_dynamic` (which lights models).
 
 use crate::Catalog;
 use crate::building::Level;
-use crate::format::LampLight;
+use crate::format::{FixturePart, LampLight};
 use crate::geometry::{Aabb, Facing};
 use crate::placed::entity;
 use crate::plan::RoomFixture;
 use glam::Vec3;
+use hl2_map_edit::brush::{self, Sides};
 use modkit_core::{Entity, World};
 
-/// Places every storey's fixtures; returns how many entities that made.
-pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut World) -> usize {
+/// A side of a box that shines by itself: where it is and how bright.
+pub type Glow = (Aabb, Facing, f32);
+
+/// Places every storey's fixtures; returns how many entities and brushes that made, its
+/// glowing sides in `glows`.
+pub fn furnish(
+    room: &str,
+    levels: &[Level],
+    catalog: &Catalog,
+    world: &mut World,
+    glows: &mut Vec<Glow>,
+) -> usize {
     let mut edits = 0;
     let placed = levels
         .iter()
@@ -31,6 +43,9 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
                 .push(entity(kit, &name, origin, frame.yaw + kit.yaw));
             edits += 1;
         }
+        for part in &fixture.parts {
+            edits += box_of(part, &frame, world, glows);
+        }
         if let Some(light) = &fixture.light {
             let origin = frame.point(light.offset);
             world.entities.extend(light_entities(light, &name, origin));
@@ -40,11 +55,68 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
     edits
 }
 
+/// One box of a fixture as a brush, its sides' materials set, its glowing sides recorded.
+fn box_of(
+    part: &FixturePart,
+    frame: &SurfaceFrame,
+    world: &mut World,
+    glows: &mut Vec<Glow>,
+) -> usize {
+    let a = frame.point(part.min);
+    let b = frame.point(part.max);
+    let bounds = Aabb {
+        min: a.min(b),
+        max: a.max(b),
+    };
+    if bounds.is_empty() {
+        return 0;
+    }
+    let mut sides = Sides::all(&part.material, part.texture.into());
+    for (side, material) in &part.sides {
+        let Some(i) = world_facing(side, frame).and_then(side_index) else {
+            continue;
+        };
+        sides.materials[i] = material.to_ascii_lowercase();
+    }
+    brush::add(world, bounds, &sides, brush::SOLID);
+    for (side, light) in &part.glow {
+        if let Some(facing) = world_facing(side, frame) {
+            glows.push((bounds, facing, *light));
+        }
+    }
+    1
+}
+
+fn side_index(facing: Facing) -> Option<usize> {
+    brush::SIDES.iter().position(|f| *f == facing)
+}
+
+/// A box side's name in the box's own axes, `-x` to `+z`, in the room's: x and y along the
+/// surface and z out of it.
+fn world_facing(side: &str, frame: &SurfaceFrame) -> Option<Facing> {
+    let (a, b) = (frame.axes.0, frame.axes.1);
+    let facing = match side {
+        "-x" => Facing { axis: a, sign: -1. },
+        "+x" => Facing { axis: a, sign: 1. },
+        "-y" => Facing { axis: b, sign: -1. },
+        "+y" => Facing { axis: b, sign: 1. },
+        "-z" => Facing {
+            axis: frame.side.axis,
+            sign: -frame.side.sign,
+        },
+        "+z" => frame.side,
+        _ => return None,
+    };
+    Some(facing)
+}
+
 /// Where a fixture sits: a point on a room surface, its tangent axes, the normal into the room,
 /// and the yaw that turns local +x along that normal.
 struct SurfaceFrame {
     origin: Vec3,
     axes: (usize, usize),
+    /// The surface's facing into the room.
+    side: Facing,
     inward: Vec3,
     yaw: f32,
 }
@@ -60,21 +132,22 @@ impl SurfaceFrame {
                 (facing.axis, facing.sign < 0.)
             }
         };
-        let facing = Facing {
+        let side = Facing {
             axis,
             sign: if at_min { 1. } else { -1. },
         };
-        let (a, b) = facing.tangents();
+        let (a, b) = side.tangents();
         let size = max - min;
         let at = placed.at.unwrap_or([size[a] / 2., size[b] / 2.]);
         let mut origin = min;
         origin[a] += at[0];
         origin[b] += at[1];
         origin[axis] = if at_min { min[axis] } else { max[axis] };
-        let inward = facing.normal();
+        let inward = side.normal();
         Some(Self {
             origin,
             axes: (a, b),
+            side,
             inward,
             yaw: inward.y.atan2(inward.x).to_degrees(),
         })
@@ -117,4 +190,73 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
             ("spawnflags", "0".to_owned()),
         ]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::furnish;
+    use crate::Catalog;
+    use crate::building::Level;
+    use crate::geometry::Aabb;
+    use crate::plan::RoomFixture;
+    use glam::Vec3;
+    use modkit_core::World;
+
+    const FIXTURES: &[&str] = &[r#"{ "id": "gauge", "kind": "fixture", "parts": [
+        { "min": [0, 0, 0], "max": [4, 8, 1], "material": "wood/a",
+          "sides": { "+z": "screen/b" }, "texture": { "repeat": 32 }, "glow": { "+z": 0.5 } } ] }"#];
+
+    #[test]
+    fn a_fixtures_boxes_are_brushes_in_its_frame_with_their_sides_and_glow() {
+        let catalog = Catalog::parse(FIXTURES).unwrap();
+        let inner = Aabb {
+            min: Vec3::new(0., 0., 0.),
+            max: Vec3::new(256., 256., 128.),
+        };
+        let placed = RoomFixture {
+            fixture: "gauge".into(),
+            surface: "-x".into(),
+            at: Some([10., 20.]),
+        };
+        let levels = [Level {
+            inner,
+            fixtures: &[placed],
+        }];
+        let mut world = World::default();
+        let mut glows = Vec::new();
+        assert_eq!(furnish("b", &levels, &catalog, &mut world, &mut glows), 1);
+        // The -x wall is at x 0, and the box reaches 1 out of it.
+        let brush = &world.brushes[0];
+        let boxed = Aabb::of_brush(brush).unwrap();
+        assert!(
+            (boxed.min - Vec3::new(0., 10., 20.)).length() < 1e-4,
+            "{boxed:?}"
+        );
+        assert!(
+            (boxed.max - Vec3::new(1., 14., 28.)).length() < 1e-4,
+            "{boxed:?}"
+        );
+        let sides = &world.brush_side_materials[0];
+        assert_eq!(sides.len(), 6);
+        let front = sides
+            .iter()
+            .zip(hl2_map_edit::brush::SIDES)
+            .filter(|(m, _)| m.as_str() == "screen/b")
+            .map(|(_, side)| side)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            front,
+            vec![hl2_map_edit::geometry::Facing { axis: 0, sign: 1. }]
+        );
+        assert!(sides.iter().filter(|m| m.as_str() == "wood/a").count() == 5);
+        assert_eq!(world.surfaces.len(), 6);
+        for surface in &world.surfaces {
+            assert!(surface.vertices.iter().all(|v| v.uv.is_finite()));
+        }
+        assert_eq!(glows.len(), 1);
+        let (bounds, facing, light) = glows[0];
+        assert_eq!(facing, hl2_map_edit::geometry::Facing { axis: 0, sign: 1. });
+        assert!((light - 0.5).abs() < 1e-6);
+        assert!((bounds.max - boxed.max).length() < 1e-4);
+    }
 }

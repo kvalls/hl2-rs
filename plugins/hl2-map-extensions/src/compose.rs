@@ -31,6 +31,7 @@ pub(crate) fn apply(
     ext: &MapExtension,
     catalog: &Catalog,
     world: &mut World,
+    glows: &mut Vec<crate::fixtures::Glow>,
 ) -> (usize, Vec<String>, Vec<Leaf>) {
     let (removed, mut problems) = crate::props::remove(ext, world);
     let mut cut = Vec::new();
@@ -38,7 +39,7 @@ pub(crate) fn apply(
     let buildings = ext.buildings.iter();
     let edits = buildings
         .filter_map(|b| Some((crate::lower::building(b, catalog).ok()?, b.pose)))
-        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose))
+        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose, glows))
         .sum::<usize>();
     let file = ext.stem();
     problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
@@ -52,6 +53,7 @@ fn apply_building(
     (world, leaves): (&mut World, &mut Vec<Leaf>),
     problems: &mut Vec<String>,
     pose: Option<[f32; 3]>,
+    glows: &mut Vec<crate::fixtures::Glow>,
 ) -> usize {
     let Some(kit) = catalog.room(&building.kit) else {
         return 0;
@@ -112,7 +114,7 @@ fn apply_building(
             holes: &c.holes,
         })
         .collect();
-    edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
+    edits += crate::building::build(building, (kit, catalog), &facades, leaves, world, glows);
     // The rooms read the map's leaf data outside the building's first opening.
     let anchor = cuts
         .first()
