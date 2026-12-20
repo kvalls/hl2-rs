@@ -1,5 +1,15 @@
 # STATUS
 
+Station extensions (2026-12-20). On macOS the packaged d1_trainstation_02
+loads the faceted bay room, both wedge-cut arches and fixed prop lighting.
+Check with `map_check.py --plain --shot --see bay_room bay_arch.0 square_arch.0`
+in the map extension skill. Use `ent_fire bay_arch_0_glass_4 Break` to remove
+only the centre pane. A temporary standalone map file timed out without
+its catalogue layout. The reference run succeeded with maps and entities
+together. The original floor-level ladder probe was too dark, so the ladder
+descriptor samples 88 units above its origin. Windows and ordinary play
+through the new rooms **not tested**.
+
 `sv_infinite_aux_power` cheat cvar (2026-12-20): registered `sv_infinite_aux_power [0|1]` in `hl2-ui` (gated on `sv_cheats 1`, reset on `sv_cheats 0`) and wired it through `hl2-bevy` and `hl2-simulation` (`SuitPower`, `PlayerFlashlight`, Episode Two battery recharge) per `game/server/hl2/hl2_player.cpp`. Focused `hl2-simulation` and `hl2-ui` tests (`cvars.golden` updated) and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.
 
 Plugin cvar queries and `debug_geometry` (2026-12-20): `hl2_ui::extensions::Extensions` now stores ephemeral per-instance `session_values`, and `hl2-debug` registers `Spec::value` getters for `debug_geometry`, `background_blur_opacity`, `chat_mode`, and `background_force_default_blur`, so `incrementvar`, `toggle`, and `bindtoggle` work on `debug_geometry` (0..=2). Focused `hl2-ui` and `hl2-debug` tests and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.

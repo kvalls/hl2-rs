@@ -12,6 +12,7 @@ mod tests;
 
 use glam::{Vec2, Vec3};
 use lights::Light;
+use modkit_core::lighting::CUBE_AXES;
 use modkit_core::world_extension::ModelShapes;
 use modkit_core::{Surface, World};
 use page::{Normals, Slot, Texel};
@@ -50,6 +51,8 @@ const KEPT: usize = 4;
 pub(crate) struct Baked {
     new: Vec<Texel>,
     old: Vec<relight::Patch>,
+    /// Relative to the first entity of this file, like the new texels.
+    models: Vec<(usize, [Vec3; 6])>,
 }
 
 /// The last bakes, so that a map made again from the same files is not lit again: a change to
@@ -96,6 +99,12 @@ pub(crate) fn light(
     }
     let texels = slots.iter().map(Slot::texels).sum();
     let light = cache.get(key, texels, || solve(world, models, &slots, before));
+    world.model_ambient.extend(
+        light
+            .models
+            .iter()
+            .map(|&(i, cube)| (before.count.1 + i, cube)),
+    );
     let places: Vec<_> = light.old.iter().map(|p| shelf.place(p.texels)).collect();
     let mut pages = shelf.blank();
     let base = world.lightmaps.len();
@@ -160,7 +169,31 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
     }
     let plain: Vec<Vec3> = light.iter().map(|t| t[0]).collect();
     let old = relight::changed(world, (before, &props), &gather, &plain);
-    Baked { new: light, old }
+    let models = world.entities[before.count.1..]
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if !matches!(e.class(), "prop_dynamic" | "prop_dynamic_override")
+                || e.get("parentname").is_some()
+                || e.get("lightingorigin").is_some()
+            {
+                return None;
+            }
+            let height = e
+                .get("_lightingheight")
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|h| h.is_finite())
+                .unwrap_or(0.);
+            gather
+                .ambient(e.origin() + Vec3::Z * height, &plain)
+                .map(|cube| (i, cube))
+        })
+        .collect();
+    Baked {
+        new: light,
+        old,
+        models,
+    }
 }
 
 /// Runs `work` on every item on all cores; the results keep the items' order.
@@ -232,6 +265,25 @@ impl Gather<'_> {
         parts.sort_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
         let points = parts.into_iter().map(at);
         points.filter(|p| !self.scene.buried(*p)).collect()
+    }
+
+    /// A fixture pivot can sit on a wall or the floor. Sample just clear of
+    /// that surface, using the same shadow and bounce paths as the room.
+    fn ambient(&self, origin: Vec3, plain: &[Vec3]) -> Option<[Vec3; 6]> {
+        let mut point = origin;
+        for axis in CUBE_AXES {
+            if self.scene.buried(origin + axis) {
+                point -= axis;
+            }
+        }
+        if self.scene.buried(point) {
+            return None;
+        }
+        Some(CUBE_AXES.map(|axis| {
+            let normals = [axis; 4];
+            let lit = self.gather(&[point], &normals);
+            self.finish(&lit, &normals, plain)[0]
+        }))
     }
 
     /// The light of a texel with these points.

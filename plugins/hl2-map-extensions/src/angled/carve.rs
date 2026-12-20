@@ -75,7 +75,7 @@ fn subtract_one(world: &World, index: usize, volume: &Volume) -> Option<Vec<Piec
     }
     let materials = world.brush_side_materials.get(index).map(Vec::as_slice);
     let original = original_piece(brush, materials);
-    let pieces = carve(original, volume.planes)?;
+    let pieces = carve(original, volume)?;
     let finished = pieces.into_iter().filter_map(finish_piece).collect();
     Some(finished)
 }
@@ -128,10 +128,19 @@ fn original_piece(brush: &Brush, materials: Option<&[String]>) -> Piece {
     }
 }
 
-fn carve(original: Piece, volume_planes: &[Plane]) -> Option<Vec<Piece>> {
+fn carve(original: Piece, volume: &Volume) -> Option<Vec<Piece>> {
+    let volume_planes = volume.planes;
+    // polygon_brush puts its perimeter in winding order, followed by the two
+    // ends. Split off the ends first so the joints stop at floor and ceiling.
+    let (rim, cuts) = if volume_planes.len() > 6 {
+        volume_planes.split_at(volume_planes.len() - 2)
+    } else {
+        (&[][..], volume_planes)
+    };
     let mut rest = original;
     let mut pieces = Vec::new();
-    for &plane in volume_planes {
+    let border = arch_border(rim, volume.corners);
+    for &plane in cuts.iter().chain(&border) {
         let points = vertices_of(&rest.planes);
         if points.is_empty() {
             return None;
@@ -153,10 +162,69 @@ fn carve(original: Piece, volume_planes: &[Plane]) -> Option<Vec<Piece>> {
         }
         rest = clipped(&rest, plane);
     }
-    if !has_volume(&vertices_of(&rest.planes)) {
+    if !rim.is_empty() {
+        let mut intersection = rest.planes.clone();
+        intersection.extend_from_slice(rim);
+        if !has_volume(&vertices_of(&intersection)) {
+            return None;
+        }
+        pieces.extend(mitres(&rest, rim));
+    } else if !has_volume(&vertices_of(&rest.planes)) {
         return None;
     }
     Some(pieces)
+}
+
+/// Keep the wedge joints local to the window. A vertical arch starts with
+/// the sill and has a jamb on each side. A horizontal room has no sill.
+fn arch_border(rim: &[Plane], points: &[Vec3]) -> Vec<Plane> {
+    if rim.first().is_none_or(|p| p.normal.z > -0.9999) {
+        return Vec::new();
+    }
+    let side = rim[1].normal;
+    [Vec3::Z, Vec3::NEG_Z, side, -side]
+        .map(|normal| {
+            let distance = points
+                .iter()
+                .map(|p| normal.dot(*p))
+                .fold(f32::NEG_INFINITY, f32::max);
+            Plane {
+                normal,
+                distance: distance + 16.,
+            }
+        })
+        .to_vec()
+}
+
+/// Divide the outside of a convex polygon at the angle bisectors. Each
+/// adjacent pair uses the same joint plane with opposite signs.
+fn mitres(slab: &Piece, rim: &[Plane]) -> Vec<Piece> {
+    let mut parts = Vec::new();
+    let points = vertices_of(&slab.planes);
+    for (i, &edge) in rim.iter().enumerate() {
+        if heights(&points, &edge).1 <= EPS {
+            continue;
+        }
+        let mut part = clipped(
+            slab,
+            Plane {
+                normal: -edge.normal,
+                distance: -edge.distance,
+            },
+        );
+        for j in [(i + rim.len() - 1) % rim.len(), (i + 1) % rim.len()] {
+            let delta = rim[j].normal - edge.normal;
+            part = clipped(
+                &part,
+                Plane {
+                    normal: delta.normalize(),
+                    distance: (rim[j].distance - edge.distance) / delta.length(),
+                },
+            );
+        }
+        parts.push(part);
+    }
+    parts
 }
 
 fn clipped(piece: &Piece, plane: Plane) -> Piece {

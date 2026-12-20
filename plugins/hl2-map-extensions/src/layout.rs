@@ -114,6 +114,9 @@ pub struct Room {
     pub id: String,
     #[serde(default)]
     pub partitions: Vec<crate::partitions::Partition>,
+    /// Counterclockwise convex footprint in the same coordinates as min and max.
+    #[serde(default)]
+    pub outline: Vec<[f32; 2]>,
     pub min: [f32; 2],
     pub max: [f32; 2],
     #[serde(default)]

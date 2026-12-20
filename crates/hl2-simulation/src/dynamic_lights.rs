@@ -30,6 +30,8 @@ struct Light {
     cone: DynamicCone,
     /// m_ActualFlags (spawnflags): TurnOn restores them, TurnOff lights nothing.
     flags: u32,
+    /// A counterpart of a compiled light, for models without a baked sample.
+    baked: bool,
     on: bool,
     target: Option<usize>,
     next_think: Option<f64>,
@@ -82,6 +84,7 @@ impl DynamicLights {
             self.lights.insert(
                 id,
                 Light {
+                    baked: e.get("_baked") == Some("1"),
                     color,
                     exponent: exponent as i8,
                     radius: number(e, "distance", 0.),
@@ -136,10 +139,19 @@ impl DynamicLights {
         origin: impl Fn(usize) -> Option<Vec3>,
         floor: f32,
     ) -> Vec<WorldLight> {
+        self.collect_lights(origin, floor, |_| true).collect()
+    }
+
+    fn collect_lights<'a>(
+        &'a self,
+        origin: impl Fn(usize) -> Option<Vec3> + 'a,
+        floor: f32,
+        include: impl Fn(bool) -> bool + 'a,
+    ) -> impl Iterator<Item = WorldLight> + 'a {
         self.lights
             .iter()
-            .filter(|(_, l)| l.on && l.flags & NO_MODEL_ILLUMINATION == 0)
-            .filter_map(|(&id, l)| {
+            .filter(move |(_, l)| l.on && l.flags & NO_MODEL_ILLUMINATION == 0 && include(l.baked))
+            .filter_map(move |(&id, l)| {
                 let light = DynamicLight {
                     origin: origin(id)?,
                     radius: l.radius,
@@ -149,7 +161,6 @@ impl DynamicLights {
                 };
                 Some(light.spot_light(floor, l.cone))
             })
-            .collect()
     }
 }
 
@@ -171,10 +182,18 @@ impl crate::entities::Scene {
             .think(self.time, |id| live_origin(states, id));
     }
 
-    /// The model lights of the map's light_dynamic entities ([`DynamicLights::model_lights`]).
-    pub fn dynamic_model_lights(&self, floor: f32) -> Vec<WorldLight> {
-        self.dynamic_lights
-            .model_lights(|id| live_origin(&self.states, id), floor)
+    /// Append ordinary lights before those already in baked samples.
+    /// Returns the length of the prefix to use with those samples.
+    pub fn append_model_lights(&self, lights: &mut Vec<WorldLight>, floor: f32) -> usize {
+        let origin = |id| live_origin(&self.states, id);
+        let collect = |baked| {
+            self.dynamic_lights
+                .collect_lights(origin, floor, move |b| b == baked)
+        };
+        lights.extend(collect(false));
+        let end = lights.len();
+        lights.extend(collect(true));
+        end
     }
 }
 
@@ -218,6 +237,22 @@ mod tests {
             entities,
             ..World::default()
         }
+    }
+
+    #[test]
+    fn compiled_counterparts_only_light_models_without_a_bake() {
+        let mut map = world();
+        map.entities.push(entity(&[
+            ("classname", "light_dynamic"),
+            ("_baked", "1"),
+            ("distance", "100"),
+        ]));
+        let mut lights = DynamicLights::default();
+        lights.spawn(&map, 0.);
+        let origin = |_| Some(Vec3::ZERO);
+        assert_eq!(lights.model_lights(origin, 1.).len(), 2);
+        assert_eq!(lights.collect_lights(origin, 1., |b| !b).count(), 1);
+        assert_eq!(lights.collect_lights(origin, 1., |b| b).count(), 1);
     }
 
     #[test]

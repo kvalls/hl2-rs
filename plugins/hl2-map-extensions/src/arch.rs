@@ -13,7 +13,7 @@ const DEPTH: f32 = 4.;
 /// The trim band, jambs, bars and sill width in the opening's plane.
 const BAR: f32 = 1.5;
 /// Straight segments of the arch.
-const SEGMENTS: usize = 16;
+const SEGMENTS: usize = 8;
 const ROWS: usize = 3;
 const COLUMNS: usize = 3;
 
@@ -25,26 +25,30 @@ fn height_at(x: f32, size: Vec2, rise: f32) -> f32 {
 
 /// The x of arch sample `k`, from the left edge.
 fn sample(k: usize, size: Vec2) -> f32 {
-    -size.x / 2. + size.x * k as f32 / SEGMENTS as f32
+    let angle = (k as f32 / SEGMENTS as f32 - 0.5) * std::f32::consts::PI;
+    0.5 * size.x * angle.sin()
 }
 
-/// The outline above the arch's chords, within the opening's rectangle, counterclockwise
-/// from its top right.
-pub(crate) fn cap_outline(size: Vec2, rise: f32) -> Vec<Vec2> {
-    let mut points = vec![
-        Vec2::new(size.x / 2., size.y / 2.),
-        Vec2::new(-size.x / 2., size.y / 2.),
-    ];
-    for k in 0..=SEGMENTS {
-        let x = sample(k, size);
-        points.push(Vec2::new(x, height_at(x, size, rise)));
-    }
-    points
+/// One convex piece above each chord. A single polygon over the crown
+/// would be concave and touch itself in the middle.
+pub(crate) fn caps(size: Vec2, rise: f32) -> impl Iterator<Item = [Vec2; 4]> {
+    (0..SEGMENTS).map(move |i| {
+        let (a, b) = (sample(i, size), sample(i + 1, size));
+        let top = size.y / 2.;
+        [
+            Vec2::new(a, height_at(a, size, rise)),
+            Vec2::new(b, height_at(b, size, rise)),
+            Vec2::new(b, top),
+            Vec2::new(a, top),
+        ]
+    })
 }
 
 /// The height at `x` of the straight segment over it, the arch as its chords.
 fn chord_at(x: f32, size: Vec2, rise: f32) -> f32 {
-    let t = ((x / size.x + 0.5) * SEGMENTS as f32).clamp(0., SEGMENTS as f32 - 1.);
+    let angle = (2. * x / size.x).clamp(-1., 1.).asin();
+    let t =
+        ((angle / std::f32::consts::PI + 0.5) * SEGMENTS as f32).clamp(0., SEGMENTS as f32 - 1.);
     let k = t.floor() as usize;
     let (x0, x1) = (sample(k, size), sample(k + 1, size));
     let (y0, y1) = (height_at(x0, size, rise), height_at(x1, size, rise));
@@ -144,7 +148,13 @@ impl Trim<'_> {
 
     /// A convex solid of `points` (u, z) from `depth.0` to `depth.1` across the facing axis,
     /// in the trim panel, with a face on each side.
-    fn prism(&self, world: &mut World, points: &[Vec2], depth: (f32, f32)) -> bool {
+    fn prism(
+        &self,
+        world: &mut World,
+        points: &[Vec2],
+        depth: (f32, f32),
+        exposed: &[usize],
+    ) -> bool {
         let Some(brush) = polygon_brush(points, depth, self.facing, self.centre, SOLID) else {
             return false;
         };
@@ -153,8 +163,21 @@ impl Trim<'_> {
         let eh = Vec3::AXES[self.facing.tangents().0];
         let outline =
             |d: f32| -> Vec<Vec3> { points.iter().map(|p| self.place(p.x, p.y, d)).collect() };
-        push_face(world, &outline(depth.1), ea, eh, self.panel);
-        push_face(world, &outline(depth.0), -ea, eh, self.panel);
+        let (near, far) = (outline(depth.0), outline(depth.1));
+        push_face(world, &far, ea, eh, self.panel);
+        push_face(world, &near, -ea, eh, self.panel);
+        for &i in exposed {
+            let j = (i + 1) % points.len();
+            let edge = points[j] - points[i];
+            let normal = eh * edge.y - Vec3::Z * edge.x;
+            push_face(
+                world,
+                &[near[i], near[j], far[j], far[i]],
+                normal,
+                ea,
+                self.panel,
+            );
+        }
         true
     }
 
@@ -171,7 +194,7 @@ impl Trim<'_> {
             Vec2::new(x1, y1 - BAR),
             Vec2::new(x1, y1),
         ];
-        self.prism(world, &points, self.span)
+        self.prism(world, &points, self.span, &[1])
     }
 
     /// A solid trim bar in the opening's local horizontal span and height span.
@@ -207,7 +230,12 @@ impl Trim<'_> {
         let bottom = -self.size.y / 2. + BAR;
         let mut points = vec![Vec2::new(x0, bottom), Vec2::new(x1, bottom)];
         points.extend(self.top_points(x0, x1));
-        self.prism(world, &points, (-DEPTH / 2., DEPTH / 2.))
+        self.prism(
+            world,
+            &points,
+            (-DEPTH / 2., DEPTH / 2.),
+            &[1, points.len() - 1],
+        )
     }
 
     /// The glass cells, each a convex outline (u, z) from the bottom row up; the upper row
@@ -219,12 +247,9 @@ impl Trim<'_> {
         let columns: Vec<[f32; 2]> = (0..COLUMNS)
             .map(|c| {
                 let x0 = left + width * c as f32;
-                let inset = if c == 0 || c == COLUMNS - 1 {
-                    0.
-                } else {
-                    BAR / 2.
-                };
-                [x0 + inset, x0 + width - inset]
+                let left_inset = if c == 0 { 0. } else { BAR / 2. };
+                let right_inset = if c + 1 == COLUMNS { 0. } else { BAR / 2. };
+                [x0 + left_inset, x0 + width - right_inset]
             })
             .collect();
         let rows: Vec<[f32; 2]> = (0..ROWS)
@@ -452,7 +477,27 @@ mod tests {
         let mut world = World::default();
         let facing = Facing { axis: 1, sign: -1. };
         let centre = Vec3::new(100., 200., 300.);
-        let cells = build(&mut world, centre, facing, SIZE, RISE, &panel(), (-8., 8.));
+        let cells = build(
+            &mut world,
+            centre,
+            facing,
+            SIZE,
+            RISE,
+            &panel(),
+            (192., 208.),
+        );
+        let underside = world
+            .surfaces
+            .iter()
+            .filter(|s| {
+                s.vertices[0].normal.z < 0.
+                    && s.vertices.iter().any(|v| v.position.y == 192.)
+                    && s.vertices.iter().any(|v| v.position.y == 208.)
+            })
+            .count();
+        assert_eq!(underside, SEGMENTS);
+        assert!((cells[3][0].y - cells[0][2].y - BAR).abs() < 1e-4);
+        assert!((cells[1][0].x - cells[0][1].x - BAR).abs() < 1e-4);
         assert_eq!(cells.len(), 9);
         assert!(world.brushes.len() > SEGMENTS);
         assert_eq!(world.brush_side_materials.len(), world.brushes.len());

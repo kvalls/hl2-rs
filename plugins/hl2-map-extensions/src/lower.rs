@@ -444,6 +444,7 @@ fn lower_room(
         .map_err(|e| format!("{path}/partitions/{i}: {e}"))?;
     }
     Ok(plan::Room {
+        outline: crate::building::outline::checked(room).map_err(|e| format!("{path}: {e}"))?,
         partitions: room.partitions.clone(),
         id: room.id.clone(),
         min: room.min,

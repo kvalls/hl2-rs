@@ -118,10 +118,11 @@ impl Version {
         // Wound back: `Gameplay::insert_brush_entity` takes a model as decoded.
         crate::assets::render_winding(models.values_mut().flat_map(|m| &mut m.surfaces));
         let entities = world.entities.split_off(base.entities);
-        let entities = entities.into_iter().map(|entity| {
+        let entities = entities.into_iter().enumerate().map(|(i, entity)| {
             let model = entity.get("model").and_then(|m| m.strip_prefix('*'));
             let model = model.and_then(|id| id.parse::<usize>().ok());
             Added {
+                ambient: world.model_ambient.remove(&(base.entities + i)),
                 brush: model.and_then(|id| models.remove(&id)),
                 instance: None,
                 entity,

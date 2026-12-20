@@ -6,6 +6,7 @@
   "game": "hl2",
   "map": "d1_trainstation_02",
   "descriptors": [
+    { "id": "dome.bay", "use": "dome", "light": { "brightness": 90, "fifty_percent": 90, "zero_percent": 240 } },
     { "id": "table.plain", "kind": "fixture", "entities": ["table.chess.model"] },
     // The TV on a wall: a thin black box with a shining picture in front.
     { 
@@ -328,27 +329,28 @@
     {
       "building_id": "square_bay",
       "kit": "room.basic",
-      "pose": [-1040, -1296, 22.5],
+      "pose": [-1040, -1296, 11.25],
       "facades": [{
         "facade_id": "bay_arch", "corner": [-96, 56, 64], "facing": 180,
-        "width": 112, "height": 128, "thickness": 28,
+        "width": 112, "height": 128, "thickness": 20,
         "openings": [
-          { "opening": "glass.window", "x": 25, "y": 32, "width": 62, "height": 80,
-            "depth": 10, "arch": { "rise": 12, "panel": "trim.station" }, "to": "bay_room" }
+          { "opening": "glass.window", "x": 26, "y": 32, "width": 58, "height": 80,
+            "depth": 7, "arch": { "rise": 12, "panel": "trim.station" }, "to": "bay_room" }
         ]
       }],
       "storeys": [{
         "storey_id": "bay", "z": [64, 184],
         "rooms": [{
-          "room_id": "bay_room", "min": [-68, -56], "max": [60, 56],
-          "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster" },
-          "partitions": [
-            { "from": [0, 21], "to": [24, 0], "panel": "wall.indoor.plaster" },
-            { "from": [104, 0], "to": [128, 24], "panel": "wall.indoor.plaster" },
-            { "from": [128, 88], "to": [104, 112], "panel": "wall.indoor.plaster" },
-            { "from": [24, 112], "to": [0, 91], "panel": "wall.indoor.plaster" }
+          "room_id": "bay_room", "min": [-76, -78.3], "max": [78.3, 78.3],
+          "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster", "thickness": 0 },
+          // Follow the bay's facets 16 units inside the brick, with one flat window reveal.
+          "outline": [
+            [-76,-31], [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
+            [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
+            [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
+            [-15.6,78.3], [-44.4,66.4], [-66.4,44.4], [-76,31]
           ],
-          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+          "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
         }]
       }]
     }
@@ -429,6 +431,7 @@
 
   LAMPS AND FURNITURE ("fixtures" of a floor, ceiling or wall; on a wall they face into the room)
     lamp.ceiling.dome    for ceilings
+    dome.bay             the same dome with less light for a small room
     lamp.wall.cage       for walls
     lamp.wall.cage.dim   for walls, dim and warm
     stove.sauna          for floors: an iron stove with a weak fire glow; 15 from the wall behind it
@@ -505,6 +508,8 @@
       "style"       the building's
       "rooms"       none
         "room_id", "min", "max"   required
+        "outline"                 optional convex list of [x,y] corners counterclockwise, spanning min to max
+                                  in building coordinates. Put openings on straight spans of the four named sides.
         "style"                   the storey's
         "floor", "ceiling"        { "panel": the style's, "fixtures": none }
         "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"

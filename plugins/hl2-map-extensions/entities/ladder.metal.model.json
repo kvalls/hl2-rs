@@ -2,6 +2,6 @@
   "id": "ladder.metal.model",
   "kind": "entity",
   "classname": "prop_dynamic",
-  "keyvalues": { "model": "models/props_c17/metalladder002.mdl", "solid": "0", "disableshadows": "1" },
+  "keyvalues": { "model": "models/props_c17/metalladder002.mdl", "solid": "0", "disableshadows": "1", "_lightingheight": "88" },
   "offset": [1, 0, 0]
 }

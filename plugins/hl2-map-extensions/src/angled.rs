@@ -124,9 +124,6 @@ impl Pose {
                 p
             });
             let outside = triangle_minus_planes(local, planes);
-            if outside.is_empty() {
-                continue;
-            }
             keep.extend_from_slice(&face.indices[start..3 * n]);
             start = 3 * n + 3;
             for mut tri in outside {

@@ -2,6 +2,23 @@
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Fixed prop lighting. Gather six directions at each unparented decorative prop
+with the room solver and its settled lightmaps. Carry these ambient cubes by
+entity through live swaps. Use the baked result instead of the original map
+sample and duplicate model lights. Check a relit prop and the station bathroom,
+sauna and attic ladder in a separate game.
+
+Bay room. Use the installed wall facets to orient the opening. A convex
+counterclockwise room outline should define the cut, collision, walls and
+slabs together. Keep rectangular rooms on their existing path. Test corners,
+the arched lintel and exterior and interior views before a live swap.
+
+The studied arch on d1_trainstation_05 divides a semicircle into eight
+chords. The d1_canals_02 tunnel uses angled joints between adjacent wedges.
+Sample the station window ellipse at equal angles, bisect neighbouring
+face normals and stop the splits at a 16-unit border. The trim stays solid.
+Each of the nine glass cells has its own breakable brush model.
+
 Angled entrances (2026-12-20). Give a building an optional local XY origin and
 yaw. Cut the matching oriented volumes from map solids and visible triangles,
 then transform only new construction before baking. Keep the existing axial

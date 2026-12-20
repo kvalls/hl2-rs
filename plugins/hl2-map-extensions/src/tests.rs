@@ -573,6 +573,13 @@ fn room_fixtures_are_placed_and_light_is_baked() {
     assert_eq!(props[0].get("origin"), Some("-116 64 256"));
     assert_eq!(props[1].get("origin"), Some("-166 0 64"));
     assert_eq!(props[1].get("angles"), Some("0 90 0"));
+    assert_eq!(world.model_ambient.len(), 2);
+    for (&id, cube) in &world.model_ambient {
+        assert_eq!(world.entities[id].class(), "prop_dynamic");
+        assert!(cube.iter().all(|c| c.is_finite()));
+        assert!(cube.iter().any(|c| c.max_element() > 0.));
+        assert!(cube.iter().any(|c| *c != cube[0]));
+    }
     let lights = |class: &str| world.entities.iter().filter(|e| e.class() == class).count();
     assert_eq!((lights("light"), lights("light_dynamic")), (2, 2));
     let page = world.lightmaps.len() - 1;

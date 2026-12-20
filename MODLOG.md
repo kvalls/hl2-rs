@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-20 — Station bay, arched openings and lighting on fixed models
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode deepseek-v4.1-flash-free reached its free limit before producing edits.
+- Changed — A convex room outline drives the cut, slabs and walls. The station bay follows the brick facets about 16 units in, with a flat reveal. Arches use eight chords, bounded wedge joints, convex caps and a solid frame around nine independent panes. The bay uses a dimmer variant of the dome fixture.
+- Why — A rectangular cut and four partitions left gaps behind the bay. The window was offset across two facets. An early interior view also showed sky through the unlined underside of the arch.
+- Lighting — Fixed models take a six-direction sample from the room bake. The optional entity key `_lightingheight` moves the sample vertically from the pivot. Ordinary dynamic lights and the flashlight remain active. Compiled lamps' model-only counterparts skip these samples. Live swaps remap samples to the new entity ids.
+- Tested on macOS — `cargo test --locked -p hl2-map-extensions`, focused host lighting, swap and simulation light tests, plugin selection checks, packaged station captures from the street, above and inside the bay, paired bathroom views and sauna and ladder views with and without flashlight. Used the Break input on glass cells 4 and 6.
+- Result — The bathroom fixtures and bucket take the room colour, the bay window covers the painted opening, and the frame survives individual panes breaking. One earlier packaged load took 8251 ms off-thread and 24.6 ms in game on the M1 Pro. Different geometry and host load preclude a performance comparison.
+- Not tested — Windows, a full playthrough, weapon damage on each pane or matched frame timing. Each model uses one cube, so a long ladder does not have a separate sample at each rung.
+- Next — Check the shallow arch and bay sightlines during ordinary play.
+
 ## 2026-12-20 — Add sv_infinite_aux_power cheat cvar
 
 - Agent/model: Antigravity (Gemini Carbon, High).

@@ -66,8 +66,14 @@ fn apply_building(
         .facades
         .iter()
         .any(|f| f.placed.iter().any(|slot| slot.choices.arch.is_some()));
-    let transform =
-        (pose.is_some() || arched).then(|| crate::angled::Pose::new(pose.unwrap_or([0.; 3])));
+    let transform = (pose.is_some()
+        || arched
+        || building
+            .storeys
+            .iter()
+            .flat_map(|s| &s.rooms)
+            .any(|r| !r.outline.is_empty()))
+    .then(|| crate::angled::Pose::new(pose.unwrap_or([0.; 3])));
     let start = if let Some(pose) = &transform {
         edits += carve_building(building, pose, world, problems);
         Some(crate::angled::Start::new(world, leaves))
@@ -140,7 +146,7 @@ fn carve_building(
     problems: &mut Vec<String>,
 ) -> usize {
     let mut edits = 0;
-    for mut room in crate::building::rooms(building) {
+    for (mut room, outline) in crate::building::volumes(building) {
         if let Some(lower) = building
             .storeys
             .iter()
@@ -149,7 +155,9 @@ fn carve_building(
         {
             room.min.z = lower.ceiling;
         }
-        edits += pose.carve(world, &room.brush(SOLID));
+        if let Some(volume) = crate::building::outline::volume(room, outline) {
+            edits += pose.carve(world, &volume);
+        }
     }
     for facade in &building.facades {
         let cut = Cut::of(facade);

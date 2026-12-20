@@ -203,6 +203,7 @@ impl Gameplay {
     ) -> Result<[usize; 3], String> {
         let gone: Vec<usize> = new.lineup.gone.iter().map(|&i| before[i]).collect();
         for &id in &gone {
+            Arc::make_mut(&mut self.world).model_ambient.remove(&id);
             self.scene.remove_now(id);
             physics.remove_brush_entity(id);
             let state = &self.scene.states[id];
@@ -228,6 +229,11 @@ impl Gameplay {
                     id
                 }
             };
+            if let Some(cube) = added.ambient {
+                Arc::make_mut(&mut self.world)
+                    .model_ambient
+                    .insert(id, cube);
+            }
             live.push(id);
             spawned.push(id);
         }

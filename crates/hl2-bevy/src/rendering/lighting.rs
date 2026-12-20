@@ -353,6 +353,7 @@ struct LightingContext<'a> {
     sim: &'a crate::simulation::Simulation,
     data: &'a modkit_core::lighting::LightingData,
     elights: &'a [modkit_core::lighting::WorldLight],
+    unbaked: usize,
     cubemaps: Option<&'a super::cubemaps::ModelCubemaps>,
     beam: crate::flashlight::ViewmodelLight,
     view: Mat4,
@@ -396,13 +397,16 @@ pub fn present_lighting(
     let mut elights = effects
         .as_deref()
         .map_or_else(Vec::new, |e| e.elights(data_arc.dynamic_minlight));
-    elights.extend(game.scene.dynamic_model_lights(data_arc.dynamic_minlight));
+    let unbaked = game
+        .scene
+        .append_model_lights(&mut elights, data_arc.dynamic_minlight);
     let (yaw, pitch) = sim.view_angles();
     let ctx = LightingContext {
         game: &game,
         sim: &sim,
         data: data_arc,
         elights: &elights,
+        unbaked,
         cubemaps: cubemaps.as_deref(),
         beam: crate::flashlight::ViewmodelLight::from_light(flashlight.light()),
         view: viewmodel_basis(sim.view_origin(), yaw, pitch),
@@ -446,11 +450,13 @@ fn present_draw_lighting(
     let Some(origin) = resolve_lighting_origin(ctx, lit, illumination) else {
         return;
     };
-    let lit_dynamic = !ctx.elights.is_empty()
-        && ctx
-            .elights
-            .iter()
-            .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
+    let ambient = lit
+        .entity
+        .and_then(|id| ctx.game.world.model_ambient.get(&id));
+    let lights = ambient.map_or(ctx.elights, |_| &ctx.elights[..ctx.unbaked]);
+    let lit_dynamic = lights
+        .iter()
+        .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
     let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
     let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4;
     if lit.entity.is_some() && same_light {
@@ -492,6 +498,7 @@ fn present_draw_lighting(
         ctx,
         lit,
         (&current, origin, cell_center_ok, lit_dynamic, same_light),
+        ambient,
         illumination,
         cache,
     );
@@ -593,6 +600,7 @@ fn compute_draw_uniform(
         bool,
         bool,
     ),
+    ambient: Option<&[glam::Vec3; 6]>,
     illumination: modkit_core::lighting::ModelIllumination,
     cache: &mut StaticLightCache,
 ) -> ModelLighting {
@@ -601,7 +609,18 @@ fn compute_draw_uniform(
         uniform.basis = ctx.view;
         return uniform;
     }
-    let state = if lit_dynamic {
+    let state = if let Some(&cube) = ambient {
+        cache.scratch.ambient = cube;
+        cache.scratch.lights.clear();
+        cache.scratch.sources.clear();
+        cache.scratch.importance.clear();
+        if lit_dynamic {
+            for light in &ctx.elights[..ctx.unbaked] {
+                ctx.data.add_dynamic(&mut cache.scratch, origin, light);
+            }
+        }
+        &cache.scratch
+    } else if lit_dynamic {
         cache.dynamic_state(
             ctx.data,
             lit.entity,

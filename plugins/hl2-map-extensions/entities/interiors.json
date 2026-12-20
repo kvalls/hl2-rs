@@ -15,7 +15,7 @@
     {"id": "ceiling.plaster.worn", "use": "panel", "material": "plaster/plasterceiling003a"},
     {"id": "clock.wall", "use": "decor", "model": "models/props_trainstation/trainstation_clock001.mdl", "offset": [0, 0, 0.6], "keyvalues": {"modelscale": "0.25"}},
     {"id": "couch", "use": "prop", "model": "models/props_interiors/furniture_couch01a.mdl", "offset": [0, 21.6, 22]},
-    {"id": "doll.hula", "use": "decor", "model": "models/props_lab/huladoll.mdl", "offset": [0, 0.3, 9]},
+    {"id": "doll.hula", "use": "decor", "model": "models/props_lab/huladoll.mdl", "offset": [0, 0.3, 9], "keyvalues": {"_lightingheight": "5"}},
     {"id": "drawers", "use": "prop", "model": "models/props_interiors/furniture_cabinetdrawer01a.mdl", "offset": [0, 29.3, 12]},
     {"id": "floor.tile", "use": "panel", "material": "tile/tilefloor011a"},
     {"id": "glow.screen", "kind": "fixture", "light": {"color": [165, 200, 255], "brightness": 70, "fifty_percent": 110, "zero_percent": 340, "offset": [0, 0, 30]}},

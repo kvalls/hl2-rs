@@ -29,6 +29,7 @@ pub(crate) struct Added {
     /// Its brush model, wound as a decoded map's.
     pub(crate) brush: Option<BrushModel>,
     pub(crate) instance: Option<ModelInstance>,
+    pub(crate) ambient: Option<[glam::Vec3; 6]>,
 }
 
 impl Added {
@@ -40,7 +41,7 @@ impl Added {
             .filter(|(k, v)| !(k.eq_ignore_ascii_case("model") && v.starts_with('*')))
             .collect();
         let brush = self.brush.as_ref().map(|b| (&b.surfaces, &b.brushes));
-        format!("{own:?}{brush:?}")
+        format!("{own:?}{brush:?}{:?}", self.ambient)
     }
 }
 
@@ -121,7 +122,19 @@ mod tests {
                 maxs,
             }),
             instance: None,
+            ambient: None,
         }
+    }
+
+    #[test]
+    fn only_relit_models_need_new_draws() {
+        let mut prop = added(&[("classname", "prop_dynamic")], 0.);
+        prop.ambient = Some([glam::Vec3::ONE; 6]);
+        let old = [prop.clone(), prop.clone()];
+        prop.ambient.as_mut().unwrap()[4].x = 0.5;
+        let result = line_up(&old, &[old[0].clone(), prop], &[]);
+        assert_eq!(result.kept, [Some(0), None]);
+        assert_eq!(result.gone, [1]);
     }
 
     /// A door in a new place keeps its entity though its model has another number; a resized

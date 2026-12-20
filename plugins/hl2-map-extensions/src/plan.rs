@@ -42,6 +42,7 @@ pub struct Storey {
 
 /// A room's footprint `[x, y]`, panels and fixtures.
 pub struct Room {
+    pub outline: Vec<glam::Vec2>,
     pub partitions: Vec<crate::partitions::Partition>,
     pub id: String,
     pub min: [f32; 2],

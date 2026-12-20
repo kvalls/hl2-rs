@@ -182,6 +182,7 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
         ]),
         entity(&[
             ("classname", "light_dynamic".to_owned()),
+            ("_baked", "1".to_owned()),
             ("targetname", format!("{name}_dynamic")),
             ("origin", at),
             ("_light", format!("{r} {g} {b} 255")),

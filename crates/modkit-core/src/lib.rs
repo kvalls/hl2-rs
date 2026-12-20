@@ -193,6 +193,9 @@ pub struct World {
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,
+    /// Fixed model lighting in linear Source cube order, keyed by entity.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_ambient: std::collections::BTreeMap<usize, [Vec3; 6]>,
     /// World-space probe overrides keyed by the BSP static-prop ordinal. Static props
     /// occupy the initial slots of model_instances when the loader batches geometry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
