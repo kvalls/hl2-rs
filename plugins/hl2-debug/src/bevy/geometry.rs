@@ -97,12 +97,9 @@ impl Geometry {
         details
     }
 
-    /// `debug_geometry [mode]`.
-    pub fn set_mode(&mut self, ui: &mut Console, mode: Option<u8>) {
-        if let Some(mode) = mode {
-            self.mode = mode;
-        }
-        ui.source.log(format!("debug_geometry {}", self.mode));
+    /// `debug_geometry <mode>`.
+    pub fn set_mode(&mut self, mode: u8) {
+        self.mode = mode;
     }
 }
 

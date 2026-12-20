@@ -32,9 +32,8 @@ pub enum Request {
     MapDump(MapDumpQuery),
     /// What a pixel of the last screenshot shows.
     DebugPick([f32; 2]),
-    /// The geometry overlay: 0 off, 1 the brush under the crosshair, 2 also the brushes near it;
-    /// none prints it.
-    DebugGeometry(Option<u8>),
+    /// The geometry overlay: 0 off, 1 the brush under the crosshair, 2 also the brushes near it.
+    DebugGeometry(u8),
     AgentResume,
     AgentRestoreEquipment(crate::agent::equipment::Equipment),
     AgentCaption(String),
@@ -158,6 +157,9 @@ pub trait Host: Context {
     fn set_standard_background(&mut self, on: bool) -> Self::Effect;
     fn background_opacity(&self) -> u8;
     fn set_background_opacity(&mut self, opacity: u8);
+    fn debug_geometry(&self) -> u8;
+    fn set_debug_geometry(&mut self, mode: u8);
+    fn current_chat_mode(&self) -> Option<usize>;
     fn focus_background(&mut self);
     fn agent_status(&mut self, speaker: &str, status: AgentStatus) -> Option<String>;
     fn chat_mode(&mut self, mode: Option<usize>) -> Result<(), String>;
@@ -177,6 +179,22 @@ const fn command<C: Host>(
         args,
         run,
         value: None,
+        setting: None,
+    }
+}
+const fn cvar<C: Host>(
+    name: &'static str,
+    help: &'static str,
+    args: &'static [Arg<C::Names>],
+    run: source_ui::console::command::Handler<C>,
+    value: source_ui::console::command::Value<C>,
+) -> Spec<C> {
+    Spec {
+        name,
+        help,
+        args,
+        run,
+        value: Some(value),
         setting: None,
     }
 }
@@ -271,11 +289,12 @@ const fn debug_pick_spec<C: Host>() -> Spec<C> {
 }
 
 const fn debug_geometry_spec<C: Host>() -> Spec<C> {
-    command(
+    cvar(
         "debug_geometry",
         "debug_geometry [0|1|2]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan",
         &[Arg::Values(&["0", "1", "2"])],
         debug_geometry,
+        debug_geometry_value,
     )
 }
 
@@ -308,11 +327,12 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
             &[Arg::Values(&["0", "1"])],
             background_debug_mode,
         ),
-        command(
+        cvar(
             "background_blur_opacity",
             "background_blur_opacity [0..100]: query or set blur background overlay opacity (background_debug_mode 1 only)",
             &[Arg::Free],
             background_blur_opacity,
+            background_blur_opacity_value,
         ),
         command(
             "background_map_fov",
@@ -341,11 +361,12 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         on_map_loaded_spec::<C>(),
         caption_spec::<C>(),
         command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
-        command(
+        cvar(
             "chat_mode",
             "chat_mode <0|1|2>: no prefix, say, or say_context",
             &[Arg::Values(CHAT_MODES)],
             chat_mode,
+            chat_mode_value,
         ),
         named_chat_spec::<C>(),
         command(
@@ -373,11 +394,12 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
             &[Arg::Values(&["0", "1"])],
             ai_enable,
         ),
-        command(
+        cvar(
             crate::standard_background::SETTING,
             "background_force_default_blur [0|1]: query or force the standard background blur artwork and field of view on wide frames",
             &[Arg::Values(&["0", "1"])],
             background_force_default_blur,
+            background_force_default_blur_value,
         ),
     ]
 }
@@ -500,15 +522,38 @@ fn debug_pick<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Out
     }
 }
 
-fn debug_geometry<C: Host>(
-    _console: &mut C,
-    spec: &Spec<C>,
-    args: &[String],
-) -> Outcome<C::Effect> {
+fn debug_geometry_value<C: Host>(console: &C) -> Option<String> {
+    Some(console.debug_geometry().to_string())
+}
+
+fn background_blur_opacity_value<C: Host>(console: &C) -> Option<String> {
+    Some(console.background_opacity().to_string())
+}
+
+fn chat_mode_value<C: Host>(console: &C) -> Option<String> {
+    console.current_chat_mode().map(|mode| mode.to_string())
+}
+
+fn background_force_default_blur_value<C: Host>(console: &C) -> Option<String> {
+    Some(u8::from(console.standard_background()).to_string())
+}
+
+fn debug_geometry<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     match args {
-        [] => Ok(Some(C::effect(Request::DebugGeometry(None)))),
+        [] => {
+            console.log(format!(
+                "\"{}\" = \"{}\"",
+                spec.name,
+                console.debug_geometry()
+            ));
+            Ok(None)
+        }
         [mode] => match parse::<u8>(mode) {
-            Ok(mode @ 0..=2) => Ok(Some(C::effect(Request::DebugGeometry(Some(mode))))),
+            Ok(mode @ 0..=2) => {
+                console.set_debug_geometry(mode);
+                console.log(format!("{} {mode}", spec.name));
+                Ok(Some(C::effect(Request::DebugGeometry(mode))))
+            }
             _ => Err(spec.usage()),
         },
         _ => Err(spec.usage()),
@@ -727,6 +772,19 @@ impl Host for hl2_ui::console::Console {
     }
     fn set_background_opacity(&mut self, opacity: u8) {
         self.presentation.background_opacity = Some(opacity);
+    }
+    fn debug_geometry(&self) -> u8 {
+        self.extensions
+            .session_value("debug_geometry")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    }
+    fn set_debug_geometry(&mut self, mode: u8) {
+        self.extensions
+            .set_session_value("debug_geometry", mode.to_string());
+    }
+    fn current_chat_mode(&self) -> Option<usize> {
+        crate::chat_mode::current(self)
     }
     fn chat_mode(&mut self, mode: Option<usize>) -> Result<(), String> {
         crate::chat_mode::configure(self, mode)

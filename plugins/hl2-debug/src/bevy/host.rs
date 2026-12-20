@@ -225,7 +225,7 @@ impl RuntimeExtension for State {
             crate::commands::Request::DebugPick(pixel) => {
                 self.geometry.pick(context.gameplay.as_deref(), ui, pixel)
             }
-            crate::commands::Request::DebugGeometry(mode) => self.geometry.set_mode(ui, mode),
+            crate::commands::Request::DebugGeometry(mode) => self.geometry.set_mode(mode),
             crate::commands::Request::MapDump(query) => {
                 super::map_dump::dump(context.simulation, context.gameplay.as_deref(), ui, query)
             }

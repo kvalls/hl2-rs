@@ -93,7 +93,7 @@ Remote and scripted commands still execute through their regular paths.
 
 | Contract | Location | Contributes |
 | --- | --- | --- |
-| `hl2_ui::extensions::Extensions` | per application instance | Console commands (a duplicate name is an error), layout addenda, localization placeholders, default bindings, after-apply handlers |
+| `hl2_ui::extensions::Extensions` | per application instance | Console commands (a duplicate name is an error), session-only cvar values, layout addenda, localization placeholders, default bindings, after-apply handlers |
 | `hl2_ui::extensions::VideoExtension` | through `VideoPolicy` | Frame and window sizing, projection, aspect and mode lists, blur selection and sliders (`CustomValue`), aspect choices (`AspectChoice`) |
 | `hl2_ui::extensions::RenderBudget` | `VideoExtension::render_budget`, `below_lowest_token`, `is_below_lowest`, `set_below_lowest` | Work a policy gives up (flat sky, unfiltered sampling, plain materials, no shadows, further mips and levels of detail) and combo items below a Video > Advanced combo's lowest |
 | `hl2_ui::extensions::Extensions::quiet_remote` | `Extensions` | Commands not logged when they arrive over the remote console (`sv_rcon_log`) |

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Expose debug_geometry and hl2-debug cvars to incrementvar and toggle
+
+- Agent/model: Antigravity (Gemini Carbon, High).
+- Changed: `hl2-ui`: added generic per-instance `session_value`/`set_session_value` storage on `Extensions` (`crates/hl2-ui/src/extensions.rs`, documented in `docs/plugins.md`), keeping session-only plugin cvar state out of saved `Config`. `hl2-debug`: registered `Spec::value` getters (`cvar`) for `debug_geometry`, `background_blur_opacity`, `chat_mode` (via `chat_mode::current`), and `background_force_default_blur`, updated `Request::DebugGeometry(u8)` and `debug_geometry` to update/query `Console` synchronously while `bevy::geometry::Geometry::set_mode` tracks `self.mode`, and added unit tests in `extensions.rs` and `plugins/hl2-debug/src/ui_tests.rs`; updated `scripts/checks/architecture-baseline.json`.
+- Why: Owner report that `incrementvar debug_geometry 0 2 1` failed with `incrementvar: cvar debug_geometry not found or not numeric` because `debug_geometry` (and sibling `hl2-debug` cvars) had `Spec::value: None`.
+- Tested how: Focused unit tests (`hl2-ui` `session_cvar_values_work_with_incrementvar_and_stay_ephemeral_per_instance` and `hl2-debug` `debug_geometry_and_debug_cvars_work_with_incrementvar_and_toggle`), `cargo fmt`, `scripts/checks/architecture.py`, and full workspace validation (`scripts/checks/validate.sh`: `check_plugin_selection.py`, `cargo test --workspace --locked --no-fail-fast`, strict `cargo clippy`, `cargo fmt --check`) on macOS.
+- Result: Focused tests, architecture baseline check, and workspace validation pass on macOS.
+- Still broken or **not tested**: Live interactive play and Windows/Linux runtime **not tested**.
+- Next: Nothing planned.
+
 ## 2026-12-20 - A texture can be turned
 
 - Agent/model: OpenCode subq-savant-1.4-free.
@@ -8,6 +18,16 @@
 - Tested how: unit test: one point's UV with and without a 90-degree turn. `hl2-map-edit` 34 passed, `hl2-map-extensions` 119 (7 ignored by default); strict Clippy, fmt and architecture on macOS; the packaged game rebuilt.
 - Result: station digest 913d3035022d6394, 659 edits, 67 labelled parts.
 - Still broken or **not tested**: not yet seen in game (it needs the player's restart); Windows and Linux.
+- Next: Nothing planned.
+
+## 2026-12-20 — BindToggle console command
+
+- Agent/model: Antigravity (Gemini Carbon, High).
+- Changed: `hl2-ui`: added `bindtoggle` in `console/commands.rs` (`COMMANDS`) and `console/commands/binds.rs`, sharing `bind_command` with `bind`. `BindToggle <key> <cvar>` binds `<key>` to `incrementvar <cvar> 0 1 1` and logs `BindToggle <key> <cvar>: invalid syntax specified` on wrong arity or invalid key/cvar tokens, matching installed `bin/engine.dll`. Updated `docs/retail-differences.md` (`Common console commands`) and `scripts/checks/architecture-baseline.json`; added unit tests in `binds.rs`, `commands.rs`, and `hl2-bevy/src/input.rs`.
+- Why: Owner request to implement the `bindtoggle` console command if present in retail Half-Life 2 (confirmed in installed `bin/engine.dll` `strings -a`).
+- Tested how: Focused `hl2-ui` (3 passed) and `hl2-bevy` (2 passed) unit tests covering syntax checks, key binding/clearing, `incrementvar` toggling, completion, and `route_command_keys` press cycling, plus full workspace validation (`scripts/checks/validate.sh`: `architecture.py`, `cargo test --workspace --locked --no-fail-fast`, strict `cargo clippy`, `cargo fmt --check`) on macOS.
+- Result: Focused tests, architecture baseline check, and workspace validation pass on macOS.
+- Still broken or **not tested**: Live interactive play and Windows/Linux runtime **not tested**.
 - Next: Nothing planned.
 
 ## 2026-12-20 - Brush-made fittings are fixtures of their room

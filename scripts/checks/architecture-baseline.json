@@ -302,11 +302,11 @@
  "min_tests": {
   "hl2-advanced-options": 62,
   "hl2-bevy": 459,
-  "hl2-debug": 171,
+  "hl2-debug": 172,
   "hl2-map-edit": 34,
   "hl2-map-extensions": 120,
   "hl2-simulation": 1239,
-  "hl2-ui": 388,
+  "hl2-ui": 389,
   "modkit-core": 102,
   "source-assets": 172,
   "source-ui": 169

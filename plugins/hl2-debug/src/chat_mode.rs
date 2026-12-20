@@ -16,11 +16,14 @@ pub(super) fn install(extensions: &mut Extensions) -> Result<(), String> {
     extensions.set_local_submit(OWNER, Some(route as LocalSubmit))
 }
 
-pub(super) fn configure(console: &mut Console, mode: Option<usize>) -> Result<(), String> {
-    let current = MODES
+pub(super) fn current(console: &Console) -> Option<usize> {
+    MODES
         .iter()
         .position(|(owner, _)| console.extensions.has_local_submit(owner))
-        .ok_or("missing local chat handler")?;
+}
+
+pub(super) fn configure(console: &mut Console, mode: Option<usize>) -> Result<(), String> {
+    let current = current(console).ok_or("missing local chat handler")?;
     let selected = mode.unwrap_or(current);
     if mode.is_some() {
         let &(owner, prefix) = MODES.get(selected).ok_or("invalid chat mode")?;

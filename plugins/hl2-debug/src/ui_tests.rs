@@ -415,3 +415,72 @@ fn mainmenu_and_debug_bindings_come_from_the_plugin() {
         [std::path::PathBuf::from(".")]
     );
 }
+
+#[test]
+fn debug_geometry_and_debug_cvars_work_with_incrementvar_and_toggle() {
+    let mut console = console();
+    assert_eq!(console.cvar_value("debug_geometry").as_deref(), Some("0"));
+    assert_eq!(
+        console.submit("incrementvar debug_geometry 0 2 1"),
+        vec![effect(Request::DebugGeometry(1))]
+    );
+    assert_eq!(console.cvar_value("debug_geometry").as_deref(), Some("1"));
+    assert_eq!(
+        console.shell.panel.output.back().map(|l| l.text.as_str()),
+        Some("debug_geometry 1")
+    );
+    assert_eq!(
+        console.submit("incrementvar debug_geometry 0 2 1; incrementvar debug_geometry 0 2 1"),
+        vec![
+            effect(Request::DebugGeometry(2)),
+            effect(Request::DebugGeometry(0)),
+        ]
+    );
+    assert_eq!(console.cvar_value("debug_geometry").as_deref(), Some("0"));
+
+    assert_eq!(
+        console.submit("toggle debug_geometry 0 1 2"),
+        vec![effect(Request::DebugGeometry(1))]
+    );
+    assert_eq!(console.cvar_value("debug_geometry").as_deref(), Some("1"));
+
+    console.submit("BindToggle f6 debug_geometry");
+    assert_eq!(
+        console
+            .config
+            .keys
+            .get("incrementvar debug_geometry 0 1 1")
+            .map(String::as_str),
+        Some("F6")
+    );
+    assert_eq!(
+        console.submit("incrementvar debug_geometry 0 1 1"),
+        vec![effect(Request::DebugGeometry(0))]
+    );
+    assert!(console.submit("debug_geometry").is_empty());
+    assert_eq!(
+        console.shell.panel.output.back().map(|l| l.text.as_str()),
+        Some("\"debug_geometry\" = \"0\"")
+    );
+    assert!(console.config.extensions.is_empty());
+    assert!(console.config.video.extensions.is_empty());
+    assert!(console.config.video.advanced.extensions.is_empty());
+
+    assert_eq!(
+        console
+            .cvar_value("background_force_default_blur")
+            .as_deref(),
+        Some("0")
+    );
+    console.submit("incrementvar background_force_default_blur 0 1 1");
+    assert_eq!(
+        console
+            .cvar_value("background_force_default_blur")
+            .as_deref(),
+        Some("1")
+    );
+
+    assert_eq!(console.cvar_value("chat_mode").as_deref(), Some("0"));
+    console.submit("incrementvar chat_mode 0 2 1");
+    assert_eq!(console.cvar_value("chat_mode").as_deref(), Some("1"));
+}

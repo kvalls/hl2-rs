@@ -57,6 +57,7 @@ pub struct Extensions {
     pub script_folders: Vec<std::path::PathBuf>,
     local_submit: Option<(&'static str, LocalSubmit)>,
     console_input: Option<(&'static str, ConsoleInputHook, Option<&'static str>)>,
+    session_values: std::collections::BTreeMap<&'static str, String>,
     pub standard_background: StandardBackground,
 }
 impl Default for Extensions {
@@ -74,6 +75,7 @@ impl Default for Extensions {
             script_folders: Vec::new(),
             local_submit: None,
             console_input: None,
+            session_values: std::collections::BTreeMap::new(),
             standard_background: StandardBackground::default(),
         }
     }
@@ -144,6 +146,16 @@ impl Extensions {
 
     pub(crate) fn console_search_prompt(&self) -> Option<&'static str> {
         self.console_input.and_then(|(_, _, token)| token)
+    }
+
+    /// Reads a contributor's session-only value on this console instance (never saved to `Config`).
+    pub fn session_value(&self, key: &str) -> Option<&str> {
+        self.session_values.get(key).map(String::as_str)
+    }
+
+    /// Stores a contributor's session-only value on this console instance (never saved to `Config`).
+    pub fn set_session_value(&mut self, key: &'static str, value: impl Into<String>) {
+        self.session_values.insert(key, value.into());
     }
 
     /// Reject collisions so removing a contributor never changes another command's meaning.
@@ -333,5 +345,67 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(plain.input_line(), "echo hi");
+    }
+
+    #[test]
+    fn session_cvar_values_work_with_incrementvar_and_stay_ephemeral_per_instance() {
+        fn fake_level(console: &Console) -> Option<String> {
+            Some(
+                console
+                    .extensions
+                    .session_value("fake_level")
+                    .unwrap_or("0")
+                    .to_owned(),
+            )
+        }
+        fn set_fake_level(
+            console: &mut Console,
+            spec: &Spec,
+            args: &[String],
+        ) -> Outcome<crate::console::Effect> {
+            match args {
+                [] => {
+                    let value = fake_level(console).unwrap_or_default();
+                    console.log(format!("\"{}\" = \"{value}\"", spec.name));
+                    Ok(None)
+                }
+                [value] if matches!(value.as_str(), "0" | "1" | "2") => {
+                    console
+                        .extensions
+                        .set_session_value("fake_level", value.clone());
+                    Ok(None)
+                }
+                _ => Err(spec.usage()),
+            }
+        }
+        const FAKE_CVAR: Spec = Spec {
+            name: "fake_level",
+            help: "fake_level [0|1|2]: fake session cvar",
+            args: &[Arg::Values(&["0", "1", "2"])],
+            run: set_fake_level,
+            value: Some(fake_level),
+            setting: None,
+        };
+
+        let mut extensions = Extensions::default();
+        extensions.commands(&[FAKE_CVAR]).unwrap();
+
+        let mut extended = Console::default();
+        extensions.install(&mut extended);
+        assert_eq!(extended.cvar_value("fake_level").as_deref(), Some("0"));
+
+        extended.submit("incrementvar fake_level 0 2 1; incrementvar fake_level 0 2 1");
+        assert_eq!(extended.cvar_value("fake_level").as_deref(), Some("2"));
+        extended.submit("incrementvar fake_level 0 2 1");
+        assert_eq!(extended.cvar_value("fake_level").as_deref(), Some("0"));
+        extended.submit("toggle fake_level 0 1 2");
+        assert_eq!(extended.cvar_value("fake_level").as_deref(), Some("1"));
+
+        let mut second = Console::default();
+        extensions.install(&mut second);
+        assert_eq!(second.cvar_value("fake_level").as_deref(), Some("0"));
+
+        let saved = serde_json::to_string(&extended.config).unwrap();
+        assert!(!saved.contains("fake_level"));
     }
 }
