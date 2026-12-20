@@ -3,7 +3,7 @@
 //! on the screen, the nearest ones with their number.
 
 use super::Camera;
-use super::shape::{Index, Pose, Shape, corners};
+use super::shape::{Index, Met, Pose, Shape, corners};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use hl2_map_edit::{brush, command, geometry::Aabb};
 use modkit_core::World;
@@ -43,7 +43,7 @@ pub struct Details {
 /// What `debug_geometry` knows between frames.
 #[derive(Default)]
 pub struct Survey {
-    index: Index,
+    pub(super) index: Index,
     tick: usize,
     /// What mode 2 met, with the frame it was last met in.
     seen: BTreeMap<Shape, usize>,
@@ -64,7 +64,7 @@ impl Survey {
         }
         self.index.update(world);
         let picker = brush::Picker::new(world, brush::VISIBLE);
-        let details = self.crosshair(world, (camera, pose), &picker);
+        let details = self.crosshair(world, (camera, pose), &picker).map(|c| c.1);
         let focus = details.as_ref().map(|d| d.shape);
         if mode >= 2 {
             self.sweep(world, (camera, pose), &picker);
@@ -110,28 +110,21 @@ impl Survey {
         edges.filter_map(|[a, b]| segment(camera, a, b)).collect()
     }
 
-    /// What the crosshair is on: the nearest of brushes, brush entities and props.
-    fn crosshair(
+    /// What the crosshair is on, and the lines that describe it.
+    pub(super) fn crosshair(
         &self,
         world: &World,
         (camera, pose): (&Camera, Pose),
         picker: &brush::Picker,
-    ) -> Option<Details> {
+    ) -> Option<(Met, Details)> {
         let ray = camera.ray(camera.centre());
-        let hit = picker.hit(ray, command::LOOK_RANGE);
-        let limit = hit.map_or(command::LOOK_RANGE, |h| h.distance);
-        let (shape, lines) = match self.index.hit(world, ray, pose, limit) {
-            Some((shape, distance)) => {
-                let point = ray.0 + ray.1 * distance;
-                (shape, self.describe(world, shape, pose, (point, distance)))
-            }
-            None => {
-                let hit = hit?;
-                let lines = command::info(world, hit.brush, Some((hit, "under the crosshair")));
-                (Shape::Brush(hit.brush), lines)
-            }
+        let met = self.index.nearest(world, ray, pose, picker)?;
+        let shape = met.shape;
+        let lines = match met.side {
+            Some(hit) => command::info(world, hit.brush, Some((hit, "under the crosshair"))),
+            None => self.describe(world, shape, pose, (met.point, met.distance)),
         };
-        Some(Details { shape, lines })
+        Some((met, Details { shape, lines }))
     }
 
     /// The lines for a prop or a brush entity.
@@ -174,7 +167,7 @@ impl Survey {
                 lines.push(solid.to_owned());
             }
             Shape::Entity(id) => {
-                let materials = self.index.materials(world, id).into_iter();
+                let materials = self.index.materials(world, Shape::Entity(id)).into_iter();
                 lines.extend(materials.map(str::to_owned));
             }
             Shape::Brush(_) => {}
@@ -259,7 +252,7 @@ fn spaced(v: Vec3) -> String {
 }
 
 /// Source's pitch, yaw and roll of a rotation, degrees.
-fn angles(rotation: Quat) -> Vec3 {
+pub(super) fn angles(rotation: Quat) -> Vec3 {
     let (yaw, pitch, roll) = rotation.to_euler(EulerRot::ZYX);
     Vec3::new(pitch, yaw, roll).map(f32::to_degrees)
 }

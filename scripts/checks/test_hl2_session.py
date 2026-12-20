@@ -324,6 +324,28 @@ class TestWatch(unittest.TestCase):
             self.assertEqual(notices, [])
             self.assertEqual(out3.getvalue().strip(), "ERROR fatal failure")
 
+    def test_messages_with_a_snapshot_name_their_folder(self):
+        line = "[ 12.50] Player to agent #4: why [this] -> here? [d1_trainstation_02, func_door 212] -> /tmp/a b/0004"
+        self.assertEqual(watch.agent_message(line), {
+            "number": "4", "text": "why [this] -> here?",
+            "place": "d1_trainstation_02, func_door 212", "folder": "/tmp/a b/0004",
+        })
+        self.assertEqual(watch.classify_line(line), "player")
+        self.assertEqual(
+            watch.player_event(line),
+            f"{line}\n  snapshot: {Path('/tmp/a b/0004') / 'summary.json'}\n",
+        )
+        unsaved = "Player to agent: hello [no map] (no snapshot: disk full)"
+        self.assertEqual(watch.classify_line(unsaved), "player")
+        self.assertEqual(watch.player_event(unsaved), unsaved + "\n")
+
+    def test_older_lines_are_still_player_messages(self):
+        for line in ("Player: hello", "[ 1.00] Player (chat mode): hello"):
+            self.assertEqual(watch.classify_line(line), "player")
+            self.assertIsNone(watch.agent_message(line))
+            self.assertEqual(watch.player_event(line), line + "\n")
+        self.assertEqual(watch.classify_line("Claude: hello"), "console")
+
     def test_stream_receives_immediate_reply_to_greeting(self):
         with tempfile.TemporaryDirectory() as tmp:
             session_dir = Path(tmp)
@@ -460,8 +482,9 @@ class TestSession(unittest.TestCase):
     def test_greet_enables_chat_before_sending_the_greeting(self):
         for supported in (True, False):
             with self.subTest(supported=supported):
-                hint = ("Type a message after say in the console to talk to me, "
-                        "or erase say to enter a command." if supported
+                hint = ("Type a message after say2agent in the console to talk to me, "
+                        "or erase it to enter a command. "
+                        "I get a picture and the state of what you see." if supported
                         else "Type say <message> in the console to talk to me.")
                 greeting = f"Codex connected. {hint}"
                 mode_reply = "chat_mode = 1\n" if supported else "Unknown command\n"

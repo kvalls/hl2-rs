@@ -9,8 +9,10 @@ use hl2_map_edit::{brush, command, geometry::Aabb};
 use modkit_core::World;
 use serde::Serialize;
 
+mod item;
 mod outline;
 mod shape;
+pub use item::{Aim, Item};
 pub use outline::{Details, Outline, Survey};
 pub use shape::Shape;
 
@@ -77,6 +79,8 @@ pub struct Dump {
     pub crosshair: Option<HitView>,
     /// Brushes in view, nearest first, at most [`DUMP_LIMIT`].
     pub brushes: Vec<BrushView>,
+    /// Props and brush entities around the player, nearest first (messages only).
+    pub nearby: Vec<Item>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -140,26 +144,33 @@ impl Dump {
         text += &format!("  \"camera\": {},\n", line(&self.camera));
         text += &format!("  \"player_feet\": {},\n", line(&self.player_feet));
         text += &format!("  \"crosshair\": {},\n", line(&self.crosshair));
-        text += "  \"brushes\": [\n";
-        for (i, brush) in self.brushes.iter().enumerate() {
-            let comma = if i + 1 < self.brushes.len() { "," } else { "" };
-            text += &format!("    {}{comma}\n", line(brush));
+        if !self.nearby.is_empty() {
+            text += &format!("  \"nearby\": {},\n", list(&self.nearby));
         }
-        text + "  ]\n}\n"
+        text + &format!("  \"brushes\": {}\n}}\n", list(&self.brushes))
     }
 }
 
 /// One-line JSON of a value.
-fn line<T: Serialize>(value: &T) -> String {
+pub(crate) fn line<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".into())
 }
 
+/// JSON list with one element per line, inside an object.
+pub(crate) fn list<T: Serialize>(values: &[T]) -> String {
+    let lines: Vec<String> = values.iter().map(|v| format!("    {}", line(v))).collect();
+    match lines.is_empty() {
+        true => "[\n  ]".into(),
+        false => format!("[\n{}\n  ]", lines.join(",\n")),
+    }
+}
+
 /// A tenth of a unit is as close as a dump needs.
-fn tenth(v: f32) -> f32 {
+pub(crate) fn tenth(v: f32) -> f32 {
     (v * 10.).round() / 10.
 }
 
-fn tenths(v: Vec3) -> [f32; 3] {
+pub(crate) fn tenths(v: Vec3) -> [f32; 3] {
     v.to_array().map(tenth)
 }
 
@@ -185,6 +196,7 @@ pub fn dump(world: &World, camera: &Camera, feet: Vec3) -> Dump {
         player_feet: tenths(feet),
         crosshair: hit_view(world, camera, camera.centre()),
         brushes,
+        nearby: Vec::new(),
     }
 }
 

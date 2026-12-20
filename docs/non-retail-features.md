@@ -169,6 +169,8 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 - `ui_dump`: prints UI state (mode, open windows, menus, pending map, loaded map, eye position, angles, paused/loading state) as one `ui_dump {json}` line.
 - `getpos_feet` (debug tools only): prints the player feet origin as `setpos x y z; setang pitch yaw 0`, paste-ready for playtest plans. Retail `getpos` prints the eye, so pasting it into `setpos` lifts the player by the eye height; the F1 overlay footer prints the feet line.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
+- `say2agent [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
+- `chat_mode <0|1>`: starts each console line with `say2agent `; erase it to enter a command.
 - `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
   The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the
   RCON helper for an agent-sent status. The watcher sends its automatic notices as `Console:`.
@@ -188,6 +190,38 @@ Authenticated RCON clients can send named chat with `say_as <speaker> <text>`. T
 session helper uses it for greetings and for `--speaker <speaker> "say <message>"`.
 The name labels the message in the console and captions. Plain remote `say` uses
 `Console`. Names are display labels supplied by the authenticated client.
+
+### Messages with a snapshot (`say2agent`)
+
+The agent often reads a message a minute later, when you have walked on. `say2agent make this
+door wider` therefore saves what you saw, and prints one line once it is saved:
+
+`Player to agent #4: make this door wider [d1_trainstation_02, func_door 212] -> <folder>`
+
+Aim at what you mean, open the console, type, press Enter. Quotes and semicolons are kept, and
+the text stays out of the saved command history. Without text the spot is marked, so the command
+can be bound: `bind mouse4 say2agent`. From a bound key or RCON the line is split like any other
+command, so a semicolon there ends it. With `chat_mode 1`, Enter on the bare prefill also marks
+the spot.
+
+The folder holds:
+
+| File | Content |
+| --- | --- |
+| `summary.json` | Text, number, time, map, feet, eye and angles with a line that goes there, and what is under the crosshair: kind, number, bounds, size, material, exact point. Written last |
+| `view.png` | The game without console and menus. With either open, also without HUD: the crosshair is the centre of the picture. Otherwise the frame as you see it |
+| `ui.png` | The screen with its menus, when one is open (the console alone is none) |
+| `geometry.json` | As beside a screenshot, plus up to 64 props and brush entities within 1024 units |
+| `entities.json` | Every entity, nearest first, with its state and all its keys |
+| `npcs.json` | What `npc_dump 2048` prints |
+| `ui.json` | What `ui_dump` prints, the inventory, and the arguments of `agent_resume` |
+
+Folders are numbered on from the highest in `<temp>/hl2rs-agent-session/messages/`, so they
+survive a restart of the game. Without that folder they are in `agent-messages/` beside the
+settings file. The newest 50 are kept; a picture is not compressed (6 MB at 1920x1080, so about 340 MB for all). Clean-up
+touches only folders with the feature's marker file, and only files it wrote. Nothing is written
+into the installed game, and no password or launch argument of the game is saved. The pictures
+need the offscreen game frame and are left out while the window is being resized.
 
 ## Screenshot geometry and the geometry overlay
 

@@ -2,14 +2,27 @@
 //! and the simulation.
 use std::collections::BTreeMap;
 
-use crate::agent::{World, equipment::Equipment, npc_dump_line, ui_dump_line};
+use crate::agent::{UI_DUMP_PREFIX, World, equipment::Equipment, npc_dump_line, ui_state};
 use crate::commands::NpcDumpQuery;
 
 const MAX_NEARBY_NPCS: usize = 12;
 
 /// Prints the `ui_dump` line.
 pub fn ui_dump(sim: &hl2_bevy::simulation::Simulation, ui: &mut hl2_bevy::ui_host::Console) {
+    let state = ui_value(sim, ui);
+    ui.source.log(format!("{UI_DUMP_PREFIX}{state}"));
+}
+
+/// What `ui_dump` prints.
+pub(super) fn ui_value(
+    sim: &hl2_bevy::simulation::Simulation,
+    ui: &mut hl2_bevy::ui_host::Console,
+) -> serde_json::Value {
     let eye = sim.eye();
+    // The report holds the whole output history, which is left out here: spare the copy.
+    let output = std::mem::take(&mut ui.source.shell.panel.output);
+    let report = ui.report();
+    ui.source.shell.panel.output = output;
     let world = World {
         map: ui.source.loaded_map.as_ref().map(|map| map.map.as_str()),
         eye: [eye.x, eye.y, eye.z],
@@ -18,8 +31,7 @@ pub fn ui_dump(sim: &hl2_bevy::simulation::Simulation, ui: &mut hl2_bevy::ui_hos
         loading: sim.loading,
         background_level: sim.background_level,
     };
-    let line = ui_dump_line(ui.report(), &world);
-    ui.source.log(line);
+    ui_state(report, &world)
 }
 
 /// Prints the `agent_resume` line: the arguments that restart where the player is.
@@ -28,6 +40,17 @@ pub fn agent_resume(
     game: Option<&hl2_bevy::gameplay::Gameplay>,
     ui: &mut hl2_bevy::ui_host::Console,
 ) {
+    let args = resume_line(sim, game, ui);
+    ui.source
+        .log(format!("{}{args}", crate::agent::RESUME_PREFIX));
+}
+
+/// The launch arguments `agent_resume` prints.
+pub(super) fn resume_line(
+    sim: &hl2_bevy::simulation::Simulation,
+    game: Option<&hl2_bevy::gameplay::Gameplay>,
+    ui: &hl2_bevy::ui_host::Console,
+) -> String {
     let eye = sim.eye();
     let resume = crate::agent::Resume {
         map: ui.source.loaded_map.as_ref().map(|map| map.map.as_str()),
@@ -46,8 +69,7 @@ pub fn agent_resume(
     {
         args.extend(["+agent_restore_equipment".into(), token]);
     }
-    let line = format!("{}{}", crate::agent::RESUME_PREFIX, args.join(" "));
-    ui.source.log(line);
+    args.join(" ")
 }
 
 pub fn restore_equipment(
@@ -109,12 +131,17 @@ pub fn npc_dump(
         ));
         return;
     };
+    ui.source.log(npc_dump_line(npc_value(sim, game, query)));
+}
+
+/// What `npc_dump` prints.
+pub(super) fn npc_value(
+    sim: &hl2_bevy::simulation::Simulation,
+    game: &hl2_bevy::gameplay::Gameplay,
+    query: NpcDumpQuery,
+) -> serde_json::Value {
     let eye = sim.eye();
     let eye = glam::Vec3::new(eye.x, eye.y, eye.z);
-    let ai_value = serde_json::to_value(&game.ai).unwrap_or(serde_json::Value::Null);
-    let actors = ai_value
-        .get("actors")
-        .and_then(serde_json::Value::as_object);
     let goals: BTreeMap<usize, _> = game
         .npcs
         .snapshots()
@@ -124,15 +151,14 @@ pub fn npc_dump(
     let ids = select_npcs(game, eye, query);
     let npcs: Vec<_> = ids
         .into_iter()
-        .map(|(id, dist)| npc_entry(game, id, dist, actors, goals.get(&id)))
+        .map(|(id, dist)| npc_entry(game, id, dist, goals.get(&id)))
         .collect();
-    let payload = serde_json::json!({
+    serde_json::json!({
         "time": game.scene.time,
         "eye": eye.to_array(),
         "count": npcs.len(),
         "npcs": npcs,
-    });
-    ui.source.log(npc_dump_line(payload));
+    })
 }
 
 fn select_npcs(
@@ -176,12 +202,12 @@ fn npc_entry(
     game: &hl2_bevy::gameplay::Gameplay,
     id: usize,
     distance: f32,
-    actors: Option<&serde_json::Map<String, serde_json::Value>>,
     goal: Option<&hl2_simulation::npc::GoalSnapshot>,
 ) -> serde_json::Value {
     let entity = &game.world.entities[id];
     let state = &game.scene.states[id];
-    let actor = actors.and_then(|map| map.get(&id.to_string()));
+    let actor = (game.ai.actors.get(&id)).and_then(|a| serde_json::to_value(a).ok());
+    let actor = actor.as_ref();
     let npc = actor.and_then(|a| a.get("npc"));
     let actbusy = actor
         .and_then(|a| a.get("class"))

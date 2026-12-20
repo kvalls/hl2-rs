@@ -315,7 +315,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
         if args.greet:
             enabled = "chat_mode = 1" in send("chat_mode 1").splitlines()
-            hint = ("Type a message after say in the console to talk to me, or erase say to enter a command." if enabled
+            hint = ("Type a message after say2agent in the console to talk to me, or erase it to enter a command. I get a picture and the state of what you see." if enabled
                     else "Type say <message> in the console to talk to me.")
             greeting = f"{args.greet} connected. {hint}"
             output = send(f"say_as {args.greet} {greeting}")

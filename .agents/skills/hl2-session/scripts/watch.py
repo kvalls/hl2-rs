@@ -2,12 +2,16 @@
 """Forward player chat and critical game events from a running HL2-RS RCON session.
 
 Streaming mode (default, for Monitor tools): sends `agent_status thinking` as soon as a
-`Player:` or `Player (chat mode):` line arrives, prints it, clears the timer on a remote chat reply, sends
+player message arrives (`Player to agent #4: ...`, and `Player:` or `Player (chat mode):`), prints it, clears the timer on a remote chat reply, sends
 `agent_status waiting` after `--timeout` seconds (default 60) without a reply, and exits
 on `AGENT_SESSION_EXIT`.
 
 One-shot mode (`--once` or `WATCH_ONCE=1`): tracks byte offsets in `<session>/watch.cursor`,
-sends `agent_status thinking` on the next `Player:` line, prints the event, and exits 0.
+sends `agent_status thinking` on the next player message, prints the event, and exits 0.
+
+`say2agent` logs `Player to agent #4: make this door wider [d1_trainstation_02, func_door 212]
+-> <folder>` once the message's snapshot is in that folder. The event printed for it has a second
+line that names the `summary.json` to read first.
 """
 
 import argparse
@@ -28,6 +32,11 @@ import rcon  # noqa: E402
 
 STAMP = re.compile(r"^\[\s*\d+(?:\.\d+)?\]\s+")
 TIMEOUT_STATUS = "waiting"
+# Greedy, so that brackets or an arrow in the text stay in the text.
+AGENT_MESSAGE = re.compile(
+    r"^Player to agent #(?P<number>\d+): (?P<text>.*) \[(?P<place>[^\]]*)\] -> (?P<folder>.+)$"
+)
+PLAYER_LINES = ("Player: ", "Player (chat mode): ", "Player to agent: ")
 
 
 class SessionLockedError(RuntimeError):
@@ -112,9 +121,23 @@ def session_log_paths(session: Path) -> list[str]:
     return paths
 
 
+def agent_message(line: str) -> Optional[dict[str, str]]:
+    """A `say2agent` line's number, text, place and folder."""
+    match = AGENT_MESSAGE.match(STAMP.sub("", line.rstrip("\r\n")))
+    return match.groupdict() if match else None
+
+
+def player_event(line: str) -> str:
+    """What is printed for a player's message: the line, and where its snapshot starts."""
+    message = agent_message(line)
+    if message is None:
+        return line + "\n"
+    return f"{line}\n  snapshot: {Path(message['folder']) / 'summary.json'}\n"
+
+
 def classify_line(line: str) -> Optional[str]:
     text = STAMP.sub("", line.rstrip("\r\n"))
-    if text.startswith(("Player: ", "Player (chat mode): ")):
+    if text.startswith(PLAYER_LINES) or AGENT_MESSAGE.match(text):
         return "player"
     if text.startswith("AGENT_SESSION_EXIT"):
         return "exit"
@@ -288,7 +311,7 @@ def watch_once(
                         if kind == "player":
                             save_cursors(cursor_file, cursors)
                             send(session, "thinking")
-                            stream.write(line + "\n")
+                            stream.write(player_event(line))
                             stream.flush()
                             return 0
                         if kind in ("exit", "restart", "alert"):
@@ -326,7 +349,7 @@ def watch_stream(
             kind = classify_line(line)
             if kind == "player":
                 send(session, "thinking")
-                stream.write(line + "\n")
+                stream.write(player_event(line))
                 stream.flush()
                 deadline = monotonic() + timeout
             elif kind == "console":

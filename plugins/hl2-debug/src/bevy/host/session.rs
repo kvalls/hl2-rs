@@ -1,10 +1,14 @@
 //! Local opt-in and process-scoped discovery for hl2-session.
 use super::State;
+use crate::messages::store::{ensure_private_directory, private_directory};
 use hl2_bevy::ui_host::Console;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+
+/// Every session's folder is in this one, in the folder for temporary files.
+pub(in crate::bevy) const PARENT: &str = "hl2rs-agent-session";
 
 pub(super) struct Session(PathBuf);
 
@@ -26,22 +30,8 @@ impl Drop for Session {
 
 impl Session {
     pub(super) fn create(temp: &Path, pid: u32) -> io::Result<Self> {
-        let parent = temp.join("hl2rs-agent-session");
-        match private_directory(&parent) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let metadata = fs::symlink_metadata(&parent)?;
-                #[cfg(unix)]
-                use std::os::unix::fs::PermissionsExt;
-                #[cfg(unix)]
-                if metadata.permissions().mode() & 0o077 != 0 {
-                    return Err(io::Error::other("session directory must be private"));
-                }
-                if !metadata.is_dir() {
-                    return Err(io::Error::other("invalid session directory"));
-                }
-            }
-            result => result?,
-        }
+        let parent = temp.join(PARENT);
+        ensure_private_directory(&parent)?;
         let path = parent.join(format!("live-{pid}"));
         private_directory(&path)?;
         Ok(Self(path))
@@ -64,16 +54,6 @@ impl Session {
         }
         result
     }
-}
-
-fn private_directory(path: &Path) -> io::Result<()> {
-    let mut builder = DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.recursive(false).create(path)
 }
 
 pub(super) fn password() -> io::Result<String> {

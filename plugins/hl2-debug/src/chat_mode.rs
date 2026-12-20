@@ -1,82 +1,116 @@
-//! Chat mode: each new console line starts with `say `. What follows it is sent as typed, before
-//! command tokenization; a line with the `say ` erased is a command.
+//! Typed `say2agent` lines, and chat mode, which starts each new console line with `say2agent `.
+//! What follows it is sent as typed, before command tokenization, and stays out of the saved
+//! history; a line with the `say2agent ` erased is a command.
+use crate::messages;
 use hl2_ui::console::Console;
-use hl2_ui::console::remote::PLAYER_SPEAKER;
-use hl2_ui::extensions::LocalSubmit;
-use source_ui::console::panel::Level;
+use hl2_ui::extensions::{Extensions, LocalSubmit};
 
 const OWNER: &str = "hl2-debug";
-const PREFILL: &str = "say ";
+/// Holds the same route while chat mode is on, so the mode needs no state of its own.
+const CHAT_OWNER: &str = "hl2-debug chat mode";
+const PREFILL: &str = "say2agent ";
+
+pub(super) fn install(extensions: &mut Extensions) -> Result<(), String> {
+    extensions.set_local_submit(OWNER, Some(route as LocalSubmit))
+}
 
 pub(super) fn configure(console: &mut Console, enabled: Option<bool>) -> Result<(), String> {
+    let owner = |on: bool| if on { CHAT_OWNER } else { OWNER };
+    let on = console.extensions.has_local_submit(CHAT_OWNER);
     if let Some(enabled) = enabled {
-        let handler = enabled.then_some(route as LocalSubmit);
-        console.extensions.set_local_submit(OWNER, handler)?;
+        console.extensions.set_local_submit(owner(on), None)?;
+        let handler = Some(route as LocalSubmit);
+        console
+            .extensions
+            .set_local_submit(owner(enabled), handler)?;
         let prefill = if enabled { PREFILL } else { "" };
         console.shell.panel.editor.set_prefill(prefill);
     }
-    let enabled = u8::from(console.extensions.has_local_submit(OWNER));
+    let enabled = u8::from(console.extensions.has_local_submit(CHAT_OWNER));
     console.log(format!("chat_mode = {enabled}"));
     Ok(())
 }
 
 fn route(console: &mut Console, line: &str) -> bool {
-    let (first, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-    if !first.eq_ignore_ascii_case(PREFILL.trim_end()) {
+    let Some(text) = messages::typed(line) else {
         return false;
-    }
-    let line = rest.trim();
-    if line.is_empty() {
-        return true;
-    }
-    console.shell.panel.print_with_log_text(
-        &console.canvas,
-        Level::ChatLocal,
-        format!("{PLAYER_SPEAKER}: {line}"),
-        || format!("{PLAYER_SPEAKER} (chat mode): {line}"),
+    };
+    let effect = <Console as crate::commands::Host>::effect(
+        crate::commands::Request::AgentMessage(text.to_owned()),
     );
+    console.defer(effect);
     true
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::commands::Request;
     use crate::ui_tests::console;
+    use hl2_ui::console::{Console, Effect};
+
+    fn message(text: &str) -> Effect {
+        Effect::Extension(serde_json::to_value(Request::AgentMessage(text.into())).unwrap())
+    }
+
+    /// What the host is asked for with the next tick.
+    fn sent(console: &mut Console) -> Vec<Effect> {
+        let effects = console.tick(0.);
+        let ours = |e: &Effect| matches!(e, Effect::Extension(_));
+        effects.into_iter().filter(ours).collect()
+    }
 
     #[test]
-    fn chat_mode_sends_say_lines_as_typed_and_runs_the_rest() {
+    fn chat_mode_sends_messages_as_typed_and_runs_the_rest() {
         let mut console = console();
-        let last = |console: &hl2_ui::console::Console| {
-            console.shell.panel.output.back().unwrap().text.clone()
-        };
         console.submit_local("chat_mode 1");
-        assert_eq!(console.shell.panel.editor.text(), "say ");
-        console.shell.panel.keep_printed(true);
-        console.submit_local(r#"say it's 'hello'; "world"#);
-        assert_eq!(last(&console), r#"Player: it's 'hello'; "world"#);
-        assert_eq!(
-            console.shell.panel.take_printed()[0].text,
-            r#"Player (chat mode): it's 'hello'; "world"#
-        );
-        // Nothing to say is not sent.
-        console.submit_local("say");
-        assert!(console.shell.panel.take_printed().is_empty());
+        assert_eq!(console.shell.panel.editor.text(), "say2agent ");
+        console.submit_local(r#"say2agent it's 'this'; "here""#);
+        assert_eq!(sent(&mut console), [message(r#"it's 'this'; "here""#)]);
+        assert!(sent(&mut console).is_empty(), "sent once");
+        console.submit_local("say2agent");
+        assert_eq!(sent(&mut console), [message("")], "marks the spot");
         console.submit_local("sv_cheats 1");
         assert!(console.cheats);
         console.submit_local("chat_mode 0; sv_cheats 0");
         assert!(!console.cheats);
         assert_eq!(console.shell.panel.editor.text(), "");
-        console.shell.panel.take_printed();
-        console.submit_local("say hello");
-        assert_eq!(console.shell.panel.take_printed()[0].text, "Player: hello");
+        // Typed by hand it works the same with the mode off.
+        console.submit_local("say2agent a; b");
+        assert_eq!(sent(&mut console), [message("a; b")]);
     }
 
-    /// Typed through the panel: a message goes after the `say `, a command after erasing it.
+    /// `say` is retail's in either mode.
     #[test]
-    fn each_line_starts_with_say_and_messages_are_not_saved() {
+    fn say_is_untouched() {
+        for mode in ["chat_mode 0", "chat_mode 1"] {
+            let mut console = console();
+            console.submit_local(mode);
+            console.shell.panel.keep_printed(true);
+            console.submit_local("say hello");
+            assert!(sent(&mut console).is_empty());
+            let printed = console.shell.panel.take_printed();
+            assert_eq!(printed.last().unwrap().text, "Player: hello");
+        }
+    }
+
+    /// A bound key or RCON runs it as an ordinary command.
+    #[test]
+    fn the_command_sends_a_message() {
+        let mut console = console();
+        assert_eq!(console.execute("say2agent"), [message("")]);
+        assert_eq!(
+            console.execute("say2agent wider door"),
+            [message("wider door")]
+        );
+    }
+
+    /// Typed through the panel: a message goes after the prefill, a command after erasing it.
+    #[test]
+    fn each_line_starts_with_say2agent_and_messages_are_not_saved() {
         use source_ui::input::{Input, Key};
         let mut console = console();
         console.toggle();
-        let enter = |console: &mut hl2_ui::console::Console, line: &str| {
+        let enter = |console: &mut Console, line: &str| {
             console.input(&Input {
                 text: line.into(),
                 keys: [Key::Enter].into_iter().collect(),
@@ -85,11 +119,8 @@ mod tests {
         };
         enter(&mut console, "chat_mode 1");
         enter(&mut console, "hello there");
-        assert_eq!(
-            console.shell.panel.output.back().unwrap().text,
-            "Player: hello there"
-        );
-        assert_eq!(console.shell.panel.editor.text(), "say ");
+        assert_eq!(sent(&mut console), [message("hello there")]);
+        assert_eq!(console.shell.panel.editor.text(), "say2agent ");
         console.shell.panel.editor.kill_to_start();
         enter(&mut console, "chat_mode 0");
         enter(&mut console, "echo hello");

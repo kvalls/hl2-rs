@@ -7,6 +7,22 @@ use serde_json::json;
 // Small pages keep a normal map query readable in the local console as well as over RCON.
 const PAGE: usize = 12;
 
+/// Where an entity is now; `None` when the map gives it no place.
+pub(super) fn origin(sim: &Simulation, game: &Gameplay, id: usize) -> Option<Vec3> {
+    let entity = &game.world.entities[id];
+    sim.physics.entity_pose(id).map(|(p, _)| p).or_else(|| {
+        let state = game.scene.states.get(id)?;
+        // An absent BSP origin often defaults to zero for simulation. Do not report
+        // a spurious point at the world origin when querying unpositioned entities.
+        (state.origin != Vec3::ZERO
+            || entity
+                .get("origin")
+                .and_then(modkit_core::parse_vec3)
+                .is_some())
+        .then_some(state.origin)
+    })
+}
+
 pub(super) fn dump(
     sim: &Simulation,
     game: Option<&Gameplay>,
@@ -21,20 +37,7 @@ pub(super) fn dump(
         return;
     };
     let total = game.world.entities.len();
-    let origin = |id: usize| {
-        let entity = &game.world.entities[id];
-        sim.physics.entity_pose(id).map(|(p, _)| p).or_else(|| {
-            let state = game.scene.states.get(id)?;
-            // An absent BSP origin often defaults to zero for simulation. Do not report
-            // a spurious point at the world origin when querying unpositioned entities.
-            (state.origin != Vec3::ZERO
-                || entity
-                    .get("origin")
-                    .and_then(modkit_core::parse_vec3)
-                    .is_some())
-            .then_some(state.origin)
-        })
-    };
+    let origin = |id: usize| origin(sim, game, id);
     let mut result = json!({
         "game": ui.source.loaded_map.as_ref().map(|m| &m.game),
         "map": game.world.name, "total": total, "time": game.scene.time,

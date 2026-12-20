@@ -502,6 +502,40 @@ with `-condebug -usercon` driven by an RCON client (`getpos`, `say`, `screenshot
 frame-time pair. Not in scope: `jpeg`, `log on` server logs, remote access beyond the bind
 address the owner chooses.
 
+
+### Messages with a snapshot: `say2agent` (2026-12-20)
+
+`say` only logs `Player: <text>`, and the agent answers up to a minute later, when the player
+stands elsewhere. `say2agent <text>` (non-retail, `hl2-debug` only) saves the situation with the
+message. `say` stays as it is.
+
+- **Command.** `say2agent` from a bound key or RCON takes the ordinary command path. A typed line
+  goes through the plugin's local-submit route, which keeps quotes and semicolons and keeps the
+  line out of the saved history. `chat_mode` only sets the prefill (`say2agent `). Without text
+  the spot is marked.
+- **One moment.** A small second runtime extension queues the message. A system in `PostUpdate`,
+  after transform propagation, takes it: the camera about to draw this frame, entity poses and
+  states, NPC AI and UI state are copied there, and the picture is of that same frame. The
+  player's place comes with the queued message, as a later command of the frame can move them
+  while the camera follows on the next one.
+- **Picture.** The game frame cannot be read back directly and the console is drawn on the HUD's
+  canvas, so for that one frame the HUD camera runs the plugin's schedule, which copies the
+  frame before the `Hud2d` schedule, after it, or both. `view.png` is the frame before the HUD
+  when a console or menu is open, else the whole frame. `ui.png` is the whole frame with a menu
+  open. Nothing on the screen changes.
+- **Files.** A worker thread runs the geometry survey on a shared `Arc<World>`, writes the files,
+  waits for the pictures, and writes `summary.json` last. Only then is the line printed, so
+  whoever reads it finds the files. A map edit while the worker holds the world copies it once;
+  the worker lets go as soon as the geometry is done.
+- **Place.** `<temp>/hl2rs-agent-session/messages/NNNN`, beside the sessions and not in one, so
+  that a message survives a restart of the game. Numbers go on from the highest folder there.
+  Without that folder: `agent-messages/` beside the settings file. The newest 50 stay. Clean-up
+  removes only numbered folders that hold the feature's marker file, and in them only its files.
+- **Cost.** Without a message every system is skipped by a run condition.
+
+Validation: unit tests for parsing, numbering, the line, clean-up, the prefill and the watcher; a
+hidden game in which the player moves away after the message; frame times with and without one.
+
 ## Station luggage encounter and 30-NPC workloads (2026-11-18)
 
 The installed station01 trigger enables an actor condition with a 500-unit range, a 50-degree

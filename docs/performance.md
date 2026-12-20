@@ -1,4 +1,24 @@
 # Performance measurements - 2026-10-05
+## Messages with a snapshot, `say2agent` (2026-12-20)
+
+Apple M1 Pro CPU and GPU, macOS Metal, release, d1_trainstation_02 (1,155 entities), muted
+`--background` game, `perf_record`. Another game ran on the machine, the same for every run.
+Frame times in a background game stand at about 19 ms whatever the settings, so they show
+hitches but not small costs; those are in the other rows.
+
+| | Without | With |
+|---|---:|---:|
+| Idle: CPU time of the game in 10 s, order B A A B | 6.00, 6.08 s | 5.99, 6.22 s |
+| Idle: longest frame, 1280x720 | 20.2 to 20.4 ms | 20.2 to 20.6 ms |
+| 8 messages in 6 s: longest frame, 1920x1080 | 20.2 ms | 20.1 ms |
+| 5 `screenshot` commands in 5 s, for comparison: longest frame | | 166 ms |
+
+Copying the state takes 0.27 to 0.46 ms on the frame of a message, 1.2 to 2.6 ms for the first
+message of a run, which also starts the thread. In one of seven timed runs, 50 messages in
+all, two frames took 33 to 37 ms. A message takes 6.8 MB at 1920x1080 and 3.3 MB at 1280x720, and
+with a menu open, which adds a second picture, 13 MB at 1920x1080. So the 50 that are kept take
+about 340 MB there, 650 MB if all had a menu open.
+
 ## Lightmap upload packing (2026-12-19)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release `01a10068` before and with the

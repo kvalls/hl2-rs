@@ -2,7 +2,12 @@
 //! edges, its box and what a ray meets of it.
 
 use glam::{Mat4, Quat, Vec3};
-use hl2_map_edit::{brush::VISIBLE, geometry::Aabb, polygon};
+use hl2_map_edit::{
+    brush::{self, VISIBLE},
+    command::LOOK_RANGE,
+    geometry::Aabb,
+    polygon,
+};
 use modkit_core::{Brush, ModelInstance, Surface, World, trace_brushes};
 use std::collections::BTreeMap;
 
@@ -20,6 +25,16 @@ impl Shape {
     pub fn is_prop(self) -> bool {
         matches!(self, Self::Prop(_))
     }
+}
+
+/// What a view ray meets first.
+#[derive(Clone, Copy, Debug)]
+pub struct Met {
+    pub shape: Shape,
+    pub point: Vec3,
+    pub distance: f32,
+    /// The side of the map's brush it met.
+    pub side: Option<brush::Hit>,
 }
 
 /// Where an entity stands now; `None` while it is gone or hidden.
@@ -143,17 +158,46 @@ impl Index {
         }
     }
 
-    /// The materials of a brush entity's faces, each once.
-    pub fn materials<'a>(&self, world: &'a World, id: usize) -> Vec<&'a str> {
-        let model = self
-            .entities
-            .get(&id)
-            .and_then(|&m| world.brush_models.get(m));
-        let surfaces = model.into_iter().flat_map(|m| &m.surfaces);
+    /// The materials of a brush entity's or a prop's faces, each once.
+    pub fn materials<'a>(&self, world: &'a World, shape: Shape) -> Vec<&'a str> {
+        let surfaces = match shape {
+            Shape::Brush(_) => None,
+            Shape::Entity(id) => (self.entities.get(&id))
+                .and_then(|&m| world.brush_models.get(m))
+                .map(|m| &m.surfaces),
+            Shape::Prop(n) => (self.props.get(&n)).and_then(|p| world.model_assets.get(&p.1)),
+        };
+        let surfaces = surfaces.into_iter().flatten();
         let mut names: Vec<&str> = surfaces.map(|s| s.material.as_str()).collect();
         names.sort_unstable();
         names.dedup();
         names
+    }
+
+    /// The nearest brush, brush entity or prop a ray meets.
+    pub fn nearest(
+        &self,
+        world: &World,
+        ray: (Vec3, Vec3),
+        pose: Pose,
+        picker: &brush::Picker,
+    ) -> Option<Met> {
+        let side = picker.hit(ray, LOOK_RANGE);
+        let limit = side.map_or(LOOK_RANGE, |h| h.distance);
+        if let Some((shape, distance)) = self.hit(world, ray, pose, limit) {
+            return Some(Met {
+                shape,
+                point: ray.0 + ray.1 * distance,
+                distance,
+                side: None,
+            });
+        }
+        side.map(|hit| Met {
+            shape: Shape::Brush(hit.brush),
+            point: hit.point,
+            distance: hit.distance,
+            side,
+        })
     }
 
     /// The nearest brush entity or prop a ray meets before `limit`, with the distance.

@@ -87,11 +87,7 @@ impl Geometry {
     ) -> Option<Details> {
         let view = view.filter(|_| self.mode > 0)?;
         let camera = camera(view, [width as u32, height as u32]);
-        let pose = |id: usize| {
-            let state = game.scene.states.get(id).filter(|s| s.is_visible())?;
-            let worn = (state.parent.as_ref()).is_some_and(|p| p.attachment.is_some());
-            (!worn).then_some((state.origin, state.rotation))
-        };
+        let pose = |id: usize| pose(game, id);
         let (outlines, details) = self.survey.look(&game.world, &camera, &pose, self.mode);
         crate::overlay::OverlayPainter {
             canvas: &ui.canvas,
@@ -110,7 +106,14 @@ impl Geometry {
     }
 }
 
-fn camera(view: WorldView, size: [u32; 2]) -> Camera {
+/// Where an entity is seen; `None` while it is hidden, gone or worn by another.
+pub(super) fn pose(game: &Gameplay, id: usize) -> Option<(glam::Vec3, glam::Quat)> {
+    let state = game.scene.states.get(id).filter(|s| s.is_visible())?;
+    let worn = (state.parent.as_ref()).is_some_and(|p| p.attachment.is_some());
+    (!worn).then_some((state.origin, state.rotation))
+}
+
+pub(super) fn camera(view: WorldView, size: [u32; 2]) -> Camera {
     Camera {
         origin: view.origin,
         forward: view.forward,

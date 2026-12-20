@@ -6,7 +6,7 @@ mod draw;
 mod history;
 mod input;
 mod loading;
-mod session;
+pub(super) mod session;
 mod spawn_clearance;
 mod subtitles;
 #[cfg(test)]
@@ -205,6 +205,8 @@ impl RuntimeExtension for State {
             return false;
         };
         match request {
+            // `super::messages` takes it.
+            crate::commands::Request::AgentMessage(_) => return false,
             crate::commands::Request::ViewmodelDebugMode(on) => {
                 self.viewmodel_debug_mode(context.simulation, ui, on)
             }

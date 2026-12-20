@@ -26,9 +26,9 @@ pub struct World<'a> {
     pub background_level: bool,
 }
 
-/// The `ui_dump` line: the console's UI report without its output history (the log has it),
+/// What `ui_dump` prints: the console's UI report without its output history (the log has it),
 /// plus `world`.
-pub fn ui_dump_line(mut report: serde_json::Value, world: &World<'_>) -> String {
+pub fn ui_state(mut report: serde_json::Value, world: &World<'_>) -> serde_json::Value {
     if let Some(fields) = report.as_object_mut() {
         fields.remove("output");
         fields.insert(
@@ -43,7 +43,7 @@ pub fn ui_dump_line(mut report: serde_json::Value, world: &World<'_>) -> String 
             }),
         );
     }
-    format!("{UI_DUMP_PREFIX}{report}")
+    report
 }
 
 /// RCON chat names may use a single ASCII word, separate from reserved console labels.
@@ -117,7 +117,7 @@ pub fn resume_args(resume: &Resume<'_>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{UI_DUMP_PREFIX, World, ui_dump_line};
+    use super::{World, ui_state};
 
     #[test]
     fn the_dump_is_one_json_line_without_the_history() {
@@ -130,10 +130,8 @@ mod tests {
             loading: false,
             background_level: false,
         };
-        let line = ui_dump_line(report, &world);
-        assert!(!line.contains('\n'));
-        let json: serde_json::Value =
-            serde_json::from_str(line.strip_prefix(UI_DUMP_PREFIX).expect("prefix")).expect("json");
+        let json = ui_state(report, &world);
+        assert!(!json.to_string().contains('\n'));
         assert_eq!(json["mode"], "Console");
         assert!(json.get("output").is_none());
         assert_eq!(json["world"]["map"], "d1_trainstation_01");

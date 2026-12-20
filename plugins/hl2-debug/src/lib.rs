@@ -6,6 +6,7 @@ mod chat_mode;
 pub mod commands;
 pub mod console_editing;
 pub mod geometry;
+pub mod messages;
 pub mod objectives;
 pub mod overlay;
 pub mod perf_record;
@@ -41,7 +42,9 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
     extensions.commands(&[
         objectives::command::spec::<hl2_ui::console::Console>(),
         perf_record::spec::<hl2_ui::console::Console>(),
+        messages::spec::<hl2_ui::console::Console>(),
     ])?;
+    chat_mode::install(extensions)?;
     extensions.select_standard_background(standard_background::forced)?;
     extensions.select_console_input(
         "hl2-debug",
@@ -53,7 +56,10 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
     // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.
     extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.
-    extensions.quiet_remote.extend(["agent_status", "say_as"]);
+    // A message prints its own line.
+    extensions
+        .quiet_remote
+        .extend(["agent_status", "say_as", messages::COMMAND]);
     Ok(())
 }
 pub fn painter(console: &hl2_ui::console::Console) -> overlay::OverlayPainter<'_> {

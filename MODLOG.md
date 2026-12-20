@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — `say2agent`: messages that carry what the player saw
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New console command `say2agent [text]` in `hl2-debug`. It saves a folder with the picture of that moment without console and menus, the position, what is under the crosshair, and geometry, NPCs, entities and UI state; then it prints `Player to agent #4: <text> [<map>, <target>] -> <folder>`. Without text it marks the spot. `chat_mode 1` starts console lines with it; `say` is retail's again in either mode. The session watcher reports these lines with the path of the summary, and the session skill reads that first. `npc_dump` turns only the NPCs it prints into JSON. Core is unchanged. Design: docs/DESIGN.md, "Messages with a snapshot".
+- Why — Owner request: the agent reads a message up to a minute later and looked at the wrong place.
+- Tested how — Unit tests: the typed line, numbers, the printed line, clean-up that leaves foreign files, folders and links alone, the prefill and saved history, what is under the crosshair, padding of the picture, the watcher with new and older lines. In a background game on d1_trainstation_02, over RCON: a message with the console open and the player moved away on the same line keeps the first place in picture and position, with no console in the picture; one in play, one with Options open (`ui.png` has the dialog), one at an NPC; 102 messages leave the newest 50; no RCON password in the files. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — No frame longer than usual for a message, where a `screenshot` takes 166 ms; in one of seven runs two frames took up to 37 ms. Nothing measurable when unused. Numbers: docs/performance.md.
+- Still broken or **not tested** — Typing the message into a real window and a bound key (both by unit test only). With the console open the picture has no HUD, as the game hides it then. Windows and Linux.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Stains, ivy and posters follow the faces a map extension changes
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
