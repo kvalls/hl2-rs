@@ -567,3 +567,6 @@ impl Relight<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

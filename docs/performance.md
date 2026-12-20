@@ -3552,6 +3552,9 @@ plaza (21.3 ms a frame, 23.5 ms at most when idle):
 The longest frame was 94 ms during the first load and 28 ms during a lift. Idle frames with the
 extension loaded: 21.5 ms against 21.3 ms without.
 
+On d1_canals_06 (293 pieces of terrain, 19,072 triangles) a box added over a slope took 525 ms
+beside the game and 2.8 ms in it, and idle frames 19.25 ms after it against 19.10 ms before.
+
 Before the bake took the sun and shadows in, the same load took 206 ms beside the game and 9.7 ms
 in it. Trees parted by surface area instead of in the middle took the new faces from 0.96 to
 0.55-0.70 s; smaller shares of work for each core took the map's own from 1.27 to 0.92 s.
