@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — A ceiling on a block of the sky shell keeps the sun out
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); the trace that found the cause was written by OpenCode with `deepseek-v4.1-flash-free`.
+- Changed — `hl2-map-extensions` light bake: a ray that ends at a sky side of a brush where a face lies meets the face, not the sky (`bake/scene.rs`, `stop`). `map_check.py` takes places whose first coordinate is negative.
+- Why — Owner report: the hall's back door on d1_trainstation_02 glowed with every lamp out. A block of the sky shell lies in the hall's ceiling there, and the sun and the open sky shone through it.
+- Tested how — Unit test: ground under a low sky block is dark where a ceiling lies on the block and has the sun where none does; it fails without the change. The installed map's own faces bake as before against the compiled light (medians 1.01). The station in the hidden game with the old and the new build: the glow on the door and its reveal is gone, the rooms beside it look the same.
+- Result — As above. Loading the station extension takes 2.7 s beside the game, as before (2.4 to 3.0 s).
+- Still broken or **not tested** — Windows and Linux.
+- Next — Nothing planned.
+
 ## 2026-12-20 — One-command check and one-page guide for map extension edits
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

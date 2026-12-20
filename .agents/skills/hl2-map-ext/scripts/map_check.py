@@ -316,6 +316,11 @@ def check(args: argparse.Namespace, game: Game) -> int:
     return 0
 
 
+def spaced(words: list[str]) -> list[str]:
+    """A place such as -3328,-870,128,180,0 is no option: with a space argparse takes it as a value."""
+    return [f" {word}" if re.match(r"-[\d.]", word) else word for word in words]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("file", nargs="?", help="the map file (default: the plugin's only one)")
@@ -325,7 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--do", action="append", default=[], metavar="COMMAND", help="console command to run first")
     parser.add_argument("--wait", type=float, default=2, help="seconds to wait after --do (default 2)")
     parser.add_argument("--stop", action="store_true", help="close the hidden game")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(spaced(sys.argv[1:] if argv is None else argv))
+    args.see = [place.strip() for place in args.see]
     checkout = hashlib.sha256(str(REPO).encode()).hexdigest()[:8]
     game = Game(Path(tempfile.gettempdir()) / f"hl2rs-map-check-{checkout}")
     try:

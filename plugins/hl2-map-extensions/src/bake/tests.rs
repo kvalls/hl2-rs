@@ -229,6 +229,24 @@ fn the_sun_comes_into_a_room_through_its_hole_and_lights_the_rest_of_it() {
     );
 }
 
+#[test]
+fn a_ceiling_on_a_brush_of_the_sky_shell_keeps_the_sky_out() {
+    let mut world = open_ground(2., 0.5);
+    // The sky shell hangs low over all of the floor; only half of it has a ceiling.
+    let low = ([-600., -600., 96.], [600., 600., 112.]);
+    solid(&mut world, low.0, low.1, "tools/toolsskybox");
+    let half = Rect {
+        min: Vec2::splat(-600.),
+        max: Vec2::new(0., 600.),
+    };
+    let down = Facing { axis: 2, sign: -1. };
+    world.surfaces.push(quad("a/floor", down, 96., half, 64.));
+    bake(&mut world);
+    let lit = |x: f32| at(&world, &world.surfaces[0], Vec2::new(x, 0.))[0];
+    assert!(lit(100.) > 2., "under the sky: {}", lit(100.));
+    assert!(lit(-100.) < 0.5, "under the ceiling: {}", lit(-100.));
+}
+
 /// A lamp with half its light at 128 units, as the fixtures add one.
 fn lamp(at: [f32; 3]) -> Entity {
     let pairs = [

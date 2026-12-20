@@ -395,6 +395,27 @@ impl<'a> Scene<'a> {
                 None => limit,
             }
         });
+        // A room may have its wall or ceiling on a brush of the sky shell: the face there is
+        // what a ray meets, not the sky.
+        found.map(|(t, sky)| (t, sky && self.met(ray, t).is_none()))
+    }
+
+    /// The face a ray meets on the side that stops it at `t`, and where.
+    fn met(&self, (from, along): (Vec3, Vec3), t: f32) -> Option<(&Face, Vec3)> {
+        let from = from + along * (t - SKIN);
+        let mut found = None;
+        self.face_tree.ray((from, along), 2. * SKIN, |i, limit| {
+            let face = &self.faces[i];
+            let faces_us = !face.blocks && face.normal.dot(along) < 0.;
+            let ours = |x: &f32| faces_us && (0. ..limit).contains(x);
+            match face.hit(from, along).filter(ours) {
+                Some(x) => {
+                    found = Some((face, from + along * x));
+                    x
+                }
+                None => limit,
+            }
+        });
         found
     }
 
@@ -434,22 +455,8 @@ impl<'a> Scene<'a> {
         if sky {
             return Seen::Sky;
         }
-        // Only about the side it met.
-        let from = from + along * (t - SKIN);
-        let mut found = None;
-        self.face_tree.ray((from, along), 2. * SKIN, |i, limit| {
-            let face = &self.faces[i];
-            let faces_us = !face.blocks && face.normal.dot(along) < 0.;
-            let ours = |x: &f32| faces_us && (0. ..limit).contains(x);
-            match face.hit(from, along).filter(ours) {
-                Some(x) => {
-                    found = Some((face, from + along * x));
-                    x
-                }
-                None => limit,
-            }
-        });
-        found.map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
+        self.met((from, along), t)
+            .map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
     }
 
     /// The map's own baked light where a look met one of its faces.

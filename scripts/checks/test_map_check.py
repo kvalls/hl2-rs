@@ -55,6 +55,10 @@ class MapCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(map_check.CheckError, named):
                 map_check.place_view(DATA, wrong)
 
+    def test_a_place_may_start_with_a_minus(self):
+        self.assertEqual(map_check.spaced(["--see", "-3328,-870,128,180,0", "hall", "--shot"]),
+                         ["--see", " -3328,-870,128,180,0", "hall", "--shot"])
+
     def test_report_keeps_what_matters(self):
         noise = 'rcon from "127.0.0.1:1": command "x"\nmap_ext: reading m\nmap_ext: 3 edits on hl2/m\n'
         good = noise + "map_ext: live: 2 surfaces changed"
