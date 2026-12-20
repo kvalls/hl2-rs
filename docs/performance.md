@@ -3532,6 +3532,11 @@ the map looked at, 2,711 relit in the first version counted):
 | `map_ext load` in a running game | 1,712 ms beside the game, 13.9 ms in it |
 | `map_ext reload`, nothing changed | 152-156 ms beside the game, 0.9 ms in it |
 
+The bake uses every core, so the game beside it stutters once: on the plaza in a background game
+(19.2 ms a frame, 20 ms at most when idle), the first load had 15 of 167 frames over 25 ms, the
+longest 125 ms. With the light kept, the longest was 29 ms. The owner accepts a hitch of up to a
+second for an extension reload (2026-12-20), so the bake is not held back.
+
 Before the bake took the sun and shadows in, the same load took 206 ms beside the game and 9.7 ms
 in it. Trees parted by surface area instead of in the middle took the new faces from 0.96 to
 0.55-0.70 s; smaller shares of work for each core took the map's own from 1.27 to 0.92 s.
