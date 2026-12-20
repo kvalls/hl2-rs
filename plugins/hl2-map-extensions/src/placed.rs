@@ -15,6 +15,8 @@ const WINDOW: u32 = 2;
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
     pub(crate) facing: Facing,
+    /// Across the wall, from one face to the other.
+    pub(crate) span: (f32, f32),
     /// Where what is placed stands across the wall: its middle at first.
     pub(crate) depth_mid: f32,
     /// The plane of the wall's face on the side it is listed from.
@@ -32,6 +34,7 @@ impl Frame {
     fn in_facade(facing: Facing, depth: (f32, f32)) -> Self {
         Self {
             facing,
+            span: (depth.0.min(depth.1), depth.0.max(depth.1)),
             depth_mid: (depth.0 + depth.1) / 2.,
             face: if facing.sign > 0. {
                 depth.0.max(depth.1)
@@ -118,7 +121,15 @@ pub(crate) fn place_opening(
         if let Some(arch) = &slot.choices.arch
             && let Some(panel) = catalog.panel(&arch.panel)
         {
-            let cells = crate::arch::build(world, origin, frame.facing, size, arch.rise, panel);
+            let cells = crate::arch::build(
+                world,
+                origin,
+                frame.facing,
+                size,
+                arch.rise,
+                panel,
+                frame.span,
+            );
             for (n, cell) in cells.iter().enumerate() {
                 add_cell(
                     glass,

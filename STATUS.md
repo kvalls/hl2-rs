@@ -1,5 +1,13 @@
 # STATUS
 
+Arch lined through the wall (2026-12-20): the arch's band now spans the wall
+from face to face and the room's side above it is filled with its own panel, so
+the window reads arched from inside too. `cargo test --locked -p hl2-map-extensions`
+118 passed, 7 ignored by default, and `-p hl2-map-edit` 33; strict Clippy, fmt
+and architecture pass on macOS. In a hidden game on d1_trainstation_02 the
+window was checked from the street and from inside `window_room` looking up.
+Station digest 717cdc03d30b73f3, 659 edits, 67 labelled parts. Windows **not tested**.
+
 Angled entrances, arched windows, partitions (2026-12-20): `cargo test --locked
 -p hl2-map-extensions` 118 passed, 7 ignored by default; with `--include-ignored`
 125 passed, including the diagonal entrance's stairs reaching the 128 landing.

@@ -338,6 +338,18 @@ pub fn triangle_minus_planes(tri: [Vertex; 3], planes: &[Plane]) -> Vec<[Vertex;
     out
 }
 
+/// The part of triangle `tri` inside the half-spaces `normal . p <= distance`, as triangles.
+pub fn triangle_in_planes(tri: [Vertex; 3], planes: &[Plane]) -> Vec<[Vertex; 3]> {
+    let mut poly = tri.to_vec();
+    for &plane in planes {
+        poly = clip_by_plane(&poly, plane, -1.);
+        if poly.len() < 3 {
+            return Vec::new();
+        }
+    }
+    fan(&poly)
+}
+
 /// Clips a convex polygon to `side * (normal . p - distance) >= 0`.
 fn clip_by_plane(poly: &[Vertex], plane: Plane, side: f32) -> Vec<Vertex> {
     let mut out = Vec::with_capacity(poly.len() + 2);

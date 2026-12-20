@@ -1,7 +1,7 @@
 //! Applies one map extension to a decoded world: cuts facade openings through faces and brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
-use crate::building::FacadeCut;
+use crate::building::{FacadeCut, Hole};
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, triangle_in_rect, triangle_minus_rect};
 use crate::leaf::Leaf;
@@ -21,13 +21,6 @@ struct Cut {
     holes: Vec<Hole>,
     /// From the plane of one side to that of the other.
     depth: (f32, f32),
-}
-
-/// An opening: its box in the facade's tangent plane, and the rise of its arch if it has one.
-#[derive(Clone, Copy)]
-struct Hole {
-    rect: Rect,
-    rise: Option<f32>,
 }
 
 /// Lowers and builds every building of the file (checked when it was read: one that no longer
@@ -106,14 +99,9 @@ fn apply_building(
             cuts.push(cut);
         }
     }
-    let rects: Vec<Vec<Rect>> = cuts
-        .iter()
-        .map(|c| c.holes.iter().map(|h| h.rect).collect())
-        .collect();
     let facades: Vec<FacadeCut> = cuts
         .iter()
-        .zip(&rects)
-        .map(|(c, holes)| FacadeCut {
+        .map(|c| FacadeCut {
             facing: c.facing,
             inner: if c.facing.sign > 0. {
                 c.depth.0
@@ -121,7 +109,7 @@ fn apply_building(
                 c.depth.1
             },
             depth: c.depth.1 - c.depth.0,
-            holes,
+            holes: &c.holes,
         })
         .collect();
     edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
@@ -396,9 +384,11 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
     edits
 }
 
-/// The four sides of each opening through the wall's depth.
+/// The four sides of each opening through the wall's depth; an arched one keeps its top to the
+/// arch's band.
 fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
     let (a, b) = cut.facing.tangents();
+    let mut edits = 0;
     for hole in &cut.holes {
         let prism = hole_box(cut, hole.rect);
         for (axis, lo, hi) in [
@@ -406,11 +396,15 @@ fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
             (b, hole.rect.min.y, hole.rect.max.y),
         ] {
             for (sign, at) in [(1., lo), (-1., hi)] {
+                if hole.rise.is_some() && axis == b && sign < 0. {
+                    continue;
+                }
                 let facing = Facing { axis, sign };
                 let side = panel.box_face(facing, at, prism);
                 world.surfaces.push(side);
+                edits += 1;
             }
         }
     }
-    cut.holes.len() * 4
+    edits
 }

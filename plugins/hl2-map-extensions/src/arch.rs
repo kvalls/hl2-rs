@@ -28,6 +28,20 @@ fn sample(k: usize, size: Vec2) -> f32 {
     -size.x / 2. + size.x * k as f32 / SEGMENTS as f32
 }
 
+/// The outline above the arch's chords, within the opening's rectangle, counterclockwise
+/// from its top right.
+pub(crate) fn cap_outline(size: Vec2, rise: f32) -> Vec<Vec2> {
+    let mut points = vec![
+        Vec2::new(size.x / 2., size.y / 2.),
+        Vec2::new(-size.x / 2., size.y / 2.),
+    ];
+    for k in 0..=SEGMENTS {
+        let x = sample(k, size);
+        points.push(Vec2::new(x, height_at(x, size, rise)));
+    }
+    points
+}
+
 /// The height at `x` of the straight segment over it, the arch as its chords.
 fn chord_at(x: f32, size: Vec2, rise: f32) -> f32 {
     let t = ((x / size.x + 0.5) * SEGMENTS as f32).clamp(0., SEGMENTS as f32 - 1.);
@@ -95,6 +109,8 @@ struct Trim<'a> {
     facing: Facing,
     size: Vec2,
     rise: f32,
+    /// Across the wall, from one face to the other, about the centre.
+    span: (f32, f32),
     panel: &'a Panel,
 }
 
@@ -142,7 +158,7 @@ impl Trim<'_> {
         true
     }
 
-    /// One segment of the band along the arch.
+    /// One segment of the band along the arch, through the wall.
     fn band(&self, world: &mut World, k: usize) -> bool {
         let (x0, x1) = (sample(k, self.size), sample(k + 1, self.size));
         let (y0, y1) = (
@@ -155,7 +171,7 @@ impl Trim<'_> {
             Vec2::new(x1, y1 - BAR),
             Vec2::new(x1, y1),
         ];
-        self.prism(world, &points, (-DEPTH / 2., DEPTH / 2.))
+        self.prism(world, &points, self.span)
     }
 
     /// A solid trim bar in the opening's local horizontal span and height span.
@@ -240,8 +256,9 @@ impl Trim<'_> {
     }
 }
 
-/// Builds the trim and bars of an arched window centred on `centre`, and returns its glass
-/// cells, each a convex outline (u, z) in the opening's plane.
+/// Builds the trim and bars of an arched window centred on `centre`, its band through the
+/// wall from `span.0` to `span.1` across the facing axis, and returns its glass cells, each a
+/// convex outline (u, z) in the opening's plane.
 pub(crate) fn build(
     world: &mut World,
     centre: Vec3,
@@ -249,12 +266,14 @@ pub(crate) fn build(
     size: Vec2,
     rise: f32,
     panel: &Panel,
+    span: (f32, f32),
 ) -> Vec<Vec<Vec2>> {
     let trim = Trim {
         centre,
         facing,
         size,
         rise,
+        span: (span.0 - centre[facing.axis], span.1 - centre[facing.axis]),
         panel,
     };
     for k in 0..SEGMENTS {
@@ -303,7 +322,7 @@ fn push_face(world: &mut World, corners: &[Vec3], normal: Vec3, grain: Vec3, pan
     }
 }
 
-fn face(corners: &[Vec3], normal: Vec3, grain: Vec3, panel: &Panel) -> Option<Surface> {
+pub(crate) fn face(corners: &[Vec3], normal: Vec3, grain: Vec3, panel: &Panel) -> Option<Surface> {
     let mut unique: Vec<Vec3> = Vec::with_capacity(corners.len());
     for &corner in corners {
         if unique.iter().all(|&p| p.distance_squared(corner) > 1e-8) {
@@ -433,7 +452,7 @@ mod tests {
         let mut world = World::default();
         let facing = Facing { axis: 1, sign: -1. };
         let centre = Vec3::new(100., 200., 300.);
-        let cells = build(&mut world, centre, facing, SIZE, RISE, &panel());
+        let cells = build(&mut world, centre, facing, SIZE, RISE, &panel(), (-8., 8.));
         assert_eq!(cells.len(), 9);
         assert!(world.brushes.len() > SEGMENTS);
         assert_eq!(world.brush_side_materials.len(), world.brushes.len());

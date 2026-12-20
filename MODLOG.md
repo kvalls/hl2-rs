@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 - An arched window lined through the wall
+
+- Agent/model: OpenCode subq-savant-1.4-free, continuing Codex gpt-6.3-astra's session.
+- Changed: `hl2-map-extensions`: the arch's trim band spans the wall from face to face instead of 4 units at its middle, and the room's wall above the arch is filled with its own panel, through its slab (`building.rs::arch_caps`), so the opening reads arched from inside; an arched opening no longer gets a top reveal (`compose.rs::line_openings`). `Frame` carries the wall's span. `hl2-map-edit`: `triangle_in_planes`.
+- Why: Owner: the arch's interior limits - the room side stayed rectangular and the band was shallow.
+- Tested how: `cargo test --locked -p hl2-map-extensions` 118 passed (7 ignored by default), `-p hl2-map-edit` 33; strict Clippy, fmt and architecture on macOS. In a hidden game on d1_trainstation_02: the window at `square_arch.0` from the street, and from `window_room` looking up at the arch.
+- Result: station digest 717cdc03d30b73f3, 659 edits, 67 labelled parts.
+- Still broken or **not tested**: Windows and Linux. The trim's texture repeat (800) shows a red sliver on the bars' thin end faces.
+- Next: Nothing planned.
+
 ## 2026-12-20 - Angled entrances, arched windows and angled partitions
 
 - Agent/model: Codex gpt-6.3-astra (the session that built it), OpenCode opencode/deepseek-v4.1-flash-free (first drafts of `arch.rs` and `partitions.rs`), finished by OpenCode subq-savant-1.4-free.
