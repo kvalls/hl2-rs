@@ -30,7 +30,7 @@ const ROTATE_PITCH: u32 = 128;
 pub(crate) struct Leaf {
     /// Index of its brush model.
     model: usize,
-    origin: Vec3,
+    pub(crate) origin: Vec3,
 }
 
 /// Builds the leaf `kit` into the opening at `slot`, in its casing if it has one, and appends

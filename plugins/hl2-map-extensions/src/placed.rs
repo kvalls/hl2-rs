@@ -7,7 +7,7 @@ use crate::geometry::{Aabb, Facing, Rect, quad};
 use crate::leaf::{self, Leaf};
 use crate::plan::{Facade, PlacedOpening};
 use glam::{Vec2, Vec3};
-use modkit_core::{Brush, BrushModel, Entity, Surface, World};
+use modkit_core::{Brush, BrushModel, Entity, Surface, Vertex, World};
 use std::collections::BTreeMap;
 
 const WINDOW: u32 = 2;
@@ -115,14 +115,30 @@ pub(crate) fn place_opening(
         let centre = [opening.width / 2., opening.height / 2., 0.];
         let origin = frame.point(slot, centre);
         let size = Vec2::new(opening.width, opening.height);
-        add_pane(
-            glass,
-            (&format!("{name}_glass"), origin, size, 0.),
-            None,
-            frame,
-            world,
-        );
-        placed += 1;
+        if let Some(arch) = &slot.choices.arch
+            && let Some(panel) = catalog.panel(&arch.panel)
+        {
+            let cells = crate::arch::build(world, origin, frame.facing, size, arch.rise, panel);
+            for (n, cell) in cells.iter().enumerate() {
+                add_cell(
+                    glass,
+                    (&format!("{name}_glass_{n}"), origin, cell),
+                    None,
+                    frame,
+                    world,
+                );
+                placed += 1;
+            }
+        } else {
+            add_pane(
+                glass,
+                (&format!("{name}_glass"), origin, size, 0.),
+                None,
+                frame,
+                world,
+            );
+            placed += 1;
+        }
     }
     if let Some(kit) = opening.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
         let added = leaf::add(kit, slot, (frame, name), catalog, world);
@@ -192,6 +208,102 @@ pub(crate) fn add_pane(
         (surfaces, vec![pane.brush(WINDOW)], pane),
         &keyvalues,
     );
+}
+
+/// A pane of a convex outline `cell` (in the opening's plane, from `origin`) as a brush model
+/// of its own, both faces showing the glass once across, and its entity, attached to `parent`.
+fn add_cell(
+    kit: &GlassKit,
+    (name, origin, cell): (&str, Vec3, &[Vec2]),
+    parent: Option<&str>,
+    frame: &Frame,
+    world: &mut World,
+) {
+    let (a, b) = frame.facing.tangents();
+    let half = kit.thickness / 2.;
+    let Some(brush) =
+        crate::geometry::polygon_brush(cell, (-half, half), frame.facing, Vec3::ZERO, WINDOW)
+    else {
+        return;
+    };
+    let rect = Rect {
+        min: cell.iter().copied().reduce(Vec2::min).unwrap_or_default(),
+        max: cell.iter().copied().reduce(Vec2::max).unwrap_or_default(),
+    };
+    let corners: Vec<Vec3> = cell
+        .iter()
+        .map(|p| {
+            let mut v = Vec3::ZERO;
+            (v[a], v[b]) = (p.x, p.y);
+            v
+        })
+        .collect();
+    let surfaces = [1f32, -1.]
+        .into_iter()
+        .map(|sign| {
+            let normal = frame.facing.normal() * sign;
+            let at = half * sign;
+            let corners = corners.iter().map(|&p| {
+                let mut q = p;
+                q[frame.facing.axis] += at;
+                q
+            });
+            let mut face = polygon_face(&kit.material, corners.collect(), normal);
+            span(&mut face, frame.facing, rect, [Vec2::ZERO, Vec2::ONE]);
+            face
+        })
+        .collect();
+    let mut bounds_min = Vec3::ZERO;
+    let mut bounds_max = Vec3::ZERO;
+    (bounds_min[a], bounds_max[a]) = (rect.min.x, rect.max.x);
+    (bounds_min[b], bounds_max[b]) = (rect.min.y, rect.max.y);
+    (bounds_min[frame.facing.axis], bounds_max[frame.facing.axis]) = (-half, half);
+    let bounds = Aabb {
+        min: bounds_min,
+        max: bounds_max,
+    };
+    let mut keyvalues = kit.keyvalues.clone();
+    keyvalues.extend(parent.map(|p| ("parentname".to_owned(), p.to_owned())));
+    spawn_model(
+        world,
+        (&kit.classname, name, origin),
+        (surfaces, vec![brush], bounds),
+        &keyvalues,
+    );
+}
+
+/// A flat face of a convex outline `corners`, `normal` its way, in `material`.
+fn polygon_face(material: &str, corners: Vec<Vec3>, normal: Vec3) -> Surface {
+    let clockwise =
+        hl2_map_edit::polygon::is_clockwise([corners[0], corners[1], corners[2]], normal);
+    let mut indices = Vec::new();
+    for i in 1..corners.len() - 1 {
+        let tri = if clockwise {
+            [0, i as u32, i as u32 + 1]
+        } else {
+            [0, i as u32 + 1, i as u32]
+        };
+        indices.extend(tri);
+    }
+    let vertices = corners
+        .into_iter()
+        .map(|position| Vertex {
+            position,
+            uv: Vec2::ZERO,
+            color: [255; 4],
+            light_uv: Vec2::ZERO,
+            skin: None,
+            normal,
+        })
+        .collect();
+    Surface {
+        background: false,
+        material: material.to_owned(),
+        vertices,
+        indices,
+        lightmap: None,
+        flex_source: None,
+    }
 }
 
 /// Maps a texture onto a face about its middle, once every `repeat` units, turned by `angle`

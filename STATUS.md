@@ -1,5 +1,15 @@
 # STATUS
 
+Angled entrances, arched windows, partitions (2026-12-20): `cargo test --locked
+-p hl2-map-extensions` 118 passed, 7 ignored by default; with `--include-ignored`
+125 passed, including the diagonal entrance's stairs reaching the 128 landing.
+`hl2-map-edit` 33 passed. Strict Clippy, fmt and architecture pass on macOS.
+In a hidden game on d1_trainstation_02 the arched 3 x 3 window stands at
+`square_arch.0` and `bay_arch.0`, from the street and from inside, and the bay
+room's corner partitions stand. Station digest d123eb344d64d7f0, 684 edits,
+67 labelled parts. The full replay suite has 56 failing checks unrelated to map
+extensions (not in that build): recorded expectations differ. Windows **not tested**.
+
 Interior templates (2026-12-20): `cargo test --locked -p hl2-map-extensions` passed.
 With the local furnished layout, `owned_station_digest -- --ignored --nocapture`
 gave cb8ac17646b0c675 before and after conversion (392 edits, 43 labelled parts).

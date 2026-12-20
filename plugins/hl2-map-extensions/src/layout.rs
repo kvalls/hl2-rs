@@ -19,6 +19,9 @@ pub struct Building {
     #[serde(rename = "building_id")]
     pub id: String,
     pub kit: String,
+    /// Map x, y and yaw of the building's local coordinate system.
+    #[serde(default)]
+    pub pose: Option<[f32; 3]>,
     #[serde(default)]
     pub style: Style,
     #[serde(default)]
@@ -109,6 +112,8 @@ pub struct Storey {
 pub struct Room {
     #[serde(rename = "room_id")]
     pub id: String,
+    #[serde(default)]
+    pub partitions: Vec<crate::partitions::Partition>,
     pub min: [f32; 2],
     pub max: [f32; 2],
     #[serde(default)]
@@ -177,6 +182,8 @@ pub struct Wall {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallOpening {
+    /// Rise and trim panel for a fixed arched pane.
+    pub arch: Option<Arch>,
     pub opening: String,
     pub x: f32,
     #[serde(default)]
@@ -202,6 +209,13 @@ pub struct WallOpening {
     pub slide: Option<crate::format::Slide>,
     /// Stairs along the outside of a facade up to it.
     pub stairs: Option<Stairs>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Arch {
+    pub rise: f32,
+    pub panel: String,
 }
 
 /// Stairs from the foot of a facade up to the bottom edge of an opening in it, along the

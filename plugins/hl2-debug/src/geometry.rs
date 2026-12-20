@@ -240,7 +240,7 @@ fn in_view(world: &World, camera: &Camera) -> Vec<(usize, f32, (Rect, bool))> {
     let mut found: Vec<(usize, f32, (Rect, bool))> = (0..world.brushes.len())
         .filter(|&i| world.brushes[i].contents & brush::VISIBLE != 0)
         .filter_map(|i| {
-            let b = brush::bounds(world, i)?;
+            let b = bounds(world, i)?;
             let distance = distance_to(b, camera.origin);
             if distance > RANGE {
                 return None;
@@ -304,13 +304,18 @@ fn distance_to(b: Aabb, point: Vec3) -> f32 {
     (point.clamp(b.min, b.max) - point).length()
 }
 
+/// The box of a brush: its axial box, or the enclosing one for a turned brush.
+fn bounds(world: &World, index: usize) -> Option<Aabb> {
+    brush::bounds(world, index).or_else(|| world.brushes.get(index).and_then(Aabb::enclosing))
+}
+
 fn brush_view(
     world: &World,
     index: usize,
     distance: f32,
     (rect, partial): (Rect, bool),
 ) -> BrushView {
-    let b = brush::bounds(world, index).expect("an axial brush");
+    let b = bounds(world, index).expect("a brush with a box");
     let sides = brush::sides(world, index)
         .unwrap_or_default()
         .into_iter()

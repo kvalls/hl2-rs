@@ -176,6 +176,93 @@ impl Aabb {
     }
 }
 
+/// A convex prism of `contents`: the outline `points` (counterclockwise, in `facing`'s tangent
+/// plane about `origin`) across the facing axis from `depth.0` to `depth.1`, both about it.
+pub fn polygon_brush(
+    points: &[Vec2],
+    depth: (f32, f32),
+    facing: Facing,
+    origin: Vec3,
+    contents: u32,
+) -> Option<Brush> {
+    if points.len() < 3 || depth.1 <= depth.0 {
+        return None;
+    }
+    let (a, b) = facing.tangents();
+    let ea = Vec3::AXES[facing.axis];
+    let mut planes = Vec::with_capacity(points.len() + 2);
+    let mut area = 0f32;
+    for (i, &p) in points.iter().enumerate() {
+        let q = points[(i + 1) % points.len()];
+        area += p.x * q.y - q.x * p.y;
+        let d = q - p;
+        // Outward for a counterclockwise outline.
+        let n = Vec2::new(d.y, -d.x);
+        if n.length_squared() < 1e-12 {
+            continue;
+        }
+        let n = n.normalize();
+        let mut normal = Vec3::ZERO;
+        (normal[a], normal[b]) = (n.x, n.y);
+        planes.push(Plane {
+            normal,
+            distance: normal.dot(origin) + n.dot(p),
+        });
+    }
+    if area <= 0. {
+        return None;
+    }
+    planes.push(Plane {
+        normal: ea,
+        distance: origin[facing.axis] + depth.1,
+    });
+    planes.push(Plane {
+        normal: -ea,
+        distance: -(origin[facing.axis] + depth.0),
+    });
+    Some(Brush { planes, contents })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Facing, polygon_brush};
+    use glam::{Vec2, Vec3};
+
+    fn holds(brush: &modkit_core::Brush, p: Vec3) -> bool {
+        brush
+            .planes
+            .iter()
+            .all(|plane| plane.normal.dot(p) <= plane.distance + 1e-3)
+    }
+
+    #[test]
+    fn a_polygon_makes_a_prism_across_its_facing() {
+        let facing = Facing { axis: 0, sign: 1. };
+        let origin = Vec3::new(10., 20., 30.);
+        let square = [
+            Vec2::new(-4., -4.),
+            Vec2::new(4., -4.),
+            Vec2::new(4., 4.),
+            Vec2::new(-4., 4.),
+        ];
+        let brush = polygon_brush(&square, (-2., 6.), facing, origin, 1).unwrap();
+        assert_eq!(brush.planes.len(), 6);
+        assert!(holds(&brush, origin + Vec3::new(5., 0., 0.)));
+        assert!(holds(&brush, origin + Vec3::new(-1.9, 3.9, -3.9)));
+        for p in [
+            Vec3::new(7., 0., 0.),
+            Vec3::new(-3., 0., 0.),
+            Vec3::new(0., 5., 0.),
+            Vec3::new(0., 0., -5.),
+        ] {
+            assert!(!holds(&brush, origin + p), "{p:?}");
+        }
+        // A clockwise outline has no outward planes.
+        let turned = [square[3], square[2], square[1], square[0]];
+        assert!(polygon_brush(&turned, (-2., 6.), facing, origin, 1).is_none());
+    }
+}
+
 /// A 2D rectangle in a facing's tangent coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -209,6 +296,63 @@ fn lerp(a: &Vertex, b: &Vertex, t: f32) -> Vertex {
         skin: None,
         normal: a.normal,
     }
+}
+
+/// Parts outside a volume, or None when the volume misses the triangle.
+pub fn triangle_minus_box(tri: [Vertex; 3], volume: Aabb) -> Option<Vec<[Vertex; 3]>> {
+    let mut rest = tri.to_vec();
+    let mut out = Vec::new();
+    for axis in 0..3 {
+        for (limit, sign) in [(volume.min[axis], 1.), (volume.max[axis], -1.)] {
+            if rest.iter().all(|v| (v.position[axis] - limit) * sign >= 0.) {
+                continue;
+            }
+            let outside = clip(&rest, axis, limit, -sign);
+            rest = clip(&rest, axis, limit, sign);
+            if rest.len() < 3 {
+                return None;
+            }
+            if outside.len() >= 3 {
+                out.extend(fan(&outside));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The parts of triangle `tri` outside the convex volume that the half-spaces
+/// `normal . p <= distance` bound: empty when it lies wholly inside.
+pub fn triangle_minus_planes(tri: [Vertex; 3], planes: &[Plane]) -> Vec<[Vertex; 3]> {
+    let mut rest = tri.to_vec();
+    let mut out = Vec::new();
+    for &plane in planes {
+        let outside = clip_by_plane(&rest, plane, 1.);
+        rest = clip_by_plane(&rest, plane, -1.);
+        if outside.len() >= 3 {
+            out.extend(fan(&outside));
+        }
+        if rest.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// Clips a convex polygon to `side * (normal . p - distance) >= 0`.
+fn clip_by_plane(poly: &[Vertex], plane: Plane, side: f32) -> Vec<Vertex> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for (i, a) in poly.iter().enumerate() {
+        let b = &poly[(i + 1) % poly.len()];
+        let da = (plane.normal.dot(a.position) - plane.distance) * side;
+        let db = (plane.normal.dot(b.position) - plane.distance) * side;
+        if da >= 0. {
+            out.push(a.clone());
+        }
+        if (da >= 0.) != (db >= 0.) {
+            out.push(lerp(a, b, da / (da - db)));
+        }
+    }
+    out
 }
 
 /// The parts of triangle `tri` outside `hole` (tangent axes `t`), as triangles.

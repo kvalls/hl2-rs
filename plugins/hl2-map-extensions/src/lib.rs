@@ -6,6 +6,8 @@
 //! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
 //! JSON or the built-in ones).
 
+mod angled;
+mod arch;
 mod bake;
 mod beam;
 #[cfg(feature = "bevy")]
@@ -33,6 +35,7 @@ mod lower_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod measure;
 mod overlays;
+mod partitions;
 mod placed;
 mod plan;
 mod props;

@@ -93,6 +93,17 @@ def room_view(room: dict, storey: dict) -> tuple:
     return look(eye, (high[0], high[1] - (high[1] - low[1]) / 4, floor + 32))
 
 
+def posed(building: dict, view: tuple) -> tuple:
+    """A view of a placed building, in the map instead of the building's own coordinates."""
+    pose = building.get("pose")
+    if not pose:
+        return view
+    x, y, z, yaw, pitch = view
+    turn = math.radians(pose[2])
+    cos, sin = math.cos(turn), math.sin(turn)
+    return (pose[0] + x * cos - y * sin, pose[1] + x * sin + y * cos, z, yaw + pose[2], pitch)
+
+
 def place_view(data: dict, place: str) -> tuple:
     """The eye position, yaw and pitch of a place named on the command line."""
     numbers = place.split(",")
@@ -104,12 +115,12 @@ def place_view(data: dict, place: str) -> tuple:
         for facade in building.get("facades", []):
             known.append(facade["facade_id"])
             if facade["facade_id"] == name:
-                return facade_view(facade, part)
+                return posed(building, facade_view(facade, part))
         for storey in building.get("storeys", []):
             for room in storey.get("rooms", []):
                 known.append(room["room_id"])
                 if room["room_id"] == place:
-                    return room_view(room, storey)
+                    return posed(building, room_view(room, storey))
     raise CheckError(f"no place {place}; there are {', '.join(known)}, or x,y,z,yaw,pitch")
 
 

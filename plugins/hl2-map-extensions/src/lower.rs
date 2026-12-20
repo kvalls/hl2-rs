@@ -20,6 +20,12 @@ pub(crate) const MAX_GAP: f32 = 32.;
 const MAX_WALL: f32 = 64.;
 
 pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Building, String> {
+    if b.pose.is_some() && b.facades.iter().any(|f| f.repaint.is_some()) {
+        return Err(format!(
+            "{}: repaint needs an axis-aligned map facade",
+            b.id
+        ));
+    }
     let b = &behind_facades(b)?;
     let kit = catalog
         .room(&b.kit)
@@ -264,6 +270,15 @@ pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String>
 
 /// An opening has room for its leaf in its frame, and the leaf for the glass in it.
 fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), String> {
+    if let Some(arch) = &o.arch {
+        if kit.glass.is_none() || kit.leaf.is_some() || !kit.entities.is_empty() {
+            return Err("arch needs a fixed glass opening".into());
+        }
+        crate::arch::fits(glam::Vec2::new(kit.width, kit.height), arch.rise)?;
+        if catalog.panel(&arch.panel).is_none() {
+            return Err(format!("unknown arch panel {}", arch.panel));
+        }
+    }
     let Some(leaf) = kit.leaf.as_deref().and_then(|l| catalog.leaf(l)) else {
         return match o.windows {
             Some(_) => Err(format!("{} has no leaf to put a window in", kit.id)),
@@ -353,6 +368,7 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
         at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
         opening,
         choices: Choices {
+            arch: listed.arch.clone(),
             slide: listed.slide,
             turn: listed.turn,
             hinge: listed.hinge,
@@ -420,7 +436,15 @@ fn lower_room(
         let placed = lower_link(link, room, site, catalog).map_err(|e| format!("{at}: {e}"))?;
         out.links.push(PlacedLink { path: at, ..placed });
     }
+    for (i, wall) in room.partitions.iter().enumerate() {
+        wall.check(
+            glam::Vec2::from(room.max) - glam::Vec2::from(room.min),
+            catalog,
+        )
+        .map_err(|e| format!("{path}/partitions/{i}: {e}"))?;
+    }
     Ok(plan::Room {
+        partitions: room.partitions.clone(),
         id: room.id.clone(),
         min: room.min,
         max: room.max,

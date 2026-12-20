@@ -2,6 +2,19 @@
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Angled entrances (2026-12-20). Give a building an optional local XY origin and
+yaw. Cut the matching oriented volumes from map solids and visible triangles,
+then transform only new construction before baking. Keep the existing axial
+path unchanged. Check door travel, stair clearance, collision and the landing
+on a diagonal station entrance in a separate game.
+
+Arched windows (2026-12-20). An opening with an `arch` cuts its hole with the
+arch's chords, lines it with a trim band, and fills it with a 3 x 3 grid of bars
+and glass cells whose upper row follows the curve; cells are convex polygon
+brush models. A building without a pose but with an arch takes the carve path
+with an identity pose. Angled rooms may hold `partitions`: walls at any angle
+inside the footprint.
+
 Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants
 at load time into the existing typed catalog. Keep single descriptors working,
 isolate map-specific names and validate expanded references before applying edits.

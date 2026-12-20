@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 - Angled entrances, arched windows and angled partitions
+
+- Agent/model: Codex gpt-6.3-astra (the session that built it), OpenCode opencode/deepseek-v4.1-flash-free (first drafts of `arch.rs` and `partitions.rs`), finished by OpenCode subq-savant-1.4-free.
+- Changed: `hl2-map-extensions`: a building takes `"pose": [x, y, yaw]`, its own coordinate frame in the map. A room takes `"partitions"`, walls at any angle inside its footprint. An opening takes `"arch": { "rise", "panel" }`: the hole is cut with the chords of an arch (not a box), a trim band lines it, two muntins and two transoms make a 3 x 3 grid, and each glass cell is a brush model whose upper row follows the curve (`arch.rs`, `angled/carve.rs`). Without a pose, an arched building takes the carve path with an identity pose. `hl2-map-edit`: `polygon_brush` and `triangle_minus_planes`. `hl2-debug`: the geometry dump gives a turned brush its enclosing box instead of leaving it out. `map_check.py` puts named places through a building's pose.
+- Why: Owner request in the session: a diagonal station entrance, a bay tower and an arched window. The owner then asked that frames and cutouts follow the original window's layout and curvature, with 3 x 3 panes and the upper three arched.
+- Tested how: `cargo test --locked -p hl2-map-extensions` 118 passed (7 ignored by default); with `--include-ignored` 125 passed, among them the diagonal entrance's stairs reaching the 128 landing and the station digest. `cargo test --locked -p hl2-map-edit` 33 passed. Strict Clippy, fmt and `architecture.py` pass on macOS. In a hidden game on d1_trainstation_02 (`map_check.py`): the window at `square_arch.0` and `bay_arch.0` shows the arched hole and the 3 x 3 grid with its upper row arched, from the street and from `window_room`; the bay room's corner partitions stand. The station file loads with 134 surfaces changed, 326 brushes changed and 98 entities added.
+- Result: station digest d123eb344d64d7f0, 684 edits, 67 labelled parts.
+- Still broken or **not tested**: Windows and Linux. An arched opening's room-side wall hole stays rectangular; the trim band is 4 deep. An axial (unposed) arched building is not tested in the game. The full replay suite has 56 failing checks that do not involve map extensions (the plugin is not in that build; only additive geometry functions are shared): its recorded expectations differ, for example footsteps' delivered input counts.
+- Next: Give the arch's pane grid a file key where an original window's layout differs from 3 x 3.
+
 ## 2026-12-20 — Shared interior templates
 
 - Agent/model: Codex gpt-6.3-astra and OpenCode opencode/deepseek-v4.1-flash-free (template expansion and tests).

@@ -42,6 +42,7 @@ pub struct Storey {
 
 /// A room's footprint `[x, y]`, panels and fixtures.
 pub struct Room {
+    pub partitions: Vec<crate::partitions::Partition>,
     pub id: String,
     pub min: [f32; 2],
     pub max: [f32; 2],
@@ -89,6 +90,7 @@ pub struct PlacedOpening {
 /// What the file may settle for one opening.
 #[derive(Clone, Debug, Default)]
 pub struct Choices {
+    pub arch: Option<crate::layout::Arch>,
     /// Which way its leaf slides, or how far it turns in degrees and about which edge, and the
     /// glass in it, if not the descriptor's.
     pub slide: Option<Slide>,

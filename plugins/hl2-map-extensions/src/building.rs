@@ -48,6 +48,7 @@ struct Shell<'a> {
     inner: Aabb,
     panels: &'a Panels,
     fixtures: &'a [RoomFixture],
+    partitions: &'a [crate::partitions::Partition],
     holes: Vec<(Facing, Rect)>,
 }
 
@@ -76,6 +77,7 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
                 },
                 panels: &room.panels,
                 fixtures: &room.fixtures,
+                partitions: &room.partitions,
                 holes: Vec::new(),
             });
         }
@@ -143,6 +145,7 @@ pub(crate) fn build(
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
             edits += build_shell(shell, (kit.slab, catalog), facades, world);
+            edits += crate::partitions::build(shell.partitions, shell.inner, catalog, world);
         }
     }
     let levels: Vec<Level> = shells
