@@ -108,7 +108,7 @@
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
               },
               // On a floor or ceiling, x and y start at the room's "min".
-              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow" }]
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
             {
               "room_id": "side1",
