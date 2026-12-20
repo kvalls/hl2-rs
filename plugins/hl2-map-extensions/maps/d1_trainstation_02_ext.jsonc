@@ -218,6 +218,7 @@
       of stairs only:
       "style"     "solid" or "hollow", steps with nothing under them
       "thickness" 2; of a hollow step
+      "beam"      none; how wide the slanted plank is at each end of hollow steps that is not at a wall
 
   PANELS ("walls", "floor", "ceiling" of a "style", or "panel" of one surface or "repaint")
     with thickness 8:

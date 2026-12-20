@@ -578,14 +578,26 @@ fn lower_link(
     if catalog.stairs(&link.link).is_none() && catalog.ladder(&link.link).is_none() {
         return Err(format!("unknown stairs or ladder {}", link.link));
     }
-    if catalog.ladder(&link.link).is_some() && (link.style.is_some() || link.thickness.is_some()) {
-        return Err("a ladder has no style or thickness".to_owned());
+    let keys = link.style.is_some() || link.thickness.is_some() || link.beam.is_some();
+    if catalog.ladder(&link.link).is_some() && keys {
+        return Err("a ladder has no style, thickness or beam".to_owned());
     }
     let thickness = link
         .thickness
         .unwrap_or_else(layout::default_step_thickness);
     if thickness <= 0. {
         return Err("thickness must be over 0".to_owned());
+    }
+    let hollow = link.style == Some(layout::StairStyle::Hollow);
+    let beam = link.beam.unwrap_or(0.);
+    if beam != 0. && !hollow {
+        return Err("only hollow stairs have a beam".to_owned());
+    }
+    let width = catalog.stairs(&link.link).map_or(0., |kit| kit.width);
+    if beam < 0. || beam > 0. && beam * 2. >= width {
+        return Err(format!(
+            "beam must be from 0 to under half the width, {width}"
+        ));
     }
     if link.yaw.rem_euclid(90.) != 0. {
         return Err("yaw must be a multiple of 90".to_owned());
@@ -604,7 +616,8 @@ fn lower_link(
         link: link.link.clone(),
         origin: [foot[0], foot[1], site.storey.z[0]],
         yaw: link.yaw,
-        hollow: (link.style == Some(layout::StairStyle::Hollow)).then_some(thickness),
+        hollow: hollow.then_some(thickness),
+        beam,
     })
 }
 

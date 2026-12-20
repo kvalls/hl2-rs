@@ -263,6 +263,9 @@ fn bake(world: &mut World, surfaces: Range<usize>, lighting: &Lighting, lamps: &
                 let mut p = plane;
                 p[slot.axes.0] = slot.lo.x + f(i, w) * slot.size.x;
                 p[slot.axes.1] = slot.lo.y + f(j, h) * slot.size.y;
+                // Back onto a face that slants.
+                let axis = 3 - slot.axes.0 - slot.axes.1;
+                p[axis] -= normal.dot(p - plane) / normal[axis];
                 let light = irradiance(lamps, (p + normal * 0.5, normal), lighting);
                 let at = ((slot.corner.1 + j) * PAGE + slot.corner.0 + i) * 4;
                 for (c, value) in light.to_array().into_iter().chain([1.]).enumerate() {

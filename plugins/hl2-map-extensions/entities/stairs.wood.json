@@ -7,5 +7,6 @@
   "headroom": 96,
   "treads": "floor.wood",
   "risers": "floor.wood",
-  "sides": "floor.wood"
+  "sides": "floor.wood",
+  "beams": "trim.wood"
 }

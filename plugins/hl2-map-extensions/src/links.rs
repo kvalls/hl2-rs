@@ -1,12 +1,13 @@
 //! Stairs and ladders between storeys, each with the cutout it needs in the slab it passes.
 
 use crate::Catalog;
+use crate::beam::Profile;
 use crate::building::{Cutout, rect_of};
 use crate::format::{LadderKit, Panel, StairsKit};
 use crate::geometry::{Aabb, Facing, box_face};
 use crate::placed::entity;
 use crate::plan::PlacedLink;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use modkit_core::{Entity, Surface, World};
 
 const SOLID: u32 = 1;
@@ -69,7 +70,7 @@ pub fn place(
     let span = site.span;
     if let Some(kit) = catalog.stairs(&link.link) {
         return stairs(
-            (kit, link.hollow),
+            (kit, link.hollow, link.beam),
             (&frame, site, span),
             catalog,
             world,
@@ -85,7 +86,7 @@ pub fn place(
 /// Steps up from the floor, each a box up to its tread: from the floor, or a slab as thick as
 /// `hollow` with nothing under it. The top step is flush with the floor above. Side and back faces against the room's walls are left out.
 fn stairs(
-    (kit, hollow): (&StairsKit, Option<f32>),
+    (kit, hollow, beam): (&StairsKit, Option<f32>, f32),
     (frame, site, (under, top)): (&Frame, &Site, (f32, f32)),
     catalog: &Catalog,
     world: &mut World,
@@ -104,16 +105,22 @@ fn stairs(
     let rise = height / steps as f32;
     let half = kit.width / 2.;
     let mut faces = Vec::new();
+    // Planks stand inside the width, at the ends with no wall.
+    let length = steps as f32 * kit.tread;
+    let flight = frame.span([0., -half, 0.], [length, half, height]);
+    let open = |toward: Vec3| beam > 0. && !at_wall(toward, flight, site.bounds);
+    let right = -half + if open(-frame.left) { beam } else { 0. };
+    let left = half - if open(frame.left) { beam } else { 0. };
     for i in 1..=steps {
         let (f0, f1) = ((i - 1) as f32 * kit.tread, i as f32 * kit.tread);
         let (z0, z1) = ((i - 1) as f32 * rise, i as f32 * rise);
         let foot = hollow.map_or(0., |thickness| (z1 - thickness).max(0.));
-        let step = frame.span([f0, -half, foot], [f1, half, z1]);
+        let step = frame.span([f0, right, foot], [f1, left, z1]);
         world.brushes.push(step.brush(SOLID));
         world
             .brush_side_materials
             .push(vec![treads.material.to_ascii_lowercase(); 6]);
-        let riser = frame.span([f0, -half, z0.max(foot)], [f1, half, z1]);
+        let riser = frame.span([f0, right, z0.max(foot)], [f1, left, z1]);
         faces.extend([
             outer_face(treads, Vec3::Z, step, site.bounds),
             outer_face(risers, -frame.forward, riser, site.bounds),
@@ -125,6 +132,21 @@ fn stairs(
         }
         if i == steps || hollow.is_some() {
             faces.push(outer_face(sides, frame.forward, step, site.bounds));
+        }
+    }
+    let profile = Profile {
+        steps,
+        step: Vec2::new(kit.tread, rise),
+        thickness: hollow.unwrap_or(0.),
+    };
+    let planks = kit.beams.as_ref().and_then(|id| catalog.panel(id));
+    let mut planked = 0;
+    for across in [[-half, right], [left, half]] {
+        if across[0] < across[1] {
+            let shown = (planks.unwrap_or(sides), site.bounds);
+            let plank = profile.build(|p| frame.point(p), across, shown, world);
+            faces.extend(plank.into_iter().map(Some));
+            planked += 1;
         }
     }
     // The first step whose standing player would reach the slab's underside.
@@ -139,7 +161,16 @@ fn stairs(
     });
     let built = faces.iter().flatten().count();
     world.surfaces.extend(faces.into_iter().flatten());
-    steps + built
+    steps + planked + built
+}
+
+/// Whether the side of `b` toward an axis direction lies on that wall of `room`.
+fn at_wall(toward: Vec3, b: Aabb, room: Aabb) -> bool {
+    let axis = toward.abs().max_position();
+    match toward[axis] > 0. {
+        true => b.max[axis] >= room.max[axis],
+        false => b.min[axis] <= room.min[axis],
+    }
 }
 
 /// The face of box `b` toward the axis direction `toward`, unless it lies on a wall of `room`.
@@ -147,7 +178,7 @@ fn outer_face(panel: &Panel, toward: Vec3, b: Aabb, room: Aabb) -> Option<Surfac
     let axis = toward.abs().max_position();
     let sign = toward[axis].signum();
     let at = if sign > 0. { b.max[axis] } else { b.min[axis] };
-    if axis < 2 && (at <= room.min[axis] || at >= room.max[axis]) {
+    if axis < 2 && at_wall(toward, b, room) {
         return None;
     }
     let facing = Facing { axis, sign };

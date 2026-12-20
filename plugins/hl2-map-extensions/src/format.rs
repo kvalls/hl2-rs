@@ -369,6 +369,8 @@ pub struct StairsKit {
     pub treads: String,
     pub risers: String,
     pub sides: String,
+    /// Of the planks that carry hollow steps; that of the sides if unset.
+    pub beams: Option<String>,
 }
 
 fn default_headroom() -> f32 {

@@ -285,4 +285,7 @@ pub struct Link {
     /// Of stairs only: solid if unset, and how thick a hollow step is.
     pub style: Option<StairStyle>,
     pub thickness: Option<f32>,
+    /// Of hollow stairs: how wide the slanted plank is that carries each end of the steps not
+    /// at a wall; none if unset.
+    pub beam: Option<f32>,
 }

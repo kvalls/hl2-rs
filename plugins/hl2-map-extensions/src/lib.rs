@@ -6,6 +6,7 @@
 //! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
 //! JSON or the built-in ones).
 
+mod beam;
 #[cfg(feature = "bevy")]
 pub mod bevy;
 pub mod brush_commands;

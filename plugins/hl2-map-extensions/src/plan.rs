@@ -109,6 +109,8 @@ pub struct PlacedLink {
     pub yaw: f32,
     /// How thick the steps of hollow stairs are; none for solid ones.
     pub hollow: Option<f32>,
+    /// How wide the planks at their open ends are, 0 for none.
+    pub beam: f32,
 }
 
 /// A fixture on one surface of a room: `ceiling`, `floor`, or the wall on side `-x`, `+x`,
