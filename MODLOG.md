@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Panels of the map extensions may shift their texture
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `hl2-map-extensions`: a panel descriptor takes `"offset"`, `[0, 0]` when left out: how far its texture is shifted along the face, in units. Faces of a panel are now made by `Panel::quad` and `Panel::box_face` (`format.rs`), which the walls, reveals, leaves, links and repainted facades share.
+- Why — Owner request: a station wall painted in two tones in a room of the upper storey. Textures lie on the map's grid, so its halves came out swapped at a floor 192 up.
+- Tested how — Unit test: the same face with and without a shift. In the hidden game on d1_trainstation_02: the room's four walls, with its door and windows, have the paint the right way up.
+- Result — As above. Nothing changes for a panel without the key, and nothing runs per frame.
+- Still broken or **not tested** — The slanted plank of hollow stairs, whose texture follows its grain, ignores the key. Windows and Linux.
+- Next — Nothing planned.
+
 ## 2026-12-20 — A ceiling on a block of the sky shell keeps the sun out
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); the trace that found the cause was written by OpenCode with `deepseek-v4.1-flash-free`.

@@ -160,6 +160,7 @@ mod tests {
             material: "Wood/P".into(),
             thickness: 1.,
             repeat: 32.,
+            offset: [0.; 2],
         };
         let room = Aabb {
             min: Vec3::splat(-100.),

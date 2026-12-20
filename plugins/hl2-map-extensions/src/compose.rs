@@ -3,7 +3,7 @@
 use crate::Catalog;
 use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
-use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_in_rect, triangle_minus_rect};
+use crate::geometry::{Aabb, Facing, Rect, triangle_in_rect, triangle_minus_rect};
 use crate::leaf::Leaf;
 use crate::plan::{Building, Facade};
 use glam::{Vec2, Vec3};
@@ -224,7 +224,7 @@ fn repaint(
     world: &mut World,
     problems: &mut Vec<String>,
 ) -> usize {
-    use hl2_map_edit::brush::{Paint, Texture, bounds, find, paint, side_at, side_rect};
+    use hl2_map_edit::brush::{Paint, bounds, find, paint, side_at, side_rect};
     let Some((id, area)) = &facade.repaint else {
         return 0;
     };
@@ -233,10 +233,7 @@ fn repaint(
     };
     let look = Paint {
         material: Some(panel.material.clone()),
-        texture: Some(Texture {
-            repeat: panel.repeat,
-            offset: Vec2::ZERO,
-        }),
+        texture: Some(panel.texture()),
     };
     let facing = facade.facing;
     let flat = Cut {
@@ -331,7 +328,7 @@ fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
         for (axis, lo, hi) in [(a, hole.min.x, hole.max.x), (b, hole.min.y, hole.max.y)] {
             for (sign, at) in [(1., lo), (-1., hi)] {
                 let facing = Facing { axis, sign };
-                let side = box_face(&panel.material, facing, at, prism, panel.repeat);
+                let side = panel.box_face(facing, at, prism);
                 world.surfaces.push(side);
             }
         }

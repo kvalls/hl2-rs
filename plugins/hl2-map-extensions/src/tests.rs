@@ -300,6 +300,28 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
 /// A facade's `panel` repaints what the openings leave of its face, texture at the panel's
 /// repeat, and keeps the face's baked light; without openings it paints the whole face.
 #[test]
+fn a_panels_offset_moves_its_texture_up_the_wall() {
+    let panel = |offset: &str| -> crate::format::Panel {
+        let text =
+            format!(r#"{{ "id": "p", "material": "a/p", "thickness": 8, "repeat": 128{offset} }}"#);
+        serde_json::from_str(&text).unwrap()
+    };
+    use crate::geometry::{Facing, Rect};
+    let wall = Facing { axis: 0, sign: 1. };
+    let rect = Rect {
+        min: Vec2::new(0., 192.),
+        max: Vec2::new(64., 312.),
+    };
+    let plain = panel("").quad(wall, 8., rect);
+    let moved = panel(r#", "offset": [0, 64]"#).quad(wall, 8., rect);
+    assert_eq!(plain.indices, moved.indices);
+    for (a, b) in plain.vertices.iter().zip(&moved.vertices) {
+        assert_eq!(a.position, b.position);
+        assert_eq!(b.uv, a.uv + Vec2::new(0., 0.5));
+    }
+}
+
+#[test]
 fn a_panel_repaints_the_facade_around_its_openings() {
     let area = |world: &World, material: &str| -> f32 {
         let faces = world

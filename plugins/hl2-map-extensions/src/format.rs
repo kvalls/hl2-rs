@@ -1,6 +1,10 @@
 //! Data formats: reusable building-block descriptors (`entities/`) and per-map extension
 //! files (`maps/<map>_ext.jsonc`). Descriptors name installed materials and sizes only, never assets.
 
+use crate::geometry::{self, Aabb, Facing, Rect};
+use glam::Vec2;
+use hl2_map_edit::brush::Texture;
+use modkit_core::Surface;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -37,6 +41,40 @@ pub struct Panel {
     pub thickness: f32,
     /// World units per texture repeat.
     pub repeat: f32,
+    /// How far the texture is shifted along the face, in units: to the face's lower coordinate
+    /// and up.
+    #[serde(default)]
+    pub offset: [f32; 2],
+}
+
+impl Panel {
+    pub fn texture(&self) -> Texture {
+        Texture {
+            repeat: self.repeat,
+            offset: self.offset.into(),
+        }
+    }
+
+    /// A face of this panel in the plane `facing.axis = at`.
+    pub fn quad(&self, facing: Facing, at: f32, rect: Rect) -> Surface {
+        let mut face = geometry::quad(&self.material, facing, at, rect, self.repeat);
+        if self.offset != [0.; 2] {
+            for v in &mut face.vertices {
+                v.uv = self.texture().uv(v.position, facing);
+            }
+        }
+        face
+    }
+
+    /// The side of a box as a face of this panel.
+    pub fn box_face(&self, facing: Facing, at: f32, b: Aabb) -> Surface {
+        let (x, y) = facing.tangents();
+        let rect = Rect {
+            min: Vec2::new(b.min[x], b.min[y]),
+            max: Vec2::new(b.max[x], b.max[y]),
+        };
+        self.quad(facing, at, rect)
+    }
 }
 
 /// A placed opening's size, in units.

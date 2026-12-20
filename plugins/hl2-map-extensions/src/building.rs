@@ -5,7 +5,7 @@
 use crate::Catalog;
 use crate::fixtures;
 use crate::format::{Panel, RoomKit};
-use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
+use crate::geometry::{Aabb, Facing, Rect, rect_minus};
 use crate::leaf::Leaf;
 use crate::links;
 use crate::placed::{Frame, place_opening};
@@ -215,9 +215,7 @@ fn open_cutouts(
                         .flatten();
                     let panel = wall.unwrap_or(reveal);
                     let facing = Facing { axis, sign };
-                    world
-                        .surfaces
-                        .push(box_face(&panel.material, facing, at, prism, panel.repeat));
+                    world.surfaces.push(panel.box_face(facing, at, prism));
                     edits += 1;
                 }
             }
@@ -299,9 +297,7 @@ fn interior_door(
         (sill, Facing { axis: 2, sign: 1. }, gap.min.z),
     ];
     for (panel, facing, at) in faces {
-        world
-            .surfaces
-            .push(box_face(&panel.material, facing, at, gap, panel.repeat));
+        world.surfaces.push(panel.box_face(facing, at, gap));
     }
     let first = world.brushes.len();
     let mut threshold = gap;
@@ -380,9 +376,7 @@ fn build_shell(
                 .filter_map(|h| clip(h, outer))
                 .collect();
             for rect in rect_minus(outer, &holes) {
-                world
-                    .surfaces
-                    .push(quad(&panel.material, facing, at, rect, panel.repeat));
+                world.surfaces.push(panel.quad(facing, at, rect));
                 edits += 1;
             }
             if thickness <= 0. {

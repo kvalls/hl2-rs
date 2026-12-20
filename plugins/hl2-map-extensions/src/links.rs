@@ -4,7 +4,7 @@ use crate::Catalog;
 use crate::beam::Profile;
 use crate::building::{Cutout, rect_of};
 use crate::format::{LadderKit, Panel, StairsKit};
-use crate::geometry::{Aabb, Facing, box_face};
+use crate::geometry::{Aabb, Facing};
 use crate::placed::entity;
 use crate::plan::PlacedLink;
 use glam::{Vec2, Vec3};
@@ -182,7 +182,7 @@ fn outer_face(panel: &Panel, toward: Vec3, b: Aabb, room: Aabb) -> Option<Surfac
         return None;
     }
     let facing = Facing { axis, sign };
-    Some(box_face(&panel.material, facing, at, b, panel.repeat))
+    Some(panel.box_face(facing, at, b))
 }
 
 /// Model segments stacked from the foot, the `func_useableladder` line out from the wall, its

@@ -7,7 +7,7 @@ use crate::bake::CASTS;
 use crate::format::{
     Casing, Hand, Hinge, LeafKit, Motion, Opening, Opens, Pane, Panel, Picture, Slide, Window,
 };
-use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
+use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus};
 use crate::placed::{Frame, add_pane, span, spawn_model};
 use crate::plan::{Choices, PlacedOpening};
 use glam::{Vec2, Vec3};
@@ -85,7 +85,7 @@ pub(crate) fn add(
     let shape = local(shape);
     let face = |side: Facing, at: f32, part: Rect| match &kit.picture {
         Some(p) => pictured(p, (side, at), (side_rect(shape, side), part), hinge),
-        None => quad(&edge.material, side, at, part, edge.repeat),
+        None => edge.quad(side, at, part),
     };
     let cuts: Vec<Aabb> = holes.iter().map(|h| local(*h)).collect();
     let (surfaces, brushes) = ring(shape, &cuts, axis, (edge, &face), true);
@@ -150,8 +150,7 @@ fn cased(
         max: half,
     };
     let hole = shrunk(outer, axis, casing.width);
-    let face =
-        |side: Facing, at: f32, part: Rect| quad(&panel.material, side, at, part, panel.repeat);
+    let face = |side: Facing, at: f32, part: Rect| panel.quad(side, at, part);
     let (mut surfaces, mut brushes) = ring(outer, &[hole], axis, (panel, &face), false);
     let stop_side = match opening_way {
         Opens::In => -frame.inward,
@@ -204,12 +203,12 @@ fn ring(
                 continue;
             }
             if outer {
-                surfaces.push(box_face(&panel.material, side, at, shape, panel.repeat));
+                surfaces.push(panel.box_face(side, at, shape));
             }
             let inner = Facing { axis, sign: -sign };
             surfaces.extend(holes.iter().map(|hole| {
                 let at = side_at(*hole, side);
-                box_face(&panel.material, inner, at, *hole, panel.repeat)
+                panel.box_face(inner, at, *hole)
             }));
         }
     }
