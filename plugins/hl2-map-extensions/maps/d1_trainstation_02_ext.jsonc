@@ -167,7 +167,13 @@
 /*
   REFERENCE: everything this file can name, with its keys and their defaults.
   "required" keys have no default. A name or key that is not known is an error in the console.
-  What a thing is made of (its material, model, speed or light) is set in entities/<name>.json (or .jsonc).
+  Use entities/interiors.json for shared defaults and variants, or add "descriptors" beside "buildings"
+  for names private to this file. Keep the "id" on the variant. "use" inherits a template's defaults.
+  Objects merge by key, arrays replace. A prop makes a fixture and its <id>.model automatically.
+    { "id": "seat", "use": "prop", "model": "models/props_interiors/furniture_couch02a.mdl", "offset": [0, 21.8, 20] }
+    { "id": "paint", "use": "plaster", "material": "plaster/plasterwall040a" }
+    { "id": "reading", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl", "light": { "brightness": 80 } }
+  Single descriptors in entities/<name>.json (or .jsonc) also work.
   Files there that are only parts of these (door.wood, window.frame.wood, lamp.wall.cage.model, ...)
   are not placed by name.
 
@@ -220,6 +226,27 @@
   LAMPS ("fixtures" of a floor, ceiling or wall)
     lamp.ceiling.dome    for ceilings
     lamp.wall.cage       for walls
+    armchair    for walls
+    bathtub    for floors
+    bench.station    for walls
+    bucket    for floors
+    clock.wall    for walls
+    couch    for walls
+    doll.hula    for walls
+    drawers    for walls
+    glow.screen    for walls
+    heater    for walls
+    lamp.floor    for walls
+    lamp.wall.cage.dim    for walls
+    picture    for walls
+    shelf    for walls
+    sink.pedestal    for walls
+    stove.sauna    for floors
+    suitcase    for walls
+    table.chess    for floors
+    toilet.skibidi    for floors
+    tv    for walls
+    washing.machine    for walls
       "x", "y"   the middle of the surface; give both or neither
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
@@ -238,6 +265,7 @@
       wall.plaster         wall.indoor.plaster   wall.indoor.tile      wall.indoor.wood
       wall.outdoor.brick   wall.outdoor.metal    wall.outdoor.siding   wall.outdoor.stone
       floor.wood           ceiling.plaster
+      ceiling.plaster.worn   floor.tile   wall.indoor.plaster.faded   wall.indoor.plaster.twotone   wall.indoor.plaster.wallpaper
     with thickness 0 (on a wall, give it a "thickness"):
       floor.wood.planks    floor.metal    ceiling.wood    ceiling.metal    reveal.concrete
     with thickness 1, made for frames:

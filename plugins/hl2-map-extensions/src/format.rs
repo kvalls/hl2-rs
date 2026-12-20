@@ -315,6 +315,11 @@ impl Descriptor {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapExtension {
+    /// Definitions private to this file, expanded when the library loads.
+    #[serde(default)]
+    pub descriptors: Vec<serde_json::Value>,
+    #[serde(skip)]
+    pub(crate) local: Option<Box<crate::Catalog>>,
     pub game: String,
     pub map: String,
     #[serde(default)]
@@ -351,6 +356,8 @@ impl MapExtension {
             game: game.to_owned(),
             map: map.to_owned(),
             name: EDITS.to_owned(),
+            descriptors: Vec::new(),
+            local: None,
             buildings: Vec::new(),
             brushes: Vec::new(),
             remove_static_props: Vec::new(),

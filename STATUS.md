@@ -1,5 +1,10 @@
 # STATUS
 
+Interior templates (2026-12-20): `cargo test --locked -p hl2-map-extensions` passed.
+With the local furnished layout, `owned_station_digest -- --ignored --nocapture`
+gave cb8ac17646b0c675 before and after conversion (392 edits, 43 labelled parts).
+Hidden load added 81 entities and reload kept all 81. Windows **not tested**.
+
 Station pavement (2026-12-20): `map_check.py` with `--plain --shot` confirmed
 the same material at eyes `-3038,-966.7,65.6,-26.6,38.3` and `-3010,-880,118,0,60`.
 Two checks timed out waiting for the screenshot log despite saved PNGs.

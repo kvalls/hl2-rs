@@ -35,6 +35,32 @@ fn folder(name: &str, entities: &[(&str, &str)], maps: &[(&str, &str)]) -> PathB
 }
 
 #[test]
+fn bundled_defaults_and_local_variants_work_through_live_replacement() {
+    let shared = r#"{"templates":{"wall":{"kind":"panel","thickness":8,"repeat":128}},
+        "descriptors":[{"id":"w","use":"wall","material":"stone/a"}]}"#;
+    let extensions = MapExtensions::parse(&[KIT, shared], &[MAP]).unwrap();
+    let push = |name| format!(r#"{{"id":"w","use":"wall","material":"{name}"}}"#);
+    extensions.push(&push("stone/b")).unwrap();
+    assert_eq!(materials(&extensions)[0], "stone/b");
+    let local = MAP.replace(r#""buildings""#, r#""descriptors":[
+        {"use":"wall","id":"local","material":"tile/c"},
+        {"kind":"room","id":"custom","walls":"local","floor":"local","ceiling":"local","reveal":"local"}
+    ], "buildings""#).replace(r#""kit": "r""#, r#""kit": "custom""#);
+    extensions.push(&local).unwrap();
+    assert_eq!(materials(&extensions)[0], "tile/c");
+    let unrelated = local.replace(r#""map": "m""#, r#""map": "n""#);
+    extensions.push(&unrelated).unwrap();
+    assert!(
+        extensions
+            .push(&local.replace(r#""use":"wall""#, r#""use":"missing""#))
+            .is_err()
+    );
+    assert_eq!(materials(&extensions)[0], "tile/c");
+    extensions.push(MAP).unwrap();
+    assert_eq!(materials(&extensions)[0], "stone/b");
+}
+
+#[test]
 fn pushed_descriptors_replace_by_id_and_bad_pushes_keep_the_set() {
     let extensions = MapExtensions::parse(&[PANEL, KIT], &[MAP]).unwrap();
     assert!(materials(&extensions).iter().all(|m| m == "plaster/wall"));

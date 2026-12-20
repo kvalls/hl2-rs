@@ -2,6 +2,12 @@
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants
+at load time into the existing typed catalog. Keep single descriptors working,
+isolate map-specific names and validate expanded references before applying edits.
+Compare the station definitions before and after conversion, test invalid input,
+live loading and built-in loading, and check the furnished rooms in a hidden game.
+
 Goal: show that a retail map can gain rooms behind its facades from data alone, as a first step toward procedurally composed buildings. Non-retail and off by default (`map-extensions` application feature).
 
 - **Core hook.** `modkit_core::world_extension::WorldExtension` edits a decoded `World` on the loading worker, right after the BSP is decoded and before gameplay, physics, materials and draws are derived from it, so added surfaces load their materials and added brushes collide with no other change. Contributors are selected in `Application::world` and reach the loader through `Options` and `LoadMode`. With none selected, the loader does one empty-slice iteration. Edits change or append, never remove or reorder, so index-keyed data (`brush_side_materials`, `surface_cubemap_probes`) stays valid. New surfaces use the decoded world's conventions (BSP winding, which the host flips afterwards).

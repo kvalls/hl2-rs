@@ -4,7 +4,7 @@
 //! loaded. A set that fails to parse or check is reported and the previous one kept.
 
 use crate::bake::Cache;
-use crate::format::{Descriptor, MapExtension};
+use crate::format::MapExtension;
 use crate::{Applied, DESCRIPTORS, ID, Library, MAPS, MapExtensions};
 use hl2_map_edit::baked::Lit;
 use modkit_core::{
@@ -268,7 +268,7 @@ impl MapExtensions {
         Ok("map_ext: built-in set".to_owned())
     }
 
-    /// Adds or replaces one descriptor (it has a `kind`; same `id` replaces) or one map file (it
+    /// Adds or replaces one descriptor (`kind` or `use`; same `id` replaces) or one map file (it
     /// has a `map`; same game, map and name replaces), then checks the whole set again. A folder in use
     /// stays the source of the other files but is not read again until `load` or `reload`.
     pub fn push(&self, json: &str) -> Result<String, String> {
@@ -277,13 +277,11 @@ impl MapExtensions {
         let mut state = self.state();
         let mut sources = state.library.sources.clone();
         let mut file = None;
-        let what = if value.get("kind").is_some() {
+        let what = if value.get("kind").is_some() || value.get("use").is_some() {
             let id = value["id"]
                 .as_str()
                 .ok_or("map_ext push: descriptor without id")?;
-            let same =
-                |text: &String| crate::json::parse::<Descriptor>(text).is_ok_and(|d| d.id() == id);
-            replace(&mut sources.descriptors, json, same);
+            crate::variants::replace(&mut sources.descriptors, id, &value)?;
             format!("descriptor {id}")
         } else if value.get("map").is_some() {
             let pushed: MapExtension =
@@ -356,7 +354,7 @@ pub fn read_folder(folder: &Path, only: Option<&BTreeSet<String>>) -> Result<Lib
     let descriptors = read_json(&folder.join("entities"), None)?;
     let maps = read_json(&folder.join("maps"), only)?;
     for (path, text) in &descriptors {
-        crate::json::parse::<Descriptor>(text).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::variants::bundle(text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     for (path, text) in &maps {
         crate::json::parse::<MapExtension>(text).map_err(|e| format!("{}: {e}", path.display()))?;

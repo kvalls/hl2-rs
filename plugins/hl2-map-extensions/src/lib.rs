@@ -40,8 +40,10 @@ mod props;
 mod reference_tests;
 mod slide;
 mod steps;
+mod templates;
 #[cfg(test)]
 mod tests;
+mod variants;
 mod wall;
 
 use format::{
@@ -71,6 +73,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/wall.outdoor.stone.json"),
     include_str!("../entities/floor.wood.json"),
     include_str!("../entities/ceiling.plaster.json"),
+    include_str!("../entities/interiors.json"),
     include_str!("../entities/reveal.concrete.json"),
     include_str!("../entities/room.basic.json"),
     include_str!("../entities/door.plain.json"),
@@ -110,28 +113,13 @@ const DESCRIPTORS: &[&str] = &[
 const MAPS: &[&str] = &[include_str!("../maps/d1_trainstation_02_ext.jsonc")];
 
 /// Building-block descriptors by id.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Catalog {
+    templates: templates::Templates,
     descriptors: BTreeMap<String, Descriptor>,
 }
 
 impl Catalog {
-    pub fn parse(sources: &[&str]) -> Result<Self, String> {
-        let mut descriptors = BTreeMap::new();
-        for source in sources {
-            let d: Descriptor = json::parse(source).map_err(|e| format!("descriptor: {e}"))?;
-            if descriptors.insert(d.id().to_owned(), d.clone()).is_some() {
-                return Err(format!("duplicate descriptor {}", d.id()));
-            }
-        }
-        let catalog = Self { descriptors };
-        for d in catalog.descriptors.values() {
-            catalog
-                .check_parts(d)
-                .map_err(|e| format!("{} {e}", d.id()))?;
-        }
-        Ok(catalog)
-    }
     /// Every descriptor `d` names is there, and its parts go together; else what is wrong.
     fn check_parts(&self, d: &Descriptor) -> Result<(), String> {
         let known = |found: bool, what: &str, id: &str| match found {
@@ -241,15 +229,13 @@ struct Sources {
 impl Library {
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
         let catalog = Catalog::parse(descriptors)?;
-        let parsed = maps
+        let mut parsed = maps
             .iter()
             .map(|m| json::parse::<MapExtension>(m).map_err(|e| format!("map extension: {e}")))
             .collect::<Result<Vec<_>, _>>()?;
-        for map in &parsed {
-            for building in &map.buildings {
-                lower::building(building, &catalog).map_err(|e| format!("{}: {e}", map.stem()))?;
-            }
-            map.check_edits()?;
+        for map in &mut parsed {
+            map.prepare(&catalog)
+                .map_err(|e| format!("{}: {e}", map.stem()))?;
         }
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
@@ -272,6 +258,10 @@ impl Library {
     fn set_source(&mut self, file: &MapExtension, text: Option<&str>) -> Result<(), String> {
         let new = text.map(json::parse::<MapExtension>).transpose();
         let new = new.map_err(|e| format!("{}: {e}", file.stem()))?;
+        let mut new = new;
+        if let Some(map) = &mut new {
+            map.prepare(&self.catalog)?;
+        }
         if let Some(i) = self.maps.iter().position(|m| m.same_file(file)) {
             self.maps.remove(i);
             self.sources.maps.remove(i);
@@ -373,7 +363,8 @@ impl Library {
             let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
             let mut before = bake::Before::new(world, reshapes);
             before.glows = file.brushes.iter().flat_map(Edit::glows).collect();
-            let (edits, uncut, leaves) = compose::apply(file, &self.catalog, world);
+            let (edits, uncut, leaves) =
+                compose::apply(file, file.local.as_deref().unwrap_or(&self.catalog), world);
             applied.edits += edits;
             applied.problems.extend(uncut);
             let sides = applied.edit_brushes(file, world);

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Shared interior templates
+
+- Agent/model: Codex gpt-6.3-astra and OpenCode opencode/deepseek-v4.1-flash-free (template expansion and tests).
+- Changed: Grouped 49 definitions into 34 entries in one catalog. Map files also accept private descriptors. Existing single files still work.
+- Why: Reuse model, light and material defaults without registering each variant in Rust.
+- Tested how: macOS plugin tests, owned station digest, Clippy and two packaged views.
+- Result: 103 passed, six ignored by default. Furnished station digest unchanged. Corrected an array test that dropped an inherited sibling. Repeated tests after concurrent package cleanup interrupted doctests.
+- Still broken or not tested: Windows **not tested**.
+- Next: Use a local descriptor for the next one-off furnishing.
+
 ## 2026-12-20 — Station entrance pavement
 
 - Agent/model: Codex gpt-6.3-astra.
