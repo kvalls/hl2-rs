@@ -70,10 +70,10 @@
               // As the window painted there, in frosted glass, its bars with the paint of the original.
               "opening": "window.tilting.station.sash", "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, "to": "side1",
               "windows": [
-                { "x": 1, "y": 1, "width": 15.4, "height": 60.4, "glass": "glass.frosted" },
-                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4, "glass": "glass.frosted" },
-                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted" },
-                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted" }
+                { "x": 1, "y": 1, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
+                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
+                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted", "angle": 90 },
+                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted", "angle": 90 }
               ]
             }
           ]
@@ -96,7 +96,7 @@
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
               },
               // On a floor or ceiling, x and y start at the room's "min".
-              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 188, "y": 136, "yaw": 180 }]
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 188, "y": 136, "yaw": 180, "style": "hollow" }]
             },
             {
               "room_id": "side1",
