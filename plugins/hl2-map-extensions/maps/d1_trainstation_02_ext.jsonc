@@ -96,7 +96,7 @@
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
               },
               // On a floor or ceiling, x and y start at the room's "min".
-              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 188, "y": 136, "yaw": 180, "style": "hollow" }]
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 236, "y": 136, "yaw": 180, "style": "hollow" }]
             },
             {
               "room_id": "side1",
@@ -210,7 +210,7 @@
       "x", "y"   the middle of the surface; give both or neither
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
-    stairs.wood    48 wide, 18 deep per step; "x", "y" are the middle of the foot
+    stairs.wood    48 wide, 8 up and 12 deep per step; "x", "y" are the middle of the foot
     ladder.metal   its hatch is 52 x 52; "x", "y" are its foot at the wall behind it
       "x", "y"    required; from the room's "min"
       "yaw"       0; where the stairs climb to, or the ladder faces: 0, 90, 180 or 270

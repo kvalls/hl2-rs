@@ -1,11 +1,11 @@
 {
   "id": "stairs.wood",
   "kind": "stairs",
-  "max_rise": 16,
-  "tread": 18,
+  "max_rise": 8,
+  "tread": 12,
   "width": 48,
   "headroom": 96,
   "treads": "floor.wood",
-  "risers": "reveal.concrete",
-  "sides": "wall.plaster"
+  "risers": "floor.wood",
+  "sides": "floor.wood"
 }
