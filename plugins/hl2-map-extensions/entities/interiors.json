@@ -32,6 +32,7 @@
     {"id": "table.chess", "kind": "fixture", "entities": ["table.chess.model", "table.chess.board"]},
     {"id": "table.chess.model", "use": "model", "model": "models/props_c17/furnituretable003a.mdl", "offset": [0, 0, 10.8]},
     {"id": "table.chess.board", "use": "model", "model": "models/props_lab/chess.mdl", "offset": [1, 1.1, 22], "yaw": 180, "keyvalues": {"solid": "0", "modelscale": "0.85"}},
+    {"id": "toilet", "kind": "fixture", "entities": ["toilet.model"]},
     {"id": "toilet.skibidi", "kind": "fixture", "entities": ["toilet.model", "toilet.skibidi.head"]},
     {"id": "toilet.model", "use": "model", "model": "models/props_c17/furnituretoilet001a.mdl", "offset": [0, 0, 47], "yaw": 180},
     {"id": "toilet.skibidi.head", "use": "model", "model": "models/gibs/hgibs.mdl", "offset": [-5, 0, 22.5], "yaw": 180, "keyvalues": {"solid": "0"}},

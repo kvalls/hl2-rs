@@ -88,7 +88,7 @@
               // As the window painted there, in frosted glass, its bars with the paint of the original.
               "opening": "window.tilting.station.sash", 
               "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, 
-              "to": "side1",
+              "to": "bathroom",
               "windows": [
                 { "x": 2, "y": 2, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
                 { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
@@ -152,7 +152,7 @@
               "max": [-3088, -768],
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
-                "openings": [{ "opening": "door.sliding", "x": 88, "to": "side1" }],
+                "openings": [{ "opening": "door.sliding", "x": 88, "to": "bathroom" }],
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }, { "fixture": "couch", "x": 290, "y": 0 }]
               },
               "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
@@ -161,11 +161,11 @@
               "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
             {
-              "room_id": "side1",
+              "room_id": "bathroom",
               "min": [-3324, -1064],
               "max": [-3104, -936],
               "style": { "walls": "wall.indoor.tile" },
-              "floor": { "panel": "floor.tile", "fixtures": [{ "fixture": "bathtub", "x": 52, "y": 15 }, { "fixture": "toilet.skibidi", "x": 207, "y": 20 }] },
+              "floor": { "panel": "floor.tile", "fixtures": [{ "fixture": "bathtub", "x": 52, "y": 15 }, { "fixture": "toilet", "x": 207, "y": 20 }] },
               "ceiling": { "panel": "ceiling.plaster.worn" },
               "wall_min_x": {
                 "openings": [{
@@ -412,6 +412,7 @@
     stove.sauna          for floors: an iron stove with a weak fire glow; 15 from the wall behind it
     bathtub              for floors, its taps to the lower x; 52 from the wall behind them, 15 from the one beside it
     toilet.skibidi       for floors, its back to the higher x; 13 from the wall behind it
+    toilet               for floors: as toilet.skibidi, without its head
     table.chess          for floors
     table.plain          for floors, without the board
     bucket               for floors
