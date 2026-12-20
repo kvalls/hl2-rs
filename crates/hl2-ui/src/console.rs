@@ -99,6 +99,8 @@ pub struct Console {
     /// Escape held over a dialog, key repeat and the latest pointer.
     pub shell: Shell<Window>,
     pub cheats: bool,
+    /// `sv_infinite_aux_power`: prevent HEV auxiliary power and flashlight battery drain (cheat).
+    pub infinite_aux_power: bool,
     /// `cl_drawhud`: draw the gameplay HUD (default on; cheat to disable).
     pub draw_hud: bool,
     pub ladder_use_only: bool,
@@ -326,6 +328,7 @@ impl Default for Console {
                 crate::proportional::SCALING,
             ),
             cheats: false,
+            infinite_aux_power: false,
             draw_hud: true,
             ladder_use_only: false,
             smooth_stairs: true,

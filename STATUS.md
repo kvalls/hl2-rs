@@ -1,5 +1,7 @@
 # STATUS
 
+`sv_infinite_aux_power` cheat cvar (2026-12-20): registered `sv_infinite_aux_power [0|1]` in `hl2-ui` (gated on `sv_cheats 1`, reset on `sv_cheats 0`) and wired it through `hl2-bevy` and `hl2-simulation` (`SuitPower`, `PlayerFlashlight`, Episode Two battery recharge) per `game/server/hl2/hl2_player.cpp`. Focused `hl2-simulation` and `hl2-ui` tests (`cvars.golden` updated) and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.
+
 Plugin cvar queries and `debug_geometry` (2026-12-20): `hl2_ui::extensions::Extensions` now stores ephemeral per-instance `session_values`, and `hl2-debug` registers `Spec::value` getters for `debug_geometry`, `background_blur_opacity`, `chat_mode`, and `background_force_default_blur`, so `incrementvar`, `toggle`, and `bindtoggle` work on `debug_geometry` (0..=2). Focused `hl2-ui` and `hl2-debug` tests and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.
 
 BindToggle console command (2026-12-20): `bindtoggle <key> <cvar>` is registered in `hl2-ui` (`console/commands.rs`, `console/commands/binds.rs`) and binds `<key>` to `incrementvar <cvar> 0 1 1`, returning `BindToggle <key> <cvar>: invalid syntax specified` on invalid syntax as in installed `bin/engine.dll`. Focused `hl2-ui` (3 passed) and `hl2-bevy` (2 passed) unit tests and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.

@@ -19,6 +19,9 @@ pub(super) fn sv_cheats(console: &mut Console, spec: &Spec, args: &[String]) -> 
         console.log(format!("\"sv_cheats\" = \"{}\"", u8::from(console.cheats)));
     } else if args.len() == 1 {
         console.cheats = boolean(&args[0]).ok_or_else(|| spec.usage())?;
+        if !console.cheats {
+            console.infinite_aux_power = false;
+        }
         console.log(format!("sv_cheats {}", u8::from(console.cheats)));
     } else {
         return Err(spec.usage());
@@ -218,12 +221,35 @@ pub(super) fn phys_swap(_console: &mut Console, spec: &Spec, args: &[String]) ->
     Ok(Some(Effect::PhysSwap))
 }
 
-/// `cl_drawhud` (`0`/`1`, cheat to modify): toggles drawing the gameplay HUD.
-pub(super) fn cl_drawhud(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+/// `cl_drawhud` / `sv_infinite_aux_power` (`0`/`1`, cheat to modify).
+fn cheat_bool_cvar(
+    console: &mut Console,
+    spec: &Spec,
+    args: &[String],
+    flag: fn(&mut Console) -> &mut bool,
+) -> Outcome {
     if args.len() == 1 {
         cheat(console, spec)?;
     }
-    bool_cvar(console, spec, args, |c| &mut c.draw_hud)
+    bool_cvar(console, spec, args, flag)
+}
+
+/// `sv_infinite_aux_power` (`0`/`1`, cheat to modify): prevent HEV auxiliary power drain.
+pub(super) fn sv_infinite_aux_power(
+    console: &mut Console,
+    spec: &Spec,
+    args: &[String],
+) -> Outcome {
+    cheat_bool_cvar(console, spec, args, |c| &mut c.infinite_aux_power)
+}
+
+pub(super) fn sv_infinite_aux_power_value(console: &Console) -> Option<String> {
+    Some(u8::from(console.infinite_aux_power).to_string())
+}
+
+/// `cl_drawhud` (`0`/`1`, cheat to modify): toggles drawing the gameplay HUD.
+pub(super) fn cl_drawhud(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    cheat_bool_cvar(console, spec, args, |c| &mut c.draw_hud)
 }
 
 pub(super) fn cl_drawhud_value(console: &Console) -> Option<String> {
@@ -443,5 +469,25 @@ mod tests {
         );
         assert!(!console.draw_hud);
         assert_eq!(console.cvar_value("cl_drawhud").as_deref(), Some("0"));
+
+        let mut aux = Console::default();
+        assert_eq!(aux.submit("sv_infinite_aux_power 1"), vec![]);
+        assert!(!aux.infinite_aux_power);
+        assert_eq!(
+            aux.cvar_value("sv_infinite_aux_power").as_deref(),
+            Some("0")
+        );
+        assert_eq!(aux.submit("sv_cheats 1; sv_infinite_aux_power 1"), vec![]);
+        assert!(aux.infinite_aux_power);
+        assert_eq!(
+            aux.cvar_value("sv_infinite_aux_power").as_deref(),
+            Some("1")
+        );
+        assert_eq!(aux.submit("sv_cheats 0"), vec![]);
+        assert!(!aux.infinite_aux_power);
+        assert_eq!(
+            aux.cvar_value("sv_infinite_aux_power").as_deref(),
+            Some("0")
+        );
     }
 }

@@ -42,6 +42,8 @@ pub struct SuitPower {
     all_off_at: f64,
     #[serde(skip)]
     sprint_moving: bool,
+    #[serde(skip)]
+    pub infinite: bool,
 }
 
 impl Default for SuitPower {
@@ -52,6 +54,7 @@ impl Default for SuitPower {
             load: 0.,
             all_off_at: 0.,
             sprint_moving: false,
+            infinite: false,
         }
     }
 }
@@ -82,6 +85,9 @@ impl SuitPower {
 
     /// False when the power ran out.
     fn drain(&mut self, amount: f32) -> bool {
+        if self.infinite {
+            return true;
+        }
         self.power -= amount;
         if self.power < 0.01 {
             self.power = 0.;
@@ -133,6 +139,8 @@ pub struct Context {
     pub episodic: bool,
     /// Skill level 1.
     pub easy: bool,
+    /// `sv_infinite_aux_power`: auxiliary power and flashlight battery do not drain.
+    pub infinite_aux_power: bool,
     pub now: f64,
 }
 
@@ -216,6 +224,7 @@ impl Flashlight {
     }
 
     pub fn turn_off(&mut self, context: Context) {
+        self.suit_power.infinite = context.infinite_aux_power;
         if self.battery.is_none()
             && !self
                 .suit_power
@@ -238,6 +247,7 @@ impl Flashlight {
 
     /// One frame of power (`SuitPower_Update`, Episode Two's battery in `UpdateClientData`).
     pub fn update(&mut self, dt: f32, context: Context) {
+        self.suit_power.infinite = context.infinite_aux_power;
         match &mut self.battery {
             None => {
                 let ok = self.suit_power.update(dt, context.now);
@@ -245,7 +255,7 @@ impl Flashlight {
                     self.turn_off(context);
                 }
             }
-            Some(battery) if self.on => {
+            Some(battery) if self.on && !context.infinite_aux_power => {
                 *battery -= BATTERY_DRAIN * dt;
                 if *battery < 0. {
                     *battery = 0.;

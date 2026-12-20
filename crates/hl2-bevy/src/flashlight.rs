@@ -116,6 +116,9 @@ pub(crate) fn update(
         easy: ui
             .as_ref()
             .is_some_and(|ui| ui.source.config.gameplay.skill == 1),
+        infinite_aux_power: ui
+            .as_ref()
+            .is_some_and(|ui| ui.source.cheats && ui.source.infinite_aux_power),
         now: game.scene.time,
     };
     let host = &mut *host;

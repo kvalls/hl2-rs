@@ -11,6 +11,18 @@ sv_cheats
     value Some("0")
   1 1: error "sv_cheats [0|1]: query or enable local cheat commands"
     value Some("0")
+sv_infinite_aux_power
+  query: no effect
+    | "sv_infinite_aux_power" = "0"
+    value Some("0")
+  1: error "Can't use sv_infinite_aux_power without sv_cheats 1"
+    value Some("0")
+  x: error "Can't use sv_infinite_aux_power without sv_cheats 1"
+    value Some("0")
+  9: error "Can't use sv_infinite_aux_power without sv_cheats 1"
+    value Some("0")
+  1 1: error "sv_infinite_aux_power [0|1]: query or toggle infinite HEV auxiliary power (cheat)"
+    value Some("0")
 sv_ladder_useonly
   query: no effect
     | "sv_ladder_useonly" = "0"

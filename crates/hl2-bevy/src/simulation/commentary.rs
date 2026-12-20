@@ -20,6 +20,9 @@ pub(super) fn before_gameplay_tick(
 ) {
     if let Some(ui) = ui.as_deref() {
         game.scene.trains.player_ladders.use_only = ui.source.ladder_use_only;
+        game.scene
+            .flashlight
+            .set_infinite_aux_power(ui.source.cheats && ui.source.infinite_aux_power);
     }
     if !game.scene.commentary.enabled {
         return;

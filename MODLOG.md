@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Add sv_infinite_aux_power cheat cvar
+
+- Agent/model: Antigravity (Gemini Carbon, High).
+- Changed: `hl2-simulation`: added `infinite` / `infinite_aux_power` to `SuitPower`, `flashlight::Context`, and `PlayerFlashlight::set_infinite_aux_power`, making `SuitPower::drain` return `true` without draining (sprint, legacy flashlight, underwater breather, and device-removal cost) and recharging Episode Two's flashlight battery even while on (`game/server/hl2/hl2_player.cpp`). `hl2-ui`: added `sv_infinite_aux_power` (`commands.rs`, `commands/cheats.rs`, `console.rs`, `cvars.golden`), gated on `sv_cheats 1` via shared `cheat_bool_cvar` and reset when `sv_cheats 0` runs. `hl2-bevy`: wired `sv_infinite_aux_power` through `simulation/commentary.rs` and `flashlight.rs`. Added unit tests in `flashlight/tests.rs`, `flashlight/controller.rs`, and `commands/cheats.rs`; updated `docs/retail-differences.md` and `scripts/checks/architecture-baseline.json`.
+- Why: Owner request to implement retail Half-Life 2's `sv_infinite_aux_power` cheat cvar (`hl2/bin/server.dll`).
+- Tested how: Focused `hl2-simulation` and `hl2-ui` unit tests (`infinite_aux_power_halts_suit_and_episode_two_battery_drain`, `infinite_aux_power_keeps_underwater_breather_charged`, `god_buddha_kill_phys_swap_and_cl_drawhud_respect_cheat_gating`, `every_cvar_matches_its_golden_transcript`, `every_spec_runs_its_own_handler`), `cargo fmt`, `scripts/checks/architecture.py`, and full workspace validation (`scripts/checks/validate.sh`) on macOS.
+- Result: Focused tests, golden transcript, architecture baseline, and workspace validation pass on macOS.
+- Still broken or **not tested**: Live interactive play and Windows/Linux runtime **not tested**.
+- Next: Nothing planned.
+
 ## 2026-12-20 — Expose debug_geometry and hl2-debug cvars to incrementvar and toggle
 
 - Agent/model: Antigravity (Gemini Carbon, High).

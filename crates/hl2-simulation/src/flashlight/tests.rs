@@ -5,6 +5,7 @@ fn hl2(now: f64) -> Context {
         suit: true,
         episodic: false,
         easy: false,
+        infinite_aux_power: false,
         now,
     }
 }
@@ -189,4 +190,37 @@ fn sprint_shares_legacy_power_but_episode_two_flashlight_has_its_own_battery() {
         assert!(!light.sprint(true, false, false, 1.));
         assert!(!light.suit_power.sprinting());
     }
+}
+
+#[test]
+fn infinite_aux_power_halts_suit_and_episode_two_battery_drain() {
+    let infinite = |now| Context {
+        infinite_aux_power: true,
+        ..hl2(now)
+    };
+    let mut legacy = Flashlight::new(true);
+    legacy.turn_on(infinite(0.));
+    assert!(legacy.sprint(true, true, true, 0.));
+    let now = run(&mut legacy, 0., 60., infinite);
+    assert_eq!(legacy.suit_power.power, 100.);
+    assert!(legacy.on);
+    legacy.turn_off(infinite(now));
+    assert!(!legacy.sprint(false, true, false, now));
+    assert_eq!(legacy.suit_power.power, 100.);
+
+    let mut ep2 = Flashlight::new(false);
+    let normal = |now| Context {
+        episodic: true,
+        ..hl2(now)
+    };
+    ep2.turn_on(normal(0.));
+    let now = run(&mut ep2, 0., 9., normal);
+    assert!((ep2.power() - 90.).abs() < 0.1);
+    run(&mut ep2, now, 0.3, |t| Context {
+        episodic: true,
+        infinite_aux_power: true,
+        ..hl2(t)
+    });
+    assert!(ep2.on);
+    assert_eq!(ep2.power(), 100.);
 }

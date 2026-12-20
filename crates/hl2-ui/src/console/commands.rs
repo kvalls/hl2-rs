@@ -174,6 +174,13 @@ pub const COMMANDS: &[Spec] = &[
         cheats::sv_cheats_value,
     ),
     cvar(
+        "sv_infinite_aux_power",
+        "sv_infinite_aux_power [0|1]: query or toggle infinite HEV auxiliary power (cheat)",
+        BOOLEAN,
+        cheats::sv_infinite_aux_power,
+        cheats::sv_infinite_aux_power_value,
+    ),
+    cvar(
         "sv_ladder_useonly",
         "sv_ladder_useonly [0|1]: require Use to mount an authored ladder",
         BOOLEAN,
