@@ -102,8 +102,8 @@ pub(crate) fn add(
         (surfaces, brushes, shape),
         &keys(kit, &slot.choices, frame),
     );
-    for (n, (glass, hole)) in glazing.iter().zip(&holes).enumerate() {
-        let Some(glass) = catalog.glass(&glass.kit) else {
+    for (n, (listed, hole)) in glazing.iter().zip(&holes).enumerate() {
+        let Some(glass) = catalog.glass(&listed.kit) else {
             continue;
         };
         let size = hole.max - hole.min;
@@ -112,7 +112,7 @@ pub(crate) fn add(
             _ => format!("{name}_glass_{n}"),
         };
         let at = centre + (hole.min + hole.max) / 2.;
-        let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]));
+        let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]), listed.angle);
         add_pane(glass, pane, Some(name), frame, world);
     }
     let mut added = vec![Leaf {
@@ -227,25 +227,27 @@ fn ring(
 pub(crate) struct Glazing {
     pub kit: String,
     pub rect: Rect,
+    pub angle: f32,
 }
 
 impl Glazing {
     /// The panes of a leaf `size` big: those the map file `listed`, or the leaf's own.
     pub fn of(leaf: &LeafKit, listed: Option<&[Window]>, size: Vec2) -> Vec<Self> {
         let own = leaf.pane.as_ref();
-        let pane = |kit: &str, min: Vec2, max: Vec2| Self {
+        let pane = |kit: &str, min: Vec2, max: Vec2, angle: f32| Self {
             kit: kit.to_owned(),
             rect: Rect { min, max },
+            angle,
         };
         let Some(listed) = listed else {
-            let all = |p: &Pane| pane(&p.glass, Vec2::splat(p.frame), size - p.frame);
+            let all = |p: &Pane| pane(&p.glass, Vec2::splat(p.frame), size - p.frame, 0.);
             return own.map(all).into_iter().collect();
         };
         let kit = own.map_or(WINDOW_GLASS, |p| &p.glass);
         let placed = listed.iter().map(|w| {
             let min = Vec2::new(w.x, w.y);
             let max = min + Vec2::new(w.width, w.height);
-            pane(w.glass.as_deref().unwrap_or(kit), min, max)
+            pane(w.glass.as_deref().unwrap_or(kit), min, max, w.angle)
         });
         placed.collect()
     }

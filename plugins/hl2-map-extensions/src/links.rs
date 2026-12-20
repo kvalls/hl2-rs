@@ -68,7 +68,13 @@ pub fn place(
     let frame = Frame::new(link);
     let span = site.span;
     if let Some(kit) = catalog.stairs(&link.link) {
-        return stairs(kit, (&frame, site, span), catalog, world, cutouts);
+        return stairs(
+            (kit, link.hollow),
+            (&frame, site, span),
+            catalog,
+            world,
+            cutouts,
+        );
     }
     if let Some(kit) = catalog.ladder(&link.link) {
         return ladder(kit, (&frame, site, span), catalog, world, cutouts);
@@ -76,10 +82,10 @@ pub fn place(
     0
 }
 
-/// Solid steps from the floor, each a box up to its tread; the top step is flush with the
-/// floor above. Side and back faces against the room's walls are left out.
+/// Steps up from the floor, each a box up to its tread: from the floor, or a slab as thick as
+/// `hollow` with nothing under it. The top step is flush with the floor above. Side and back faces against the room's walls are left out.
 fn stairs(
-    kit: &StairsKit,
+    (kit, hollow): (&StairsKit, Option<f32>),
     (frame, site, (under, top)): (&Frame, &Site, (f32, f32)),
     catalog: &Catalog,
     world: &mut World,
@@ -101,19 +107,23 @@ fn stairs(
     for i in 1..=steps {
         let (f0, f1) = ((i - 1) as f32 * kit.tread, i as f32 * kit.tread);
         let (z0, z1) = ((i - 1) as f32 * rise, i as f32 * rise);
-        let step = frame.span([f0, -half, 0.], [f1, half, z1]);
+        let foot = hollow.map_or(0., |thickness| (z1 - thickness).max(0.));
+        let step = frame.span([f0, -half, foot], [f1, half, z1]);
         world.brushes.push(step.brush(SOLID));
         world
             .brush_side_materials
             .push(vec![treads.material.to_ascii_lowercase(); 6]);
-        let riser = frame.span([f0, -half, z0], [f1, half, z1]);
+        let riser = frame.span([f0, -half, z0.max(foot)], [f1, half, z1]);
         faces.extend([
             outer_face(treads, Vec3::Z, step, site.bounds),
             outer_face(risers, -frame.forward, riser, site.bounds),
             outer_face(sides, frame.left, step, site.bounds),
             outer_face(sides, -frame.left, step, site.bounds),
         ]);
-        if i == steps {
+        if hollow.is_some() {
+            faces.push(outer_face(sides, -Vec3::Z, step, site.bounds));
+        }
+        if i == steps || hollow.is_some() {
             faces.push(outer_face(sides, frame.forward, step, site.bounds));
         }
     }

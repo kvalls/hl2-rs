@@ -122,6 +122,9 @@ pub struct Window {
     pub width: f32,
     pub height: f32,
     pub glass: Option<String>,
+    /// How far its texture is turned, in degrees clockwise as seen from there.
+    #[serde(default)]
+    pub angle: f32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]

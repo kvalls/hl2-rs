@@ -244,7 +244,7 @@ pub enum StairStyle {
 }
 
 // Steps as the map makers build them in the station (d1_trainstation_02): 8 up, 12 deep, 2 thick.
-fn default_step_thickness() -> f32 {
+pub(crate) fn default_step_thickness() -> f32 {
     2.
 }
 fn default_stairs_width() -> f32 {
@@ -282,4 +282,7 @@ pub struct Link {
     pub y: f32,
     #[serde(default)]
     pub yaw: f32,
+    /// Of stairs only: solid if unset, and how thick a hollow step is.
+    pub style: Option<StairStyle>,
+    pub thickness: Option<f32>,
 }

@@ -593,3 +593,37 @@ fn a_leaf_takes_only_what_fits_it() {
         assert!(e.contains(expected), "{e}");
     }
 }
+
+/// An angle turns the glass of one pane clockwise as seen from where it is listed, and the ribs of
+/// its two faces run the same way.
+#[test]
+fn the_glass_of_a_pane_turns_by_degrees() {
+    for (wall, out, left) in WALLS {
+        // Ribs stand along v: which way is that, from the side that lists the door?
+        for (angle, ribs) in [
+            (0., [0., 1.]),
+            (90., [1., 0.]),
+            (30., [0.5, 0.75_f32.sqrt()]),
+        ] {
+            let opening = format!(
+                r#"{{ "opening": "door.hinged", "x": 100, "width": 40, "height": 100, "to": "b", "windows": [
+                {{ "x": 4, "y": 20, "width": 20, "height": 60, "angle": {angle} }} ] }}"#
+            );
+            let world = built(wall, out, &opening);
+            let (_, pane) = leaf(&world, "func_breakable");
+            let along = -left * ribs[0] + Vec3::Z * ribs[1];
+            assert_eq!(pane.surfaces.len(), 2);
+            for face in &pane.surfaces {
+                // How u changes along the ribs, by the face's two edges from one corner.
+                let [a, b, c] = [0, 1, 2].map(|i| &face.vertices[face.indices[i] as usize]);
+                let (e, f) = (b.position - a.position, c.position - a.position);
+                let (ee, ef, ff) = (e.dot(e), e.dot(f), f.dot(f));
+                let (de, df) = (along.dot(e), along.dot(f));
+                let across = ee * ff - ef * ef;
+                let (s, t) = ((de * ff - df * ef) / across, (df * ee - de * ef) / across);
+                let u = (b.uv.x - a.uv.x) * s + (c.uv.x - a.uv.x) * t;
+                assert!(u.abs() < 1e-4, "{wall} {angle}: {u}");
+            }
+        }
+    }
+}

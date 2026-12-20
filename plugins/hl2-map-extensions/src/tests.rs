@@ -856,3 +856,58 @@ fn a_room_fills_what_a_thin_map_wall_leaves_open() {
         assert_eq!(solid(&world, Vec3::new(-15., 64., 128.)), 0, "{inner}");
     }
 }
+
+/// Hollow indoor stairs have the treads of solid ones with open space below them, seen from
+/// every side; a ladder takes no style.
+#[test]
+fn hollow_stairs_between_storeys_are_slabs_with_space_below() {
+    let mut descriptors = PANELS.to_vec();
+    descriptors.extend([
+        r#"{ "id": "flight", "kind": "stairs", "max_rise": 16, "tread": 16, "width": 48, "treads": "w", "risers": "w", "sides": "w" }"#,
+        r#"{ "id": "rungs", "kind": "ladder", "segment": 128, "standoff": 26, "hatch": [52, 52], "bottom_dismounts": [], "top_dismounts": [] }"#,
+    ]);
+    let map = |link: &str| {
+        let storeys = format!(
+            r#"[ {{ "z": [0, 120], "rooms": [{{ "room_id": "low", "min": [-216, 0], "max": [-16, 128],
+                    "links": [{{ {link}, "x": 176, "y": 64, "yaw": 180 }}] }}] }},
+                 {{ "z": [128, 256], "rooms": [{{ "room_id": "high", "min": [-216, 0], "max": [-16, 128] }}] }} ]"#
+        );
+        map_with("[]", &storeys)
+    };
+    let hollow = map(r#""link": "flight", "style": "hollow", "thickness": 3"#);
+    let extensions = MapExtensions::parse(&descriptors, &[&hollow]).unwrap();
+    let mut world = facade_world();
+    extensions.extend("hl2", "m", &mut world);
+    for i in 1..=8 {
+        let (x, top) = (-40. - (i as f32 - 0.5) * 16., i as f32 * 16.);
+        let at = Vec3::new(x, 64., top - 1.5);
+        let holds = |p: Vec3| {
+            let boxes = world.brushes.iter().filter_map(Aabb::of_brush);
+            let mut inside = boxes.filter(|b| b.min.cmplt(p).all() && p.cmplt(b.max).all());
+            inside.next()
+        };
+        let slab = holds(at).unwrap_or_else(|| panic!("no step {i}"));
+        assert_eq!((slab.min.z, slab.max.z), (top - 3., top), "step {i}");
+        if i < 8 {
+            assert!(holds(at.with_z(top - 4.)).is_none(), "under step {i}");
+        }
+        let flat = |z: f32| {
+            let within = |v: &modkit_core::Vertex| {
+                v.position.z == z && (v.position.x - x).abs() <= 8. && v.position.y >= 40.
+            };
+            (world.surfaces.iter()).any(|s| s.vertices.iter().all(within))
+        };
+        assert!(flat(top) && flat(top - 3.), "faces of step {i}");
+    }
+    for (link, why) in [
+        (
+            r#""link": "rungs", "style": "hollow""#,
+            "a ladder has no style",
+        ),
+        (r#""link": "flight", "thickness": 0"#, "over 0"),
+    ] {
+        let error = MapExtensions::parse(&descriptors, &[&map(link)]).err();
+        let error = error.expect(link).to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}

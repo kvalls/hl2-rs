@@ -117,7 +117,7 @@ pub(crate) fn place_opening(
         let size = Vec2::new(opening.width, opening.height);
         add_pane(
             glass,
-            (&format!("{name}_glass"), origin, size),
+            (&format!("{name}_glass"), origin, size, 0.),
             None,
             frame,
             world,
@@ -147,10 +147,10 @@ pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Ent
 }
 
 /// A pane as a brush model of its own (local to its entity's origin, as a compiled brush entity
-/// is), with both faces showing the glass once across, and its entity, attached to `parent`.
+/// is), with both faces showing the glass once across, turned by `angle`, and its entity, attached to `parent`.
 pub(crate) fn add_pane(
     kit: &GlassKit,
-    (name, origin, size): (&str, Vec3, Vec2),
+    (name, origin, size, angle): (&str, Vec3, Vec2, f32),
     parent: Option<&str>,
     frame: &Frame,
     world: &mut World,
@@ -176,6 +176,11 @@ pub(crate) fn add_pane(
             let mut face = quad(&kit.material, facing, half[facing.axis] * sign, rect, 1.);
             // The texture spans the pane once.
             span(&mut face, facing, rect, [Vec2::ZERO, Vec2::ONE]);
+            if angle != 0. {
+                // Seen from behind, the same turn goes the other way.
+                let behind = if facing == frame.front { 1. } else { -1. };
+                turn(&mut face, facing, size.x, angle * behind);
+            }
             face
         })
         .collect();
@@ -187,6 +192,18 @@ pub(crate) fn add_pane(
         (surfaces, vec![pane.brush(WINDOW)], pane),
         &keyvalues,
     );
+}
+
+/// Maps a texture onto a face about its middle, once every `repeat` units, turned by `angle`
+/// degrees clockwise as seen from in front of it.
+fn turn(face: &mut Surface, facing: Facing, repeat: f32, angle: f32) {
+    let (a, b) = facing.tangents();
+    let (sin, cos) = angle.to_radians().sin_cos();
+    for v in &mut face.vertices {
+        let (x, y) = (v.position[a] * facing.right(), v.position[b]);
+        let at = Vec2::new(x * cos - y * sin, -x * sin - y * cos);
+        v.uv = at / repeat + 0.5;
+    }
 }
 
 /// Maps the part `[min, max]` of a texture onto the rectangle a face fills, upright and left to

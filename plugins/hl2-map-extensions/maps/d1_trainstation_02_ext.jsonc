@@ -186,10 +186,11 @@
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90
     Keys of what slides or turns:
-      "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass" }; [] is none
+      "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)
                  "x", "y"   its bottom left corner, from that of the door or sash (inside its frame)
                  "glass"    "glass.window" (clear) or "glass.frosted"
+                 "angle"    0; how far its pattern is turned, in degrees clockwise
     Stairs up to an opening of a facade:
       "stairs"   none; { "side", "riser", "tread": materials, required, ... }: steps along the wall from the
                  foot of the facade (the z of its "corner") to the opening's "y"
@@ -214,6 +215,9 @@
       "x", "y"    required; from the room's "min"
       "yaw"       0; where the stairs climb to, or the ladder faces: 0, 90, 180 or 270
       "link_id"   its number in the list; only names it in messages
+      of stairs only:
+      "style"     "solid" or "hollow", steps with nothing under them
+      "thickness" 2; of a hollow step
 
   PANELS ("walls", "floor", "ceiling" of a "style", or "panel" of one surface or "repaint")
     with thickness 8:
