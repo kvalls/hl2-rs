@@ -1,0 +1,511 @@
+//! What light meets in the edited world: the solid brushes (with the sky their sides show), the
+//! terrain, and the lit faces that hand light on.
+
+use crate::geometry::Aabb;
+use glam::{Vec2, Vec3};
+use hl2_map_edit::{baked, sky};
+use modkit_core::{Brush, Entity, Surface, World};
+
+/// Solid, opaque and moveable contents stop light (Source SDK `public/bspflags.h`, MASK_OPAQUE).
+const OPAQUE: u32 = 0x4081;
+/// How far a face may lie from the side of the brush it belongs to, along a ray.
+const SKIN: f32 = 2.;
+/// Longer than any line through a map.
+pub(super) const FAR: f32 = 1e5;
+/// A brush entity with this key casts shadows, as the map compiler has it.
+pub(crate) const CASTS: &str = "vrad_brush_cast_shadows";
+
+/// Boxes in a tree, for rays.
+struct Tree {
+    nodes: Vec<Node>,
+    order: Vec<u32>,
+}
+
+struct Node {
+    bounds: Aabb,
+    /// Its two children, or the span of `order` it holds.
+    span: (u32, u32),
+    leaf: bool,
+}
+
+impl Tree {
+    fn new(boxes: &[Aabb]) -> Self {
+        let mut tree = Self {
+            nodes: Vec::new(),
+            order: (0..boxes.len() as u32).collect(),
+        };
+        if !boxes.is_empty() {
+            let mut order = std::mem::take(&mut tree.order);
+            tree.split(boxes, &mut order, 0);
+            tree.order = order;
+        }
+        tree
+    }
+
+    fn split(&mut self, boxes: &[Aabb], order: &mut [u32], first: u32) -> u32 {
+        let bounds = order.iter().map(|&i| boxes[i as usize]);
+        let bounds = bounds.reduce(union).expect("a box");
+        let me = self.nodes.len();
+        let end = first + order.len() as u32;
+        self.nodes.push(Node {
+            bounds,
+            span: (first, end),
+            leaf: true,
+        });
+        if order.len() > 4 {
+            let half = cut(boxes, order);
+            let (low, high) = order.split_at_mut(half);
+            let low = self.split(boxes, low, first);
+            let high = self.split(boxes, high, first + half as u32);
+            self.nodes[me].span = (low, high);
+            self.nodes[me].leaf = false;
+        }
+        me as u32
+    }
+
+    /// Offers `visit` every box the ray enters before `limit`, which it returns anew.
+    fn ray(
+        &self,
+        (from, along): (Vec3, Vec3),
+        mut limit: f32,
+        mut visit: impl FnMut(usize, f32) -> f32,
+    ) {
+        let enters = |node: u32, limit: f32| {
+            let bounds = self.nodes[node as usize].bounds;
+            bounds.ray_entry(from, along, limit)
+        };
+        let mut stack = Vec::with_capacity(64);
+        if !self.nodes.is_empty() && enters(0, limit).is_some() {
+            stack.push((0, 0.));
+        }
+        while let Some((node, at)) = stack.pop() {
+            if at > limit {
+                continue;
+            }
+            let node = &self.nodes[node as usize];
+            if node.leaf {
+                for &i in &self.order[node.span.0 as usize..node.span.1 as usize] {
+                    limit = visit(i as usize, limit);
+                }
+                continue;
+            }
+            let (a, b) = node.span;
+            let mut next = [(a, enters(a, limit)), (b, enters(b, limit))];
+            // The nearer one comes off the stack first.
+            if next[0].1 < next[1].1 {
+                next.swap(0, 1);
+            }
+            for (child, at) in next {
+                stack.extend(at.map(|at| (child, at)));
+            }
+        }
+    }
+}
+
+/// Sorts boxes along the axis and returns the place to part them where rays will meet the fewest:
+/// the least surface times boxes on both sides.
+fn cut(boxes: &[Aabb], order: &mut [u32]) -> usize {
+    let sort = |order: &mut [u32], axis: usize| {
+        let middle = |i: u32| boxes[i as usize].min[axis] + boxes[i as usize].max[axis];
+        order.sort_unstable_by(|&a, &b| middle(a).total_cmp(&middle(b)).then(a.cmp(&b)));
+    };
+    let surface = |b: Aabb| {
+        let size = b.max - b.min;
+        size.x * size.y + size.y * size.z + size.z * size.x
+    };
+    let mut best = (f32::MAX, 0, order.len() / 2);
+    for axis in 0..3 {
+        sort(order, axis);
+        let sides = |ids: &mut dyn Iterator<Item = &u32>| -> Vec<f32> {
+            let grown = ids.scan(None, |all: &mut Option<Aabb>, &i| {
+                let b = boxes[i as usize];
+                let b = all.map_or(b, |a| union(a, b));
+                *all = Some(b);
+                Some(surface(b))
+            });
+            grown.collect()
+        };
+        let (low, high) = (sides(&mut order.iter()), sides(&mut order.iter().rev()));
+        for at in 1..order.len() {
+            let rest = order.len() - at;
+            // Boxes in one place part in the middle.
+            let uneven = 1. + 1e-3 * (at.abs_diff(rest) as f32 / order.len() as f32);
+            let cost = (low[at - 1] * at as f32 + high[rest - 1] * rest as f32) * uneven;
+            if cost < best.0 {
+                best = (cost, axis, at);
+            }
+        }
+    }
+    sort(order, best.1);
+    best.2
+}
+
+fn union(a: Aabb, b: Aabb) -> Aabb {
+    Aabb {
+        min: a.min.min(b.min),
+        max: a.max.max(b.max),
+    }
+}
+
+/// A brush that stops light.
+struct Solid {
+    /// Normal, distance, and whether the side shows the sky.
+    sides: Vec<(Vec3, f32, bool)>,
+}
+
+impl Solid {
+    fn new(brush: &Brush, materials: &[String], by: Vec3) -> Option<(Self, Aabb)> {
+        let bounds = Aabb::enclosing(brush).filter(|b| !b.is_empty())?;
+        let sides = brush.planes.iter().enumerate().map(|(i, plane)| {
+            let shows_sky = materials.get(i).is_some_and(|m| sky::is_sky(m));
+            (
+                plane.normal,
+                plane.distance + plane.normal.dot(by),
+                shows_sky,
+            )
+        });
+        let bounds = Aabb {
+            min: bounds.min + by,
+            max: bounds.max + by,
+        };
+        let sides = sides.collect();
+        (brush.contents & OPAQUE != 0).then_some((Self { sides }, bounds.expanded(0.1)))
+    }
+
+    /// Where a ray from outside enters, and whether the side there shows the sky.
+    fn entry(&self, from: Vec3, along: Vec3, limit: f32) -> Option<(f32, bool)> {
+        let (mut enter, mut exit, mut shows_sky) = (f32::NEG_INFINITY, limit, false);
+        for &(normal, distance, is_sky) in &self.sides {
+            let (gap, speed) = (normal.dot(from) - distance, normal.dot(along));
+            if speed.abs() < 1e-7 {
+                if gap > 0. {
+                    return None;
+                }
+                continue;
+            }
+            let t = -gap / speed;
+            if speed < 0. {
+                if t > enter {
+                    (enter, shows_sky) = (t, is_sky);
+                }
+            } else {
+                exit = exit.min(t);
+            }
+        }
+        (enter >= 0. && enter < exit).then_some((enter, shows_sky))
+    }
+}
+
+/// What a lit face hands on: its place in the map's own baked light, or the one being baked.
+#[derive(Clone, Copy)]
+pub(super) enum Glow {
+    Map { page: usize, uv: [Vec2; 3] },
+    New { slot: usize },
+}
+
+pub(super) struct Face {
+    corners: [Vec3; 3],
+    normal: Vec3,
+    pub(super) glow: Glow,
+    /// Share of the light it gives back.
+    pub(super) reflects: Vec3,
+    /// It stops light by itself: terrain has no brush.
+    blocks: bool,
+}
+
+impl Face {
+    fn hit(&self, from: Vec3, along: Vec3) -> Option<f32> {
+        let (a, b) = (
+            self.corners[1] - self.corners[0],
+            self.corners[2] - self.corners[0],
+        );
+        let h = along.cross(b);
+        let det = a.dot(h);
+        if det.abs() < 1e-8 {
+            return None;
+        }
+        let s = from - self.corners[0];
+        let u = s.dot(h) / det;
+        let q = s.cross(a);
+        let v = along.dot(q) / det;
+        let inside = u >= -1e-4 && v >= -1e-4 && u + v <= 1.0002;
+        inside.then(|| b.dot(q) / det)
+    }
+    /// Lightmap coordinates of a point on it, in the map's own light.
+    fn light_uv(&self, uv: [Vec2; 3], p: Vec3) -> Vec2 {
+        let w = baked::weights(self.corners, p);
+        (0..3).map(|i| uv[i] * w[i].clamp(0., 1.)).sum()
+    }
+}
+
+/// What a look along a ray ends at.
+pub(super) enum Seen<'a> {
+    Sky,
+    Face(&'a Face, Vec3),
+    /// A side with no light of its own, or nothing at all.
+    Dark,
+}
+
+pub(super) struct Scene<'a> {
+    world: &'a World,
+    solids: Vec<Solid>,
+    solid_tree: Tree,
+    faces: Vec<Face>,
+    face_tree: Tree,
+    /// Reflectivity of a material the map has none for: the middle of those it has.
+    usual: Vec3,
+}
+
+/// What of a world an extension changes.
+pub(super) struct Shape<'a> {
+    pub(super) brushes: &'a [Brush],
+    pub(super) materials: &'a [Vec<String>],
+    pub(super) surfaces: &'a [Surface],
+    pub(super) entities: &'a [Entity],
+}
+
+impl<'a> Shape<'a> {
+    pub(super) fn of(world: &'a World) -> Self {
+        Self {
+            brushes: &world.brushes,
+            materials: &world.brush_side_materials,
+            surfaces: &world.surfaces,
+            entities: &world.entities,
+        }
+    }
+}
+
+impl<'a> Scene<'a> {
+    /// The world as `shape` has it, with `new` (a slot and its surface) among its faces.
+    pub(super) fn new(world: &'a World, shape: &Shape, new: &[(usize, usize)]) -> Self {
+        let materials = shape.materials.iter().map(Vec::as_slice);
+        let materials = materials.chain(std::iter::repeat(&[][..]));
+        let solids = shape.brushes.iter().zip(materials);
+        let solids = solids.filter_map(|(b, m)| Solid::new(b, m, Vec3::ZERO));
+        let casters = shape.entities.iter().flat_map(|e| casters(world, e));
+        let (solids, boxes): (Vec<_>, Vec<_>) = solids.chain(casters).unzip();
+        let mut scene = Self {
+            world,
+            solids,
+            solid_tree: Tree::new(&boxes),
+            faces: Vec::new(),
+            face_tree: Tree::new(&[]),
+            usual: middle(world.reflectivity.values()),
+        };
+        for surface in shape.surfaces {
+            scene.add(surface, None, false);
+        }
+        for surface in &world.terrain {
+            scene.add(surface, None, true);
+        }
+        for &(slot, surface) in new {
+            scene.add(&shape.surfaces[surface], Some(slot), false);
+        }
+        let boxes = scene.faces.iter().map(|f| Aabb {
+            min: f.corners[0].min(f.corners[1]).min(f.corners[2]) - 0.1,
+            max: f.corners[0].max(f.corners[1]).max(f.corners[2]) + 0.1,
+        });
+        scene.face_tree = Tree::new(&boxes.collect::<Vec<_>>());
+        scene
+    }
+
+    fn add(&mut self, surface: &Surface, slot: Option<usize>, blocks: bool) {
+        if surface.background || slot.is_none() && surface.lightmap.is_none() && !blocks {
+            return;
+        }
+        let reflects = self.reflects(&surface.material);
+        for triangle in surface.indices.as_chunks::<3>().0 {
+            let at = triangle.map(|i| &surface.vertices[i as usize]);
+            if at[0].skin.is_some() {
+                continue;
+            }
+            let glow = match (slot, surface.lightmap) {
+                (Some(slot), _) => Glow::New { slot },
+                (None, page) => Glow::Map {
+                    page: page.unwrap_or(usize::MAX),
+                    uv: at.map(|v| v.light_uv),
+                },
+            };
+            self.faces.push(Face {
+                corners: at.map(|v| v.position),
+                normal: at[0].normal,
+                glow,
+                reflects,
+                blocks,
+            });
+        }
+    }
+
+    fn reflects(&self, material: &str) -> Vec3 {
+        let known = &self.world.reflectivity;
+        let found = known.get(material);
+        let found = found.or_else(|| known.get(&material.to_ascii_lowercase()));
+        found.copied().unwrap_or(self.usual)
+    }
+
+    /// The nearest thing that stops the ray before `limit`: how far, and whether it is the sky.
+    fn stop(&self, ray: (Vec3, Vec3), limit: f32) -> Option<(f32, bool)> {
+        let mut found = None;
+        self.solid_tree.ray(ray, limit, |i, limit| {
+            match self.solids[i].entry(ray.0, ray.1, limit) {
+                Some((t, sky)) => {
+                    found = Some((t, sky));
+                    t
+                }
+                None => limit,
+            }
+        });
+        let limit = found.map_or(limit, |(t, _)| t);
+        self.face_tree.ray(ray, limit, |i, limit| {
+            let face = &self.faces[i];
+            let hit = face.blocks.then(|| face.hit(ray.0, ray.1)).flatten();
+            match hit.filter(|t| (0.01..limit).contains(t)) {
+                Some(t) => {
+                    found = Some((t, false));
+                    t
+                }
+                None => limit,
+            }
+        });
+        found
+    }
+
+    /// How far a ray gets.
+    pub(super) fn end(&self, from: Vec3, along: Vec3) -> f32 {
+        self.stop((from, along), FAR).map_or(FAR, |(t, _)| t)
+    }
+
+    /// Whether a ray reaches the sky.
+    pub(super) fn sees_sky(&self, from: Vec3, along: Vec3) -> bool {
+        self.stop((from, along), FAR).is_some_and(|(_, sky)| sky)
+    }
+
+    /// Whether nothing stands between two points.
+    pub(super) fn clear(&self, from: Vec3, to: Vec3) -> bool {
+        let way = to - from;
+        let length = way.length();
+        length < 1. || self.stop((from, way / length), length - 1.).is_none()
+    }
+
+    /// Whether `p` is inside something solid.
+    pub(super) fn buried(&self, p: Vec3) -> bool {
+        let mut inside = false;
+        self.solid_tree.ray((p, Vec3::Z), 0.1, |i, limit| {
+            let mut sides = self.solids[i].sides.iter();
+            inside |= sides.all(|(normal, distance, _)| normal.dot(p) < distance - 0.01);
+            limit
+        });
+        inside
+    }
+
+    pub(super) fn look(&self, from: Vec3, along: Vec3) -> Seen<'_> {
+        let Some((t, sky)) = self.stop((from, along), FAR) else {
+            return Seen::Dark;
+        };
+        if sky {
+            return Seen::Sky;
+        }
+        // Only about the side it met.
+        let from = from + along * (t - SKIN);
+        let mut found = None;
+        self.face_tree.ray((from, along), 2. * SKIN, |i, limit| {
+            let face = &self.faces[i];
+            let ours = |x: &f32| (0. ..limit).contains(x) && face.normal.dot(along) < 0.;
+            match face.hit(from, along).filter(ours) {
+                Some(x) => {
+                    found = Some((face, from + along * x));
+                    x
+                }
+                None => limit,
+            }
+        });
+        found.map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
+    }
+
+    /// The map's own baked light where a look met one of its faces.
+    pub(super) fn baked(&self, face: &Face, p: Vec3) -> Vec3 {
+        let Glow::Map { page, uv } = face.glow else {
+            return Vec3::ZERO;
+        };
+        let lightmap = self.world.lightmaps.get(page);
+        lightmap.map_or(Vec3::ZERO, |l| super::page::sample(l, face.light_uv(uv, p)))
+    }
+}
+
+/// The space where light may pass otherwise than before: what was opened and what was filled.
+pub(super) struct Changed {
+    pub(super) boxes: Vec<Aabb>,
+    tree: Tree,
+}
+
+impl Changed {
+    /// Rays that pass this close to a change count as meeting it.
+    const NEAR: f32 = 8.;
+
+    /// Between two versions of the map's brushes (an index stays its brush's), and what
+    /// `entities` newly shade with.
+    pub(super) fn new(world: &World, before: &[Brush], entities: &[Entity]) -> Self {
+        let opaque = |b: &&Brush| b.contents & OPAQUE != 0;
+        let space = |b: &Brush| (Aabb::enclosing(b), Aabb::of_brush(b).is_some());
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for i in 0..world.brushes.len() {
+            let was = before.get(i).filter(opaque).map(space);
+            let is = world.brushes.get(i).filter(opaque).map(space);
+            if was != is {
+                old.extend(was.and_then(|(b, axial)| Some((b?, axial))));
+                new.extend(is.and_then(|(b, axial)| Some((b?, axial))));
+            }
+        }
+        let without = |from: &[(Aabb, bool)], those: &[(Aabb, bool)]| {
+            let left = from.iter().flat_map(|&(b, _)| {
+                let axial = those.iter().filter(|(_, axial)| *axial);
+                axial.fold(vec![b], |left, (hole, _)| {
+                    left.into_iter().flat_map(|b| b.subtract(*hole)).collect()
+                })
+            });
+            left.collect::<Vec<_>>()
+        };
+        let mut boxes = without(&old, &new);
+        boxes.extend(without(&new, &old));
+        boxes.retain(|b| (b.max - b.min).min_element() > 0.1);
+        let added = entities.iter().flat_map(|e| casters(world, e));
+        boxes.extend(added.map(|(_, b)| b));
+        let wide: Vec<_> = boxes.iter().map(|b| b.expanded(Self::NEAR)).collect();
+        let tree = Tree::new(&wide);
+        Self { boxes, tree }
+    }
+
+    /// Whether a ray meets any of it before `limit`.
+    pub(super) fn meets(&self, ray: (Vec3, Vec3), limit: f32) -> bool {
+        let mut met = false;
+        self.tree.ray(ray, limit, |i, limit| {
+            let b = self.boxes[i].expanded(Self::NEAR);
+            met |= b.ray_entry(ray.0, ray.1, limit).is_some();
+            // Nothing is nearer than behind it: the search ends.
+            if met { -1. } else { limit }
+        });
+        met
+    }
+}
+
+/// The brushes of an entity that casts shadows, where it stands.
+fn casters(world: &World, entity: &Entity) -> Vec<(Solid, Aabb)> {
+    if entity.get(CASTS).is_none_or(|on| on.trim() == "0") {
+        return Vec::new();
+    }
+    let id = entity.get("model").and_then(|m| m.strip_prefix('*'));
+    let id = id.and_then(|id| id.parse::<usize>().ok());
+    let model = world.brush_models.iter().find(|m| Some(m.id) == id);
+    let brushes = model.into_iter().flat_map(|m| &m.brushes);
+    let origin = entity.origin();
+    brushes.filter_map(|b| Solid::new(b, &[], origin)).collect()
+}
+
+fn middle<'c>(colors: impl Iterator<Item = &'c Vec3>) -> Vec3 {
+    let mut colors: Vec<Vec3> = colors.copied().collect();
+    colors.sort_by(|a, b| a.element_sum().total_cmp(&b.element_sum()));
+    colors
+        .get(colors.len() / 2)
+        .copied()
+        .unwrap_or(Vec3::splat(0.3))
+}

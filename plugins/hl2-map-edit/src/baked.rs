@@ -77,7 +77,7 @@ pub fn weights([a, b, c]: [Vec3; 3], p: Vec3) -> [f32; 3] {
 }
 
 /// The point of a triangle closest to `p`.
-fn closest(t: [Vec3; 3], p: Vec3) -> Vec3 {
+pub fn closest(t: [Vec3; 3], p: Vec3) -> Vec3 {
     let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
     let on = p - normal * normal.dot(p - t[0]);
     if polygon::area(t) > 0. && weights(t, on).iter().all(|w| *w >= 0.) {

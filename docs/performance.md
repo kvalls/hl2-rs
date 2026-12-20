@@ -3516,3 +3516,27 @@ The campaign peak exceeded the sampled peak of every fresh station launch.
 The final counts show the number of live asset handles at exit. Peak
 allocation attribution requires byte measurements during the transition. O10 remains open. Compare live asset bytes and temporary loader
 buffers across the changelevel before selecting an optimization.
+
+## Light bake of a map extension (2026-12-20)
+
+Off without the `map-extensions` feature; no cost on a frame. Apple silicon Mac, release build,
+`d1_trainstation_02` with its extension file (434 new faces, 9,992 new texels; 475,275 texels of
+the map looked at, 2,711 relit in the first version counted):
+
+| Step | Time |
+|---|---:|
+| First use of a file: new faces | 0.75 s |
+| First use of a file: the map's own faces | 0.95 s |
+| All edits of the file, first time | 1.72 s |
+| All edits of the file, kept light | 0.008 s |
+| `map_ext load` in a running game | 1,712 ms beside the game, 13.9 ms in it |
+| `map_ext reload`, nothing changed | 152-156 ms beside the game, 0.9 ms in it |
+
+Before the bake took the sun and shadows in, the same load took 206 ms beside the game and 9.7 ms
+in it. Trees parted by surface area instead of in the middle took the new faces from 0.96 to
+0.55-0.70 s; smaller shares of work for each core took the map's own from 1.27 to 0.92 s.
+
+Accuracy: faces of the map baked as if new, over the light they were compiled with (10th, 25th,
+50th, 75th, 90th percentile): station interior 0.90, 0.98, 1.01, 1.06, 1.29; street 1.01, 1.01,
+1.08, 1.27, 1.73. All 124 street samples that come out sunlit here but not in the map have a
+static prop toward the sun, which the bake does not see.

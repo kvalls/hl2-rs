@@ -6,6 +6,7 @@
 //! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
 //! JSON or the built-in ones).
 
+mod bake;
 mod beam;
 #[cfg(feature = "bevy")]
 pub mod bevy;
@@ -51,6 +52,8 @@ use hl2_map_edit::edit::Edit;
 use modkit_core::World;
 use modkit_core::world_extension::WorldExtension;
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/wall.plaster.json"),
@@ -293,6 +296,7 @@ impl Library {
 /// map; the `map_ext` command loads map files while the game runs (see `live`), and the running
 /// map follows.
 pub struct MapExtensions {
+    bakes: Arc<bake::Cache>,
     state: std::sync::Mutex<live::State>,
 }
 
@@ -308,6 +312,7 @@ impl MapExtensions {
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
         let library = Library::parse(descriptors, maps)?;
         Ok(Self {
+            bakes: Arc::default(),
             state: std::sync::Mutex::new(live::State::new(library)),
         })
     }
@@ -322,7 +327,7 @@ impl WorldExtension for MapExtensions {
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
         let library = self.current();
-        let applied = library.apply(game, map, world);
+        let applied = library.apply((game, map), world, &self.bakes);
         let edits = applied.edits;
         self.note_edits((game, map), library, applied);
         edits
@@ -343,18 +348,21 @@ impl Library {
     /// Applies the map's files: each one's buildings, then its brush edits, with the `edits`
     /// file last (the `brush` commands name brushes as the world stands after the others).
     /// A brush edit that fails is reported and skipped.
-    fn apply(&self, game: &str, map: &str, world: &mut World) -> Applied {
+    fn apply(&self, (game, map): (&str, &str), world: &mut World, bakes: &bake::Cache) -> Applied {
         let mut files: Vec<&MapExtension> =
             self.maps.iter().filter(|m| m.is_for(game, map)).collect();
         files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
         let mut applied = Applied::default();
+        // All that the light of a file's buildings comes from.
+        let mut made = DefaultHasher::new();
+        (game, map, &self.sources.descriptors).hash(&mut made);
+        bake::hash_lights(world, &mut made);
         for file in files {
-            let (edits, uncut) = compose::apply(file, &self.catalog, world);
+            self.source_of(file).hash(&mut made);
+            let light = (bakes, made.finish());
+            let (edits, uncut) = compose::apply(file, &self.catalog, world, light);
             applied.edits += edits;
             applied.problems.extend(uncut);
-            let (removed, missing) = props::remove(file, world);
-            applied.edits += removed;
-            applied.problems.extend(missing);
             for (i, edit) in file.brushes.iter().enumerate() {
                 if let Edit::Remove { brush } = edit {
                     // Lifted out: its light goes with it, so it is read before the brush goes.

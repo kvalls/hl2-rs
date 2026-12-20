@@ -3,6 +3,7 @@
 //! room's walls, as a map compiler lights a brush entity where it stands closed.
 
 use crate::Catalog;
+use crate::bake::CASTS;
 use crate::format::{
     Casing, Hand, Hinge, LeafKit, Motion, Opening, Pane, Panel, Picture, Slide, Window,
 };
@@ -10,14 +11,11 @@ use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
 use crate::placed::{Frame, add_pane, span, spawn_model};
 use crate::plan::{Choices, PlacedOpening};
 use glam::{Vec2, Vec3};
-use hl2_map_edit::baked::{Lit, nearest, touching};
 use hl2_map_edit::brush::{side_at, side_rect};
 use modkit_core::{Brush, Surface, World};
 use std::collections::BTreeMap;
 
 const SOLID: u32 = 1;
-/// How far around a leaf the map's light is looked for, for its side to the street.
-const STREET_LIGHT: f32 = 96.;
 
 /// The glass of a window that names none, in a leaf with none of its own.
 const WINDOW_GLASS: &str = "glass.window";
@@ -32,8 +30,6 @@ pub(crate) struct Leaf {
     /// Index of its brush model.
     model: usize,
     origin: Vec3,
-    /// The way its outer side faces, when it stands in a facade.
-    street: Option<Facing>,
 }
 
 /// Builds the leaf `kit` into the opening at `slot`, in its casing if it has one, and appends
@@ -92,8 +88,6 @@ pub(crate) fn add(
     };
     let cuts: Vec<Aabb> = holes.iter().map(|h| local(*h)).collect();
     let (surfaces, brushes) = ring(shape, &cuts, axis, (edge, &face), true);
-    let outside = frame.inward != frame.facing.sign;
-    let street = outside.then_some(frame.facing);
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
     let model = spawn_model(
@@ -115,11 +109,7 @@ pub(crate) fn add(
         let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]), listed.angle);
         add_pane(glass, pane, Some(name), frame, world);
     }
-    let mut added = vec![Leaf {
-        model,
-        origin,
-        street,
-    }];
+    let mut added = vec![Leaf { model, origin }];
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
         let origin = centre;
@@ -128,13 +118,9 @@ pub(crate) fn add(
             world,
             ("func_brush", &format!("{name}_frame"), origin),
             (surfaces, brushes, bounds),
-            &BTreeMap::new(),
+            &BTreeMap::from([(CASTS.to_owned(), "1".to_owned())]),
         );
-        added.push(Leaf {
-            model,
-            origin,
-            street,
-        });
+        added.push(Leaf { model, origin });
     }
     added
 }
@@ -310,6 +296,8 @@ fn keys(kit: &LeafKit, choices: &Choices, frame: &Frame) -> BTreeMap<String, Str
     let room = frame.room();
     let mut keys = kit.keyvalues.clone();
     let mut set = |key: &str, value: String| keys.insert(key.to_owned(), value);
+    // Light goes in through its panes, not through it.
+    set(CASTS, "1".to_owned());
     match kit.motion {
         Motion::Slide(own) => {
             set(
@@ -353,9 +341,8 @@ fn movedir(slide: Slide, front: Facing) -> String {
     }
 }
 
-/// Copies the leaves' faces to the end of the world's, where they stand closed, for the room's
-/// bake to light with its own; the side a leaf turns to the street takes the light of the
-/// nearest map face that looks the same way. `take_back` ends the loan.
+/// Copies the leaves' faces to the end of the world's, where they stand closed, to be lit
+/// with the rest. `take_back` ends the loan.
 pub(crate) fn lend(world: &mut World, leaves: &[Leaf]) -> Vec<(usize, usize)> {
     let mut lent = Vec::new();
     for leaf in leaves {
@@ -364,14 +351,8 @@ pub(crate) fn lend(world: &mut World, leaves: &[Leaf]) -> Vec<(usize, usize)> {
             for v in &mut face.vertices {
                 v.position += leaf.origin;
             }
-            let normal = face.vertices[0].normal;
-            if leaf.street.is_some_and(|s| s.normal() == normal) {
-                light_from_map(world, &mut face, normal);
-                copy_light(&face, &mut world.brush_models[leaf.model].surfaces[i]);
-            } else {
-                world.surfaces.push(face);
-                lent.push((leaf.model, i));
-            }
+            world.surfaces.push(face);
+            lent.push((leaf.model, i));
         }
     }
     lent
@@ -389,23 +370,5 @@ fn copy_light(from: &Surface, to: &mut Surface) {
     to.lightmap = from.lightmap;
     for (v, lit) in to.vertices.iter_mut().zip(&from.vertices) {
         v.light_uv = lit.light_uv;
-    }
-}
-
-/// Gives `face` the light of the nearest map face that looks along `normal`.
-pub(crate) fn light_from_map(world: &World, face: &mut Surface, normal: Vec3) {
-    let corners = face.vertices.iter().map(|v| v.position);
-    let (lo, hi) = corners.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
-    let around = Aabb { min: lo, max: hi }.expanded(STREET_LIGHT);
-    let lit: Vec<Lit> = touching(world, around)
-        .filter(|(_, t)| t[0].normal.dot(normal) > 0.99)
-        .filter_map(|(surface, triangle)| Lit::new(surface, triangle))
-        .collect();
-    let Some(lit) = nearest(&lit, (lo + hi) / 2., normal) else {
-        return;
-    };
-    face.lightmap = Some(lit.page);
-    for v in &mut face.vertices {
-        v.light_uv = lit.at(v.position);
     }
 }

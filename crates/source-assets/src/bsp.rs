@@ -67,6 +67,7 @@ pub(crate) fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
 }
 
 mod changelevel;
+mod materials;
 pub use changelevel::read_changelevel_targets;
 
 /// Reads and decodes lump 0 (the BSP entity text lump) from a BSP file without reading the rest of the map.
@@ -260,6 +261,7 @@ impl Bsp {
             });
         }
         world.static_prop_lighting_origins = self.static_prop_lighting_origins.clone();
+        world.reflectivity = materials::reflectivity(&tables)?;
         world.cubemap_origins = self
             .cubemap_origins()
             .into_iter()
@@ -968,16 +970,11 @@ fn texinfo_material(
     ti: i16,
 ) -> Result<String> {
     let info = texinfo[index(i32::from(ti), texinfo.len())?];
-    let td = texdata[index(i32le(info, 68)?, texdata.len())?];
-    let offset = u32le(table, index(i32le(td, 12)?, table.len() / 4)? * 4)? as usize;
-    let tail = strings
-        .get(offset..)
-        .context("texture string outside lump")?;
-    let end = tail
-        .iter()
-        .position(|b| *b == 0)
-        .context("unterminated texture string")?;
-    Ok(std::str::from_utf8(&tail[..end])?.to_lowercase())
+    materials::name(
+        texdata[index(i32le(info, 68)?, texdata.len())?],
+        strings,
+        table,
+    )
 }
 
 #[cfg(test)]

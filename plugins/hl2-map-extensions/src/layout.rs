@@ -12,7 +12,7 @@
 use serde::Deserialize;
 
 /// A house: the facades cut into the map's building and the storeys of rooms behind them, built
-/// from one room kit (walls, reveals, default floor and ceiling, ambient light, slabs).
+/// from one room kit (walls, reveals, default floor and ceiling, slabs).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Building {

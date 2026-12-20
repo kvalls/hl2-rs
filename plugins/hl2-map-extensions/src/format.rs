@@ -207,16 +207,9 @@ pub struct RoomKit {
     pub walls: String,
     /// Panel for the sides of openings cut through existing walls.
     pub reveal: String,
-    /// Baked light every surface of the room gets before its lamps (linear, 1 = full bright).
-    #[serde(default = "default_ambient")]
-    pub ambient: [f32; 3],
     /// Thickness of the slabs between storeys.
     #[serde(default = "default_slab")]
     pub slab: f32,
-}
-
-fn default_ambient() -> [f32; 3] {
-    [0.1, 0.1, 0.11]
 }
 
 fn default_slab() -> f32 {

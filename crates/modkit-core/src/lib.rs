@@ -287,6 +287,10 @@ pub struct World {
     /// them.
     #[serde(default)]
     pub no_shadow_materials: std::collections::BTreeSet<String>,
+    /// Share of the light each world material gives back, by linear color (the map compiler's
+    /// texture reflectivity). Materials the map does not use are absent.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub reflectivity: std::collections::BTreeMap<String, Vec3>,
 }
 /// One .phy "solid" block. Defaults follow SDK g_PhysDefaultObjectParams
 /// (physics_shared.cpp): mass 1, inertia 1, damping 0.1, rotdamping 0.1, "DEFAULT".

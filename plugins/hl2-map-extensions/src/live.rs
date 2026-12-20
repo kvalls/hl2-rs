@@ -3,6 +3,7 @@
 //! map file pushed as JSON. It starts without map files, so maps stay as they are until one is
 //! loaded. A set that fails to parse or check is reported and the previous one kept.
 
+use crate::bake::Cache;
 use crate::format::{Descriptor, MapExtension};
 use crate::{Applied, DESCRIPTORS, ID, Library, MAPS, MapExtensions};
 use hl2_map_edit::baked::Lit;
@@ -22,6 +23,7 @@ pub(crate) struct Shown {
     name: (String, String),
     pub(crate) library: Arc<Library>,
     light: BTreeMap<u32, Vec<Lit>>,
+    bakes: Arc<Cache>,
 }
 
 /// Makes of a map what the running one shows, whatever the set in use is by now.
@@ -30,7 +32,7 @@ impl WorldExtension for Shown {
         ID
     }
     fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
-        self.library.apply(game, map, world).edits
+        self.library.apply((game, map), world, &self.bakes).edits
     }
 }
 
@@ -141,6 +143,7 @@ impl MapExtensions {
             name,
             library,
             light,
+            bakes: self.bakes.clone(),
         });
         if edits > 0 {
             state

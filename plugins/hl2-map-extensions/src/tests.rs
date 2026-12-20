@@ -132,7 +132,7 @@ fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
         );
     }
     // Reveals (4) and room panels were appended; the facade wall has no slab. The room's
-    // panels are baked into the one new page (its ambient light); reveals stay unbaked.
+    // panels are baked into the one new page.
     assert!(world.surfaces.len() > 1 + 4 + 5);
     let page = Some(world.lightmaps.len() - 1);
     assert!(
@@ -534,7 +534,6 @@ fn room_fixtures_are_placed_and_light_is_baked() {
           "ceiling": { "fixtures": [{ "fixture": "lamp" }] },
           "wall_min_y": { "fixtures": [{ "fixture": "lamp", "x": 150, "y": 64 }] } }"#,
     );
-    assert!(half_to_f32(crate::fixtures::half(0.75)) == 0.75);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
     extensions.extend("hl2", "m", &mut world);
@@ -660,7 +659,7 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
         face("metal/m", 128.) && face("wood/w", 120.),
         "storey panels"
     );
-    // The -y walls: lit below the slab by the lamp, ambient above it.
+    // The -y walls: lit below the slab by the lamp, dark above it.
     let (below, above) = (
         wall_light(&world, 0., -116., 96.),
         wall_light(&world, 0., -116., 200.),
@@ -821,9 +820,10 @@ fn owned_station_digest() {
         .unwrap()
         .world("d1_trainstation_02")
         .unwrap();
-    let edits = MapExtensions::builtin()
-        .unwrap()
-        .extend("hl2", "d1_trainstation_02", &mut world);
+    let extensions = MapExtensions::builtin().unwrap();
+    let start = std::time::Instant::now();
+    let edits = extensions.extend("hl2", "d1_trainstation_02", &mut world);
+    eprintln!("built in {:?}", start.elapsed());
     eprintln!(
         "station digest {:016x}, {edits} edits, {} labelled parts",
         digest(&world),
@@ -945,26 +945,20 @@ fn hollow_stairs_have_a_plank_at_each_open_end() {
     }
 }
 
-/// The sides of an opening have the light of the wall it is cut in, at their place along it.
+/// Every face a building adds has light of its own, the sides of its openings included, and the
+/// map's wall keeps the page it has.
 #[test]
-fn the_sides_of_an_opening_take_the_light_of_their_wall() {
+fn every_added_face_is_lit() {
     let storeys = r#"[{ "z": [0, 250], "rooms": [{ "room_id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let mut world = facade_world();
-    // A page of its own: the rooms' light goes into the next one, 0 here.
-    world.surfaces[0].lightmap = Some(7);
-    for v in &mut world.surfaces[0].vertices {
-        v.normal = Vec3::X;
-        v.light_uv = Vec2::new(v.position.y, v.position.z) / 256.;
-    }
+    let (faces, pages) = (world.surfaces.len(), world.lightmaps.len());
+    let before: Vec<_> = world.surfaces.iter().map(|s| s.lightmap).collect();
     MapExtensions::parse(PANELS, &[&map])
         .unwrap()
         .extend("hl2", "m", &mut world);
-    let lit = |s: &&Surface| s.lightmap == Some(7) && s.vertices[0].normal.x == 0.;
-    let sides: Vec<_> = world.surfaces.iter().filter(lit).collect();
-    assert_eq!(sides.len(), 4);
-    for v in sides.iter().flat_map(|s| &s.vertices) {
-        let there = Vec2::new(v.position.y, v.position.z) / 256.;
-        assert!(v.light_uv.distance(there) < 0.2, "{v:?}");
-    }
+    let (old, added) = world.surfaces.split_at(faces);
+    assert!(old.iter().map(|s| s.lightmap).eq(before));
+    assert!(added.len() > 9);
+    assert!(added.iter().all(|s| s.lightmap == Some(pages)));
 }

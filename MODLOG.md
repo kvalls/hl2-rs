@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Buildings of map extensions are lit as the map compiler would
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — A light bake in `hl2-map-extensions` (`bake.rs`, `bake/`), after the Source SDK's `utils/vrad`, replaces the flat `ambient` and unshadowed lamps of rooms (the room kit's `ambient` key is gone) and lights what had none: steps, opening sides, doors and sashes. The sun, the sky, the map's lamps and light off other faces count, with shadows and bumped materials. The map's own faces are lit anew where a change reaches them, on new pages: steps shade the ground, new openings and lamps light what is around them, and a removed tree takes its shadow along. The last bakes are kept for reloads. Core: `World::reflectivity`, what share of the light each material gives back, read from the BSP (`bsp/materials.rs`); a live swap accepts a moved `infodecal` without a name, which steps push out of their way (`steps.rs::clear_decals`). Design and limits: docs/DESIGN.md, "Light".
+- Why — Owner request: the new steps were pale and the rooms evenly lit, whatever came in through their windows.
+- Tested how — Unit tests: open ground under sun and sky, a box's shadow, a room lit through a hole and by its floor, a lamp behind a shadow caster, bump directions, equal texels twice, kept bakes, and the map's own ground under a new box, a lamp and a removed prop. An owned-file test bakes station and street faces as if new and compares them with the compiled light. In a background game on d1_trainstation_02: before and after views of the facade, steps, street and rooms; two reloads changed nothing and `map_ext clear` brought the map's light back. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — Indoors the median is 1.01 of the compiled light. The first load of the station file takes 1.7 s beside the running game and 14 ms in it; a reload without changes 0.15 s and 0.9 ms. No cost on a frame. Numbers: docs/performance.md, "Light bake of a map extension".
+- Still broken or **not tested** — Static props that stay do not shade new faces, and terrain is not lit anew. Brush edits are not baked. Maps with HDR-only light or switched lightmaps near a building. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Adjustable stairs up to a door, facade thickness, and no gap behind thin walls
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

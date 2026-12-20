@@ -1,12 +1,12 @@
 //! A building: every room built as a shell on its storey, with the holes that facades, doors
-//! between rooms, stairs and ladders need through its walls, floors and ceilings; then the
-//! rooms' fixtures and one bake of all of it.
+//! between rooms, stairs and ladders need through its walls, floors and ceilings;
+//! then the rooms' fixtures.
 
 use crate::Catalog;
-use crate::fixtures::{self, Lighting};
+use crate::fixtures;
 use crate::format::{Panel, RoomKit};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
-use crate::leaf::{self, Leaf};
+use crate::leaf::Leaf;
 use crate::links;
 use crate::placed::{Frame, place_opening};
 use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
@@ -88,19 +88,18 @@ pub(crate) fn rooms(building: &Building) -> Vec<Aabb> {
     shells(building).iter().map(|s| s.inner).collect()
 }
 
-/// Builds the building's links, doors, rooms and fixtures, and bakes them with the moving
-/// leaves of its facades (`leaves`) and doors.
+/// Builds the building's links, doors, rooms and fixtures; its doors' moving leaves go to
+/// `leaves`.
 pub(crate) fn build(
     building: &Building,
     (kit, catalog): (&RoomKit, &Catalog),
     facades: &[FacadeCut],
-    mut leaves: Vec<Leaf>,
+    leaves: &mut Vec<Leaf>,
     world: &mut World,
 ) -> usize {
     let Some(reveal) = catalog.panel(&kit.reveal) else {
         return 0;
     };
-    let first = world.surfaces.len();
     let mut shells = shells(building);
     let mut edits = 0;
     let mut cutouts = Vec::new();
@@ -130,7 +129,6 @@ pub(crate) fn build(
         .map(|s| (s.floor, s.ceiling))
         .collect();
     edits += open_cutouts(&cutouts, &floors, &mut shells, (reveal, catalog), world);
-    let mut occluders = Vec::new();
     for (s, storey) in building.storeys.iter().enumerate() {
         for (n, door) in storey.doors.iter().enumerate() {
             let name = format!("{}_door_{s}_{n}", building.id);
@@ -140,11 +138,11 @@ pub(crate) fn build(
                 (kit, reveal),
                 catalog,
                 &mut shells,
-                (world, &mut leaves),
+                (world, leaves),
             );
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
-            edits += build_shell(shell, (kit.slab, catalog), facades, world, &mut occluders);
+            edits += build_shell(shell, (kit.slab, catalog), facades, world);
         }
     }
     let levels: Vec<Level> = shells
@@ -154,15 +152,7 @@ pub(crate) fn build(
             fixtures: r.fixtures,
         })
         .collect();
-    let lighting = Lighting {
-        ambient: Vec3::from(kit.ambient),
-        occluders: &occluders,
-    };
-    let lent = leaf::lend(world, &leaves);
-    let surfaces = first..world.surfaces.len();
-    edits += fixtures::furnish(&building.id, &levels, catalog, (surfaces, lighting), world);
-    leaf::take_back(world, &lent);
-    edits
+    edits + fixtures::furnish(&building.id, &levels, catalog, world)
 }
 
 fn holds(inner: Aabb, p: Vec2) -> bool {
@@ -345,7 +335,6 @@ fn build_shell(
     (slab_thickness, catalog): (f32, &Catalog),
     facades: &[FacadeCut],
     world: &mut World,
-    occluders: &mut Vec<Aabb>,
 ) -> usize {
     let inner = shell.inner;
     let mut edits = 0;
@@ -432,7 +421,6 @@ fn build_shell(
                 }
             });
             edits += pieces.len();
-            occluders.extend(pieces);
         }
     }
     edits

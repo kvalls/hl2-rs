@@ -1,9 +1,11 @@
 //! Applies one map extension to a decoded world: cuts facade openings through faces and brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
+use crate::bake::{self, Cache};
 use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_in_rect, triangle_minus_rect};
+use crate::leaf::Leaf;
 use crate::plan::{Building, Facade};
 use glam::{Vec2, Vec3};
 use modkit_core::{OpenedRegion, World};
@@ -23,25 +25,41 @@ struct Cut {
 }
 
 /// Lowers and builds every building of the file (checked when it was read: one that no longer
-/// lowers is skipped). Returns the edits made and a console line for each facade that does not fit
-/// the map.
-pub fn apply(ext: &MapExtension, catalog: &Catalog, world: &mut World) -> (usize, Vec<String>) {
-    let mut problems = Vec::new();
+/// lowers is skipped) and takes out the static props it names. Returns the edits made and a
+/// console line for each facade that does not fit the map and each prop that is not there.
+///
+/// What it adds is lit as `light` has it: the bakes kept, and a key for what made the world.
+pub(crate) fn apply(
+    ext: &MapExtension,
+    catalog: &Catalog,
+    world: &mut World,
+    light: (&Cache, u64),
+) -> (usize, Vec<String>) {
+    let before = bake::Before::new(world, !ext.buildings.is_empty());
+    let (removed, mut problems) = crate::props::remove(ext, world);
+    let mut cut = Vec::new();
+    let mut leaves = Vec::new();
+    let (surfaces, entities) = (world.surfaces.len(), world.entities.len());
     let buildings = ext.buildings.iter();
     let edits = buildings
         .filter_map(|b| crate::lower::building(b, catalog).ok())
-        .map(|b| apply_building(&b, catalog, world, &mut problems))
-        .sum();
+        .map(|b| apply_building(&b, catalog, (world, &mut leaves), &mut cut))
+        .sum::<usize>();
+    let lent = crate::leaf::lend(world, &leaves);
+    let added = (surfaces..world.surfaces.len(), entities);
+    let moved = bake::light(world, added, (&before, light.0, light.1));
+    crate::leaf::take_back(world, &lent);
+    world.surfaces.extend(moved);
     let file = ext.stem();
-    let lines = problems.iter().map(|p| format!("map_ext: {file} {p}"));
-    (edits, lines.collect())
+    problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
+    (removed + edits, problems)
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.
 fn apply_building(
     building: &Building,
     catalog: &Catalog,
-    world: &mut World,
+    (world, leaves): (&mut World, &mut Vec<Leaf>),
     problems: &mut Vec<String>,
 ) -> usize {
     let Some(kit) = catalog.room(&building.kit) else {
@@ -50,7 +68,6 @@ fn apply_building(
     let reveal = catalog.panel(&kit.reveal);
     let mut edits = 0;
     let mut cuts = Vec::new();
-    let mut leaves = Vec::new();
     let rooms = crate::building::rooms(building);
     edits += hollow(&rooms, world);
     for facade in &building.facades {
@@ -60,7 +77,7 @@ fn apply_building(
             edits += cut_faces(&cut, world);
         }
         edits += repaint(facade, catalog, world, problems);
-        edits += crate::placed::place(facade, cut.depth, catalog, world, &mut leaves);
+        edits += crate::placed::place(facade, cut.depth, catalog, world, leaves);
         edits += facade.stairs.iter().map(|s| s.build(world)).sum::<usize>();
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
@@ -316,7 +333,7 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
     edits
 }
 
-/// The four sides of each opening through the wall's depth, in the light of the wall around it.
+/// The four sides of each opening through the wall's depth.
 fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
     let (a, b) = cut.facing.tangents();
     for &hole in &cut.holes {
@@ -324,8 +341,7 @@ fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
         for (axis, lo, hi) in [(a, hole.min.x, hole.max.x), (b, hole.min.y, hole.max.y)] {
             for (sign, at) in [(1., lo), (-1., hi)] {
                 let facing = Facing { axis, sign };
-                let mut side = box_face(&panel.material, facing, at, prism, panel.repeat);
-                crate::leaf::light_from_map(world, &mut side, cut.facing.normal());
+                let side = box_face(&panel.material, facing, at, prism, panel.repeat);
                 world.surfaces.push(side);
             }
         }

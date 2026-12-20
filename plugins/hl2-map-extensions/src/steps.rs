@@ -10,11 +10,15 @@ use modkit_core::World;
 const SOLID: u32 = 1;
 /// The highest step a player walks up.
 const STEP_UP: f32 = 18.;
+/// A little more than how far from its place a map decal finds faces (5 units).
+const DECAL_REACH: f32 = 5.5;
 
 /// The steps of one door and what their sides show.
 pub struct Flight {
     steps: Vec<Aabb>,
     sides: Sides,
+    /// The way they stand out from the facade.
+    out: Facing,
 }
 
 impl Flight {
@@ -76,6 +80,7 @@ impl Flight {
         };
         Ok(Self {
             steps: steps.collect(),
+            out,
             sides: Sides {
                 materials: SIDES
                     .each_ref()
@@ -90,7 +95,39 @@ impl Flight {
         for &step in &self.steps {
             brush::add(world, step, &self.sides, SOLID);
         }
+        self.clear_decals(world);
         self.steps.len()
+    }
+
+    /// A map decal sticks to every face within reach of its place: one on the ground under the
+    /// steps, or right beside them, would stand up their sides. It moves out past them.
+    fn clear_decals(&self, world: &mut World) {
+        let all = self.steps.iter().copied();
+        let Some(all) = all.reduce(|a, b| Aabb {
+            min: a.min.min(b.min),
+            max: a.max.max(b.max),
+        }) else {
+            return;
+        };
+        let (reach, axis) = (all.expanded(DECAL_REACH), self.out.axis);
+        for entity in &mut world.entities {
+            let mut at = entity.origin();
+            let ground = (at.z - all.min.z).abs() <= DECAL_REACH;
+            if entity.class() != "infodecal" || !ground || !reach.contains(at) {
+                continue;
+            }
+            at[axis] = match self.out.sign > 0. {
+                true => reach.max[axis],
+                false => reach.min[axis],
+            };
+            let origin = entity
+                .properties
+                .iter_mut()
+                .find(|(k, _)| k.eq_ignore_ascii_case("origin"));
+            if let Some((_, origin)) = origin {
+                *origin = format!("{} {} {}", at.x, at.y, at.z);
+            }
+        }
     }
 }
 
@@ -137,6 +174,29 @@ mod tests {
         assert_eq!(seen(Facing { axis: 1, sign: -1. }), "a/riser");
         assert_eq!(seen(EAST), "a/side");
         assert_eq!(world.bare.len(), 4, "no grass through them");
+    }
+
+    #[test]
+    fn decals_on_the_ground_by_the_steps_move_out_past_them() {
+        let f = flight("", EAST).unwrap();
+        let decal = |class: &str, at: &str| modkit_core::Entity {
+            properties: [("classname", class), ("origin", at)]
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .into(),
+        };
+        let mut world = World {
+            entities: vec![
+                decal("infodecal", "147 200 8"),
+                decal("infodecal", "120 200 8"),
+                decal("infodecal", "160 200 8"),
+                decal("infodecal", "100 200 60"),
+                decal("info_target", "120 200 8"),
+            ],
+            ..World::default()
+        };
+        f.build(&mut world);
+        let x: Vec<f32> = world.entities.iter().map(|e| e.origin().x).collect();
+        assert_eq!(x, [153.5, 153.5, 160., 100., 120.]);
     }
 
     #[test]

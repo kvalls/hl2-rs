@@ -12,7 +12,7 @@ use crate::audio::{late::PreparedLateAudio, preparation, reuse::AudioReuse};
 use crate::runtime_materials::{self, Loaded};
 use anyhow::{Context, Result, bail};
 use modkit_core::{
-    Brush, BrushModel, BrushSet, Lightmap, ModelInstance, Surface, World,
+    Brush, BrushModel, BrushSet, Entity, Lightmap, ModelInstance, Surface, World,
     world_extension::WorldExtension,
 };
 use source_assets::{bsp::Bsp, vpk::Vfs};
@@ -183,7 +183,10 @@ fn check_base(old: &World, new: &World) -> Result<()> {
         bail!("water or ladder brushes change");
     }
     let mut entities = old.entities.iter().zip(&new.entities);
-    if entities.any(|(a, b)| a.properties != b.properties) {
+    // A decal applied at map load lives in the faces alone, which are made anew.
+    let loaded =
+        |e: &Entity| e.class() == "infodecal" && e.get("targetname").is_none_or(str::is_empty);
+    if entities.any(|(a, b)| a.properties != b.properties && !(loaded(a) && loaded(b))) {
         bail!("the map's own entities change");
     }
     let faces = |m: &BrushModel| format!("{:?}{:?}", m.surfaces, m.brushes);
@@ -357,4 +360,29 @@ fn load_audio(input: &Input, world: &World) -> PreparedLateAudio {
         cues.extend(input.ladder_cues.iter().cloned());
     }
     crate::audio::late::prepare_npc_audio(&input.vfs, &input.audio, &input.waves, &cues)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_decal_applied_at_map_load_may_move_among_the_maps_own_entities() {
+        let world = |pairs: &[(&str, &str)], at: &str| {
+            let pairs = pairs.iter().copied().chain([("origin", at)]);
+            let entity = Entity {
+                properties: pairs.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
+            };
+            World {
+                entities: vec![entity],
+                ..World::default()
+            }
+        };
+        let moves = |pairs: &[(&str, &str)]| {
+            check_base(&world(pairs, "0 0 0"), &world(pairs, "6 0 0")).is_ok()
+        };
+        assert!(moves(&[("classname", "infodecal")]));
+        assert!(!moves(&[("classname", "infodecal"), ("targetname", "a")]));
+        assert!(!moves(&[("classname", "info_target")]));
+    }
 }
