@@ -1,7 +1,7 @@
 //! Lifting a brush out of the map, and the faces edits uncover.
 
 use crate::brush::{self, SIDES, Sides, side_at};
-use crate::edit::{Edit, apply, apply_live};
+use crate::edit::{Edit, apply};
 use crate::entity::{Painting, Placed, Size};
 use crate::geometry::{Aabb, Facing};
 use crate::lift::{lift, light};
@@ -254,42 +254,24 @@ fn only_visible_boxes_are_lifted() {
 #[test]
 fn what_a_removed_brush_hid_gets_faces() {
     let remove = Edit::Remove { brush: BOX };
-    let mut stored = room();
-    apply(&mut stored, &remove).unwrap();
-    // The host flips the winding of a running map.
-    let mut live = room();
-    let flip = |w: &mut World| {
-        let all = w.surfaces.iter_mut();
-        all.for_each(|s| {
-            s.indices
-                .as_chunks_mut::<3>()
-                .0
-                .iter_mut()
-                .for_each(|t| t.swap(1, 2))
-        });
-    };
-    flip(&mut live);
-    let before = live.surfaces.len();
-    let change = apply_live(&mut live, &remove).unwrap().unwrap();
-    assert!((before..live.surfaces.len()).all(|s| change.surfaces.contains(&s)));
-    assert_eq!(live.surfaces.len(), before + 2);
-    flip(&mut live);
-    for world in [&stored, &live] {
-        let b = aabb(BOX[0], BOX[1]);
-        assert!((area(&world.surfaces, SIDES[5], 0., b) - 64. * 32.).abs() < 1.);
-        assert!((area(&world.surfaces, SIDES[2], 32., b) - 64. * 48.).abs() < 1.);
-        for (surface, t) in triangles(&world.surfaces[before..]) {
-            let floor = t[0].normal == Vec3::Z;
-            assert_eq!(surface.material, if floor { "floor/a" } else { "wall/a" });
-            assert_eq!(surface.lightmap, Some(1));
-            assert!(polygon::is_clockwise(t.map(|v| v.position), t[0].normal));
-            for v in t {
-                assert!(
-                    (v.uv - turned(v.position)).length() < 1e-3,
-                    "{}",
-                    v.position
-                );
-            }
+    let mut world = room();
+    let before = world.surfaces.len();
+    apply(&mut world, &remove).unwrap();
+    assert_eq!(world.surfaces.len(), before + 2);
+    let b = aabb(BOX[0], BOX[1]);
+    assert!((area(&world.surfaces, SIDES[5], 0., b) - 64. * 32.).abs() < 1.);
+    assert!((area(&world.surfaces, SIDES[2], 32., b) - 64. * 48.).abs() < 1.);
+    for (surface, t) in triangles(&world.surfaces[before..]) {
+        let floor = t[0].normal == Vec3::Z;
+        assert_eq!(surface.material, if floor { "floor/a" } else { "wall/a" });
+        assert_eq!(surface.lightmap, None, "to be lit with what else is new");
+        assert!(polygon::is_clockwise(t.map(|v| v.position), t[0].normal));
+        for v in t {
+            assert!(
+                (v.uv - turned(v.position)).length() < 1e-3,
+                "{}",
+                v.position
+            );
         }
     }
 }
@@ -331,7 +313,7 @@ fn only_open_sides_are_filled() {
         let first = world.surfaces.len();
         let region = aabb(BOX[0], BOX[1]);
         assert_eq!(
-            crate::fill::uncovered(world, region, "some/m").len(),
+            crate::fill::uncovered(world, region, "some/m"),
             world.surfaces.len() - first
         );
         world.surfaces.split_off(first)

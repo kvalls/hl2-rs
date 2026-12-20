@@ -17,7 +17,7 @@ const MAP: &str = r#"{ "game": "hl2", "map": "m", "buildings": [{ "building_id":
 
 fn materials(extensions: &MapExtensions) -> Vec<String> {
     let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world.surfaces.into_iter().map(|s| s.material).collect()
 }
 
@@ -56,7 +56,7 @@ fn pushed_descriptors_replace_by_id_and_bad_pushes_keep_the_set() {
     assert!(extensions.push(&wider).unwrap().contains("map file m_ext"));
     assert!(extensions.status().contains("1 map files"));
     let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let far = world
         .surfaces
         .iter()
@@ -115,7 +115,7 @@ fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
 fn map_files_apply_only_when_loaded() {
     let station = |extensions: &MapExtensions| {
         let mut world = World::default();
-        extensions.extend("hl2", "d1_trainstation_02", &mut world)
+        extensions.extend("hl2", "d1_trainstation_02", &mut world, &crate::NO_MODELS)
     };
     let extensions = MapExtensions::unloaded().unwrap();
     assert_eq!(station(&extensions), 0);
@@ -432,7 +432,7 @@ fn a_lifted_brush_is_stored_with_its_removal_and_lit_by_the_map() {
     let load = || {
         let mut world = World::default();
         // The map file's box, with the baked light a compiled one has.
-        extensions.extend("hl2", "m", &mut world);
+        extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
         world
     };
     let world = load();
@@ -446,10 +446,10 @@ fn a_lifted_brush_is_stored_with_its_removal_and_lit_by_the_map() {
     assert_eq!(light.len(), 12);
     let (id, _) = extensions.store_lifted("m", &placed).unwrap();
     placed.id = id;
-    assert_eq!(extensions.placed("m"), std::slice::from_ref(&placed));
 
     let mut loaded = map.clone();
-    extensions.extend("hl2", "m", &mut loaded);
+    extensions.extend("hl2", "m", &mut loaded, &crate::NO_MODELS);
+    assert_eq!(extensions.placed("m"), std::slice::from_ref(&placed));
     assert!(loaded.brushes[0].planes.is_empty(), "out of the map");
     assert_eq!(extensions.lifted_light(), [(id, light)].into());
     let text = std::fs::read_to_string(&edits).unwrap();
@@ -458,7 +458,7 @@ fn a_lifted_brush_is_stored_with_its_removal_and_lit_by_the_map() {
     let undone = extensions.undo(Some("m")).unwrap();
     assert!(undone.placed.is_none(), "by a reload");
     let mut back = map.clone();
-    extensions.extend("hl2", "m", &mut back);
+    extensions.extend("hl2", "m", &mut back, &crate::NO_MODELS);
     assert_eq!(back.brushes[0].planes.len(), 6);
     assert!(extensions.placed("m").is_empty() && extensions.lifted_light().is_empty());
     assert_eq!(load().brushes.len(), world.brushes.len());
@@ -625,14 +625,17 @@ fn the_map_on_screen_keeps_its_set_until_another_build_is_shown() {
     assert!(extensions.shown().is_none());
     let made = |extensions: &MapExtensions| {
         let mut world = World::default();
-        extensions.shown().unwrap().extend("hl2", "m", &mut world);
+        extensions
+            .shown()
+            .unwrap()
+            .extend("hl2", "m", &mut world, &crate::NO_MODELS);
         let brushes = world.brushes.iter();
         brushes.filter(|b| !b.planes.is_empty()).count()
     };
     extensions.load(Some(root.to_str().unwrap())).unwrap();
     assert!(!materials(&extensions).is_empty());
     // Another map built meanwhile is not the one that comes on screen.
-    extensions.extend("hl2", "n", &mut World::default());
+    extensions.extend("hl2", "n", &mut World::default(), &crate::NO_MODELS);
     extensions.on_screen("M");
     let whole = made(&extensions);
     let remove = r#"{ "op": "remove", "brush": [[0, 0, 0], [64, 16, 64]] }"#;

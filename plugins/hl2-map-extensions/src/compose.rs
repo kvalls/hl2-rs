@@ -1,7 +1,6 @@
 //! Applies one map extension to a decoded world: cuts facade openings through faces and brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
-use crate::bake::{self, Cache};
 use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_in_rect, triangle_minus_rect};
@@ -25,34 +24,25 @@ struct Cut {
 }
 
 /// Lowers and builds every building of the file (checked when it was read: one that no longer
-/// lowers is skipped) and takes out the static props it names. Returns the edits made and a
-/// console line for each facade that does not fit the map and each prop that is not there.
-///
-/// What it adds is lit as `light` has it: the bakes kept, and a key for what made the world.
+/// lowers is skipped) and takes out the static props it names. Returns the edits made, a
+/// console line for each facade that does not fit the map and each prop that is not there, and
+/// the moving leaves, whose light is made with the rest.
 pub(crate) fn apply(
     ext: &MapExtension,
     catalog: &Catalog,
     world: &mut World,
-    light: (&Cache, u64),
-) -> (usize, Vec<String>) {
-    let before = bake::Before::new(world, !ext.buildings.is_empty());
+) -> (usize, Vec<String>, Vec<Leaf>) {
     let (removed, mut problems) = crate::props::remove(ext, world);
     let mut cut = Vec::new();
     let mut leaves = Vec::new();
-    let (surfaces, entities) = (world.surfaces.len(), world.entities.len());
     let buildings = ext.buildings.iter();
     let edits = buildings
         .filter_map(|b| crate::lower::building(b, catalog).ok())
         .map(|b| apply_building(&b, catalog, (world, &mut leaves), &mut cut))
         .sum::<usize>();
-    let lent = crate::leaf::lend(world, &leaves);
-    let added = (surfaces..world.surfaces.len(), entities);
-    let moved = bake::light(world, added, (&before, light.0, light.1));
-    crate::leaf::take_back(world, &lent);
-    world.surfaces.extend(moved);
     let file = ext.stem();
     problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
-    (removed + edits, problems)
+    (removed + edits, problems, leaves)
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.

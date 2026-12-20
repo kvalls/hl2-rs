@@ -43,7 +43,7 @@ impl Live {
                 self.check_entity_material(Some(&spec.material))?;
                 self.spawn_placed(context, (&map, &spec)).map(Done::Report)
             }
-            Outcome::Lift(brush) => self.lift(context, (&map, brush)).map(Done::Report),
+            Outcome::Lift(brush) => self.lift(context, (&map, brush)).map(Done::Edited),
             Outcome::List => Ok(Done::Report(self.list_placed())),
             Outcome::Kill(id) => self.kill_brush(context, (&map, id)).map(Done::Report),
             Outcome::Place(pose) => self.pose_brush(context, (&map, pose)).map(Done::Report),
@@ -171,7 +171,7 @@ fn editable<'a>(
 
 /// Applies an edit the live map takes at once (`hl2_map_edit::edit::apply_live`), the same way
 /// a load will from the stored file; `None` for edits the map is built again for.
-pub(super) fn live_edit(
+fn live_edit(
     context: &mut Context<'_>,
     edit: &Edit,
     vfs: Option<&Vfs>,
@@ -195,20 +195,16 @@ pub(super) fn live_edit(
         let change = hl2_map_edit::edit::apply_live(world, edit);
         let change = change.unwrap_or_else(|| Err("not a live edit".into()))?;
         Ok::<_, String>(WorldChange {
-            removed_brushes: change.removed,
             painted_brushes: change.painted,
             surfaces: change.surfaces,
+            ..Default::default()
         })
     });
     let report = |change: WorldChange| {
         let surfaces = change.surfaces.len();
-        let removed = change.removed_brushes.iter().map(|b| ("removed", b));
-        let painted = change.painted_brushes.iter().map(|b| ("painted", b));
-        removed
-            .chain(painted)
-            .map(|(done, brush)| {
-                format!("brush: {done} brush {brush} live ({surfaces} surfaces changed)")
-            })
+        let painted = change.painted_brushes.iter();
+        painted
+            .map(|brush| format!("brush: painted brush {brush} live ({surfaces} surfaces changed)"))
             .collect()
     };
     Some(applied.map(report).map_err(|e| format!("brush: {e}")))

@@ -83,7 +83,7 @@ fn inside(world: &World, p: Vec3) -> bool {
 mod tests {
     use super::*;
     use crate::brush::{self, Sides};
-    use crate::edit::{Edit, apply, apply_live};
+    use crate::edit::{Edit, apply};
 
     /// A closed room with a pillar in it and a wall, and the sky shell behind the wall.
     fn level() -> World {
@@ -103,7 +103,7 @@ mod tests {
         world
     }
 
-    /// Live and at load, a wall with the sky behind it opens a view of it; a pillar in a closed
+    /// A wall with the sky behind it opens a view of it; a pillar in a closed
     /// room, or the same wall with another behind it, does not.
     #[test]
     fn only_what_shows_the_sky_is_recorded() {
@@ -111,12 +111,9 @@ mod tests {
         let remove = |brush| Edit::Remove { brush };
         let mut world = level();
         let pillar = remove([[0., 0., 0.], [20., 20., 100.]]);
-        apply_live(&mut world, &pillar).unwrap().unwrap();
+        apply(&mut world, &pillar).unwrap();
         assert!(world.opened.is_empty());
-        let mut loaded = world.clone();
-        apply_live(&mut world, &remove(wall)).unwrap().unwrap();
-        apply(&mut loaded, &remove(wall)).unwrap();
-        assert_eq!(world.opened, loaded.opened);
+        apply(&mut world, &remove(wall)).unwrap();
         let [opened] = world.opened[..] else {
             panic!("{:?}", world.opened)
         };

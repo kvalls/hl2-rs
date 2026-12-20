@@ -17,6 +17,7 @@ pub struct Bsp {
     pub lump_versions: Vec<u32>,
     pub static_props: Vec<modkit_core::ModelInstance>,
     static_prop_lighting_origins: BTreeMap<usize, Vec3>,
+    shadowless_static_props: BTreeSet<usize>,
     details: Result<crate::details::DetailProps, String>,
     lightmaps: Vec<modkit_core::Lightmap>,
     face_lighting: Vec<Option<crate::lighting::FaceLight>>,
@@ -103,6 +104,7 @@ impl Bsp {
             lightmap_styles: Vec::new(),
             static_props: Vec::new(),
             static_prop_lighting_origins: BTreeMap::new(),
+            shadowless_static_props: BTreeSet::new(),
             details: Ok(Default::default()),
             version: 20,
             revision: 0,
@@ -143,6 +145,7 @@ impl Bsp {
             lightmap_styles,
             static_props: props.instances,
             static_prop_lighting_origins: props.lighting_origins,
+            shadowless_static_props: props.shadowless,
             details: crate::details::read(data, &lumps[35]).map_err(|error| format!("{error:#}")),
             version,
             revision: u32le(data, 1032)?,
@@ -261,6 +264,7 @@ impl Bsp {
             });
         }
         world.static_prop_lighting_origins = self.static_prop_lighting_origins.clone();
+        world.shadowless_static_props = self.shadowless_static_props.clone();
         world.reflectivity = materials::reflectivity(&tables)?;
         world.cubemap_origins = self
             .cubemap_origins()
@@ -1024,6 +1028,7 @@ mod tests {
             lump_versions,
             static_props: Vec::new(),
             static_prop_lighting_origins: BTreeMap::new(),
+            shadowless_static_props: BTreeSet::new(),
             details: Ok(Default::default()),
             lightmaps: Vec::new(),
             face_lighting: Vec::new(),

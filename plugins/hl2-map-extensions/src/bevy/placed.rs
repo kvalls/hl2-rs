@@ -3,12 +3,12 @@
 //! a map load spawns the file's records the same way, and `undo` puts records back live.
 
 use super::Live;
-use super::brush::{Done, live_edit};
+use super::brush::Done;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::baked::Lit;
-use hl2_map_edit::edit::{Bounds, Edit};
+use hl2_map_edit::edit::Bounds;
 use hl2_map_edit::entity::{BrushEntity, Painting, Placed, Pose, Size};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -229,41 +229,24 @@ impl Live {
         Ok(vec![done + &self.store(map, entity)])
     }
 
-    /// Turns a map brush into a placed one now, standing where it stood and looking the same:
-    /// its removal and its record are one stored change. Nothing happens if it cannot be
-    /// stored: a record without the removal would put it on the map twice.
+    /// Turns a map brush into a placed one, standing where it stood and looking the same: its
+    /// removal and its record are one stored change, which the running map follows.
     pub(super) fn lift(
         &mut self,
         context: &mut Context<'_>,
         (map, brush): (&str, Bounds),
-    ) -> Result<Vec<String>, String> {
-        let bad = |e| format!("brush_lift: {e}");
+    ) -> Result<String, String> {
         let (game, _) = live(context)?;
-        let (record, light) = hl2_map_edit::lift::lift(&game.world, brush).map_err(bad)?;
+        let record = hl2_map_edit::lift::lift(&game.world, brush);
+        let (record, _) = record.map_err(|e| format!("brush_lift: {e}"))?;
         for side in record.sides.values() {
             self.check_entity_material(Some(&side.material))?;
         }
-        let mut held = spawned((record, light.into()), live(context)?)?;
-        let stored = self.extensions.store_lifted(map, &held.record);
-        let (id, file) = match stored {
-            Ok(stored) => stored,
-            Err(e) => {
-                let (game, sim) = live(context)?;
-                game.remove_brush_entity(held.entity, &mut sim.physics)?;
-                return Err(e);
-            }
-        };
-        held.record.id = id;
-        let mut lines = vec![format!(
-            "brush: lifted entity {} at {}; saved in {file} as placed {id}",
-            held.entity,
-            point(held.record.origin)
-        )];
-        self.placed.light.insert(id, held.light.clone());
-        self.placed.held.push(held);
-        let removal = live_edit(context, &Edit::Remove { brush }, self.vfs.as_deref());
-        lines.extend(removal.unwrap_or_else(|| Err(bad("load the map to see it".into())))?);
-        Ok(lines)
+        let (id, file) = self.extensions.store_lifted(map, &record)?;
+        Ok(format!(
+            "brush: lifted at {}; saved in {file} as placed {id}",
+            point(record.origin)
+        ))
     }
 
     /// Removes a brush entity now, a placed one or the map's.

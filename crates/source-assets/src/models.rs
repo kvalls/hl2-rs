@@ -224,6 +224,7 @@ pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
 pub(crate) struct StaticPropTable {
     pub instances: Vec<ModelInstance>,
     pub lighting_origins: BTreeMap<usize, Vec3>,
+    pub(crate) shadowless: BTreeSet<usize>,
 }
 
 pub(crate) fn read_static_props(bsp: &[u8], lump: &[u8]) -> Result<StaticPropTable> {
@@ -281,10 +282,15 @@ fn parse_static(data: &[u8], version: u16) -> Result<StaticPropTable> {
     )?;
     let mut props = Vec::with_capacity(count);
     let mut lighting_origins = BTreeMap::new();
+    let mut shadowless = BTreeSet::new();
     for (index, record) in records.chunks_exact(stride).enumerate() {
         // StaticPropLump_t stores m_LightingOrigin in world coordinates.
         if record[31] & 0x02 != 0 {
             lighting_origins.insert(index, vec3(record, 44)?);
+        }
+        // STATIC_PROP_NO_SHADOW (Source SDK public/gamebspfile.h).
+        if record[31] & 0x10 != 0 {
+            shadowless.insert(index);
         }
         let name = bytes(dictionary, u16le(record, 24)? as usize * 128, 128)?;
         let name = std::str::from_utf8(&name[..name.iter().position(|&b| b == 0).unwrap_or(128)])?;
@@ -305,6 +311,7 @@ fn parse_static(data: &[u8], version: u16) -> Result<StaticPropTable> {
     Ok(StaticPropTable {
         instances: props,
         lighting_origins,
+        shadowless,
     })
 }
 mod bodygroups;
@@ -321,6 +328,7 @@ use collision::static_collision;
 pub mod ai_activities;
 mod entity_rigs;
 mod geometry;
+mod hull;
 mod pickups;
 mod prefetch;
 pub use pickups::{

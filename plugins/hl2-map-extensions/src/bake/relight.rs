@@ -4,6 +4,7 @@
 //! and what changes keeps it too, less what came before and more what comes now.
 
 use super::page::{self, Normals, Shelf, Texel};
+use super::props::Props;
 use super::scene::{Changed, FAR, Scene, Shape};
 use super::{Gather, Handed, add, out, shine};
 use crate::geometry::Aabb;
@@ -19,10 +20,8 @@ const REACH: f32 = 512.;
 const SHOWS: (f32, f32) = (0.02, 0.004);
 /// Of so many looks, one tells whether a texel sees a change at all.
 const SPARSE: usize = 4;
-/// How far from its foot, and how high, a static prop's shadow is looked for.
-const PROP: (f32, f32) = (160., 450.);
-/// What lies lower than this below the sun's ray does not shade.
-const FLAT: f32 = 16.;
+/// How far off its ground light is looked for, for terrain.
+const PUSH: f32 = 1.;
 
 /// The map before an extension's file changed it, as far as its light needs it.
 #[derive(Default)]
@@ -31,21 +30,26 @@ pub(crate) struct Before {
     materials: Vec<Vec<String>>,
     surfaces: Vec<Surface>,
     removed: BTreeSet<usize>,
+    /// How many surfaces and entities there were: those after them are added.
+    pub(super) count: (usize, usize),
 }
 
 impl Before {
-    /// `builds`: the file changes brushes and faces too, not static props alone.
-    pub(crate) fn new(world: &World, builds: bool) -> Self {
+    /// `reshapes`: the file changes what is solid, not static props and materials alone.
+    pub(crate) fn new(world: &World, reshapes: bool) -> Self {
         let removed = world.removed_static_props.clone();
-        match builds {
+        let count = (world.surfaces.len(), world.entities.len());
+        match reshapes {
             true => Self {
                 brushes: world.brushes.clone(),
                 materials: world.brush_side_materials.clone(),
                 surfaces: world.surfaces.clone(),
                 removed,
+                count,
             },
             false => Self {
                 removed,
+                count,
                 ..Self::default()
             },
         }
@@ -127,6 +131,9 @@ struct Face {
     triangles: Vec<usize>,
     corners: Vec<[Vec3; 3]>,
     normals: Normals,
+    /// Of terrain, the corners again: with the normal of the ground around them, and their place
+    /// among the page's texels for their light.
+    ground: Vec<[Vertex; 3]>,
     page: usize,
     /// Its part of the page.
     from: (usize, usize),
@@ -137,7 +144,7 @@ struct Face {
 }
 
 impl Face {
-    fn new(world: &World, surface: usize, triangles: Vec<usize>) -> Option<Self> {
+    fn new(world: &World, surface: usize, triangles: Vec<usize>, hills: &Hills) -> Option<Self> {
         let s = &world.surfaces[surface];
         let page = s.lightmap?;
         let size = page::size(world.lightmaps.get(page)?);
@@ -172,6 +179,18 @@ impl Face {
             .iter()
             .map(|&n| at(n).map(|v| v.position))
             .collect();
+        let hilly = |v: &Vertex| {
+            Some(Vertex {
+                normal: *hills.get(&place(v))?,
+                light_uv: texel(v),
+                ..v.clone()
+            })
+        };
+        let hilly = |n: &usize| {
+            let [a, b, c] = at(*n).map(hilly);
+            Some([a?, b?, c?])
+        };
+        let ground = triangles.iter().map(hilly).collect::<Option<_>>();
         let all = corners.iter().flatten();
         let (min, max) = all.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
             (lo.min(*p), hi.max(*p))
@@ -180,6 +199,7 @@ impl Face {
         Some(Self {
             surface,
             normals: page::normals(Some([a, b, c]), a.normal),
+            ground: ground.unwrap_or_default(),
             triangles,
             corners,
             page,
@@ -191,9 +211,18 @@ impl Face {
         .filter(|face| Shelf::takes(face.texels) && a.normal != Vec3::ZERO)
     }
 
+    /// Where a texel lies among the page's, off its middle by `by`.
+    fn spot(&self, n: usize, by: Vec2) -> Vec2 {
+        let (x, y) = (n % self.texels.0, n / self.texels.0);
+        Vec2::new((self.from.0 + x) as f32, (self.from.1 + y) as f32) + by
+    }
+
     /// A point of a texel, off its middle by `by`, on the face's nearest triangle, a little in
     /// from its edge and off its plane.
     fn point(&self, n: usize, by: Vec2) -> Vec3 {
+        if !self.ground.is_empty() {
+            return self.on_ground(n, by).0;
+        }
         let p = self.loose(n, by);
         let near = self.corners.iter().map(|t| (baked::closest(*t, p), t));
         let near =
@@ -202,14 +231,44 @@ impl Face {
         let way = (a + b + c) / 3. - p;
         p + way.clamp_length_max(0.5) + self.normals[0] * 0.5
     }
-    /// The same, wherever the texel lies.
+    /// The same for a flat face, wherever the texel lies.
     fn loose(&self, n: usize, by: Vec2) -> Vec3 {
-        let (x, y) = (
-            self.from.0 + n % self.texels.0,
-            self.from.1 + n / self.texels.0,
-        );
-        let (origin, across, down) = self.plane;
-        origin + across * (x as f32 + by.x) + down * (y as f32 + by.y)
+        let (spot, (origin, across, down)) = (self.spot(n, by), self.plane);
+        origin + across * spot.x + down * spot.y
+    }
+    /// A point of a texel of terrain, a little off the ground, and the normals there.
+    fn on_ground(&self, n: usize, by: Vec2) -> (Vec3, Normals) {
+        let spot = self.spot(n, by);
+        let weights = self.ground.iter().map(|t| {
+            let [a, b, c] = t.each_ref().map(|v| v.light_uv - spot);
+            let all = (b - a).perp_dot(c - a);
+            let parts = [b.perp_dot(c), c.perp_dot(a), a.perp_dot(b)];
+            (t, parts.map(|part| part / all))
+        });
+        let inside = |w: &[f32; 3]| w.iter().copied().fold(f32::MAX, f32::min);
+        let weights = weights.filter(|(_, w)| w[0].is_finite());
+        let nearest = weights.max_by(|a, b| inside(&a.1).total_cmp(&inside(&b.1)));
+        let Some((triangle, w)) = nearest else {
+            return (self.loose(n, by), self.normals);
+        };
+        let w = w.map(|w| w.max(0.));
+        let mean = |of: fn(&Vertex) -> Vec3| {
+            let parts = triangle.iter().zip(w).map(|(v, w)| of(v) * w);
+            parts.sum::<Vec3>() / w.iter().sum::<f32>()
+        };
+        let normal = mean(|v| v.normal).normalize_or(self.normals[0]);
+        let normals = page::normals(Some(triangle.each_ref()), normal);
+        (mean(|v| v.position) + normal * PUSH, normals)
+    }
+    /// The middle of a texel, wherever it lies, off the face, and the normals there.
+    fn middle(&self, n: usize) -> (Vec3, Normals) {
+        match self.ground.is_empty() {
+            true => {
+                let p = self.loose(n, Vec2::ZERO) + self.normals[0] * 0.5;
+                (p, self.normals)
+            }
+            false => self.on_ground(n, Vec2::ZERO),
+        }
     }
     /// The light the texel has on its page.
     fn light(&self, world: &World, n: usize) -> Texel {
@@ -228,8 +287,42 @@ impl Face {
     }
 }
 
+/// A vertex by its place and its light's.
+type Place = ([u32; 3], [u32; 2]);
+/// The normal of the ground about each vertex of the terrain, whose own is that of the flat face
+/// it was made from.
+type Hills = HashMap<Place, Vec3>;
+
+fn place(v: &Vertex) -> Place {
+    let (p, t) = (v.position.to_array(), v.light_uv.to_array());
+    (p.map(f32::to_bits), t.map(f32::to_bits))
+}
+
+fn hills(world: &World) -> Hills {
+    // Neighbours meet to less than this.
+    let joint = |p: Vec3| (p * 8.).round().as_ivec3();
+    let mut sums = HashMap::<_, Vec3>::new();
+    for surface in &world.terrain {
+        for triangle in surface.indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|i| &surface.vertices[i as usize]);
+            let up = (b.position - a.position).cross(c.position - a.position);
+            let up = up * up.dot(a.normal).signum();
+            for v in [a, b, c] {
+                *sums.entry(joint(v.position)).or_default() += up;
+            }
+        }
+    }
+    let vertices = world.terrain.iter().flat_map(|s| &s.vertices);
+    let normal = |v: &Vertex| {
+        let sum = sums.get(&joint(v.position)).copied().unwrap_or_default();
+        sum.normalize_or(v.normal)
+    };
+    vertices.map(|v| (place(v), normal(v))).collect()
+}
+
 /// The map's lit faces, without those whose light is switched.
 fn faces(world: &World) -> Vec<Face> {
+    let hills = hills(world);
     let mut faces = Vec::new();
     for (n, surface) in world.surfaces.iter().enumerate() {
         let lit = surface.lightmap.is_some() && !surface.background;
@@ -243,11 +336,7 @@ fn faces(world: &World) -> Vec<Face> {
         for (t, corners) in triangles.iter().enumerate() {
             for &i in corners {
                 let v = &surface.vertices[i as usize];
-                let key = (
-                    v.position.to_array().map(f32::to_bits),
-                    v.light_uv.to_array().map(f32::to_bits),
-                );
-                let other = *seen.entry(key).or_insert(t);
+                let other = *seen.entry(place(v)).or_insert(t);
                 let (a, b) = (root(&mut first, t), root(&mut first, other));
                 first[a.max(b)] = a.min(b);
             }
@@ -257,7 +346,7 @@ fn faces(world: &World) -> Vec<Face> {
             groups.entry(root(&mut first, t)).or_default().push(t);
         }
         let groups = groups.into_values();
-        faces.extend(groups.filter_map(|g| Face::new(world, n, g)));
+        faces.extend(groups.filter_map(|g| Face::new(world, n, g, &hills)));
     }
     faces.retain(|face| {
         !world.lightmap_styles.iter().any(|s| {
@@ -295,24 +384,23 @@ struct Relight<'a> {
     places: Vec<Aabb>,
     /// Light of the new faces.
     plain: &'a [Vec3],
-    /// The feet of the static props that are gone, and of the others.
-    props: (Vec<Vec3>, Vec<Vec3>),
     /// The way to the sun.
     sun: Option<Vec3>,
 }
 
-/// The map's faces whose light is no longer what it was `before`; `entities`: the first that
-/// was added.
+/// The map's faces whose light is no longer what it was `before`.
 pub(super) fn changed(
     world: &World,
-    before: &Before,
-    (gather, entities): (&Gather, usize),
+    (before, props): (&Before, &Props),
+    gather: &Gather,
     plain: &[Vec3],
 ) -> Vec<Patch> {
+    let entities = before.count.1;
     // Where only props went, the map's faces and brushes are what they were.
     let shape = match before.brushes.is_empty() {
         true => Shape {
             entities: &world.entities[..entities],
+            gone: &before.removed,
             ..Shape::of(world)
         },
         false => Shape {
@@ -320,19 +408,15 @@ pub(super) fn changed(
             materials: &before.materials,
             surfaces: &before.surfaces,
             entities: &world.entities[..entities],
+            gone: &before.removed,
         },
     };
-    let gone = before.removed(world);
-    let props = |these_gone: bool| {
-        let all = world.model_instances.iter().enumerate();
-        let these = all.filter(|(i, p)| {
-            let stands = !world.removed_static_props.contains(i);
-            p.kind == "static_prop" && if these_gone { gone.contains(i) } else { stands }
-        });
-        these.map(|(_, p)| p.origin).collect::<Vec<_>>()
-    };
     let sun = gather.lights.iter().find(|l| l.is_sun());
-    let changed = Changed::new(world, shape.brushes, &world.entities[entities..]);
+    let changed = {
+        let gone = before.removed(world).into_iter();
+        let left = gone.flat_map(|prop| props.boxes(prop));
+        Changed::new(world, shape.brushes, (&world.entities[entities..], left))
+    };
     let lamps = gather.lights.iter().filter(|l| l.added);
     let lamps = lamps.map(|l| Aabb {
         min: l.origin,
@@ -342,10 +426,9 @@ pub(super) fn changed(
         places: changed.boxes.iter().copied().chain(lamps).collect(),
         world,
         gather,
-        before: Scene::new(world, &shape, &[]),
+        before: Scene::new(world, (&shape, props), &[]),
         changed,
         plain,
-        props: (props(true), props(false)),
         sun: sun.and_then(|l| Some(l.arrive(Vec3::ZERO, (0., 0.))?.toward)),
     };
     let faces = faces(world);
@@ -372,65 +455,39 @@ impl Relight<'_> {
     fn reaches(&self, face: &Face) -> bool {
         let near = face.bounds.expanded(REACH);
         let meets = |b: &Aabb| b.min.cmple(near.max).all() && b.max.cmpge(near.min).all();
-        self.sun.is_some_and(|sun| sun.dot(face.normals[0]) > 0.) || self.places.iter().any(meets)
-    }
-
-    /// Whether a static prop that is gone shaded `p`, as far as its place tells: the sun's ray
-    /// passes one nearer than any other that may shade it.
-    fn was_shaded(&self, p: Vec3) -> bool {
-        let Some(sun) = self.sun.filter(|_| !self.props.0.is_empty()) else {
-            return false;
-        };
-        let flat = sun.truncate();
-        let past = |foot: &Vec3, lowest: f32| {
-            let along = (foot - p).truncate().dot(flat) / flat.length_squared().max(1e-6);
-            let by = p + sun * along.max(0.) - foot;
-            let high = (lowest..PROP.1).contains(&by.z);
-            let side = by.truncate().length();
-            if high { side } else { f32::MAX }
-        };
-        let nearest = |feet: &[Vec3], lowest: f32| {
-            let all = feet.iter().map(|foot| past(foot, lowest));
-            all.fold(f32::MAX, f32::min)
-        };
-        // The ground about its foot may lie lower than that.
-        let gone = nearest(&self.props.0, -FLAT);
-        gone < PROP.0 && gone <= nearest(&self.props.1, FLAT)
+        let sunny = |sun: Vec3| !face.ground.is_empty() || sun.dot(face.normals[0]) > 0.;
+        self.sun.is_some_and(sunny) || self.places.iter().any(meets)
     }
 
     fn texel(&self, face: &Face, n: usize) -> Now {
-        let normals = &face.normals;
-        let p = face.loose(n, Vec2::ZERO) + normals[0] * 0.5;
+        let (p, normals) = &face.middle(n);
+        let p = *p;
         let sunny = self.sun.filter(|sun| sun.dot(normals[0]) > 0.);
-        let shaded = sunny.is_some() && self.was_shaded(p);
         let near = |b: &Aabb| (p.clamp(b.min, b.max)).distance_squared(p) < REACH * REACH;
         let near = self.places.iter().any(near);
-        if !shaded && !near && !sunny.is_some_and(|sun| self.changed.meets((p, sun), FAR)) {
+        if !near && !sunny.is_some_and(|sun| self.changed.meets((p, sun), FAR)) {
             return Now::Same;
         }
         let points = self.gather.open(|by| face.point(n, by));
-        let Some(&middle) = points.first() else {
+        if points.is_empty() {
             return match self.before.buried(face.point(n, Vec2::ZERO)) {
                 true => Now::Same,
                 false => Now::Buried,
             };
-        };
+        }
         let change = self.change(&points, normals, near);
         let old = face.light(self.world, n);
         let shows = change[0].abs().max_element() > SHOWS.0 * old[0].max_element() + SHOWS.1;
-        let shaded = shaded && {
-            let sun = self.sun.expect("a sun");
-            self.gather.scene.sees_sky(middle, sun)
-        };
-        if !shows && !shaded {
+        if !shows {
             return Now::Same;
         }
         let lit = self.gather.gather(&points, normals);
         let all = self.gather.finish(&lit, normals, self.plain);
         let now: [Vec3; 4] = std::array::from_fn(|k| {
-            // What no longer comes may not have come before either, for a static prop's shadow.
-            let now = (old[k] + change[k]).max(old[k].min(all[k]));
-            if shaded { now.max(all[k]) } else { now }
+            // What no longer comes may not have come before either, and what comes now may have:
+            // a static prop's shadow is not all its pieces'.
+            let now = old[k] + change[k];
+            now.clamp(old[k].min(all[k]), old[k].max(all[k]))
         });
         let more = (now[0] - old[0]).abs().max_element();
         match more > SHOWS.0 * old[0].max_element() + SHOWS.1 {

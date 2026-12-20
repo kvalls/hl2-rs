@@ -197,6 +197,10 @@ pub struct World {
     /// occupy the initial slots of model_instances when the loader batches geometry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub static_prop_lighting_origins: std::collections::BTreeMap<usize, Vec3>,
+    /// Static props the map marks as casting no shadow in its baked light, by their place in
+    /// `model_instances`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub shadowless_static_props: std::collections::BTreeSet<usize>,
     /// Static props a world extension took out, by their place in `model_instances`. They stay
     /// there until the models load, as the BSP numbers each prop's baked lighting by it. Empty
     /// for a retail map.

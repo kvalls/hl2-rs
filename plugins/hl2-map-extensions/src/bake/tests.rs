@@ -1,8 +1,10 @@
 use super::page::sample;
 use super::*;
-use crate::geometry::{Aabb, Facing, Rect, quad};
+use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus};
 use modkit_core::lighting::{EmitType, LightingData, WorldLight};
-use modkit_core::{Entity, Surface};
+use modkit_core::world_extension::WorldExtension;
+use modkit_core::{ConvexPiece, Entity, ModelInstance, Surface};
+use std::collections::BTreeMap;
 
 const UP: Facing = Facing { axis: 2, sign: 1. };
 
@@ -68,14 +70,54 @@ fn open_ground(sun: f32, sky: f32) -> World {
     world
 }
 
-fn bake(world: &mut World) {
-    let surfaces = 0..world.surfaces.len();
-    added(world, surfaces, 0);
+/// A tree whose shape is its crown, 64 wide and 64 up.
+const TREE: &str = "a/tree.mdl";
+
+fn models() -> BTreeMap<String, Vec<ConvexPiece>> {
+    let corner = |n: u32| {
+        let side = |bit: u32| if n & bit == 0 { -32. } else { 32. };
+        Vec3::new(side(1), side(2), 80. + side(4) / 2.)
+    };
+    let sides = [
+        [0, 1, 2],
+        [4, 5, 6],
+        [0, 1, 4],
+        [2, 3, 6],
+        [0, 2, 4],
+        [1, 3, 5],
+    ];
+    let crown = ConvexPiece {
+        vertices: (0..8).map(corner).collect(),
+        indices: sides.to_vec(),
+    };
+    BTreeMap::from([(TREE.to_owned(), vec![crown])])
 }
 
-fn added(world: &mut World, surfaces: Range<usize>, entities: usize) {
-    let before = Before::new(world, true);
-    light(world, (surfaces, entities), (&before, &Cache::default(), 0));
+fn tree(x: f32) -> ModelInstance {
+    ModelInstance {
+        background: false,
+        model: "A/Tree.mdl".into(),
+        origin: Vec3::new(x, 0., 0.),
+        angles: Vec3::ZERO,
+        skin: 0,
+        body: 0,
+        scale: 1.,
+        kind: "static_prop".into(),
+        solid: false,
+        solid_mode: None,
+        entity: None,
+    }
+}
+
+fn bake(world: &mut World) {
+    added(world, 0, 0);
+}
+
+/// Bakes the faces and lights from these on, as if all that shades were there before.
+fn added(world: &mut World, surfaces: usize, entities: usize) {
+    let mut before = Before::new(world, true);
+    before.count = (surfaces, entities);
+    light(world, &models(), (&before, &Cache::default(), 0));
 }
 
 /// The plain light and that of the three directions at (x, y) of a horizontal face.
@@ -213,7 +255,7 @@ fn only_added_lamps_shine_and_an_entity_that_casts_shadows_stops_them() {
     floor(&mut world, 0., 128.);
     world.entities = vec![lamp([0., 0., 8.]), lamp([0., 0., 128.])];
     let before = world.clone();
-    added(&mut world, 0..1, 1);
+    added(&mut world, 0, 1);
     let under = at(&world, &world.surfaces[0], Vec2::ZERO)[0];
     assert!((under - 0.5).abs() < 0.02, "half at 128 units: {under}");
 
@@ -238,7 +280,7 @@ fn only_added_lamps_shine_and_an_entity_that_casts_shadows_stops_them() {
     shaded.entities.push(Entity {
         properties: keys.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
     });
-    added(&mut shaded, 0..1, 1);
+    added(&mut shaded, 0, 1);
     assert!(at(&shaded, &shaded.surfaces[0], Vec2::ZERO)[0] < 0.01);
 }
 
@@ -276,8 +318,9 @@ fn a_bake_is_kept_for_the_same_key() {
     let cache = Cache::default();
     let bake = |key: u64, sun: f32| {
         let mut world = open_ground(sun, 0.);
-        let before = Before::new(&world, true);
-        light(&mut world, (0..1, 0), (&before, &cache, key));
+        let mut before = Before::new(&world, true);
+        before.count.0 = 0;
+        light(&mut world, &models(), (&before, &cache, key));
         at(&world, &world.surfaces[0], Vec2::ZERO)[0]
     };
     assert!((bake(1, 1.) - 1.).abs() < 0.01);
@@ -307,10 +350,8 @@ fn changed(
     places: &[[f32; 2]],
 ) -> (Vec<f32>, usize) {
     let before = Before::new(world, true);
-    let entities = world.entities.len();
     change(world);
-    let none = world.surfaces.len()..world.surfaces.len();
-    let moved = light(world, (none, entities), (&before, &Cache::default(), 0));
+    let moved = light(world, &models(), (&before, &Cache::default(), 0));
     let faces = moved.len();
     world.surfaces.extend(moved);
     let ground = world.surfaces.iter().rfind(|s| !s.indices.is_empty());
@@ -355,40 +396,150 @@ fn a_new_lamp_shines_on_the_maps_own_ground() {
 }
 
 #[test]
-fn a_static_prop_that_is_gone_takes_its_shadow_along() {
-    // Compiled in the shade of something the world does not have: the prop.
+fn static_props_shade_what_is_new_and_take_their_shadows_along() {
     let mut world = open_ground(2., 0.2);
-    solid(&mut world, [-32., -32., 64.], [32., 32., 96.], "a/crown");
+    world.model_instances = vec![tree(0.), tree(90.)];
+    world.model_instances[1].angles.y = 45.;
     bake(&mut world);
-    world.brushes.pop();
-    world.brush_side_materials.pop();
-    let tree = |x: f32| modkit_core::ModelInstance {
-        background: false,
-        model: "a/tree.mdl".into(),
-        origin: Vec3::new(x, 0., 0.),
-        angles: Vec3::ZERO,
-        skin: 0,
-        body: 0,
-        scale: 1.,
-        kind: "static_prop".into(),
-        solid: false,
-        solid_mode: None,
-        entity: None,
-    };
-    world.model_instances = vec![tree(0.), tree(300.)];
-    let mut other = world.clone();
-    let fell = |n: usize| {
-        move |w: &mut World| {
-            w.removed_static_props.insert(n);
-        }
-    };
-    let (light, _) = changed(&mut world, fell(0), &[[0., 0.]]);
-    assert!((light[0] - 2.2).abs() < 0.1, "{light:?}");
-    let (light, faces) = changed(&mut other, fell(1), &[[0., 0.]]);
-    assert!(
-        faces == 0 && light[0] < 0.3,
-        "another's shadow stays: {light:?}"
+    let light = |x: f32, y: f32| at(&world, &world.surfaces[0], Vec2::new(x, y))[0];
+    assert!(light(0., 0.) < 0.2 && light(-100., 0.) > 2.1);
+    // The second one is turned, so it leaves the corners of its square to the sun.
+    let corner = [light(90., 0.), light(62., 28.)];
+    assert!(corner[0] < 0.2 && corner[1] > 1.5, "{corner:?}");
+
+    let (there, _) = changed(
+        &mut world.clone(),
+        |w| w.removed_static_props.extend([0]),
+        &[[0., 0.], [90., 0.]],
     );
+    assert!((there[0] - 2.2).abs() < 0.1 && there[1] < 0.2, "{there:?}");
+
+    let mut pale = open_ground(2., 0.2);
+    pale.model_instances = vec![tree(0.)];
+    pale.shadowless_static_props.insert(0);
+    bake(&mut pale);
+    assert!(at(&pale, &pale.surfaces[0], Vec2::ZERO)[0] > 2.1);
+}
+
+/// Ground of 256 by 256 that rises along x at 45 degrees from the middle on, made from a flat
+/// face as the map has it, lit by `sun` on a page of its own.
+fn hill(sun: f32) -> World {
+    let mut world = open_ground(sun, 0.);
+    world.brushes.remove(0);
+    world.brush_side_materials.remove(0);
+    let mut ground = world.surfaces.remove(0);
+    ground.vertices.clear();
+    ground.indices.clear();
+    let side = 17;
+    for n in 0..side * side {
+        let (x, y) = ((n % side) as f32, (n / side) as f32);
+        let flat = Vec2::new(x, y) * 16. - 128.;
+        ground.vertices.push(modkit_core::Vertex {
+            position: flat.extend(flat.x.max(0.)),
+            uv: flat / 64.,
+            light_uv: (Vec2::new(x, y) + 0.5) / side as f32,
+            color: [255; 4],
+            skin: None,
+            normal: Vec3::Z,
+        });
+        if n % side + 1 < side && n / side + 1 < side {
+            let (a, side) = (n as u32, side as u32);
+            let cell = [a, a + side, a + 1, a + 1, a + side, a + side + 1];
+            ground.indices.extend(cell);
+        }
+    }
+    let steep = |n: usize| match n % side {
+        0..8 => 1.,
+        8 => (1. + 0.5f32.sqrt()) / 2.,
+        _ => 0.5f32.sqrt(),
+    };
+    let texels = (0..side * side).flat_map(|n| [sun * steep(n); 3].into_iter().chain([1.]));
+    world.lightmaps.push(modkit_core::Lightmap {
+        width: side as u16,
+        height: side as u16,
+        rgba: texels.map(page::half).collect(),
+        bump: None,
+    });
+    ground.lightmap = Some(0);
+    world.terrain = vec![ground.clone()];
+    world.surfaces.push(ground);
+    world
+}
+
+#[test]
+fn terrain_is_lit_anew_where_it_lies_and_by_its_slope() {
+    let lit = |world: &World, x: f32| {
+        let ground = world.surfaces.iter().rfind(|s| !s.indices.is_empty());
+        let ground = ground.expect("the ground");
+        let spot = Vec2::new(x, 0.);
+        let vertex = { ground.vertices.iter() }.find(|v| v.position.truncate() == spot);
+        let uv = vertex.expect("a vertex").light_uv;
+        sample(&world.lightmaps[ground.lightmap.expect("lit")], uv).x
+    };
+    // A box high over the slope: its shadow falls where the sun's way ends, and nowhere else.
+    let mut shaded = hill(2.);
+    let put = |w: &mut World| solid(w, [48., -32., 300.], [112., 32., 332.], "a/box");
+    let (_, faces) = changed(&mut shaded, put, &[]);
+    assert_eq!(faces, 1);
+    assert!(lit(&shaded, 80.) < 0.03, "{}", lit(&shaded, 80.));
+    assert!((lit(&shaded, -64.) - 2.).abs() < 0.01);
+    assert!((lit(&shaded, 16.) - 2f32.sqrt()).abs() < 0.02);
+
+    // A lamp straight above shines on the slope at its slant, over its true height.
+    let mut lamped = hill(0.);
+    let add = |w: &mut World| w.entities.push(lamp([64., 0., 64. + 128.]));
+    changed(&mut lamped, add, &[]);
+    let expected = 0.5 * 0.5f32.sqrt();
+    let light = lit(&lamped, 64.);
+    assert!((light - expected).abs() < 0.03, "{light} for {expected}");
+}
+
+/// Faces that brush edits add and uncover get light of their own, though the file has no
+/// building, and the map's ground around follows.
+#[test]
+fn what_brush_edits_add_and_uncover_is_lit() {
+    let edits = r#"{ "game": "hl2", "map": "m", "brushes": [
+        { "op": "add", "min": [32, 32, 64], "max": [96, 96, 96], "material": "a/box" },
+        { "op": "remove", "brush": [[-96, -96, 0], [-32, -32, 32]] }
+    ] }"#;
+    let mut world = open_ground(2., 0.2);
+    solid(&mut world, [-96., -96., 0.], [-32., -32., 32.], "a/pillar");
+    // As compiled: no face under the pillar.
+    let part = |min: f32, max: f32| Rect {
+        min: Vec2::splat(min),
+        max: Vec2::splat(max),
+    };
+    world.surfaces.clear();
+    for rect in rect_minus(part(-128., 128.), &[part(-96., -32.)]) {
+        world.surfaces.push(quad("a/floor", UP, 0., rect, 64.));
+    }
+    bake(&mut world);
+    let compiled = world.surfaces.len();
+    let extensions = crate::MapExtensions::parse(&[], &[edits]).unwrap();
+    extensions.extend("hl2", "m", &mut world, &models());
+    let shown = world.surfaces.iter().filter(|s| !s.indices.is_empty());
+    let up = |s: &&Surface| s.vertices[0].normal.z > 0.5;
+    let light = |p: Vec2, z: f32| {
+        let faces = shown.clone().filter(up);
+        let mut own = faces.filter(|s| {
+            let of = |pick: fn(Vec2, Vec2) -> Vec2, from: Vec2| {
+                let corners = s.vertices.iter().map(|v| v.position.truncate());
+                corners.fold(from, pick)
+            };
+            let (lo, hi) = (of(Vec2::min, Vec2::MAX), of(Vec2::max, Vec2::MIN));
+            (s.vertices[0].position.z - z).abs() < 0.1 && p.cmpge(lo).all() && p.cmple(hi).all()
+        });
+        at(&world, own.next_back().expect("a face"), p)[0]
+    };
+    assert!(shown.clone().all(|s| s.lightmap.is_some()));
+    assert!(
+        (light(Vec2::splat(-64.), 0.) - 2.2).abs() < 0.1,
+        "uncovered"
+    );
+    assert!((light(Vec2::splat(64.), 96.) - 2.2).abs() < 0.1, "added");
+    assert!(light(Vec2::splat(64.), 0.) < 0.3, "in its shadow");
+    let sides = world.surfaces[compiled..].iter();
+    assert_eq!(sides.filter(|s| s.material == "a/box").count(), 6);
 }
 
 /// Faces of the installed map baked as if they were new come out as its compiler left them.
@@ -434,7 +585,9 @@ fn owned_station_faces_bake_as_compiled() {
         let entities = world.entities.len();
         let start = std::time::Instant::now();
         let faces = first..world.surfaces.len();
-        added(&mut world, faces.clone(), entities);
+        let mut before = Before::new(&world, true);
+        before.count = (first, entities);
+        light(&mut world, &vfs, (&before, &Cache::default(), 0));
         let took = start.elapsed();
         let mut ratios = Vec::new();
         for (face, compiled) in world.surfaces[faces].iter().zip(&compiled) {
@@ -456,9 +609,7 @@ fn owned_station_faces_bake_as_compiled() {
             part(0.75),
             part(0.9)
         );
-        // Static props (trees, poles) shade the street and are not in the world yet here.
-        let open = if name == "street" { 0.25 } else { 0.5 };
-        assert!((0.94..1.06).contains(&part(open)), "{name}: {}", part(open));
+        assert!((0.94..1.06).contains(&part(0.5)), "{name}: {}", part(0.5));
         world.surfaces.truncate(first);
         world.lightmaps.pop();
     }

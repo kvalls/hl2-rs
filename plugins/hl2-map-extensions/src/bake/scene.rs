@@ -1,10 +1,12 @@
 //! What light meets in the edited world: the solid brushes (with the sky their sides show), the
-//! terrain, and the lit faces that hand light on.
+//! terrain, the static props, and the lit faces that hand light on.
 
+use super::props::Props;
 use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::{baked, sky};
 use modkit_core::{Brush, Entity, Surface, World};
+use std::collections::BTreeSet;
 
 /// Solid, opaque and moveable contents stop light (Source SDK `public/bspflags.h`, MASK_OPAQUE).
 const OPAQUE: u32 = 0x4081;
@@ -147,10 +149,13 @@ fn union(a: Aabb, b: Aabb) -> Aabb {
     }
 }
 
-/// A brush that stops light.
-struct Solid {
+/// A brush or a piece of a static prop, which stops light.
+#[derive(Clone)]
+pub(super) struct Solid {
     /// Normal, distance, and whether the side shows the sky.
     sides: Vec<(Vec3, f32, bool)>,
+    /// A prop's: a face may go on inside it, where it is dark.
+    prop: bool,
 }
 
 impl Solid {
@@ -169,7 +174,16 @@ impl Solid {
             max: bounds.max + by,
         };
         let sides = sides.collect();
-        (brush.contents & OPAQUE != 0).then_some((Self { sides }, bounds.expanded(0.1)))
+        (brush.contents & OPAQUE != 0)
+            .then_some((Self { sides, prop: false }, bounds.expanded(0.1)))
+    }
+
+    pub(super) fn prop(sides: Vec<(Vec3, f32)>) -> Self {
+        let sides = sides.into_iter().map(|(normal, at)| (normal, at, false));
+        Self {
+            sides: sides.collect(),
+            prop: true,
+        }
     }
 
     /// Where a ray from outside enters, and whether the side there shows the sky.
@@ -192,6 +206,9 @@ impl Solid {
                 exit = exit.min(t);
             }
         }
+        if self.prop {
+            enter = enter.max(0.);
+        }
         (enter >= 0. && enter < exit).then_some((enter, shows_sky))
     }
 }
@@ -209,7 +226,8 @@ pub(super) struct Face {
     pub(super) glow: Glow,
     /// Share of the light it gives back.
     pub(super) reflects: Vec3,
-    /// It stops light by itself: terrain has no brush.
+    /// It stops light by itself, as terrain has no brush, and no more than that: the same face
+    /// is there to hand light on.
     blocks: bool,
 }
 
@@ -262,6 +280,8 @@ pub(super) struct Shape<'a> {
     pub(super) materials: &'a [Vec<String>],
     pub(super) surfaces: &'a [Surface],
     pub(super) entities: &'a [Entity],
+    /// Its static props that are gone.
+    pub(super) gone: &'a BTreeSet<usize>,
 }
 
 impl<'a> Shape<'a> {
@@ -271,19 +291,27 @@ impl<'a> Shape<'a> {
             materials: &world.brush_side_materials,
             surfaces: &world.surfaces,
             entities: &world.entities,
+            gone: &world.removed_static_props,
         }
     }
 }
 
 impl<'a> Scene<'a> {
     /// The world as `shape` has it, with `new` (a slot and its surface) among its faces.
-    pub(super) fn new(world: &'a World, shape: &Shape, new: &[(usize, usize)]) -> Self {
+    pub(super) fn new(
+        world: &'a World,
+        (shape, props): (&Shape, &Props),
+        new: &[(usize, usize)],
+    ) -> Self {
         let materials = shape.materials.iter().map(Vec::as_slice);
         let materials = materials.chain(std::iter::repeat(&[][..]));
         let solids = shape.brushes.iter().zip(materials);
         let solids = solids.filter_map(|(b, m)| Solid::new(b, m, Vec3::ZERO));
         let casters = shape.entities.iter().flat_map(|e| casters(world, e));
-        let (solids, boxes): (Vec<_>, Vec<_>) = solids.chain(casters).unzip();
+        let (solids, boxes): (Vec<_>, Vec<_>) = solids
+            .chain(casters)
+            .chain(props.without(shape.gone))
+            .unzip();
         let mut scene = Self {
             world,
             solids,
@@ -391,8 +419,9 @@ impl<'a> Scene<'a> {
     pub(super) fn buried(&self, p: Vec3) -> bool {
         let mut inside = false;
         self.solid_tree.ray((p, Vec3::Z), 0.1, |i, limit| {
-            let mut sides = self.solids[i].sides.iter();
-            inside |= sides.all(|(normal, distance, _)| normal.dot(p) < distance - 0.01);
+            let solid = &self.solids[i];
+            let behind = |(n, distance, _): &(Vec3, f32, bool)| n.dot(p) < distance - 0.01;
+            inside |= !solid.prop && solid.sides.iter().all(behind);
             limit
         });
         inside
@@ -410,7 +439,8 @@ impl<'a> Scene<'a> {
         let mut found = None;
         self.face_tree.ray((from, along), 2. * SKIN, |i, limit| {
             let face = &self.faces[i];
-            let ours = |x: &f32| (0. ..limit).contains(x) && face.normal.dot(along) < 0.;
+            let faces_us = !face.blocks && face.normal.dot(along) < 0.;
+            let ours = |x: &f32| faces_us && (0. ..limit).contains(x);
             match face.hit(from, along).filter(ours) {
                 Some(x) => {
                     found = Some((face, from + along * x));
@@ -442,9 +472,13 @@ impl Changed {
     /// Rays that pass this close to a change count as meeting it.
     const NEAR: f32 = 8.;
 
-    /// Between two versions of the map's brushes (an index stays its brush's), and what
-    /// `entities` newly shade with.
-    pub(super) fn new(world: &World, before: &[Brush], entities: &[Entity]) -> Self {
+    /// Between two versions of the map's brushes (an index stays its brush's), what `entities`
+    /// newly shade with, and the room static props left.
+    pub(super) fn new(
+        world: &World,
+        before: &[Brush],
+        (entities, left): (&[Entity], impl Iterator<Item = Aabb>),
+    ) -> Self {
         let opaque = |b: &&Brush| b.contents & OPAQUE != 0;
         let space = |b: &Brush| (Aabb::enclosing(b), Aabb::of_brush(b).is_some());
         let (mut old, mut new) = (Vec::new(), Vec::new());
@@ -470,6 +504,7 @@ impl Changed {
         boxes.retain(|b| (b.max - b.min).min_element() > 0.1);
         let added = entities.iter().flat_map(|e| casters(world, e));
         boxes.extend(added.map(|(_, b)| b));
+        boxes.extend(left);
         let wide: Vec<_> = boxes.iter().map(|b| b.expanded(Self::NEAR)).collect();
         let tree = Tree::new(&wide);
         Self { boxes, tree }

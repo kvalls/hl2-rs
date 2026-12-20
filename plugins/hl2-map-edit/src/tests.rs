@@ -612,46 +612,22 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
     }
 }
 
-/// A live removal leaves the world a stored removal would, and names what changed: the
-/// brush and only the surfaces that lost triangles.
+/// What changes what is solid changes the light around it too, so the map is built again.
 #[test]
-fn a_live_removal_matches_the_stored_one_and_lists_its_changes() {
-    use crate::edit::{Edit, apply, apply_live};
-    let mut stored = one_cube();
-    brush::add(
-        &mut stored,
-        cube(100., 132.),
-        &Sides::all("m", Texture::default()),
-        brush::SOLID,
-    );
-    let mut live = stored.clone();
-    let remove = Edit::Remove {
-        brush: [[0., 0., 0.], [64., 64., 64.]],
-    };
-    apply(&mut stored, &remove).unwrap();
-    let change = apply_live(&mut live, &remove).unwrap().unwrap();
-    let faces = |w: &World| {
-        w.surfaces
-            .iter()
-            .map(|s| s.indices.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(faces(&live), faces(&stored));
-    let empty = |w: &World| w.brushes[0].planes.is_empty() && w.brushes[0].contents == 0;
-    assert!(empty(&live) && empty(&stored));
-    // The first cube's six faces emptied; the second cube's six untouched.
-    assert_eq!(change.removed, [0]);
-    assert_eq!(change.surfaces, (0..6).collect::<Vec<_>>());
-    assert!(live.surfaces[..6].iter().all(|s| s.indices.is_empty()));
-    assert!(live.surfaces[6..].iter().all(|s| !s.indices.is_empty()));
-    assert!(apply_live(&mut live, &remove).unwrap().is_err(), "gone");
+fn the_live_map_takes_only_paint_as_it_is() {
+    use crate::edit::{Edit, apply_live};
+    let brush = [[0., 0., 0.], [64., 64., 64.]];
     let reshape = Edit::Reshape {
-        brush: [[100., 100., 100.], [132., 132., 132.]],
-        min: [100.; 3],
-        max: [140.; 3],
+        brush,
+        min: [0.; 3],
+        max: [40.; 3],
         texture: None,
     };
-    assert!(apply_live(&mut live, &reshape).is_none(), "still a reload");
+    let mut live = one_cube();
+    for edit in [Edit::Remove { brush }, reshape] {
+        assert!(edit.reshapes() && apply_live(&mut live, &edit).is_none());
+    }
+    assert_eq!(live.brushes[0].planes.len(), 6);
 }
 
 /// A live paint makes the surfaces the stored one does on load and lists them, but leaves a
@@ -683,7 +659,7 @@ fn a_live_paint_matches_the_stored_one_and_leaves_decals() {
     };
     assert_eq!(shown(&live), shown(&stored));
     assert_eq!(live.brush_side_materials, stored.brush_side_materials);
-    assert_eq!((change.painted, change.removed), (vec![0], vec![]));
+    assert_eq!(change.painted, [0]);
     assert_eq!(change.surfaces.len(), 2, "the old face and the new one");
     assert_eq!(change.surfaces.last(), Some(&(live.surfaces.len() - 1)));
 

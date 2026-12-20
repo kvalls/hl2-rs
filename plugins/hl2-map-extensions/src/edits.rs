@@ -60,11 +60,12 @@ impl MapExtensions {
         Ok((id, name))
     }
 
-    /// Writes a lifted brush: the map brush's removal and its record, one change to `undo`.
+    /// Stores a lifted brush for the next build of the map: the map brush's removal and its
+    /// record, one change to `undo`.
     /// Returns the record's id and the file's name.
     pub fn store_lifted(&self, map: &str, placed: &Placed) -> Result<(u32, String), String> {
         let brush = placed.lifted.ok_or("brush_lift: no map brush")?;
-        let (name, id) = self.change(map, true, |doc| {
+        let (name, id) = self.change(map, false, |doc| {
             doc.brushes.push(Edit::Remove { brush });
             doc.put(placed.clone())
         })?;

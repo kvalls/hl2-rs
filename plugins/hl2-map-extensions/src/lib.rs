@@ -50,10 +50,14 @@ use format::{
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
 use modkit_core::World;
-use modkit_core::world_extension::WorldExtension;
+use modkit_core::world_extension::{ModelShapes, WorldExtension};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
+
+/// For worlds whose models do not matter.
+#[cfg(test)]
+pub(crate) const NO_MODELS: BTreeMap<String, Vec<modkit_core::ConvexPiece>> = BTreeMap::new();
 
 const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/wall.plaster.json"),
@@ -325,9 +329,9 @@ impl WorldExtension for MapExtensions {
     fn id(&self) -> &str {
         ID
     }
-    fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
+    fn extend(&self, game: &str, map: &str, world: &mut World, models: &dyn ModelShapes) -> usize {
         let library = self.current();
-        let applied = library.apply((game, map), world, &self.bakes);
+        let applied = library.apply((game, map), world, (&self.bakes, models));
         let edits = applied.edits;
         self.note_edits((game, map), library, applied);
         edits
@@ -347,44 +351,60 @@ pub(crate) struct Applied {
 impl Library {
     /// Applies the map's files: each one's buildings, then its brush edits, with the `edits`
     /// file last (the `brush` commands name brushes as the world stands after the others).
-    /// A brush edit that fails is reported and skipped.
-    fn apply(&self, (game, map): (&str, &str), world: &mut World, bakes: &bake::Cache) -> Applied {
+    /// Each is lit before the next, so that a change to the `edits` file leaves the light of the
+    /// others as it was kept.
+    fn apply(
+        &self,
+        (game, map): (&str, &str),
+        world: &mut World,
+        (bakes, models): (&bake::Cache, &dyn ModelShapes),
+    ) -> Applied {
         let mut files: Vec<&MapExtension> =
             self.maps.iter().filter(|m| m.is_for(game, map)).collect();
         files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
         let mut applied = Applied::default();
-        // All that the light of a file's buildings comes from.
+        // All that the light of a file's changes comes from.
         let mut made = DefaultHasher::new();
         (game, map, &self.sources.descriptors).hash(&mut made);
         bake::hash_lights(world, &mut made);
         for file in files {
             self.source_of(file).hash(&mut made);
-            let light = (bakes, made.finish());
-            let (edits, uncut) = compose::apply(file, &self.catalog, world, light);
+            let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
+            let before = bake::Before::new(world, reshapes);
+            let (edits, uncut, leaves) = compose::apply(file, &self.catalog, world);
             applied.edits += edits;
             applied.problems.extend(uncut);
-            for (i, edit) in file.brushes.iter().enumerate() {
-                if let Edit::Remove { brush } = edit {
-                    // Lifted out: its light goes with it, so it is read before the brush goes.
-                    let lifted = file.placed.iter().filter(|p| p.lifted == Some(*brush));
-                    if let Some(p) =
-                        lifted.min_by_key(|p| (applied.light.contains_key(&p.id), p.id))
-                    {
-                        let light = hl2_map_edit::lift::light(world, *brush);
-                        applied.light.entry(p.id).or_insert(light);
-                    }
-                }
-                match hl2_map_edit::edit::apply(world, edit) {
-                    Ok(n) => applied.edits += n,
-                    Err(e) => applied.problems.push(format!(
-                        "map_ext: {} brush edit {}: {e}",
-                        file.stem(),
-                        i + 1
-                    )),
-                }
-            }
+            applied.edit_brushes(file, world);
+            let lent = leaf::lend(world, &leaves);
+            let moved = bake::light(world, models, (&before, bakes, made.finish()));
+            leaf::take_back(world, &lent);
+            world.surfaces.extend(moved);
         }
         applied
+    }
+}
+
+impl Applied {
+    /// Makes a file's brush edits. One that fails is reported and skipped.
+    fn edit_brushes(&mut self, file: &MapExtension, world: &mut World) {
+        for (i, edit) in file.brushes.iter().enumerate() {
+            if let Edit::Remove { brush } = edit {
+                // Lifted out: its light goes with it, so it is read before the brush goes.
+                let lifted = file.placed.iter().filter(|p| p.lifted == Some(*brush));
+                if let Some(p) = lifted.min_by_key(|p| (self.light.contains_key(&p.id), p.id)) {
+                    let light = hl2_map_edit::lift::light(world, *brush);
+                    self.light.entry(p.id).or_insert(light);
+                }
+            }
+            match hl2_map_edit::edit::apply(world, edit) {
+                Ok(n) => self.edits += n,
+                Err(e) => self.problems.push(format!(
+                    "map_ext: {} brush edit {}: {e}",
+                    file.stem(),
+                    i + 1
+                )),
+            }
+        }
     }
 }
 

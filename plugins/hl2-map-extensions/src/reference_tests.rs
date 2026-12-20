@@ -33,7 +33,7 @@ fn world(street: &str, keys: &str) -> World {
     let mut world = World::default();
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]);
     let extensions = extensions.unwrap_or_else(|e| panic!("{e}: {street}{keys}"));
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 

@@ -1,18 +1,17 @@
 //! Faces for what an edit uncovers. A map has no face where brushes touched or overlapped, as
 //! nobody could see it: taking one away leaves the others open there. The uncovered parts of
-//! their sides get faces with the side's material, the texture where its other faces have it,
-//! and the light of the nearest lit face.
+//! their sides get faces with the side's material and the texture where its other faces have it,
+//! with no light yet.
 
-use crate::baked::{self, Lit};
+use crate::baked;
 use crate::brush::{self, SOLID, Texture};
 use crate::geometry::{Aabb, Facing};
 use crate::polygon::{self, Polygon};
 use glam::{Vec2, Vec3};
 use modkit_core::{Brush, Plane, Surface, Vertex, World};
-use std::collections::BTreeMap;
 
-/// How far around an uncovered region a lit face may lie to light it.
-const LIGHT_RANGE: f32 = 256.;
+/// How far around an uncovered region a face may lie to give it its texture.
+const TEXTURE_RANGE: f32 = 256.;
 /// How far apart faces count as on one plane.
 const SAME_PLANE: f32 = 0.1;
 /// How far in front of a side a brush must reach to cover it.
@@ -29,8 +28,9 @@ struct Open {
 }
 
 /// Gives solid brushes faces where `region` no longer hides them; `fallback` is the material
-/// of a brush that shows none of its own. Returns the new surfaces.
-pub fn uncovered(world: &mut World, region: Aabb, fallback: &str) -> Vec<usize> {
+/// of a brush that shows none of its own. Returns how many surfaces
+/// that came to.
+pub fn uncovered(world: &mut World, region: Aabb, fallback: &str) -> usize {
     let near = region.expanded(SAME_PLANE);
     let touches = |b: &Brush| {
         let own = Aabb::enclosing(b);
@@ -41,7 +41,7 @@ pub fn uncovered(world: &mut World, region: Aabb, fallback: &str) -> Vec<usize> 
         .filter(|&i| solid(&world.brushes[i]))
         .collect();
     // Every face the new ones are measured against, gathered once.
-    let around: Vec<Face> = baked::touching(world, region.expanded(LIGHT_RANGE)).collect();
+    let around: Vec<Face> = baked::touching(world, region.expanded(TEXTURE_RANGE)).collect();
     let mut faces: Vec<(Plane, [Vec3; 3])> = around
         .iter()
         .map(|(_, t)| (plane_of(*t), t.map(|v| v.position)))
@@ -72,9 +72,9 @@ pub fn uncovered(world: &mut World, region: Aabb, fallback: &str) -> Vec<usize> 
         }
     }
     let added = faces_for(&around, &open);
-    let first = world.surfaces.len();
+    let count = added.len();
     world.surfaces.extend(added);
-    (first..world.surfaces.len()).collect()
+    count
 }
 
 fn plane_of(t: [&Vertex; 3]) -> Plane {
@@ -135,42 +135,44 @@ fn material(world: &World, index: usize, side: usize, fallback: &str) -> Option<
     Some(shown.to_ascii_lowercase())
 }
 
-/// The faces, one surface per material and lightmap page.
+/// The faces, one surface for those of a material on one plane.
 fn faces_for(around: &[Face], open: &[Open]) -> Vec<Surface> {
-    let mut clockwise = true;
-    let mut lit = Vec::new();
-    for &(surface, t) in around {
-        clockwise = polygon::is_clockwise(t.map(|v| v.position), t[0].normal);
-        lit.extend(Lit::new(surface, t));
-    }
-    let mut surfaces = BTreeMap::<(String, Option<usize>), Surface>::new();
+    let first = around.first();
+    let clockwise =
+        first.is_none_or(|(_, t)| polygon::is_clockwise(t.map(|v| v.position), t[0].normal));
+    let mut surfaces: Vec<(Plane, Surface)> = Vec::new();
     for face in open {
         let normal = face.plane.normal;
         let texture = texture(around, face);
-        let centre = face.polygon.iter().sum::<Vec3>() / face.polygon.len() as f32;
-        let light = baked::nearest(&lit, centre, normal);
-        let key = (face.material.clone(), light.map(|l| l.page));
-        let surface = surfaces.entry(key).or_insert_with_key(|key| Surface {
-            background: false,
-            material: key.0.clone(),
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            lightmap: key.1,
-            flex_source: None,
+        let own = |(plane, s): &(Plane, Surface)| {
+            same_plane(plane, &face.plane) && s.material == face.material
+        };
+        let at = surfaces.iter().position(own).unwrap_or_else(|| {
+            let surface = Surface {
+                background: false,
+                material: face.material.clone(),
+                vertices: Vec::new(),
+                indices: Vec::new(),
+                lightmap: None,
+                flex_source: None,
+            };
+            surfaces.push((face.plane, surface));
+            surfaces.len() - 1
         });
+        let surface = &mut surfaces[at].1;
         for position in polygon::triangles(&face.polygon, normal, clockwise).concat() {
             surface.indices.push(surface.vertices.len() as u32);
             surface.vertices.push(Vertex {
                 position,
                 uv: texture(position),
                 color: [255; 4],
-                light_uv: light.map_or(Vec2::ZERO, |l| l.at(position)),
+                light_uv: Vec2::ZERO,
                 skin: None,
                 normal,
             });
         }
     }
-    surfaces.into_values().collect()
+    surfaces.into_iter().map(|(_, surface)| surface).collect()
 }
 
 /// Texture coordinates on a side: as its largest near face of the same material has them, else

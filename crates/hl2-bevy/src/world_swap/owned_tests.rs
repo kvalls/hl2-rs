@@ -11,7 +11,7 @@ use hl2_simulation::physics::Physics;
 use modkit_core::movement::CollisionWorld;
 use modkit_core::{
     Brush, BrushModel, Entity, Lightmap, OpenedRegion, Surface, World,
-    world_extension::WorldExtension,
+    world_extension::{ModelShapes, WorldExtension},
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ impl WorldExtension for Fake {
     fn id(&self) -> &str {
         "fake"
     }
-    fn extend(&self, _: &str, _: &str, world: &mut World) -> usize {
+    fn extend(&self, _: &str, _: &str, world: &mut World, _: &dyn ModelShapes) -> usize {
         let version = self.0;
         if version == 0 {
             return 0;

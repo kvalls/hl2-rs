@@ -4,6 +4,7 @@
 
 mod lights;
 pub(crate) mod page;
+mod props;
 mod relight;
 mod scene;
 #[cfg(test)]
@@ -11,14 +12,15 @@ mod tests;
 
 use glam::{Vec2, Vec3};
 use lights::Light;
+use modkit_core::world_extension::ModelShapes;
 use modkit_core::{Surface, World};
 use page::{Normals, Slot, Texel};
+use props::Props;
 pub(crate) use relight::Before;
 pub(crate) use scene::CASTS;
 use scene::{Glow, Scene, Seen, Shape};
 use std::collections::VecDeque;
 use std::hash::Hasher;
-use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// Looks from each texel into the half space before it.
@@ -72,24 +74,28 @@ impl Cache {
     }
 }
 
-/// Bakes the world's unlit faces among `surfaces`, by the map's lights and those of the entities
-/// from `entities` on, and the map's own light where the changes since `before` reach it; returns
-/// the faces to add for the parts of the map's that changed. `key` stands for all that went into this world: the same one gives the
-/// light `cache` has for it.
+/// Bakes the unlit faces added since `before`, by the map's lights and those of the entities added
+/// since, and the map's own light where the changes reach it; returns the faces to add for the
+/// parts of the map's that changed. `key` stands for all that went into this world: the same one
+/// gives the light `cache` has for it.
 pub(crate) fn light(
     world: &mut World,
-    (surfaces, entities): (Range<usize>, usize),
+    models: &dyn ModelShapes,
     (before, cache, key): (&Before, &Cache, u64),
 ) -> Vec<Surface> {
-    let faces: Vec<usize> = surfaces
-        .filter(|&i| world.surfaces[i].lightmap.is_none())
+    let unlit = |&i: &usize| {
+        let surface = &world.surfaces[i];
+        surface.lightmap.is_none() && hl2_map_edit::brush::is_shown(&surface.material)
+    };
+    let faces: Vec<usize> = (before.count.0..world.surfaces.len())
+        .filter(unlit)
         .collect();
     let (slots, mut shelf) = page::lay_out(&world.surfaces, &faces);
     if slots.is_empty() && before.is_same(world) {
         return Vec::new();
     }
     let texels = slots.iter().map(Slot::texels).sum();
-    let light = cache.get(key, texels, || solve(world, &slots, entities, before));
+    let light = cache.get(key, texels, || solve(world, models, &slots, before));
     let places: Vec<_> = light.old.iter().map(|p| shelf.place(p.texels)).collect();
     let mut pages = shelf.blank();
     let base = world.lightmaps.len();
@@ -112,15 +118,16 @@ pub(crate) fn hash_lights(world: &World, hasher: &mut impl Hasher) {
 }
 
 /// The light of every texel of `slots`, in their order, and of the map's that changed.
-fn solve(world: &World, slots: &[Slot], entities: usize, before: &Before) -> Baked {
+fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Before) -> Baked {
     let new: Vec<_> = slots
         .iter()
         .enumerate()
         .map(|(i, s)| (i, s.surface))
         .collect();
-    let (lights, sky) = lights::all(world, entities);
+    let (lights, sky) = lights::all(world, before.count.1);
+    let props = Props::new(world, models);
     let gather = Gather {
-        scene: Scene::new(world, &Shape::of(world), &new),
+        scene: Scene::new(world, (&Shape::of(world), &props), &new),
         slots,
         lights,
         sky,
@@ -147,7 +154,7 @@ fn solve(world: &World, slots: &[Slot], entities: usize, before: &Before) -> Bak
         uncover(texels, slot.luxels, buried, buried);
     }
     let plain: Vec<Vec3> = light.iter().map(|t| t[0]).collect();
-    let old = relight::changed(world, before, (&gather, entities), &plain);
+    let old = relight::changed(world, (before, &props), &gather, &plain);
     Baked { new: light, old }
 }
 

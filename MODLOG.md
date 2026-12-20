@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Static props shade the light bake, and terrain and brush edits are in it
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — The light bake of `hl2-map-extensions` is complete where it had gaps. Static props shade what is new with their collision pieces, as the map compiler has them (Source SDK `utils/vrad/vradstaticprops.cpp`), or with the hull of each mesh where a model has no collision; a removed prop takes exactly its own shadow along (`bake/props.rs`; the guess from its place is gone). Terrain is lit anew at the displaced ground with smoothed normals (`bake/relight.rs`). Faces that brush edits add or uncover are baked, and the faces around follow; each file is baked by itself, so a brush edit does not bake the buildings again. `brush_remove` and `brush_lift` now change the running map the way the other edits do, as their light reaches past the brush; `brush_paint` still shows at once. Core: `WorldExtension::extend` gets `ModelShapes`, which reads a model's shape when asked (`source-assets` `models/collision.rs`, `models/hull.rs`), and `World::shadowless_static_props` keeps which props were compiled to cast no shadow. Design: docs/DESIGN.md, "Light".
+- Why — Owner request: the bake felt unfinished without them.
+- Tested how — Unit tests: a straight and a turned prop over ground, one that is gone, one without shadow, a shadow and a lamp on a displaced slope, the faces a brush edit adds and uncovers, a mesh's hull. The owned-file test now has the map's props in: 90th percentile of the bake over the compiled light on the street 1.36 (1.73 before), station 1.22 (1.29). In a background game on d1_trainstation_02: a box over the street and one over terrain with their shadows, the box removed, lifted and undone, and `map_ext clear` against the map as installed. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — First load of the station file 1.98 s beside the running game and 12 ms in it; a brush edit about half a second beside it and 2 to 4 ms in it. No cost on a frame. Numbers: docs/performance.md, "Light bake of a map extension".
+- Still broken or **not tested** — Overlays (`info_overlay`: stains, ivy) on a face that is lit anew keep their old light. Terrain was seen in the game only where it is flat (d1_trainstation_02 has no other); slopes by unit test. Maps with HDR-only light or switched lightmaps near a building. Windows.
+- Next — Light of overlays, if the owner wants it: the live swap needs a change in core.
+
 ## 2026-12-20 — Buildings of map extensions are lit as the map compiler would
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

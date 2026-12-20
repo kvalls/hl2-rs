@@ -118,7 +118,10 @@ mod tests {
             { "model": "models/bush.mdl", "origin": [0, 0, 0] } ] }"#;
         let extensions = MapExtensions::parse(&[], &[map]).unwrap();
         let mut world = street();
-        assert_eq!(extensions.extend("hl2", "m", &mut world), 1);
+        assert_eq!(
+            extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS),
+            1
+        );
         assert_eq!(world.removed_static_props, [1].into());
         assert_eq!(world.model_instances.len(), 3);
         let report = extensions.take_report();

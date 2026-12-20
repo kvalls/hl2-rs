@@ -186,18 +186,16 @@ pub fn check(edit: &Edit) -> Result<(), String> {
 /// What an edit applied to the live map changed, for the host to refresh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Change {
-    /// Map brushes taken out of the map (emptied in place: indices never move).
-    pub removed: Vec<usize>,
     /// Map brushes whose side materials changed.
     pub painted: Vec<usize>,
     /// Map surfaces whose triangles changed, appended ones included, in order.
     pub surfaces: Vec<usize>,
 }
 
-/// Whether the live map takes `edit` without a reload (`apply_live`).
+/// Whether the live map takes `edit` as it is (`apply_live`). One that changes what is solid
+/// changes the light around it too, for which the map is built again.
 pub fn takes_live(world: &World, edit: &Edit) -> bool {
     match edit {
-        Edit::Remove { .. } => true,
         Edit::Paint { brush, side, .. } => {
             let sides = facings(side).unwrap_or_default();
             named(world, *brush).map_or(true, |index| {
@@ -208,24 +206,13 @@ pub fn takes_live(world: &World, edit: &Edit) -> bool {
     }
 }
 
-/// Applies an edit the live map takes without a reload, the same way `apply` would (today
-/// `remove` and `paint`); `None` for edits that still need one.
+/// Applies an edit the live map takes as it is, the same way `apply` would (today `paint`);
+/// `None` for the others.
 pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, String>> {
     if !takes_live(world, edit) {
         return None;
     }
     let live = |world: &mut World| match edit {
-        Edit::Remove { brush } => {
-            let index = named(world, *brush)?;
-            let shown = most_shown(world, index);
-            let mut surfaces = brush::removed(world, index)?;
-            surfaces.extend(uncover(world, aabb(*brush)?, &shown));
-            Ok(Change {
-                removed: vec![index],
-                surfaces,
-                ..Default::default()
-            })
-        }
         Edit::Paint {
             brush,
             side,
@@ -244,7 +231,6 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
             Ok(Change {
                 painted: vec![index],
                 surfaces: surfaces.into_iter().collect(),
-                ..Default::default()
             })
         }
         _ => Err("needs a reload".into()),
@@ -253,8 +239,8 @@ pub fn apply_live(world: &mut World, edit: &Edit) -> Option<Result<Change, Strin
 }
 
 /// What taking a brush out of `region` brings to light: faces on the solid sides around (their
-/// surfaces are returned), and the sky.
-fn uncover(world: &mut World, region: Aabb, fallback: &str) -> Vec<usize> {
+/// number is returned), and the sky.
+fn uncover(world: &mut World, region: Aabb, fallback: &str) -> usize {
     let surfaces = fill::uncovered(world, region, fallback);
     sky::opened(world, region);
     surfaces
@@ -299,7 +285,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             let index = find(world, *brush)?;
             let shown = most_shown(world, index);
             let changed = brush::remove(world, index)?;
-            Ok(changed + 1 + uncover(world, aabb(*brush)?, &shown).len())
+            Ok(changed + 1 + uncover(world, aabb(*brush)?, &shown))
         }
         Edit::Reshape {
             brush,
@@ -311,7 +297,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             let shown = most_shown(world, index);
             let to = aabb([*min, *max])?;
             let changed = brush::reshape(world, index, to, texture.map(Into::into))?;
-            Ok(changed + uncover(world, aabb(*brush)?, &shown).len())
+            Ok(changed + uncover(world, aabb(*brush)?, &shown))
         }
         Edit::Cut {
             brush,
@@ -327,7 +313,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 min: b.min.max(hole.min),
                 max: b.max.min(hole.max),
             };
-            Ok(changed + uncover(world, open, material).len())
+            Ok(changed + uncover(world, open, material))
         }
         Edit::Paint {
             brush,
@@ -349,6 +335,11 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
 }
 
 impl Edit {
+    /// Whether it changes what is solid, and with it the light around.
+    pub fn reshapes(&self) -> bool {
+        !matches!(self, Edit::Paint { .. })
+    }
+
     /// The materials it puts on faces.
     pub fn materials(&self) -> Vec<&str> {
         match self {

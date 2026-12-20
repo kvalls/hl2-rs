@@ -3537,6 +3537,21 @@ The bake uses every core, so the game beside it stutters once: on the plaza in a
 longest 125 ms. With the light kept, the longest was 29 ms. The owner accepts a hitch of up to a
 second for an extension reload (2026-12-20), so the bake is not held back.
 
+With static props, terrain and brush edits in the bake (later on 2026-12-20, same Mac, map and
+file): all edits the first time 1.86 s, with the light kept 0.008 s. The shapes of the map's 76 prop
+models read in 14 ms, and only when there is something to bake. In a background game above the
+plaza (21.3 ms a frame, 23.5 ms at most when idle):
+
+| Step | Beside the game | In it |
+|---|---:|---:|
+| `map_ext load`, first time | 1,980 ms | 12 ms |
+| `brush_add` of one box | 404-570 ms | 2-4 ms |
+| `brush_remove`, `brush_lift` of it | 264-462 ms | 2 ms |
+| `brush_undo` | 150-156 ms | 2 ms |
+
+The longest frame was 94 ms during the first load and 28 ms during a lift. Idle frames with the
+extension loaded: 21.5 ms against 21.3 ms without.
+
 Before the bake took the sun and shadows in, the same load took 206 ms beside the game and 9.7 ms
 in it. Trees parted by surface area instead of in the middle took the new faces from 0.96 to
 0.55-0.70 s; smaller shares of work for each core took the map's own from 1.27 to 0.92 s.

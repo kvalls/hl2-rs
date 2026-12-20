@@ -7,7 +7,10 @@ use crate::bake::Cache;
 use crate::format::{Descriptor, MapExtension};
 use crate::{Applied, DESCRIPTORS, ID, Library, MAPS, MapExtensions};
 use hl2_map_edit::baked::Lit;
-use modkit_core::{World, world_extension::WorldExtension};
+use modkit_core::{
+    World,
+    world_extension::{ModelShapes, WorldExtension},
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
@@ -31,8 +34,10 @@ impl WorldExtension for Shown {
     fn id(&self) -> &str {
         ID
     }
-    fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
-        self.library.apply((game, map), world, &self.bakes).edits
+    fn extend(&self, game: &str, map: &str, world: &mut World, models: &dyn ModelShapes) -> usize {
+        self.library
+            .apply((game, map), world, (&self.bakes, models))
+            .edits
     }
 }
 

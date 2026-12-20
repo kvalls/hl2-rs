@@ -90,8 +90,11 @@ fn unknown_room_kit_is_rejected() {
 fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
     let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
     let mut world = facade_world();
-    assert_eq!(extensions.extend("hl2", "other", &mut world), 0);
-    let edits = extensions.extend("hl2", "m", &mut world);
+    assert_eq!(
+        extensions.extend("hl2", "other", &mut world, &crate::NO_MODELS),
+        0
+    );
+    let edits = extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     assert!(edits > 0);
     // The window: y 32..96, z 64..192.
     let face = &world.surfaces[0];
@@ -158,9 +161,12 @@ fn owned_plaza_facade_is_found_and_cut() {
         .world("d1_trainstation_02")
         .unwrap();
     let (surfaces, brushes) = (world.surfaces.len(), world.brushes.len());
-    let edits = MapExtensions::builtin()
-        .unwrap()
-        .extend("hl2", "d1_trainstation_02", &mut world);
+    let edits = MapExtensions::builtin().unwrap().extend(
+        "hl2",
+        "d1_trainstation_02",
+        &mut world,
+        &crate::NO_MODELS,
+    );
     eprintln!(
         "edits {edits}, surfaces {surfaces} -> {}, brushes {brushes} -> {}",
         world.surfaces.len(),
@@ -246,7 +252,7 @@ fn placed_door_is_cut_to_the_ground_and_opens_the_room_wall() {
     let map = map_with(&format!("[{facade}]"), ROOM);
     let extensions = MapExtensions::parse(DOOR_PANELS, &[&map]).unwrap();
     let mut world = facade_world();
-    assert!(extensions.extend("hl2", "m", &mut world) > 0);
+    assert!(extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS) > 0);
     // Walking through at knee height crosses no brush.
     let knee = Vec3::new(-8., 64., 24.);
     for brush in &world.brushes {
@@ -323,7 +329,7 @@ fn a_panel_repaints_the_facade_around_its_openings() {
         let map = map_with(&format!("[{facade}]"), ROOM);
         let mut world = facade_world();
         let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
-        extensions.extend("hl2", "m", &mut world);
+        extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
         assert_eq!(area(&world, "window_a"), 0.);
         assert!((area(&world, "brick/outer") - (128. * 256. - hole)).abs() < 0.1);
         let faces = world.surfaces.iter();
@@ -361,7 +367,7 @@ fn a_map_brush_is_taken_out_of_the_rooms() {
         1,
     );
     let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let solid = |p: Vec3| {
         let mut boxes = world.brushes.iter().filter_map(Aabb::of_brush);
         boxes.any(|b| b.contains(p))
@@ -390,7 +396,7 @@ fn a_facade_that_misses_the_map_is_reported() {
         );
     let extensions = MapExtensions::parse(PANELS, &[&map]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let report = extensions.take_report().join("\n");
     assert!(
         report.contains("b/facades/f: not repainted from"),
@@ -403,7 +409,7 @@ fn a_facade_that_misses_the_map_is_reported() {
             .any(|s| s.material.contains("window_a"))
     );
     let mut empty = World::default();
-    extensions.extend("hl2", "m", &mut empty);
+    extensions.extend("hl2", "m", &mut empty, &crate::NO_MODELS);
     let report = extensions.take_report().join("\n");
     assert!(
         report.contains("b/facades/f/openings/0: no wall of the map is there"),
@@ -456,7 +462,7 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
     let map = map_with(&format!("[{facade}]"), ROOM);
     let extensions = MapExtensions::parse(WINDOW, &[&map]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let frame = world
         .entities
         .iter()
@@ -495,7 +501,7 @@ fn placed_window_adds_its_frame_and_a_breakable_pane() {
 fn glass_takes_the_size_the_file_gives() {
     let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let panes: Vec<_> = world
         .entities
         .iter()
@@ -536,7 +542,7 @@ fn room_fixtures_are_placed_and_light_is_baked() {
     );
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let props: Vec<_> = world
         .entities
         .iter()
@@ -607,7 +613,7 @@ fn storeys_get_slabs_stairs_and_a_ladder_with_their_cutouts() {
     let map = map_with("[]", storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let boxes: Vec<Aabb> = world.brushes.iter().filter_map(Aabb::of_brush).collect();
     let solid_at = |p: Vec3| {
         boxes
@@ -729,7 +735,7 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let boxes: Vec<Aabb> = world.brushes.iter().filter_map(Aabb::of_brush).collect();
     let solid_at = |p: Vec3| {
         boxes
@@ -822,7 +828,7 @@ fn owned_station_digest() {
         .unwrap();
     let extensions = MapExtensions::builtin().unwrap();
     let start = std::time::Instant::now();
-    let edits = extensions.extend("hl2", "d1_trainstation_02", &mut world);
+    let edits = extensions.extend("hl2", "d1_trainstation_02", &mut world, &crate::NO_MODELS);
     eprintln!("built in {:?}", start.elapsed());
     eprintln!(
         "station digest {:016x}, {edits} edits, {} labelled parts",
@@ -847,7 +853,7 @@ fn a_room_fills_what_a_thin_map_wall_leaves_open() {
             max: Vec3::new(0., 128., 256.),
         };
         world.brushes[0] = wall.brush(1);
-        extensions.extend("hl2", "m", &mut world);
+        extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
         let named = |p: &&modkit_core::Provenance| p.path == "b/0/room/wall_max_x";
         assert_eq!(world.provenance.iter().filter(named).count(), filled);
         // Beside the window (y 32..96, z 64..192), in it, and behind the map's wall.
@@ -877,7 +883,7 @@ fn hollow_stairs_between_storeys_are_slabs_with_space_below() {
     let hollow = map(r#""link": "flight", "style": "hollow", "thickness": 3"#);
     let extensions = MapExtensions::parse(&descriptors, &[&hollow]).unwrap();
     let mut world = facade_world();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     for i in 1..=8 {
         let (x, top) = (-40. - (i as f32 - 0.5) * 16., i as f32 * 16.);
         let at = Vec3::new(x, 64., top - 1.5);
@@ -933,7 +939,7 @@ fn hollow_stairs_have_a_plank_at_each_open_end() {
         let map = map_with("[]", &storeys);
         let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
         let mut world = facade_world();
-        extensions.extend("hl2", "m", &mut world);
+        extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
         let boxes = world.brushes.iter().filter_map(Aabb::of_brush);
         let slabs: Vec<_> = boxes
             .filter(|b| (b.max - b.min).z == 2. && (b.max - b.min).x == 16.)
@@ -954,9 +960,12 @@ fn every_added_face_is_lit() {
     let mut world = facade_world();
     let (faces, pages) = (world.surfaces.len(), world.lightmaps.len());
     let before: Vec<_> = world.surfaces.iter().map(|s| s.lightmap).collect();
-    MapExtensions::parse(PANELS, &[&map])
-        .unwrap()
-        .extend("hl2", "m", &mut world);
+    MapExtensions::parse(PANELS, &[&map]).unwrap().extend(
+        "hl2",
+        "m",
+        &mut world,
+        &crate::NO_MODELS,
+    );
     let (old, added) = world.surfaces.split_at(faces);
     assert!(old.iter().map(|s| s.lightmap).eq(before));
     assert!(added.len() > 9);

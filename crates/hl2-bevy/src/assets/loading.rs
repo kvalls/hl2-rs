@@ -333,7 +333,7 @@ pub(crate) fn extend_world(
     decal_errors: &mut Vec<String>,
 ) -> Vec<(modkit_core::Surface, super::DecalLayer)> {
     let applied =
-        modkit_core::world_extension::apply_world_extensions(extensions, game, map, world);
+        modkit_core::world_extension::apply_world_extensions(extensions, game, map, world, vfs);
     for (id, edits) in applied {
         bevy::log::info!("map extension {id}: {edits} edits on {game}/{map}");
     }

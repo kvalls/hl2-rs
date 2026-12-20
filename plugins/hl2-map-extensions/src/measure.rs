@@ -501,7 +501,7 @@ mod tests {
             let map = format!(r#"{{ "game": "hl2", "map": "m", "buildings": [{building}] }}"#);
             let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]).unwrap();
             let before = world.brushes.len();
-            assert!(extensions.extend("hl2", "m", &mut world) > 0);
+            assert!(extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS) > 0);
             assert_eq!(extensions.take_report().len(), 1, "a problem was reported");
             assert!(world.brushes.len() > before);
             let built = world.opened.iter().map(|o| (o.min.x, o.max.x));

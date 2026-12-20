@@ -50,7 +50,7 @@ pub const SPECS: &[Spec<Console>] = &[
     ),
     spec(
         "brush_remove",
-        "brush_remove <look|6 numbers>: remove a brush of the map, at once",
+        "brush_remove <look|6 numbers>: remove a brush of the map; reloads in place",
         &[BRUSH],
     ),
     spec(
@@ -83,7 +83,7 @@ pub const SPECS: &[Spec<Console>] = &[
     ),
     spec(
         "brush_lift",
-        "brush_lift <look|6 numbers>: turn a brush of the map into a placed one, at once",
+        "brush_lift <look|6 numbers>: turn a brush of the map into a placed one; reloads in place",
         &[BRUSH],
     ),
     spec(

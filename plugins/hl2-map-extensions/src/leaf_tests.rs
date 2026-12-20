@@ -49,7 +49,7 @@ fn built(wall: &str, towards: Vec3, opening: &str) -> World {
     let map = rooms(wall, towards, &format!("[{opening}]"));
     let mut world = World::default();
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]).unwrap();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 
@@ -119,7 +119,7 @@ fn an_opening_sets_its_size_and_depth() {
     let map = facade(window, 256, rooms);
     let mut world = World::default();
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]).unwrap();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let (glass, _) = leaf(&world, "func_breakable");
     assert!(glass.get("origin").unwrap().starts_with("-5 "));
     // A leaf that slides has to stay inside the 8-unit wall.
@@ -191,7 +191,7 @@ fn a_leaf_in_a_facade_slides_as_seen_from_the_street() {
     let built = |opening: &str| {
         let mut world = World::default();
         let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(opening)]).unwrap();
-        extensions.extend("hl2", "m", &mut world);
+        extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
         world
     };
     let world = built(r#"{ "opening": "door.sliding", "x": 104, "to": "a" }"#);
@@ -219,7 +219,7 @@ fn a_leaf_takes_the_size_the_file_gives() {
     let texture = Texture::default();
     brush::add(&mut world, wall, &Sides::all("brick/wall", texture), 1);
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map(window)]).unwrap();
-    extensions.extend("hl2", "m", &mut world);
+    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let of = |class: &str| world.entities.iter().filter(|e| e.class() == class).count();
     assert_eq!((of("func_brush"), of("func_door_rotating")), (1, 1));
     // The window is 64 × 96, 16 above the ground: the frame fills it, the sash what

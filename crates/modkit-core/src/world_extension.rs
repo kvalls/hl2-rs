@@ -1,7 +1,22 @@
 //! Map extensions: contributors that edit a freshly decoded world before gameplay, physics and
 //! drawing are derived from it (added rooms, cut openings, replaced brushes).
 
-use crate::World;
+use crate::{ConvexPiece, World};
+
+/// The shapes of installed models, read when asked for: a decoded world places models by name and
+/// has none of them in yet.
+pub trait ModelShapes {
+    /// The convex pieces a model's shape is made of, in its own space; empty for one that is not
+    /// installed.
+    fn pieces(&self, model: &str) -> Vec<ConvexPiece>;
+}
+
+/// Shapes by model name.
+impl ModelShapes for std::collections::BTreeMap<String, Vec<ConvexPiece>> {
+    fn pieces(&self, model: &str) -> Vec<ConvexPiece> {
+        self.get(model).cloned().unwrap_or_default()
+    }
+}
 
 /// Edits one decoded map. Called on the loading worker once per load, in selection order; a
 /// contributor with nothing for `(game, map)` returns without touching the world.
@@ -13,8 +28,9 @@ use crate::World;
 pub trait WorldExtension: Send + Sync {
     /// Stable id for reports and selection.
     fn id(&self) -> &str;
-    /// Applies the contributor's edits; returns how many it applied (0 for none).
-    fn extend(&self, game: &str, map: &str, world: &mut World) -> usize;
+    /// Applies the contributor's edits; returns how many it applied (0 for none). `models` has
+    /// the shapes of the models the world places.
+    fn extend(&self, game: &str, map: &str, world: &mut World, models: &dyn ModelShapes) -> usize;
 }
 
 /// Runs every contributor on `world`; returns `(id, edits)` for those that applied any.
@@ -23,11 +39,12 @@ pub fn apply_world_extensions(
     game: &str,
     map: &str,
     world: &mut World,
+    models: &dyn ModelShapes,
 ) -> Vec<(String, usize)> {
     extensions
         .iter()
         .filter_map(|extension| {
-            let edits = extension.extend(game, map, world);
+            let edits = extension.extend(game, map, world, models);
             (edits > 0).then(|| (extension.id().to_owned(), edits))
         })
         .collect()
@@ -38,6 +55,7 @@ mod tests {
     use super::*;
     use crate::{Brush, Plane};
     use glam::Vec3;
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     struct AddBrush;
@@ -45,7 +63,13 @@ mod tests {
         fn id(&self) -> &str {
             "fake"
         }
-        fn extend(&self, game: &str, map: &str, world: &mut World) -> usize {
+        fn extend(
+            &self,
+            game: &str,
+            map: &str,
+            world: &mut World,
+            models: &dyn ModelShapes,
+        ) -> usize {
             if (game, map) != ("hl2", "m") {
                 return 0;
             }
@@ -54,7 +78,7 @@ mod tests {
                     normal: Vec3::Z,
                     distance: 0.,
                 }],
-                contents: 1,
+                contents: models.pieces("a.mdl").len() as u32,
             });
             world.brush_side_materials.push(vec![String::new()]);
             1
@@ -64,11 +88,19 @@ mod tests {
     #[test]
     fn contributors_edit_only_their_map_and_report_edits() {
         let extensions: Vec<Arc<dyn WorldExtension>> = vec![Arc::new(AddBrush)];
+        let piece = ConvexPiece {
+            vertices: vec![Vec3::ZERO],
+            indices: Vec::new(),
+        };
+        let models = BTreeMap::from([("a.mdl".to_owned(), vec![piece])]);
         let mut world = World::default();
-        assert!(apply_world_extensions(&extensions, "hl2", "other", &mut world).is_empty());
+        assert!(
+            apply_world_extensions(&extensions, "hl2", "other", &mut world, &models).is_empty()
+        );
         assert!(world.brushes.is_empty());
-        let report = apply_world_extensions(&extensions, "hl2", "m", &mut world);
+        let report = apply_world_extensions(&extensions, "hl2", "m", &mut world, &models);
         assert_eq!(report, vec![("fake".to_owned(), 1)]);
+        assert_eq!(world.brushes[0].contents, 1, "read the model");
         assert_eq!(world.brushes.len(), world.brush_side_materials.len());
     }
 }
