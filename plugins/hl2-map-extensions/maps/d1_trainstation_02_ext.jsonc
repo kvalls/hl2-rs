@@ -33,7 +33,7 @@
               // Up along the wall from the left, to a landing at the door.
               "stairs": {
                 "style": "solid", // or "hollow"
-                "from": "left", "width": 48, "height": 8, "depth": 12, "landing": 64,
+                "from": "left", "width": 80, "height": 8, "depth": 12, "landing": 100,
                 "side": "building_template/building_trainstation_template002j",
                 "riser": "stone/stonestair001a",
                 "tread": "stone/stonestair001a"
