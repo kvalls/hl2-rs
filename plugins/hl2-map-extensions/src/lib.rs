@@ -375,13 +375,13 @@ impl Library {
             let (edits, uncut, leaves) = compose::apply(file, &self.catalog, world);
             applied.edits += edits;
             applied.problems.extend(uncut);
-            applied.edit_brushes(file, world);
+            let sides = applied.edit_brushes(file, world);
             let lent = leaf::lend(world, &leaves);
             let moved = bake::light(world, models, (&before, bakes, made.finish()));
             leaf::take_back(world, &lent);
             world.surfaces.extend(moved);
             if !before.is_same(world) {
-                overlays::follow(world, &before.surfaces);
+                overlays::follow(world, &before.surfaces, &sides);
             }
         }
         applied
@@ -390,7 +390,8 @@ impl Library {
 
 impl Applied {
     /// Makes a file's brush edits. One that fails is reported and skipped.
-    fn edit_brushes(&mut self, file: &MapExtension, world: &mut World) {
+    fn edit_brushes(&mut self, file: &MapExtension, world: &mut World) -> overlays::Sides {
+        let mut sides = overlays::Sides::default();
         for (i, edit) in file.brushes.iter().enumerate() {
             if let Edit::Remove { brush } = edit {
                 // Lifted out: its light goes with it, so it is read before the brush goes.
@@ -400,7 +401,7 @@ impl Applied {
                     self.light.entry(p.id).or_insert(light);
                 }
             }
-            match hl2_map_edit::edit::apply(world, edit) {
+            match sides.edit(world, edit) {
                 Ok(n) => self.edits += n,
                 Err(e) => self.problems.push(format!(
                     "map_ext: {} brush edit {}: {e}",
@@ -409,6 +410,7 @@ impl Applied {
                 )),
             }
         }
+        sides
     }
 }
 

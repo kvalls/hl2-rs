@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Stains, ivy and posters stay on a wall that moves
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — An overlay on a brush side that `brush_move` or `brush_reshape` pushes in or pulls out is on the side where it is now, cut to it and in its light; it disappeared before (`hl2-map-extensions` `overlays.rs`: `Sides`, `carry`). A side that slides along itself leaves its overlay in place. Design: docs/DESIGN.md, "Light".
+- Why — Owner request: a bug against the rule that an edited map looks as if just compiled. The compiler ties an overlay to brush sides (Source SDK `utils/vbsp/overlay.cpp`), and it is projected on them from a place of its own.
+- Tested how — Unit tests: a stain across two walls of which one goes in, out or along itself, out of reach and back, twice in a row, and after a cut. In a background game on d1_trainstation_02 the wall layer under a poster pulled out 24 units, then pushed to 12 behind its place, then two undos. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — These edits, of a wall 2176 wide, take 1.8 to 2.1 s beside the game with the light baked and 4.2 to 6.1 ms in it; 0.16 to 0.18 s beside it with the light kept.
+- Still broken or **not tested** — A side that grows past what the compiled faces left of an overlay shows no more of it; a map compiled again would. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-20 — `say_context`: messages that carry what the player saw
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
