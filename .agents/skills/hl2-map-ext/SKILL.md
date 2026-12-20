@@ -1,6 +1,6 @@
 ---
 name: hl2-map-ext
-description: Edits HL2-RS map extension files (plugins/hl2-map-extensions/maps/*_ext.jsonc - facades, doors, windows, rooms, stairs, lamps, brush edits) and checks them with one command in a hidden game. Use when asked to add, move, resize, restyle or remove something in a map extension. Not for changing the plugin's Rust code.
+description: Edits HL2-RS map extensions and reusable JSON templates for props, furniture, fixtures, lamps, materials, facades, rooms and brushes. Use to add or change these and check them live in a hidden game without rebuilding. Not for changing the plugin's Rust code.
 ---
 
 # Map extension edits
@@ -13,11 +13,29 @@ Edit the file, check it with one command, look at one picture. This page is enou
 2. Make every change of the request in one go. Keep the player's comments and layout.
 3. `python3 .agents/skills/hl2-map-ext/scripts/map_check.py --see <place>...` loads the file in a hidden game of its own and prints errors, what changed and what stands at each place. Fix what it names; repeat.
 4. When the text is right, run it once more with `--shot` and open one picture, the one that shows the change. `--plain` leaves out the orange outline and its panel, to judge looks.
-5. `--stop` when done. A player with the map open sees the change with `map_ext reload` in their own console.
+5. `--stop` when done. For a player already using the file, `map_ext reload` rereads it and its catalogs. From a fresh game or `map_ext builtin`, first run `map_ext load plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc` (substitute the target file).
 
 A place is a `facade_id` (from the street), `facade_id.N` (its opening N, from 0), a `room_id`, or an eye `x,y,z,yaw,pitch`. The check prints each place's eye numbers: change them for another angle. `--do "<console command>"` runs first and may be repeated, such as `--do "ent_fire main_1 Open"`. Another file: name it before the options. Outside a checkout's `maps/` folder it needs the `entities/` folder beside.
 
-The first call takes about 4 s, later ones under 3. The game it uses is the packaged one, so after a change to the plugin's Rust code build first.
+With a template-aware packaged game, **JSON/JSONC edits need no rebuild**, including new templates and model paths. The checker loads the file from disk. Rebuild for Rust changes or to refresh the embedded `map_ext builtin` copy.
+
+## Adding props and fixtures
+
+1. Under `plugins/hl2-map-extensions/`, search the map and `entities/` for the id or model path. Reuse an existing fixture directly, for example `"fixtures": [{"fixture":"armchair","x":232,"y":0}]` on a room wall. Confirm new models and materials exist in mounted content.
+2. For a new variant, append **one** entry to the map's top-level `"descriptors"` array beside `"buildings"` for a one-off, or to `entities/interiors.json`'s `"descriptors"` for reuse across maps. Choose a unique id. Skip separate fixture/model files and Rust registrations.
+3. Pick a template from `entities/interiors.json`. Use `prop` for solid furniture, `decor` for non-solid objects, `lamp` for a lit prop, and `panel` or `plaster` for surfaces. The first three create both the fixture and `<id>.model`. For multiple parts, use `model` for individual entities and list their ids in a `kind: "fixture"` descriptor (see `table.chess`).
+
+Example variant of the existing floor lamp and its placement on a room wall:
+
+```jsonc
+// In descriptors
+{ "id": "lamp.reading", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl",
+  "offset": [0, 33.6, 11], "light": { "brightness": 60 } }
+// In the wall's fixtures
+{ "fixture": "lamp.reading", "x": 80, "y": 0 }
+```
+
+Override only what differs. Objects merge by key, so brightness keeps the inherited color and falloff. Arrays such as `offset` replace the whole value. For repeated defaults, add a named entry under `"templates"` without an id. It can itself inherit via `"use"`. Keep placement in the map and model alignment in the descriptor. Check the room with `--see` and `--shot --plain` for clipping, orientation and light.
 
 ## Numbers
 
@@ -40,7 +58,7 @@ The first call takes about 4 s, later ones under 3. The game it uses is the pack
 | a lamp | `fixtures` of a wall or ceiling |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
-| what a thing is made of, or its speed | `entities/<name>.json` |
+| model, material, light or speed | the map's local descriptor, shared catalog entry or existing `entities/<name>.json` |
 
 Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, and to fill a given size `window.tilting.sash`, `window.tilting.narrow.sash`, `window.tilting.station.sash`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
 
