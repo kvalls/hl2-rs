@@ -1,0 +1,71 @@
+---
+name: hl2-map-ext
+description: Edits HL2-RS map extension files (plugins/hl2-map-extensions/maps/*_ext.jsonc - facades, doors, windows, rooms, stairs, lamps, brush edits) and checks them with one command in a hidden game. Use when asked to add, move, resize, restyle or remove something in a map extension. Not for changing the plugin's Rust code.
+---
+
+# Map extension edits
+
+Edit the file, check it with one command, look at one picture. This page is enough for most edits: do not read the plugin's source, `docs/plugins.md` or `docs/DESIGN.md` for them.
+
+## Steps
+
+1. Read only the part you change: `grep -n '_id"\|"opening"' <file>`, then those lines. For the keys of one thing, read its part of the REFERENCE comment at the end of `maps/d1_trainstation_02_ext.jsonc`: `grep -n -A12 "door.hinged  " <file>`.
+2. Make every change of the request in one go. Keep the player's comments and layout.
+3. `python3 .agents/skills/hl2-map-ext/scripts/map_check.py --see <place>...` loads the file in a hidden game of its own and prints errors, what changed and what stands at each place. Fix what it names; repeat.
+4. When the text is right, run it once more with `--shot` and open one picture, the one that shows the change. `--plain` leaves out the orange outline and its panel, to judge looks.
+5. `--stop` when done. A player with the map open sees the change with `map_ext reload` in their own console.
+
+A place is a `facade_id` (from the street), `facade_id.N` (its opening N, from 0), a `room_id`, or an eye `x,y,z,yaw,pitch`. The check prints each place's eye numbers: change them for another angle. `--do "<console command>"` runs first and may be repeated, such as `--do "ent_fire main_1 Open"`. Another file: name it before the options. Outside a checkout's `maps/` folder it needs the `entities/` folder beside.
+
+The first call takes about 4 s, later ones under 3. The game it uses is the packaged one, so after a change to the plugin's Rust code build first.
+
+## Numbers
+
+- Units are map units, z is up. A player is 32 wide and 72 high, the eye 64 up, a step at most 18, a storey here 128.
+- `corner`, `min`, `max`, `origin` are map coordinates. On a wall `x` and `y` start at its bottom left corner as you face it, a facade from the street, a room's wall from inside. On a floor or ceiling they start at the room's `min`.
+- A door's or window's `x`, `y` are its bottom left corner; a lamp's are its middle.
+- `facing`: 0 is +x, 90 +y, 180 -x, 270 -y. Seen from the street, right is +y for 0, -x for 90, -y for 180, +x for 270.
+- `x` on a wall from a map coordinate: how far it is from the left corner. The facade `main` (corner y -912, facing 0) has map y -868 at `x` 44.
+- `depth` goes from the face it is listed on to the middle of the door or window.
+
+## Where things go
+
+| To change | Edit |
+|---|---|
+| a door or window onto the street | the facade's `openings`, with `to` the room behind |
+| a door between two rooms | the wall of one of them, once |
+| what a room's walls, floor, ceiling are made of | `style` of the room, storey or building, or `panel` of one surface |
+| stairs outside | `stairs` of the facade's opening; they follow the door |
+| stairs or a ladder inside | `links` of the lower room |
+| a lamp | `fixtures` of a wall or ceiling |
+| a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
+| the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
+| what a thing is made of, or its speed | `entities/<name>.json` |
+
+Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, and to fill a given size `window.tilting.sash`, `window.tilting.narrow.sash`, `window.tilting.station.sash`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
+
+## Recipes
+
+```jsonc
+// A window in a facade, 34 x 97 at 47 from the left and 138 up, that tilts 10 degrees into the room:
+{ "opening": "window.tilting.narrow.sash", "x": 47, "y": 138, "width": 34, "height": 97, "depth": 5, "turn": 10, "to": "side2" }
+// A door that opens away from whoever uses it:
+{ "opening": "door.hinged", "x": 44, "y": 64, "to": "hall", "hinge": "left", "opens": "both" }
+// A room; its wall towards the facade stands where the facade ends, whatever min and max say:
+{ "room_id": "store", "min": [-3424, -1180], "max": [-3104, -936], "wall_max_y": { "openings": [{ "opening": "door.sliding", "x": 88, "to": "hall" }] } }
+// Other paving: the brush is named by the bounds that brush_find gives:
+{ "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "concrete/concretefloor019a" }
+```
+
+A new facade: `--see x,y,z,yaw,pitch --do "setpos ..." --do "setang ..." --do "map_ext wall"` in front of the wall measures it and prints a building to paste (`setpos` takes the feet, 64 under the eye).
+
+## Reading the answer
+
+- `keeping the previous set`: the file was refused; the path before it says where (`station_west/facades/main/openings/2`).
+- `VMT absent`: that material is not installed. `--do "brush_materials <part of a name>"` lists those that are. After `loading the map again` (water and two-layer materials need that) missing materials are not named: look.
+- `nothing differs`: the file is as it was loaded last, or the wrong file was edited.
+- `in view` counts the brushes each part of the file made. Doors, glass and lamps are entities and not among them: use the picture.
+
+## Before a commit
+
+`cargo test --locked -p hl2-map-extensions`. New keys or names also go into the REFERENCE comment. Never commit the player's own uncommitted edits of a map file unasked.

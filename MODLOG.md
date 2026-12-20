@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — One-command check and one-page guide for map extension edits
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New skill `hl2-map-ext` (`.agents/skills/hl2-map-ext/`): `SKILL.md`, a page on editing a map file, and `scripts/map_check.py`, which loads the file in a hidden game of its own, prints errors, what changed and what stands at a named facade, opening or room, and takes a 960 x 540 picture on request. No Rust code changed.
+- Why — Owner request: an edit took several commands, long logs and pictures from guessed positions, all of which an assistant pays for.
+- Tested how — Unit tests (`scripts/checks/test_map_check.py`, no game). With the packaged game on d1_trainstation_02: the station file; an unknown room, a syntax error, a missing material, a window moved, a water brush (the whole map loads again); six places; console commands before a look; stop leaves the player's own game alone.
+- Result — First call with six places and pictures 10.6 s; a check without a place 0.7 s when nothing differs; a load of an edit 2 to 3.5 s.
+- Still broken or **not tested** — After a whole map load the console does not name missing materials. Windows and Linux.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Doors and windows that open in, out or both ways; station window and stair plank
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); first draft of the edits by OpenCode with `deepseek-v4.1-flash-free`.
