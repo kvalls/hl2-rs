@@ -1,4 +1,4 @@
-//! Typed `say_context` lines, and chat mode, which starts each new console line with `say_context `.
+//! Console prefixes for plain chat and snapshots.
 //! What follows it is sent as typed, before command tokenization, and stays out of the saved
 //! history; a line with the `say_context ` erased is a command.
 use crate::messages;
@@ -6,28 +6,31 @@ use hl2_ui::console::Console;
 use hl2_ui::extensions::{Extensions, LocalSubmit};
 
 const OWNER: &str = "hl2-debug";
-/// Holds the same route while chat mode is on, so the mode needs no state of its own.
-const CHAT_OWNER: &str = "hl2-debug chat mode";
-const PREFILL: &str = "say_context ";
+const MODES: [(&str, &str); 3] = [
+    (OWNER, ""),
+    ("hl2-debug plain chat", "say "),
+    ("hl2-debug snapshot chat", "say_context "),
+];
 
 pub(super) fn install(extensions: &mut Extensions) -> Result<(), String> {
     extensions.set_local_submit(OWNER, Some(route as LocalSubmit))
 }
 
-pub(super) fn configure(console: &mut Console, enabled: Option<bool>) -> Result<(), String> {
-    let owner = |on: bool| if on { CHAT_OWNER } else { OWNER };
-    let on = console.extensions.has_local_submit(CHAT_OWNER);
-    if let Some(enabled) = enabled {
-        console.extensions.set_local_submit(owner(on), None)?;
-        let handler = Some(route as LocalSubmit);
+pub(super) fn configure(console: &mut Console, mode: Option<usize>) -> Result<(), String> {
+    let current = MODES
+        .iter()
+        .position(|(owner, _)| console.extensions.has_local_submit(owner))
+        .ok_or("missing local chat handler")?;
+    let selected = mode.unwrap_or(current);
+    if mode.is_some() {
+        let &(owner, prefix) = MODES.get(selected).ok_or("invalid chat mode")?;
         console
             .extensions
-            .set_local_submit(owner(enabled), handler)?;
-        let prefill = if enabled { PREFILL } else { "" };
-        console.shell.panel.editor.set_prefill(prefill);
+            .set_local_submit(MODES[current].0, None)?;
+        console.extensions.set_local_submit(owner, Some(route))?;
+        console.shell.panel.editor.set_prefill(prefix);
     }
-    let enabled = u8::from(console.extensions.has_local_submit(CHAT_OWNER));
-    console.log(format!("chat_mode = {enabled}"));
+    console.log(format!("chat_mode = {selected}"));
     Ok(())
 }
 
@@ -62,7 +65,7 @@ mod tests {
     #[test]
     fn chat_mode_sends_messages_as_typed_and_runs_the_rest() {
         let mut console = console();
-        console.submit_local("chat_mode 1");
+        console.submit_local("chat_mode 2");
         assert_eq!(console.shell.panel.editor.text(), "say_context ");
         console.submit_local(r#"say_context it's 'this'; "here""#);
         assert_eq!(sent(&mut console), [message(r#"it's 'this'; "here""#)]);
@@ -82,7 +85,7 @@ mod tests {
     /// `say` is retail's in either mode.
     #[test]
     fn say_is_untouched() {
-        for mode in ["chat_mode 0", "chat_mode 1"] {
+        for mode in ["chat_mode 0", "chat_mode 1", "chat_mode 2"] {
             let mut console = console();
             console.submit_local(mode);
             console.shell.panel.keep_printed(true);
@@ -104,6 +107,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn switching_prefix_preserves_a_draft_and_rejects_invalid_modes() {
+        let mut console = console();
+        console.submit("chat_mode 1");
+        assert_eq!(console.shell.panel.editor.text(), "say ");
+        console.shell.panel.editor.insert("draft");
+        console.submit("chat_mode 2");
+        assert_eq!(console.shell.panel.editor.text(), "say draft");
+        console.submit("chat_mode 3");
+        console.submit("chat_mode");
+        assert_eq!(
+            console.shell.panel.output.back().unwrap().text,
+            "chat_mode = 2"
+        );
+    }
+
+    #[test]
+    fn bound_commands_open_with_an_unsent_prefix() {
+        let mut console = console();
+        for (mode, prefix) in [(1, "say "), (2, "say_context ")] {
+            let command = format!("chat_mode {mode}; showconsole");
+            console.submit(&format!(r#"bind F7 "{command}""#));
+            assert_eq!(console.config.keys[&command], "F7");
+            console.execute(&command);
+            assert!(console.console_open());
+            assert_eq!(console.shell.panel.editor.text(), prefix);
+            assert!(sent(&mut console).is_empty());
+            console.submit("hideconsole");
+        }
+    }
+
     /// Typed through the panel: a message goes after the prefill, a command after erasing it.
     #[test]
     fn each_line_starts_with_say_context_and_messages_are_not_saved() {
@@ -117,7 +151,7 @@ mod tests {
                 ..Default::default()
             });
         };
-        enter(&mut console, "chat_mode 1");
+        enter(&mut console, "chat_mode 2");
         enter(&mut console, "hello there");
         assert_eq!(sent(&mut console), [message("hello there")]);
         assert_eq!(console.shell.panel.editor.text(), "say_context ");
@@ -126,7 +160,7 @@ mod tests {
         enter(&mut console, "echo hello");
         assert_eq!(
             console.take_changed_history().unwrap(),
-            ["chat_mode 1", "chat_mode 0", "echo hello"],
+            ["chat_mode 2", "chat_mode 0", "echo hello"],
             "a message is not saved"
         );
     }

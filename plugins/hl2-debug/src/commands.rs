@@ -160,7 +160,7 @@ pub trait Host: Context {
     fn set_background_opacity(&mut self, opacity: u8);
     fn focus_background(&mut self);
     fn agent_status(&mut self, speaker: &str, status: AgentStatus) -> Option<String>;
-    fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String>;
+    fn chat_mode(&mut self, mode: Option<usize>) -> Result<(), String>;
     fn named_remote_chat(&mut self, speaker: &str, text: &str) -> bool;
     /// Show the main menu over whatever runs.
     fn show_main_menu(&mut self);
@@ -343,8 +343,8 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
         command(
             "chat_mode",
-            "chat_mode <0|1>: start each console line with \"say_context \"; erase it to enter a command",
-            &[Arg::Values(&["0", "1"])],
+            "chat_mode <0|1|2>: no prefix, say, or say_context",
+            &[Arg::Values(CHAT_MODES)],
             chat_mode,
         ),
         named_chat_spec::<C>(),
@@ -570,14 +570,20 @@ fn mainmenu<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcom
     Ok(None)
 }
 
+const CHAT_MODES: &[&str] = &["0", "1", "2"];
+
 fn chat_mode<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
-    let enabled = match args {
+    let mode = match args {
         [] => None,
-        [value] if value == "0" => Some(false),
-        [value] if value == "1" => Some(true),
+        [value] => Some(
+            CHAT_MODES
+                .iter()
+                .position(|&item| item == value)
+                .ok_or_else(|| spec.usage())?,
+        ),
         _ => return Err(spec.usage()),
     };
-    console.chat_mode(enabled)?;
+    console.chat_mode(mode)?;
     Ok(None)
 }
 
@@ -722,8 +728,8 @@ impl Host for hl2_ui::console::Console {
     fn set_background_opacity(&mut self, opacity: u8) {
         self.presentation.background_opacity = Some(opacity);
     }
-    fn chat_mode(&mut self, enabled: Option<bool>) -> Result<(), String> {
-        crate::chat_mode::configure(self, enabled)
+    fn chat_mode(&mut self, mode: Option<usize>) -> Result<(), String> {
+        crate::chat_mode::configure(self, mode)
     }
     fn named_remote_chat(&mut self, speaker: &str, text: &str) -> bool {
         if !self.remote.from_rcon || !crate::agent::valid_speaker(speaker) {

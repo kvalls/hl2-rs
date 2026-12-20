@@ -1,5 +1,10 @@
 # STATUS
 
+Chat shortcuts (2026-12-20): The macOS release accepted `chat_mode 1` (plain)
+and the session greeting selected 2 (snapshot). Six chat tests cover the
+prefixes, draft preservation and binding commands. Physical keys and Windows
+**not tested**. See README for example binds.
+
 ## Independent work first
 
 [O49](docs/optimization-backlog.md#work-order-by-dependency): map installs fell from

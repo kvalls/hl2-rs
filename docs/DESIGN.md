@@ -511,7 +511,7 @@ message. `say` stays as it is.
 
 - **Command.** `say_context` from a bound key or RCON takes the ordinary command path. A typed line
   goes through the plugin's local-submit route, which keeps quotes and semicolons and keeps the
-  line out of the saved history. `chat_mode` only sets the prefill (`say_context `). Without text
+  line out of the saved history. `chat_mode` sets the prefill (0 empty, 1 `say `, 2 `say_context `). Without text
   the spot is marked.
 - **One moment.** A small second runtime extension queues the message. A system in `PostUpdate`,
   after transform propagation, takes it: the camera about to draw this frame, entity poses and

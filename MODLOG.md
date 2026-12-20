@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Plain chat and snapshot shortcuts
+
+- Agent/model: Codex gpt-6.3-astra.
+- Changed: `chat_mode 1` prefills `say `, 2 prefills `say_context `, 0 clears the prefix. Session greetings select 2.
+- Why: Choose whether a message includes the view before typing it.
+- Tested how: macOS debug plugin chat tests with Bevy, session helper suite, strict Clippy, plugin selection checks and a packaged restart.
+- Result: Six chat tests and 31 helper tests passed. The game confirmed mode 1 and the greeting restored 2.
+- Still broken or not tested: Physical shortcuts and Windows **not tested**.
+- Next: Try the README binds during play.
+
 ## 2026-12-20 — A brush of a map extension may shine by itself
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

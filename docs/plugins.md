@@ -82,8 +82,8 @@ Ordinary motion blur, flight, spawning, camera behavior and simulation mechanism
 ### Local chat mode
 
 Ordinary launches start with `chat_mode 0`. The `hl2-session` greeting helper
-enables it immediately before announcing the connection. While it is on, each new console line starts with `say_context `:
-type a message after it, or erase it to enter a command, `chat_mode 0` included.
+selects mode 2 before announcing the connection. Mode 1 prefills `say ` for text alone. Mode 2 prefills `say_context ` for snapshots.
+Type a message after it, or erase it to enter a command, `chat_mode 0` included.
 The message is sent as typed, quotes and semicolons too, with a snapshot of what the player
 sees (docs/non-retail-features.md, "Messages with a snapshot").
 Ordinary `say` is retail's and sends the text alone.
