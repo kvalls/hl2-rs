@@ -5,6 +5,9 @@
 {
   "game": "hl2",
   "map": "d1_trainstation_02",
+  "descriptors": [
+    { "id": "table.plain", "kind": "fixture", "entities": ["table.chess.model"] }
+  ],
   "remove_static_props": [
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
@@ -29,7 +32,11 @@
             // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
             // "hinge" and "turn", the edge a door or window
             // turns about and how far, and "windows", the glass in it.
-            { "opening": "door.hinged", "x": 44, "y": 64, "width": 40, "height": 111, "depth": 2.25, "to": "hall",
+            {
+              "opening": "door.hinged", 
+              "x": 44, "y": 64, "width": 40, "height": 111, "depth": 2.25,
+              "opens": "both",
+              "to": "hall",
               // In place of the two boards painted on the door.
               "windows": [
                 { "x": 5.6, "y": 45.3, "width": 28.5, "height": 30.6, "glass": "glass.frosted" },
@@ -46,7 +53,9 @@
             },
             {
               // As the window painted there, its bars with the paint of the original.
-              "opening": "window.tilting.station.sash", "x": 44, "y": 199.5, "width": 40, "height": 103.5, "depth": 5, "to": "front",
+              "opening": "window.tilting.station.sash", 
+              "x": 44, "y": 199.5, "width": 40, "height": 103.5, "depth": 5, 
+              "to": "front",
               "windows": [
                 { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
                 { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
@@ -54,7 +63,11 @@
                 { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
               ]
             },
-            { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, "to": "attic" }
+            { 
+              "opening": "glass.window", 
+              "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, 
+              "to": "attic" 
+            }
           ]
         },
         {
@@ -65,15 +78,44 @@
           "height": 256,
           // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
-            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, "turn": 10, "to": "side2" },
+            { 
+              "opening": "window.tilting.narrow.sash", 
+              "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, 
+              "turn": 10, 
+              "to": "side2" 
+            },
             {
               // As the window painted there, in frosted glass, its bars with the paint of the original.
-              "opening": "window.tilting.station.sash", "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, "to": "side1",
+              "opening": "window.tilting.station.sash", 
+              "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, 
+              "to": "side1",
               "windows": [
                 { "x": 2, "y": 2, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
                 { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
                 { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted", "angle": 90 },
                 { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted", "angle": 90 }
+              ]
+            }
+          ]
+        },
+        {
+          // The next bay to the left of "side".
+          "facade_id": "side_left",
+          "corner": [-3088, -1184, 64],
+          "facing": 0,
+          "width": 128,
+          "height": 256,
+          "openings": [
+            {
+              // As the window painted there, its bars with the paint of the original.
+              "opening": "window.tilting.station.sash", 
+              "x": 44, "y": 135.5, "width": 40, "height": 103.5, "depth": 5, 
+              "to": "side2",
+              "windows": [
+                { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
+                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
+                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6 },
+                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
               ]
             }
           ]
@@ -87,7 +129,13 @@
           "height": 128,
           "thickness": 32,
           "openings": [
-            { "opening": "door.hinged", "x": 160, "width": 48, "height": 108, "depth": 4, "hinge": "right", "to": "hall" }
+            {
+              "opening": "door.hinged",
+              "x": 160, "width": 48, "height": 108, "depth": 4,
+              "hinge": "right",
+              "opens": "both",
+              "to": "hall"
+            }
           ]
         }
       ],
@@ -105,18 +153,42 @@
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
                 "openings": [{ "opening": "door.sliding", "x": 88, "to": "side1" }],
-                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }, { "fixture": "couch", "x": 290, "y": 0 }]
               },
+              "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "glow.screen", "x": 60, "y": 76 }] },
               // On a floor or ceiling, x and y start at the room's "min".
               "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
             {
               "room_id": "side1",
-              "min": [-3424, -1120],
+              "min": [-3324, -1064],
               "max": [-3104, -936],
               "style": { "walls": "wall.indoor.tile" },
-              "ceiling": { "panel": "ceiling.plaster" },
-              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 154, "y": 80 }] }
+              "floor": { "panel": "floor.tile", "fixtures": [{ "fixture": "bathtub", "x": 52, "y": 15 }, { "fixture": "toilet.skibidi", "x": 207, "y": 20 }] },
+              "ceiling": { "panel": "ceiling.plaster.worn" },
+              "wall_min_x": {
+                "openings": [{
+                  "opening": "door.hinged",
+                  "x": 72,
+                  "hinge": "right",
+                  "opens": "both",
+                  "to": "sauna",
+                  "windows": [{ "x": 7, "y": 43, "width": 34, "height": 56, "glass": "glass.frosted" }]
+                }]
+              },
+              "wall_min_y": { "fixtures": [{ "fixture": "washing.machine", "x": 76, "y": 0 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 64, "y": 80 }, { "fixture": "sink.pedestal", "x": 179, "y": 22.8 }] }
+            },
+            {
+              "room_id": "sauna",
+              "min": [-3488, -1064],
+              "max": [-3332, -936],
+              "style": { "walls": "wall.indoor.wood", "ceiling": "floor.wood.planks" },
+              "floor": { "panel": "floor.wood.planks", "fixtures": [{ "fixture": "stove.sauna", "x": 15, "y": 104 }, { "fixture": "bucket", "x": 66, "y": 114 }] },
+              "wall_max_x": { "fixtures": [{ "fixture": "lamp.wall.cage.dim", "x": 68, "y": 86 }] },
+              "wall_min_x": { "fixtures": [{ "fixture": "doll.hula", "x": 12, "y": 48 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "clock.wall", "x": 79, "y": 93 }] }
             }
           ]
         },
@@ -129,14 +201,21 @@
               "room_id": "front",
               "min": [-3424, -928],
               "max": [-3088, -768],
+              "style": { "walls": "wall.indoor.plaster.faded" },
               "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 82, "to": "side2" }] },
               "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
             },
             {
               "room_id": "side2",
-              "min": [-3424, -1120],
+              "min": [-3424, -1180],
               "max": [-3104, -936],
-              "ceiling": { "panel": "ceiling.metal", "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+              "style": { "walls": "wall.indoor.plaster.wallpaper" },
+              "ceiling": { "panel": "ceiling.metal", "fixtures": [{ "fixture": "lamp.ceiling.dome" }] },
+              // Furniture on a wall faces into the room.
+              "floor": { "fixtures": [{ "fixture": "table.plain", "x": 82, "y": 122 }] },
+              "wall_min_x": { "fixtures": [{ "fixture": "couch", "x": 122, "y": 0 }, { "fixture": "lamp.floor", "x": 18, "y": 0 }, { "fixture": "picture", "x": 122, "y": 80 }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "armchair", "x": 232, "y": 0 }, { "fixture": "shelf", "x": 160, "y": 0 }, { "fixture": "drawers", "x": 95, "y": 0 }] },
+              "wall_max_x": { "fixtures": [{ "fixture": "tv", "x": 118, "y": 0 }] }
             }
           ]
         },
@@ -154,13 +233,113 @@
           ]
         }
       ]
+    },
+    {
+      "building_id": "square_entry",
+      "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "square_door", "corner": [0, 64, 0], "facing": 180,
+        "width": 128, "height": 256, "thickness": 20,
+        "openings": [
+          { "opening": "door.hinged", "x": 32, "y": 0, "width": 64, "height": 112, "depth": 5,
+            "hinge": "left", "opens": "both", "to": "entry_hall" }
+        ]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.tile", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "street", "z": [0, 120], "rooms": [{
+          "room_id": "entry_hall", "min": [20, -64], "max": [404, 64],
+          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "x": 52, "y": 64 }] },
+          "links": [{ "link_id": "up", "link": "stairs.wood", "x": 104, "y": 64, "yaw": 0 }]
+        }] },
+        { "storey_id": "flats", "z": [128, 248], "rooms": [{
+          "room_id": "entry_landing", "min": [20, -64], "max": [404, 64],
+          "style": { "floor": "floor.wood" },
+          "partitions": [
+            { "from": [348, 0], "to": [384, 36], "panel": "wall.indoor.plaster.twotone" },
+            { "from": [384, 92], "to": [348, 128], "panel": "wall.indoor.plaster.twotone" }
+          ],
+          "ceiling": { "fixtures": [
+            { "fixture": "lamp.ceiling.dome", "x": 306, "y": 64 },
+            { "fixture": "lamp.ceiling.dome", "x": 82, "y": 64 }
+          ] }
+        }] }
+      ]
+    },
+    {
+      "building_id": "square_window",
+      "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
+        "width": 132, "height": 128, "thickness": 24,
+        "openings": [
+          { "opening": "glass.window", "x": 50, "y": 32, "width": 64, "height": 80,
+            "arch": { "rise": 12, "panel": "trim.station" }, "depth": 4, "to": "window_room" }
+        ]
+      }],
+      "storeys": [
+        { "storey_id": "mezzanine", "z": [64, 184], "rooms": [{
+          "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
+          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+        }] }
+      ]
+    },
+    {
+      "building_id": "square_bay",
+      "kit": "room.basic",
+      "pose": [-1040, -1296, 22.5],
+      "facades": [{
+        "facade_id": "bay_arch", "corner": [-96, 56, 64], "facing": 180,
+        "width": 112, "height": 128, "thickness": 28,
+        "openings": [
+          { "opening": "glass.window", "x": 25, "y": 32, "width": 62, "height": 80,
+            "depth": 10, "arch": { "rise": 12, "panel": "trim.station" }, "to": "bay_room" }
+        ]
+      }],
+      "storeys": [{
+        "storey_id": "bay", "z": [64, 184],
+        "rooms": [{
+          "room_id": "bay_room", "min": [-68, -56], "max": [60, 56],
+          "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster" },
+          "partitions": [
+            { "from": [0, 21], "to": [24, 0], "panel": "wall.indoor.plaster" },
+            { "from": [104, 0], "to": [128, 24], "panel": "wall.indoor.plaster" },
+            { "from": [128, 88], "to": [104, 112], "panel": "wall.indoor.plaster" },
+            { "from": [24, 112], "to": [0, 91], "panel": "wall.indoor.plaster" }
+          ],
+          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+        }]
+      }]
     }
   ],
   "brushes": [
     // The pavement goes on to the station wall at the hall door: the flower bed is parted there by a cut under
     // it, so the near part keeps its baked light, and painted.
     { "op": "cut", "brush": [[-3072, -1280, -16], [-2944, -768, 0]], "hole": [[-3072, -1024, -16], [-2944, -768, -15]], "material": "tools/toolsnodraw" },
-    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73" }
+    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73" },
+    // The plasma TV on the hall's wall: a thin black box with a picture in front.
+    { "op": "add", "min": [-3482, -771, 109], "max": [-3374, -768, 172], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3480, -771.5, 111], "max": [-3376, -771, 170], "material": "tools/toolsblack", "sides": { "-y": "vgui/appchooser/background_hl2_widescreen" }, "glow": { "-y": 0.6 }, "texture": { "repeat": 104, "offset": [48, 92] } },
+    // The hands of the sauna's clock: three o'clock.
+    { "op": "add", "min": [-3409.2, -937.5, 156.6], "max": [-3408.8, -937.3, 162.4], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3409.4, -937.5, 156.75], "max": [-3405.2, -937.3, 157.25], "material": "tools/toolsblack" },
+    // The thermometer beside it: a board, its scale, the marks and the red column.
+    { "op": "add", "min": [-3388.5, -936.6, 148.5], "max": [-3383.5, -936, 165.5], "material": "wood/woodwall009a", "texture": { "repeat": 64 } },
+    { "op": "add", "min": [-3387.6, -936.8, 150], "max": [-3384.4, -936.6, 164.5], "material": "plaster/plasterwall034a", "texture": { "repeat": 64 } },
+    { "op": "add", "min": [-3385.6, -936.9, 153], "max": [-3384.7, -936.8, 153.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3385.6, -936.9, 155], "max": [-3384.7, -936.8, 155.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3385.6, -936.9, 157], "max": [-3384.7, -936.8, 157.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3385.6, -936.9, 159], "max": [-3384.7, -936.8, 159.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3385.6, -936.9, 161], "max": [-3384.7, -936.8, 161.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3385.6, -936.9, 163], "max": [-3384.7, -936.8, 163.2], "material": "tools/toolsblack" },
+    { "op": "add", "min": [-3386.2, -937, 151.5], "max": [-3385.8, -936.8, 161], "material": "effects/red" },
+    { "op": "add", "min": [-3386.6, -937.1, 150.4], "max": [-3385.4, -936.8, 151.6], "material": "effects/red" },
+    // Sauna benches: three solid steps along the wall away from the hall, the highest at the wall.
+    { "op": "add", "min": [-3488, -1024, 64], "max": [-3332, -1004, 80], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } },
+    { "op": "add", "min": [-3488, -1044, 64], "max": [-3332, -1024, 96], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } },
+    { "op": "add", "min": [-3488, -1064, 64], "max": [-3332, -1044, 112], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } }
   ]
 }
 
@@ -204,6 +383,9 @@
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90
       "opens"   "in"; which way: "in" to the room that lists it (on a facade, the room behind it), "out" the other way, or "both", away from whoever opens it
+      "arch"    none; a fixed arched window: { "rise": required, "panel": required }: the hole's top
+                follows an arch `rise` high over the middle, lined with the panel's trim, with
+                3 x 3 panes whose upper row follows it (a glass opening, with no leaf)
     Keys of what slides or turns:
       "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)
@@ -223,30 +405,31 @@
     A sliding door needs wall beside it, on the side it slides to, that hides the whole leaf.
     Glass and windows break; "ent_fire <name> Break" does it from the console.
 
-  LAMPS ("fixtures" of a floor, ceiling or wall)
+  LAMPS AND FURNITURE ("fixtures" of a floor, ceiling or wall; on a wall they face into the room)
     lamp.ceiling.dome    for ceilings
     lamp.wall.cage       for walls
-    armchair    for walls
-    bathtub    for floors
-    bench.station    for walls
-    bucket    for floors
-    clock.wall    for walls
-    couch    for walls
-    doll.hula    for walls
-    drawers    for walls
-    glow.screen    for walls
-    heater    for walls
-    lamp.floor    for walls
-    lamp.wall.cage.dim    for walls
-    picture    for walls
-    shelf    for walls
-    sink.pedestal    for walls
-    stove.sauna    for floors
-    suitcase    for walls
-    table.chess    for floors
-    toilet.skibidi    for floors
-    tv    for walls
-    washing.machine    for walls
+    lamp.wall.cage.dim   for walls, dim and warm
+    stove.sauna          for floors: an iron stove with a weak fire glow; 15 from the wall behind it
+    bathtub              for floors, its taps to the lower x; 52 from the wall behind them, 15 from the one beside it
+    toilet.skibidi       for floors, its back to the higher x; 13 from the wall behind it
+    table.chess          for floors
+    table.plain          for floors, without the board
+    bucket               for floors
+    sink.pedestal        for walls, with a tap; "y" 22.8 stands it on the floor
+    picture              for walls
+    clock.wall           for walls; it has no hands of its own
+    doll.hula            for walls; "y" is what it stands on
+    glow.screen          for walls: the light of a screen, nothing else
+    lamp.floor           for walls; "y" 0 stands it on the floor
+    couch                for walls; "y" 0 stands it on the floor
+    armchair             for walls; "y" 0 stands it on the floor
+    shelf                for walls; "y" 0 stands it on the floor
+    drawers              for walls; "y" 0 stands it on the floor, a radio on them
+    tv                   for walls; "y" 0 stands it on the floor, on a low table
+    washing.machine      for walls; "y" 0 stands it on the floor
+    heater               for walls; "y" 0 stands it on the floor
+    bench.station        for walls; "y" 0 stands it on the floor
+    suitcase             for walls; "y" 0 stands it on the floor
       "x", "y"   the middle of the surface; give both or neither
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
@@ -265,7 +448,10 @@
       wall.plaster         wall.indoor.plaster   wall.indoor.tile      wall.indoor.wood
       wall.outdoor.brick   wall.outdoor.metal    wall.outdoor.siding   wall.outdoor.stone
       floor.wood           ceiling.plaster
-      ceiling.plaster.worn   floor.tile   wall.indoor.plaster.faded   wall.indoor.plaster.twotone   wall.indoor.plaster.wallpaper
+      floor.tile           ceiling.plaster.worn
+      wall.indoor.plaster.twotone (yellow over green, for a storey from z 64, 192, 320...)
+      wall.indoor.plaster.wallpaper (with a skirting board, for the same storeys)
+      wall.indoor.plaster.faded (yellow over pale green, with a skirting board, for the same storeys)
     with thickness 0 (on a wall, give it a "thickness"):
       floor.wood.planks    floor.metal    ceiling.wood    ceiling.metal    reveal.concrete
     with thickness 1, made for frames:
@@ -275,6 +461,8 @@
     "building_id"   required
     "kit"           required; room.basic is the only one: walls wall.plaster, floor floor.wood,
                     ceiling ceiling.plaster, sides of holes reveal.concrete
+    "pose"          none: [x, y, yaw] of the building's own coordinates in the map, yaw in degrees
+                    about z; its rooms, facades, fixtures and stairs are placed and turned by it
     "style"         the kit's; a storey's "style" goes over it, then a room's, then a surface's "panel"
       "walls", "floor", "ceiling"   a panel
       "thickness"                   the wall panel's own
@@ -294,13 +482,15 @@
         "floor", "ceiling"        { "panel": the style's, "fixtures": none }
         "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"
                                   { "panel": the style's, "thickness": the style's, "openings": none, "fixtures": none }
+        "partitions"              none: [{ "from": [x, y], "to": [x, y], "panel" }], walls inside the room from
+                                  one point of its footprint to another, at any angle, floor to ceiling
         "links"                   none
 
   THE MAP ITSELF (keys beside "buildings"; all none by default)
     "name"                  none; a second file for the same map needs one, and is then maps/<map>_<name>
     "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
     "brushes"               changes to the map's own brushes, in order; "brush" is [min, max] of an existing one
-      { "op": "add", "min": required, "max": required, "material": required, "sides": none or { "+z": "a/material" }, "texture": T }
+      { "op": "add", "min": required, "max": required, "material": required, "sides": none or { "+z": "a/material" }, "texture": T, "glow": none or { "+z": 0.6 } }
       { "op": "remove", "brush": required }
       { "op": "reshape", "brush": required, "min": required, "max": required, "texture": each face's own }
       { "op": "cut", "brush": required, "hole": [min, max], "material": required, "texture": T }
