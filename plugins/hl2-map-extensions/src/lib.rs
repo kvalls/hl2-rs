@@ -371,7 +371,8 @@ impl Library {
         for file in files {
             self.source_of(file).hash(&mut made);
             let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
-            let before = bake::Before::new(world, reshapes);
+            let mut before = bake::Before::new(world, reshapes);
+            before.glows = file.brushes.iter().flat_map(Edit::glows).collect();
             let (edits, uncut, leaves) = compose::apply(file, &self.catalog, world);
             applied.edits += edits;
             applied.problems.extend(uncut);

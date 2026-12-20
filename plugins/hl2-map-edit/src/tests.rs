@@ -786,6 +786,7 @@ fn changed_ground_is_bare() {
         material: "stone/a".into(),
         sides: Default::default(),
         texture: Default::default(),
+        glow: Default::default(),
     });
     assert!(bare(&step, grass) && !bare(&step, Vec3::new(16., 16., 0.)));
 }

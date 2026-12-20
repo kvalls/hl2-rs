@@ -153,6 +153,11 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         let texels = &mut light[slot.first..][..slot.texels()];
         uncover(texels, slot.luxels, buried, buried);
     }
+    for slot in slots {
+        if let Some(glow) = before.glow(&world.surfaces[slot.surface]) {
+            light[slot.first..][..slot.texels()].fill([Vec3::splat(glow); 4]);
+        }
+    }
     let plain: Vec<Vec3> = light.iter().map(|t| t[0]).collect();
     let old = relight::changed(world, (before, &props), &gather, &plain);
     Baked { new: light, old }

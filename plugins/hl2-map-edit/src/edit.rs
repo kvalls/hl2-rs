@@ -27,6 +27,10 @@ pub enum Edit {
         sides: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "is_default")]
         texture: TextureSpec,
+        /// Sides that shine by themselves, as a screen does: their light whatever falls on
+        /// them, 1 the material as it is.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        glow: BTreeMap<String, f32>,
     },
     Remove {
         brush: Bounds,
@@ -141,11 +145,15 @@ pub fn check(edit: &Edit) -> Result<(), String> {
             max,
             sides,
             texture: spec,
+            glow,
             ..
         } => {
             aabb([*min, *max])?;
-            for side in sides.keys() {
+            for side in sides.keys().chain(glow.keys()) {
                 facing(side)?;
+            }
+            if let Some((side, light)) = glow.iter().find(|(_, l)| !(l.is_finite() && **l >= 0.)) {
+                return Err(format!("glow {side} {light}: must be 0 or more"));
             }
             texture(spec)
         }
@@ -271,6 +279,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             material,
             sides,
             texture,
+            glow: _,
         } => {
             let mut all = Sides::all(material, (*texture).into());
             for (side, material) in sides {
@@ -335,6 +344,30 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
 }
 
 impl Edit {
+    /// A new box with one material on every side.
+    pub(crate) fn plain_box([min, max]: Bounds, material: &str, texture: TextureSpec) -> Self {
+        Self::Add {
+            min,
+            max,
+            material: material.to_owned(),
+            sides: BTreeMap::new(),
+            texture,
+            glow: BTreeMap::new(),
+        }
+    }
+
+    /// The sides it makes that shine by themselves: the brush, the side and its light.
+    pub fn glows(&self) -> Vec<(Aabb, Facing, f32)> {
+        let Edit::Add { min, max, glow, .. } = self else {
+            return Vec::new();
+        };
+        let brush = Aabb::from_bounds([*min, *max]);
+        let sides = glow.iter();
+        sides
+            .filter_map(|(side, light)| Some((brush, Facing::parse(side)?, *light)))
+            .collect()
+    }
+
     /// Whether it changes what is solid, and with it the light around.
     pub fn reshapes(&self) -> bool {
         !matches!(self, Edit::Paint { .. })

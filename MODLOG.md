@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — A brush of a map extension may shine by itself
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — The `add` brush edit takes `"glow"`, such as `{ "-y": 0.6 }`: the light of that side whatever falls on it, 1 the material as it is (`hl2-map-edit` `edit.rs`). The light bake of `hl2-map-extensions` writes it to all texels of the face (`bake.rs`, `Before::glow` in `bake/relight.rs`).
+- Why — Owner request: a plasma TV whose picture looks fullbright at 60%. A lamp before it lit the middle more than the corners, and a grid of small lamps washed out the walls around.
+- Tested how — Unit test: the side has its light all over and in every direction of a bumped material, the side under it has not, and a negative light or an unknown side is refused. In the hidden game on d1_trainstation_02: the picture is even from edge to edge and the room around it as dark as before.
+- Result — As above. The light is baked: nothing runs per frame, and a map without the key bakes as before.
+- Still broken or **not tested** — The face lights nothing else: what it throws into the room needs a `light`. A later edit in the same file that moves or resizes the brush leaves the glow behind. Windows and Linux.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Panels of the map extensions may shift their texture
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

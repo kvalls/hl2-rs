@@ -512,6 +512,34 @@ fn terrain_is_lit_anew_where_it_lies_and_by_its_slope() {
     assert!((light - expected).abs() < 0.03, "{light} for {expected}");
 }
 
+#[test]
+fn a_side_that_shines_by_itself_has_that_light_all_over_and_the_others_do_not() {
+    let edits = |glow: &str| {
+        format!(
+            r#"{{ "game": "hl2", "map": "m", "brushes": [{{ "op": "add", "min": [32, 32, 64],
+            "max": [96, 96, 96], "material": "a/box", "glow": {{ {glow} }} }}] }}"#
+        )
+    };
+    let mut world = open_ground(2., 0.2);
+    let extensions = crate::MapExtensions::parse(&[], &[&edits(r#""+z": 0.6"#)]).unwrap();
+    extensions.extend("hl2", "m", &mut world, &models());
+    let sides = world.surfaces.iter().filter(|s| s.material == "a/box");
+    let facing = |z: f32| move |s: &&Surface| s.vertices[0].normal.z == z;
+    let top = sides.clone().find(facing(1.)).expect("a top");
+    for p in [33., 64., 95.] {
+        let light = at(&world, top, Vec2::splat(p));
+        assert!(light.iter().all(|l| (l - 0.6).abs() < 0.01), "{light:?}");
+    }
+    let under = sides.clone().find(facing(-1.)).expect("a bottom");
+    assert!(at(&world, under, Vec2::splat(64.))[0] < 0.5);
+    for bad in [r#""+z": -1"#, r#""up": 1"#] {
+        assert!(
+            crate::MapExtensions::parse(&[], &[&edits(bad)]).is_err(),
+            "{bad}"
+        );
+    }
+}
+
 /// Faces that brush edits add and uncover get light of their own, though the file has no
 /// building, and the map's ground around follows.
 #[test]

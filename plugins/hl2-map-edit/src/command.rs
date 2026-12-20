@@ -255,13 +255,7 @@ pub fn resolve(command: &Command, world: &World, view: View) -> Result<Outcome, 
             texture,
         } => {
             let [min, max] = place(bounds, true)?;
-            Outcome::Edit(Edit::Add {
-                min,
-                max,
-                material: material.clone(),
-                sides: Default::default(),
-                texture: *texture,
-            })
+            Outcome::Edit(Edit::plain_box([min, max], material, *texture))
         }
         Command::Remove(t) => Outcome::Edit(Edit::Remove { brush: target(t)? }),
         Command::Spawn {

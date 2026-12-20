@@ -7,7 +7,7 @@ use super::page::{self, Normals, Shelf, Texel};
 use super::props::Props;
 use super::scene::{Changed, FAR, Scene, Shape};
 use super::{Gather, Handed, add, out, shine};
-use crate::geometry::Aabb;
+use crate::geometry::{Aabb, Facing};
 use glam::{Vec2, Vec3};
 use hl2_map_edit::baked;
 use modkit_core::{Brush, Lightmap, Surface, Vertex, World};
@@ -32,6 +32,8 @@ pub(crate) struct Before {
     removed: BTreeSet<usize>,
     /// How many surfaces and entities there were: those after them are added.
     pub(super) count: (usize, usize),
+    /// The sides the file makes that shine by themselves: brush, side and light.
+    pub(crate) glows: Vec<(Aabb, Facing, f32)>,
 }
 
 impl Before {
@@ -47,6 +49,7 @@ impl Before {
                 surfaces,
                 removed,
                 count,
+                glows: Vec::new(),
             },
             false => Self {
                 surfaces,
@@ -60,6 +63,21 @@ impl Before {
     /// Whether the file can not have changed any light.
     pub(crate) fn is_same(&self, world: &World) -> bool {
         self.brushes.is_empty() && self.removed(world).is_empty()
+    }
+
+    /// The light of a face that shines by itself.
+    pub(super) fn glow(&self, face: &Surface) -> Option<f32> {
+        let on = |(brush, side, _): &&(Aabb, Facing, f32)| {
+            let edge = if side.sign > 0. { brush.max } else { brush.min };
+            face.vertices.iter().all(|v| {
+                let p = v.position;
+                v.normal.dot(side.normal()) > 0.99
+                    && (p[side.axis] - edge[side.axis]).abs() < 0.01
+                    && p.cmpge(brush.min - 0.01).all()
+                    && p.cmple(brush.max + 0.01).all()
+            })
+        };
+        self.glows.iter().find(on).map(|(.., light)| *light)
     }
 
     /// The static props taken out since.
