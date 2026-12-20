@@ -944,3 +944,27 @@ fn hollow_stairs_have_a_plank_at_each_open_end() {
         assert_eq!(slanted.count(), planks);
     }
 }
+
+/// The sides of an opening have the light of the wall it is cut in, at their place along it.
+#[test]
+fn the_sides_of_an_opening_take_the_light_of_their_wall() {
+    let storeys = r#"[{ "z": [0, 250], "rooms": [{ "room_id": "room", "min": [-216, 0], "max": [-16, 128] }] }]"#;
+    let map = map_with(&format!("[{FACADE}]"), storeys);
+    let mut world = facade_world();
+    // A page of its own: the rooms' light goes into the next one, 0 here.
+    world.surfaces[0].lightmap = Some(7);
+    for v in &mut world.surfaces[0].vertices {
+        v.normal = Vec3::X;
+        v.light_uv = Vec2::new(v.position.y, v.position.z) / 256.;
+    }
+    MapExtensions::parse(PANELS, &[&map])
+        .unwrap()
+        .extend("hl2", "m", &mut world);
+    let lit = |s: &&Surface| s.lightmap == Some(7) && s.vertices[0].normal.x == 0.;
+    let sides: Vec<_> = world.surfaces.iter().filter(lit).collect();
+    assert_eq!(sides.len(), 4);
+    for v in sides.iter().flat_map(|s| &s.vertices) {
+        let there = Vec2::new(v.position.y, v.position.z) / 256.;
+        assert!(v.light_uv.distance(there) < 0.2, "{v:?}");
+    }
+}

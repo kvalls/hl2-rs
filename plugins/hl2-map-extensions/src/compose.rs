@@ -316,20 +316,18 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
     edits
 }
 
-/// The four sides of each opening through the wall's depth.
+/// The four sides of each opening through the wall's depth, in the light of the wall around it.
 fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
     let (a, b) = cut.facing.tangents();
     for &hole in &cut.holes {
         let prism = hole_box(cut, hole);
         for (axis, lo, hi) in [(a, hole.min.x, hole.max.x), (b, hole.min.y, hole.max.y)] {
-            let up = Facing { axis, sign: 1. };
-            let down = Facing { axis, sign: -1. };
-            world
-                .surfaces
-                .push(box_face(&panel.material, up, lo, prism, panel.repeat));
-            world
-                .surfaces
-                .push(box_face(&panel.material, down, hi, prism, panel.repeat));
+            for (sign, at) in [(1., lo), (-1., hi)] {
+                let facing = Facing { axis, sign };
+                let mut side = box_face(&panel.material, facing, at, prism, panel.repeat);
+                crate::leaf::light_from_map(world, &mut side, cut.facing.normal());
+                world.surfaces.push(side);
+            }
         }
     }
     cut.holes.len() * 4

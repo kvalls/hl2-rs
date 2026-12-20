@@ -366,7 +366,7 @@ pub(crate) fn lend(world: &mut World, leaves: &[Leaf]) -> Vec<(usize, usize)> {
             }
             let normal = face.vertices[0].normal;
             if leaf.street.is_some_and(|s| s.normal() == normal) {
-                light_from_map(world, &mut face);
+                light_from_map(world, &mut face, normal);
                 copy_light(&face, &mut world.brush_models[leaf.model].surfaces[i]);
             } else {
                 world.surfaces.push(face);
@@ -392,8 +392,8 @@ fn copy_light(from: &Surface, to: &mut Surface) {
     }
 }
 
-fn light_from_map(world: &World, face: &mut Surface) {
-    let normal = face.vertices[0].normal;
+/// Gives `face` the light of the nearest map face that looks along `normal`.
+pub(crate) fn light_from_map(world: &World, face: &mut Surface, normal: Vec3) {
     let corners = face.vertices.iter().map(|v| v.position);
     let (lo, hi) = corners.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
     let around = Aabb { min: lo, max: hi }.expanded(STREET_LIGHT);

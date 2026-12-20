@@ -77,6 +77,18 @@
               ]
             }
           ]
+        },
+        {
+          // The end of the station's corridor, on the other side of the hall.
+          "facade_id": "back",
+          "corner": [-3520, -688, 64],
+          "facing": 180,
+          "width": 240,
+          "height": 128,
+          "thickness": 32,
+          "openings": [
+            { "opening": "door.hinged", "x": 160, "width": 48, "height": 108, "depth": 4, "hinge": "right", "to": "hall" }
+          ]
         }
       ],
 
@@ -88,7 +100,7 @@
           "rooms": [
             {
               "room_id": "hall",
-              "min": [-3424, -928],
+              "min": [-3488, -928],
               "max": [-3088, -768],
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
@@ -96,7 +108,7 @@
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
               },
               // On a floor or ceiling, x and y start at the room's "min".
-              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 236, "y": 136, "yaw": 180, "style": "hollow" }]
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow" }]
             },
             {
               "room_id": "side1",
