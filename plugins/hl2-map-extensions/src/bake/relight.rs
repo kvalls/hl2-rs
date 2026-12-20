@@ -28,7 +28,7 @@ const PUSH: f32 = 1.;
 pub(crate) struct Before {
     brushes: Vec<Brush>,
     materials: Vec<Vec<String>>,
-    surfaces: Vec<Surface>,
+    pub(crate) surfaces: Vec<Surface>,
     removed: BTreeSet<usize>,
     /// How many surfaces and entities there were: those after them are added.
     pub(super) count: (usize, usize),
@@ -39,15 +39,17 @@ impl Before {
     pub(crate) fn new(world: &World, reshapes: bool) -> Self {
         let removed = world.removed_static_props.clone();
         let count = (world.surfaces.len(), world.entities.len());
+        let surfaces = world.surfaces.clone();
         match reshapes {
             true => Self {
                 brushes: world.brushes.clone(),
                 materials: world.brush_side_materials.clone(),
-                surfaces: world.surfaces.clone(),
+                surfaces,
                 removed,
                 count,
             },
             false => Self {
+                surfaces,
                 removed,
                 count,
                 ..Self::default()
@@ -56,7 +58,7 @@ impl Before {
     }
 
     /// Whether the file can not have changed any light.
-    pub(super) fn is_same(&self, world: &World) -> bool {
+    pub(crate) fn is_same(&self, world: &World) -> bool {
         self.brushes.is_empty() && self.removed(world).is_empty()
     }
 

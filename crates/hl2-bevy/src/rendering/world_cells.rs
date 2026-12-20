@@ -8,7 +8,7 @@ use super::{
 };
 use crate::assets::DecalLayer;
 use bevy::prelude::{Component, Resource};
-use modkit_core::Surface;
+use modkit_core::{Surface, World};
 use std::collections::{BTreeMap, BTreeSet};
 
 const CELL: f64 = 1024.;
@@ -24,6 +24,15 @@ pub(crate) enum Source {
     Overlay(u32),
 }
 
+impl Source {
+    pub(super) fn of(self, world: &World) -> Option<&Surface> {
+        match self {
+            Self::Surface(i) => world.surfaces.get(i as usize),
+            Self::Overlay(i) => world.overlays.get(i as usize),
+        }
+    }
+}
+
 /// A world batch key and its sources, in the order the install appended them.
 pub(crate) struct KeySources {
     pub(super) key: BatchKey,
@@ -31,13 +40,14 @@ pub(crate) struct KeySources {
     pub(super) sources: Vec<Source>,
 }
 
-/// Every world batch key with its sources, and each world surface's key; built with the map's
+/// Every world batch key with its sources, and each world surface's and overlay's key; built with the map's
 /// batches and inserted at install.
 #[derive(Resource, Default)]
 pub(crate) struct WorldSources {
     keys: Vec<KeySources>,
     ids: BTreeMap<BatchKey, u32>,
     of_surface: Vec<u32>,
+    of_overlay: Vec<u32>,
 }
 
 /// A world draw's batch key (its place in `WorldSources`) and cell (`None`: the key's whole
@@ -63,27 +73,34 @@ impl WorldSources {
             });
         }
         self.keys[id as usize].sources.push(source);
-        if let Source::Surface(s) = source {
-            let s = s as usize;
-            if self.of_surface.len() <= s {
-                self.of_surface.resize(s + 1, NONE);
-            }
-            self.of_surface[s] = id;
+        let (own, place) = match source {
+            Source::Surface(s) => (&mut self.of_surface, s as usize),
+            Source::Overlay(o) => (&mut self.of_overlay, o as usize),
+        };
+        if own.len() <= place {
+            own.resize(place + 1, NONE);
         }
+        own[place] = id;
     }
-    /// Gives `surface`, which an edit appended to the map as `World::surfaces[index]`, the
+    fn key_of(&self, source: Source) -> Option<u32> {
+        let key = match source {
+            Source::Surface(s) => self.of_surface.get(s as usize),
+            Source::Overlay(o) => self.of_overlay.get(o as usize),
+        };
+        key.copied().filter(|&k| k != NONE)
+    }
+    /// Gives `surface`, which an edit appended to the map as `source`, the
     /// batch key the install gives a map face: one of the map's when it has it, else a new one.
     /// `cubemap` is the sample a static prop's faces reflect, `layer` the order of a static
     /// decal that has one.
     pub(crate) fn adopt(
         &mut self,
-        index: usize,
+        source: Source,
         surface: &Surface,
         definition: &MaterialData,
         (cubemap, layer): (Option<usize>, Option<DecalLayer>),
     ) {
-        let known = self.of_surface.get(index).is_some_and(|&k| k != NONE);
-        if known || surface.indices.is_empty() {
+        if self.key_of(source).is_some() || surface.indices.is_empty() {
             return;
         }
         let owner = match surface.background {
@@ -95,17 +112,16 @@ impl WorldSources {
         let order = if alone { last + 1 } else { 0 };
         let material = surface.material.clone();
         let key = (owner, material, surface.lightmap, cubemap, order);
-        self.record(&key, Source::Surface(index as u32), layer);
+        self.record(&key, source, layer);
     }
     /// The tag of a draw of `key` holding `cell`, when `key` is a world batch.
     pub(super) fn draw(&self, key: &BatchKey, cell: Option<[i32; 3]>) -> Option<WorldDraw> {
         let key = *self.ids.get(key)?;
         Some(WorldDraw { key, cell })
     }
-    /// The keys whose batches hold any of `surfaces`.
-    pub(crate) fn keys_of(&self, surfaces: &[usize]) -> BTreeSet<u32> {
-        let key = |s: &usize| self.of_surface.get(*s).copied().filter(|&k| k != NONE);
-        surfaces.iter().filter_map(key).collect()
+    /// The keys whose batches hold any of `sources`.
+    pub(crate) fn keys_of(&self, sources: &[Source]) -> BTreeSet<u32> {
+        sources.iter().filter_map(|s| self.key_of(*s)).collect()
     }
     pub(crate) fn key(&self, id: u32) -> &KeySources {
         &self.keys[id as usize]
@@ -183,9 +199,14 @@ mod tests {
             sources.key(a).sources,
             [Source::Surface(0), Source::Overlay(0), Source::Surface(3)]
         );
-        assert_eq!(sources.keys_of(&[3, 2]), [a, b.key].into());
+        let keys = |of: &[Source]| sources.keys_of(of);
+        assert_eq!(
+            keys(&[Source::Surface(3), Source::Surface(2)]),
+            [a, b.key].into()
+        );
+        assert_eq!(keys(&[Source::Overlay(0)]), [a].into());
         assert!(
-            sources.keys_of(&[1, 99]).is_empty(),
+            keys(&[Source::Surface(1), Source::Surface(99), Source::Overlay(1)]).is_empty(),
             "not drawn, or past the map"
         );
         assert!(sources.draw(&key("c"), None).is_none());

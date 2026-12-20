@@ -32,6 +32,7 @@ mod lower;
 mod lower_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod measure;
+mod overlays;
 mod placed;
 mod plan;
 mod props;
@@ -379,6 +380,9 @@ impl Library {
             let moved = bake::light(world, models, (&before, bakes, made.finish()));
             leaf::take_back(world, &lent);
             world.surfaces.extend(moved);
+            if !before.is_same(world) {
+                overlays::follow(world, &before.surfaces);
+            }
         }
         applied
     }

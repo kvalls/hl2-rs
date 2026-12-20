@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Stains, ivy and posters follow the faces a map extension changes
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — The map's overlays on a face that an extension or a brush edit lights anew show its new light, and one on a face that is cut or taken out goes with it; it hung in the air before (`hl2-map-extensions` `overlays.rs`). Core: a live swap now carries overlays (`world_swap/build.rs::new_overlays`, `Exchange::overlays`), and `WorldSources` finds the draws of an overlay as it does those of a surface. Design: docs/DESIGN.md, "Light".
+- Why — Owner request, on the condition that the retail compiler does it. It notes only the faces an overlay lies on (Source SDK `utils/vbsp/overlay.cpp`), so a map compiled again cuts and lights it with them.
+- Tested how — Unit tests: a stain on a face lit anew, one with a hole, one whose face is gone, one that nothing touches; draws found by overlay. The owned-file swap test now changes overlays too and compares them with a load. In a background game on d1_trainstation_02: the shadow of an added box runs over a poster, goes with the box, and a hole cut through the poster takes its paint. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — The station file's edits with the light kept take 9.3 ms (7.8 ms before). A brush edit by the posters 0.3 to 0.5 s beside the game and 1.4 to 3.5 ms in it. Idle frames as before, 19.1 ms.
+- Still broken or **not tested** — An overlay does not follow a side that `reshape` or `move` puts elsewhere. Overlays on terrain in the game. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Static props shade the light bake, and terrain and brush edits are in it
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
@@ -7,8 +17,8 @@
 - Why — Owner request: the bake felt unfinished without them.
 - Tested how — Unit tests: a straight and a turned prop over ground, one that is gone, one without shadow, a shadow and a lamp on a displaced slope, the faces a brush edit adds and uncovers, a mesh's hull. The owned-file test now has the map's props in: 90th percentile of the bake over the compiled light on the street 1.36 (1.73 before), station 1.22 (1.29). A new owned-file test finds every lit slope of d1_canals_06 and d2_coast_03 and bakes it anew: 1.01 of the compiled light in the median, half the samples within 3%. In a background game on d1_canals_06: a box over a slope with its shadow. In one on d1_trainstation_02: a poplar's shadow that runs on over a new box, a box over the street and one over terrain with their shadows, the box removed, lifted and undone, and `map_ext clear` against the map as installed. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
 - Result — First load of the station file 1.98 s beside the running game and 12 ms in it; a brush edit about half a second beside it and 2 to 4 ms in it. No cost on a frame. Numbers: docs/performance.md, "Light bake of a map extension".
-- Still broken or **not tested** — Overlays (`info_overlay`: stains, ivy) on a face that is lit anew keep their old light. Maps with HDR-only light or switched lightmaps near a building. Windows.
-- Next — Light of overlays, if the owner wants it: the live swap needs a change in core.
+- Still broken or **not tested** — Maps with HDR-only light or switched lightmaps near a building. Windows.
+- Next — Light of overlays (done, entry above).
 
 ## 2026-12-20 — Buildings of map extensions are lit as the map compiler would
 

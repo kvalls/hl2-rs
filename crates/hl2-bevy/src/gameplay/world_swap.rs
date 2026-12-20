@@ -14,6 +14,8 @@ use std::sync::Arc;
 pub(crate) struct Exchange {
     pub(crate) request: Option<Request>,
     pub(crate) outcome: Option<Result<Swapped, String>>,
+    /// The map's overlays that changed, whose draws the host refreshes next frame.
+    pub(crate) overlays: Vec<usize>,
 }
 
 pub(crate) struct Request {
@@ -92,6 +94,7 @@ impl Gameplay {
         let mut follow = Followup::default();
         let mut brushes = Vec::new();
         let mut returned = Vec::new();
+        let mut overlays = Vec::new();
         let change = self.edit_world(physics, |world| {
             let count = world.brushes.len().max(new.world.brushes.len());
             let changed = |i: &usize| !unchanged(world, &new.world, *i);
@@ -109,6 +112,7 @@ impl Gameplay {
                 }
                 surfaces.insert(index);
             }
+            overlays = put_overlays(world, std::mem::take(&mut new.overlays));
             take_world_data(world, &mut new.world);
             for &i in &props {
                 world.model_instances[i] = gone(&world.model_instances[i]);
@@ -121,6 +125,7 @@ impl Gameplay {
                 ..Default::default()
             })
         })?;
+        self.exchange.overlays.extend(overlays);
         follow.unused_pages = self.swap_pages(new, extended);
         if !brushes.is_empty() {
             let set = std::mem::take(&mut new.brushes);
@@ -279,6 +284,18 @@ fn add_faces(world: &mut World, faces: NewFaces, layered: &BTreeSet<usize>) -> u
         world.surface_cubemap_probes.insert(index, probe);
     }
     index
+}
+
+/// Puts the overlays that change in their places; returns these.
+fn put_overlays(world: &mut World, overlays: Vec<(usize, Surface)>) -> Vec<usize> {
+    let places = overlays.iter().map(|(i, _)| *i).collect();
+    for (i, overlay) in overlays {
+        match world.overlays.get_mut(i) {
+            Some(own) => *own = overlay,
+            None => world.overlays.push(overlay),
+        }
+    }
+    places
 }
 
 /// Takes the new version's brushes with what goes by them, and the tables of its models.

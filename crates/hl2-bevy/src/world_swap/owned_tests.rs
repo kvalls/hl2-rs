@@ -64,6 +64,16 @@ impl Fake {
             moved.lightmap = Some(page);
             world.surfaces.push(moved);
         }
+        for i in (0..world.overlays.len()).step_by(every) {
+            let mut lit = world.overlays[i].clone();
+            if lit.indices.is_empty() {
+                continue;
+            }
+            lit.indices.truncate(3);
+            lit.lightmap = Some(page);
+            world.overlays[i].indices.drain(..3);
+            world.overlays.push(lit);
+        }
     }
 }
 
@@ -166,6 +176,7 @@ impl Live {
             versions: versions.map(|v| vec![Arc::new(Fake(v)) as Arc<dyn WorldExtension>]),
             pages: self.extended.pages.clone(),
             live_pages: self.game.world.lightmaps.len(),
+            overlays: self.game.world.overlays.clone(),
             entities: self.extended.entities.clone(),
             lost: self.game.scene.killed().collect(),
             root_lod: video.root_lod(),
@@ -199,14 +210,12 @@ impl Live {
         surface
     }
 
-    fn check(&self, fresh: &Live, base: usize) {
-        let (world, other) = (&self.game.world, &fresh.game.world);
-        let faces = world.surfaces.iter().map(|s| self.renumbered(base, s));
-        let faces: Vec<Surface> = faces.collect();
-        let mut left = Triangles::of(&other.surfaces);
-        for surface in &faces {
+    fn check_faces(&self, live: &[Surface], fresh: &[Surface], base: usize) {
+        let mut left = Triangles::of(fresh);
+        for surface in live {
+            let surface = self.renumbered(base, surface);
             let rest = left
-                .take(surface)
+                .take(&surface)
                 .map_or(surface.indices.len(), |r| r.indices.len());
             assert_eq!(
                 rest, 0,
@@ -215,6 +224,12 @@ impl Live {
             );
         }
         assert_eq!(left.count(), 0, "faces only the load gives");
+    }
+
+    fn check(&self, fresh: &Live, base: usize) {
+        let (world, other) = (&self.game.world, &fresh.game.world);
+        self.check_faces(&world.surfaces, &other.surfaces, base);
+        self.check_faces(&world.overlays, &other.overlays, base);
         assert_eq!(
             world.brushes.len().max(other.brushes.len()),
             other.brushes.len()

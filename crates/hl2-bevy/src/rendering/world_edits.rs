@@ -94,28 +94,39 @@ pub(crate) fn refresh_world_draws(
     shadows: Option<ResMut<MapShadows>>,
     draws: Draws,
 ) {
-    if game.surface_edits.is_empty() {
+    if game.surface_edits.is_empty() && game.exchange.overlays.is_empty() {
         return;
     }
     let (Some(mut sources), Some(cache)) = (sources, cache) else {
         game.surface_edits.clear();
+        game.exchange.overlays.clear();
         return;
     };
-    let shown = |s: &usize| game.world.surfaces.get(*s);
+    let surfaces = { game.surface_edits.iter() }.map(|&s| Source::Surface(s as u32));
+    let overlays = { game.exchange.overlays.iter() }.map(|&o| Source::Overlay(o as u32));
+    let changed: Vec<Source> = surfaces.chain(overlays).collect();
     let loaded = |s: &modkit_core::Surface| cache.definitions.contains_key(&s.material);
-    if !game.surface_edits.iter().filter_map(shown).all(loaded) {
+    if !{ changed.iter() }
+        .filter_map(|s| s.of(&game.world))
+        .all(loaded)
+    {
         return;
     }
-    let changed = std::mem::take(&mut game.surface_edits);
+    let edited = !game.surface_edits.is_empty();
+    game.surface_edits.clear();
+    game.exchange.overlays.clear();
     let world = &game.world;
-    for &index in &changed {
-        if let Some(surface) = world.surfaces.get(index) {
-            let probe = world.surface_cubemap_probes.get(&index);
+    for &source in &changed {
+        if let Some(surface) = source.of(world) {
+            let probe = match source {
+                Source::Surface(i) => world.surface_cubemap_probes.get(&(i as usize)),
+                Source::Overlay(_) => None,
+            };
             let cubemap = probe.zip(new.cubemaps.as_ref());
             let cubemap = cubemap.and_then(|(at, samples)| samples.pick(*at));
             let place = (cubemap.map(|(index, _)| index), None);
             let definition = &cache.definitions[&surface.material];
-            sources.adopt(index, surface, definition, place);
+            sources.adopt(source, surface, definition, place);
         }
     }
     for key in sources.keys_of(&changed) {
@@ -133,7 +144,7 @@ pub(crate) fn refresh_world_draws(
             replace(&mut commands, &mut meshes, target, chunk);
         }
     }
-    if let Some(mut shadows) = shadows {
+    if let Some(mut shadows) = shadows.filter(|_| edited) {
         shadows.surfaces_changed(world, &cache.definitions);
     }
 }
@@ -149,10 +160,7 @@ fn key_batch(key: &KeySources, world: &modkit_core::World, materials: &Materials
         ..Default::default()
     };
     for source in &key.sources {
-        let surface = match *source {
-            Source::Surface(i) => world.surfaces.get(i as usize),
-            Source::Overlay(i) => world.overlays.get(i as usize),
-        };
+        let surface = source.of(world);
         if let Some(surface) = surface.filter(|s| !s.indices.is_empty()) {
             batch.append(surface, Mat4::IDENTITY, definition);
         }

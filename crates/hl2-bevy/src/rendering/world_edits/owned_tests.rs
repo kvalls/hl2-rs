@@ -1,6 +1,6 @@
 //! A live rebuild against the batches a reload would make, on the owned station map.
 
-use super::{Target, key_batch, split};
+use super::{Source, Target, key_batch, split};
 use crate::{
     Status,
     rendering::{
@@ -10,6 +10,11 @@ use crate::{
 };
 use bevy::prelude::{Entity, Handle};
 use std::collections::BTreeMap;
+
+fn surfaces(indices: &[usize]) -> Vec<Source> {
+    let each = indices.iter().map(|&i| Source::Surface(i as u32));
+    each.collect()
+}
 
 /// A third of the station's map faces take another of its materials: each world batch, with
 /// the appended surfaces adopted live, holds the triangles a reload of the painted map gives
@@ -48,7 +53,12 @@ fn a_live_paint_batches_as_a_reload_would() {
     live.surfaces.extend(painted);
     for (index, surface) in live.surfaces.iter().enumerate().skip(first) {
         let definition = &map.materials[&surface.material];
-        sources.adopt(index, surface, definition, (None, None));
+        sources.adopt(
+            Source::Surface(index as u32),
+            surface,
+            definition,
+            (None, None),
+        );
     }
     let (after, ..) = collect_map_batches(&map, &Status::default(), false, true);
     // Blended surfaces are numbered anew by each load: compared by material, not by key.
@@ -60,7 +70,7 @@ fn a_live_paint_batches_as_a_reload_would() {
     }
     let all: Vec<usize> = (0..live.surfaces.len()).collect();
     let mut drawn = BTreeMap::new();
-    for key in sources.keys_of(&all) {
+    for key in sources.keys_of(&surfaces(&all)) {
         let key = sources.key(key);
         let triangles = key_batch(key, &live, &map.materials).indices.len() / 3;
         if triangles > 0 {
@@ -122,7 +132,7 @@ fn a_live_rebuild_gives_each_draw_the_triangles_a_reload_would() {
             Some(((tag.key, tag.cell), batch.indices.len() / 3))
         })
         .collect();
-    let keys = sources.keys_of(&edited);
+    let keys = sources.keys_of(&surfaces(&edited));
     assert!(keys.len() > 10, "{} keys", keys.len());
     let mut regrouped = 0;
     for key in keys {

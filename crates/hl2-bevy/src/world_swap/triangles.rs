@@ -70,6 +70,14 @@ impl Triangles {
         }
         (taken > 0).then(|| compact(surface, &rest))
     }
+
+    /// Takes the triangles of `surface` out of the set, one for one, and returns the surface
+    /// with those the set had, or `None` when it had none of them.
+    pub(crate) fn take_shared(&mut self, surface: &Surface) -> Option<Surface> {
+        let rest = self.take(surface)?;
+        let shared = Self::of([&rest]).take(surface);
+        Some(shared.unwrap_or_else(|| surface.clone()))
+    }
 }
 
 /// `surface` with only the triangles `indices` and the vertices they use.

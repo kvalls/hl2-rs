@@ -134,7 +134,9 @@ pub(crate) fn poll(
     mut effects: ResMut<Effects>,
     (console, caps): (Res<Console>, Option<Res<crate::TextureCaps>>),
 ) {
-    let edited = !game.surface_edits.is_empty() || !game.brush_reshapes.is_empty();
+    let edited = !game.surface_edits.is_empty()
+        || !game.exchange.overlays.is_empty()
+        || !game.brush_reshapes.is_empty();
     if !edited && runtime.jobs.is_empty() {
         return;
     }

@@ -34,6 +34,8 @@ pub(super) struct Input {
     pub(super) live_pages: usize,
     /// The live ids of the extensions' entities, as `pages`.
     pub(super) entities: Option<Vec<usize>>,
+    /// The live overlays: a swap leaves those of the new version, whatever is there.
+    pub(super) overlays: Vec<Surface>,
     /// Live entities destroyed in play that should come back.
     pub(super) lost: BTreeSet<usize>,
     pub(super) root_lod: usize,
@@ -61,6 +63,8 @@ pub(crate) struct Prepared {
     pub(crate) brushes: BrushSet,
     pub(crate) removed: Triangles,
     pub(crate) added: Vec<NewFaces>,
+    /// The live overlays that change, by their places; those past the last are new.
+    pub(crate) overlays: Vec<(usize, Surface)>,
     /// The map's own lightmap pages and entities.
     pub(crate) base_pages: usize,
     pub(crate) base_entities: usize,
@@ -135,6 +139,7 @@ impl Version {
     fn renumber(&mut self, pages: &dyn Fn(usize) -> usize) {
         let models = self.entities.iter_mut().filter_map(|e| e.brush.as_mut());
         let faces = self.world.surfaces.iter_mut();
+        let faces = faces.chain(&mut self.world.overlays);
         let faces = faces.chain(self.layered.iter_mut().map(|(surface, _)| surface));
         for surface in faces.chain(models.flat_map(|m| &mut m.surfaces)) {
             surface.lightmap = surface.lightmap.map(pages);
@@ -277,6 +282,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let layered = old.layered.iter().map(|(surface, _)| surface);
     let mut left = Triangles::of(old.world.surfaces.iter().chain(layered));
     let added = new_faces(&mut new, &mut left);
+    let overlays = new_overlays(&input.overlays, &std::mem::take(&mut new.world.overlays));
     let gibs = finish_models(&mut new.world, &input.vfs, input.root_lod);
     let materials = load_materials(input, &new, &added, &gibs);
     cancel.check()?;
@@ -287,6 +293,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         world: new.world,
         removed: left,
         added,
+        overlays,
         base_pages: base.pages,
         base_entities: base.entities,
         pages,
@@ -326,6 +333,27 @@ fn new_faces(new: &mut Version, left: &mut Triangles) -> Vec<NewFaces> {
         }
     }
     added
+}
+
+/// What makes the `live` overlays those of the `new` version, which may list them otherwise.
+fn new_overlays(live: &[Surface], new: &[Surface]) -> Vec<(usize, Surface)> {
+    let mut missing = Triangles::of(new);
+    let mut changed = Vec::new();
+    for (i, surface) in live.iter().enumerate() {
+        let stays = missing.take_shared(surface);
+        let stays = stays.unwrap_or_else(|| Surface {
+            indices: Vec::new(),
+            ..surface.clone()
+        });
+        if stays.indices.len() != surface.indices.len() {
+            changed.push((i, stays));
+        }
+    }
+    let added = new
+        .iter()
+        .filter_map(|surface| missing.take_shared(surface));
+    changed.extend((live.len()..).zip(added));
+    changed
 }
 
 /// Reads the materials the new faces and models show that the map does not have yet.

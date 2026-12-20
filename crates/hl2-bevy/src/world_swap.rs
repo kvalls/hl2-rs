@@ -17,7 +17,7 @@ use crate::gameplay::{
     Gameplay, Swapped,
     world_swap::{Extended, Request},
 };
-use crate::rendering::world_cells::WorldSources;
+use crate::rendering::world_cells::{Source, WorldSources};
 use crate::rendering::{LightmapPages, ModelCache, SourceMaterial, WorldMaterials};
 use crate::simulation::Simulation;
 use crate::ui_host::Console;
@@ -138,6 +138,7 @@ fn start(
         versions: [then.collect(), now.clone()],
         pages: swaps.extended.pages.clone(),
         live_pages: host.game.world.lightmaps.len(),
+        overlays: host.game.world.overlays.clone(),
         entities: swaps.extended.entities.clone(),
         lost: match restore {
             true => host.game.scene.killed().collect(),
@@ -198,7 +199,8 @@ fn install(
     for (index, layer) in follow.layers {
         let surface = &game.world.surfaces[index];
         let definition = &cache.definitions[&surface.material];
-        sources.adopt(index, surface, definition, (None, Some(layer)));
+        let source = Source::Surface(index as u32);
+        sources.adopt(source, surface, definition, (None, Some(layer)));
     }
     Ok(swapped)
 }
@@ -212,6 +214,7 @@ fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
     };
     let models = new.entities.iter().filter_map(|e| e.brush.as_ref());
     let faces = new.added.iter().map(|faces| &faces.surface);
+    let faces = faces.chain(new.overlays.iter().map(|(_, overlay)| overlay));
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));
     let shown = faces.map(|s| s.material.as_str());
     let mut shown = shown.chain(new.removed.materials());
