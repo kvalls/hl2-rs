@@ -45,13 +45,13 @@
               }
             },
             {
-              // As the window painted there: two panes over two.
-              "opening": "window.tilting.narrow.sash", "x": 44.5, "y": 199.5, "width": 39, "height": 103, "depth": 5, "to": "front",
+              // As the window painted there, its bars with the paint of the original.
+              "opening": "window.tilting.station.sash", "x": 44, "y": 199.5, "width": 40, "height": 103.5, "depth": 5, "to": "front",
               "windows": [
-                { "x": 2, "y": 2, "width": 14.3, "height": 59.3 },
-                { "x": 18.7, "y": 2, "width": 14.3, "height": 59.3 },
-                { "x": 2, "y": 63.7, "width": 14.3, "height": 33.3 },
-                { "x": 18.7, "y": 63.7, "width": 14.3, "height": 33.3 }
+                { "x": 1, "y": 1, "width": 15.4, "height": 60.4 },
+                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4 },
+                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6 },
+                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6 }
               ]
             },
             { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, "to": "attic" }
