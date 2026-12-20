@@ -70,6 +70,9 @@ pub struct TextureSpec {
     pub repeat: f32,
     #[serde(default)]
     pub offset: [f32; 2],
+    /// Degrees the texture is turned, clockwise about its origin.
+    #[serde(default)]
+    pub angle: f32,
 }
 
 impl Default for TextureSpec {
@@ -77,6 +80,7 @@ impl Default for TextureSpec {
         Self {
             repeat: default_repeat(),
             offset: [0.; 2],
+            angle: 0.,
         }
     }
 }
@@ -86,6 +90,7 @@ impl From<TextureSpec> for Texture {
         Texture {
             repeat: spec.repeat,
             offset: Vec2::from_array(spec.offset),
+            angle: spec.angle,
         }
     }
 }

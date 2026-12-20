@@ -179,6 +179,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             texture: TextureSpec {
                 repeat: args.optional_number()?.unwrap_or(128.),
                 offset: [0.; 2],
+                angle: 0.,
             },
         },
         "remove" => Command::Remove(args.target()?),
@@ -188,6 +189,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             texture: TextureSpec {
                 repeat: args.optional_number()?.unwrap_or(128.),
                 offset: [0.; 2],
+                angle: 0.,
             },
         },
         "lift" => Command::Lift(args.target()?),
@@ -587,6 +589,7 @@ impl Args<'_> {
                     self.optional_number()?.unwrap_or(0.),
                     self.optional_number()?.unwrap_or(0.),
                 ],
+                angle: 0.,
             }),
         };
         let look = side.eq_ignore_ascii_case("look");

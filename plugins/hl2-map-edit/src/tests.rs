@@ -240,6 +240,20 @@ fn a_cut_through_a_brush_opens_both_faces_and_lines_the_hole() {
 }
 
 #[test]
+fn a_turned_texture_maps_its_axes_the_other_way() {
+    let facing = Facing { axis: 2, sign: 1. };
+    let p = Vec3::new(4., 2., 0.);
+    let flat = Texture {
+        repeat: 2.,
+        ..Texture::default()
+    };
+    assert_eq!(flat.uv(p, facing), Vec2::new(2., -1.));
+    let turned = Texture { angle: 90., ..flat };
+    // (x, -y) turned a quarter clockwise is (y, x).
+    assert!((turned.uv(p, facing) - Vec2::new(1., 2.)).length() < 1e-5);
+}
+
+#[test]
 fn paint_changes_one_side_material_and_texture() {
     let mut world = one_cube();
     let paint = Paint {
@@ -247,6 +261,7 @@ fn paint_changes_one_side_material_and_texture() {
         texture: Some(Texture {
             repeat: 32.,
             offset: Vec2::new(8., 0.),
+            angle: 0.,
         }),
     };
     brush::paint(&mut world, 0, side("+z"), &paint).unwrap();
@@ -381,6 +396,7 @@ fn moving_keeps_each_face_material_and_texture_scale_and_flipped_winding_reads_t
         texture: Some(Texture {
             repeat: 32.,
             offset: Vec2::ZERO,
+            angle: 0.,
         }),
     };
     brush::paint(&mut world, 0, side("+z"), &paint).unwrap();
@@ -586,6 +602,7 @@ fn move_and_rotate_take_an_entity_id_and_a_map_brush_still_moves_by_an_offset() 
         texture: Some(TextureSpec {
             repeat: 64.,
             offset: [8., 0.],
+            angle: 0.,
         }),
     };
     let outcome = resolve(&paint, &World::default(), view).unwrap();
@@ -643,6 +660,7 @@ fn a_live_paint_matches_the_stored_one_and_leaves_decals() {
         texture: Some(TextureSpec {
             repeat: 32.,
             offset: [4., 0.],
+            angle: 0.,
         }),
     };
     let mut stored = one_cube();

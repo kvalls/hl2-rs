@@ -203,6 +203,7 @@ pub fn reshape(
         let texture = texture.unwrap_or(Texture {
             repeat,
             offset: Vec2::ZERO,
+            angle: 0.,
         });
         let at = side_at(b, side.facing);
         push_face(world, &material, (side.facing, at), b, texture);
@@ -359,11 +360,12 @@ pub struct Paint {
 }
 
 /// A world-planar texture mapping: `repeat` units per texture tile, shifted by `offset` units
-/// along the side's two tangent axes.
+/// along the side's two tangent axes and turned `angle` degrees about them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Texture {
     pub repeat: f32,
     pub offset: Vec2,
+    pub angle: f32,
 }
 
 impl Default for Texture {
@@ -371,6 +373,7 @@ impl Default for Texture {
         Self {
             repeat: 128.,
             offset: Vec2::ZERO,
+            angle: 0.,
         }
     }
 }
@@ -378,7 +381,10 @@ impl Default for Texture {
 impl Texture {
     pub fn uv(self, position: Vec3, facing: Facing) -> Vec2 {
         let (a, b) = facing.tangents();
-        (Vec2::new(position[a], -position[b]) + self.offset) / self.repeat
+        let (u, v) = (position[a], -position[b]);
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let turned = Vec2::new(u * cos - v * sin, u * sin + v * cos);
+        (turned + self.offset) / self.repeat
     }
 }
 

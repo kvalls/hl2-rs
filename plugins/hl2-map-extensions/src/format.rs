@@ -52,6 +52,7 @@ impl Panel {
         Texture {
             repeat: self.repeat,
             offset: self.offset.into(),
+            angle: 0.,
         }
     }
 

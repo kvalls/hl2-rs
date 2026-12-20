@@ -99,7 +99,11 @@ impl From<&BrushEntity> for Placed {
         let (min, max) = (Vec3::from(spec.min), Vec3::from(spec.max));
         let centre = (min + max) / 2.;
         let half = (max - min) / 2.;
-        let TextureSpec { repeat, offset } = spec.texture;
+        let TextureSpec {
+            repeat,
+            offset,
+            angle,
+        } = spec.texture;
         let side = |facing: Facing| {
             // `Texture::uv` at a point of the box, from its local position. Whole repeats
             // look the same.
@@ -108,6 +112,7 @@ impl From<&BrushEntity> for Placed {
             let texture = TextureSpec {
                 repeat,
                 offset: offset.map(|v| if repeat > 0. { v.rem_euclid(repeat) } else { v }),
+                angle,
             };
             let material = spec.material.to_ascii_lowercase();
             let side = Side {
@@ -327,6 +332,7 @@ mod tests {
             texture: TextureSpec {
                 repeat: 64.,
                 offset: [5., 9.],
+                angle: 0.,
             },
         }
     }
@@ -411,6 +417,7 @@ mod tests {
         let half = TextureSpec {
             repeat: 32.,
             offset: [0.; 2],
+            angle: 0.,
         };
         let finer = placed.painted(&paint("all", None, Some(half))).unwrap();
         assert_eq!(top(&finer).material, "dev/top");

@@ -34,9 +34,9 @@
     ] },
     // Sauna benches: three solid steps along a wall, the highest at the wall.
     { "id": "bench.sauna", "kind": "fixture", "parts": [
-      { "min": [-78, 0, 40], "max": [78, 16, 60], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } },
-      { "min": [-78, 0, 20], "max": [78, 32, 40], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } },
-      { "min": [-78, 0, 0], "max": [78, 48, 20], "material": "wood/woodfloor007a", "texture": { "repeat": 96 } }
+      { "min": [-78, 0, 40], "max": [78, 16, 60], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } },
+      { "min": [-78, 0, 20], "max": [78, 32, 40], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } },
+      { "min": [-78, 0, 0], "max": [78, 48, 20], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } }
     ] }
   ],
   "remove_static_props": [
@@ -519,5 +519,5 @@
       { "op": "reshape", "brush": required, "min": required, "max": required, "texture": each face's own }
       { "op": "cut", "brush": required, "hole": [min, max], "material": required, "texture": T }
       { "op": "paint", "brush": required, "side": "-x" to "+z" or "all", "material" or "texture": one required }
-      T is { "repeat": 128, "offset": [0, 0] }: units per tile, and a shift in units
+      T is { "repeat": 128, "offset": [0, 0], "angle": 0 }: units per tile, a shift in units, and degrees the texture is turned
 */
