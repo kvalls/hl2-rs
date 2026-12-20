@@ -1,7 +1,7 @@
 //! The reference at the end of the built-in map file: it lists everything a map file can place,
 //! and each of those works with the defaults it gives.
 
-use crate::format::{Descriptor, Motion, Slide};
+use crate::format::{Descriptor, Motion, Slide, Turn};
 use crate::tests::digest;
 use crate::{Catalog, DESCRIPTORS, MAPS, MapExtensions};
 use modkit_core::{World, world_extension::WorldExtension};
@@ -58,7 +58,10 @@ fn every_opening_works_with_the_listed_defaults() {
         let listed = line(id);
         let motion = leaf.and_then(|l| catalog.leaf(l)).map(|l| l.motion);
         let (key, value) = match motion {
-            Some(Motion::Tilt(degrees)) => (r#""tilt": "#, degrees.to_string()),
+            Some(Motion::Turn(Turn { hinge, degrees })) => {
+                let edge = format!("{hinge:?}").to_lowercase();
+                (r#""hinge": "#, format!(r#""{edge}", "turn": {degrees}"#))
+            }
             Some(Motion::Slide(Slide::Left)) => (r#""slide": "#, r#""left""#.to_owned()),
             Some(Motion::Slide(way)) => panic!("{id}: {way:?} is not what the reference says"),
             None => ("", String::new()),

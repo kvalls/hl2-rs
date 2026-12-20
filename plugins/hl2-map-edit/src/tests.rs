@@ -772,3 +772,44 @@ fn a_looked_at_brush_gives_its_size_and_the_point_on_its_side() {
     );
     assert_eq!(lines[2], "  from its lowest corner: 30 5 30");
 }
+
+/// Grass goes where an edit builds, takes away or repaints the ground, and stays elsewhere.
+#[test]
+fn changed_ground_is_bare() {
+    use crate::edit::{Edit, apply, apply_live};
+    let ground = [[0., 0., -16.], [128., 128., 0.]];
+    let mut world = World::default();
+    let sides = Sides::all("nature/dirt", Texture::default());
+    brush::add(&mut world, crate::edit::aabb(ground).unwrap(), &sides, 1);
+    world.bare.clear();
+    let bare = |world: &World, p: Vec3| {
+        let inside = |[min, max]: &[Vec3; 2]| p.cmpge(*min).all() && p.cmple(*max).all();
+        world.bare.iter().any(inside)
+    };
+    let grass = Vec3::new(64., 64., 0.);
+    let paint = |side: &str| Edit::Paint {
+        brush: ground,
+        side: side.into(),
+        material: Some("concrete/floor".into()),
+        texture: None,
+    };
+    let edited = |edit: &Edit| {
+        let mut world = world.clone();
+        apply(&mut world, edit).unwrap();
+        world
+    };
+    assert!(!bare(&edited(&paint("+x")), grass));
+    assert!(bare(&edited(&paint("+z")), grass));
+    let mut live = world.clone();
+    apply_live(&mut live, &paint("+z")).unwrap().unwrap();
+    assert!(bare(&live, grass));
+    assert!(bare(&edited(&Edit::Remove { brush: ground }), grass));
+    let step = edited(&Edit::Add {
+        min: [32., 32., 0.],
+        max: [96., 96., 16.],
+        material: "stone/a".into(),
+        sides: Default::default(),
+        texture: Default::default(),
+    });
+    assert!(bare(&step, grass) && !bare(&step, Vec3::new(16., 16., 0.)));
+}

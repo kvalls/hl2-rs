@@ -61,6 +61,7 @@ fn apply_building(
         }
         edits += repaint(facade, catalog, world, problems);
         edits += crate::placed::place(facade, cut.depth, catalog, world, &mut leaves);
+        edits += facade.stairs.iter().map(|s| s.build(world)).sum::<usize>();
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
         for &hole in &cut.holes {
@@ -87,6 +88,7 @@ fn apply_building(
             } else {
                 c.depth.1
             },
+            depth: c.depth.1 - c.depth.0,
             holes: &c.holes,
         })
         .collect();

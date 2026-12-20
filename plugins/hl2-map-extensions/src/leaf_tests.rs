@@ -3,7 +3,7 @@
 
 use crate::geometry::Aabb;
 use crate::{DESCRIPTORS, MapExtensions};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Quat, Vec2, Vec3};
 use hl2_map_edit::brush::{self, Sides, Texture};
 use modkit_core::world_extension::WorldExtension;
 use modkit_core::{BrushModel, Entity, World};
@@ -149,9 +149,9 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         let sign = if flags & 2 != 0 { -1. } else { 1. };
         let top = Quat::from_axis_angle(axis, sign * degrees.to_radians()) * (Vec3::Z * 56.);
         assert!(top.dot(-out) > 14., "{wall}: the top goes to {top}");
-        // Hinged on its lower edge, which stands on the casing.
-        assert_eq!((model.mins.z, model.maxs.z), (0., 56.));
-        assert!(entity.get("origin").unwrap().ends_with(" 44"));
+        // Hinged on its lower edge, which stands on the casing, half its thickness in.
+        assert_eq!((model.mins.z, model.maxs.z), (-1., 55.));
+        assert!(entity.get("origin").unwrap().ends_with(" 45"));
         // Its glass is a breakable pane of its own that moves with it, 4 units inside its edges.
         let (glass, pane) = leaf(&world, "func_breakable");
         assert_eq!(glass.get("parentname"), entity.get("targetname"));
@@ -174,40 +174,6 @@ fn a_sash_tilts_its_top_into_the_room_that_lists_it() {
         assert!(solid(left_of(27.)) && !solid(left_of(23.5)));
         assert!(solid(left_of(23.5) + out * 2.) && !solid(left_of(23.5) - out * 2.));
         assert!(!solid(Vec3::ZERO) && !solid(out * 2.));
-    }
-}
-
-/// An opening may set how far its window tilts; only one that tilts takes an angle.
-#[test]
-fn a_window_tilts_as_far_as_the_file_says() {
-    let set = |opening: &str, tilt: &str| {
-        let opening =
-            format!(r#"{{ "opening": "{opening}", "x": 104, "to": "b", "tilt": {tilt} }}"#);
-        rooms("wall_max_x", Vec3::X, &format!("[{opening}]"))
-    };
-    let parse = |map: &str| MapExtensions::parse(DESCRIPTORS, &[map]);
-    let extensions = parse(&set("window.tilting", "10")).unwrap();
-    let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world);
-    let (entity, _) = leaf(&world, "func_door_rotating");
-    assert_eq!(entity.get("distance").unwrap(), "10");
-    for (opening, tilt, expected) in [
-        (
-            "window.tilting",
-            "0",
-            "tilt 0: it opens by up to 90 degrees",
-        ),
-        (
-            "window.tilting",
-            "91",
-            "tilt 91: it opens by up to 90 degrees",
-        ),
-        ("door.sliding", "10", "door.sliding has no leaf that tilts"),
-    ] {
-        let Err(e) = parse(&set(opening, tilt)) else {
-            panic!("accepted {opening} at {tilt}");
-        };
-        assert!(e.contains(expected), "{e}");
     }
 }
 
@@ -263,7 +229,7 @@ fn a_leaf_takes_the_size_the_file_gives() {
     assert_eq!(frame.get("origin"), Some("-8 192 64"));
     let (entity, model) = leaf(&world, "func_door_rotating");
     assert_eq!(model.maxs - model.mins, Vec3::new(2., 60., 92.));
-    assert_eq!(entity.get("origin"), Some("-8 192 18"));
+    assert_eq!(entity.get("origin"), Some("-8 192 19"));
     assert!(world.surfaces.iter().any(|s| s.material == "brick/wall"));
 
     let refused = |from: &str, to: &str| {
@@ -430,4 +396,200 @@ fn a_door_cannot_slide_into_the_next_storey() {
     let wide = r#"[{ "room_id": "c", "min": [0, 0], "max": [520, 256] }]"#;
     let e = result(wide).unwrap_err();
     assert!(e.ends_with("slides into the room c"), "{e}");
+}
+
+/// A door or a window turns about any edge, as seen from where it is listed, and its opposite edge
+/// comes into the room that lists it, as far as the file says.
+#[test]
+fn a_leaf_turns_about_the_edge_the_file_names() {
+    for (wall, out, left) in WALLS {
+        for (kit, inset) in [("door.hinged", 0.), ("window.tilting", 4.)] {
+            for (hinge, to_hinge) in [
+                ("left", left),
+                ("right", -left),
+                ("bottom", Vec3::NEG_Z),
+                ("top", Vec3::Z),
+            ] {
+                let opening = format!(
+                    r#"{{ "opening": "{kit}", "x": 100, "y": 10, "width": 40, "height": 100, "to": "b", "hinge": "{hinge}", "turn": 60 }}"#
+                );
+                let world = built(wall, out, &opening);
+                let (entity, model) = leaf(&world, "func_door_rotating");
+                let what = format!("{wall} {kit} {hinge}");
+                let size = model.maxs - model.mins;
+                let (width, height) = (40. - 2. * inset, 100. - 2. * inset);
+                let expected = out.abs() * 2. + left.abs() * width + Vec3::Z * height;
+                assert!(size.distance(expected) < 1e-3, "{what}: {size}");
+                // The middle of the opening is 120 from the left end of the 256-unit wall.
+                let origin = modkit_core::parse_vec3(entity.get("origin").unwrap()).unwrap();
+                let middle = origin + (model.mins + model.maxs) / 2.;
+                let expected = Vec3::new(128., 128., 60.) + out * 132. + left * (128. - 120.);
+                assert!(middle.distance(expected) < 1e-3, "{what}: {middle}");
+                let long = size.dot(to_hinge.abs());
+                let line = expected + to_hinge * (long / 2. - 1.);
+                assert!(origin.distance(line) < 1e-3, "{what}: {origin}");
+
+                let flags: u32 = entity.get("spawnflags").unwrap().parse().unwrap();
+                assert_eq!(flags & !(2 | 64 | 128), 304);
+                assert_eq!(entity.get("distance"), Some("60"));
+                let axis = match flags & (64 | 128) {
+                    64 => Vec3::X,
+                    128 => Vec3::Y,
+                    _ => Vec3::Z,
+                };
+                let way = if flags & 2 != 0 { -1f32 } else { 1. };
+                let open = Quat::from_axis_angle(axis, way * 60f32.to_radians());
+                let free = open * -to_hinge;
+                let expected = -to_hinge * 0.5 - out * 60f32.to_radians().sin();
+                assert!(free.distance(expected) < 1e-3, "{what}: {free}");
+            }
+        }
+    }
+}
+
+/// Its handle is painted across from its hinges, on both faces.
+#[test]
+fn a_hinged_door_has_its_handle_across_from_the_hinges() {
+    for (wall, out, left) in WALLS {
+        for (hinge, to_hinge) in [("left", left), ("right", -left)] {
+            let opening = format!(
+                r#"{{ "opening": "door.hinged", "x": 100, "to": "b", "hinge": "{hinge}" }}"#
+            );
+            let world = built(wall, out, &opening);
+            let (_, model) = leaf(&world, "func_door_rotating");
+            let faces = model.surfaces.iter();
+            let faces = faces.filter(|s| s.vertices[0].normal.dot(out).abs() > 0.9);
+            let mut seen = 0;
+            for face in faces {
+                let u = |towards: Vec3| {
+                    let along = |v: &modkit_core::Vertex| v.position.dot(towards);
+                    let far = face.vertices.iter();
+                    let far = far.max_by(|a, b| along(a).total_cmp(&along(b)));
+                    far.unwrap().uv.x
+                };
+                // The picture has its handle on the right.
+                assert!(u(-to_hinge) > u(to_hinge), "{wall} {hinge}");
+                seen += 1;
+            }
+            assert_eq!(seen, 2);
+        }
+    }
+}
+
+/// Panes stand where the file says, from the door's bottom left corner as seen from where it is
+/// listed: each breaks on its own and moves with the door, whose picture goes on around them.
+#[test]
+fn a_door_has_the_windows_the_file_lists() {
+    for (wall, out, left) in WALLS {
+        let opening = r#"{ "opening": "door.hinged", "x": 100, "width": 40, "height": 100, "to": "b", "windows": [
+            { "x": 4, "y": 50, "width": 10, "height": 30 },
+            { "x": 20, "y": 60, "width": 12, "height": 20, "glass": "glass.frosted" } ] }"#;
+        let world = built(wall, out, opening);
+        let (door, model) = leaf(&world, "func_door_rotating");
+        let corner = Vec3::new(128., 128., 0.) + out * 132. + left * (128. - 100.);
+        let panes: Vec<_> = (world.entities.iter())
+            .filter(|e| e.class() == "func_breakable")
+            .collect();
+        let expected = [
+            (Vec2::new(9., 65.), Vec2::new(10., 30.), "glass/"),
+            (Vec2::new(26., 70.), Vec2::new(12., 20.), "models/"),
+        ];
+        assert_eq!(panes.len(), 2);
+        assert_ne!(panes[0].get("targetname"), panes[1].get("targetname"));
+        for (pane, (at, size, material)) in panes.iter().zip(expected) {
+            assert_eq!(pane.get("parentname"), door.get("targetname"));
+            let origin = modkit_core::parse_vec3(pane.get("origin").unwrap()).unwrap();
+            let middle = corner - left * at.x + Vec3::Z * at.y;
+            assert!(origin.distance(middle) < 1e-3, "{wall}: {origin}");
+            let id: usize = pane.get("model").unwrap()[1..].parse().unwrap();
+            let glass = world.brush_models.iter().find(|m| m.id == id).unwrap();
+            let expected = out.abs() * 0.4 + left.abs() * size.x + Vec3::Z * size.y;
+            assert!((glass.maxs - glass.mins).distance(expected) < 1e-3);
+            assert!(glass.surfaces[0].material.starts_with(material));
+        }
+        // One can see through the panes and not through the rest.
+        let origin = modkit_core::parse_vec3(door.get("origin").unwrap()).unwrap();
+        let solid = |x: f32, y: f32| {
+            let p = corner - left * x + Vec3::Z * y - origin;
+            let inside =
+                |b: &modkit_core::Brush| b.planes.iter().all(|q| q.normal.dot(p) <= q.distance);
+            model.brushes.iter().any(inside)
+        };
+        assert!(!solid(9., 65.) && !solid(26., 70.));
+        assert!(solid(17., 65.) && solid(26., 55.) && solid(2., 65.) && solid(9., 90.));
+        // The picture is one over all the parts of a face.
+        let parts = (model.surfaces.iter()).filter(|s| s.material.contains("door"));
+        let mut seen = 0;
+        for v in parts
+            .filter(|s| s.vertices[0].normal.dot(out) < 0.)
+            .flat_map(|s| &s.vertices)
+        {
+            let x = (corner - origin - v.position).dot(left);
+            let expected = Vec2::new(
+                (18. + x / 40. * 188.) / 256.,
+                (512. - (v.position.z + origin.z) / 100. * 428.) / 512.,
+            );
+            assert!(
+                v.uv.distance(expected) < 1e-3,
+                "{wall}: {:?} {expected}",
+                v.uv
+            );
+            seen += 1;
+        }
+        assert!(seen > 4);
+    }
+}
+
+#[test]
+fn a_leaf_takes_only_what_fits_it() {
+    let parse = |opening: &str, key: &str| {
+        let o = format!(r#"[{{ "opening": "{opening}", "x": 104, "to": "b", {key} }}]"#);
+        MapExtensions::parse(DESCRIPTORS, &[&rooms("wall_max_x", Vec3::X, &o)])
+    };
+    let window = |x: f32, width: f32, more: &str| {
+        format!(r#"{{ "x": {x}, "y": 20, "width": {width}, "height": 20{more} }}"#)
+    };
+    let windows = |list: &str| format!(r#""windows": [{list}]"#);
+    assert!(parse("door.hinged", r#""turn": 45, "hinge": "top""#).is_ok());
+    assert!(parse("window.tilting", r#""windows": []"#).is_ok());
+    assert!(parse("door.sliding", &windows(&window(10., 20., ""))).is_ok());
+    let two = format!("{}, {}", window(10., 20., ""), window(25., 10., ""));
+    for (opening, key, expected) in [
+        (
+            "door.hinged",
+            r#""turn": 0"#,
+            "turn 0: it opens by up to 90",
+        ),
+        (
+            "window.tilting",
+            r#""turn": 91"#,
+            "turn 91: it opens by up to 90",
+        ),
+        ("door.hinged", r#""slide": "up""#, "has no leaf that slides"),
+        (
+            "door.sliding",
+            r#""hinge": "left""#,
+            "has no leaf that turns",
+        ),
+        ("door.plain", r#""turn": 45"#, "has no leaf that turns"),
+        (
+            "door.plain",
+            &windows(&window(10., 20., "")),
+            "has no leaf to put a window in",
+        ),
+        (
+            "door.hinged",
+            &windows(&window(30., 20., "")),
+            "does not fit inside the leaf, 48 by 108",
+        ),
+        ("door.hinged", &windows(&two), "lies over another"),
+        (
+            "door.hinged",
+            &windows(&window(10., 20., r#", "glass": "nope""#)),
+            "unknown glass nope",
+        ),
+    ] {
+        let e = parse(opening, key).err().expect("refused");
+        assert!(e.contains(expected), "{e}");
+    }
 }

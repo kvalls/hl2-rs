@@ -167,8 +167,11 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         &mut timing,
     )?;
     arrivals.restore(&world, &mut gameplay.scene, &mut gameplay.ai, &mut physics);
-    let (details, ropes, mut water) =
+    let (mut details, ropes, mut water) =
         load_world_decor(&vfs, &mut bsp, &world, &materials, config, &mut timing);
+    if !mode.world_extensions.is_empty() {
+        details.follow_edits();
+    }
     let volume_fog = super::water::volume_fog(&bsp, &vfs, &materials, hdr, &mut water);
     effects.sun_depth = crate::effects::sun_depth::Depth::load(&world, &materials);
     texture_errors.extend(cubemap_errors);

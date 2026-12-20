@@ -1,0 +1,15 @@
+{
+  "id": "door.hinged.leaf",
+  "kind": "leaf",
+  "classname": "func_door_rotating",
+  "thickness": 2,
+  "edge": "trim.wood",
+  "picture": {
+    "material": "wood/wooddoor015a",
+    "texture_px": [256, 512],
+    "face_px": [18, 84, 206, 512],
+    "handle": "right"
+  },
+  "motion": { "turn": { "hinge": "left", "degrees": 90 } },
+  "keyvalues": { "speed": "100", "wait": "-1", "spawnflags": "304" }
+}

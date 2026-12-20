@@ -2,7 +2,7 @@
 //! each room's panels resolved through the style cascade and every opening, fixture and link
 //! placed in world coordinates.
 
-use crate::format::{Opening, Slide};
+use crate::format::{Hinge, Opening, Slide, Window};
 use crate::geometry::{Facing, Rect};
 
 pub struct Building {
@@ -24,6 +24,8 @@ pub struct Facade {
     /// The panel painted over it, and where (along it, up).
     pub repaint: Option<(String, Rect)>,
     pub placed: Vec<PlacedOpening>,
+    /// The stairs up to its openings.
+    pub stairs: Vec<crate::steps::Flight>,
 }
 
 /// One storey: its floor and ceiling heights, its rooms, the openings between them, and the
@@ -85,11 +87,14 @@ pub struct PlacedOpening {
 }
 
 /// What the file may settle for one opening.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Choices {
-    /// Which way its leaf slides, and how far it tilts in degrees, if not the descriptor's.
+    /// Which way its leaf slides, or how far it turns in degrees and about which edge, and the
+    /// glass in it, if not the descriptor's.
     pub slide: Option<Slide>,
-    pub tilt: Option<f32>,
+    pub turn: Option<f32>,
+    pub hinge: Option<Hinge>,
+    pub windows: Option<Vec<Window>>,
     /// How deep it stands in the wall from the face it is listed on; in the middle if unset.
     pub depth: Option<f32>,
 }

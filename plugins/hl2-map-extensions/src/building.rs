@@ -22,11 +22,13 @@ pub struct Level<'a> {
     pub fixtures: &'a [RoomFixture],
 }
 
-/// What a facade cut: its outward facing, the plane of its inner face, and its holes in its
-/// tangent plane. A room wall in that plane takes the holes and has no slab of its own.
+/// What a facade cut: its outward facing, the plane of its inner face, how far behind its outer
+/// face that is, and its holes in its tangent plane. A room wall in that plane takes the holes,
+/// and its slab fills only what the map's own wall leaves open.
 pub struct FacadeCut<'a> {
     pub facing: Facing,
     pub inner: f32,
+    pub depth: f32,
     pub holes: &'a [Rect],
 }
 
@@ -330,14 +332,14 @@ fn interior_door(
     let slot = PlacedOpening {
         opening: door.opening.clone(),
         at: [door.at, bottom],
-        choices: door.choices,
+        choices: door.choices.clone(),
     };
     5 + place_opening(&slot, (&frame, &name), catalog, world, leaves)
 }
 
 /// A room's six faces, inward, minus their holes; and a slab outside each (`slab` under the
 /// floor and over the ceiling, walls their own thickness), cut around the holes, except where
-/// a facade's brushes stand.
+/// the map's own wall stands behind a facade.
 fn build_shell(
     shell: &Shell,
     (slab_thickness, catalog): (f32, &Catalog),
@@ -394,9 +396,11 @@ fn build_shell(
                     .push(quad(&panel.material, facing, at, rect, panel.repeat));
                 edits += 1;
             }
-            if !against.is_empty() || thickness <= 0. {
+            if thickness <= 0. {
                 continue;
             }
+            // Never out through the facade.
+            let thickness = against.iter().fold(thickness, |t, f| t.min(f.depth));
             let mut slab = inner;
             (slab.min[axis], slab.max[axis]) = if sign > 0. {
                 (at - thickness, at)
@@ -409,6 +413,9 @@ fn build_shell(
                 (prism.min[x], prism.min[y]) = (hole.min.x, hole.min.y);
                 (prism.max[x], prism.max[y]) = (hole.max.x, hole.max.y);
                 pieces = pieces.into_iter().flat_map(|p| p.subtract(prism)).collect();
+            }
+            if !against.is_empty() {
+                pieces = left_open(pieces, world);
             }
             let first = world.brushes.len();
             for piece in &pieces {
@@ -429,6 +436,24 @@ fn build_shell(
         }
     }
     edits
+}
+
+/// What of `pieces` no brush that blocks the way stands in.
+fn left_open(mut pieces: Vec<Aabb>, world: &World) -> Vec<Aabb> {
+    use hl2_map_edit::brush::{bounds, find};
+    let Some(reach) = pieces.iter().copied().reduce(|a, b| Aabb {
+        min: a.min.min(b.min),
+        max: a.max.max(b.max),
+    }) else {
+        return pieces;
+    };
+    for index in find(world, reach) {
+        let blocks = world.brushes[index].contents & crate::compose::BLOCKS != 0;
+        if let Some(solid) = bounds(world, index).filter(|_| blocks) {
+            pieces = pieces.into_iter().flat_map(|p| p.subtract(solid)).collect();
+        }
+    }
+    pieces
 }
 
 /// A rectangle from two corners in any order.

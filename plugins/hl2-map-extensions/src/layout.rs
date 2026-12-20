@@ -40,10 +40,20 @@ pub struct Facade {
     pub facing: f32,
     pub width: f32,
     pub height: f32,
+    /// How far behind its face the rooms it opens into start: that side of them follows it.
+    #[serde(default = "default_facade_thickness")]
+    pub thickness: f32,
     /// The map's own material stays if unset.
     pub repaint: Option<Repaint>,
     #[serde(default)]
     pub openings: Vec<WallOpening>,
+}
+
+/// How thick a facade's wall is if the file does not say.
+pub const FACADE_THICKNESS: f32 = 16.;
+
+fn default_facade_thickness() -> f32 {
+    FACADE_THICKNESS
 }
 
 /// A panel painted over a facade, around its openings, from `y` up.
@@ -179,11 +189,75 @@ pub struct WallOpening {
     /// halfway through if unset.
     pub depth: Option<f32>,
     pub to: Option<String>,
-    /// How far its tilting leaf opens, in degrees (the descriptor's if unset).
-    pub tilt: Option<f32>,
+    /// How far its turning leaf opens, in degrees, and the edge it turns about, as seen from where
+    /// it is listed (the descriptor's if unset).
+    pub turn: Option<f32>,
+    pub hinge: Option<crate::format::Hinge>,
+    /// The glass in its leaf, instead of the descriptor's.
+    pub windows: Option<Vec<crate::format::Window>>,
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
     /// unset).
     pub slide: Option<crate::format::Slide>,
+    /// Stairs along the outside of a facade up to it.
+    pub stairs: Option<Stairs>,
+}
+
+/// Stairs from the foot of a facade up to the bottom edge of an opening in it, along the
+/// wall; the top one is the landing, centred on the opening.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stairs {
+    #[serde(default)]
+    pub style: StairStyle,
+    /// The end they start at, as seen from the street.
+    #[serde(default)]
+    pub from: crate::format::Hand,
+    /// How far they stand out from the wall.
+    #[serde(default = "default_stairs_width")]
+    pub width: f32,
+    /// How many there are with the landing; as many as it takes for none to be higher than
+    /// `height`, if unset.
+    pub steps: Option<u32>,
+    #[serde(default = "default_step_height")]
+    pub height: f32,
+    /// How deep each step is, and how long the landing.
+    #[serde(default = "default_step_depth")]
+    pub depth: f32,
+    #[serde(default = "default_landing")]
+    pub landing: f32,
+    /// How thick a hollow step is.
+    #[serde(default = "default_step_thickness")]
+    pub thickness: f32,
+    /// The materials of the sides, the upright faces and the ones walked on.
+    pub side: String,
+    pub riser: String,
+    pub tread: String,
+}
+
+/// How each step is built: solid down to the ground, or a slab that sticks out of the wall.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StairStyle {
+    #[default]
+    Solid,
+    Hollow,
+}
+
+// Steps as the map makers build them in the station (d1_trainstation_02): 8 up, 12 deep, 2 thick.
+fn default_step_thickness() -> f32 {
+    2.
+}
+fn default_stairs_width() -> f32 {
+    48.
+}
+fn default_step_height() -> f32 {
+    8.
+}
+fn default_step_depth() -> f32 {
+    12.
+}
+fn default_landing() -> f32 {
+    64.
 }
 
 /// A `Fixture` descriptor on a surface, its middle at `x`, `y`; the surface's centre if unset.

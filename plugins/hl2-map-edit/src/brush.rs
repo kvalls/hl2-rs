@@ -152,10 +152,18 @@ impl<'a> Picker<'a> {
     }
 }
 
+/// Takes the grass from everything `b` touches: the compiler grows it from a face's material, and
+/// the face is gone, covered or of another one.
+fn bare(world: &mut World, b: Aabb) {
+    let b = b.expanded(1.);
+    world.bare.push([b.min, b.max]);
+}
+
 /// Appends a box brush with `contents` and its six faces; returns its index.
 pub fn add(world: &mut World, b: Aabb, sides: &Sides, contents: u32) -> usize {
     let index = world.brushes.len();
     pad_materials(world);
+    bare(world, b);
     world.brushes.push(b.brush(contents));
     world.brush_side_materials.push(sides.materials.to_vec());
     for (&facing, material) in SIDES.iter().zip(&sides.materials) {
@@ -237,6 +245,7 @@ pub fn remove(world: &mut World, index: usize) -> Result<usize, String> {
 /// Deletes a brush and its faces; returns the surfaces that changed, in order.
 pub fn removed(world: &mut World, index: usize) -> Result<Vec<usize>, String> {
     let b = bounds(world, index).ok_or_else(|| format!("brush {index}: not an axial brush"))?;
+    bare(world, b);
     let mut edits = std::collections::BTreeSet::new();
     for facing in SIDES {
         edits.extend(erased(
@@ -447,6 +456,16 @@ fn painted(
         .position(|p| p.normal.dot(side.normal()) > 0.999)
         .ok_or_else(|| format!("brush {index}: no side facing {side:?}"))?;
     if let Some(material) = &paint.material {
+        if side.axis == 2 && side.sign > 0. {
+            let top = Vec3::new(b.min.x, b.min.y, b.max.z);
+            bare(
+                world,
+                Aabb {
+                    min: top,
+                    max: b.max,
+                },
+            );
+        }
         let count = world.brushes[index].planes.len();
         let materials = &mut world.brush_side_materials[index];
         if materials.len() < count {

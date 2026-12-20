@@ -1,9 +1,11 @@
-//! Moving leaves: a sliding door or a tilting window sash built to the size of its opening as a
+//! Moving leaves: a sliding or hinged door or a tilting window sash, built to the size of its opening as a
 //! brush model of its own, spawned as the Source brush door that moves it, and lit like the
 //! room's walls, as a map compiler lights a brush entity where it stands closed.
 
 use crate::Catalog;
-use crate::format::{Casing, LeafKit, Motion, Opening, Panel, Picture, Slide};
+use crate::format::{
+    Casing, Hand, Hinge, LeafKit, Motion, Opening, Pane, Panel, Picture, Slide, Window,
+};
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
 use crate::placed::{Frame, add_pane, span, spawn_model};
 use crate::plan::{Choices, PlacedOpening};
@@ -16,6 +18,9 @@ use std::collections::BTreeMap;
 const SOLID: u32 = 1;
 /// How far around a leaf the map's light is looked for, for its side to the street.
 const STREET_LIGHT: f32 = 96.;
+
+/// The glass of a window that names none, in a leaf with none of its own.
+const WINDOW_GLASS: &str = "glass.window";
 
 /// `func_door` and `func_door_rotating` spawnflags (Source SDK `game/server/doors.h`).
 const ROTATE_BACKWARDS: u32 = 2;
@@ -46,50 +51,68 @@ pub(crate) fn add(
     };
     let (a, b) = frame.facing.tangents();
     let axis = frame.facing.axis;
-    let around = kit.casing.as_ref().map_or(0., |c| c.width);
-    let (width, height) = (opening.width - 2. * around, opening.height - 2. * around);
-    // A sliding leaf is built around its middle, a tilting one up from its lower edge, about
-    // which it turns.
-    let foot = match kit.motion {
-        Motion::Slide(_) => height / 2.,
-        Motion::Tilt(_) => 0.,
-    };
+    let size = kit.size(opening);
+    let hinge = hinge(kit, &slot.choices, frame);
+    // A leaf that turns is built from the line it turns about, in from its edge by half its
+    // thickness: open, it stands beside the side of the opening, not in it.
+    let mut pivot = Vec3::ZERO;
+    if let Some(h) = hinge {
+        let along = if h.axis == a { size.x } else { size.y };
+        pivot = h.normal() * (along - kit.thickness) / 2.;
+    }
     let mut shape = Aabb {
         min: Vec3::splat(-kit.thickness / 2.),
         max: Vec3::splat(kit.thickness / 2.),
     };
-    (shape.min[a], shape.max[a]) = (-width / 2., width / 2.);
-    (shape.min[b], shape.max[b]) = (-foot, height - foot);
-
-    let hole = kit.pane.as_ref().map(|p| shrunk(shape, axis, p.frame));
-    let (surfaces, brushes) = if let Some(hole) = hole {
-        ring(shape, hole, axis, edge, true)
-    } else {
-        let sides = (0..3).flat_map(|axis| [1f32, -1.].map(|sign| Facing { axis, sign }));
-        let face = |side: Facing| {
-            let at = side_at(shape, side);
-            match &kit.picture {
-                Some(p) if side.axis == axis => pictured(p, side, at, side_rect(shape, side)),
-                _ => box_face(&edge.material, side, at, shape, edge.repeat),
-            }
+    (shape.min[a], shape.max[a]) = (-size.x / 2., size.x / 2.);
+    (shape.min[b], shape.max[b]) = (-size.y / 2., size.y / 2.);
+    let glazing = Glazing::of(kit, slot.choices.windows.as_deref(), size);
+    let cut = |g: &Glazing| {
+        let Rect { min, max } = g.rect;
+        let (x0, x1) = if frame.front.right() > 0. {
+            (min.x, max.x)
+        } else {
+            (size.x - max.x, size.x - min.x)
         };
-        (sides.map(face).collect(), vec![shape.brush(SOLID)])
+        let mut hole = shape;
+        (hole.min[a], hole.max[a]) = (shape.min[a] + x0, shape.min[a] + x1);
+        (hole.min[b], hole.max[b]) = (shape.min[b] + min.y, shape.min[b] + max.y);
+        hole
     };
+    let holes: Vec<Aabb> = glazing.iter().map(cut).collect();
+    let local = |mut s: Aabb| {
+        s.min -= pivot;
+        s.max -= pivot;
+        s
+    };
+    let shape = local(shape);
+    let face = |side: Facing, at: f32, part: Rect| match &kit.picture {
+        Some(p) => pictured(p, (side, at), (side_rect(shape, side), part), hinge),
+        None => quad(&edge.material, side, at, part, edge.repeat),
+    };
+    let cuts: Vec<Aabb> = holes.iter().map(|h| local(*h)).collect();
+    let (surfaces, brushes) = ring(shape, &cuts, axis, (edge, &face), true);
     let outside = frame.inward != frame.facing.sign;
     let street = outside.then_some(frame.facing);
-    let origin = frame.point(slot, [opening.width / 2., around + foot, 0.]);
+    let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
+    let origin = centre + pivot;
     let model = spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
-        &keys(kit, slot.choices, frame),
+        &keys(kit, &slot.choices, frame),
     );
-    let glass = kit.pane.as_ref().and_then(|p| catalog.glass(&p.glass));
-    if let (Some(glass), Some(hole)) = (glass, hole) {
-        let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
+    for (n, (glass, hole)) in glazing.iter().zip(&holes).enumerate() {
+        let Some(glass) = catalog.glass(&glass.kit) else {
+            continue;
+        };
         let size = hole.max - hole.min;
-        let pane = format!("{name}_glass");
-        let pane = (pane.as_str(), centre, Vec2::new(size[a], size[b]));
+        let pane = match holes.len() {
+            1 => format!("{name}_glass"),
+            _ => format!("{name}_glass_{n}"),
+        };
+        let at = centre + (hole.min + hole.max) / 2.;
+        let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]));
         add_pane(glass, pane, Some(name), frame, world);
     }
     let mut added = vec![Leaf {
@@ -99,7 +122,7 @@ pub(crate) fn add(
     }];
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
-        let origin = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
+        let origin = centre;
         let (surfaces, brushes, bounds) = cased(casing, panel, (kit, opening), frame);
         let model = spawn_model(
             world,
@@ -133,14 +156,17 @@ fn cased(
         max: half,
     };
     let hole = shrunk(outer, axis, casing.width);
-    let (mut surfaces, mut brushes) = ring(outer, hole, axis, panel, false);
+    let face =
+        |side: Facing, at: f32, part: Rect| quad(&panel.material, side, at, part, panel.repeat);
+    let (mut surfaces, mut brushes) = ring(outer, &[hole], axis, (panel, &face), false);
     let mut stop = hole;
     if frame.inward > 0. {
         stop.max[axis] = -kit.thickness / 2.;
     } else {
         stop.min[axis] = kit.thickness / 2.;
     }
-    let (faces, solids) = ring(stop, shrunk(stop, axis, casing.stop), axis, panel, false);
+    let opening = shrunk(stop, axis, casing.stop);
+    let (faces, solids) = ring(stop, &[opening], axis, (panel, &face), false);
     surfaces.extend(faces);
     brushes.extend(solids);
     (surfaces, brushes, outer)
@@ -156,13 +182,13 @@ fn shrunk(shape: Aabb, axis: usize, by: f32) -> Aabb {
     }
 }
 
-/// The four bars of `shape` around a `hole` through it along `hole_axis`: their front, back and
-/// inner faces (and the `outer` ones), and their brushes.
+/// `shape` with `holes` through it along `hole_axis`: its front and back made by `face`, the sides
+/// of the holes (and the `outer` ones), and its brushes.
 fn ring(
     shape: Aabb,
-    hole: Aabb,
+    holes: &[Aabb],
     hole_axis: usize,
-    panel: &Panel,
+    (panel, face): (&Panel, &dyn Fn(Facing, f32, Rect) -> Surface),
     outer: bool,
 ) -> (Vec<Surface>, Vec<Brush>) {
     let mut surfaces = Vec::new();
@@ -171,39 +197,114 @@ fn ring(
             let side = Facing { axis, sign };
             let at = side_at(shape, side);
             if axis == hole_axis {
-                for part in rect_minus(side_rect(shape, side), &[side_rect(hole, side)]) {
-                    surfaces.push(quad(&panel.material, side, at, part, panel.repeat));
-                }
+                let cuts: Vec<Rect> = holes.iter().map(|h| side_rect(*h, side)).collect();
+                let parts = rect_minus(side_rect(shape, side), &cuts).into_iter();
+                surfaces.extend(parts.map(|part| face(side, at, part)));
                 continue;
             }
             if outer {
                 surfaces.push(box_face(&panel.material, side, at, shape, panel.repeat));
             }
             let inner = Facing { axis, sign: -sign };
-            let at = side_at(hole, side);
-            surfaces.push(box_face(&panel.material, inner, at, hole, panel.repeat));
+            surfaces.extend(holes.iter().map(|hole| {
+                let at = side_at(*hole, side);
+                box_face(&panel.material, inner, at, *hole, panel.repeat)
+            }));
         }
     }
-    let mut through = hole;
-    through.min[hole_axis] -= 1.;
-    through.max[hole_axis] += 1.;
-    let bars = shape.subtract(through).into_iter();
-    (surfaces, bars.map(|b| b.brush(SOLID)).collect())
+    let mut bars = vec![shape];
+    for hole in holes {
+        let mut through = *hole;
+        through.min[hole_axis] -= 1.;
+        through.max[hole_axis] += 1.;
+        bars = bars.iter().flat_map(|b| b.subtract(through)).collect();
+    }
+    (surfaces, bars.iter().map(|b| b.brush(SOLID)).collect())
 }
 
-/// A face showing the part of a texture a picture names, upright and unmirrored.
-fn pictured(picture: &Picture, side: Facing, at: f32, rect: Rect) -> Surface {
+/// A pane of the glass in a leaf: its descriptor, and the rectangle it fills from the leaf's
+/// bottom left corner, as seen from where the opening is listed.
+pub(crate) struct Glazing {
+    pub kit: String,
+    pub rect: Rect,
+}
+
+impl Glazing {
+    /// The panes of a leaf `size` big: those the map file `listed`, or the leaf's own.
+    pub fn of(leaf: &LeafKit, listed: Option<&[Window]>, size: Vec2) -> Vec<Self> {
+        let own = leaf.pane.as_ref();
+        let pane = |kit: &str, min: Vec2, max: Vec2| Self {
+            kit: kit.to_owned(),
+            rect: Rect { min, max },
+        };
+        let Some(listed) = listed else {
+            let all = |p: &Pane| pane(&p.glass, Vec2::splat(p.frame), size - p.frame);
+            return own.map(all).into_iter().collect();
+        };
+        let kit = own.map_or(WINDOW_GLASS, |p| &p.glass);
+        let placed = listed.iter().map(|w| {
+            let min = Vec2::new(w.x, w.y);
+            let max = min + Vec2::new(w.width, w.height);
+            pane(w.glass.as_deref().unwrap_or(kit), min, max)
+        });
+        placed.collect()
+    }
+}
+
+impl LeafKit {
+    /// The leaf's width and height in `opening`: what its casing leaves of it.
+    pub(crate) fn size(&self, opening: &Opening) -> Vec2 {
+        let around = self.casing.as_ref().map_or(0., |c| c.width);
+        Vec2::new(opening.width, opening.height) - 2. * around
+    }
+}
+
+/// The way from the middle of a turning leaf to its hinges.
+fn hinge(kit: &LeafKit, choices: &Choices, frame: &Frame) -> Option<Facing> {
+    let Motion::Turn(own) = kit.motion else {
+        return None;
+    };
+    let (a, b) = frame.facing.tangents();
+    let right = frame.front.right();
+    let (axis, sign) = match choices.hinge.unwrap_or(own.hinge) {
+        Hinge::Left => (a, -right),
+        Hinge::Right => (a, right),
+        Hinge::Bottom => (b, -1.),
+        Hinge::Top => (b, 1.),
+    };
+    Some(Facing { axis, sign })
+}
+
+/// The `part` of a leaf's face `whole`, which shows the part of a texture a picture names,
+/// upright, and mirrored where its handle would be at the hinges.
+fn pictured(
+    picture: &Picture,
+    (side, at): (Facing, f32),
+    (whole, part): (Rect, Rect),
+    hinge: Option<Facing>,
+) -> Surface {
     let size = Vec2::from(picture.texture_px);
-    let [x0, y0, x1, y1] = picture.face_px;
-    let part = [Vec2::new(x0, y0) / size, Vec2::new(x1, y1) / size];
-    let mut face = quad(&picture.material, side, at, rect, 1.);
-    span(&mut face, side, rect, part);
+    let [mut x0, y0, mut x1, y1] = picture.face_px;
+    let upright = hinge.filter(|h| h.axis == side.tangents().0);
+    if let (Some(handle), Some(hinge)) = (picture.handle, upright) {
+        let hinged = if hinge.sign == side.right() {
+            Hand::Right
+        } else {
+            Hand::Left
+        };
+        if handle == hinged {
+            (x0, x1) = (x1, x0);
+        }
+    }
+    let shown = [Vec2::new(x0, y0) / size, Vec2::new(x1, y1) / size];
+    let mut face = quad(&picture.material, side, at, part, 1.);
+    span(&mut face, side, whole, shown);
     face
 }
 
-/// The descriptor's keyvalues with those of its motion: a slide's `movedir` (a placement's
-/// `slide` before the descriptor's own, as its `tilt`), a tilt's axis, side and `distance`.
-fn keys(kit: &LeafKit, choices: Choices, frame: &Frame) -> BTreeMap<String, String> {
+/// The descriptor's keyvalues with those of its motion: a slide's `movedir`, or a turn's axis,
+/// side and `distance`. What the map file chose goes before the descriptor's own.
+fn keys(kit: &LeafKit, choices: &Choices, frame: &Frame) -> BTreeMap<String, String> {
     let room = frame.room();
     let mut keys = kit.keyvalues.clone();
     let mut set = |key: &str, value: String| keys.insert(key.to_owned(), value);
@@ -214,20 +315,22 @@ fn keys(kit: &LeafKit, choices: Choices, frame: &Frame) -> BTreeMap<String, Stri
                 movedir(choices.slide.unwrap_or(own), frame.front),
             );
         }
-        Motion::Tilt(degrees) => {
-            let along = room.tangents().0;
-            let (mut flags, axis) = match along {
-                0 => (ROTATE_ROLL, Vec3::X),
-                _ => (ROTATE_PITCH, Vec3::Y),
+        Motion::Turn(own) => {
+            let hinge = hinge(kit, choices, frame).expect("a turn");
+            let (mut flags, axis) = match (hinge.axis, frame.facing.tangents().0) {
+                (2, 0) => (ROTATE_ROLL, Vec3::X),
+                (2, _) => (ROTATE_PITCH, Vec3::Y),
+                _ => (0, Vec3::Z),
             };
-            // Turning about the axis takes the top to `axis × up`.
-            if axis.cross(Vec3::Z).dot(room.normal()) < 0. {
+            // Turning about the axis takes the edge across from the hinges to `axis × free`.
+            let free = -hinge.normal();
+            if axis.cross(free).dot(room.normal()) < 0. {
                 flags |= ROTATE_BACKWARDS;
             }
-            let own = kit.keyvalues.get("spawnflags");
-            let own = own.and_then(|f| f.parse::<u32>().ok()).unwrap_or(0);
-            set("spawnflags", (own | flags).to_string());
-            set("distance", choices.tilt.unwrap_or(degrees).to_string());
+            let own_flags = kit.keyvalues.get("spawnflags");
+            let own_flags = own_flags.and_then(|f| f.parse::<u32>().ok()).unwrap_or(0);
+            set("spawnflags", (own_flags | flags).to_string());
+            set("distance", choices.turn.unwrap_or(own.degrees).to_string());
         }
     }
     keys

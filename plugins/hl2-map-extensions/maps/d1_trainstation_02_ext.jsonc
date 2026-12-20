@@ -6,7 +6,8 @@
   "game": "hl2",
   "map": "d1_trainstation_02",
   "remove_static_props": [
-    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] }
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
   ],
   "buildings": [
     {
@@ -21,26 +22,55 @@
           "facing": 0, // degrees: 0 = +x, 90 = +y, 180 = -x, 270 = -y
           "width": 128,
           "height": 448,
+          "thickness": 16, // of this wall: the rooms its openings lead to start right behind it
           // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
             // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
             // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
-            // and "tilt", how far a tilting window opens (default: 15 degrees).
-            { "opening": "door.plain", "x": 8, "depth": 2, "to": "hall" },
-            { "opening": "window.tilting", "x": 65, "y": 72, "depth": 5, "to": "hall" },
-            { "opening": "glass.window", "x": 47, "y": 202.25, "width": 34, "height": 97.25, "depth": 1, "to": "front" },
+            // "hinge" and "turn", the edge a door or window
+            // turns about and how far, and "windows", the glass in it.
+            { "opening": "door.hinged", "x": 44, "y": 64, "width": 37.5, "height": 107.5, "depth": 2.25, "to": "hall",
+              // Up along the wall from the left, to a landing at the door.
+              "stairs": {
+                "style": "solid", // or "hollow"
+                "from": "left", "width": 48, "height": 8, "depth": 12, "landing": 64,
+                "side": "building_template/building_trainstation_template002j",
+                "riser": "stone/stonestair001a",
+                "tread": "stone/stonestair001a"
+              }
+            },
+            {
+              // As the window painted there: two panes over two.
+              "opening": "window.tilting.narrow.sash", "x": 44.5, "y": 199.5, "width": 39, "height": 103, "depth": 5, "to": "front",
+              "windows": [
+                { "x": 2, "y": 2, "width": 14.3, "height": 59.3 },
+                { "x": 18.7, "y": 2, "width": 14.3, "height": 59.3 },
+                { "x": 2, "y": 63.7, "width": 14.3, "height": 33.3 },
+                { "x": 18.7, "y": 63.7, "width": 14.3, "height": 33.3 }
+              ]
+            },
             { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, "to": "attic" }
           ]
         },
         {
           "facade_id": "side",
-          "corner": [-3088, -1056, 192],
+          "corner": [-3088, -1056, 64],
           "facing": 0,
           "width": 128,
-          "height": 128,
+          "height": 256,
           // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
-            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 10.25, "width": 34, "height": 97.25, "depth": 5, "tilt": 10, "to": "side2" }
+            { "opening": "window.tilting.narrow.sash", "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, "turn": 10, "to": "side2" },
+            {
+              // As the window painted there, in frosted glass.
+              "opening": "window.tilting.narrow.sash", "x": 44.5, "y": 7.5, "width": 39, "height": 103, "depth": 5, "to": "side1",
+              "windows": [
+                { "x": 2, "y": 2, "width": 14.3, "height": 59.3, "glass": "glass.frosted" },
+                { "x": 18.7, "y": 2, "width": 14.3, "height": 59.3, "glass": "glass.frosted" },
+                { "x": 2, "y": 63.7, "width": 14.3, "height": 33.3, "glass": "glass.frosted" },
+                { "x": 18.7, "y": 63.7, "width": 14.3, "height": 33.3, "glass": "glass.frosted" }
+              ]
+            }
           ]
         }
       ],
@@ -48,20 +78,20 @@
       "storeys": [
         {
           "storey_id": "ground",
-          "z": [0, 184], // floor, ceiling
+          "z": [64, 184], // floor, ceiling
           "style": { "walls": "wall.indoor.wood", "ceiling": "floor.wood.planks" },
           "rooms": [
             {
               "room_id": "hall",
               "min": [-3424, -928],
-              "max": [-3104, -768],
+              "max": [-3088, -768],
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
-                "openings": [{ "opening": "door.sliding", "x": 72, "to": "side1" }],
-                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 166, "y": 80 }]
+                "openings": [{ "opening": "door.sliding", "x": 88, "to": "side1" }],
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }]
               },
               // On a floor or ceiling, x and y start at the room's "min".
-              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 284, "y": 136, "yaw": 180 }]
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 188, "y": 136, "yaw": 180 }]
             },
             {
               "room_id": "side1",
@@ -81,8 +111,8 @@
             {
               "room_id": "front",
               "min": [-3424, -928],
-              "max": [-3104, -768],
-              "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 66, "to": "side2" }] },
+              "max": [-3088, -768],
+              "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 82, "to": "side2" }] },
               "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
             },
             {
@@ -101,13 +131,19 @@
             {
               "room_id": "attic",
               "min": [-3424, -928],
-              "max": [-3104, -768],
+              "max": [-3088, -768],
               "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
             }
           ]
         }
       ]
     }
+  ],
+  "brushes": [
+    // The pavement goes on to the station wall at the hall door: the flower bed is parted there by a cut under
+    // it, so the near part keeps its baked light, and painted.
+    { "op": "cut", "brush": [[-3072, -1280, -16], [-2944, -768, 0]], "hole": [[-3072, -1024, -16], [-2944, -768, -15]], "material": "tools/toolsnodraw" },
+    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "concrete/concretefloor019a" }
   ]
 }
 
@@ -119,23 +155,44 @@
   are not placed by name.
 
   DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
-    "opening"          own size    "width", "height"      extra key
+    "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     door.frosted       60 x 108    fixed (two models)
     door.sliding       48 x 108    any size               "slide": "left" ("right", "up", "down")
+    door.hinged        48 x 108    any size               "hinge": "left", "turn": 90
     window.wood        56 x 64     fixed (a model)
-    window.tilting     56 x 64     each over 16           "tilt": 15 (degrees, up to 90)
+    window.tilting     56 x 64     each over 16           "hinge": "bottom", "turn": 15
     Parts that fill the size you give them:
     glass.window                 none        both required
+    glass.frosted                none        both required
     door.sliding.leaf            none        both required          "slide": "left"
-    window.tilting.sash          none        both required, over 16 "tilt": 15
-    window.tilting.narrow.sash   none        both required, over 10 "tilt": 15
+    door.hinged.leaf             none        both required          "hinge": "left", "turn": 90
+    window.tilting.sash          none        both required, over 16 "hinge": "bottom", "turn": 15
+    window.tilting.narrow.sash   none        both required, over 10 "hinge": "bottom", "turn": 15
     Keys of every opening:
       "x"       required; its left edge, as seen from the side that lists it
       "y"       0; its bottom edge
       "depth"   half the wall; how far in the middle of the door or window is
                 (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2)
       "to"      required; the "room_id" behind it
+    Keys of what turns (door.hinged, window.tilting and their parts):
+      "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
+      "turn"    how far it opens into the room, in degrees, up to 90
+    Keys of what slides or turns:
+      "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass" }; [] is none
+                 (default: none in a door, one pane in a tilting window)
+                 "x", "y"   its bottom left corner, from that of the door or sash (inside its frame)
+                 "glass"    "glass.window" (clear) or "glass.frosted"
+    Stairs up to an opening of a facade:
+      "stairs"   none; { "side", "riser", "tread": materials, required, ... }: steps along the wall from the
+                 foot of the facade (the z of its "corner") to the opening's "y"
+                 "style"    "solid", down to the ground; or "hollow", slabs that stick out of the wall, "thickness": 2
+                 "from"     "left"; the end they start at, as seen from the street ("right")
+                 "width"    48; how far they stand out from the wall
+                 "height"   8; the highest a step may be: there are as many as that takes
+                 "steps"    none; how many there are with the landing, whatever "height" says (none over 18 high)
+                 "depth"    12; of each step
+                 "landing"  64; the length of the top one, centred on the opening
     A sliding door needs wall beside it, on the side it slides to, that hides the whole leaf.
     Glass and windows break; "ent_fire <name> Break" does it from the console.
 
@@ -170,6 +227,8 @@
       "thickness"                   the wall panel's own
     "facades"       none
       "facade_id", "corner", "facing", "width", "height"   required
+      "thickness"   16, up to 64; how far behind its face the rooms its openings lead to start,
+                    whatever their "min" or "max" says on that side
       "repaint"     none: the map's own material stays; { "panel": required, "y": 0 }
       "openings"    none
     "storeys"       none; from the lowest up

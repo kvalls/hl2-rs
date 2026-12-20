@@ -18,7 +18,7 @@ pub enum Descriptor {
     Entity(EntityKit),
     /// A breakable pane filling an opening.
     Glass(GlassKit),
-    /// A moving leaf filling an opening: a sliding door, a tilting window.
+    /// A moving leaf filling an opening: a sliding or hinged door, a tilting window.
     Leaf(LeafKit),
     /// A fitting placed on a room surface: entities (a lamp model) and the light it gives.
     Fixture(Fixture),
@@ -57,13 +57,13 @@ pub struct Opening {
 }
 
 /// A moving leaf: a brush model `thickness` deep, the size of its opening, spawned as
-/// `classname` with `keyvalues` and those of its `motion`. Its faces show `picture`, or a
-/// `pane` of glass framed by the `edge` panel, or that panel alone; its edges show the panel.
+/// `classname` with `keyvalues` and those of its `motion`. Its faces show `picture`, or the `edge`
+/// panel as its edges do, around its `pane` if it has one.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeafKit {
     pub id: String,
-    /// `func_door` for a slide, `func_door_rotating` for a tilt.
+    /// `func_door` for a slide, `func_door_rotating` for a turn.
     pub classname: String,
     pub thickness: f32,
     pub edge: String,
@@ -71,7 +71,7 @@ pub struct LeafKit {
     pub picture: Option<Picture>,
     #[serde(default)]
     pub pane: Option<Pane>,
-    /// The fixed frame a tilting leaf sits in; the leaf fills what it leaves of the opening.
+    /// The fixed frame a turning leaf sits in; the leaf fills what it leaves of the opening.
     #[serde(default)]
     pub casing: Option<Casing>,
     pub motion: Motion,
@@ -87,6 +87,10 @@ pub struct Picture {
     pub material: String,
     pub texture_px: [f32; 2],
     pub face_px: [f32; 4],
+    /// The side its handle is painted on: a leaf that turns shows it mirrored where its hinges
+    /// are there.
+    #[serde(default)]
+    pub handle: Option<Hand>,
 }
 
 /// A fixed frame lining an opening, `width` wide and `depth` deep, with a `stop` standing that
@@ -108,13 +112,50 @@ pub struct Pane {
     pub frame: f32,
 }
 
+/// A pane a map file puts in a leaf: its bottom left corner from the leaf's, as seen from where
+/// the opening is listed, its size, and its `glass` descriptor (that of the leaf's own if unset).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub glass: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Motion {
     /// Into the wall, its own size away.
     Slide(Slide),
-    /// About its lower edge, the top coming into the room by this many degrees.
-    Tilt(f32),
+    /// About one of its edges, the opposite one coming into the room.
+    Turn(Turn),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turn {
+    pub hinge: Hinge,
+    pub degrees: f32,
+}
+
+/// The edge a leaf turns about, as seen from where the opening is listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hinge {
+    Left,
+    Right,
+    Bottom,
+    Top,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hand {
+    #[default]
+    Left,
+    Right,
 }
 
 /// Which way a leaf slides, left and right as seen from inside the room that lists its opening.

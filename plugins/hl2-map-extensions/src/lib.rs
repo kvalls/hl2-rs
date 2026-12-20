@@ -36,6 +36,7 @@ mod props;
 #[cfg(test)]
 mod reference_tests;
 mod slide;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod wall;
@@ -70,6 +71,8 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/door.frosted.right.json"),
     include_str!("../entities/door.sliding.json"),
     include_str!("../entities/door.sliding.leaf.json"),
+    include_str!("../entities/door.hinged.json"),
+    include_str!("../entities/door.hinged.leaf.json"),
     include_str!("../entities/window.tilting.json"),
     include_str!("../entities/window.tilting.sash.json"),
     include_str!("../entities/window.tilting.narrow.sash.json"),
@@ -79,6 +82,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/window.wood.json"),
     include_str!("../entities/window.frame.wood.json"),
     include_str!("../entities/glass.window.json"),
+    include_str!("../entities/glass.frosted.json"),
     include_str!("../entities/lamp.ceiling.dome.json"),
     include_str!("../entities/lamp.ceiling.dome.model.json"),
     include_str!("../entities/lamp.wall.cage.json"),

@@ -287,6 +287,7 @@ fn take_world_data(world: &mut World, new: &mut World) {
     world.brush_side_materials = std::mem::take(&mut new.brush_side_materials);
     world.provenance = std::mem::take(&mut new.provenance);
     world.opened = std::mem::take(&mut new.opened);
+    world.bare = std::mem::take(&mut new.bare);
     let props = std::mem::take(&mut new.material_surfaceprops);
     world.material_surfaceprops.extend(props);
     world.merge_model_tables(std::mem::take(new));

@@ -8,6 +8,8 @@ pub use brush_set::BrushSet;
 pub mod decals;
 pub mod lighting;
 pub mod movement;
+mod opened;
+pub use opened::OpenedRegion;
 mod provenance;
 pub use provenance::{Frame, Provenance};
 pub mod step_smoothing;
@@ -157,31 +159,6 @@ impl Brush {
         }
     }
 }
-/// A box (Source units) a world extension opened where the map's visibility data says solid.
-/// Draws touching it are never culled by that data, and an eye inside it reads the map's leaf
-/// data (such as which skies show) at `anchor`, a point in the open space it looks onto. The
-/// sky shows through it: it is drawn for every eye the data lets see the box.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct OpenedRegion {
-    pub min: Vec3,
-    pub max: Vec3,
-    pub anchor: Vec3,
-}
-impl OpenedRegion {
-    pub fn contains(&self, point: Vec3) -> bool {
-        point.cmpge(self.min).all() && point.cmple(self.max).all()
-    }
-    pub fn overlaps(&self, min: Vec3, max: Vec3) -> bool {
-        min.cmple(self.max).all() && max.cmpge(self.min).all()
-    }
-    /// Where to read leaf data for `eye`: the anchor of the first region holding it.
-    pub fn leaf_point(regions: &[Self], eye: Vec3) -> Vec3 {
-        regions
-            .iter()
-            .find(|r| r.contains(eye))
-            .map_or(eye, |r| r.anchor)
-    }
-}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct World {
     #[serde(default)]
@@ -207,6 +184,10 @@ pub struct World {
     /// retail map.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opened: Vec<OpenedRegion>,
+    /// Boxes, `[min, max]`, where an extension changed the ground: no detail sprite (grass)
+    /// grows from a point in one. Empty for a retail map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bare: Vec<[Vec3; 2]>,
     /// What made the brushes a generator added, for tools. Empty for a retail map.
     pub provenance: Vec<Provenance>,
     pub entities: Vec<Entity>,

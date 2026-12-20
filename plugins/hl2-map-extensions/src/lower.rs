@@ -8,7 +8,9 @@ use crate::Catalog;
 use crate::format::{Motion, Opening};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{self, SIDES, Style, WallOpening};
+use crate::leaf::Glazing;
 use crate::plan::{self, Choices, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
+use crate::steps::Flight;
 use crate::wall::Front;
 use glam::Vec2;
 
@@ -18,6 +20,7 @@ pub(crate) const MAX_GAP: f32 = 32.;
 const MAX_WALL: f32 = 64.;
 
 pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Building, String> {
+    let b = &behind_facades(b)?;
     let kit = catalog
         .room(&b.kit)
         .ok_or(format!("{}: unknown room kit {}", b.id, b.kit))?;
@@ -72,6 +75,39 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
     })
 }
 
+/// The building with every room that a facade opens into moved up to the back of that wall. One
+/// that is not behind it stays where it is, for `leads_to` to refuse.
+fn behind_facades(b: &layout::Building) -> Result<layout::Building, String> {
+    let mut b = b.clone();
+    for f in &b.facades {
+        let path = format!("{}/facades/{}", b.id, f.id);
+        if !(f.thickness > 0. && f.thickness <= MAX_WALL) {
+            let thick = f.thickness;
+            return Err(format!(
+                "{path}: thickness {thick}: over 0, up to {MAX_WALL}"
+            ));
+        }
+        let out = street(f).map_err(|e| format!("{path}: {e}"))?.facing;
+        let back = f.corner[out.axis] - out.sign * f.thickness;
+        let rooms = b.storeys.iter_mut().flat_map(|s| &mut s.rooms);
+        let opened = |room: &&mut layout::Room| {
+            let mut openings = f.openings.iter();
+            openings.any(|o| o.to.as_ref() == Some(&room.id))
+        };
+        for room in rooms.filter(opened) {
+            let side = match out.sign > 0. {
+                true => &mut room.max[out.axis],
+                false => &mut room.min[out.axis],
+            };
+            let behind = (f.corner[out.axis] - *side) * out.sign;
+            if (0. ..=MAX_WALL).contains(&behind) {
+                *side = back;
+            }
+        }
+    }
+    Ok(b)
+}
+
 /// A facade in world terms: its area, its face, and each opening against the room behind it.
 fn facade(
     f: &layout::Facade,
@@ -96,7 +132,7 @@ fn facade(
     };
     let face = f.corner[seen.facing.axis];
     let mut inner = None;
-    let mut placed = Vec::new();
+    let (mut placed, mut stairs) = (Vec::new(), Vec::new());
     for (n, opening) in f.openings.iter().enumerate() {
         let error = |e: String| format!("{path}/openings/{n}: {e}");
         let kit = kit(opening, catalog).map_err(error)?;
@@ -111,6 +147,10 @@ fn facade(
         }
         stands_in(opening, &kit, (face - plane).abs(), catalog).map_err(error)?;
         inner = Some(plane);
+        if let Some(s) = &opening.stairs {
+            let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
+            stairs.push(flight.map_err(error)?);
+        }
         placed.push(slot(kit, rect, opening));
     }
     Ok(plan::Facade {
@@ -121,6 +161,7 @@ fn facade(
         inner: inner.unwrap_or(face),
         repaint,
         placed,
+        stairs,
     })
 }
 
@@ -199,7 +240,7 @@ pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String>
                 own.width, own.height
             ));
         }
-        holds_frame(&kit, catalog)?;
+        holds_leaf(o, &kit, catalog)?;
         return Ok(kit);
     }
     let (glass, leaf) = (catalog.glass(id), catalog.leaf(id));
@@ -217,26 +258,49 @@ pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String>
         glass: glass.map(|_| id.clone()),
         leaf: leaf.map(|_| id.clone()),
     };
-    holds_frame(&kit, catalog)?;
+    holds_leaf(o, &kit, catalog)?;
     Ok(kit)
 }
 
-/// An opening has room for its leaf's frame and some glass or wood inside it.
-fn holds_frame(kit: &Opening, catalog: &Catalog) -> Result<(), String> {
-    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
-    let pane = leaf.and_then(|l| l.pane.as_ref());
-    if let Some(p) = pane.filter(|p| catalog.glass(&p.glass).is_none()) {
-        return Err(format!("{}: unknown glass {}", kit.id, p.glass));
+/// An opening has room for its leaf in its frame, and the leaf for the glass in it.
+fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), String> {
+    let Some(leaf) = kit.leaf.as_deref().and_then(|l| catalog.leaf(l)) else {
+        return match o.windows {
+            Some(_) => Err(format!("{} has no leaf to put a window in", kit.id)),
+            None => Ok(()),
+        };
+    };
+    let size = leaf.size(kit);
+    let small = || {
+        let (width, height) = (kit.width, kit.height);
+        Err(format!("{} does not fit {width} by {height}", kit.id))
+    };
+    if size.min_element() <= 0. {
+        return small();
     }
-    let frame = leaf.map_or(0., |l| {
-        let casing = l.casing.as_ref().map_or(0., |c| c.width);
-        casing + l.pane.as_ref().map_or(0., |p| p.frame)
-    });
-    if kit.width.min(kit.height) <= 2. * frame {
-        return Err(format!(
-            "{} does not fit {} by {}",
-            kit.id, kit.width, kit.height
-        ));
+    let glazing = Glazing::of(leaf, o.windows.as_deref(), size);
+    for (n, glass) in glazing.iter().enumerate() {
+        if catalog.glass(&glass.kit).is_none() {
+            return Err(format!("{}: unknown glass {}", kit.id, glass.kit));
+        }
+        let Rect { min, max } = glass.rect;
+        let inside = min.cmpgt(Vec2::ZERO).all() && max.cmplt(size).all() && max.cmpgt(min).all();
+        let pane = format!(
+            "a pane of its glass, {} to {} across and {} to {} up,",
+            min.x, max.x, min.y, max.y
+        );
+        if !inside && o.windows.is_none() {
+            return small();
+        } else if !inside {
+            return Err(format!(
+                "{pane} does not fit inside the leaf, {} by {}",
+                size.x, size.y
+            ));
+        }
+        let over = |g: &Glazing| g.rect.min.cmplt(max).all() && min.cmplt(g.rect.max).all();
+        if glazing[..n].iter().any(over) {
+            return Err(format!("{pane} lies over another"));
+        }
     }
     Ok(())
 }
@@ -290,7 +354,9 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
         opening,
         choices: Choices {
             slide: listed.slide,
-            tilt: listed.tilt,
+            turn: listed.turn,
+            hinge: listed.hinge,
+            windows: listed.windows.clone(),
             depth: listed.depth,
         },
     }
@@ -468,6 +534,9 @@ fn lower_opening(
     let other = storey.rooms.iter().find(|r| &r.id == to);
     let gap = joins(wall, other.ok_or(format!("unknown room {to}"))?, rect)?;
     stands_in(opening, &kit, gap, catalog)?;
+    if opening.stairs.is_some() {
+        return Err("stairs: only an opening of a facade can have them".to_owned());
+    }
     let placed = slot(kit, rect, opening);
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
@@ -475,7 +544,7 @@ fn lower_opening(
         rooms: [room.id.clone(), to.clone()],
         at: placed.at[0],
         sill: opening.y,
-        choices: placed.choices,
+        choices: placed.choices.clone(),
     });
     Ok(())
 }

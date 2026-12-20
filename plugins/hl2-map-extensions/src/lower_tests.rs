@@ -77,7 +77,7 @@ fn facade_openings_are_measured_from_the_street_on_every_side() {
     for (facing, corner, [x, y]) in sides {
         let facade = format!(
             r#"[{{ "facade_id": "f", "corner": {corner:?}, "facing": {facing}, "width": 64, "height": 128,
-                "openings": [{{ "opening": "d", "x": 10, "y": 5, "to": "a" }}] }}]"#
+                "thickness": 8, "openings": [{{ "opening": "d", "x": 10, "y": 5, "to": "a" }}] }}]"#
         );
         let b = lowered(&map("{}", &facade, &format!("[{ROOM}]"))).unwrap();
         let f = &b.facades[0];
@@ -88,6 +88,29 @@ fn facade_openings_are_measured_from_the_street_on_every_side() {
         assert_eq!(f.placed[0].at, [edge + right * 24., 5.], "{facing}");
         assert_eq!((f.face - f.inner).abs(), 8., "{facing}");
     }
+}
+
+#[test]
+fn rooms_start_behind_the_thickness_of_their_facade() {
+    let lower = |keys: &str| {
+        let facade = format!(
+            r#"[{{ "facade_id": "f", "corner": [72, 0, 0], "facing": 0, "width": 128, "height": 128{keys},
+                "openings": [{{ "opening": "d", "x": 8, "to": "a" }}] }}]"#
+        );
+        let other = ROOM
+            .replace(r#""a""#, r#""other""#)
+            .replace("[64, 64]", "[60, 64]");
+        lowered(&map("{}", &facade, &format!("[{ROOM}, {other}]")))
+    };
+    for (keys, back) in [("", 56.), (r#", "thickness": 20"#, 52.)] {
+        let b = lower(keys).unwrap();
+        assert_eq!(b.facades[0].inner, back);
+        let rooms = &b.storeys[0].rooms;
+        assert_eq!((rooms[0].max[0], rooms[0].min[0]), (back, 0.));
+        assert_eq!(rooms[1].max[0], 60., "the facade does not open into it");
+    }
+    let e = lower(r#", "thickness": 0"#).err().unwrap();
+    assert!(e.starts_with("b/facades/f: thickness 0: over 0"), "{e}");
 }
 
 #[test]

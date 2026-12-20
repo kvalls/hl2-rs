@@ -232,6 +232,7 @@ pub(super) fn add_presentation_systems(app: &mut App) {
         ),
     );
     add_runtime_entity_systems(app);
+    app.add_plugins(rendering::detail_props::plugin);
     app.add_plugins(material_slots::plugin);
     app.add_systems(Startup, setup)
         .add_systems(

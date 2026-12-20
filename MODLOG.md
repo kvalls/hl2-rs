@@ -1,5 +1,35 @@
 # MODLOG
 
+## 2026-12-20 — Adjustable stairs up to a door, facade thickness, and no gap behind thin walls
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — `stairs` on a facade opening (`steps.rs`): start side, style (solid, or hollow slabs out of the wall), width, number or height of steps, step depth, landing length, and materials for sides, risers and treads. The defaults are the station's own steps: 8 up, 12 deep, 2 thick. The d1_trainstation_02 hall door uses it in place of four hand-placed boxes. A facade has a `thickness`, 16 by default, and the rooms its openings lead to start right behind it (`lower.rs::behind_facades`); the station rooms were 32 behind. A room's wall behind a facade now gets a slab wherever the map's wall does not reach it (`building.rs::left_open`).
+- Why — Owner requests in a live session. In the hall the map's wall is 16 thick and the room stands 32 behind its face, so the player sank 16 units into the boards and saw through them.
+- Tested how — New unit tests: steps on four walls from either side, count against height, hollow slabs, refused sizes, a thin and a full map wall behind a room, and rooms that follow the thickness. In a background game on d1_trainstation_02: both styles seen, the station's steps measured, and the wall is solid right at the boards on all three storeys. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — A changed flight swaps in live, 1.6 to 1.8 ms on the frame.
+- Still broken or **not tested** — The steps were not walked up. They have no baked light and look paler than the walls around them. Windows.
+- Next — Nothing planned.
+
+## 2026-12-20 — Grass goes from ground a map edit changes
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — New `World::bare`, the boxes where an extension added or took away a brush or repainted its top. `clear_bare_ground` (`rendering/detail_props.rs`) leaves out the detail sprites that grow there, after a load and after a live swap. `OpenedRegion` moved to its own file. The d1_trainstation_02 map file paves the flower bed in front of the hall door, adds stone steps and a landing there, and takes out a second tree.
+- Why — Owner request in a live session: the paving kept the tufts of the flower bed. A map compiled that way has none, as the compiler grows them from the ground's material.
+- Tested how — New unit tests for the boxes each edit leaves and for the sprites left out and put back. In a background game on d1_trainstation_02: the paving is bare, the bed beside it keeps its grass, and `map_ext clear` brings all of it back. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — A frame without a change only compares two lists. With an extension installed the grass meshes stay in main memory, about 200 bytes a sprite: 0.7 MB on d1_trainstation_02 (3,622 sprites), 3.3 MB on d2_coast_01 (16,731). Without one nothing is kept.
+- Still broken or **not tested** — A material that has grass of its own grows none where an edit puts it. Windows.
+- Next — Nothing planned.
+
+## 2026-12-20 — Doors and windows that turn about any edge, with glass anywhere
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).
+- Changed — A `leaf` descriptor's `tilt` motion is now `turn` (`hinge`: left, right, bottom or top; `degrees`), and so is the map file's key, with `hinge` beside it. New `door.hinged`, a wooden door of any size, and `glass.frosted`, the ribbed glass of the game's double doors. `windows` in a map file lists panes (`x`, `y`, `width`, `height`, `glass`) for any sliding or turning leaf. A picture is cut around them, and mirrored to keep its handle across from the hinges. In the d1_trainstation_02 map file the ground floor is at 64, level with the stone base, the station door is hinged and fills the painted window, the window above it has the painted two panes over two, the window beside it is the same in frosted glass, and the stairs stand further from the facade.
+- Why — Owner requests in a live session: a regular door sized to its opening, on the base of the tilting window, with glass at any place and size.
+- Tested how — New unit tests: four hinge edges for a door and a window on four walls, the handle, two panes of different glass, refused keys, angles and panes. In a background game on d1_trainstation_02: door opened about its left, right and top edges, window opened, panes broken alone, hinge and panes changed by `map_ext reload`. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — A changed door with new panes swaps in live, 2.3 ms on the frame. Maps and descriptors with `tilt` are refused by name.
+- Still broken or **not tested** — A leaf always opens into the room, not away from the player. The door was not walked through. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-19 — Chat mode starts each console line with `say `
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

@@ -3,13 +3,15 @@ use anyhow::Context;
 use bevy::{
     asset::{Asset, Assets, Handle, RenderAssetUsages},
     camera::{primitives::Aabb, visibility::VisibilityRange},
-    ecs::system::Commands,
+    ecs::{schedule::IntoScheduleConfigs, system::Commands},
     image::Image,
     light::NotShadowCaster,
     math::{Vec2, Vec3, Vec4},
-    mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology},
+    mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology, VertexAttributeValues},
     pbr::{Material, MeshMaterial3d},
-    prelude::AlphaMode,
+    prelude::{
+        Added, AlphaMode, Component, DetectChangesMut, Local, Query, Res, ResMut, Visibility, With,
+    },
     reflect::TypePath,
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
@@ -86,6 +88,13 @@ impl PreparedDetails {
         prepared.report.leaves = leaves.len();
         prepared.batches = leaves.into_values().map(Leaf::into_batch).collect();
         prepared
+    }
+
+    /// Keeps the meshes where `clear_bare_ground` reads them, for a map that extensions may change.
+    pub(crate) fn follow_edits(&mut self) {
+        for batch in &mut self.batches {
+            batch.mesh.asset_usage = RenderAssetUsages::default();
+        }
     }
 
     fn with_error(error: String) -> Self {
@@ -234,13 +243,7 @@ impl Leaf {
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         );
-        let quads = (self.positions.len() / 4) as u32;
-        let indices = (0..quads)
-            .flat_map(|quad| {
-                let n = quad * 4;
-                [n, n + 1, n + 2, n, n + 2, n + 3]
-            })
-            .collect();
+        let indices = quads(&self.positions, centre, &[]);
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.offsets);
@@ -251,6 +254,79 @@ impl Leaf {
             centre,
             bounds: Aabb::from_min_max(min - centre, max - centre),
             cutoff: DETAIL_DIST + (max - centre).length() + 1.,
+        }
+    }
+}
+
+/// The triangles of the sprites, four vertices each at their origin less `centre`, that grow
+/// outside the `bare` boxes (Source units).
+fn quads(positions: &[[f32; 3]], centre: Vec3, bare: &[[glam::Vec3; 2]]) -> Vec<u32> {
+    let grows = |at: &[f32; 3]| {
+        let at = crate::coords::bevy_to_source(Vec3::from_array(*at) + centre);
+        let at = glam::Vec3::from_array(at.to_array());
+        let inside = |[min, max]: &[glam::Vec3; 2]| at.cmpge(*min).all() && at.cmple(*max).all();
+        !bare.iter().any(inside)
+    };
+    let sprites = positions.iter().step_by(4).enumerate();
+    sprites
+        .filter(|(_, at)| grows(at))
+        .flat_map(|(quad, _)| {
+            let n = quad as u32 * 4;
+            [n, n + 1, n + 2, n, n + 2, n + 3]
+        })
+        .collect()
+}
+
+/// A leaf's sprites in the world.
+#[derive(Component)]
+pub(crate) struct DetailBatch;
+
+/// Keeps the sprites in step with the map's ground.
+pub(crate) fn plugin(app: &mut bevy::app::App) {
+    app.add_systems(
+        bevy::app::PostUpdate,
+        clear_bare_ground
+            .after(crate::world_swap::poll)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+    );
+}
+
+/// Takes out the sprites on ground a map edit changed, and puts back those of an edit undone.
+/// It only compares the boxes while they stay the same.
+fn clear_bare_ground(
+    game: Option<Res<crate::gameplay::Gameplay>>,
+    batches: Query<(&Mesh3d, &Transform, &mut Visibility), With<DetailBatch>>,
+    new: Query<(), Added<DetailBatch>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut last: Local<Vec<[glam::Vec3; 2]>>,
+) {
+    let Some(game) = game else {
+        return;
+    };
+    let bare = &game.world.bare;
+    if *last == *bare && (bare.is_empty() || new.is_empty()) {
+        return;
+    }
+    last.clone_from(bare);
+    for (mesh, place, mut visible) in batches {
+        let Some(VertexAttributeValues::Float32x3(positions)) = meshes
+            .get(&mesh.0)
+            .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+        else {
+            continue;
+        };
+        let left = quads(positions, place.translation, bare);
+        // A mesh without triangles is not drawn at all.
+        visible.set_if_neq(match left.is_empty() {
+            true => Visibility::Hidden,
+            false => Visibility::Inherited,
+        });
+        let shown = meshes.get(&mesh.0).and_then(Mesh::indices);
+        if left.is_empty() || matches!(shown, Some(Indices::U32(shown)) if *shown == left) {
+            continue;
+        }
+        if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+            mesh.insert_indices(Indices::U32(left));
         }
     }
 }
@@ -288,6 +364,7 @@ pub(crate) fn install(
             let mesh = world.resource_mut::<Assets<Mesh>>().add(batch.mesh);
             world.spawn((
                 crate::campaign::MapOwned,
+                DetailBatch,
                 Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(batch.centre),
@@ -334,6 +411,28 @@ mod tests {
         let m = sprite_corners(&sprite(), 0.5, true);
         assert_eq!(m[0].1, Vec2::new(0.25, 0.75));
         assert_eq!(m[2].1, Vec2::new(0.5, 0.5));
+    }
+
+    #[test]
+    fn grass_goes_from_bare_ground_and_comes_back() {
+        // Source (10, 20, 0) and (40, 20, 0), four vertices each, less the batch's centre.
+        let centre = Vec3::new(25., 0., -20.);
+        let sprite = |x: f32| [[x - 25., 0., 0.]; 4];
+        let positions = [sprite(10.), sprite(40.)].concat();
+        assert_eq!(
+            quads(&positions, centre, &[]),
+            [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        );
+        let around = |x: f32| {
+            [
+                glam::Vec3::new(x, 19., -1.),
+                glam::Vec3::new(x + 2., 21., 1.),
+            ]
+        };
+        assert_eq!(quads(&positions, centre, &[around(9.)]), [4, 5, 6, 4, 6, 7]);
+        assert!(quads(&positions, centre, &[around(9.), around(39.)]).is_empty());
+        let below = [glam::Vec3::splat(-100.), glam::Vec3::new(100., 100., -2.)];
+        assert_eq!(quads(&positions, centre, &[below]).len(), 12);
     }
 
     #[test]

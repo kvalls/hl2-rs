@@ -830,3 +830,29 @@ fn owned_station_digest() {
         world.provenance.len()
     );
 }
+
+/// A map wall thinner than the room behind it needs leaves no gap to sink into: the room's own
+/// wall stands there, and only there.
+#[test]
+fn a_room_fills_what_a_thin_map_wall_leaves_open() {
+    let extensions = MapExtensions::parse(PANELS, &[&map()]).unwrap();
+    let solid = |world: &World, p: Vec3| {
+        let at = |b: &modkit_core::Brush| b.planes.iter().all(|q| q.normal.dot(p) < q.distance);
+        world.brushes.iter().filter(|b| at(b)).count()
+    };
+    for (inner, filled) in [(-16., 0), (-4., 1)] {
+        let mut world = facade_world();
+        let wall = Aabb {
+            min: Vec3::new(inner, 0., 0.),
+            max: Vec3::new(0., 128., 256.),
+        };
+        world.brushes[0] = wall.brush(1);
+        extensions.extend("hl2", "m", &mut world);
+        let named = |p: &&modkit_core::Provenance| p.path == "b/0/room/wall_max_x";
+        assert_eq!(world.provenance.iter().filter(named).count(), filled);
+        // Beside the window (y 32..96, z 64..192), in it, and behind the map's wall.
+        assert_eq!(solid(&world, Vec3::new(-15., 16., 128.)), 1, "{inner}");
+        assert_eq!(solid(&world, Vec3::new(-2., 16., 128.)), 1, "{inner}");
+        assert_eq!(solid(&world, Vec3::new(-15., 64., 128.)), 0, "{inner}");
+    }
+}

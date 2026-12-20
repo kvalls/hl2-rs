@@ -3,6 +3,7 @@
 
 use crate::compose::BLOCKS;
 use crate::geometry::{Aabb, Facing, Rect, rect_minus};
+use crate::layout::FACADE_THICKNESS;
 use crate::wall::Front;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::brush::{self, side_at, side_rect};
@@ -17,7 +18,7 @@ const CELL: f32 = 16.;
 const STEP: f32 = 8.;
 /// A storey, floor to ceiling, and the slab over it.
 const STOREY: f32 = 128.;
-/// Left around a new room, and between the street's face and the room.
+/// Left around a new room.
 const WALL: f32 = 8.;
 /// The smallest and largest side of the room written out.
 const ROOM: [f32; 2] = [64., 256.];
@@ -187,13 +188,13 @@ impl Wall {
         let on = (run.x..=run.to).contains(&self.aim.x);
         let (from, to) = (run.x + WALL, run.to - WALL);
         let width = (to - from).min(ROOM[1]);
-        let deep = (run.behind.depth - 2. * WALL).min(ROOM[1]);
+        let deep = (run.behind.depth - FACADE_THICKNESS - WALL).min(ROOM[1]);
         if !on || width < ROOM[0] || deep < ROOM[0] {
             return None;
         }
         let x = (self.aim.x - width / 2.).round().min(to - width).max(from);
-        let far = Vec2::new(x + width, WALL + deep);
-        Some((floor, [Vec2::new(x, WALL), far]))
+        let far = Vec2::new(x + width, FACADE_THICKNESS + deep);
+        Some((floor, [Vec2::new(x, FACADE_THICKNESS), far]))
     }
 
     /// A building for a map file: this wall as its facade, with that room and a door or a window
