@@ -5,7 +5,7 @@
 use crate::Catalog;
 use crate::bake::CASTS;
 use crate::format::{
-    Casing, Hand, Hinge, LeafKit, Motion, Opening, Pane, Panel, Picture, Slide, Window,
+    Casing, Hand, Hinge, LeafKit, Motion, Opening, Opens, Pane, Panel, Picture, Slide, Window,
 };
 use crate::geometry::{Aabb, Facing, Rect, box_face, quad, rect_minus};
 use crate::placed::{Frame, add_pane, span, spawn_model};
@@ -22,6 +22,7 @@ const WINDOW_GLASS: &str = "glass.window";
 
 /// `func_door` and `func_door_rotating` spawnflags (Source SDK `game/server/doors.h`).
 const ROTATE_BACKWARDS: u32 = 2;
+const ONE_WAY: u32 = 16;
 const ROTATE_ROLL: u32 = 64;
 const ROTATE_PITCH: u32 = 128;
 
@@ -113,7 +114,13 @@ pub(crate) fn add(
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
         let origin = centre;
-        let (surfaces, brushes, bounds) = cased(casing, panel, (kit, opening), frame);
+        let (surfaces, brushes, bounds) = cased(
+            casing,
+            panel,
+            (kit, opening),
+            opens(kit, &slot.choices),
+            frame,
+        );
         let model = spawn_model(
             world,
             ("func_brush", &format!("{name}_frame"), origin),
@@ -131,6 +138,7 @@ fn cased(
     casing: &Casing,
     panel: &Panel,
     (kit, opening): (&LeafKit, &Opening),
+    opening_way: Opens,
     frame: &Frame,
 ) -> (Vec<Surface>, Vec<Brush>, Aabb) {
     let axis = frame.facing.axis;
@@ -145,16 +153,23 @@ fn cased(
     let face =
         |side: Facing, at: f32, part: Rect| quad(&panel.material, side, at, part, panel.repeat);
     let (mut surfaces, mut brushes) = ring(outer, &[hole], axis, (panel, &face), false);
-    let mut stop = hole;
-    if frame.inward > 0. {
-        stop.max[axis] = -kit.thickness / 2.;
-    } else {
-        stop.min[axis] = kit.thickness / 2.;
+    let stop_side = match opening_way {
+        Opens::In => -frame.inward,
+        Opens::Out => frame.inward,
+        Opens::Both => 0.,
+    };
+    if stop_side != 0. {
+        let mut stop = hole;
+        if stop_side > 0. {
+            stop.min[axis] = kit.thickness / 2.;
+        } else {
+            stop.max[axis] = -kit.thickness / 2.;
+        }
+        let opening = shrunk(stop, axis, casing.stop);
+        let (faces, solids) = ring(stop, &[opening], axis, (panel, &face), false);
+        surfaces.extend(faces);
+        brushes.extend(solids);
     }
-    let opening = shrunk(stop, axis, casing.stop);
-    let (faces, solids) = ring(stop, &[opening], axis, (panel, &face), false);
-    surfaces.extend(faces);
-    brushes.extend(solids);
     (surfaces, brushes, outer)
 }
 
@@ -290,6 +305,15 @@ fn pictured(
     face
 }
 
+/// Which way a turning leaf opens: the map file's choice, else the descriptor's.
+fn opens(kit: &LeafKit, choices: &Choices) -> Opens {
+    let own = match kit.motion {
+        Motion::Turn(own) => own.opens,
+        Motion::Slide(_) => Opens::In,
+    };
+    choices.opens.unwrap_or(own)
+}
+
 /// The descriptor's keyvalues with those of its motion: a slide's `movedir`, or a turn's axis,
 /// side and `distance`. What the map file chose goes before the descriptor's own.
 fn keys(kit: &LeafKit, choices: &Choices, frame: &Frame) -> BTreeMap<String, String> {
@@ -312,13 +336,25 @@ fn keys(kit: &LeafKit, choices: &Choices, frame: &Frame) -> BTreeMap<String, Str
                 (2, _) => (ROTATE_PITCH, Vec3::Y),
                 _ => (0, Vec3::Z),
             };
+            let opening = opens(kit, choices);
             // Turning about the axis takes the edge across from the hinges to `axis × free`.
             let free = -hinge.normal();
-            if axis.cross(free).dot(room.normal()) < 0. {
+            let mut backwards = axis.cross(free).dot(room.normal()) < 0.;
+            if opening == Opens::Out {
+                backwards = !backwards;
+            }
+            if opening == Opens::Both {
+                backwards = false;
+            }
+            if backwards {
                 flags |= ROTATE_BACKWARDS;
             }
             let own_flags = kit.keyvalues.get("spawnflags");
-            let own_flags = own_flags.and_then(|f| f.parse::<u32>().ok()).unwrap_or(0);
+            let mut own_flags = own_flags.and_then(|f| f.parse::<u32>().ok()).unwrap_or(0);
+            if opening == Opens::Both {
+                own_flags &= !ONE_WAY;
+                set("opens_away", "1".to_owned());
+            }
             set("spawnflags", (own_flags | flags).to_string());
             set("distance", choices.turn.unwrap_or(own.degrees).to_string());
         }

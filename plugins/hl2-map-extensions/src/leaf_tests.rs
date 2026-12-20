@@ -447,6 +447,48 @@ fn a_leaf_turns_about_the_edge_the_file_names() {
     }
 }
 
+/// A turning leaf opens into the room that lists it by default, out of it with "out", and
+/// away from its opener with "both".
+#[test]
+fn a_leaf_turns_in_out_or_away_from_whoever_opens_it() {
+    for (wall, out, left) in WALLS {
+        for (hinge, to_hinge) in [
+            ("left", left),
+            ("right", -left),
+            ("bottom", Vec3::NEG_Z),
+            ("top", Vec3::Z),
+        ] {
+            let leaf_opening = |opens: &str| {
+                let opening = format!(
+                    r#"{{ "opening": "door.hinged", "x": 100, "y": 10, "width": 40, "height": 100, "to": "b", "hinge": "{hinge}", "turn": 60, "opens": "{opens}" }}"#
+                );
+                let world = built(wall, out, &opening);
+                let (entity, _) = leaf(&world, "func_door_rotating");
+                let flags: u32 = entity.get("spawnflags").unwrap().parse().unwrap();
+                let axis = match flags & (64 | 128) {
+                    64 => Vec3::X,
+                    128 => Vec3::Y,
+                    _ => Vec3::Z,
+                };
+                let way = if flags & 2 != 0 { -1f32 } else { 1. };
+                let open = Quat::from_axis_angle(axis, way * 60f32.to_radians());
+                let away = entity.get("opens_away").map(str::to_owned);
+                (open * -to_hinge, flags, away)
+            };
+            let (inside, in_flags, _) = leaf_opening("in");
+            let (outside, out_flags, away) = leaf_opening("out");
+            assert!(inside.dot(out) < 0., "{wall} {hinge}: {inside}");
+            assert!(outside.dot(out) > 0., "{wall} {hinge}: {outside}");
+            assert_ne!(in_flags & 2, out_flags & 2, "{wall} {hinge}");
+            assert_eq!(away, None, "{wall} {hinge}");
+            let (_, flags, away) = leaf_opening("both");
+            assert_eq!(away.as_deref(), Some("1"), "{wall} {hinge}");
+            assert_eq!(flags & 16, 0, "{wall} {hinge}");
+            assert_eq!(flags & 2, 0, "{wall} {hinge}");
+        }
+    }
+}
+
 /// Its handle is painted across from its hinges, on both faces.
 #[test]
 fn a_hinged_door_has_its_handle_across_from_the_hinges() {
@@ -572,6 +614,7 @@ fn a_leaf_takes_only_what_fits_it() {
             "has no leaf that turns",
         ),
         ("door.plain", r#""turn": 45"#, "has no leaf that turns"),
+        ("door.plain", r#""opens": "in""#, "has no leaf that turns"),
         (
             "door.plain",
             &windows(&window(10., 20., "")),

@@ -356,6 +356,7 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
             slide: listed.slide,
             turn: listed.turn,
             hinge: listed.hinge,
+            opens: listed.opens,
             windows: listed.windows.clone(),
             depth: listed.depth,
         },

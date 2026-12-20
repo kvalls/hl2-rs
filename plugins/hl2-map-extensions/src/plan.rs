@@ -94,6 +94,7 @@ pub struct Choices {
     pub slide: Option<Slide>,
     pub turn: Option<f32>,
     pub hinge: Option<Hinge>,
+    pub opens: Option<crate::format::Opens>,
     pub windows: Option<Vec<Window>>,
     /// How deep it stands in the wall from the face it is listed on; in the middle if unset.
     pub depth: Option<f32>,

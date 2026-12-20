@@ -8,6 +8,8 @@ use modkit_core::{Entity, World};
 
 mod beams;
 mod client;
+#[cfg(test)]
+mod door_tests;
 mod doors;
 mod env;
 mod lights;

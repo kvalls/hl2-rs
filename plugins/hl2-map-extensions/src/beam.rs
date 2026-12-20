@@ -18,15 +18,18 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// The plank's outline along the climb and up from the foot, cut level with both floors.
+    /// The plank's outline along the climb and up from the foot: a slab along the slope, cut
+    /// level with both floors so its ends are level.
     fn outline(&self) -> Vec<Vec2> {
         let end = self.step * self.steps as f32;
+        let margin = self.step * 2.;
+        let (start, far) = (-margin, end + margin);
         let (up, down) = (self.step.y, self.thickness);
         let slab = [
-            Vec3::new(0., -down, 0.),
-            Vec3::new(end.x, end.y - down, 0.),
-            Vec3::new(end.x, end.y + up, 0.),
-            Vec3::new(0., up, 0.),
+            Vec3::new(start.x, start.y - down, 0.),
+            Vec3::new(far.x, far.y - down, 0.),
+            Vec3::new(far.x, far.y + up, 0.),
+            Vec3::new(start.x, start.y + up, 0.),
         ];
         let level = |normal: Vec3, distance| Plane { normal, distance };
         let between = [level(-Vec3::Y, 0.), level(Vec3::Y, end.y)];
@@ -44,6 +47,7 @@ impl Profile {
         world: &mut World,
     ) -> Vec<Surface> {
         let outline = self.outline();
+        let end_of = self.step * self.steps as f32;
         let end = |across: f32| -> Vec<Vec3> {
             (outline.iter())
                 .map(|p| point([p.x, across, p.y]))
@@ -53,7 +57,19 @@ impl Profile {
         let middle = a.iter().chain(&b).sum::<Vec3>() / (a.len() + b.len()) as f32;
         let edges = (0..a.len()).map(|i| {
             let next = (i + 1) % a.len();
-            vec![a[i], a[next], b[next], b[i]]
+            let corners = [a[i], a[next], b[next], b[i]];
+            // Past the last step its top lies in the floor above.
+            let top = outline[i].y.min(outline[next].y) > end_of.y - 1e-3;
+            let back = |p: f32| match top {
+                true => p - p.min(end_of.x),
+                false => 0.,
+            };
+            let (here, there) = (back(outline[i].x), back(outline[next].x));
+            let level = point([1., 0., 0.]) - point([0.; 3]);
+            let by = [here, there, there, here];
+            (corners.into_iter().zip(by))
+                .map(|(p, by)| p - level * by)
+                .collect::<Vec<_>>()
         });
         let sides: Vec<_> = (edges.chain([a.clone(), b.clone()]))
             .map(|corners| {
@@ -82,11 +98,13 @@ impl Profile {
     }
 }
 
-/// Whether `p` and all of `corners` lie on one wall, the floor or the ceiling of `room`.
+/// Whether `p` and all of `corners` lie on or past one wall or the floor of `room`, or on its
+/// ceiling. The top end of the plank is past that, level with the floor above, and shows.
 fn on_shell(p: Vec3, corners: &[Vec3], room: Aabb) -> bool {
     (0..3).any(|axis| {
         let flat = corners.iter().all(|c| (c[axis] - p[axis]).abs() < 1e-3);
-        flat && (p[axis] <= room.min[axis] || p[axis] >= room.max[axis])
+        let top = p[axis] - room.max[axis];
+        flat && (p[axis] <= room.min[axis] || top >= 0. && (axis < 2 || top < 1e-3))
     })
 }
 
@@ -129,7 +147,7 @@ mod tests {
     use hl2_map_edit::polygon::{area, is_clockwise};
 
     /// A 64 by 48 flight, as the station's: its plank takes in every slab, seen from the side,
-    /// and no more than the station's planks do, and its faces close it on every side.
+    /// is cut level with both floors, and its faces close it on every side.
     #[test]
     fn a_plank_takes_in_the_ends_of_all_the_steps() {
         let profile = Profile {
@@ -156,6 +174,14 @@ mod tests {
             let faces = profile.build(point, [-2., 0.], (&panel, room), &mut world);
             let planes = &world.brushes[0].planes;
             assert_eq!(world.brush_side_materials[0], vec!["wood/p"; planes.len()]);
+            let climb = point([1., 0., 0.]) - point([0.; 3]);
+            assert_eq!(planes.len(), 6);
+            assert!(
+                planes
+                    .iter()
+                    .all(|plane| plane.normal.cross(climb).length() > 0.1),
+                "a plane stands across the climb"
+            );
             let holds =
                 |p: Vec3| (planes.iter()).all(|plane| plane.normal.dot(p) <= plane.distance + 1e-3);
             for i in 1..=4 {
@@ -178,7 +204,17 @@ mod tests {
                     sum += normal * area(corners);
                 }
             }
-            assert!(sum.length() < 1e-2, "{sum}");
+            // But for what lies in the floor above: 3 long, 2 wide.
+            assert!(sum.distance(Vec3::NEG_Z * 6.) < 1e-2, "{sum}");
+            // In a room with its ceiling under that floor, only its foot is out of sight.
+            let room = Aabb {
+                min: Vec3::new(-100., -100., 0.),
+                max: Vec3::new(100., 100., 24.),
+            };
+            let faces = profile.build(point, [-2., 0.], (&panel, room), &mut world);
+            assert_eq!(faces.len(), 5);
+            let top = |s: &Surface| s.vertices.iter().all(|v| (v.position.z - 32.).abs() < 1e-3);
+            assert!(faces.iter().any(top));
         }
     }
 }

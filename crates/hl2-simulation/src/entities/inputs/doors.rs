@@ -4,6 +4,7 @@
 use super::{Delivery, Scene};
 use crate::entities::number;
 use glam::Vec3;
+use modkit_core::World;
 
 /// Open / Close / Toggle, and OpenAwayFrom on `prop_door_rotating`.
 pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
@@ -30,6 +31,11 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
     } else {
         1. - scene.states[id].target
     };
+    if class == "func_door_rotating" && target > 0. && scene.states[id].fraction.abs() < 0.00001 {
+        if let Some(opener) = p.opener {
+            opens_away(scene, d.world, id, opener);
+        }
+    }
     if class == "prop_door_rotating" && target > 0. && scene.states[id].fraction.abs() < 0.00001 {
         // Resolve the named opener when the deferred input is delivered,
         // using its current origin and the original caller/activator.
@@ -71,6 +77,36 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
         p.activator,
     );
     true
+}
+
+/// `CBaseDoor::DoorGoUp`: a door without `SF_DOOR_ONEWAY` turns away from whoever opens it.
+fn opens_away(scene: &mut Scene, world: &World, id: usize, opener: Vec3) {
+    let entity = &world.entities[id];
+    let flags = number(entity, "spawnflags", 0.) as u32;
+    if flags & 16 != 0 {
+        return;
+    }
+    let state = &scene.states[id];
+    if state.axis != Vec3::Z && entity.get("opens_away") != Some("1") {
+        return;
+    }
+    let base = number(entity, "distance", 90.).to_radians() * if flags & 2 != 0 { -1. } else { 1. };
+    let model = entity
+        .get("model")
+        .and_then(|m| m.strip_prefix('*'))
+        .and_then(|m| m.parse::<usize>().ok())
+        .and_then(|id| world.brush_models.iter().find(|m| m.id == id));
+    let Some(model) = model else {
+        return;
+    };
+    let centre = state.base_rotation * ((model.mins + model.maxs) / 2.);
+    let motion = (state.base_rotation * state.axis).cross(centre);
+    let mut toward = opener - state.origin;
+    if state.axis == Vec3::Z {
+        toward.z = 0.;
+    }
+    let sign = if motion.dot(toward) > 0. { -1. } else { 1. };
+    scene.states[id].angle = base * sign;
 }
 
 /// A door that also takes SetPosition (0..1 along its travel).

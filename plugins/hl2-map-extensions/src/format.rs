@@ -141,6 +141,8 @@ pub enum Motion {
 pub struct Turn {
     pub hinge: Hinge,
     pub degrees: f32,
+    #[serde(default)]
+    pub opens: Opens,
 }
 
 /// The edge a leaf turns about, as seen from where the opening is listed.
@@ -159,6 +161,17 @@ pub enum Hand {
     #[default]
     Left,
     Right,
+}
+
+/// Which way a turning leaf opens: into the room that lists its opening, out of it, or away
+/// from whoever opens it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Opens {
+    #[default]
+    In,
+    Out,
+    Both,
 }
 
 /// Which way a leaf slides, left and right as seen from inside the room that lists its opening.

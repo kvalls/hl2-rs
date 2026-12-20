@@ -65,11 +65,11 @@ pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String
     Ok(())
 }
 
-/// Only a leaf that turns takes a hinge and an angle; past a right angle it would stand in the
-/// wall.
+/// Only a leaf that turns takes a hinge, an angle and a way; past a right angle it would stand
+/// in the wall.
 fn turns(hole: &Hole, motion: Option<Motion>) -> Result<(), String> {
     let listed = hole.listed;
-    if listed.turn.is_none() && listed.hinge.is_none() {
+    if listed.turn.is_none() && listed.hinge.is_none() && listed.opens.is_none() {
         return Ok(());
     }
     match (listed.turn, motion) {

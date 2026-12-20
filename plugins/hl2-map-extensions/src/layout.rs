@@ -193,6 +193,8 @@ pub struct WallOpening {
     /// it is listed (the descriptor's if unset).
     pub turn: Option<f32>,
     pub hinge: Option<crate::format::Hinge>,
+    /// Which way its turning leaf opens (the descriptor's if unset).
+    pub opens: Option<crate::format::Opens>,
     /// The glass in its leaf, instead of the descriptor's.
     pub windows: Option<Vec<crate::format::Window>>,
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if

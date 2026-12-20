@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-20 — Doors and windows that open in, out or both ways; station window and stair plank
+
+- Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`); first draft of the edits by OpenCode with `deepseek-v4.1-flash-free`.
+- Changed — `hl2-map-extensions`: an opening that turns takes `"opens"`: `"in"` (as before), `"out"` or `"both"`, away from whoever opens it. The station's 2x2 window has a casing 1 wide and a sash 2 wide (2 and 1 before), its panes where they were. The slanted plank of hollow stairs is cut by the two floors only, with no upright ends, and its top end, level with the floor above, has a face; it had none. Core: a `func_door_rotating` without SF_DOOR_ONEWAY turns away from the player or NPC who uses it, as the game's does, and with the key `opens_away` so does one that turns about a level axis.
+- Why — Owner request. The door rule is `CBaseDoor::DoorGoUp` in the Source SDK's `game/server/doors.cpp`.
+- Tested how — Unit tests: every edge of a door on every wall opens in, out and both ways; a door and a sash used from either side, with and without the flag and the key; the plank's outline and faces for the four ways a flight climbs. In a background game on d1_trainstation_02: the hall door opens to the street with `out`; the window with `both`, used from the street, tilts into the room, and used from the room, to the street; both ends of the plank. Workspace tests, strict Clippy, fmt and architecture pass on macOS.
+- Result — As above. No per-frame work: the side is picked when a closed door is used.
+- Still broken or **not tested** — A door opened by an input, not a use, has no one to turn away from and goes its own way. Doors of the installed maps without SF_DOOR_ONEWAY in the game. Windows.
+- Next — Nothing planned.
+
 ## 2026-12-20 — Stains, ivy and posters stay on a wall that moves
 
 - Agent/model — Claude Code desktop, Claude Opus 5.5 (`claude-opus-5-5`).

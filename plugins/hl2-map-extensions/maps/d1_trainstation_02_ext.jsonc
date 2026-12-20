@@ -48,10 +48,10 @@
               // As the window painted there, its bars with the paint of the original.
               "opening": "window.tilting.station.sash", "x": 44, "y": 199.5, "width": 40, "height": 103.5, "depth": 5, "to": "front",
               "windows": [
-                { "x": 1, "y": 1, "width": 15.4, "height": 60.4 },
-                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4 },
-                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6 },
-                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6 }
+                { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
+                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
+                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6 },
+                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
               ]
             },
             { "opening": "glass.window", "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, "to": "attic" }
@@ -70,10 +70,10 @@
               // As the window painted there, in frosted glass, its bars with the paint of the original.
               "opening": "window.tilting.station.sash", "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, "to": "side1",
               "windows": [
-                { "x": 1, "y": 1, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
-                { "x": 19.4, "y": 1, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
-                { "x": 1, "y": 63.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted", "angle": 90 },
-                { "x": 19.4, "y": 63.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted", "angle": 90 }
+                { "x": 2, "y": 2, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
+                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
+                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted", "angle": 90 },
+                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted", "angle": 90 }
               ]
             }
           ]
@@ -197,6 +197,7 @@
     Keys of what turns (door.hinged, window.tilting and their parts):
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90
+      "opens"   "in"; which way: "in" to the room that lists it (on a facade, the room behind it), "out" the other way, or "both", away from whoever opens it
     Keys of what slides or turns:
       "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)

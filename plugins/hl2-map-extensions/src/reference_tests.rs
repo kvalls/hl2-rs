@@ -58,7 +58,7 @@ fn every_opening_works_with_the_listed_defaults() {
         let listed = line(id);
         let motion = leaf.and_then(|l| catalog.leaf(l)).map(|l| l.motion);
         let (key, value) = match motion {
-            Some(Motion::Turn(Turn { hinge, degrees })) => {
+            Some(Motion::Turn(Turn { hinge, degrees, .. })) => {
                 let edge = format!("{hinge:?}").to_lowercase();
                 (r#""hinge": "#, format!(r#""{edge}", "turn": {degrees}"#))
             }
@@ -80,11 +80,15 @@ fn every_opening_works_with_the_listed_defaults() {
         };
         let (w, h) = size.unwrap_or((60., 60.));
         let comma = if extra.is_empty() { "" } else { ", " };
+        let opens = match motion {
+            Some(Motion::Turn(_)) => r#", "opens": "in""#,
+            _ => "",
+        };
         let opening = |to: &str, depth: f32| {
             let short = format!(r#"{{ "opening": "{id}", "x": 80, "to": "{to}"{given} }}"#);
             let full = format!(
                 r#"{{ "opening": "{id}", "x": 80, "y": 0, "to": "{to}", "width": {w}, "height": {h},
-                   "depth": {depth}{comma}{extra} }}"#
+                   "depth": {depth}{comma}{extra}{opens} }}"#
             );
             (short, full)
         };

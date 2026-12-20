@@ -117,7 +117,11 @@ impl Scene {
             "prop_door_rotating" => {
                 self.use_with_opener(world, id, Some(opener));
             }
-            "func_door" | "func_door_rotating" => self.send(id, "Open", ""),
+            "func_door_rotating" => {
+                self.send(id, "Open", "");
+                self.queue.last_mut().expect("queued door use").opener = Some(opener);
+            }
+            "func_door" => self.send(id, "Open", ""),
             _ => {}
         }
     }
@@ -165,6 +169,9 @@ impl Scene {
             }
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
             self.send(id, "Toggle", "");
+            if entity.class() == "func_door_rotating" {
+                self.queue.last_mut().expect("queued door use").opener = opener;
+            }
         } else if entity.class() == "func_button" {
             self.fire(id, "OnPressed", usize::MAX);
         } else {
