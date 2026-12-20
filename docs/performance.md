@@ -1,5 +1,5 @@
 # Performance measurements - 2026-10-05
-## Messages with a snapshot, `say2agent` (2026-12-20)
+## Messages with a snapshot, `say_context` (2026-12-20)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release, d1_trainstation_02 (1,155 entities), muted
 `--background` game, `perf_record`. Another game ran on the machine, the same for every run.

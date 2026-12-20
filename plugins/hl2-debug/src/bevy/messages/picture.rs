@@ -84,7 +84,7 @@ impl Pictures {
             let png = rgb(&data, self.size)
                 .ok_or_else(|| "unexpected size".to_owned())
                 .and_then(|rgb| source_assets::png::encode_rgb(width, height, &rgb));
-            png.inspect_err(|error| bevy::log::warn!("say2agent {name}: {error}"))
+            png.inspect_err(|error| bevy::log::warn!("say_context {name}: {error}"))
                 .ok()
                 .map(|png| (name, png))
         })

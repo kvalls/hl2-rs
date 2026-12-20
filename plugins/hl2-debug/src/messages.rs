@@ -1,4 +1,4 @@
-//! `say2agent <text>`: a message to the debugging agent with a snapshot of the moment it was
+//! `say_context <text>`: a message to the debugging agent with a snapshot of the moment it was
 //! sent, so that the agent looks at what the player meant and not at where the player is by the
 //! time it reads. Each message has a number and a folder (`store`); `snapshot` is what goes into
 //! it. The Bevy adapter copies the state on the frame and writes the files on a thread.
@@ -9,7 +9,7 @@ use std::path::Path;
 pub mod snapshot;
 pub mod store;
 
-pub const COMMAND: &str = "say2agent";
+pub const COMMAND: &str = "say_context";
 /// How a message's line starts; the session watcher knows it.
 const LINE_START: &str = "Player to agent";
 /// What a message without text says.
@@ -18,7 +18,7 @@ const SPOT: &str = "(spot marked)";
 pub const fn spec<C: Host>() -> Spec<C> {
     Spec {
         name: COMMAND,
-        help: "say2agent [text]: send the debugging agent a message with a snapshot of what you see now; without text, mark the spot",
+        help: "say_context [text]: send the debugging agent a message with a snapshot of what you see now; without text, mark the spot",
         args: &[Arg::Free],
         run: run::<C>,
         value: None,
@@ -30,7 +30,7 @@ fn run<C: Host>(_console: &mut C, _spec: &Spec<C>, args: &[String]) -> Outcome<C
     Ok(Some(C::effect(Request::AgentMessage(args.join(" ")))))
 }
 
-/// The text of a typed `say2agent` line as it was typed, quotes and semicolons too; `None` for
+/// The text of a typed `say_context` line as it was typed, quotes and semicolons too; `None` for
 /// any other line.
 pub fn typed(line: &str) -> Option<&str> {
     let line = line.trim();
@@ -71,11 +71,11 @@ mod tests {
     #[test]
     fn a_typed_message_keeps_its_characters() {
         assert_eq!(
-            typed(r#" SAY2AGENT  it's "this"; here "#),
+            typed(r#" SAY_CONTEXT  it's "this"; here "#),
             Some(r#"it's "this"; here"#)
         );
-        assert_eq!(typed("say2agent"), Some(""));
-        assert_eq!(typed("say2agents hi"), None);
+        assert_eq!(typed("say_context"), Some(""));
+        assert_eq!(typed("say_contexts hi"), None);
         assert_eq!(typed("say hi"), None);
     }
 

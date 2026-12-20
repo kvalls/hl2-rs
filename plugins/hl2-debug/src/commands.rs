@@ -25,7 +25,7 @@ pub enum Request {
     BackgroundBlurOpacity(u8),
     BackgroundMapFov(Option<f32>),
     UiDump,
-    /// `say2agent`: a message with a snapshot (`crate::messages`).
+    /// `say_context`: a message with a snapshot (`crate::messages`).
     AgentMessage(String),
     GetposFeet,
     NpcDump(NpcDumpQuery),
@@ -343,7 +343,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
         command(
             "chat_mode",
-            "chat_mode <0|1>: start each console line with \"say2agent \"; erase it to enter a command",
+            "chat_mode <0|1>: start each console line with \"say_context \"; erase it to enter a command",
             &[Arg::Values(&["0", "1"])],
             chat_mode,
         ),

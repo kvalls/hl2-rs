@@ -1,4 +1,4 @@
-//! `say2agent` in the game (`crate::messages`). The command only queues the text. A system late
+//! `say_context` in the game (`crate::messages`). The command only queues the text. A system late
 //! in the same frame, when the camera that will draw it stands where it will, copies the state
 //! and asks for the picture; a thread writes the files, and then the console prints the line.
 use super::{agent, geometry, map_dump};
@@ -137,7 +137,7 @@ fn take_message(mut messages: ResMut<Messages>, mut scene: Scene, mut camera: pi
         let line = crate::messages::line(&text, &map, None, Err(&error.to_string()));
         scene.console.source.print(Level::ChatLocal, line);
     }
-    bevy::log::debug!("say2agent: copied the frame in {:?}", start.elapsed());
+    bevy::log::debug!("say_context: copied the frame in {:?}", start.elapsed());
 }
 
 /// A menu or a dialog is on the screen; the console by itself is none.

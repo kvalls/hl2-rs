@@ -1,6 +1,6 @@
-//! Typed `say2agent` lines, and chat mode, which starts each new console line with `say2agent `.
+//! Typed `say_context` lines, and chat mode, which starts each new console line with `say_context `.
 //! What follows it is sent as typed, before command tokenization, and stays out of the saved
-//! history; a line with the `say2agent ` erased is a command.
+//! history; a line with the `say_context ` erased is a command.
 use crate::messages;
 use hl2_ui::console::Console;
 use hl2_ui::extensions::{Extensions, LocalSubmit};
@@ -8,7 +8,7 @@ use hl2_ui::extensions::{Extensions, LocalSubmit};
 const OWNER: &str = "hl2-debug";
 /// Holds the same route while chat mode is on, so the mode needs no state of its own.
 const CHAT_OWNER: &str = "hl2-debug chat mode";
-const PREFILL: &str = "say2agent ";
+const PREFILL: &str = "say_context ";
 
 pub(super) fn install(extensions: &mut Extensions) -> Result<(), String> {
     extensions.set_local_submit(OWNER, Some(route as LocalSubmit))
@@ -63,11 +63,11 @@ mod tests {
     fn chat_mode_sends_messages_as_typed_and_runs_the_rest() {
         let mut console = console();
         console.submit_local("chat_mode 1");
-        assert_eq!(console.shell.panel.editor.text(), "say2agent ");
-        console.submit_local(r#"say2agent it's 'this'; "here""#);
+        assert_eq!(console.shell.panel.editor.text(), "say_context ");
+        console.submit_local(r#"say_context it's 'this'; "here""#);
         assert_eq!(sent(&mut console), [message(r#"it's 'this'; "here""#)]);
         assert!(sent(&mut console).is_empty(), "sent once");
-        console.submit_local("say2agent");
+        console.submit_local("say_context");
         assert_eq!(sent(&mut console), [message("")], "marks the spot");
         console.submit_local("sv_cheats 1");
         assert!(console.cheats);
@@ -75,7 +75,7 @@ mod tests {
         assert!(!console.cheats);
         assert_eq!(console.shell.panel.editor.text(), "");
         // Typed by hand it works the same with the mode off.
-        console.submit_local("say2agent a; b");
+        console.submit_local("say_context a; b");
         assert_eq!(sent(&mut console), [message("a; b")]);
     }
 
@@ -97,16 +97,16 @@ mod tests {
     #[test]
     fn the_command_sends_a_message() {
         let mut console = console();
-        assert_eq!(console.execute("say2agent"), [message("")]);
+        assert_eq!(console.execute("say_context"), [message("")]);
         assert_eq!(
-            console.execute("say2agent wider door"),
+            console.execute("say_context wider door"),
             [message("wider door")]
         );
     }
 
     /// Typed through the panel: a message goes after the prefill, a command after erasing it.
     #[test]
-    fn each_line_starts_with_say2agent_and_messages_are_not_saved() {
+    fn each_line_starts_with_say_context_and_messages_are_not_saved() {
         use source_ui::input::{Input, Key};
         let mut console = console();
         console.toggle();
@@ -120,7 +120,7 @@ mod tests {
         enter(&mut console, "chat_mode 1");
         enter(&mut console, "hello there");
         assert_eq!(sent(&mut console), [message("hello there")]);
-        assert_eq!(console.shell.panel.editor.text(), "say2agent ");
+        assert_eq!(console.shell.panel.editor.text(), "say_context ");
         console.shell.panel.editor.kill_to_start();
         enter(&mut console, "chat_mode 0");
         enter(&mut console, "echo hello");

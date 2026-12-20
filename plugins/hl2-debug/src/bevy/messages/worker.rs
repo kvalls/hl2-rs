@@ -124,7 +124,7 @@ fn save(
         let summary = snapshot.summary(folder.number, found.aim.as_ref(), &files);
         folder.write(store::SUMMARY, summary.as_bytes())?;
         if let Err(error) = store::clean_up(&root) {
-            bevy::log::warn!("say2agent: old messages were not removed: {error}");
+            bevy::log::warn!("say_context: old messages were not removed: {error}");
         }
         Ok(folder)
     });

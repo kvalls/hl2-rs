@@ -482,7 +482,7 @@ class TestSession(unittest.TestCase):
     def test_greet_enables_chat_before_sending_the_greeting(self):
         for supported in (True, False):
             with self.subTest(supported=supported):
-                hint = ("Type a message after say2agent in the console to talk to me, "
+                hint = ("Type a message after say_context in the console to talk to me, "
                         "or erase it to enter a command. "
                         "I get a picture and the state of what you see." if supported
                         else "Type say <message> in the console to talk to me.")

@@ -169,8 +169,8 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 - `ui_dump`: prints UI state (mode, open windows, menus, pending map, loaded map, eye position, angles, paused/loading state) as one `ui_dump {json}` line.
 - `getpos_feet` (debug tools only): prints the player feet origin as `setpos x y z; setang pitch yaw 0`, paste-ready for playtest plans. Retail `getpos` prints the eye, so pasting it into `setpos` lifts the player by the eye height; the F1 overlay footer prints the feet line.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
-- `say2agent [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
-- `chat_mode <0|1>`: starts each console line with `say2agent `; erase it to enter a command.
+- `say_context [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
+- `chat_mode <0|1>`: starts each console line with `say_context `; erase it to enter a command.
 - `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
   The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the
   RCON helper for an agent-sent status. The watcher sends its automatic notices as `Console:`.
@@ -191,16 +191,16 @@ session helper uses it for greetings and for `--speaker <speaker> "say <message>
 The name labels the message in the console and captions. Plain remote `say` uses
 `Console`. Names are display labels supplied by the authenticated client.
 
-### Messages with a snapshot (`say2agent`)
+### Messages with a snapshot (`say_context`)
 
-The agent often reads a message a minute later, when you have walked on. `say2agent make this
+The agent often reads a message a minute later, when you have walked on. `say_context make this
 door wider` therefore saves what you saw, and prints one line once it is saved:
 
 `Player to agent #4: make this door wider [d1_trainstation_02, func_door 212] -> <folder>`
 
 Aim at what you mean, open the console, type, press Enter. Quotes and semicolons are kept, and
 the text stays out of the saved command history. Without text the spot is marked, so the command
-can be bound: `bind mouse4 say2agent`. From a bound key or RCON the line is split like any other
+can be bound: `bind mouse4 say_context`. From a bound key or RCON the line is split like any other
 command, so a semicolon there ends it. With `chat_mode 1`, Enter on the bare prefill also marks
 the spot.
 
