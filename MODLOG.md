@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-20 - A texture can be turned
+
+- Agent/model: OpenCode subq-savant-1.4-free.
+- Changed: `Texture` and `TextureSpec` take `angle`, the degrees a world-planar texture is turned clockwise about its origin (`hl2-map-edit` `brush.rs`, `edit.rs`); map files and fixture parts accept `"angle"` in their texture. The sauna benches run their wood 90 degrees turned.
+- Why: Player request in the live session (#47): turn the material on the benches 90 degrees.
+- Tested how: unit test: one point's UV with and without a 90-degree turn. `hl2-map-edit` 34 passed, `hl2-map-extensions` 119 (7 ignored by default); strict Clippy, fmt and architecture on macOS; the packaged game rebuilt.
+- Result: station digest 913d3035022d6394, 659 edits, 67 labelled parts.
+- Still broken or **not tested**: not yet seen in game (it needs the player's restart); Windows and Linux.
+- Next: Nothing planned.
+
+## 2026-12-20 — BindToggle console command
+
+- Agent/model: Antigravity (Gemini Carbon, High).
+- Changed: `hl2-ui`: added `bindtoggle` in `console/commands.rs` (`COMMANDS`) and `console/commands/binds.rs`, sharing `bind_command` with `bind`. `BindToggle <key> <cvar>` binds `<key>` to `incrementvar <cvar> 0 1 1` and logs `BindToggle <key> <cvar>: invalid syntax specified` on wrong arity or invalid key/cvar tokens, matching installed `bin/engine.dll`. Updated `docs/retail-differences.md` (`Common console commands`) and `scripts/checks/architecture-baseline.json`; added unit tests in `binds.rs`, `commands.rs`, and `hl2-bevy/src/input.rs`.
+- Why: Owner request to implement the `bindtoggle` console command if present in retail Half-Life 2 (confirmed in installed `bin/engine.dll` `strings -a`).
+- Tested how: Focused `hl2-ui` (3 passed) and `hl2-bevy` (2 passed) unit tests covering syntax checks, key binding/clearing, `incrementvar` toggling, completion, and `route_command_keys` press cycling, plus full workspace validation (`scripts/checks/validate.sh`: `architecture.py`, `cargo test --workspace --locked --no-fail-fast`, strict `cargo clippy`, `cargo fmt --check`) on macOS.
+- Result: Focused tests, architecture baseline check, and workspace validation pass on macOS.
+- Still broken or **not tested**: Live interactive play and Windows/Linux runtime **not tested**.
+- Next: Nothing planned.
+
 ## 2026-12-20 - Brush-made fittings are fixtures of their room
 
 - Agent/model: OpenCode subq-savant-1.4-free.

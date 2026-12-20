@@ -301,14 +301,14 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 456,
-  "hl2-debug": 157,
-  "hl2-map-edit": 31,
-  "hl2-map-extensions": 58,
-  "hl2-simulation": 1238,
-  "hl2-ui": 387,
-  "modkit-core": 101,
-  "source-assets": 170,
+  "hl2-bevy": 459,
+  "hl2-debug": 171,
+  "hl2-map-edit": 34,
+  "hl2-map-extensions": 120,
+  "hl2-simulation": 1239,
+  "hl2-ui": 388,
+  "modkit-core": 102,
+  "source-assets": 172,
   "source-ui": 169
  },
  "test_files": {

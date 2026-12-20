@@ -1,5 +1,13 @@
 # STATUS
 
+BindToggle console command (2026-12-20): `bindtoggle <key> <cvar>` is registered in `hl2-ui` (`console/commands.rs`, `console/commands/binds.rs`) and binds `<key>` to `incrementvar <cvar> 0 1 1`, returning `BindToggle <key> <cvar>: invalid syntax specified` on invalid syntax as in installed `bin/engine.dll`. Focused `hl2-ui` (3 passed) and `hl2-bevy` (2 passed) unit tests and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.
+
+Texture angle (2026-12-20, live session #47): `TextureSpec` takes `"angle"`, degrees a texture is
+turned, so the sauna benches' wood runs 90 degrees turned. `hl2-map-edit` 34 passed,
+`hl2-map-extensions` 119 (7 ignored by default); Clippy, fmt, architecture pass; the game
+rebuilt. In game after the player's restart is **not tested**; Windows **not tested**.
+Station digest 913d3035022d6394, 659 edits, 67 labelled parts.
+
 Brush fittings as fixtures (2026-12-20): a fixture may be made of boxes (`"parts"`), placed
 and nested like a lamp: the station's TV, clock hands, thermometer and sauna benches are
 grouped into `tv.plasma`, `clock.hands`, `thermometer` and `bench.sauna` on their rooms' walls,

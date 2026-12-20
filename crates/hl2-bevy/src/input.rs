@@ -786,6 +786,39 @@ mod tests {
     }
 
     #[test]
+    fn bindtoggle_key_press_flips_the_bound_cvar() {
+        let mut ui = hl2_ui::console::Console::default();
+        ui.submit("BindToggle f4 closecaption");
+        ui.set_mode(hl2_ui::console::Mode::Gameplay);
+        assert_eq!(ui.config.audio.captions, hl2_ui::config::Captions::None);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::F4);
+        route_command_keys(
+            &mut ui,
+            &Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            },
+        );
+        assert_eq!(
+            ui.config.audio.captions,
+            hl2_ui::config::Captions::ClosedCaptions
+        );
+        keys.release(KeyCode::F4);
+        keys.press(KeyCode::F4);
+        route_command_keys(
+            &mut ui,
+            &Devices {
+                keys: &keys,
+                buttons: &Default::default(),
+                wheel: 0.,
+            },
+        );
+        assert_eq!(ui.config.audio.captions, hl2_ui::config::Captions::None);
+    }
+
+    #[test]
     fn every_default_binding_parses() {
         for (action, name) in &DEFAULTS.keys {
             assert!(parse_binding(name).is_some(), "{action} -> {name}");

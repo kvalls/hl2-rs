@@ -437,6 +437,12 @@ pub const COMMANDS: &[Spec] = &[
         binds::bind,
     ),
     command(
+        "bindtoggle",
+        r#"bindtoggle <key> <cvar>: perform bind <key> "incrementvar <cvar> 0 1 1""#,
+        &[Arg::Free, Arg::Command],
+        binds::bindtoggle,
+    ),
+    command(
         "unbind",
         "unbind <key>: clear the binding for a key",
         &[Arg::Free],
@@ -1027,6 +1033,9 @@ mod tests {
                 })) if spec.name == "playvideo_exitcommand" => {}
                 // The engine's own usage line.
                 Err(line) if spec.name == "help" => assert_eq!(line, "Usage:  help <cvarname>"),
+                Err(line) if spec.name == "bindtoggle" => {
+                    assert_eq!(line, "BindToggle <key> <cvar>: invalid syntax specified")
+                }
                 // CC_Player_NoClip ignores its arguments.
                 Ok(Some(Effect::Noclip)) if spec.name == "noclip" => {}
                 other => assert_eq!(other, Err(spec.usage()), "{}", spec.name),
