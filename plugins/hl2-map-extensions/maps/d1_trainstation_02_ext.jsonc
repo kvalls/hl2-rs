@@ -29,7 +29,12 @@
             // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
             // "hinge" and "turn", the edge a door or window
             // turns about and how far, and "windows", the glass in it.
-            { "opening": "door.hinged", "x": 44, "y": 64, "width": 37.5, "height": 107.5, "depth": 2.25, "to": "hall",
+            { "opening": "door.hinged", "x": 44, "y": 64, "width": 40, "height": 111, "depth": 2.25, "to": "hall",
+              // In place of the two boards painted on the door.
+              "windows": [
+                { "x": 5.6, "y": 45.3, "width": 28.5, "height": 30.6, "glass": "glass.frosted" },
+                { "x": 5.6, "y": 78.4, "width": 28.5, "height": 24.4, "glass": "glass.frosted" }
+              ],
               // Up along the wall from the left, to a landing at the door.
               "stairs": {
                 "style": "solid", // or "hollow"
