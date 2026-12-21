@@ -1,6 +1,6 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
-use super::entities::{Added, Lineup, line_up, refused};
+use super::entities::{Added, Lineup, line_up, live_class, refused};
 use super::triangles::Triangles;
 use crate::assets::{
     DecalLayer,
@@ -78,6 +78,8 @@ pub(crate) struct Prepared {
     pub(crate) lineup: Lineup,
     /// The map's own entities that go.
     pub(crate) emptied: Vec<usize>,
+    /// Those that were gone and come back, by their places in the map.
+    pub(crate) returning: Vec<(usize, Added)>,
     /// How the materials reflect whose strength changed.
     pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
@@ -187,9 +189,16 @@ pub(super) fn unchanged(a: &World, b: &World, index: usize) -> bool {
         && a.brush_side_materials.get(index) == b.brush_side_materials.get(index)
 }
 
+/// The map's own entities that go and that come back, by their places.
+#[derive(Debug, Default, PartialEq)]
+struct OwnChanges {
+    emptied: Vec<usize>,
+    returning: Vec<usize>,
+}
+
 /// Refuses what the live map derives once per load and no swap follows; returns the map's own
-/// entities that go.
-fn check_base(old: &World, new: &World) -> Result<Vec<usize>> {
+/// entities that go or come back.
+fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
     let brushes = |w: &World| [w.ladder_brushes.clone(), w.water_brushes.clone()].concat();
     let (a, b) = (brushes(old), brushes(new));
     if a.len() != b.len() || !a.iter().zip(&b).all(|(a, b)| same_brush(a, b)) {
@@ -202,20 +211,57 @@ fn check_base(old: &World, new: &World) -> Result<Vec<usize>> {
     let changed = entities
         .enumerate()
         .filter(|(_, (a, b))| a.properties != b.properties && !(loaded(a) && loaded(b)));
-    let mut emptied = Vec::new();
-    for (id, (_, new)) in changed {
+    let mut own = OwnChanges::default();
+    for (id, (before, after)) in changed {
         // It removes itself as it spawns (Source SDK `game/server/subs.cpp`, `CNullEntity`).
-        if new.class() != "info_null" {
-            bail!("the map's own entities change");
+        let whole = match (before.class(), after.class()) {
+            (_, "info_null") => {
+                own.emptied.push(id);
+                before
+            }
+            ("info_null", _) => {
+                own.returning.push(id);
+                after
+            }
+            _ => bail!("the map's own entities change"),
+        };
+        let name = whole.get("targetname").filter(|name| !name.is_empty());
+        let follows = |e: &Entity| {
+            let parent = e.get("parentname");
+            name.zip(parent)
+                .is_some_and(|(name, parent)| name.eq_ignore_ascii_case(parent))
+        };
+        if old.entities.iter().chain(&new.entities).any(follows) {
+            bail!("an entity of the map with others on it goes or comes back");
         }
-        emptied.push(id);
     }
     let faces = |m: &BrushModel| format!("{:?}{:?}", m.surfaces, m.brushes);
     let mut models = old.brush_models.iter().zip(&new.brush_models);
     if models.any(|(a, b)| a.surfaces.len() != b.surfaces.len() || faces(a) != faces(b)) {
         bail!("the map's own brush entities change shape");
     }
-    Ok(emptied)
+    Ok(own)
+}
+
+/// Entity `id` of the map with its brush model, to spawn on the running map.
+fn own_brush_entity(world: &World, id: usize) -> Result<Added> {
+    let entity = world.entities[id].clone();
+    let model = entity.get("model").and_then(|m| m.strip_prefix('*'));
+    let model = model.and_then(|id| id.parse::<usize>().ok());
+    let model = model.and_then(|id| world.brush_models.iter().find(|m| m.id == id));
+    let mut brush = model.cloned();
+    // Wound back, as those of the extensions.
+    crate::assets::render_winding(brush.iter_mut().flat_map(|m| &mut m.surfaces));
+    let added = Added {
+        ambient: world.model_ambient.get(&id).cloned(),
+        brush,
+        instance: None,
+        entity,
+    };
+    if added.brush.is_none() || !live_class(&added) {
+        bail!("a {} of the map comes back", added.entity.class());
+    }
+    Ok(added)
 }
 
 /// How the materials reflect whose strength is another now, by the names the map gives them. The
@@ -279,7 +325,10 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let mut old = Version::new(decoded.clone(), input, &input.versions[0], &base)?;
     let mut new = Version::new(decoded, input, &input.versions[1], &base)?;
     cancel.check()?;
-    let emptied = check_base(&old.world, &new.world)?;
+    let own = check_base(&old.world, &new.world)?;
+    let returning = own.returning.iter();
+    let returning = returning.map(|&id| Ok((id, own_brush_entity(&new.world, id)?)));
+    let returning = returning.collect::<Result<Vec<_>>>()?;
     let retuned = retuned(input, &old.world, &new.world);
     let live = (input.pages.clone(), base.pages, input.live_pages);
     let lightmaps = (&old.world.lightmaps, &new.world.lightmaps);
@@ -310,13 +359,15 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let fresh: Vec<usize> = fresh.filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
     old.read_models(input, (&removed[0], &[]));
     new.read_models(input, (&removed[1], &fresh));
+    let back = returning.iter().map(|(_, added)| added.entity.clone());
+    new.world.entities.extend(back);
     cancel.check()?;
     let layered = old.layered.iter().map(|(surface, _)| surface);
     let mut left = Triangles::of(old.world.surfaces.iter().chain(layered));
     let added = new_faces(&mut new, &mut left);
     let overlays = new_overlays(&input.overlays, &std::mem::take(&mut new.world.overlays));
     let gibs = finish_models(&mut new.world, &input.vfs, input.root_lod);
-    let materials = load_materials(input, &new, &added, &gibs);
+    let materials = load_materials(input, &new, (&added, &returning), &gibs);
     cancel.check()?;
     let audio = load_audio(input, &new.world);
     let props = [&mut old.world, &mut new.world].map(|w| std::mem::take(&mut w.model_instances));
@@ -333,7 +384,8 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         before,
         entities: new.entities,
         lineup,
-        emptied,
+        emptied: own.emptied,
+        returning,
         retuned,
         props,
         materials,
@@ -394,10 +446,12 @@ fn new_overlays(live: &[Surface], new: &[Surface]) -> Vec<(usize, Surface)> {
 fn load_materials(
     input: &Input,
     new: &Version,
-    added: &[NewFaces],
+    (added, returning): (&[NewFaces], &[(usize, Added)]),
     gibs: &Gibs,
 ) -> BTreeMap<String, Loaded> {
-    let models = new.entities.iter().filter_map(|e| e.brush.as_ref());
+    let entities = new.entities.iter();
+    let entities = entities.chain(returning.iter().map(|(_, added)| added));
+    let models = entities.filter_map(|e| e.brush.as_ref());
     let faces = added.iter().map(|faces| &faces.surface);
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));
     let mut names = model_materials(&new.world, gibs);
@@ -431,9 +485,8 @@ fn load_audio(input: &Input, world: &World) -> PreparedLateAudio {
 mod tests {
     use super::*;
 
-    /// An entity of the map may go, not come back.
     #[test]
-    fn an_entity_of_the_map_that_becomes_an_info_null_goes() {
+    fn an_entity_of_the_map_goes_as_an_info_null_and_comes_back() {
         let world = |classes: &[&str]| {
             let entity = |class: &&str| Entity {
                 properties: vec![("classname".into(), (*class).into())],
@@ -444,9 +497,36 @@ mod tests {
             }
         };
         let (whole, without) = (world(&["a", "func_door"]), world(&["a", "info_null"]));
-        assert_eq!(check_base(&whole, &without).unwrap(), [1]);
-        assert!(check_base(&without, &without).unwrap().is_empty());
-        assert!(check_base(&without, &whole).is_err());
+        let own = |emptied: &[usize], returning: &[usize]| OwnChanges {
+            emptied: emptied.into(),
+            returning: returning.into(),
+        };
+        assert_eq!(check_base(&whole, &without).unwrap(), own(&[1], &[]));
+        assert_eq!(check_base(&without, &without).unwrap(), own(&[], &[]));
+        assert_eq!(check_base(&without, &whole).unwrap(), own(&[], &[1]));
+        assert!(check_base(&whole, &world(&["a", "func_brush"])).is_err());
+        assert!(own_brush_entity(&whole, 1).is_err(), "without a model");
+    }
+
+    /// A load leaves the children of a door it lacks; the running map would take them along.
+    #[test]
+    fn a_door_of_the_map_with_something_on_it_needs_a_load() {
+        let world = |class: &str, parent: &str| {
+            let entity = |pairs: [(&str, &str); 2]| Entity {
+                properties: pairs.map(|(k, v)| (k.into(), v.into())).into(),
+            };
+            let door = [("classname", class), ("targetname", "Gate")];
+            let lamp = [("classname", "light"), ("parentname", parent)];
+            World {
+                entities: vec![entity(door), entity(lamp)],
+                ..World::default()
+            }
+        };
+        for (parent, live) in [("gate", false), ("other", true)] {
+            let worlds = ["func_door", "info_null"].map(|class| world(class, parent));
+            assert_eq!(check_base(&worlds[0], &worlds[1]).is_ok(), live);
+            assert_eq!(check_base(&worlds[1], &worlds[0]).is_ok(), live);
+        }
     }
 
     #[test]

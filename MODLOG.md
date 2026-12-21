@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-22 — A removed brush door comes back live
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Changed — When a map file no longer removes a brush door of the map, the
+  swap spawns it again from the map's own entity and model. The running map
+  keeps which entity stands for it, so it can go and come back again. A door
+  with something parented to it now reloads the map both ways. The running map
+  would take the children along, and a load leaves them.
+- Why — Putting a door back was the last door edit that loaded the map again.
+- Tested how — macOS. Unit tests. An ignored test on the owned map takes a
+  door out and back twice, and once over a map loaded without it, and compares
+  entities, faces and collision with a load, the door's own included. A
+  packaged hidden game removed and restored door 1023548 of
+  d1_trainstation_02 three times, across a full load.
+- Result — 1.1 to 1.3 ms in the game. Beside it 0.2 to 0.3 s, or 10 to 11 s
+  the first time, as the light is baked for the changed file.
+- Still **not tested** — Windows. All ten brush doors of this map are
+  invisible lock blocks, so a door with faces was not seen coming back. Its
+  lock sound was not listened to.
+- Next — None.
+
 ## 2026-12-21 — The first map_ext reload and reflection strengths are live
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).

@@ -89,7 +89,7 @@ pub(crate) fn line_up(before: &[Added], after: &[Added], lost: &[usize]) -> Line
     }
 }
 
-fn live_class(entity: &Added) -> bool {
+pub(super) fn live_class(entity: &Added) -> bool {
     let class = entity.entity.class().to_ascii_lowercase();
     LIVE.contains(&class.as_str())
 }

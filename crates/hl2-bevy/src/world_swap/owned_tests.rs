@@ -345,13 +345,14 @@ fn a_swap_leaves_what_a_load_gives() {
     live.check(&fresh[1], base);
 }
 
-/// The first swap of a map loaded as it is takes a door out, as a load does.
+/// The first swap of a map loaded as it is takes a door out, as a load does; others bring it
+/// back and take it out again, over a map loaded without it too.
 #[test]
 #[ignore = "requires an owned Half-Life 2 installation"]
-fn a_door_of_the_map_goes_without_a_load() {
+fn a_door_of_the_map_goes_and_comes_back_without_a_load() {
     let root = source_assets::install::discover().unwrap();
-    let [mut live, fresh] = std::thread::scope(|scope| {
-        let loads = [0, WITHOUT_DOOR].map(|v| {
+    let [mut live, mut fresh, whole] = std::thread::scope(|scope| {
+        let loads = [0, WITHOUT_DOOR, 0].map(|v| {
             let root = &root;
             scope.spawn(move || Live::new(loaded(root, v), v))
         });
@@ -372,6 +373,30 @@ fn a_door_of_the_map_goes_without_a_load() {
     assert!(!probes[0].is_empty());
     assert_eq!(probes[0], probes[1]);
     assert_eq!(live.swap(WITHOUT_DOOR).entities, [0, 0, 0], "gone once");
+    let mut own = whole.game.world.entities.iter();
+    let own = own.position(|e| e.class().starts_with("func_door"));
+    let own = own.unwrap();
+    let from = whole.game.scene.states[own].origin + Vec3::Y * 50.;
+    // Where the door's own collider, on the entity that stands for it, is nearest to a point.
+    let solid = |l: &Live| {
+        let id = l.extended.returned.get(&own).unwrap_or(&own);
+        l.physics.entity_closest_point(*id, from)
+    };
+    assert!(solid(&whole).is_some() && solid(&fresh).is_none());
+    for _ in 0..2 {
+        assert_eq!(live.swap(0).entities, [1, 0, 0]);
+        assert_eq!(solid(&live), solid(&whole));
+        live.check(&whole, base);
+        assert_eq!(live.swap(WITHOUT_DOOR).entities, [0, 1, 0]);
+        assert_eq!(solid(&live), None);
+        live.check(&fresh, base);
+    }
+    assert_eq!(fresh.swap(0).entities, [1, 0, 0]);
+    fresh.check(&whole, base);
+    assert_eq!(solid(&fresh), solid(&whole));
+    let door = *fresh.extended.returned.values().next().unwrap();
+    let door = &fresh.game.scene.states[door];
+    assert!(!door.killed && door.collides());
 }
 
 /// A material read for a swap says what the load would have to build for it, so the swap is

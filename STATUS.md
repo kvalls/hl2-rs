@@ -12,9 +12,10 @@ Material reflections (2026-12-21). The map's reflections object controls
 cubemap strength per material. The station hall TV uses 0.7, standard glass
 and the shared entrance pavement use 1. Changing these settings is live, the
 first `map_ext reload` of a fresh game included. Models match in any case of
-their material names. Putting a removed brush door back still reloads the map.
-Not looked at after a live change: NPCs, cracked glass. The initial screen probe was lost in model batching. Assigning it after
-batching fixed both camera views. The first pavement capture timed out with
+their material names. Removed brush doors come back live (2026-12-22), except
+those with something parented to them. Not looked at after a live change:
+NPCs, cracked glass. The initial screen probe was lost in model batching.
+Assigning it after batching fixed both camera views. The first pavement capture timed out with
 an older package. Checked the rebuilt game from both sides of x = -2944.
 
 Station bay (2026-12-21). Both rails are one unit wide. Standard panes

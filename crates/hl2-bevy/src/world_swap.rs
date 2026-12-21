@@ -8,6 +8,7 @@ mod entities;
 mod triangles;
 
 pub(crate) use build::{NewFaces, Prepared};
+pub(crate) use entities::Added;
 pub(crate) use triangles::append;
 
 use crate::assets::{envmap_select::Reflection, work::Work};
@@ -243,7 +244,9 @@ fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
         let definition = cache.definitions.get(*material).or(late);
         definition.is_some_and(|d| d.water.is_some() || d.two_texture.is_some())
     };
-    let models = new.entities.iter().filter_map(|e| e.brush.as_ref());
+    let entities = new.entities.iter();
+    let entities = entities.chain(new.returning.iter().map(|(_, added)| added));
+    let models = entities.filter_map(|e| e.brush.as_ref());
     let faces = new.added.iter().map(|faces| &faces.surface);
     let faces = faces.chain(new.overlays.iter().map(|(_, overlay)| overlay));
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));

@@ -3,7 +3,7 @@
 
 use super::{Gameplay, WorldChange};
 use crate::assets::DecalLayer;
-use crate::world_swap::{NewFaces, Prepared, append, unchanged};
+use crate::world_swap::{Added, NewFaces, Prepared, append, unchanged};
 use hl2_simulation::physics::Physics;
 use modkit_core::{Lightmap, ModelInstance, Surface, World, world_extension::WorldExtension};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +54,8 @@ pub(crate) struct Extended {
     /// `None` after a load: the entities and lightmap pages follow the map's own, in order.
     pub(crate) entities: Option<Vec<usize>>,
     pub(crate) pages: Option<Vec<usize>>,
+    /// The live ids of the map's own entities that came back, by their places in the map.
+    pub(crate) returned: BTreeMap<usize, usize>,
     /// Surfaces drawn in an order of their own (static decals over one another).
     pub(crate) layered: BTreeSet<usize>,
 }
@@ -94,7 +96,7 @@ impl Gameplay {
         let before = self.entities_before(new, extended)?;
         let props = props_that_go(&self.world, &new.props[0])?;
         let coming = new.lineup.kept.iter().filter(|k| k.is_none()).count();
-        self.check_capacity(coming, spawn_limit())?;
+        self.check_capacity(coming + new.returning.len(), spawn_limit())?;
         let cut = self.cut_faces(new)?;
         let mut follow = Followup::default();
         let mut brushes = Vec::new();
@@ -221,7 +223,9 @@ impl Gameplay {
         physics: &mut Physics,
     ) -> Result<[usize; 3], String> {
         let gone = new.lineup.gone.iter().map(|&i| before[i]);
-        let gone: Vec<usize> = gone.chain(new.emptied.drain(..)).collect();
+        let own = new.emptied.drain(..);
+        let own = own.map(|id| extended.returned.remove(&id).unwrap_or(id));
+        let gone: Vec<usize> = gone.chain(own).collect();
         for &id in &gone {
             Arc::make_mut(&mut self.world).model_ambient.remove(&id);
             self.scene.remove_now(id);
@@ -236,31 +240,41 @@ impl Gameplay {
                 live.push(before[i]);
                 continue;
             }
-            let id = match added.brush {
-                Some(model) => self.insert_brush_entity(model, added.entity, physics)?,
-                None => {
-                    let instance = added.instance.map(|instance| ModelInstance {
-                        entity: Some(self.world.entities.len()),
-                        ..instance
-                    });
-                    let drawn = instance.is_some();
-                    let id = self.insert_entity(added.entity, instance, physics)?;
-                    self.model_draws.extend(drawn.then_some(id));
-                    id
-                }
-            };
-            if let Some(cube) = added.ambient {
-                Arc::make_mut(&mut self.world)
-                    .model_ambient
-                    .insert(id, cube);
-            }
+            let id = self.spawn_added(added, physics)?;
             live.push(id);
+            spawned.push(id);
+        }
+        let stayed = live.len() - spawned.len();
+        for (own, added) in new.returning.drain(..) {
+            let id = self.spawn_added(added, physics)?;
+            extended.returned.insert(own, id);
             spawned.push(id);
         }
         self.scene.follow_map_entities(&self.world, &gone, &spawned);
         extended.entities = Some(live);
-        let stayed = new.lineup.kept.len() - spawned.len();
         Ok([spawned.len(), gone.len(), stayed])
+    }
+
+    /// Spawns an entity with the model and light it brings; returns its id.
+    fn spawn_added(&mut self, added: Added, physics: &mut Physics) -> Result<usize, String> {
+        let id = match added.brush {
+            Some(model) => self.insert_brush_entity(model, added.entity, physics)?,
+            None => {
+                let instance = added.instance.map(|instance| ModelInstance {
+                    entity: Some(self.world.entities.len()),
+                    ..instance
+                });
+                let drawn = instance.is_some();
+                let id = self.insert_entity(added.entity, instance, physics)?;
+                self.model_draws.extend(drawn.then_some(id));
+                id
+            }
+        };
+        if let Some(cube) = added.ambient {
+            let world = Arc::make_mut(&mut self.world);
+            world.model_ambient.insert(id, cube);
+        }
+        Ok(id)
     }
 }
 
