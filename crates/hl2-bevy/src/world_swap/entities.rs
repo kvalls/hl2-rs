@@ -29,7 +29,7 @@ pub(crate) struct Added {
     /// Its brush model, wound as a decoded map's.
     pub(crate) brush: Option<BrushModel>,
     pub(crate) instance: Option<ModelInstance>,
-    pub(crate) ambient: Option<[glam::Vec3; 6]>,
+    pub(crate) ambient: Option<modkit_core::world_extension::ModelAmbient>,
 }
 
 impl Added {
@@ -129,9 +129,12 @@ mod tests {
     #[test]
     fn only_relit_models_need_new_draws() {
         let mut prop = added(&[("classname", "prop_dynamic")], 0.);
-        prop.ambient = Some([glam::Vec3::ONE; 6]);
+        prop.ambient = Some(modkit_core::world_extension::ModelAmbient {
+            cube: [glam::Vec3::ONE; 6],
+            ..Default::default()
+        });
         let old = [prop.clone(), prop.clone()];
-        prop.ambient.as_mut().unwrap()[4].x = 0.5;
+        prop.ambient.as_mut().unwrap().cube[4].x = 0.5;
         let result = line_up(&old, &[old[0].clone(), prop], &[]);
         assert_eq!(result.kept, [Some(0), None]);
         assert_eq!(result.gone, [1]);

@@ -19,6 +19,13 @@ Sample the station window ellipse at equal angles, bisect neighbouring
 face normals and stop the splits at a 16-unit border. The trim stays solid.
 Each of the nine glass cells has its own breakable brush model.
 
+For tall fixed models, sample the room bake at twelve heights and interpolate
+the measured intensity per fragment in world space. Keep the directional
+colour of the strongest cube. Store the profile in unused ambient components,
+leaving the shared material layout unchanged. Allow a single instance to
+opt out of material self-illumination. Compare the sauna doll and ladder
+with and without a flashlight.
+
 Angled entrances (2026-12-20). Give a building an optional local XY origin and
 yaw. Cut the matching oriented volumes from map solids and visible triangles,
 then transform only new construction before baking. Keep the existing axial

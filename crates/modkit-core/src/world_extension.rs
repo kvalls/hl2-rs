@@ -2,6 +2,24 @@
 //! drawing are derived from it (added rooms, cut openings, replaced brushes).
 
 use crate::{ConvexPiece, World};
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+/// Baked diffuse light on one fixed model, in Source cube order.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct ModelAmbient {
+    pub cube: [Vec3; 6],
+    pub profile: Option<VerticalLight>,
+    pub suppress_self_illum: bool,
+}
+
+/// Relative light at evenly spaced world heights, from bottom to top.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct VerticalLight {
+    pub base: f32,
+    pub step: f32,
+    pub levels: [f32; 12],
+}
 
 /// The shapes of installed models, read when asked for: a decoded world places models by name and
 /// has none of them in yet.

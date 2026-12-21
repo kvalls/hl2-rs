@@ -333,15 +333,26 @@ fn detail_post_lighting(mode: f32, d: vec3<f32>, f: f32) -> vec3<f32> {
     }
     return vec3(0.0);
 }
+// ModelLighting::apply_bake packs three normalized intensities in each w.
+@if(SOURCE_MODEL_LIT)
+fn height_level(slot: i32, i: u32) -> f32 {
+    let packed = u32(light_ambient(slot, 2u + i / 3u).w);
+    return f32((packed >> ((i % 3u) * 8u)) & 255u) / 255.0;
+}
 // Source ambient cube (faces in Source axes) with squared-normal weighting.
 @if(SOURCE_MODEL_LIT)
-fn ambient_light(slot: i32, n: vec3<f32>) -> vec3<f32> {
+fn ambient_light(slot: i32, n: vec3<f32>, height: f32) -> vec3<f32> {
     let s = vec3(n.x, -n.z, n.y);
     let n2 = s * s;
     let x = select(light_ambient(slot, 0u).xyz, light_ambient(slot, 1u).xyz, s.x < 0.0);
     let y = select(light_ambient(slot, 2u).xyz, light_ambient(slot, 3u).xyz, s.y < 0.0);
     let z = select(light_ambient(slot, 4u).xyz, light_ambient(slot, 5u).xyz, s.z < 0.0);
-    return n2.x * x + n2.y * y + n2.z * z;
+    let cube = n2.x * x + n2.y * y + n2.z * z;
+    let inv_step = light_ambient(slot, 1u).w;
+    if inv_step <= 0.0 { return cube; }
+    let t = clamp((height - light_ambient(slot, 0u).w) * inv_step, 0.0, 11.0);
+    let i = min(u32(t), 10u);
+    return cube * mix(height_level(slot, i), height_level(slot, i+1u), t-f32(i));
 }
 // One local light's geometry: direction to the light, combined distance/spot
 // attenuation, and its colour (shared by the diffuse and specular loops).
@@ -377,7 +388,7 @@ fn light_geom(slot: i32, p: vec3<f32>, i: u32) -> LightGeom {
 // SDK DoLighting: per light color * cosine (or half-Lambert) * distance/spot attenuation.
 @if(SOURCE_MODEL_LIT)
 fn model_light(slot: i32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var sum = ambient_light(slot, n);
+    var sum = ambient_light(slot, n, p.y);
     let params = light_params(slot);
     let count = i32(params.y);
     for (var i = 0; i < 4; i++) {
@@ -797,7 +808,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         rgb += detail_post_lighting(material.detail_params.w - 1.0, detail_texel.rgb, material.detail_params.z);
     }
     // SDK $selfillum and its modes (self_illumination), before specular.
-    if material.self_illum.w > 0.5 {
+    if material.self_illum.w > 0.5 && lparams.x < 1.5 {
         @if(SOURCE_DETAIL) {
             rgb = self_illumination(mesh, rgb, material.self_illum.xyz * detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))), base_alpha);
         }

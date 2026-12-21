@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-21 — Let a baked shadow cross the ladder and remove the doll's glow
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded).
+- Changed — Fixed models can sample twelve heights over `_lightingspan`, starting at `_lightingheight` and `_lightingforward` from the pivot. Interpolate normalized intensity at world height in the shader. The strongest sample supplies directional colour. The profile occupies unused ambient components without growing the material buffer. The optional `_noselfillum` affects only the specified instance.
+- Why — One sample lit both ends of the ladder alike. The installed hula sheet uses self-illumination, so changing its sample alone left it bright.
+- Tested — macOS packaged station views in the sauna and at three distances from the ladder, with the flashlight off and a separate flashlight pass. The shadowed rungs darken and the doll takes the wood room's lighting. Map extension tests include a vertical profile. Initial load under concurrent compilation on M1 Pro took 13246 ms off-thread and 30.2 ms in game, versus 9415 and 25.1 ms in the previous build under different host load.
+- Limits and next — Windows and matched frame timings **not tested**. This is a height profile, so verify wider props separately before applying it where shadows vary across their width.
+
 ## 2026-12-20 — Station bay, arched openings and lighting on fixed models
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode deepseek-v4.1-flash-free reached its free limit before producing edits.

@@ -13,7 +13,7 @@ mod tests;
 use glam::{Vec2, Vec3};
 use lights::Light;
 use modkit_core::lighting::CUBE_AXES;
-use modkit_core::world_extension::ModelShapes;
+use modkit_core::world_extension::{ModelAmbient, ModelShapes, VerticalLight};
 use modkit_core::{Surface, World};
 use page::{Normals, Slot, Texel};
 use props::Props;
@@ -52,7 +52,7 @@ pub(crate) struct Baked {
     new: Vec<Texel>,
     old: Vec<relight::Patch>,
     /// Relative to the first entity of this file, like the new texels.
-    models: Vec<(usize, [Vec3; 6])>,
+    models: Vec<(usize, ModelAmbient)>,
 }
 
 /// The last bakes, so that a map made again from the same files is not lit again: a change to
@@ -179,14 +179,7 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
             {
                 return None;
             }
-            let height = e
-                .get("_lightingheight")
-                .and_then(|v| v.parse::<f32>().ok())
-                .filter(|h| h.is_finite())
-                .unwrap_or(0.);
-            gather
-                .ambient(e.origin() + Vec3::Z * height, &plain)
-                .map(|cube| (i, cube))
+            gather.model(e, &plain).map(|light| (i, light))
         })
         .collect();
     Baked {
@@ -243,6 +236,56 @@ struct Gather<'a> {
 }
 
 impl Gather<'_> {
+    fn model(&self, e: &modkit_core::Entity, plain: &[Vec3]) -> Option<ModelAmbient> {
+        let number = |key| {
+            e.get(key)
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|h| h.is_finite())
+                .unwrap_or(0.)
+        };
+        let yaw = e
+            .get("angles")
+            .and_then(modkit_core::parse_vec3)
+            .unwrap_or_default()
+            .y
+            .to_radians();
+        let offset = glam::Quat::from_rotation_z(yaw) * Vec3::X * number("_lightingforward");
+        let start = e.origin() + offset + Vec3::Z * number("_lightingheight");
+        let mut light = ModelAmbient {
+            cube: self.ambient(start, plain)?,
+            suppress_self_illum: e.get("_noselfillum") == Some("1"),
+            ..Default::default()
+        };
+        let span = number("_lightingspan");
+        if span > 0. {
+            let step = span / 11.;
+            let mut peak = 0.;
+            let mut levels = [0.; 12];
+            for (i, level) in levels.iter_mut().enumerate() {
+                let cube = if i == 0 {
+                    Some(light.cube)
+                } else {
+                    self.ambient(start + Vec3::Z * (i as f32 * step), plain)
+                };
+                if let Some(cube) = cube {
+                    *level = cube.iter().sum::<Vec3>().element_sum();
+                    if *level > peak {
+                        peak = *level;
+                        light.cube = cube;
+                    }
+                }
+            }
+            if peak > 0. {
+                light.profile = Some(VerticalLight {
+                    base: start.z,
+                    step,
+                    levels: levels.map(|l| l / peak),
+                });
+            }
+        }
+        Some(light)
+    }
+
     /// The light of a texel of a new face.
     fn texel(&self, slot: &Slot, at: (usize, usize)) -> Lit {
         let points = self.open(|by| slot.point(at, by));

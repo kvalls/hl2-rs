@@ -600,7 +600,7 @@ fn compute_draw_uniform(
         bool,
         bool,
     ),
-    ambient: Option<&[glam::Vec3; 6]>,
+    ambient: Option<&modkit_core::world_extension::ModelAmbient>,
     illumination: modkit_core::lighting::ModelIllumination,
     cache: &mut StaticLightCache,
 ) -> ModelLighting {
@@ -609,8 +609,8 @@ fn compute_draw_uniform(
         uniform.basis = ctx.view;
         return uniform;
     }
-    let state = if let Some(&cube) = ambient {
-        cache.scratch.ambient = cube;
+    let state = if let Some(bake) = ambient {
+        cache.scratch.ambient = bake.cube;
         cache.scratch.lights.clear();
         cache.scratch.sources.clear();
         cache.scratch.importance.clear();
@@ -639,6 +639,9 @@ fn compute_draw_uniform(
         )
     };
     let mut uniform = ModelLighting::from_state(state, lit.half_lambert);
+    if let Some(bake) = ambient {
+        uniform.apply_bake(bake);
+    }
     uniform.basis = lit.lighting_basis(ctx.game).unwrap_or(uniform.basis);
     if lit.entity.is_none() {
         uniform.basis = ctx.view;

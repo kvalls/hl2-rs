@@ -1,13 +1,19 @@
 # STATUS
 
+Station prop shadow follow-up (2026-12-21). The ladder now uses a measured
+vertical light profile. The sauna doll opts out of its material's self-illumination.
+Checked packaged views at eyes `-3340 -880 255` (yaw 180) and
+`-3450 -1050 120` (yaw 180, pitch 6), including flashlight checks.
+The profile varies by height only. Lateral shadow variation is **not implemented**.
+
 Station extensions (2026-12-20). On macOS the packaged d1_trainstation_02
 loads the faceted bay room, both wedge-cut arches and fixed prop lighting.
 Check with `map_check.py --plain --shot --see bay_room bay_arch.0 square_arch.0`
 in the map extension skill. Use `ent_fire bay_arch_0_glass_4 Break` to remove
 only the centre pane. A temporary standalone map file timed out without
 its catalogue layout. The reference run succeeded with maps and entities
-together. The original floor-level ladder probe was too dark, so the ladder
-descriptor samples 88 units above its origin. Windows and ordinary play
+together. A single ladder sample at 88 units left the lower rungs too
+bright and was superseded by the vertical profile. Windows and ordinary play
 through the new rooms **not tested**.
 
 `sv_infinite_aux_power` cheat cvar (2026-12-20): registered `sv_infinite_aux_power [0|1]` in `hl2-ui` (gated on `sv_cheats 1`, reset on `sv_cheats 0`) and wired it through `hl2-bevy` and `hl2-simulation` (`SuitPower`, `PlayerFlashlight`, Episode Two battery recharge) per `game/server/hl2/hl2_player.cpp`. Focused `hl2-simulation` and `hl2-ui` tests (`cvars.golden` updated) and `scripts/checks/validate.sh` pass on macOS; live interactive play and Windows **not tested**.

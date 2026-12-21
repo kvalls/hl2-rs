@@ -553,7 +553,7 @@ fn half_to_f32(bits: u16) -> f32 {
 fn room_fixtures_are_placed_and_light_is_baked() {
     let mut descriptors = PANELS.to_vec();
     descriptors.extend([
-        r#"{ "id": "m", "kind": "entity", "classname": "prop_dynamic", "keyvalues": { "model": "models/lamp.mdl" } }"#,
+        r#"{ "id": "m", "kind": "entity", "classname": "prop_dynamic", "keyvalues": { "model": "models/lamp.mdl", "_lightingheight": "-56", "_lightingspan": "52", "_noselfillum": "1" } }"#,
         r#"{ "id": "lamp", "kind": "fixture", "entities": ["m"], "light": { "color": [255, 255, 255], "brightness": 200, "fifty_percent": 100, "zero_percent": 300, "offset": [0, 0, 6] } }"#,
     ]);
     let map = map().replace(
@@ -574,7 +574,14 @@ fn room_fixtures_are_placed_and_light_is_baked() {
     assert_eq!(props[1].get("origin"), Some("-166 0 64"));
     assert_eq!(props[1].get("angles"), Some("0 90 0"));
     assert_eq!(world.model_ambient.len(), 2);
-    for (&id, cube) in &world.model_ambient {
+    for (&id, light) in &world.model_ambient {
+        let cube = &light.cube;
+        assert!(light.suppress_self_illum);
+        let profile = light.profile.unwrap();
+        assert_eq!(profile.base, world.entities[id].origin().z - 56.);
+        assert_eq!(profile.step, 52. / 11.);
+        assert!(profile.levels.contains(&1.));
+        assert!(profile.levels.iter().any(|&l| l < 0.99));
         assert_eq!(world.entities[id].class(), "prop_dynamic");
         assert!(cube.iter().all(|c| c.is_finite()));
         assert!(cube.iter().any(|c| c.max_element() > 0.));
