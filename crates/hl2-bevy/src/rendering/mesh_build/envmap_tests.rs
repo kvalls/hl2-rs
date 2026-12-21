@@ -217,6 +217,46 @@ fn batch_append_clears_vertex_rgb_only_for_unlit_non_camera_materials() {
 }
 
 #[test]
+fn brush_glass_uses_the_entity_position_for_its_sample() {
+    let world = modkit_core::World {
+        entities: vec![modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "func_breakable".into()),
+                ("model".into(), "*1".into()),
+                ("origin".into(), "200 0 0".into()),
+            ],
+        }],
+        brush_models: vec![modkit_core::BrushModel {
+            id: 1,
+            surfaces: vec![sample_surface("glass/pane")],
+            brushes: vec![],
+            mins: Vec3::ZERO,
+            maxs: Vec3::ONE,
+        }],
+        ..Default::default()
+    };
+    let materials = BTreeMap::from([(
+        "glass/pane".into(),
+        MaterialData {
+            model_envmap: true,
+            ..Default::default()
+        },
+    )]);
+    let loaded = synthetic_loaded_map(
+        world,
+        materials,
+        vec![
+            cube_sample(Vec3::ZERO, "local"),
+            cube_sample(Vec3::X * 200., "placed"),
+        ],
+    );
+    let (batches, ..) = collect_map_batches(&loaded, &Status::default(), false, false);
+    assert_eq!(batches.len(), 1);
+    let ((_, _, _, probe, _), _) = &batches[0];
+    assert_eq!(*probe, Some(1));
+}
+
+#[test]
 fn static_prop_cubemaps_split_reflective_props_and_merge_non_reflective_props() {
     let (c0, c1) = (Vec3::ZERO, Vec3::X * 500.);
     let mut world = modkit_core::World {

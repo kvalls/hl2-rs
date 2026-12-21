@@ -128,10 +128,12 @@ pub(super) fn collect_map_batches(
         let key = append_layer(surface, Mat4::IDENTITY, Owner::World, None, None);
         key.inspect(|key| sources.record(key, Source::Overlay(i as u32), None));
     }
+    collect_entity_batches(world, &mut |surface, transform, owner, probe| {
+        append_layer(surface, transform, owner, None, probe);
+    });
     let mut append = |surface: &Surface, transform, owner| {
         append_layer(surface, transform, owner, None, None);
     };
-    collect_entity_batches(world, &mut append);
     for (id, key, scale) in npc_weapon_draws::npc_weapon_draws(world, &loaded.gameplay.ai) {
         if let Some(surfaces) = world.model_assets.get(&key) {
             let transform = Mat4::from_scale(Vec3::splat(scale));
@@ -150,7 +152,7 @@ pub(super) fn collect_map_batches(
 
 fn collect_entity_batches(
     world: &modkit_core::World,
-    append: &mut impl FnMut(&Surface, Mat4, Owner),
+    append: &mut impl FnMut(&Surface, Mat4, Owner, Option<Vec3>),
 ) {
     for (id, entity) in world.entities.iter().enumerate() {
         if !visible_entity(world, id) {
@@ -162,8 +164,11 @@ fn collect_entity_batches(
             .and_then(|s| s.parse::<usize>().ok())
             .and_then(|id| world.brush_models.iter().find(|model| model.id == id));
         if let Some(brush) = brush {
+            // Brush faces are local. Sample at the authored placement like a
+            // compiled brush, keeping the same cube as a sash swings open.
+            let probe = entity.origin();
             for surface in &brush.surfaces {
-                append(surface, Mat4::IDENTITY, Owner::Entity(id));
+                append(surface, Mat4::IDENTITY, Owner::Entity(id), Some(probe));
             }
         }
     }
@@ -174,7 +179,12 @@ fn collect_entity_batches(
         if let Some(surfaces) = world.model_assets.get(&instance.asset_key()) {
             let transform = Mat4::from_scale(Vec3::splat(instance.scale));
             for surface in surfaces {
-                append(surface, transform, Owner::Entity(instance.entity.unwrap()));
+                append(
+                    surface,
+                    transform,
+                    Owner::Entity(instance.entity.unwrap()),
+                    None,
+                );
             }
         }
     }

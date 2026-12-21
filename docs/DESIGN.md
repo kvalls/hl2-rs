@@ -1,5 +1,9 @@
 # Design
 
+Brush reflections. Resolve unpatched LightmappedGeneric env_cubemap requests
+through the existing masked sample path. Use the brush entity's origin at
+load and check a late-added pane separately. Preserve explicit baked cubes.
+
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
 Paired entrance. Cut one opening and divide its picture between two solid

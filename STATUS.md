@@ -1,5 +1,11 @@
 # STATUS
 
+Brush glass (2026-12-21). Unpatched LightmappedGeneric materials now use
+the nearest map cubemap and their authored mask. Checked d1_trainstation_02
+at eyes (-1250,-1337.77,136) yaw 11.25 and (-1040,-1296,135) yaw 191.25.
+Breaking bay_arch_0_glass_5 removed its reflection. Cubemaps depict the baked
+environment, so newly built rooms and moving actors do not appear in them.
+
 Diagonal entrance (2026-12-21). Removing the static lock alone left its
 invisible brush door in the opening. Two packaged approaches, at eyes
 (-1450,-1071,64.1) and (-1432,-1059,64.1), hit entity 924 and recorded

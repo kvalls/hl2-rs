@@ -162,7 +162,7 @@ pub struct MaterialData {
     pub envmap_contrast: [f32; 3],
     pub envmap_saturation: [f32; 3],
     pub fresnel_reflection: f32,
-    /// `$envmap env_cubemap` on a VertexLitGeneric material: it reflects a sample near the model.
+    /// `$envmap env_cubemap` requests a sample near the model or brush.
     pub model_envmap: bool,
     /// $basealphaenvmapmask: the envmap is masked by 1 - base alpha.
     pub base_alpha_envmap_mask: bool,

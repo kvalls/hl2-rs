@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-21 — Bind nearby cubemaps to unpatched brush glass
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded).
+- Changed — Recognize LightmappedGeneric requests for env_cubemap during material loading. Pass brush origins to the existing masked reflection path when batching the map. Explicit texture paths retain their own baked cubes.
+- Why — The clear window material requested a sample and RGB mask. Neither was selected for an unpatched brush at startup.
+- Tested — On macOS Metal, ran the hl2-bevy library envmap and cubemap filters, both ignored owned-map envmap tests, and strict library and test Clippy. Compared packaged station captures at the same eye. For live insertion used a private copy omitting the unrelated brush door removal that forces a reload. Inspected front, side and interior views and broke one angled pane.
+- Result — Glass reflected the map while remaining transparent. The broken pane lost its reflection independently. Apple M1 Pro single-load draw geometry took 49.17 ms before and 44.41 ms after, cubemap loading 2.91 and 2.83 ms. These are observations only.
+- Limits and next — Windows and moving sash transitions between probes **not tested**. Map-load brushes retain the sample at the authored position. Reflections use existing baked scenery. The earlier grey fragment at the sill remains visible after breakage.
+
 ## 2026-12-21 — Restore the diagonal entrance as a working double door
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode muse-ember-1.1-free supplied linked controls and a simulation test, extended here to cover opposing hinges and both leaves.

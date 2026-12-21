@@ -59,9 +59,10 @@ pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
         + if material.no_fog { 32. } else { 0. }
 }
 
-/// Whether a material reflects the cubemap sample near its model.
+/// Unpatched brush materials can request the same nearby sample as studio models.
 pub(super) fn reflects_sample(definition: &Definition) -> bool {
     (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
+        || definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
         || definition.shader.eq_ignore_ascii_case("water")
         || definition.shader.eq_ignore_ascii_case("refract"))
         && definition
@@ -80,6 +81,18 @@ mod tests {
             properties: [("$envmap".to_owned(), envmap.to_owned())].into(),
             proxies: Vec::new(),
         }
+    }
+
+    #[test]
+    fn brush_materials_only_request_a_sample_without_a_baked_cube() {
+        assert!(reflects_sample(&material(
+            "LightmappedGeneric",
+            "env_cubemap"
+        )));
+        assert!(!reflects_sample(&material(
+            "LightmappedGeneric",
+            "maps/test/c1_2_3"
+        )));
     }
 
     #[test]
