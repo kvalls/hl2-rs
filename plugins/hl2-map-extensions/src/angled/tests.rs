@@ -9,6 +9,19 @@ use modkit_core::{
 };
 
 #[test]
+fn only_new_grass_exclusions_follow_the_building() {
+    let mut world = World::default();
+    let patch = [Vec3::ZERO, Vec3::new(2., 4., 1.)];
+    world.bare.push(patch);
+    let start = super::Start::new(&world, &[]);
+    world.bare.push(patch);
+    Pose::new([10., 20., 90.]).finish(start, &mut world, &mut []);
+    assert_eq!(world.bare[0], patch);
+    assert!(world.bare[1][0].abs_diff_eq(Vec3::new(6., 20., 0.), 0.001));
+    assert!(world.bare[1][1].abs_diff_eq(Vec3::new(10., 22., 1.), 0.001));
+}
+
+#[test]
 fn octagonal_cut_has_one_joint_per_corner_and_keeps_the_floor() {
     let pose = Pose::new([137., -80., 22.5]);
     let mut world = World::default();
@@ -144,9 +157,45 @@ fn owned_square_stairs_reach_the_landing() {
         yaw: 45f32.to_radians(),
         ..Input::default()
     };
-    for _ in 0..190 {
+    for _ in 0..260 {
         player.step(input, &world, 0.015);
     }
     let p = pose.rotation.conjugate() * (player.feet - pose.origin);
-    assert!(p.z >= 127. && p.x > 330., "stopped at {p}");
+    assert!(p.z >= 191. && p.x > 475., "stopped at {p}");
+
+    let path = [
+        Vec3::new(224., 0., 64.1),
+        Vec3::new(224., -119., 64.1),
+        Vec3::new(100., -119., 64.1),
+        Vec3::new(100., -265., 64.1),
+        Vec3::new(100., -447., 64.1),
+    ];
+    let hull_min = Vec3::new(-16., -16., 0.);
+    let hull_max = Vec3::new(16., 16., 72.);
+    for (i, seg) in path.windows(2).enumerate() {
+        let (a, b) = (seg[0], seg[1]);
+        let (start, end) = (pose.point(a), pose.point(b));
+        let hit = world.trace(start, end, hull_min, hull_max);
+        assert!(
+            hit.fraction == 1. && !hit.start_solid,
+            "segment {i} {a} -> {b} blocked at fraction {} (world {start} -> {end})",
+            hit.fraction
+        );
+        let length = a.distance(b);
+        let steps = (length / 8.).ceil() as usize;
+        for step in 0..=steps {
+            let distance = (step as f32 * 8.).min(length);
+            let local = a.lerp(b, distance / length);
+            let start = pose.point(local);
+            let down = start + Vec3::NEG_Z * 8.;
+            let hit = world.trace(start, down, Vec3::ZERO, Vec3::ZERO);
+            let floor = start + (down - start) * hit.fraction;
+            assert!(
+                (floor.z - 64.).abs() <= 1.,
+                "segment {i} floor at {local} (world {start}) was z {} (fraction {})",
+                floor.z,
+                hit.fraction
+            );
+        }
+    }
 }

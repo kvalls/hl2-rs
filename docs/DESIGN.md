@@ -6,6 +6,11 @@ load and check a late-added pane separately. Preserve explicit baked cubes.
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Diagonal entry. Keep the street threshold and double doors in place. Split
+the ascent at the arched rooms' floor. Use one doorway volume for the room
+shells and the original solid between them. Test the stair walk, sweep a
+standing player through the corridor and trace the floor through the bay.
+
 Material reflections. Let each map specify a reflection multiplier by material
 path. Preserve existing cubemaps and masks, using a nearby sample for a newly
 reflective screen. Resolve once during loading and reload the map when the

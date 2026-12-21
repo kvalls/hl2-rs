@@ -1,5 +1,13 @@
 # STATUS
 
+Diagonal entrance (2026-12-21). On d1_trainstation_02 climb the first eight
+steps and turn right, then left for the two arched rooms at z=64. Straight
+ahead leads upstairs. The first layout hit the upper lintel and left a solid
+wall across the corridor. Moving the upper flight back and cutting original
+solids in room doorways cleared both. Recheck with
+`cargo test --locked -p hl2-map-extensions owned_square_stairs -- --ignored`.
+Packaged macOS views checked. Live door operation and NPC traversal **not tested**.
+
 Material reflections (2026-12-21). The map's reflections object controls
 cubemap strength per material. The station hall TV uses 0.7, standard glass
 and the shared entrance pavement use 1. Changing these settings reloads the

@@ -15,6 +15,11 @@
     "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 1
   },
   "descriptors": [
+    { "id": "passage", "kind": "opening", "width": 72, "height": 104 },
+    // Cap the street surface just inside the doors, up to the first riser.
+    { "id": "entry.tile", "kind": "fixture", "parts": [
+      { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
+    ] },
     { "id": "door.square", "use": "hinged", "paired": true,
       "picture": { "material": "building_template/building_template014i",
                    "texture_px": [512, 512], "face_px": [384, 64, 128, 512] } },
@@ -303,41 +308,13 @@
       }],
       "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.tile", "ceiling": "ceiling.plaster.worn" },
       "storeys": [
-        { "storey_id": "street", "z": [0, 120], "rooms": [{
-          "room_id": "entry_hall", "min": [20, -64], "max": [404, 64],
-          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "x": 52, "y": 64 }] },
-          "links": [{ "link_id": "up", "link": "stairs.wood", "x": 104, "y": 64, "yaw": 0 }]
-        }] },
-        { "storey_id": "flats", "z": [128, 248], "rooms": [{
-          "room_id": "entry_landing", "min": [20, -64], "max": [404, 64],
-          "style": { "floor": "floor.wood" },
-          "partitions": [
-            { "from": [348, 0], "to": [384, 36], "panel": "wall.indoor.plaster.twotone" },
-            { "from": [384, 92], "to": [348, 128], "panel": "wall.indoor.plaster.twotone" }
-          ],
+        { "storey_id": "street", "z": [0, 184], "rooms": [{
+          "room_id": "entry_hall", "min": [20, -64], "max": [272, 64],
+          "floor": { "fixtures": [{ "fixture": "entry.tile", "x": 0, "y": 0 }] },
           "ceiling": { "fixtures": [
-            { "fixture": "lamp.ceiling.dome", "x": 306, "y": 64 },
-            { "fixture": "lamp.ceiling.dome", "x": 82, "y": 64 }
+            { "fixture": "lamp.ceiling.dome", "x": 52, "y": 64 },
+            { "fixture": "dome.bay", "x": 204, "y": 64 }
           ] }
-        }] }
-      ]
-    },
-    {
-      "building_id": "square_window",
-      "kit": "room.basic",
-      "pose": [-1409.84, -1030.49, 45],
-      "facades": [{
-        "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
-        "width": 132, "height": 128, "thickness": 24,
-        "openings": [
-          { "opening": "glass.window", "x": 50, "y": 32, "width": 64, "height": 80,
-            "arch": { "rise": 12, "panel": "trim.station" }, "depth": 4, "to": "window_room" }
-        ]
-      }],
-      "storeys": [
-        { "storey_id": "mezzanine", "z": [64, 184], "rooms": [{
-          "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
-          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
         }] }
       ]
     },
@@ -363,15 +340,89 @@
           "room_id": "bay_room", "min": [-76, -78.3], "max": [78.3, 78.3],
           "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster", "thickness": 0 },
           // Follow the bay's facets 16 units inside the brick, with one flat window reveal.
+          // The rear chord meets the corridor at y = -390 in the entrance frame.
+          "wall_max_y": { "thickness": 4 },
           "outline": [
             [-76,-31], [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
             [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
-            [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
-            [-15.6,78.3], [-44.4,66.4], [-76,39]
+            [78.3,15.6], [66.4,44.4], [44.4,66.4], [10.51852,78.3],
+            [-76,20.49017]
           ],
           "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
         }]
       }]
+    },
+    {
+      "building_id": "square_window",
+      "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
+        "width": 132, "height": 128, "thickness": 24,
+        "openings": [
+          { "opening": "glass.window", "x": 50, "y": 32, "width": 64, "height": 80,
+            "arch": { "rise": 12, "panel": "trim.station" }, "depth": 4, "to": "window_room" }
+        ]
+      }, {
+        // The stair runs inside the vestibule. Its top step is the full landing.
+        "facade_id": "hall_passage", "corner": [272, -63.875, 0], "facing": 90,
+        "width": 252, "height": 184, "thickness": 8.125,
+        "openings": [{
+          "opening": "passage", "x": 12, "y": 64, "to": "cross_hall",
+          "stairs": { "from": "right", "width": 127.875, "height": 8, "depth": 12, "landing": 96,
+                      "side": "wood/woodfloor005a", "riser": "wood/woodfloor005a", "tread": "wood/woodfloor005a" }
+        }]
+      }, {
+        "facade_id": "bay_passage", "corner": [60, -390.05, 64], "facing": 270,
+        "width": 80, "height": 120, "thickness": 24.05,
+        "openings": [{ "opening": "passage", "x": 5, "width": 60, "to": "bay_link" }]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "ground", "z": [64, 184], "rooms": [
+          {
+            "room_id": "cross_hall", "min": [20, -166], "max": [272, -72],
+            "wall_min_y": { "openings": [{ "opening": "passage", "x": 136, "to": "window_room" }] },
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+          },
+          {
+            "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
+            "wall_min_y": { "openings": [{ "opening": "passage", "x": 56, "to": "bay_link" }] },
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+          },
+          {
+            "room_id": "bay_link", "min": [60, -366], "max": [152, -314],
+            "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
+          }
+        ] }
+      ]
+    },
+    {
+      "building_id": "square_stair", "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "stair_passage", "corner": [272, 64, 64], "facing": 180,
+        "width": 128, "height": 120, "thickness": 8,
+        "openings": [{ "opening": "passage", "x": 28, "to": "stair_hall" }]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "ground", "z": [64, 184], "rooms": [{
+          "room_id": "stair_hall", "min": [280, -64], "max": [564, 64],
+          "links": [{ "link_id": "up", "link": "stairs.wood", "x": 32, "y": 64, "yaw": 0 }]
+        }] },
+        { "storey_id": "flats", "z": [192, 312], "rooms": [{
+          "room_id": "entry_landing", "min": [280, -64], "max": [564, 64],
+          "partitions": [
+            { "from": [248, 0], "to": [284, 36], "panel": "wall.indoor.plaster.twotone" },
+            { "from": [284, 92], "to": [248, 128], "panel": "wall.indoor.plaster.twotone" }
+          ],
+          "ceiling": { "fixtures": [
+            { "fixture": "lamp.ceiling.dome", "x": 220, "y": 64 },
+            { "fixture": "lamp.ceiling.dome", "x": 64, "y": 64 }
+          ] }
+        }] }
+      ]
     }
   ],
   "brushes": [
@@ -407,6 +458,7 @@
     so the whole straight frame fits behind both ends of the cut.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
+    passage            72 x 104    any size, open without a door
     door.frosted       60 x 108    fixed (two models)
     door.sliding       48 x 108    any size               "slide": "left" ("right", "up", "down")
     door.hinged        48 x 108    any size               "hinge": "left", "turn": 90

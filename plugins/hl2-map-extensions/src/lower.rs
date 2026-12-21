@@ -611,12 +611,21 @@ fn lower_opening(
         return Err("stairs: only an opening of a facade can have them".to_owned());
     }
     let placed = slot(kit, rect, opening);
+    let outward = wall.facing();
+    let axis = outward.axis;
+    let near = if outward.sign > 0. {
+        room.max[axis]
+    } else {
+        room.min[axis]
+    };
+    let far = near + outward.sign * gap;
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
         opening: placed.opening,
         rooms: [room.id.clone(), to.clone()],
         at: placed.at[0],
-        sill: opening.y,
+        outward,
+        gap: crate::compose::prism(outward, (near.min(far), near.max(far)), rect),
         choices: placed.choices.clone(),
     });
     Ok(())

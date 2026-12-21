@@ -68,15 +68,15 @@ impl Panels {
 }
 
 /// An `Opening` descriptor between two rooms of a storey that face each other across one wall
-/// gap: `at` is the opening's centre along that wall (a world coordinate), `sill` its bottom
-/// above the floor. Its entities face the first room.
+/// gap. Its entities face the first room. The same gap cuts the map and lines the passage.
 pub struct InteriorDoor {
     /// Its path in the layout tree, for the brushes it makes.
     pub path: String,
     pub opening: Opening,
     pub rooms: [String; 2],
     pub at: f32,
-    pub sill: f32,
+    pub outward: Facing,
+    pub gap: crate::geometry::Aabb,
     pub choices: Choices,
 }
 

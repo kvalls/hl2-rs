@@ -771,6 +771,14 @@ fn rooms_of_a_storey_are_joined_by_a_door() {
     let map = map_with(&format!("[{FACADE}]"), storeys);
     let extensions = MapExtensions::parse(&descriptors, &[&map]).unwrap();
     let mut world = facade_world();
+    let original = Aabb {
+        min: Vec3::new(-216., -8., 0.),
+        max: Vec3::new(-16., 0., 256.),
+    };
+    world.brushes.push(original.brush(1));
+    world
+        .brush_side_materials
+        .push(vec!["stone/block".into(); 6]);
     extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let boxes: Vec<Aabb> = world.brushes.iter().filter_map(Aabb::of_brush).collect();
     let solid_at = |p: Vec3| {

@@ -19,6 +19,7 @@ pub(crate) struct Start {
     models: usize,
     entities: usize,
     opened: usize,
+    bare: usize,
     labels: usize,
     leaves: usize,
 }
@@ -30,6 +31,7 @@ impl Start {
             models: w.brush_models.len(),
             entities: w.entities.len(),
             opened: w.opened.len(),
+            bare: w.bare.len(),
             labels: w.provenance.len(),
             leaves: leaves.len(),
         }
@@ -155,6 +157,13 @@ impl Pose {
             if let Some(materials) = w.brush_side_materials.get_mut(i) {
                 materials.resize(b.planes.len(), String::new());
             }
+        }
+        for [min, max] in &mut w.bare[start.bare..] {
+            let b = self.bounds(Aabb {
+                min: *min,
+                max: *max,
+            });
+            (*min, *max) = (b.min, b.max);
         }
         for r in &mut w.opened[start.opened..] {
             let b = self.bounds(Aabb {

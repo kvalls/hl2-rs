@@ -151,7 +151,7 @@ pub(crate) fn build(
             let name = format!("{}_door_{s}_{n}", building.id);
             edits += interior_door(
                 door,
-                (s, storey.floor, name),
+                (s, name),
                 (kit, reveal),
                 catalog,
                 &mut shells,
@@ -248,7 +248,7 @@ fn open_cutouts(
 /// entities facing the first room.
 fn interior_door(
     door: &InteriorDoor,
-    (storey, floor, name): (usize, f32, String),
+    (storey, name): (usize, String),
     (kit, reveal): (&RoomKit, &Panel),
     catalog: &Catalog,
     shells: &mut [Shell],
@@ -262,39 +262,16 @@ fn interior_door(
     let Some(sill) = catalog.panel(&shells[a].panels.floor) else {
         return 0;
     };
-    let opening = &door.opening;
-    let bottom = floor + door.sill;
-    let (ra, rb) = (shells[a].inner, shells[b].inner);
-    // The axis the rooms face each other across, and the direction from the first room.
-    let Some((axis, sign)) = (0..2).find_map(|axis| {
-        if ra.max[axis] <= rb.min[axis] {
-            Some((axis, 1.))
-        } else if rb.max[axis] <= ra.min[axis] {
-            Some((axis, -1.))
-        } else {
-            None
-        }
-    }) else {
-        return 0;
-    };
-    let (near, far) = if sign > 0. {
-        (ra.max[axis], rb.min[axis])
-    } else {
-        (ra.min[axis], rb.max[axis])
-    };
-    let hole = Rect {
-        min: Vec2::new(door.at - opening.width / 2., bottom),
-        max: Vec2::new(door.at + opening.width / 2., bottom + opening.height),
-    };
-    shells[a].holes.push((Facing { axis, sign: -sign }, hole));
-    shells[b].holes.push((Facing { axis, sign }, hole));
+    let gap = door.gap;
+    let bottom = gap.min.z;
+    let ra = shells[a].inner;
+    let Facing { axis, sign } = door.outward;
     let along = 1 - axis;
-    let mut gap = Aabb {
-        min: Vec3::splat(near.min(far)),
-        max: Vec3::splat(near.max(far)),
-    };
-    (gap.min[along], gap.max[along]) = (hole.min.x, hole.max.x);
-    (gap.min.z, gap.max.z) = (hole.min.y, hole.max.y);
+    let near = hl2_map_edit::brush::side_at(ra, door.outward);
+    let far = hl2_map_edit::brush::side_at(gap, door.outward);
+    let hole = hl2_map_edit::brush::side_rect(gap, door.outward);
+    shells[a].holes.push((Facing { axis, sign: -sign }, hole));
+    shells[b].holes.push((door.outward, hole));
     let faces = [
         (
             reveal,

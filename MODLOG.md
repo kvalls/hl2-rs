@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-21 — Diagonal entrance to the arched rooms
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode
+  (deepseek-v4.1-flash-free) drafted the route check.
+- Changed — Kept the street doors at z=0. Added a tiled vestibule, stairs
+  to a z=64 landing, a lit hall and passages through both arched rooms.
+  Moved the upper flight back for headroom. Room openings now cut original
+  solids too. Grass exclusions follow rotated fixtures and stairs.
+- Why — The entrance and windows were disconnected at different heights.
+- Tested how — macOS plugin tests, ignored owned_square_stairs test,
+  formatting, strict plugin Clippy, app check with map extensions only,
+  packaged map_check captures with all three selected plugins.
+- Result — 130 passed, 7 ignored by default. The separate owned test walked
+  both stair flights and swept a standing hull along the level route with
+  floor samples every eight units. Initial views showed grass and pavement
+  through the tiles and daylight beside the bay opening. Rechecked after
+  capping the floor and shifting the opening inside the straight wall.
+- Still **not tested** — Windows, ordinary play with moving doors and NPCs.
+- Next — Walk in from the square and check passage with another actor.
+
 ## 2026-12-21 — Per-material cubemap strength and hall TV gloss
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode

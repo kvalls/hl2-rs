@@ -61,7 +61,6 @@ fn apply_building(
     let reveal = catalog.panel(&kit.reveal);
     let mut edits = 0;
     let mut cuts = Vec::new();
-    let rooms = crate::building::rooms(building);
     let arched = building
         .facades
         .iter()
@@ -78,6 +77,8 @@ fn apply_building(
         edits += carve_building(building, pose, world, problems);
         Some(crate::angled::Start::new(world, leaves))
     } else {
+        let mut rooms = crate::building::rooms(building);
+        rooms.extend(passages(building));
         edits += hollow(&rooms, world);
         None
     };
@@ -138,6 +139,16 @@ fn apply_building(
     edits
 }
 
+/// The original map can be solid between two newly hollowed rooms.
+fn passages(building: &Building) -> impl Iterator<Item = Aabb> + '_ {
+    building
+        .storeys
+        .iter()
+        .flat_map(|s| &s.doors)
+        .map(|door| door.gap)
+        .filter(|gap| !gap.is_empty())
+}
+
 /// Cuts a placed building's rooms and openings out of the map.
 fn carve_building(
     building: &Building,
@@ -158,6 +169,9 @@ fn carve_building(
         if let Some(volume) = crate::building::outline::volume(room, outline) {
             edits += pose.carve(world, &volume);
         }
+    }
+    for gap in passages(building) {
+        edits += pose.carve(world, &gap.brush(SOLID));
     }
     for facade in &building.facades {
         let cut = Cut::of(facade);
@@ -223,10 +237,14 @@ fn hole_volume(cut: &Cut, hole: Hole) -> modkit_core::Brush {
 }
 
 fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
-    let (a, b) = cut.facing.tangents();
+    prism(cut.facing, cut.depth, hole)
+}
+
+pub(crate) fn prism(facing: Facing, depth: (f32, f32), hole: Rect) -> Aabb {
+    let (a, b) = facing.tangents();
     let (mut min, mut max) = (Vec3::ZERO, Vec3::ZERO);
     (min[a], max[a], min[b], max[b]) = (hole.min.x, hole.max.x, hole.min.y, hole.max.y);
-    (min[cut.facing.axis], max[cut.facing.axis]) = cut.depth;
+    (min[facing.axis], max[facing.axis]) = depth;
     Aabb { min, max }
 }
 
