@@ -3,7 +3,7 @@
 use super::build::{self, Input};
 use super::triangles::Triangles;
 use crate::assets::loading::{LoadInput, LoadMode, load};
-use crate::assets::{LoadedMap, work::Cancellation};
+use crate::assets::{LoadedMap, envmap_select::Reflection, work::Cancellation};
 use crate::gameplay::Gameplay;
 use crate::gameplay::world_swap::Extended;
 use glam::Vec3;
@@ -13,11 +13,15 @@ use modkit_core::{
     Brush, BrushModel, Entity, Lightmap, OpenedRegion, Surface, World,
     world_extension::{ModelShapes, WorldExtension},
 };
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 const GAME: &str = "hl2";
 const MAP: &str = "d1_trainstation_02";
+
+/// The version that takes a door out of the map and sets how a material reflects.
+const WITHOUT_DOOR: usize = 3;
 
 /// An extension with a little of everything, in one of its versions.
 struct Fake(usize);
@@ -86,6 +90,15 @@ impl WorldExtension for Fake {
         if version == 0 {
             return 0;
         }
+        if version == WITHOUT_DOOR {
+            let door = world.entities.iter_mut();
+            let mut door = door.filter(|e| e.class().starts_with("func_door"));
+            let door = door.next().unwrap();
+            door.properties = vec![("classname".into(), "info_null".into())];
+            let wall = world.surfaces[0].material.clone();
+            world.reflections.insert(wall, 0.5);
+            return 1;
+        }
         // Both versions make the first change, each its own second one.
         Self::move_faces(world, 101, Vec3::Z * 8.);
         Self::move_faces(world, 37 + version, Vec3::X * 8.);
@@ -148,6 +161,7 @@ struct Live {
     extended: Extended,
     vfs: Arc<source_assets::vpk::Vfs>,
     version: usize,
+    known: BTreeMap<String, Reflection>,
 }
 
 impl Live {
@@ -158,7 +172,9 @@ impl Live {
             ..Default::default()
         };
         map.world = Default::default();
+        let known = map.materials.iter();
         Self {
+            known: known.map(|(n, m)| (n.clone(), Reflection::of(m))).collect(),
             game: map.gameplay,
             physics: map.physics.take().unwrap(),
             extended,
@@ -181,7 +197,7 @@ impl Live {
             lost: self.game.scene.killed().collect(),
             root_lod: video.root_lod(),
             quality: (video.picmip(), video.hdr.is_hdr(), true),
-            known: Default::default(),
+            known: self.known.clone(),
             waves: Default::default(),
             audio: Default::default(),
             ladder_cues: Default::default(),
@@ -192,6 +208,9 @@ impl Live {
         let started = std::time::Instant::now();
         let swap = (self.game).install_swap(&mut new, &mut self.extended, &mut self.physics);
         let (swapped, _) = swap.unwrap();
+        let retuned = new.retuned.keys().map(|name| (name.clone(), true));
+        self.game.follow_reflections(retuned.collect());
+        self.known.append(&mut new.retuned);
         eprintln!(
             "version {} to {version}: {swapped:?}, worker {prepared:.0?}, install {:.1?}",
             self.version,
@@ -271,6 +290,8 @@ impl Live {
 fn entities(game: &Gameplay) -> Vec<String> {
     let states = game.scene.states.iter().enumerate();
     let live = states.filter(|(_, state)| !state.killed);
+    // Taken out by a swap; a load leaves it, with nothing to it.
+    let live = live.filter(|(id, _)| game.world.entities[*id].class() != "info_null");
     let mut live: Vec<String> = live
         .map(|(id, state)| {
             let entity = &game.world.entities[id];
@@ -322,6 +343,35 @@ fn a_swap_leaves_what_a_load_gives() {
     let mut live = Live::new(loaded(&root, 2), 2);
     live.swap(1);
     live.check(&fresh[1], base);
+}
+
+/// The first swap of a map loaded as it is takes a door out, as a load does.
+#[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn a_door_of_the_map_goes_without_a_load() {
+    let root = source_assets::install::discover().unwrap();
+    let [mut live, fresh] = std::thread::scope(|scope| {
+        let loads = [0, WITHOUT_DOOR].map(|v| {
+            let root = &root;
+            scope.spawn(move || Live::new(loaded(root, v), v))
+        });
+        loads.map(|l| l.join().unwrap())
+    });
+    let base = live.game.world.lightmaps.len();
+    assert_eq!(live.swap(WITHOUT_DOOR).entities, [0, 1, 0]);
+    live.check(&fresh, base);
+    let world = [&live, &fresh].map(|l| &l.game.world);
+    assert_eq!(world[0].reflections, world[1].reflections);
+    let (wall, _) = world[0].reflections.first_key_value().unwrap();
+    assert_eq!(live.known[wall], fresh.known[wall]);
+    let probes = world.map(|w| {
+        let probes = w.surface_cubemap_probes.iter();
+        let probes = probes.filter(|(i, _)| w.surfaces[**i].material == *wall);
+        probes.map(|(i, at)| (*i, *at)).collect::<Vec<_>>()
+    });
+    assert!(!probes[0].is_empty());
+    assert_eq!(probes[0], probes[1]);
+    assert_eq!(live.swap(WITHOUT_DOOR).entities, [0, 0, 0], "gone once");
 }
 
 /// A material read for a swap says what the load would have to build for it, so the swap is

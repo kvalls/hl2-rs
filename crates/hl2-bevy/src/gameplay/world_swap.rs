@@ -6,7 +6,7 @@ use crate::assets::DecalLayer;
 use crate::world_swap::{NewFaces, Prepared, append, unchanged};
 use hl2_simulation::physics::Physics;
 use modkit_core::{Lightmap, ModelInstance, Surface, World, world_extension::WorldExtension};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// A swap asked for and what came of the last one.
@@ -16,6 +16,9 @@ pub(crate) struct Exchange {
     pub(crate) outcome: Option<Result<Swapped, String>>,
     /// The map's overlays that changed, whose draws the host refreshes next frame.
     pub(crate) overlays: Vec<usize>,
+    /// Materials whose reflection changed, for the draws that show them, and whether they
+    /// began or stopped reflecting the nearest cubemap sample.
+    pub(crate) retuned: BTreeMap<String, bool>,
 }
 
 pub(crate) struct Request {
@@ -38,6 +41,8 @@ pub struct Swapped {
     pub entities: [usize; 3],
     /// Static props that came and went.
     pub props: [usize; 2],
+    /// Materials in play that reflect more or less than before.
+    pub reflections: usize,
     /// Milliseconds on the worker and on the main thread.
     pub worker_ms: f64,
     pub install_ms: f64,
@@ -148,6 +153,20 @@ impl Gameplay {
         Ok((swapped, follow))
     }
 
+    /// Has the draws of these materials follow their new reflection; world faces that began or
+    /// stopped reflecting a sample are drawn anew.
+    pub(crate) fn follow_reflections(&mut self, retuned: BTreeMap<String, bool>) {
+        if retuned.values().any(|toggled| *toggled) {
+            let world = Arc::make_mut(&mut self.world);
+            crate::assets::envmap_select::place_probes(world);
+            let toggled = |s: &Surface| retuned.get(&s.material) == Some(&true);
+            let faces = world.surfaces.iter().enumerate();
+            let faces = faces.filter(|(_, s)| toggled(s) && !s.indices.is_empty());
+            self.surface_edits.extend(faces.map(|(i, _)| i));
+        }
+        self.exchange.retuned.extend(retuned);
+    }
+
     /// The live ids of the entities the extensions added so far.
     fn entities_before(&self, new: &Prepared, extended: &Extended) -> Result<Vec<usize>, String> {
         let first = new.base_entities;
@@ -201,7 +220,8 @@ impl Gameplay {
         (before, extended): (Vec<usize>, &mut Extended),
         physics: &mut Physics,
     ) -> Result<[usize; 3], String> {
-        let gone: Vec<usize> = new.lineup.gone.iter().map(|&i| before[i]).collect();
+        let gone = new.lineup.gone.iter().map(|&i| before[i]);
+        let gone: Vec<usize> = gone.chain(new.emptied.drain(..)).collect();
         for &id in &gone {
             Arc::make_mut(&mut self.world).model_ambient.remove(&id);
             self.scene.remove_now(id);
@@ -311,6 +331,7 @@ fn take_world_data(world: &mut World, new: &mut World) {
     world.provenance = std::mem::take(&mut new.provenance);
     world.opened = std::mem::take(&mut new.opened);
     world.bare = std::mem::take(&mut new.bare);
+    world.reflections = std::mem::take(&mut new.reflections);
     let props = std::mem::take(&mut new.material_surfaceprops);
     world.material_surfaceprops.extend(props);
     world.merge_model_tables(std::mem::take(new));

@@ -114,8 +114,8 @@ pub(super) fn load(
     if let Some(atlas) = atlas {
         loaded.insert(super::glass_edges::ATLAS.into(), atlas);
     }
-    for (name, &strength) in &world.reflections {
-        if let Some(material) = loaded.get_mut(name) {
+    for (name, material) in &mut loaded {
+        if let Some(strength) = envmap_select::strength_of(&world.reflections, name) {
             envmap_select::set_strength(material, strength);
         }
     }

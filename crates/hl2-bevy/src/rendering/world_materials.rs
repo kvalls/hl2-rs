@@ -8,7 +8,6 @@ use super::{
     lightstyles::LightmapPages,
     map_draw::TwoTextures,
     material::{self, UploadedTextures},
-    strip_pixels,
 };
 use bevy::prelude::{Assets, Handle, Image, Resource, Vec4};
 use std::collections::BTreeMap;
@@ -58,9 +57,8 @@ impl WorldMaterials {
             all.append(new);
         }
         self.uploaded.two_textures.append(&mut late.two_textures);
-        for (name, mut material) in loaded {
-            strip_pixels(&mut material);
-            cache.definitions.entry(name).or_insert(material);
+        for (name, material) in loaded {
+            cache.define(name, material);
         }
     }
 
@@ -76,15 +74,16 @@ impl WorldMaterials {
         self.material(cache, pages, (name, definition), (lightmap, plain))
     }
 
-    /// The material of static prop faces that reflect a cubemap sample.
-    pub(super) fn prop_material(
+    /// The material of faces that reflect a cubemap sample: a static prop's, or a map face's
+    /// under its lightmap page.
+    pub(super) fn reflecting_material(
         &self,
         cache: &ModelCache,
         pages: &LightmapPages,
         shown: (&str, &MaterialData),
-        (cubemaps, sample): (&ModelCubemaps, usize),
+        (lightmap, cubemaps, sample): (Option<usize>, &ModelCubemaps, usize),
     ) -> SourceMaterial {
-        self.material(cache, pages, shown, (None, (cubemaps, Some(sample))))
+        self.material(cache, pages, shown, (lightmap, (cubemaps, Some(sample))))
     }
 
     fn material(

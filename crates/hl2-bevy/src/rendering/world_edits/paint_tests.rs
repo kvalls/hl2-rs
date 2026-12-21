@@ -4,7 +4,9 @@ use super::{DrawTriangles, refresh_world_draws};
 use crate::{
     gameplay::Gameplay,
     rendering::{
-        ModelCache, SourceMaterial, WorldMaterials, lightstyles,
+        ModelCache, SourceMaterial, WorldMaterials,
+        cubemaps::ModelCubemaps,
+        lightstyles,
         material::UploadedTextures,
         mesh_build::BatchKey,
         world_cells::{Source, WorldDraw, WorldSources},
@@ -52,8 +54,8 @@ fn drawn(app: &mut World) -> Vec<(String, usize)> {
     drawn.collect()
 }
 
-#[test]
-fn a_painted_face_draws_once_its_material_is_in_and_moves_between_draws() {
+/// One lightmapped face of "wall" that has no draw yet, and the texture of "brick".
+fn wall() -> (World, Handle<Image>) {
     let game = Gameplay::synthetic(modkit_core::World {
         surfaces: vec![face("wall")],
         ..Default::default()
@@ -78,7 +80,12 @@ fn a_painted_face_draws_once_its_material_is_in_and_moves_between_draws() {
     cache.definitions.insert("wall".into(), Default::default());
     app.insert_resource(cache);
     app.insert_resource(game);
+    (app, base)
+}
 
+#[test]
+fn a_painted_face_draws_once_its_material_is_in_and_moves_between_draws() {
+    let (mut app, base) = wall();
     paint(&mut app, 0, "brick");
     assert!(drawn(&mut app).is_empty());
     let waiting = app.resource::<Gameplay>().surface_edits.clone();
@@ -103,4 +110,32 @@ fn a_painted_face_draws_once_its_material_is_in_and_moves_between_draws() {
     game.surface_edits.push(3);
     app.run_system_once(refresh_world_draws).unwrap();
     assert_eq!(drawn(&mut app), [("wall".to_owned(), 2)]);
+}
+
+/// A material that begins to reflect moves its faces to a draw with the sample near them, still
+/// under their baked light, and back when it stops.
+#[test]
+fn faces_change_draws_as_their_material_starts_and_stops_reflecting() {
+    let (mut app, cube) = wall();
+    app.insert_resource(ModelCubemaps(vec![(Vec3::ZERO, cube.clone())]));
+    let mut show = |reflects: bool| {
+        let mut cache = app.resource_mut::<ModelCache>();
+        cache.definitions.get_mut("wall").unwrap().model_envmap = reflects;
+        let mut game = app.resource_mut::<Gameplay>();
+        let world = std::sync::Arc::get_mut(&mut game.world).unwrap();
+        world.surface_cubemap_probes.insert(0, Vec3::ZERO);
+        game.surface_edits.push(0);
+        app.run_system_once(refresh_world_draws).unwrap();
+        assert_eq!(drawn(&mut app), [("wall".to_owned(), 1)]);
+        let handle = app.query::<&MeshMaterial3d<SourceMaterial>>();
+        let handle = { handle }.single(&app).unwrap().0.clone();
+        let materials = app.resource::<Assets<SourceMaterial>>();
+        materials.get(&handle).unwrap().clone()
+    };
+    let plain = show(false);
+    let shiny = show(true);
+    assert_eq!((plain.envmap_tint.w, shiny.envmap_tint.w), (0., 1.));
+    assert_eq!(shiny.envmap, cube);
+    assert_eq!(shiny.lightmap, plain.lightmap);
+    assert_eq!(show(false).envmap_tint.w, 0.);
 }

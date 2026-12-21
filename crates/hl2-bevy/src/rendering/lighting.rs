@@ -132,6 +132,13 @@ impl ModelLit {
         self.cubemap = reflects.then_some(usize::MAX);
         self
     }
+    /// Its material began or stopped reflecting: the next check lights it and, when it
+    /// reflects, chooses its sample as for a new draw.
+    pub(super) fn start_or_stop_reflecting(&mut self, reflects: bool) {
+        self.cubemap = reflects.then_some(usize::MAX);
+        (self.last, self.last_seen, self.last_cell) = (None, None, None);
+        self.cell = None;
+    }
     /// Whether this draw chooses a dynamic per-location cubemap reflection sample.
     pub(crate) fn reflects(&self) -> bool {
         self.cubemap.is_some()
@@ -678,7 +685,7 @@ fn apply_material_lighting_updates(
     }
 }
 
-fn detach_tagged_material(
+pub(super) fn detach_tagged_material(
     commands: &mut bevy::prelude::Commands,
     materials: &mut Assets<SourceMaterial>,
     draw: Entity,

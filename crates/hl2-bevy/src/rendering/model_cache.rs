@@ -2,6 +2,7 @@
 //! map load.
 
 use super::{MaterialData, material::gpu_image_filtered};
+use crate::assets::envmap_select::{set_strength, strength_of};
 use bevy::{
     asset::{Assets, Handle},
     ecs::resource::Resource,
@@ -26,6 +27,8 @@ pub struct ModelCache {
     pub white_bump_array: Handle<Image>,
     /// Plain materials (a video option): no reflections, as for the map's own draws.
     pub plain: bool,
+    /// How strongly the map has materials reflect (`World::reflections`).
+    pub reflections: BTreeMap<String, f32>,
     /// The map's face models by asset key: runtime faces split by their flexes too.
     pub faces: BTreeMap<String, std::sync::Arc<source_assets::flexes::FaceModel>>,
 }
@@ -98,9 +101,21 @@ impl ModelCache {
                 let key = d.gpu_key();
                 upload(d.texture.take(), &key, true, d.srgb);
             }
-            strip_pixels(&mut material);
-            self.definitions.entry(name).or_insert(material);
+            self.define(name, material);
         }
+    }
+
+    /// Keeps a material that came after the map, without its pixels and reflecting as the map
+    /// sets it. One that is there already stays.
+    pub(super) fn define(&mut self, name: String, mut material: MaterialData) {
+        if self.definitions.contains_key(&name) {
+            return;
+        }
+        strip_pixels(&mut material);
+        if let Some(strength) = strength_of(&self.reflections, &name) {
+            set_strength(&mut material, strength);
+        }
+        self.definitions.insert(name, material);
     }
 
     /// Insert images and stripped definitions already built on a background worker.
@@ -115,9 +130,8 @@ impl ModelCache {
                 .entry(path)
                 .or_insert_with(|| images.add(image));
         }
-        for (name, mut material) in definitions {
-            strip_pixels(&mut material);
-            self.definitions.entry(name).or_insert(material);
+        for (name, material) in definitions {
+            self.define(name, material);
         }
     }
 }
@@ -266,5 +280,23 @@ mod tests {
         cache.plain = false;
         definition.model_envmap = false;
         assert!(!cache.reflects(&definition));
+    }
+
+    /// Models name their materials in the case of their files, a map in lower case; what comes
+    /// after the map reflects as the map says too.
+    #[test]
+    fn a_late_material_takes_the_strength_its_map_sets_whatever_its_case() {
+        let mut cache = ModelCache {
+            reflections: [("models/items/tin".to_owned(), 3.)].into(),
+            ..Default::default()
+        };
+        cache.define("models/Items/Tin".into(), MaterialData::default());
+        cache.define("models/Items/Can".into(), MaterialData::default());
+        let [tin, can] = ["Tin", "Can"].map(|n| &cache.definitions[&format!("models/Items/{n}")]);
+        assert_eq!((tin.envmap_tint, tin.model_envmap), ([3.; 3], true));
+        assert_eq!((can.envmap_tint, can.model_envmap), ([1.; 3], false));
+        cache.define("models/Items/Tin".into(), MaterialData::default());
+        let tin = &cache.definitions["models/Items/Tin"];
+        assert_eq!(tin.envmap_tint, [3.; 3], "set once");
     }
 }

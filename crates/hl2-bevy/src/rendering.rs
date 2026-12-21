@@ -51,7 +51,9 @@ mod npc_weapon_draws;
 mod placement;
 pub(crate) use placement::draw_hidden;
 pub(crate) mod portal_windows;
+mod retune;
 pub(crate) use portal_windows::present_portal_windows;
+pub(crate) use retune::retune_draws;
 pub(crate) mod render_fx;
 pub(crate) use render_fx::present_render_fx;
 pub(crate) mod main_pass;
@@ -591,6 +593,7 @@ pub fn spawn_map_filtered(
         missing,
         white_bump_array: bump_fallback,
         plain: plain_materials,
+        reflections: loaded.world.reflections.clone(),
         faces: loaded.flexes.clone(),
     });
     let sampling = (filtering, nearest);

@@ -660,3 +660,13 @@ fn owned_station_faces_bake_as_compiled() {
         world.lightmaps.pop();
     }
 }
+
+#[test]
+fn reflections_and_comments_leave_the_light_as_it_was_kept() {
+    let source = crate::bake::source;
+    let plain = source(r#"{ "map": "m", "buildings": [] }"#);
+    let glossy = r#"{ // gloss
+        "map": "m", "reflections": { "stone/floor": 2 }, "buildings": [] }"#;
+    assert_eq!(source(glossy), plain);
+    assert_ne!(source(r#"{ "map": "m", "buildings": [1] }"#), plain);
+}

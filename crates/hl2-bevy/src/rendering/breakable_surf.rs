@@ -32,6 +32,19 @@ impl Glass {
             broken: None,
         })
     }
+
+    /// Whether the draw shows what is left of the pane.
+    pub(super) fn is_cracked(&self) -> bool {
+        self.broken.is_some()
+    }
+
+    /// The material of the cracked pane: kept aside until its first crack, then the draw's.
+    pub(super) fn cracked_material<'a>(
+        &'a self,
+        shown: &'a Handle<SourceMaterial>,
+    ) -> Option<&'a Handle<SourceMaterial>> {
+        self.cracked.as_ref().or(self.is_cracked().then_some(shown))
+    }
 }
 
 // The brush UVs and lightmap coordinates are affine on the plane. Evaluate them

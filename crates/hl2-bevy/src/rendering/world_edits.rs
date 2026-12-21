@@ -55,8 +55,8 @@ impl NewDraws<'_> {
         let triangles = batch.indices.len() / 3;
         let material = match (cubemap, &self.cubemaps) {
             (Some(cubemap), Some(cubemaps)) => {
-                let prop = (&**cubemaps, *cubemap);
-                textures.prop_material(cache, pages, (name, definition), prop)
+                let sample = (*lightmap, &**cubemaps, *cubemap);
+                textures.reflecting_material(cache, pages, (name, definition), sample)
             }
             _ => textures.world_material(cache, pages, (name, definition), *lightmap),
         };
@@ -116,20 +116,23 @@ pub(crate) fn refresh_world_draws(
     game.surface_edits.clear();
     game.exchange.overlays.clear();
     let world = &game.world;
+    let mut keys = sources.keys_of(&changed);
     for &source in &changed {
         if let Some(surface) = source.of(world) {
             let probe = match source {
                 Source::Surface(i) => world.surface_cubemap_probes.get(&(i as usize)),
                 Source::Overlay(_) => None,
             };
+            let definition = &cache.definitions[&surface.material];
+            let probe = probe.filter(|_| cache.reflects(definition));
             let cubemap = probe.zip(new.cubemaps.as_ref());
             let cubemap = cubemap.and_then(|(at, samples)| samples.pick(*at));
             let place = (cubemap.map(|(index, _)| index), None);
-            let definition = &cache.definitions[&surface.material];
             sources.adopt(source, surface, definition, place);
         }
     }
-    for key in sources.keys_of(&changed) {
+    keys.extend(sources.keys_of(&changed));
+    for key in keys {
         let tagged = draws.iter().filter(|(_, tag, _)| tag.key == key);
         let targets: Vec<Target> = tagged
             .map(|(entity, tag, mesh)| (entity, tag.cell, mesh.0.clone()))

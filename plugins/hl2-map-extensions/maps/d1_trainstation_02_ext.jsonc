@@ -7,7 +7,7 @@
   "map": "d1_trainstation_02",
   // Reflection strength per lowercase material path. 0 turns reflections off,
   // 1 preserves authored strength, >1 boosts it. Positive values also enable
-  // nearby cubemap reflections on plain surfaces. Changing this reloads the map.
+  // nearby cubemap reflections on plain surfaces and props.
   "reflections": {
     "vgui/appchooser/background_hl2_widescreen": 0.7,
     "models/props_trainstation/trainstation_clock_glass001": 1,
@@ -456,7 +456,7 @@
 
   DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
     "remove_brush_doors" at file level takes Hammer IDs of original brush doors.
-    Adding or removing an ID reloads the map. Other doors keep their entity indices.
+    Removing one is live; putting one back reloads the map. Other doors keep their entity indices.
     A facade may have a "profile" of [distance right, inset] pairs, ordered from left to
     right around a convex wall, or a hollow one, such as a round room seen from inside.
     Its reveals follow these faces. Set the opening depth so the whole straight frame

@@ -10,7 +10,7 @@ mod triangles;
 pub(crate) use build::{NewFaces, Prepared};
 pub(crate) use triangles::append;
 
-use crate::assets::work::Work;
+use crate::assets::{envmap_select::Reflection, work::Work};
 use crate::audio::{Audio, preparation::ladder_cues, reuse::AudioReuse};
 use crate::effects::Effects;
 use crate::gameplay::{
@@ -25,6 +25,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Assets, Image, Mesh, Res, ResMut, Resource};
 use modkit_core::World;
 use source_assets::vpk::Vfs;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -146,7 +147,9 @@ fn start(
         },
         root_lod: video.root_lod(),
         quality: (video.picmip(), video.hdr.is_hdr(), compressed),
-        known: cache.definitions.keys().cloned().collect(),
+        known: { cache.definitions.iter() }
+            .map(|(name, material)| (name.clone(), Reflection::of(material)))
+            .collect(),
         waves: host
             .audio
             .as_deref()
@@ -185,6 +188,7 @@ fn install(
     }
     let game = &mut *host.game;
     let loaded = std::mem::take(&mut new.materials);
+    cache.reflections = new.world.reflections.clone();
     let caches = (&mut **cache, &mut **textures);
     crate::runtime_materials::install(loaded, caches, images, (game, effects));
     let gibs = std::mem::take(&mut new.gibs);
@@ -193,7 +197,9 @@ fn install(
         audio.merge_late(std::mem::take(&mut new.audio), &mut game.scene.lipsync);
     }
     let first_page = game.world.lightmaps.len();
-    let (swapped, follow) = game.install_swap(&mut new, extended, &mut host.sim.physics)?;
+    let (mut swapped, follow) = game.install_swap(&mut new, extended, &mut host.sim.physics)?;
+    swapped.reflections = new.retuned.len();
+    game.follow_reflections(retune(cache, std::mem::take(&mut new.retuned)));
     pages.append(&game.world.lightmaps[first_page..], images);
     pages.forget(&follow.unused_pages);
     for (index, layer) in follow.layers {
@@ -203,6 +209,22 @@ fn install(
         sources.adopt(source, surface, definition, (None, Some(layer)));
     }
     Ok(swapped)
+}
+
+/// Gives known materials their new reflection; tells which began or stopped reflecting the
+/// nearest cubemap sample.
+fn retune(cache: &mut ModelCache, retuned: BTreeMap<String, Reflection>) -> BTreeMap<String, bool> {
+    let mut toggled = BTreeMap::new();
+    for (name, reflection) in retuned {
+        let Some(mut material) = cache.definitions.remove(&name) else {
+            continue;
+        };
+        let before = cache.reflects(&material);
+        reflection.apply(&mut material);
+        toggled.insert(name.clone(), before != cache.reflects(&material));
+        cache.definitions.insert(name, material);
+    }
+    toggled
 }
 
 /// A material of the changed faces that is drawn only through what the load builds with the map.

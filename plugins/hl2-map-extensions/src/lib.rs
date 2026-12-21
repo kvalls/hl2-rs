@@ -399,7 +399,9 @@ impl Library {
         (game, map, &self.sources.descriptors).hash(&mut made);
         bake::hash_lights(world, &mut made);
         for file in files {
-            self.source_of(file).hash(&mut made);
+            self.source_of(file)
+                .map(|text| bake::source(&text))
+                .hash(&mut made);
             for (key, value) in &file.reflections {
                 world.reflections.insert(key.clone(), *value);
                 applied.edits += 1;

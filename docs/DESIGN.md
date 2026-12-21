@@ -15,8 +15,12 @@ it through a facade whose hollow profile is the facets it goes through.
 
 Material reflections. Let each map specify a reflection multiplier by material
 path. Preserve existing cubemaps and masks, using a nearby sample for a newly
-reflective screen. Resolve once during loading and reload the map when the
-settings change. Compare the hall screen with gloss off and on, and verify
+reflective screen. A swap resolves the new strengths on its worker and hands
+over the materials in play that differ. World faces and static props are
+batched by sample, so those that start or stop reflecting move to another
+batch. Brush entities, models and view models keep their draws. They take the
+new tint, and a copy of a shared material when they start to reflect.
+Compare the hall screen with gloss off and on, and verify
 that glass strength leaves opacity independent.
 
 Paired entrance. Cut one opening and divide its picture between two solid

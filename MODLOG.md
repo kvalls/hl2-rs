@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-21 — The first map_ext reload and reflection strengths are live
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Changed — A swap no longer refuses new reflection strengths or a brush door
+  the file removes. Draws in play follow the strengths: world faces, static
+  props, brush entities, glass, props, items, weapons and view models
+  (rendering/retune.rs). Brush entities with baked light that are spawned live
+  reflect the sample near them, as a load gives them. Lightmapped faces that
+  reflect keep their lightmap when drawn live. Strengths match material names
+  in any case and reach materials loaded after the map. A changed strength or
+  comment keeps the baked light. The console line counts changed reflections.
+- Why — A fresh game has no strengths and the station file sets three, so its
+  first reload always loaded the map again. Models name materials in the case
+  of their files, so a strength never reached a weapon, an item or a junk
+  prop, after a full load either.
+- Tested how — macOS. New unit tests, and an ignored swap test on the owned
+  map compared with a load. Packaged captures in a hidden game: the first load
+  of the file, then strengths 1, 3, 1.5, 0, 1 and 3 on a wall, a street post,
+  window and frosted glass, a can, a healthkit, a glove and a pistol. The
+  strength 3 views were compared with a full load of the same file.
+- Result — The first load is live: about 7 s of baking beside the game, 23 to
+  27 ms in it. Changing strengths alone takes 230 to 330 ms beside the game
+  (7 s before the light was kept) and 1.2 to 1.9 ms in it. Live and loaded
+  views match. The first captures showed no change on models in either, which
+  led to the letter case. Frames without a swap only check an empty list.
+- Still **not tested** — Windows, NPCs and cracked glass after a live change.
+  Putting a removed brush door back still loads the map again.
+- Next — None.
+
 ## 2026-12-21 — Station bay round again, corridor kept outside it
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).

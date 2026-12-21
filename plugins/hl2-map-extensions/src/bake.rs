@@ -117,6 +117,18 @@ pub(crate) fn light(
     moved
 }
 
+/// What a map file's light can come from: its text without comments, or the strength of its
+/// reflections, which shine on no other surface.
+pub(crate) fn source(text: &str) -> String {
+    let Ok(mut file) = crate::json::parse::<serde_json::Value>(text) else {
+        return text.to_owned();
+    };
+    if let Some(file) = file.as_object_mut() {
+        file.remove("reflections");
+    }
+    file.to_string()
+}
+
 /// What tells the map's lights apart from another version's (its HDR and plain ones differ).
 pub(crate) fn hash_lights(world: &World, hasher: &mut impl Hasher) {
     for light in world.lighting.iter().flat_map(|l| &l.lights) {

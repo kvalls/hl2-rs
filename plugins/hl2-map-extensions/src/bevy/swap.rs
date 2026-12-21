@@ -112,6 +112,7 @@ fn summary(swapped: &Swapped) -> String {
         (went, "entities removed"),
         (taken, "static props removed"),
         (back, "static props put back"),
+        (swapped.reflections, "reflections changed"),
     ];
     let changes = changes.iter().filter(|(n, _)| *n > 0);
     let changes: Vec<String> = changes.map(|(n, what)| format!("{n} {what}")).collect();
@@ -136,9 +137,11 @@ mod tests {
         let some = summary(&Swapped {
             surfaces: 12,
             entities: [2, 0, 5],
+            reflections: 1,
             ..Default::default()
         });
-        let expected = "live: 12 surfaces changed, 2 entities added; 5 entities kept";
+        let expected =
+            "live: 12 surfaces changed, 2 entities added, 1 reflections changed; 5 entities kept";
         assert!(some.contains(expected), "{some}");
     }
 }

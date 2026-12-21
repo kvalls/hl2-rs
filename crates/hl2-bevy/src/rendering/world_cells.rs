@@ -89,7 +89,7 @@ impl WorldSources {
         };
         key.copied().filter(|&k| k != NONE)
     }
-    /// Gives `surface`, which an edit appended to the map as `source`, the
+    /// Gives `surface`, which an edit appended to the map or changed as `source`, the
     /// batch key the install gives a map face: one of the map's when it has it, else a new one.
     /// `cubemap` is the sample a static prop's faces reflect, `layer` the order of a static
     /// decal that has one.
@@ -100,7 +100,11 @@ impl WorldSources {
         definition: &MaterialData,
         (cubemap, layer): (Option<usize>, Option<DecalLayer>),
     ) {
-        if self.key_of(source).is_some() || surface.indices.is_empty() {
+        if let Some(key) = self.key_of(source) {
+            self.reflect(source, key, cubemap);
+            return;
+        }
+        if surface.indices.is_empty() {
             return;
         }
         let owner = match surface.background {
@@ -113,6 +117,18 @@ impl WorldSources {
         let material = surface.material.clone();
         let key = (owner, material, surface.lightmap, cubemap, order);
         self.record(&key, source, layer);
+    }
+    /// Moves a source to the key with its present sample, when its material began or stopped
+    /// reflecting one. Layered decals never do.
+    fn reflect(&mut self, source: Source, id: u32, cubemap: Option<usize>) {
+        let own = &mut self.keys[id as usize];
+        if own.key.3 == cubemap || own.layer.is_some() {
+            return;
+        }
+        own.sources.retain(|s| *s != source);
+        let mut key = own.key.clone();
+        key.3 = cubemap;
+        self.record(&key, source, None);
     }
     /// The tag of a draw of `key` holding `cell`, when `key` is a world batch.
     pub(super) fn draw(&self, key: &BatchKey, cell: Option<[i32; 3]>) -> Option<WorldDraw> {

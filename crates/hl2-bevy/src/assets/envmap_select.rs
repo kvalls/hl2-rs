@@ -4,6 +4,7 @@
 //! draws nothing but its cubemap, looked up along the view ray: a fake room behind a window.
 use super::{Definition, asset_path};
 use anyhow::Result;
+use std::collections::BTreeMap;
 
 /// Unpatched world faces need a position to select a nearby sample. Keep
 /// explicit probe positions and let brush entities use their own origins.
@@ -14,10 +15,7 @@ pub(crate) fn place_probes(world: &mut modkit_core::World) {
     }
     for (i, face) in world.surfaces.iter().enumerate() {
         if !face.vertices.is_empty()
-            && world
-                .reflections
-                .get(&face.material)
-                .is_some_and(|s| *s > 0.)
+            && strength_of(&world.reflections, &face.material).is_some_and(|s| s > 0.)
         {
             world.surface_cubemap_probes.entry(i).or_insert_with(|| {
                 face.vertices.iter().map(|v| v.position).sum::<glam::Vec3>()
@@ -27,9 +25,39 @@ pub(crate) fn place_probes(world: &mut modkit_core::World) {
     }
 }
 
+/// The strength a map sets for a material. It names them in lower case; models keep the case
+/// of their files.
+pub(crate) fn strength_of(strengths: &BTreeMap<String, f32>, name: &str) -> Option<f32> {
+    if strengths.is_empty() {
+        return None;
+    }
+    strengths.get(&name.to_ascii_lowercase()).copied()
+}
+
+/// How a material reflects: what a strength changes of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reflection {
+    tint: [f32; 3],
+    sampled: bool,
+}
+
+impl Reflection {
+    pub(crate) fn of(material: &super::MaterialData) -> Self {
+        Self {
+            tint: material.envmap_tint,
+            sampled: material.model_envmap,
+        }
+    }
+
+    pub(crate) fn apply(self, material: &mut super::MaterialData) {
+        material.envmap_tint = self.tint;
+        material.model_envmap = self.sampled;
+    }
+}
+
 /// Scale only the environment contribution. A positive setting also gives
 /// ordinary surfaces without an authored cube a nearby map sample.
-pub(super) fn set_strength(material: &mut super::MaterialData, strength: f32) {
+pub(crate) fn set_strength(material: &mut super::MaterialData, strength: f32) {
     material.envmap_tint = material.envmap_tint.map(|channel| channel * strength);
     if material.envmap.is_none() && material.envmap_path.is_none() {
         material.model_envmap = strength > 0.;

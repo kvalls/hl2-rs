@@ -4,6 +4,7 @@ use super::entities::{Added, Lineup, line_up, refused};
 use super::triangles::Triangles;
 use crate::assets::{
     DecalLayer,
+    envmap_select::{Reflection, set_strength, strength_of},
     late_models::{Gibs, finish_models, model_materials},
     loading::extend_world,
     work::Cancellation,
@@ -40,8 +41,8 @@ pub(super) struct Input {
     pub(super) lost: BTreeSet<usize>,
     pub(super) root_lod: usize,
     pub(super) quality: (i32, bool, bool),
-    /// Materials already in.
-    pub(super) known: BTreeSet<String>,
+    /// Materials already in, and how they reflect.
+    pub(super) known: BTreeMap<String, Reflection>,
     pub(super) waves: BTreeSet<String>,
     pub(super) audio: Arc<AudioReuse>,
     pub(super) ladder_cues: BTreeSet<String>,
@@ -75,6 +76,10 @@ pub(crate) struct Prepared {
     pub(crate) before: Vec<String>,
     pub(crate) entities: Vec<Added>,
     pub(crate) lineup: Lineup,
+    /// The map's own entities that go.
+    pub(crate) emptied: Vec<usize>,
+    /// Materials in play that reflect otherwise.
+    pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
     pub(crate) props: [Vec<ModelInstance>; 2],
     pub(crate) materials: BTreeMap<String, Loaded>,
@@ -182,29 +187,51 @@ pub(super) fn unchanged(a: &World, b: &World, index: usize) -> bool {
         && a.brush_side_materials.get(index) == b.brush_side_materials.get(index)
 }
 
-/// What the live map derives once per load and no swap follows.
-fn check_base(old: &World, new: &World) -> Result<()> {
-    if old.reflections != new.reflections {
-        bail!("material reflection settings change");
-    }
+/// Refuses what the live map derives once per load and no swap follows; returns the map's own
+/// entities that go.
+fn check_base(old: &World, new: &World) -> Result<Vec<usize>> {
     let brushes = |w: &World| [w.ladder_brushes.clone(), w.water_brushes.clone()].concat();
     let (a, b) = (brushes(old), brushes(new));
     if a.len() != b.len() || !a.iter().zip(&b).all(|(a, b)| same_brush(a, b)) {
         bail!("water or ladder brushes change");
     }
-    let mut entities = old.entities.iter().zip(&new.entities);
+    let entities = old.entities.iter().zip(&new.entities);
     // A decal applied at map load lives in the faces alone, which are made anew.
     let loaded =
         |e: &Entity| e.class() == "infodecal" && e.get("targetname").is_none_or(str::is_empty);
-    if entities.any(|(a, b)| a.properties != b.properties && !(loaded(a) && loaded(b))) {
-        bail!("the map's own entities change");
+    let changed = entities
+        .enumerate()
+        .filter(|(_, (a, b))| a.properties != b.properties && !(loaded(a) && loaded(b)));
+    let mut emptied = Vec::new();
+    for (id, (_, new)) in changed {
+        // It removes itself as it spawns (Source SDK `game/server/subs.cpp`, `CNullEntity`).
+        if new.class() != "info_null" {
+            bail!("the map's own entities change");
+        }
+        emptied.push(id);
     }
     let faces = |m: &BrushModel| format!("{:?}{:?}", m.surfaces, m.brushes);
     let mut models = old.brush_models.iter().zip(&new.brush_models);
     if models.any(|(a, b)| a.surfaces.len() != b.surfaces.len() || faces(a) != faces(b)) {
         bail!("the map's own brush entities change shape");
     }
-    Ok(())
+    Ok(emptied)
+}
+
+/// The new reflection of the materials the map has already, where it differs.
+fn retuned(input: &Input, old: &World, new: &World) -> BTreeMap<String, Reflection> {
+    let set = |world: &World, name: &str| strength_of(&world.reflections, name);
+    let known = input.known.iter();
+    let known = known.filter(|(name, _)| set(old, name) != set(new, name));
+    let changed = known.filter_map(|(name, shown)| {
+        let mut material = runtime_materials::load(&input.vfs, name, input.quality).material;
+        if let Some(strength) = set(new, name) {
+            set_strength(&mut material, strength);
+        }
+        let own = Reflection::of(&material);
+        (own != *shown).then(|| (name.clone(), own))
+    });
+    changed.collect()
 }
 
 /// The live numbers of the old pages and of the new ones, and the pages the live map lacks.
@@ -253,7 +280,8 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let mut old = Version::new(decoded.clone(), input, &input.versions[0], &base)?;
     let mut new = Version::new(decoded, input, &input.versions[1], &base)?;
     cancel.check()?;
-    check_base(&old.world, &new.world)?;
+    let emptied = check_base(&old.world, &new.world)?;
+    let retuned = retuned(input, &old.world, &new.world);
     let live = (input.pages.clone(), base.pages, input.live_pages);
     let lightmaps = (&old.world.lightmaps, &new.world.lightmaps);
     let (old_pages, pages, new_pages) =
@@ -306,6 +334,8 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         before,
         entities: new.entities,
         lineup,
+        emptied,
+        retuned,
         props,
         materials,
         gibs,
@@ -373,7 +403,10 @@ fn load_materials(
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));
     let mut names = model_materials(&new.world, gibs);
     names.extend(faces.map(|s| s.material.clone()));
-    let missing = names.into_iter().filter(|name| !input.known.contains(name));
+    // As the load does: whatever shows one of these later finds it with its strength.
+    names.extend(new.world.reflections.keys().cloned());
+    let missing = names.into_iter();
+    let missing = missing.filter(|name| !input.known.contains_key(name));
     missing
         .map(|name| {
             let loaded = runtime_materials::load(&input.vfs, &name, input.quality);
@@ -399,12 +432,22 @@ fn load_audio(input: &Input, world: &World) -> PreparedLateAudio {
 mod tests {
     use super::*;
 
+    /// An entity of the map may go, not come back.
     #[test]
-    fn changing_only_reflections_reloads_materials() {
-        let mut world = World::default();
-        world.reflections.insert("glass/a".into(), 0.5);
-        assert!(check_base(&world, &world).is_ok());
-        assert!(check_base(&world, &World::default()).is_err());
+    fn an_entity_of_the_map_that_becomes_an_info_null_goes() {
+        let world = |classes: &[&str]| {
+            let entity = |class: &&str| Entity {
+                properties: vec![("classname".into(), (*class).into())],
+            };
+            World {
+                entities: classes.iter().map(entity).collect(),
+                ..World::default()
+            }
+        };
+        let (whole, without) = (world(&["a", "func_door"]), world(&["a", "info_null"]));
+        assert_eq!(check_base(&whole, &without).unwrap(), [1]);
+        assert!(check_base(&without, &without).unwrap().is_empty());
+        assert!(check_base(&without, &whole).is_err());
     }
 
     #[test]

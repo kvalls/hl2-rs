@@ -4,6 +4,7 @@
 //! baked light wherever the entity goes, as a map brush entity's do; the others are lit per
 //! entity like a model.
 
+use super::cubemaps::ModelCubemaps;
 use super::lightstyles::LightmapPages;
 use super::{
     Batch, DrawTriangles, ModelCache, SourceEntity, SourceMaterial, WorldMaterials, face_split,
@@ -12,8 +13,8 @@ use super::{
 use crate::gameplay::Gameplay;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Assets, Commands, Component, Entity, Mesh, Mesh3d, MeshMaterial3d, Name, Query, Res, ResMut,
-    Transform,
+    Assets, Commands, Component, Entity, Handle, Image, Mesh, Mesh3d, MeshMaterial3d, Name, Query,
+    Res, ResMut, Transform,
 };
 
 /// The map's textures and lightmap pages, for faces with baked light.
@@ -21,6 +22,16 @@ use bevy::prelude::{
 pub(crate) struct BakedLight<'w> {
     textures: Option<Res<'w, WorldMaterials>>,
     pages: Option<Res<'w, LightmapPages>>,
+    cubemaps: Option<Res<'w, ModelCubemaps>>,
+}
+
+impl BakedLight<'_> {
+    /// The sample faces of entity `id` reflect: the one near its place in the map, kept as it
+    /// moves, as a map brush entity's.
+    fn sample(&self, world: &modkit_core::World, id: usize) -> Option<Handle<Image>> {
+        let sample = self.cubemaps.as_ref()?.pick(world.entities[id].origin())?;
+        Some(sample.1)
+    }
 }
 
 /// The lightmap page a runtime brush draw shows.
@@ -67,12 +78,18 @@ pub(crate) fn build_brush_draws(
         let definition = cache.definitions.get(&name).unwrap_or(&fallback);
         let map = page.zip(baked.textures.as_ref().zip(baked.pages.as_ref()));
         let lit = map.is_none() && !definition.unlit && !definition.camera;
-        let material = match map {
+        let mut material = match map {
             Some((BakedPage(page), (textures, pages))) => {
                 textures.world_material(cache, pages, (&name, definition), Some(page))
             }
             None => runtime::draw_material(cache, definition, lit, modulation),
         };
+        if !lit
+            && cache.reflects(definition)
+            && let Some(cube) = baked.sample(world, id)
+        {
+            super::retune::show_sample(&mut material, definition, cache, cube);
+        }
         let material = materials.add(material);
         let triangles = batch.indices.len() / 3;
         let mesh = shared.mesh_for_draw(batch, &name, None, meshes, true);
