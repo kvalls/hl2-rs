@@ -147,9 +147,7 @@ fn start(
         },
         root_lod: video.root_lod(),
         quality: (video.picmip(), video.hdr.is_hdr(), compressed),
-        known: { cache.definitions.iter() }
-            .map(|(name, material)| (name.clone(), Reflection::of(material)))
-            .collect(),
+        known: cache.definitions.keys().cloned().collect(),
         waves: host
             .audio
             .as_deref()
@@ -198,8 +196,9 @@ fn install(
     }
     let first_page = game.world.lightmaps.len();
     let (mut swapped, follow) = game.install_swap(&mut new, extended, &mut host.sim.physics)?;
-    swapped.reflections = new.retuned.len();
-    game.follow_reflections(retune(cache, std::mem::take(&mut new.retuned)));
+    let retuned = retune(cache, &new.retuned);
+    swapped.reflections = retuned.len();
+    game.follow_reflections(retuned);
     pages.append(&game.world.lightmaps[first_page..], images);
     pages.forget(&follow.unused_pages);
     for (index, layer) in follow.layers {
@@ -211,20 +210,30 @@ fn install(
     Ok(swapped)
 }
 
-/// Gives known materials their new reflection; tells which began or stopped reflecting the
-/// nearest cubemap sample.
-fn retune(cache: &mut ModelCache, retuned: BTreeMap<String, Reflection>) -> BTreeMap<String, bool> {
-    let mut toggled = BTreeMap::new();
-    for (name, reflection) in retuned {
-        let Some(mut material) = cache.definitions.remove(&name) else {
-            continue;
-        };
+/// Gives the materials in play their new reflection, whatever the case of their names; tells
+/// which began or stopped reflecting the nearest cubemap sample.
+fn retune(
+    cache: &mut ModelCache,
+    retuned: &BTreeMap<String, Reflection>,
+) -> BTreeMap<String, bool> {
+    if retuned.is_empty() {
+        return BTreeMap::new();
+    }
+    let shown = cache.definitions.iter();
+    let changed = shown.filter_map(|(name, material)| {
+        let new = *retuned.get(&name.to_ascii_lowercase())?;
+        (new != Reflection::of(material)).then(|| (name.clone(), new))
+    });
+    let changed: Vec<_> = changed.collect();
+    let toggled = changed.into_iter().filter_map(|(name, reflection)| {
+        let mut material = cache.definitions.remove(&name)?;
         let before = cache.reflects(&material);
         reflection.apply(&mut material);
-        toggled.insert(name.clone(), before != cache.reflects(&material));
-        cache.definitions.insert(name, material);
-    }
-    toggled
+        let toggled = before != cache.reflects(&material);
+        cache.definitions.insert(name.clone(), material);
+        Some((name, toggled))
+    });
+    toggled.collect()
 }
 
 /// A material of the changed faces that is drawn only through what the load builds with the map.
@@ -245,3 +254,32 @@ fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
 
 #[cfg(test)]
 mod owned_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::{MaterialData, envmap_select::set_strength};
+
+    /// A weapon that first shows while a swap is prepared comes in with the strength of before.
+    #[test]
+    fn a_material_that_came_in_during_the_bake_follows_its_new_strength() {
+        let mut cache = ModelCache {
+            reflections: [("models/items/tin".to_owned(), 0.)].into(),
+            ..Default::default()
+        };
+        for name in ["models/Items/Tin", "models/Items/Can"] {
+            cache.define(name.into(), MaterialData::default());
+        }
+        let mut glossy = MaterialData::default();
+        set_strength(&mut glossy, 2.);
+        let new = [("models/items/tin".to_owned(), Reflection::of(&glossy))].into();
+        let told = retune(&mut cache, &new);
+        assert_eq!(told, [("models/Items/Tin".to_owned(), true)].into());
+        let tin = &cache.definitions["models/Items/Tin"];
+        assert_eq!(Reflection::of(tin), Reflection::of(&glossy));
+        assert!(
+            retune(&mut cache, &new).is_empty(),
+            "nothing left to change"
+        );
+    }
+}

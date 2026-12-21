@@ -9,7 +9,8 @@
   (rendering/retune.rs). Brush entities with baked light that are spawned live
   reflect the sample near them, as a load gives them. Lightmapped faces that
   reflect keep their lightmap when drawn live. Strengths match material names
-  in any case and reach materials loaded after the map. A changed strength or
+  in any case and reach materials loaded after the map, or while a swap is
+  prepared. A changed strength or
   comment keeps the baked light. The console line counts changed reflections.
 - Why — A fresh game has no strengths and the station file sets three, so its
   first reload always loaded the map again. Models name materials in the case
@@ -24,7 +25,8 @@
   27 ms in it. Changing strengths alone takes 230 to 330 ms beside the game
   (7 s before the light was kept) and 1.2 to 1.9 ms in it. Live and loaded
   views match. The first captures showed no change on models in either, which
-  led to the letter case. Frames without a swap only check an empty list.
+  led to the letter case. A wall looked darker right after strength 0. That was
+  exposure still settling: after 8 s its colour equals the base. Frames without a swap only check an empty list.
 - Still **not tested** — Windows, NPCs and cracked glass after a live change.
   Putting a removed brush door back still loads the map again.
 - Next — None.

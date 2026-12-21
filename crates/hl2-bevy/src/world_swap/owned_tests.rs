@@ -197,7 +197,7 @@ impl Live {
             lost: self.game.scene.killed().collect(),
             root_lod: video.root_lod(),
             quality: (video.picmip(), video.hdr.is_hdr(), true),
-            known: self.known.clone(),
+            known: self.known.keys().cloned().collect(),
             waves: Default::default(),
             audio: Default::default(),
             ladder_cues: Default::default(),

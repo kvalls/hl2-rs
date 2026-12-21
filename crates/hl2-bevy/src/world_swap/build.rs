@@ -41,8 +41,8 @@ pub(super) struct Input {
     pub(super) lost: BTreeSet<usize>,
     pub(super) root_lod: usize,
     pub(super) quality: (i32, bool, bool),
-    /// Materials already in, and how they reflect.
-    pub(super) known: BTreeMap<String, Reflection>,
+    /// Materials already in.
+    pub(super) known: BTreeSet<String>,
     pub(super) waves: BTreeSet<String>,
     pub(super) audio: Arc<AudioReuse>,
     pub(super) ladder_cues: BTreeSet<String>,
@@ -78,7 +78,7 @@ pub(crate) struct Prepared {
     pub(crate) lineup: Lineup,
     /// The map's own entities that go.
     pub(crate) emptied: Vec<usize>,
-    /// Materials in play that reflect otherwise.
+    /// How the materials reflect whose strength changed.
     pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
     pub(crate) props: [Vec<ModelInstance>; 2],
@@ -218,18 +218,17 @@ fn check_base(old: &World, new: &World) -> Result<Vec<usize>> {
     Ok(emptied)
 }
 
-/// The new reflection of the materials the map has already, where it differs.
+/// How the materials reflect whose strength is another now, by the names the map gives them. The
+/// install finds those in play, so one that came in meanwhile follows too.
 fn retuned(input: &Input, old: &World, new: &World) -> BTreeMap<String, Reflection> {
-    let set = |world: &World, name: &str| strength_of(&world.reflections, name);
-    let known = input.known.iter();
-    let known = known.filter(|(name, _)| set(old, name) != set(new, name));
-    let changed = known.filter_map(|(name, shown)| {
+    let names = old.reflections.keys().chain(new.reflections.keys());
+    let changed = names.filter(|name| old.reflections.get(*name) != new.reflections.get(*name));
+    let changed = changed.map(|name| {
         let mut material = runtime_materials::load(&input.vfs, name, input.quality).material;
-        if let Some(strength) = set(new, name) {
+        if let Some(strength) = strength_of(&new.reflections, name) {
             set_strength(&mut material, strength);
         }
-        let own = Reflection::of(&material);
-        (own != *shown).then(|| (name.clone(), own))
+        (name.to_ascii_lowercase(), Reflection::of(&material))
     });
     changed.collect()
 }
@@ -406,7 +405,7 @@ fn load_materials(
     // As the load does: whatever shows one of these later finds it with its strength.
     names.extend(new.world.reflections.keys().cloned());
     let missing = names.into_iter();
-    let missing = missing.filter(|name| !input.known.contains_key(name));
+    let missing = missing.filter(|name| !input.known.contains(name));
     missing
         .map(|name| {
             let loaded = runtime_materials::load(&input.vfs, &name, input.quality);

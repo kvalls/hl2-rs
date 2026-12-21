@@ -107,7 +107,7 @@ impl ModelCache {
 
     /// Keeps a material that came after the map, without its pixels and reflecting as the map
     /// sets it. One that is there already stays.
-    pub(super) fn define(&mut self, name: String, mut material: MaterialData) {
+    pub(crate) fn define(&mut self, name: String, mut material: MaterialData) {
         if self.definitions.contains_key(&name) {
             return;
         }
