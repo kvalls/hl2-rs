@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-21 — Clear standard extension window panes
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded).
+- Changed — Use models/props_trainstation/trainstation_clock_glass001 in glass.window. Preserve explicit material overrides and breakable settings.
+- Why — glasswindow017a repeated a nearly opaque border on every cell. glasswindow007a still looked smeared and glasswindowbreak070a was dark at its default opacity.
+- Tested — Compared packaged macOS captures from both sides of the d1_trainstation_02 bay with map_check.py. Repeated the views after the map reload settled because the first capture showed the previous camera. Sent ent_fire bay_arch_0_glass_5 Break.
+- Result — The new glass has faint speckles and reflections without white edges. Only the targeted cell cleared. Two tests assumed a glass/ path prefix. After checking the actual clear and frosted materials, 126 extension tests passed and seven were ignored.
+- Limits and next — Windows **not tested**. The existing grey fragment at the sill remains a separate breakage issue.
+
 ## 2026-12-21 — Bind nearby cubemaps to unpatched brush glass
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded).

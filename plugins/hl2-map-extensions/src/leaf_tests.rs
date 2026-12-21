@@ -8,6 +8,8 @@ use hl2_map_edit::brush::{self, Sides, Texture};
 use modkit_core::world_extension::WorldExtension;
 use modkit_core::{BrushModel, Entity, World};
 
+const CLEAR_GLASS: &str = "models/props_trainstation/trainstation_clock_glass001";
+
 /// The wall of room `a` the opening is in, the way out of the room through it, and the way to
 /// the left of someone in the room who looks at it.
 const WALLS: [(&str, Vec3, Vec3); 4] = [
@@ -324,7 +326,7 @@ fn a_sash_is_a_frame_around_glass() {
         .sum()
     };
     // Two panes of 40 × 48; the frame's faces around them, its outer and its inner edges.
-    assert!((area(glass, "glass/") - 2. * 40. * 48.).abs() < 0.1);
+    assert!((area(glass, CLEAR_GLASS) - 2. * 40. * 48.).abs() < 0.1);
     let frame = 2. * (48. * 56. - 40. * 48.) + 2. * 2. * (48. + 56.) + 2. * 2. * (40. + 48.);
     assert!((area(model, "wood/") - frame).abs() < 0.1);
     // Wound clockwise seen from the front, as compiled faces are.
@@ -575,8 +577,12 @@ fn a_door_has_the_windows_the_file_lists() {
             .filter(|e| e.class() == "func_breakable")
             .collect();
         let expected = [
-            (Vec2::new(9., 65.), Vec2::new(10., 30.), "glass/"),
-            (Vec2::new(26., 70.), Vec2::new(12., 20.), "models/"),
+            (Vec2::new(9., 65.), Vec2::new(10., 30.), CLEAR_GLASS),
+            (
+                Vec2::new(26., 70.),
+                Vec2::new(12., 20.),
+                "models/props_c17/frostedglass_01a",
+            ),
         ];
         assert_eq!(panes.len(), 2);
         assert_ne!(panes[0].get("targetname"), panes[1].get("targetname"));
@@ -589,7 +595,7 @@ fn a_door_has_the_windows_the_file_lists() {
             let glass = world.brush_models.iter().find(|m| m.id == id).unwrap();
             let expected = out.abs() * 0.4 + left.abs() * size.x + Vec3::Z * size.y;
             assert!((glass.maxs - glass.mins).distance(expected) < 1e-3);
-            assert!(glass.surfaces[0].material.starts_with(material));
+            assert_eq!(glass.surfaces[0].material, material);
         }
         // One can see through the panes and not through the rest.
         let origin = modkit_core::parse_vec3(door.get("origin").unwrap()).unwrap();

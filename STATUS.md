@@ -1,5 +1,9 @@
 # STATUS
 
+Extension glass (2026-12-21). Standard glass.window panes use the station
+clock glass. At the station eyes below the repeated white borders are gone.
+Light speckling remains. Breaking bay_arch_0_glass_5 cleared just that pane.
+
 Brush glass (2026-12-21). Unpatched LightmappedGeneric materials now use
 the nearest map cubemap and their authored mask. Checked d1_trainstation_02
 at eyes (-1250,-1337.77,136) yaw 11.25 and (-1040,-1296,135) yaw 191.25.
