@@ -101,7 +101,7 @@ fn apply_building(
             });
         }
         if let Some(panel) = reveal {
-            edits += line_openings(&cut, panel, world);
+            edits += line_openings(&cut, &facade.profile, panel, world);
         }
         if !cut.holes.is_empty() {
             cuts.push(cut);
@@ -396,11 +396,50 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
 
 /// The four sides of each opening through the wall's depth; an arched one keeps its top to the
 /// arch's band.
-fn line_openings(cut: &Cut, panel: &Panel, world: &mut World) -> usize {
+fn line_openings(
+    cut: &Cut,
+    profile: &[modkit_core::Plane],
+    panel: &Panel,
+    world: &mut World,
+) -> usize {
     let (a, b) = cut.facing.tangents();
     let mut edits = 0;
     for hole in &cut.holes {
         let prism = hole_box(cut, hole.rect);
+        if !profile.is_empty() {
+            let size = hole.rect.max - hole.rect.min;
+            let outline = if let Some(rise) = hole.rise {
+                crate::arch::outline(size, rise)
+            } else {
+                let half = size / 2.;
+                vec![
+                    -half,
+                    Vec2::new(half.x, -half.y),
+                    half,
+                    Vec2::new(-half.x, half.y),
+                ]
+            };
+            let along = Vec3::AXES[a];
+            let axis = Vec3::AXES[cut.facing.axis];
+            let centre = (prism.min + prism.max) / 2.;
+            let point = |p: Vec2, d: f32| {
+                let mut v = centre + along * p.x + Vec3::Z * p.y;
+                v[cut.facing.axis] = d;
+                v
+            };
+            let (lo, hi) = cut.depth;
+            for (&p, &q) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                let quad = [point(p, lo), point(q, lo), point(q, hi), point(p, hi)];
+                let clipped = hl2_map_edit::polygon::inside(&quad, profile);
+                let edge = q - p;
+                let normal = Vec3::Z * edge.x - along * edge.y;
+                if let Some(side) = crate::arch::face(&clipped, normal, axis, panel) {
+                    world.surfaces.push(side);
+                    edits += 1;
+                }
+            }
+            continue;
+        }
         for (axis, lo, hi) in [
             (a, hole.rect.min.x, hole.rect.max.x),
             (b, hole.rect.min.y, hole.rect.max.y),

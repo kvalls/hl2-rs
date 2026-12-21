@@ -91,6 +91,26 @@ fn facade_openings_are_measured_from_the_street_on_every_side() {
 }
 
 #[test]
+fn profile_checks_both_edges_of_a_recessed_frame() {
+    let facade = r#"[{"facade_id":"f","corner":[-8,64,0],"facing":180,
+        "width":64,"height":128,"thickness":8,"profile":[[0,7],[32,0],[64,6]],
+        "openings":[{"opening":"d","x":8,"y":5,"depth":6,"to":"a"}]}]"#;
+    let text = map("{}", facade, &format!("[{ROOM}]"));
+    assert!(lowered(&text).is_ok());
+    let shallow = text.replace(r#""depth":6"#, r#""depth":5"#);
+    assert!(error(&shallow).contains("outside the wall profile"));
+    assert!(
+        error(
+            &shallow
+                .replace("[0,7]", "[0,6]")
+                .replace("[64,6]", "[64,7]")
+        )
+        .contains("outside the wall profile")
+    );
+    assert!(error(&text.replace("[32,0]", "[32,8]")).contains("convex"));
+}
+
+#[test]
 fn rooms_start_behind_the_thickness_of_their_facade() {
     let lower = |keys: &str| {
         let facade = format!(

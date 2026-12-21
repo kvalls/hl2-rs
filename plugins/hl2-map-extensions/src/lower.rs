@@ -137,6 +137,9 @@ fn facade(
         None => None,
     };
     let face = f.corner[seen.facing.axis];
+    let profile = seen
+        .profile(face, &f.profile)
+        .map_err(|e| format!("{path}: {e}"))?;
     let mut inner = None;
     let (mut placed, mut stairs) = (Vec::new(), Vec::new());
     for (n, opening) in f.openings.iter().enumerate() {
@@ -152,6 +155,20 @@ fn facade(
             )));
         }
         stands_in(opening, &kit, (face - plane).abs(), catalog).map_err(error)?;
+        if !profile.is_empty() {
+            let thickness = (face - plane).abs();
+            let half = opening.arch.as_ref().map_or(0., layout::Arch::half_depth);
+            let depth = opening.depth.unwrap_or(thickness / 2.);
+            let mut front = seen.facing.normal() * (face * seen.facing.sign - depth + half);
+            for edge in [rect.min.x, rect.max.x] {
+                front[1 - seen.facing.axis] = edge;
+                if depth + half > thickness
+                    || profile.iter().any(|p| p.normal.dot(front) > p.distance)
+                {
+                    return Err(error("frame extends outside the wall profile".into()));
+                }
+            }
+        }
         inner = Some(plane);
         if let Some(s) = &opening.stairs {
             let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
@@ -165,6 +182,7 @@ fn facade(
         facing: seen.facing,
         face,
         inner: inner.unwrap_or(face),
+        profile,
         repaint,
         placed,
         stairs,
@@ -274,7 +292,7 @@ fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), S
         if kit.glass.is_none() || kit.leaf.is_some() || !kit.entities.is_empty() {
             return Err("arch needs a fixed glass opening".into());
         }
-        crate::arch::fits(glam::Vec2::new(kit.width, kit.height), arch.rise)?;
+        crate::arch::fits(glam::Vec2::new(kit.width, kit.height), arch)?;
         if catalog.panel(&arch.panel).is_none() {
             return Err(format!("unknown arch panel {}", arch.panel));
         }

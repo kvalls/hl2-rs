@@ -8,6 +8,10 @@ entity through live swaps. Use the baked result instead of the original map
 sample and duplicate model lights. Check a relit prop and the station bathroom,
 sauna and attic ladder in a separate game.
 
+Bay window. Keep a straight sash behind all exterior facets. Clip the reveal
+to the surveyed wall profile and use one row spacing for bars and glass.
+Check clearance, the view from below and a broken pane from inside.
+
 Bay room. Use the installed wall facets to orient the opening. A convex
 counterclockwise room outline should define the cut, collision, walls and
 slabs together. Keep rectangular rooms on their existing path. Test corners,

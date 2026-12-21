@@ -1,5 +1,12 @@
 # STATUS
 
+Station bay (2026-12-21). The straight sash fits behind all three brick faces.
+Check d1_trainstation_02 from setpos -1166.248 -1332.073 0.031 and
+setang -60.786 14.305 0. Packaged macOS views confirmed the recessed arch
+and sill. The room remains warmer than the painted reference. Breaking the
+middle pane left a grey triangle near the lower left in the capture. Check
+fragment rendering separately.
+
 Station prop shadow follow-up (2026-12-21). The ladder now uses a measured
 vertical light profile. The sauna doll opts out of its material's self-illumination.
 Checked packaged views at eyes `-3340 -880 255` (yaw 180) and

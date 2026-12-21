@@ -14,6 +14,36 @@ pub(crate) struct Front {
 }
 
 impl Front {
+    /// Each segment bounds a half-space. Intersecting them keeps the inside of a convex bay.
+    pub fn profile(
+        self,
+        face: f32,
+        samples: &[[f32; 2]],
+    ) -> Result<Vec<modkit_core::Plane>, String> {
+        if samples.len() == 1 {
+            return Err("a wall profile needs at least two samples".into());
+        }
+        let mut planes = Vec::new();
+        let mut previous = f32::NEG_INFINITY;
+        let right = self.facing.right();
+        for pair in samples.windows(2) {
+            let ([x, d], [end, inset]) = (pair[0], pair[1]);
+            let slope = (inset - d) / (end - x);
+            if end <= x || d < 0. || inset < 0. || !slope.is_finite() || slope < previous {
+                return Err("expected a convex wall profile ordered from left to right".into());
+            }
+            previous = slope;
+            let mut normal = self.facing.normal();
+            normal[1 - self.facing.axis] = slope * right;
+            let distance = face * self.facing.sign + slope * (self.left * right + x) - d;
+            planes.push(modkit_core::Plane {
+                normal: normal.normalize(),
+                distance: distance / normal.length(),
+            });
+        }
+        Ok(planes)
+    }
+
     /// The wall on side `out` of a box over `min..max` (x, y) that stands on `bottom`, seen
     /// from inside.
     pub fn inside(out: Facing, (min, max): ([f32; 2], [f32; 2]), bottom: f32) -> Self {

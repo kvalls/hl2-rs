@@ -3,6 +3,7 @@
 
 use crate::format::Panel;
 use crate::geometry::{Facing, polygon_brush};
+use crate::layout::Arch;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::brush::SIDES;
 use modkit_core::{Brush, Surface, Vertex, World};
@@ -16,6 +17,16 @@ const BAR: f32 = 1.5;
 const SEGMENTS: usize = 8;
 const ROWS: usize = 3;
 const COLUMNS: usize = 3;
+
+impl Arch {
+    pub(crate) fn half_depth(&self) -> f32 {
+        self.frame_depth.unwrap_or(DEPTH) / 2.
+    }
+
+    fn rail(&self) -> f32 {
+        self.rail_width.unwrap_or(BAR)
+    }
+}
 
 /// Height of the arch underside at `x` from the pane centre, in an opening `size`.
 fn height_at(x: f32, size: Vec2, rise: f32) -> f32 {
@@ -57,11 +68,17 @@ fn chord_at(x: f32, size: Vec2, rise: f32) -> f32 {
 
 /// Whether an arch of this rise fits an opening `size`: the band over the upper row at its
 /// edges, and three columns and rows between the bars.
-pub(crate) fn fits(size: Vec2, rise: f32) -> Result<(), String> {
+pub(crate) fn fits(size: Vec2, arch: &Arch) -> Result<(), String> {
+    let rise = arch.rise;
+    if arch.half_depth() <= 0. || arch.rail() <= 0. {
+        return Err("arch frame depth and rail width must be positive".into());
+    }
     if rise <= 0. {
         return Err("the arch needs a rise over 0".into());
     }
-    if rise >= size.y / 3. - BAR * 1.5 {
+    let step = arch.row_height.unwrap_or(size.y / ROWS as f32);
+    let margin = BAR + arch.rail() / 2.;
+    if step <= margin.max(arch.rail()) || rise + (ROWS - 1) as f32 * step + margin >= size.y {
         return Err(format!(
             "the arch rise {rise} leaves no room for the upper row of a {} high window",
             size.y
@@ -77,7 +94,7 @@ pub(crate) fn fits(size: Vec2, rise: f32) -> Result<(), String> {
 }
 
 /// The outline of the arched hole, from its bottom left round the arch.
-fn outline(size: Vec2, rise: f32) -> Vec<Vec2> {
+pub(crate) fn outline(size: Vec2, rise: f32) -> Vec<Vec2> {
     let mut points = vec![
         Vec2::new(-size.x / 2., -size.y / 2.),
         Vec2::new(size.x / 2., -size.y / 2.),
@@ -113,12 +130,19 @@ struct Trim<'a> {
     facing: Facing,
     size: Vec2,
     rise: f32,
+    row_height: f32,
+    rail: f32,
+    half_depth: f32,
     /// Across the wall, from one face to the other, about the centre.
     span: (f32, f32),
     panel: &'a Panel,
 }
 
 impl Trim<'_> {
+    fn row(&self, r: usize) -> f32 {
+        -self.size.y / 2. + self.row_height * r as f32
+    }
+
     fn place(&self, u: f32, z: f32, depth: f32) -> Vec3 {
         let (h, vertical) = self.facing.tangents();
         let mut p = self.centre;
@@ -209,8 +233,8 @@ impl Trim<'_> {
         max[h] = self.centre[h] + u1;
         min[2] = self.centre.z + z0;
         max[2] = self.centre.z + z1;
-        min[self.facing.axis] = self.centre[self.facing.axis] - DEPTH / 2.;
-        max[self.facing.axis] = self.centre[self.facing.axis] + DEPTH / 2.;
+        min[self.facing.axis] = self.centre[self.facing.axis] - self.half_depth;
+        max[self.facing.axis] = self.centre[self.facing.axis] + self.half_depth;
         let b = crate::geometry::Aabb { min, max };
         push_solid(world, b.brush(SOLID), self.panel);
         for side in SIDES {
@@ -233,7 +257,7 @@ impl Trim<'_> {
         self.prism(
             world,
             &points,
-            (-DEPTH / 2., DEPTH / 2.),
+            (-self.half_depth, self.half_depth),
             &[1, points.len() - 1],
         )
     }
@@ -254,10 +278,10 @@ impl Trim<'_> {
             .collect();
         let rows: Vec<[f32; 2]> = (0..ROWS)
             .map(|r| {
-                let z0 = -self.size.y / 2. + self.size.y * r as f32 / ROWS as f32;
-                let z1 = -self.size.y / 2. + self.size.y * (r + 1) as f32 / ROWS as f32;
-                let inset = if r == 0 { BAR } else { BAR / 2. };
-                [z0 + inset, z1 - BAR / 2.]
+                let z0 = self.row(r);
+                let z1 = self.row(r + 1);
+                let inset = if r == 0 { BAR } else { self.rail / 2. };
+                [z0 + inset, z1 - self.rail / 2.]
             })
             .collect();
         let mut cells = Vec::new();
@@ -289,15 +313,19 @@ pub(crate) fn build(
     centre: Vec3,
     facing: Facing,
     size: Vec2,
-    rise: f32,
+    arch: &Arch,
     panel: &Panel,
     span: (f32, f32),
 ) -> Vec<Vec<Vec2>> {
+    let rise = arch.rise;
     let trim = Trim {
         centre,
         facing,
         size,
         rise,
+        row_height: arch.row_height.unwrap_or(size.y / ROWS as f32),
+        rail: arch.rail(),
+        half_depth: arch.half_depth(),
         span: (span.0 - centre[facing.axis], span.1 - centre[facing.axis]),
         panel,
     };
@@ -319,11 +347,11 @@ pub(crate) fn build(
         trim.muntin(world, x);
     }
     for row in 1..ROWS {
-        let z = -size.y / 2. + size.y * row as f32 / ROWS as f32;
+        let z = trim.row(row);
         trim.bar(
             world,
             [left + BAR, right - BAR],
-            [z - BAR / 2., z + BAR / 2.],
+            [z - trim.rail / 2., z + trim.rail / 2.],
         );
     }
     trim.cells()
@@ -404,7 +432,7 @@ pub(crate) fn face(corners: &[Vec3], normal: Vec3, grain: Vec3, panel: &Panel) -
 
 #[cfg(test)]
 mod tests {
-    use super::{BAR, SEGMENTS, build, chord_at, fits, height_at, hole, sample};
+    use super::{Arch, BAR, SEGMENTS, build, chord_at, height_at, hole, sample};
     use crate::format::Panel;
     use crate::geometry::Facing;
     use glam::{Vec2, Vec3};
@@ -412,6 +440,20 @@ mod tests {
 
     const SIZE: Vec2 = Vec2::new(64., 96.);
     const RISE: f32 = 16.;
+
+    fn arch(rise: f32, row_height: Option<f32>) -> Arch {
+        Arch {
+            rise,
+            row_height,
+            panel: "trim".into(),
+            rail_width: None,
+            frame_depth: None,
+        }
+    }
+
+    fn fits(size: Vec2, rise: f32, row_height: Option<f32>) -> Result<(), String> {
+        super::fits(size, &arch(rise, row_height))
+    }
 
     fn panel() -> Panel {
         Panel {
@@ -482,7 +524,7 @@ mod tests {
             centre,
             facing,
             SIZE,
-            RISE,
+            &arch(RISE, None),
             &panel(),
             (192., 208.),
         );
@@ -523,11 +565,43 @@ mod tests {
     }
 
     #[test]
+    fn recessed_sash_and_cells_share_the_rail_edges() {
+        let mut world = World::default();
+        let mut custom = arch(12., Some(31.6));
+        custom.rail_width = Some(0.65);
+        custom.frame_depth = Some(2.);
+        let cells = build(
+            &mut world,
+            Vec3::ZERO,
+            Facing { axis: 0, sign: -1. },
+            Vec2::new(61., 80.),
+            &custom,
+            &panel(),
+            (-1., 1.),
+        );
+        assert_eq!(cells.len(), 9);
+        for row in 1..3 {
+            let z = -40. + 31.6 * row as f32;
+            assert!((cells[row * 3][0].y - z - 0.325).abs() < 1e-4);
+            assert!((cells[row * 3 - 3][2].y - z + 0.325).abs() < 1e-4);
+        }
+        assert!(
+            world
+                .surfaces
+                .iter()
+                .flat_map(|s| &s.vertices)
+                .all(|v| v.position.x.abs() <= 1.)
+        );
+    }
+
+    #[test]
     fn fits_needs_a_rise_with_room_for_the_upper_row() {
-        assert!(fits(SIZE, RISE).is_ok());
-        assert!(fits(SIZE, 0.).is_err());
-        assert!(fits(SIZE, SIZE.y / 3.).is_err());
-        assert!(fits(Vec2::new(10., SIZE.y), RISE).is_err());
-        assert!(fits(Vec2::new(SIZE.x, 8.), RISE).is_err());
+        assert!(fits(SIZE, RISE, None).is_ok());
+        assert!(fits(SIZE, RISE, Some(38.)).is_ok());
+        assert!(fits(SIZE, RISE, Some(39.)).is_err());
+        assert!(fits(SIZE, 0., None).is_err());
+        assert!(fits(SIZE, SIZE.y / 3., None).is_err());
+        assert!(fits(Vec2::new(10., SIZE.y), RISE, None).is_err());
+        assert!(fits(Vec2::new(SIZE.x, 8.), RISE, None).is_err());
     }
 }

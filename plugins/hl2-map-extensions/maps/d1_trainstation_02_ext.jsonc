@@ -332,10 +332,13 @@
       "pose": [-1040, -1296, 11.25],
       "facades": [{
         "facade_id": "bay_arch", "corner": [-96, 56, 64], "facing": 180,
+        // Measured brick faces as [distance right, depth from the facade plane].
+        "profile": [[2.349,15.928], [37.27,1.845], [74.926,1.492], [109.429,16.041]],
         "width": 112, "height": 128, "thickness": 20,
         "openings": [
-          { "opening": "glass.window", "x": 26, "y": 32, "width": 58, "height": 80,
-            "depth": 7, "arch": { "rise": 12, "panel": "trim.station" }, "to": "bay_room" }
+          { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
+            "depth": 10.75, "to": "bay_room",
+            "arch": { "rise": 12, "row_height": 31.6, "rail_width": 0.65, "frame_depth": 2, "panel": "trim.painted" } }
         ]
       }],
       "storeys": [{
@@ -348,7 +351,7 @@
             [-76,-31], [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
             [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
             [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
-            [-15.6,78.3], [-44.4,66.4], [-66.4,44.4], [-76,31]
+            [-15.6,78.3], [-44.4,66.4], [-76,39]
           ],
           "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
         }]
@@ -381,6 +384,9 @@
   are not placed by name.
 
   DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
+    A facade may have a "profile" of [distance right, inset] pairs, ordered from left to
+    right around a convex wall. Its reveals follow these faces. Set the opening depth
+    so the whole straight frame fits behind both ends of the cut.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     door.frosted       60 x 108    fixed (two models)
@@ -410,6 +416,8 @@
       "arch"    none; a fixed arched window: { "rise": required, "panel": required }: the hole's top
                 follows an arch `rise` high over the middle, lined with the panel's trim, with
                 3 x 3 panes whose upper row follows it (a glass opening, with no leaf)
+                Optional "row_height" spaces the two rails from the sill (default height / 3).
+                "rail_width" defaults to 1.5 and "frame_depth" to 4.
     Keys of what slides or turns:
       "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)

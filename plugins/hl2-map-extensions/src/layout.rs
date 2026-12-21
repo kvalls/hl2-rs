@@ -39,6 +39,9 @@ pub struct Facade {
     pub id: String,
     /// Its bottom left corner as seen from the street, in world units.
     pub corner: [f32; 3],
+    /// Convex exterior measured as [distance right from corner, inset].
+    #[serde(default)]
+    pub profile: Vec<[f32; 2]>,
     /// The way it faces, as a yaw: 0 is +x, 90 is +y. Only multiples of 90 can be built.
     pub facing: f32,
     pub width: f32,
@@ -218,6 +221,9 @@ pub struct WallOpening {
 #[serde(deny_unknown_fields)]
 pub struct Arch {
     pub rise: f32,
+    pub row_height: Option<f32>,
+    pub rail_width: Option<f32>,
+    pub frame_depth: Option<f32>,
     pub panel: String,
 }
 

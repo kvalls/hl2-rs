@@ -87,10 +87,17 @@ pub fn place(
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let frame = Frame::in_facade(facade.facing, depth);
     let mut placed = 0;
     for (n, slot) in facade.placed.iter().enumerate() {
         let name = format!("{}_{n}", facade.id);
+        let mut frame = Frame::in_facade(facade.facing, depth);
+        if !facade.profile.is_empty()
+            && let Some(arch) = &slot.choices.arch
+        {
+            frame = frame.at_depth_of(slot);
+            let half = arch.half_depth();
+            frame.span = (frame.depth_mid - half, frame.depth_mid + half);
+        }
         placed += place_opening(slot, (&frame, &name), catalog, world, leaves);
     }
     placed
@@ -121,15 +128,8 @@ pub(crate) fn place_opening(
         if let Some(arch) = &slot.choices.arch
             && let Some(panel) = catalog.panel(&arch.panel)
         {
-            let cells = crate::arch::build(
-                world,
-                origin,
-                frame.facing,
-                size,
-                arch.rise,
-                panel,
-                frame.span,
-            );
+            let cells =
+                crate::arch::build(world, origin, frame.facing, size, arch, panel, frame.span);
             for (n, cell) in cells.iter().enumerate() {
                 add_cell(
                     glass,

@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-21 — Recess the station bay window into the curved brick wall
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded).
+- Changed — Clip opening linings to an optional convex facade profile. Reject protruding arch frames. Use the same spacing and rail widths for the frame and its nine panes. Fit a straight two-unit sash at depth 10.75 and widen the room opening to match the painted jambs.
+- Why — The flat full-depth band and rectangular sides crossed the outer brick faces. The first inset version still had heavy rails and dark stripes, so the bay uses thinner rails and painted trim.
+- Tested — On macOS, 123 plugin tests passed and seven were ignored. Strict plugin Clippy, plugin selection and the map-only app check passed. Checked packaged views from below, in front, from the side and inside. Breaking bay_arch_0_glass_4 left the frame and eight panes intact.
+- Result — No visible protrusion. On Apple M1 Pro the first pass took 5197 ms off-thread and 21.5 ms in game. The final load under concurrent checks took 14567 ms and 296.2 ms. These are unmatched reloads.
+- Limits and next — Windows and matched timings **not tested**. The lit room looks warmer than the painted glass. Investigate a grey triangle visible below the broken pane separately.
+
 ## 2026-12-21 — Let a baked shadow cross the ladder and remove the doll's glow
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded).

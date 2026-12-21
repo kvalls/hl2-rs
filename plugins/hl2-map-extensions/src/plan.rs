@@ -21,6 +21,7 @@ pub struct Facade {
     /// The plane of its face, and that of the rooms' walls behind its openings.
     pub face: f32,
     pub inner: f32,
+    pub profile: Vec<modkit_core::Plane>,
     /// The panel painted over it, and where (along it, up).
     pub repaint: Option<(String, Rect)>,
     pub placed: Vec<PlacedOpening>,
