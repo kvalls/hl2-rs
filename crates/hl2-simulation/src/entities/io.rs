@@ -118,8 +118,16 @@ impl Scene {
                 self.use_with_opener(world, id, Some(opener));
             }
             "func_door_rotating" => {
-                self.send(id, "Open", "");
-                self.queue.last_mut().expect("queued door use").opener = Some(opener);
+                let linked = self
+                    .ent(world, id)
+                    .get("slavename")
+                    .is_some_and(|name| !name.is_empty());
+                if linked {
+                    self.use_with_opener(world, id, Some(opener));
+                } else {
+                    self.send(id, "Open", "");
+                    self.queue.last_mut().expect("queued door use").opener = Some(opener);
+                }
             }
             "func_door" => self.send(id, "Open", ""),
             _ => {}
@@ -139,26 +147,29 @@ impl Scene {
         let Some(entity) = world.entities.get(id) else {
             return false;
         };
-        if entity.class() == "prop_door_rotating" {
+        let slavename = entity.get("slavename").filter(|s| !s.is_empty());
+        let grouped = entity.class() == "prop_door_rotating"
+            || (entity.class() == "func_door_rotating" && slavename.is_some());
+        if grouped {
             let opening = self.states[id].target == 0.;
             if opening && self.states[id].locked {
                 self.send(id, "Open", "");
                 return true;
             }
-            if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
+            if !opening
+                && entity.class() == "prop_door_rotating"
+                && number(entity, "spawnflags", 0.) as u32 & 8192 == 0
+            {
                 return true;
             }
-            let group = entity
-                .get("slavename")
-                .filter(|s| !s.is_empty())
-                .or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
+            let group = slavename.or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
             let ids: Vec<_> = world
                 .entities
                 .iter()
                 .enumerate()
                 .filter(|(other, e)| {
                     *other == id
-                        || e.class() == "prop_door_rotating"
+                        || e.class() == entity.class()
                             && group.is_some_and(|name| e.get("targetname") == Some(name))
                 })
                 .map(|(i, _)| i)

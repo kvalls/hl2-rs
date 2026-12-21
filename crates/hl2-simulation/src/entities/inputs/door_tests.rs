@@ -71,3 +71,65 @@ fn a_rotating_func_door_opens_away_from_its_opener() {
         assert!(sash("0", side) < 0., "opener {side}");
     }
 }
+
+#[test]
+fn linked_rotating_func_doors_open_together_from_npc_and_close_together_for_player() {
+    let model = |id, x| modkit_core::BrushModel {
+        id,
+        surfaces: Vec::new(),
+        brushes: Vec::new(),
+        mins: Vec3::new(x, -1., 0.),
+        maxs: Vec3::new(x + 32., 1., 112.),
+    };
+    let door = |origin: &str, name: &str, brush: &str| {
+        entity(
+            "func_door_rotating",
+            name,
+            &[
+                ("origin", origin),
+                ("model", brush),
+                ("distance", "90"),
+                ("speed", "900"),
+                ("wait", "-1"),
+                ("slavename", name),
+            ],
+        )
+    };
+    let w = World {
+        entities: vec![
+            door("-31 0 0", "pair", "*1"),
+            door("31 0 0", "pair", "*2"),
+            door("128 0 0", "other", "*1"),
+        ],
+        brush_models: vec![model(1, -1.), model(2, -31.)],
+        ..Default::default()
+    };
+    for leaf in 0..2 {
+        let mut s = Scene::new(&w);
+        s.npc_open_door(&w, leaf, Vec3::Y * 64.);
+        for _ in 0..70 {
+            s.tick(&w, Vec3::ZERO, 0.015);
+        }
+        assert_eq!(s.states[0].target, 1.);
+        assert_eq!(s.states[1].target, 1.);
+        assert_eq!(s.states[2].target, 0.);
+        assert!(s.states[0].fraction > 0.99, "first linked door opens");
+        assert!(s.states[1].fraction > 0.99, "second linked door opens");
+        assert!(s.states[0].angle < 0. && s.states[1].angle > 0.);
+        assert_eq!(s.states[2].fraction, 0.);
+
+        assert!(s.use_entity_at(&w, 1 - leaf, Vec3::Y * 64.));
+        for _ in 0..70 {
+            s.tick(&w, Vec3::ZERO, 0.015);
+        }
+        assert_eq!(s.states[0].target, 0.);
+        assert_eq!(s.states[1].target, 0.);
+        assert_eq!(s.states[2].target, 0.);
+        assert!(s.states[0].fraction < 0.01, "first linked door closes");
+        assert!(s.states[1].fraction < 0.01, "second linked door closes");
+        assert_eq!(s.states[2].fraction, 0.);
+        assert!(s.use_entity_at(&w, leaf, -Vec3::Y * 64.));
+        s.tick(&w, Vec3::ZERO, 0.015);
+        assert!(s.states[0].angle > 0. && s.states[1].angle < 0.);
+    }
+}

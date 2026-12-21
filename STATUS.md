@@ -1,5 +1,14 @@
 # STATUS
 
+Diagonal entrance (2026-12-21). Removing the static lock alone left its
+invisible brush door in the opening. Two packaged approaches, at eyes
+(-1450,-1071,64.1) and (-1432,-1059,64.1), hit entity 924 and recorded
+zero completions. Model *97 is the lock-sized brush, Hammer ID 1023548.
+The extension now removes both parts. Packaged Use and forward movement
+from the second eye at yaw 45 and from (-1377,-1003,64.1) at yaw 225 each
+completed two leaves and crossed the doorway. Changing the original brush
+door list reloads the map in place. NPC pathfinding here is **not tested**.
+
 Station bay (2026-12-21). Three angled columns now follow the surveyed brick faces.
 Check d1_trainstation_02 from setpos -1166.248 -1332.073 0.031 and
 setang -60.786 14.305 0. Packaged macOS views confirmed the recessed arch

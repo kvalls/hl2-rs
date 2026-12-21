@@ -2,6 +2,11 @@
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Paired entrance. Cut one opening and divide its picture between two solid
+leaves hinged at the outer edges. Use the same door group for player and NPC
+use. Check picture alignment against the installed wall, swing from both sides
+and clearance after removing the static lock.
+
 Fixed prop lighting. Gather six directions at each unparented decorative prop
 with the room solver and its settled lightmaps. Carry these ambient cubes by
 entity through live swaps. Use the baked result instead of the original map

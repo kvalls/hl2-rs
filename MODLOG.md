@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-21 — Restore the diagonal entrance as a working double door
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode muse-ember-1.1-free supplied linked controls and a simulation test, extended here to cover opposing hinges and both leaves.
+- Changed — Use a shared hinged template. Split the original material rectangle across two leaves in one 64 by 112 opening. Group rotating brush doors with explicit slavename on player and NPC use. Remove the Combine lock and replace its original brush door with an inert entity in the same slot.
+- Why — The single door had an unrelated picture. Removing just the static lock left entity 924 blocking Use and movement in two packaged replays.
+- Tested — macOS packaged station comparison, map checker and walking replays in both directions. The first map edit reloads the original entity list. Zero static props remained within 100 units. Use at tick 10 completed both leaves by tick 88, then walking through reached the other side by tick 135. 126 extension tests and 15 door simulation tests passed, nine ignored.
+- Limits and next — Windows and NPC navigation through this hall **not tested**. NPC use is covered in simulation. Check its route in ordinary play.
+
 ## 2026-12-21 — Angle the three bay window columns along the brickwork
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode muse-ember-1.1-free supplied the glass placement changes.

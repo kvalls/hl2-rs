@@ -21,6 +21,22 @@ fn placed(world: &World) -> impl Iterator<Item = (usize, &ModelInstance)> {
 pub(crate) fn remove(file: &MapExtension, world: &mut World) -> (usize, Vec<String>) {
     let mut problems = Vec::new();
     let mut removed = 0;
+    for id in &file.remove_brush_doors {
+        let door = world.entities.iter_mut().find(|e| {
+            matches!(e.class(), "func_door" | "func_door_rotating")
+                && e.get("hammerid").and_then(|s| s.parse::<u32>().ok()) == Some(*id)
+        });
+        if let Some(door) = door {
+            // Keep later map references stable, dropping both the model and its I/O.
+            door.properties = vec![("classname".into(), "info_null".into())];
+            removed += 1;
+        } else {
+            problems.push(format!(
+                "map_ext: {} no brush door with Hammer ID {id}",
+                file.stem()
+            ));
+        }
+    }
     for (n, prop) in file.remove_static_props.iter().enumerate() {
         let found = placed(world)
             .filter(|(i, p)| !world.removed_static_props.contains(i) && is(prop, p))
@@ -95,6 +111,34 @@ mod tests {
             solid_mode: Some(6),
             entity: None,
         }
+    }
+
+    #[test]
+    fn replacing_a_brush_door_keeps_its_slot_and_other_entities() {
+        let mut file = MapExtension::edits_for("hl2", "m");
+        file.remove_brush_doors = vec![12, 13];
+        let entity = |class: &str, id: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), class.into()),
+                ("hammerid".into(), id.into()),
+                ("model".into(), "*4".into()),
+            ],
+        };
+        let mut world = World {
+            entities: vec![
+                entity("func_door", "12"),
+                entity("func_button", "13"),
+                entity("func_door", "14"),
+            ],
+            ..Default::default()
+        };
+        let (count, problems) = remove(&file, &mut world);
+        assert_eq!(count, 1);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(world.entities[0].class(), "info_null");
+        assert_eq!(world.entities[0].get("model"), None);
+        assert_eq!(world.entities[1].class(), "func_button");
+        assert_eq!(world.entities[2].get("hammerid"), Some("14"));
     }
 
     fn street() -> World {

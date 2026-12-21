@@ -319,6 +319,20 @@ fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), S
         };
     };
     let size = leaf.size(kit);
+    if leaf.paired
+        && (leaf.classname != "func_door_rotating"
+            || !matches!(leaf.motion, Motion::Turn(_))
+            || leaf.casing.is_some()
+            || leaf.pane.is_some()
+            || o.windows.is_some()
+            || o.hinge.is_some()
+            || kit.width <= 2. * leaf.thickness)
+    {
+        return Err(
+            "paired needs a solid rotating door with room for two leaves and automatic hinges"
+                .into(),
+        );
+    }
     let small = || {
         let (width, height) = (kit.width, kit.height);
         Err(format!("{} does not fit {width} by {height}", kit.id))

@@ -102,6 +102,9 @@ pub struct Opening {
 #[serde(deny_unknown_fields)]
 pub struct LeafKit {
     pub id: String,
+    /// Split a solid door and its picture down the middle, with hinges at both jambs.
+    #[serde(default)]
+    pub paired: bool,
     /// `func_door` for a slide, `func_door_rotating` for a turn.
     pub classname: String,
     pub thickness: f32,
@@ -356,6 +359,9 @@ pub struct MapExtension {
     /// Static props of the map taken out (`map_ext props` lists those nearby).
     #[serde(default)]
     pub remove_static_props: Vec<StaticProp>,
+    /// Existing brush doors to replace, by Hammer ID. Entity indices stay fixed.
+    #[serde(default)]
+    pub remove_brush_doors: Vec<u32>,
     /// Brush entities placed from the console, spawned once the map is in. Only the `edits`
     /// file has them.
     #[serde(default)]
@@ -385,6 +391,7 @@ impl MapExtension {
             buildings: Vec::new(),
             brushes: Vec::new(),
             remove_static_props: Vec::new(),
+            remove_brush_doors: Vec::new(),
             placed: Vec::new(),
         }
     }

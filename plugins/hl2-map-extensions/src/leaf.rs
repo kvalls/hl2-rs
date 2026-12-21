@@ -42,6 +42,38 @@ pub(crate) fn add(
     catalog: &Catalog,
     world: &mut World,
 ) -> Vec<Leaf> {
+    if !kit.paired {
+        return single(kit, slot, (frame, name), catalog, world);
+    }
+    let mut half = slot.clone();
+    half.opening.width *= 0.5;
+    let mut leaves = Vec::with_capacity(2);
+    for (hinge, sign, handle) in [
+        (Hinge::Left, -1., Hand::Right),
+        (Hinge::Right, 1., Hand::Left),
+    ] {
+        half.at[0] = slot.at[0] + sign * frame.front.right() * half.opening.width / 2.;
+        half.choices.hinge = Some(hinge);
+        let mut part = kit.clone();
+        part.keyvalues.insert("slavename".into(), name.into());
+        if let Some(picture) = &mut part.picture {
+            let middle = (picture.face_px[0] + picture.face_px[2]) / 2.;
+            picture.face_px[if sign < 0. { 2 } else { 0 }] = middle;
+            // Mirror the back so the same painted edge meets its partner.
+            picture.handle = Some(handle);
+        }
+        leaves.extend(single(&part, &half, (frame, name), catalog, world));
+    }
+    leaves
+}
+
+fn single(
+    kit: &LeafKit,
+    slot: &PlacedOpening,
+    (frame, name): (&Frame, &str),
+    catalog: &Catalog,
+    world: &mut World,
+) -> Vec<Leaf> {
     let opening = &slot.opening;
     let Some(edge) = catalog.panel(&kit.edge) else {
         return Vec::new();

@@ -60,6 +60,48 @@ fn leaf<'a>(world: &'a World, class: &str) -> (&'a Entity, &'a BrushModel) {
     (entity, model)
 }
 
+#[test]
+fn paired_leaves_share_one_picture_and_hinge_at_the_jambs() {
+    let descriptor = r#"{"id":"pair","use":"hinged","paired":true,
+        "picture":{"material":"wood/test","texture_px":[512,512],"face_px":[384,64,128,512]}}"#;
+    let map = facade(
+        r#"{"opening":"pair","width":64,"height":112,"x":32,"to":"a","opens":"both"}"#,
+        128,
+        r#"[{"room_id":"a","min":[-144,0],"max":[-16,128]}]"#,
+    );
+    let mut descriptors = DESCRIPTORS.to_vec();
+    descriptors.push(descriptor);
+    let mut world = World::default();
+    let ext = MapExtensions::parse(&descriptors, &[&map]).unwrap();
+    ext.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    let doors: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "func_door_rotating")
+        .collect();
+    assert_eq!(doors.len(), 2);
+    for (i, e) in doors.iter().enumerate() {
+        assert_eq!(e.get("slavename"), Some("f_0"));
+        assert_eq!(e.get("targetname"), Some("f_0"));
+        let origin = modkit_core::parse_vec3(e.get("origin").unwrap()).unwrap();
+        assert_eq!(origin.y, [33., 95.][i]);
+        let id: usize = e.get("model").unwrap()[1..].parse().unwrap();
+        let model = world.brush_models.iter().find(|m| m.id == id).unwrap();
+        let mut count = 0;
+        for v in model
+            .surfaces
+            .iter()
+            .filter(|s| s.material == "wood/test")
+            .flat_map(|s| &s.vertices)
+        {
+            let along = origin.y + v.position.y - 32.;
+            assert!((v.uv.x - (0.75 - along / 128.)).abs() < 1e-5);
+            count += 1;
+        }
+        assert!(count >= 8);
+    }
+}
+
 /// The way a brush door goes: `movedir` as Source reads it (pitch down, then yaw).
 fn movedir(entity: &Entity) -> Vec3 {
     let angles: Vec<f32> = (entity.get("movedir").unwrap().split(' '))

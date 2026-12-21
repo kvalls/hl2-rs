@@ -6,6 +6,9 @@
   "game": "hl2",
   "map": "d1_trainstation_02",
   "descriptors": [
+    { "id": "door.square", "use": "hinged", "paired": true,
+      "picture": { "material": "building_template/building_template014i",
+                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512] } },
     { "id": "dome.bay", "use": "dome", "light": { "brightness": 90, "fifty_percent": 90, "zero_percent": 240 } },
     { "id": "table.plain", "kind": "fixture", "entities": ["table.chess.model"] },
     // The TV on a wall: a thin black box with a shining picture in front.
@@ -43,7 +46,10 @@
       { "min": [-78, 0, 0], "max": [78, 48, 20], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } }
     ] }
   ],
+  // The lock on the diagonal entrance has a separate invisible use and collision brush.
+  "remove_brush_doors": [1023548],
   "remove_static_props": [
+    { "model": "models/props_combine/combine_lock01.mdl", "origin": [-1416, -1028, 54] },
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
   ],
@@ -282,8 +288,8 @@
         "facade_id": "square_door", "corner": [0, 64, 0], "facing": 180,
         "width": 128, "height": 256, "thickness": 20,
         "openings": [
-          { "opening": "door.hinged", "x": 32, "y": 0, "width": 64, "height": 112, "depth": 5,
-            "hinge": "left", "opens": "both", "to": "entry_hall" }
+          { "opening": "door.square", "x": 31.848, "y": 0, "width": 64, "height": 112,
+            "depth": 1.35, "opens": "both", "to": "entry_hall" }
         ]
       }],
       "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.tile", "ceiling": "ceiling.plaster.worn" },
@@ -385,6 +391,8 @@
   are not placed by name.
 
   DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
+    "remove_brush_doors" at file level takes Hammer IDs of original brush doors.
+    Adding or removing an ID reloads the map. Other doors keep their entity indices.
     A facade may have a "profile" of [distance right, inset] pairs, ordered from left to
     right around a convex wall. Its reveals follow these faces. Set the opening depth
     so the whole straight frame fits behind both ends of the cut.
@@ -400,6 +408,9 @@
     glass.frosted                none        both required
     door.sliding.leaf            none        both required          "slide": "left"
     door.hinged.leaf             none        both required          "hinge": "left", "turn": 90
+    door.square                  none        both required          two leaves sharing one picture
+    Set "paired" on a solid rotating leaf descriptor to split its width and picture
+    equally between outer hinges. List a single opening without a hinge override.
     window.tilting.sash          none        both required, over 16 "hinge": "bottom", "turn": 15
     window.tilting.narrow.sash   none        both required, over 10 "hinge": "bottom", "turn": 15
     window.tilting.station.sash  none        both required, over 6  "hinge": "bottom", "turn": 15
