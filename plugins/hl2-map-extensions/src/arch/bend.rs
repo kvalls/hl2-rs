@@ -1,8 +1,9 @@
 //! Piecewise planar sash. The bends sit at the outside edges of the two mullions,
 //! so each pane and each mullion belongs to just one plane.
 use crate::geometry::{Facing, Rect};
+use crate::wall::Profile;
 use glam::Vec3;
-use modkit_core::{Brush, Plane, Surface};
+use modkit_core::{Brush, Surface};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Bend {
@@ -18,7 +19,7 @@ pub(crate) struct Slope {
 
 impl Bend {
     pub(crate) fn fit(
-        profile: &[Plane],
+        profile: &Profile,
         facing: Facing,
         face: f32,
         rect: Rect,
@@ -26,8 +27,8 @@ impl Bend {
         depth: f32,
         half: f32,
     ) -> Result<Self, String> {
-        if profile.is_empty() {
-            return Err("follow_profile needs a facade profile".into());
+        if profile.is_empty() || profile.hollow {
+            return Err("follow_profile needs a convex facade profile".into());
         }
         let radius = (rect.max.x - rect.min.x) / 2.;
         let joint = (radius - super::BAR) / super::COLUMNS as f32 + super::BAR / 2.;
@@ -41,6 +42,7 @@ impl Bend {
             // Intersect the inward ray with every half-space. The deepest entry
             // is the wall. Convexity keeps each connecting chord behind it.
             let inset = profile
+                .planes
                 .iter()
                 .map(|p| (p.normal.dot(point) - p.distance) / p.normal.dot(facing.normal()))
                 .fold(f32::NEG_INFINITY, f32::max);

@@ -416,7 +416,7 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
 /// arch's band.
 fn line_openings(
     cut: &Cut,
-    profile: &[modkit_core::Plane],
+    profile: &crate::wall::Profile,
     panel: &Panel,
     world: &mut World,
 ) -> usize {
@@ -448,13 +448,15 @@ fn line_openings(
             let (lo, hi) = cut.depth;
             for (&p, &q) in outline.iter().zip(outline.iter().cycle().skip(1)) {
                 let quad = [point(p, lo), point(q, lo), point(q, hi), point(p, hi)];
-                let clipped = hl2_map_edit::polygon::inside(&quad, profile);
                 let edge = q - p;
                 let normal = Vec3::Z * edge.x - along * edge.y;
-                if let Some(side) = crate::arch::face(&clipped, normal, axis, panel) {
-                    world.surfaces.push(side);
-                    edits += 1;
-                }
+                let pieces = profile.clip(&quad);
+                let sides = pieces
+                    .iter()
+                    .filter_map(|piece| crate::arch::face(piece, normal, axis, panel));
+                let before = world.surfaces.len();
+                world.surfaces.extend(sides);
+                edits += world.surfaces.len() - before;
             }
             continue;
         }

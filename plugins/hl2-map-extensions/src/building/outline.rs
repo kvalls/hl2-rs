@@ -79,7 +79,7 @@ pub(super) fn face(
     Some(face)
 }
 
-pub(super) fn span(p: &[Vec2], facing: Facing, at: f32, rect: &mut Rect) -> bool {
+pub(crate) fn span(p: &[Vec2], facing: Facing, at: f32, rect: &mut Rect) -> bool {
     let axis = facing.axis;
     if p.is_empty() || axis == 2 {
         return true;

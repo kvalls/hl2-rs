@@ -1,6 +1,7 @@
 //! The building tree: the style cascade, facade binding, and load errors naming their path.
 
 use crate::{Catalog, format, lower, plan};
+use glam::Vec3;
 
 const DESCRIPTORS: &[&str] = &[
     r#"{ "id":"pane", "kind":"glass", "classname":"func_breakable", "material":"glass/pane", "thickness":0.4 }"#,
@@ -124,6 +125,7 @@ fn faceted_arch_keeps_glass_and_collision_on_the_same_three_planes() {
     for v in world.surfaces.iter().flat_map(|s| &s.vertices) {
         assert!(
             f.profile
+                .planes
                 .iter()
                 .all(|p| p.normal.dot(v.position) < p.distance)
         );
@@ -148,7 +150,44 @@ fn profile_checks_both_edges_of_a_recessed_frame() {
         )
         .contains("outside the wall profile")
     );
-    assert!(error(&text.replace("[32,0]", "[32,8]")).contains("convex"));
+    let both = text.replace("[32,0]", "[20,0],[40,8]");
+    assert!(error(&both).contains("not one that is both"));
+}
+
+#[test]
+fn a_hollow_wall_is_lined_up_to_its_faces() {
+    let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
+        "width":64,"height":128,"thickness":16,"profile":[[0,0],[32,8],[64,0]],
+        "openings":[{"opening":"d","x":8,"y":5,"to":"a"}]}]"#;
+    let b = lowered(&map("{}", facade, &format!("[{ROOM}]"))).unwrap();
+    let profile = &b.facades[0].profile;
+    // The floor of the hole: 16 deep at its ends, 8 in the middle, where the wall bends.
+    let quad = [[-16., 0.], [0., 0.], [0., 64.], [-16., 64.]];
+    let pieces = profile.clip(&quad.map(|[x, y]| Vec3::new(x, y, 5.)));
+    let area: f32 = pieces
+        .iter()
+        .flat_map(|p| (1..p.len() - 1).map(|i| [p[0], p[i], p[i + 1]]))
+        .map(hl2_map_edit::polygon::area)
+        .sum();
+    assert!((area - 64. * 12.).abs() < 0.01, "{area}");
+    assert!(profile.holds(Vec3::new(-15., 1., 5.)));
+    assert!(!profile.holds(Vec3::new(-9., 32., 5.)));
+}
+
+#[test]
+fn an_opening_stays_on_the_straight_part_of_an_outlined_wall() {
+    let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
+        "width":64,"height":128,"thickness":16,
+        "openings":[{"opening":"d","x":8,"y":5,"to":"a"}]}]"#;
+    let text = map("{}", facade, &format!("[{ROOM}]"));
+    // Its wall behind the facade is straight from y 0 to `end`; the door is from 8 to 56.
+    let outlined = |end: f32| {
+        let outline =
+            format!(r#""outline": [[0,0], [64,0], [64,64], [1,64], [0,{end}]], "max": [64, 64]"#);
+        text.replace(r#""max": [64, 64]"#, &outline)
+    };
+    assert!(lowered(&outlined(56.)).is_ok());
+    assert!(error(&outlined(55.)).contains("past the straight part of the wall of a, 0 to 55"));
 }
 
 #[test]

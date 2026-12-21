@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-21 — Station bay round again, corridor kept outside it
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Changed — bay_room has its full outline again. bay_link ends 11 units or
+  more behind the round wall and opens it with a 52-wide passage. A facade
+  "profile" may now be hollow (a round room seen from inside), so the sides,
+  floor and lintel of a passage end at the curved wall. An opening that
+  reaches past the straight part of an outlined wall is now an error.
+- Why — The corridor's flat rear chord cut the room and shortened the wall
+  behind the arched window from 70 to 51 units, under a 61-wide window. The
+  inside arch was drawn over the shortened span, which left a gap to the sky
+  between it and the reveal.
+- Tested how — macOS plugin tests with new cases for the hollow profile and
+  the straight span. The ignored owned_square_stairs test now also checks
+  that the round wall is solid all around and the brick outside stays closed.
+  Packaged map_check captures from the room, the corridor and the street.
+- Result — No gap at the arch, no flat wall in the room. A first, wider
+  corridor broke through the brick at x = 51 of the entrance frame. Moved
+  back and covered by the new check.
+- Still **not tested** — Windows, NPCs in the passage.
+- Next — None for this room.
+
 ## 2026-12-21 — Diagonal entrance to the arched rooms
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode

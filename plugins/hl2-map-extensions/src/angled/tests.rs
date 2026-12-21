@@ -168,7 +168,8 @@ fn owned_square_stairs_reach_the_landing() {
         Vec3::new(224., -119., 64.1),
         Vec3::new(100., -119., 64.1),
         Vec3::new(100., -265., 64.1),
-        Vec3::new(100., -447., 64.1),
+        Vec3::new(90., -335., 64.1),
+        Vec3::new(90., -447., 64.1),
     ];
     let hull_min = Vec3::new(-16., -16., 0.);
     let hull_max = Vec3::new(16., 16., 72.);
@@ -197,5 +198,25 @@ fn owned_square_stairs_reach_the_landing() {
                 hit.fraction
             );
         }
+    }
+
+    // The brick between the square's window and the bay stays closed.
+    for y in (-366..-310).step_by(4) {
+        let start = Vec3::new(-120., y as f32, 100.);
+        let end = start + Vec3::X * 300.;
+        let hit = world.trace(pose.point(start), pose.point(end), Vec3::ZERO, Vec3::ZERO);
+        let reach = start.x + hit.fraction * 300.;
+        assert!(reach < 52., "y {y}: open to {reach}");
+    }
+
+    // From the middle of the round room its wall is as far everywhere, but for the way in
+    // and the window.
+    let middle = Vec3::new(73.77, -449.26, 100.);
+    for degrees in (0..360).filter(|d| !(50..=100).contains(d) && !(120..=168).contains(d)) {
+        let (sin, cos) = (degrees as f32).to_radians().sin_cos();
+        let end = middle + Vec3::new(cos, sin, 0.) * 200.;
+        let hit = world.trace(pose.point(middle), pose.point(end), Vec3::ZERO, Vec3::ZERO);
+        let reach = hit.fraction * 200.;
+        assert!((73. ..100.).contains(&reach), "{degrees}: wall at {reach}");
     }
 }

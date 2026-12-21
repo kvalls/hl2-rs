@@ -340,13 +340,13 @@
           "room_id": "bay_room", "min": [-76, -78.3], "max": [78.3, 78.3],
           "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster", "thickness": 0 },
           // Follow the bay's facets 16 units inside the brick, with one flat window reveal.
-          // The rear chord meets the corridor at y = -390 in the entrance frame.
+          // Behind them the room stays round. bay_passage opens it to the corridor.
           "wall_max_y": { "thickness": 4 },
           "outline": [
             [-76,-31], [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
             [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
-            [78.3,15.6], [66.4,44.4], [44.4,66.4], [10.51852,78.3],
-            [-76,20.49017]
+            [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
+            [-15.6,78.3], [-44.4,66.4], [-76,39]
           ],
           "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
         }]
@@ -373,9 +373,12 @@
                       "side": "wood/woodfloor005a", "riser": "wood/woodfloor005a", "tread": "wood/woodfloor005a" }
         }]
       }, {
-        "facade_id": "bay_passage", "corner": [60, -390.05, 64], "facing": 270,
-        "width": 80, "height": 120, "thickness": 24.05,
-        "openings": [{ "opening": "passage", "x": 5, "width": 60, "to": "bay_link" }]
+        // The corridor stops outside the round room. The profile is the three facets of
+        // bay_room it opens through, seen from in there.
+        "facade_id": "bay_passage", "corner": [32.248, -384, 64], "facing": 270,
+        "profile": [[0,9.39], [41.497,14.617], [72.055,8.511], [84.79,0]],
+        "width": 84.79, "height": 120, "thickness": 26,
+        "openings": [{ "opening": "passage", "x": 31.752, "width": 52, "depth": 20, "to": "bay_link" }]
       }],
       "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
       "storeys": [
@@ -391,7 +394,8 @@
             "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
           },
           {
-            "room_id": "bay_link", "min": [60, -366], "max": [152, -314],
+            // The brick outside stands at x = 51 here.
+            "room_id": "bay_link", "min": [60, -358], "max": [152, -314],
             "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
           }
         ] }
@@ -454,8 +458,9 @@
     "remove_brush_doors" at file level takes Hammer IDs of original brush doors.
     Adding or removing an ID reloads the map. Other doors keep their entity indices.
     A facade may have a "profile" of [distance right, inset] pairs, ordered from left to
-    right around a convex wall. Its reveals follow these faces. Set the opening depth
-    so the whole straight frame fits behind both ends of the cut.
+    right around a convex wall, or a hollow one, such as a round room seen from inside.
+    Its reveals follow these faces. Set the opening depth so the whole straight frame
+    fits behind both ends of the cut.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     passage            72 x 104    any size, open without a door
@@ -592,7 +597,7 @@
       "rooms"       none
         "room_id", "min", "max"   required
         "outline"                 optional convex list of [x,y] corners counterclockwise, spanning min to max
-                                  in building coordinates. Put openings on straight spans of the four named sides.
+                                  in building coordinates. Openings must fit the straight spans of the four named sides.
         "style"                   the storey's
         "floor", "ceiling"        { "panel": the style's, "fixtures": none }
         "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"

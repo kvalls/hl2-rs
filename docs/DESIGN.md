@@ -10,6 +10,8 @@ Diagonal entry. Keep the street threshold and double doors in place. Split
 the ascent at the arched rooms' floor. Use one doorway volume for the room
 shells and the original solid between them. Test the stair walk, sweep a
 standing player through the corridor and trace the floor through the bay.
+A round room keeps its whole outline. What joins it stops outside and opens
+it through a facade whose hollow profile is the facets it goes through.
 
 Material reflections. Let each map specify a reflection multiplier by material
 path. Preserve existing cubemaps and masks, using a nearby sample for a newly

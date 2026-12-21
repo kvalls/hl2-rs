@@ -177,9 +177,7 @@ fn facade(
             let mut front = seen.facing.normal() * (face * seen.facing.sign - depth + half);
             for edge in [rect.min.x, rect.max.x] {
                 front[1 - seen.facing.axis] = edge;
-                if depth + half > thickness
-                    || profile.iter().any(|p| p.normal.dot(front) > p.distance)
-                {
+                if depth + half > thickness || !profile.holds(front) {
                     return Err(error("frame extends outside the wall profile".into()));
                 }
             }
@@ -250,7 +248,25 @@ fn leads_to(
     if rect.min.cmplt(low).any() || rect.max.cmpgt(high).any() {
         return Err(format!("it reaches out of the wall of {to}"));
     }
+    on_straight(room, (facing, plane), rect)?;
     Ok(plane)
+}
+
+/// An opening stands in the flat part of a room's wall. Past it the outline turns away, and
+/// the wall there would keep a piece of the hole closed.
+fn on_straight(room: &layout::Room, (facing, at): (Facing, f32), rect: Rect) -> Result<(), String> {
+    let outline: Vec<Vec2> = room.outline.iter().copied().map(Vec2::from).collect();
+    let mut flat = rect;
+    if !crate::building::outline::span(&outline, facing, at, &mut flat) {
+        return Err(format!("{} has no straight wall there", room.id));
+    }
+    if rect.min.x < flat.min.x || rect.max.x > flat.max.x {
+        return Err(format!(
+            "it reaches past the straight part of the wall of {}, {} to {}",
+            room.id, flat.min.x, flat.max.x
+        ));
+    }
+    Ok(())
 }
 
 /// The room of that id, in whichever storey it is.
@@ -605,7 +621,8 @@ fn lower_opening(
     let to = opening.to.as_ref();
     let to = to.ok_or("it needs `to`, the room behind it; a street door goes on a facade")?;
     let other = storey.rooms.iter().find(|r| &r.id == to);
-    let gap = joins(wall, other.ok_or(format!("unknown room {to}"))?, rect)?;
+    let other = other.ok_or(format!("unknown room {to}"))?;
+    let gap = joins(wall, other, rect)?;
     stands_in(opening, &kit, gap, catalog)?;
     if opening.stairs.is_some() {
         return Err("stairs: only an opening of a facade can have them".to_owned());
@@ -619,6 +636,8 @@ fn lower_opening(
         room.min[axis]
     };
     let far = near + outward.sign * gap;
+    on_straight(room, (outward, near), rect)?;
+    on_straight(other, (outward, far), rect)?;
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
         opening: placed.opening,
