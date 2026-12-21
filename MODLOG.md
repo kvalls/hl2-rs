@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-21 — Reduce extension glass haze and match bay rails
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded).
+- Changed — Scale standard glass opacity to one third with render mode 2.
+  Use one unit for both horizontal rails on bay_arch, matching the four
+  bright pixels across the upper rail of building_template011c at four pixels per unit.
+- Why — Full clock glass washed out shadows. Station 03 glasswindow070a
+  rendered yellow in this opening. Retain the neutral clock material and its mask.
+- Tested — macOS map_check.py at eye (-1040,-1296,135), yaw 191.25,
+  then ent_fire bay_arch_0_glass_5 Break. Reviewed saved captures directly
+  after screenshot log timeouts. cargo test --locked -p hl2-map-extensions
+  passed 126 tests with seven ignored.
+- Result — Stronger street contrast through intact panes. The targeted cell
+  broke. A grey shard was visible during the break.
+- Limits and next — Windows and refreshed embedded defaults **not tested**.
+  Load the disk extension for this revision.
+
 ## 2026-12-21 — Clear standard extension window panes
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded).

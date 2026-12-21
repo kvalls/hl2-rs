@@ -345,7 +345,7 @@
           { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
             "depth": 1.35, "to": "bay_room",
             "arch": { "follow_profile": true, "rise": 12, "row_height": 31.6,
-                      "rail_width": 0.65, "frame_depth": 2, "panel": "trim.painted" } }
+                      "rail_width": 1, "frame_depth": 2, "panel": "trim.painted" } }
         ]
       }],
       "storeys": [{

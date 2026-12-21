@@ -1,5 +1,10 @@
 # STATUS
 
+Station bay (2026-12-21). Both rails are one unit wide. Standard panes
+use renderamt 85 in mode 2. The Station 03 glasswindow070a trial was yellow.
+Two map_check screenshot waits timed out despite saved images. Reviewed the
+hidden game's saved PNGs directly at eye (-1040,-1296,135), yaw 191.25.
+
 Extension glass (2026-12-21). Standard glass.window panes use the station
 clock glass. At the station eyes below the repeated white borders are gone.
 Light speckling remains. Breaking bay_arch_0_glass_5 cleared just that pane.
