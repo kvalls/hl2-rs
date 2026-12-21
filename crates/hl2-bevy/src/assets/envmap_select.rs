@@ -5,6 +5,37 @@
 use super::{Definition, asset_path};
 use anyhow::Result;
 
+/// Unpatched world faces need a position to select a nearby sample. Keep
+/// explicit probe positions and let brush entities use their own origins.
+/// Run after model batching, which replaces surface indices and probe entries.
+pub(crate) fn place_probes(world: &mut modkit_core::World) {
+    if world.reflections.is_empty() {
+        return;
+    }
+    for (i, face) in world.surfaces.iter().enumerate() {
+        if !face.vertices.is_empty()
+            && world
+                .reflections
+                .get(&face.material)
+                .is_some_and(|s| *s > 0.)
+        {
+            world.surface_cubemap_probes.entry(i).or_insert_with(|| {
+                face.vertices.iter().map(|v| v.position).sum::<glam::Vec3>()
+                    / face.vertices.len() as f32
+            });
+        }
+    }
+}
+
+/// Scale only the environment contribution. A positive setting also gives
+/// ordinary surfaces without an authored cube a nearby map sample.
+pub(super) fn set_strength(material: &mut super::MaterialData, strength: f32) {
+    material.envmap_tint = material.envmap_tint.map(|channel| channel * strength);
+    if material.envmap.is_none() && material.envmap_path.is_none() {
+        material.model_envmap = strength > 0.;
+    }
+}
+
 /// Whether the material is a `WindowImposter`: no base texture, only its cubemap.
 pub(super) fn window_imposter(definition: &Definition) -> bool {
     definition.shader.eq_ignore_ascii_case("windowimposter")
@@ -74,6 +105,34 @@ pub(super) fn reflects_sample(definition: &Definition) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strength_preserves_glass_opacity_mask_and_baked_cube() {
+        let mut glass = crate::assets::MaterialData {
+            opacity: 0.25,
+            envmap_path: Some("test/cube".into()),
+            envmap_mask_path: Some("test/mask".into()),
+            envmap_tint: [0.25, 0.5, 1.],
+            ..Default::default()
+        };
+        set_strength(&mut glass, 0.5);
+        assert_eq!(glass.envmap_tint, [0.125, 0.25, 0.5]);
+        assert_eq!(glass.opacity, 0.25);
+        assert_eq!(glass.envmap_path.as_deref(), Some("test/cube"));
+        assert_eq!(glass.envmap_mask_path.as_deref(), Some("test/mask"));
+        assert!(!glass.model_envmap);
+    }
+
+    #[test]
+    fn screen_can_gain_a_probe_and_glass_can_disable_it() {
+        let mut screen = crate::assets::MaterialData::default();
+        set_strength(&mut screen, 0.25);
+        assert!(screen.model_envmap);
+        assert_eq!(screen.envmap_tint, [0.25; 3]);
+        set_strength(&mut screen, 0.);
+        assert!(!screen.model_envmap);
+        assert_eq!(screen.envmap_tint, [0.; 3]);
+    }
 
     fn material(shader: &str, envmap: &str) -> Definition {
         Definition {

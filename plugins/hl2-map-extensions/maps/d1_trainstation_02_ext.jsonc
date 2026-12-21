@@ -5,6 +5,15 @@
 {
   "game": "hl2",
   "map": "d1_trainstation_02",
+  // Reflection strength per lowercase material path. 0 turns reflections off,
+  // 1 preserves authored strength, >1 boosts it. Positive values also enable
+  // nearby cubemap reflections on plain surfaces. Changing this reloads the map.
+  "reflections": {
+    "vgui/appchooser/background_hl2_widescreen": 0.7,
+    "models/props_trainstation/trainstation_clock_glass001": 1,
+    // The approach and the adjacent original slab share this exact cubemap.
+    "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 1
+  },
   "descriptors": [
     { "id": "door.square", "use": "hinged", "paired": true,
       "picture": { "material": "building_template/building_template014i",
@@ -478,7 +487,7 @@
     heater               for walls; "y" 0 stands it on the floor
     bench.station        for walls; "y" 0 stands it on the floor
     suitcase             for walls; "y" 0 stands it on the floor
-    tv.plasma            for walls: a black TV with a shining picture
+    tv.plasma            for walls: a black TV with a shining picture. Tune gloss in reflections.
     clock.hands          for walls: three o'clock, where clock.wall is
     thermometer          for walls: a board, its scale, marks and red column
     bench.sauna          for walls: three steps, the highest at the wall

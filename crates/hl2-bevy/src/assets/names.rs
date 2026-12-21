@@ -83,6 +83,8 @@ pub(super) fn map_material_names(
     gameplay: &crate::gameplay::Gameplay,
 ) -> BTreeSet<String> {
     let mut names = rendered_material_names(world);
+    // Keep overrides ready even when the first user is spawned by a live edit.
+    names.extend(world.reflections.keys().cloned());
     names.insert(crate::shadows::BLOB_MATERIAL.to_owned());
     if gameplay.scene.commentary.enabled {
         names.insert(hl2_simulation::commentary::SPEECH_MAT_USED.to_owned());

@@ -212,7 +212,10 @@ pub struct World {
     /// World-space `env_cubemap` sample origins from the BSP cubemaps lump.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cubemap_origins: Vec<Vec3>,
-    /// Cubemap probe origin keyed by index into `World::surfaces` (static props only).
+    /// Map-specific strength of environment reflections by lower-case material path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub reflections: std::collections::BTreeMap<String, f32>,
+    /// Cubemap probe origin keyed by index into `World::surfaces`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub surface_cubemap_probes: std::collections::BTreeMap<usize, Vec3>,
     pub warnings: Vec<String>,

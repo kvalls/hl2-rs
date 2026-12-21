@@ -160,6 +160,7 @@ impl Version {
             .map(|&i| self.entities[i].entity.clone())
             .collect();
         source_assets::models::append_models_lod(world, &input.vfs, input.root_lod);
+        crate::assets::envmap_select::place_probes(world);
         for instance in &world.model_instances {
             if let Some(entity) = instance.entity {
                 self.entities[fresh[entity]].instance = Some(instance.clone());
@@ -183,6 +184,9 @@ pub(super) fn unchanged(a: &World, b: &World, index: usize) -> bool {
 
 /// What the live map derives once per load and no swap follows.
 fn check_base(old: &World, new: &World) -> Result<()> {
+    if old.reflections != new.reflections {
+        bail!("material reflection settings change");
+    }
     let brushes = |w: &World| [w.ladder_brushes.clone(), w.water_brushes.clone()].concat();
     let (a, b) = (brushes(old), brushes(new));
     if a.len() != b.len() || !a.iter().zip(&b).all(|(a, b)| same_brush(a, b)) {
@@ -394,6 +398,14 @@ fn load_audio(input: &Input, world: &World) -> PreparedLateAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_only_reflections_reloads_materials() {
+        let mut world = World::default();
+        world.reflections.insert("glass/a".into(), 0.5);
+        assert!(check_base(&world, &world).is_ok());
+        assert!(check_base(&world, &World::default()).is_err());
+    }
 
     #[test]
     fn only_a_decal_applied_at_map_load_may_move_among_the_maps_own_entities() {

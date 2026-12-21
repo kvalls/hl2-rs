@@ -257,6 +257,24 @@ fn brush_glass_uses_the_entity_position_for_its_sample() {
 }
 
 #[test]
+fn configured_world_faces_gain_probes_without_moving_static_prop_probes() {
+    let mut world = modkit_core::World {
+        surfaces: vec![
+            sample_surface("panel"),
+            sample_surface("panel"),
+            sample_surface("plain"),
+        ],
+        reflections: BTreeMap::from([("panel".into(), 0.25)]),
+        surface_cubemap_probes: BTreeMap::from([(1, Vec3::Z)]),
+        ..Default::default()
+    };
+    crate::assets::envmap_select::place_probes(&mut world);
+    assert_eq!(world.surface_cubemap_probes.len(), 2);
+    assert_eq!(world.surface_cubemap_probes[&0], (Vec3::X + Vec3::Y) / 3.);
+    assert_eq!(world.surface_cubemap_probes[&1], Vec3::Z);
+}
+
+#[test]
 fn static_prop_cubemaps_split_reflective_props_and_merge_non_reflective_props() {
     let (c0, c1) = (Vec3::ZERO, Vec3::X * 500.);
     let mut world = modkit_core::World {

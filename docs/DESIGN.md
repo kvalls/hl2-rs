@@ -6,6 +6,12 @@ load and check a late-added pane separately. Preserve explicit baked cubes.
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+Material reflections. Let each map specify a reflection multiplier by material
+path. Preserve existing cubemaps and masks, using a nearby sample for a newly
+reflective screen. Resolve once during loading and reload the map when the
+settings change. Compare the hall screen with gloss off and on, and verify
+that glass strength leaves opacity independent.
+
 Paired entrance. Cut one opening and divide its picture between two solid
 leaves hinged at the outer edges. Use the same door group for player and NPC
 use. Check picture alignment against the installed wall, swing from both sides

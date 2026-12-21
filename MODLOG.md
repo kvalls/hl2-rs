@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-21 — Per-material cubemap strength and hall TV gloss
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode
+  deepseek-v4.1-flash-free drafted map parsing, validation and plugin tests.
+- Changed — Map files can scale environment tint or enable nearby cubemap
+  samples by lowercase material path. Reject negative strengths and conflicting
+  files. Apply at load, including after changing settings on disk. No new
+  render pass, shader or per-frame lookup. Use 0.7 for the hall screen.
+- Why — The picture needs a reflection independent of brightness, as does
+  glass independently of transparency. The original and painted entrance
+  slabs share concretefloor019a, the same baked cube and a 128-unit repeat.
+  Both retain the original strength of 1. Leaves and shadows vary.
+- Tested — macOS packaged d1_trainstation_02 with map_check.py at eyes
+  (-3428,-888,137) yaw 90 and (-3340,-851,130) yaw 139. Compared glass at
+  (-1040,-1296,135) and pavement at (-2944,-1004,20) and (-2944,-801,37)
+  with reflections disabled and enabled. The first placement before model
+  batching lost the screen probe. Repeated after moving it past batching.
+- Result — Reflection visible on the screen from both angles. Core tests
+  passed 102, extension tests 129 with seven ignored, selected renderer tests
+  18 with two ignored. Core-only and extension-only application checks passed.
+- Limits and next — The cube shows the baked environment. Dynamic reflections,
+  special shader paths and Windows visual comparisons **not tested**.
+
 ## 2026-12-21 — Reduce extension glass haze and match bay rails
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded).

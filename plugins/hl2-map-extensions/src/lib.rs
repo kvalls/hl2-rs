@@ -242,6 +242,29 @@ struct Sources {
     maps: Vec<String>,
 }
 
+/// Refuses reflection keys that two files of the same game and map both set.
+fn check_reflection_overlaps(maps: &[MapExtension]) -> Result<(), String> {
+    for (i, a) in maps.iter().enumerate() {
+        for b in &maps[i + 1..] {
+            if !a.is_for(&b.game, &b.map) {
+                continue;
+            }
+            if let Some(key) = a
+                .reflections
+                .keys()
+                .find(|k| b.reflections.contains_key(*k))
+            {
+                return Err(format!(
+                    "reflection {key} is set by both {} and {}",
+                    a.stem(),
+                    b.stem()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Library {
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
         let catalog = Catalog::parse(descriptors)?;
@@ -253,6 +276,7 @@ impl Library {
             map.prepare(&catalog)
                 .map_err(|e| format!("{}: {e}", map.stem()))?;
         }
+        check_reflection_overlaps(&parsed)?;
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
             catalog,
@@ -376,6 +400,10 @@ impl Library {
         bake::hash_lights(world, &mut made);
         for file in files {
             self.source_of(file).hash(&mut made);
+            for (key, value) in &file.reflections {
+                world.reflections.insert(key.clone(), *value);
+                applied.edits += 1;
+            }
             let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
             let mut before = bake::Before::new(world, reshapes);
             before.glows = file.brushes.iter().flat_map(Edit::glows).collect();

@@ -366,6 +366,9 @@ pub struct MapExtension {
     /// file has them.
     #[serde(default)]
     pub placed: Vec<hl2_map_edit::entity::Placed>,
+    /// Named reflection strengths this file sets on the world, each applied as an edit.
+    #[serde(default)]
+    pub reflections: BTreeMap<String, f32>,
 }
 
 /// One of the map's static props, by its model and where it stands.
@@ -393,10 +396,11 @@ impl MapExtension {
             remove_static_props: Vec::new(),
             remove_brush_doors: Vec::new(),
             placed: Vec::new(),
+            reflections: BTreeMap::new(),
         }
     }
     /// Refuses malformed brush edits, placed brushes outside the `edits` file, ones that cannot
-    /// be built and ids that do not name one record.
+    /// be built, ids that do not name one record and malformed reflections.
     pub fn check_edits(&self) -> Result<(), String> {
         for (i, edit) in self.brushes.iter().enumerate() {
             hl2_map_edit::edit::check(edit)
@@ -413,6 +417,31 @@ impl MapExtension {
             }
             if let Err(e) = placed.check() {
                 return error(format!("{}: {e}", placed.id));
+            }
+        }
+        self.check_reflections()
+    }
+    /// Refuses reflection keys that are not a plain lowercase material name, and values that
+    /// are negative or not finite.
+    fn check_reflections(&self) -> Result<(), String> {
+        for (name, value) in &self.reflections {
+            if name.trim().is_empty() || name.trim() != name.as_str() {
+                return Err(format!(
+                    "{}: reflection {name:?} is blank or padded",
+                    self.stem()
+                ));
+            }
+            if name != &name.to_ascii_lowercase() {
+                return Err(format!(
+                    "{}: reflection {name} is not lowercase",
+                    self.stem()
+                ));
+            }
+            if *value < 0. || !value.is_finite() {
+                return Err(format!(
+                    "{}: reflection {name} is {value}, not zero or positive",
+                    self.stem()
+                ));
             }
         }
         Ok(())

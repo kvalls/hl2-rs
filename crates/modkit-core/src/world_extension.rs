@@ -99,6 +99,7 @@ mod tests {
                 contents: models.pieces("a.mdl").len() as u32,
             });
             world.brush_side_materials.push(vec![String::new()]);
+            world.reflections.insert("metal/a".into(), 0.25);
             1
         }
     }
@@ -116,9 +117,11 @@ mod tests {
             apply_world_extensions(&extensions, "hl2", "other", &mut world, &models).is_empty()
         );
         assert!(world.brushes.is_empty());
+        assert!(world.reflections.is_empty());
         let report = apply_world_extensions(&extensions, "hl2", "m", &mut world, &models);
         assert_eq!(report, vec![("fake".to_owned(), 1)]);
         assert_eq!(world.brushes[0].contents, 1, "read the model");
+        assert_eq!(world.reflections["metal/a"], 0.25);
         assert_eq!(world.brushes.len(), world.brush_side_materials.len());
     }
 }

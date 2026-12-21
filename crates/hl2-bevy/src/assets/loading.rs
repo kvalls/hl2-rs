@@ -452,6 +452,7 @@ fn prepare_models(
     mode: &LoadMode,
 ) -> (models::ModelReport, Vec<String>) {
     let model_report = source_assets::models::append_models_lod(world, vfs, root_lod);
+    super::envmap_select::place_probes(world);
     timing.mark("model_props");
     // Landed canisters swap to the broken model (SDK SetLanded): preload its rig (with the
     // open sequences) and surfaces when the map has any canister.

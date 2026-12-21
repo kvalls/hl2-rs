@@ -1007,3 +1007,49 @@ fn every_added_face_is_lit() {
     assert!(added.len() > 9);
     assert!(added.iter().all(|s| s.lightmap == Some(pages)));
 }
+
+/// Reflections in a map file reach the world, zero and positive alike, each counted as an edit.
+#[test]
+fn reflections_reach_the_world() {
+    let map = r#"{ "game": "hl2", "map": "m",
+        "reflections": { "stone/floor": 0.0, "metal/panel": 2.5 } }"#;
+    let extensions = MapExtensions::parse(PANELS, &[map]).unwrap();
+    let mut world = facade_world();
+    let edits = extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    assert_eq!(edits, 2);
+    assert_eq!(world.reflections.len(), 2);
+    assert_eq!(world.reflections["stone/floor"], 0.0);
+    assert_eq!(world.reflections["metal/panel"], 2.5);
+}
+
+/// A reflection name must be a plain lowercase material name and its value zero or positive.
+#[test]
+fn malformed_reflections_are_rejected() {
+    for bad in [
+        r#""reflections": { "stone/floor": -1 }"#,
+        r#""reflections": { "Stone/floor": 1 }"#,
+        r#""reflections": { " stone/floor": 1 }"#,
+        r#""reflections": { "stone/floor ": 1 }"#,
+        r#""reflections": { "": 1 }"#,
+    ] {
+        let map = format!(r#"{{ "game": "hl2", "map": "m", {bad} }}"#);
+        assert!(MapExtensions::parse(PANELS, &[&map]).is_err(), "{bad}");
+    }
+    let mut file = MapExtension::edits_for("hl2", "m");
+    file.reflections.insert("stone/floor".into(), f32::INFINITY);
+    assert!(file.check_edits().is_err());
+}
+
+/// Two files of the same game and map may not both set the same reflection key.
+#[test]
+fn overlapping_reflections_across_files_are_rejected() {
+    let one =
+        r#"{ "game": "hl2", "map": "m", "name": "one", "reflections": { "stone/floor": 1 } }"#;
+    let two =
+        r#"{ "game": "HL2", "map": "M", "name": "two", "reflections": { "stone/floor": 2 } }"#;
+    let error = MapExtensions::parse(PANELS, &[one, two]).err().unwrap();
+    assert!(error.contains("stone/floor"), "{error}");
+    let other =
+        r#"{ "game": "hl2", "map": "n", "name": "two", "reflections": { "stone/floor": 2 } }"#;
+    assert!(MapExtensions::parse(PANELS, &[one, other]).is_ok());
+}

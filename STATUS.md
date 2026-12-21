@@ -1,5 +1,12 @@
 # STATUS
 
+Material reflections (2026-12-21). The map's reflections object controls
+cubemap strength per material. The station hall TV uses 0.7, standard glass
+and the shared entrance pavement use 1. Changing these settings reloads the
+map. The initial screen probe was lost in model batching. Assigning it after
+batching fixed both camera views. The first pavement capture timed out with
+an older package. Checked the rebuilt game from both sides of x = -2944.
+
 Station bay (2026-12-21). Both rails are one unit wide. Standard panes
 use renderamt 85 in mode 2. The Station 03 glasswindow070a trial was yellow.
 Two map_check screenshot waits timed out despite saved images. Reviewed the
