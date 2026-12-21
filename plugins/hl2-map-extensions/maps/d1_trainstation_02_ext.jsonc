@@ -337,8 +337,9 @@
         "width": 112, "height": 128, "thickness": 20,
         "openings": [
           { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
-            "depth": 10.75, "to": "bay_room",
-            "arch": { "rise": 12, "row_height": 31.6, "rail_width": 0.65, "frame_depth": 2, "panel": "trim.painted" } }
+            "depth": 1.35, "to": "bay_room",
+            "arch": { "follow_profile": true, "rise": 12, "row_height": 31.6,
+                      "rail_width": 0.65, "frame_depth": 2, "panel": "trim.painted" } }
         ]
       }],
       "storeys": [{
@@ -418,6 +419,8 @@
                 3 x 3 panes whose upper row follows it (a glass opening, with no leaf)
                 Optional "row_height" spaces the two rails from the sill (default height / 3).
                 "rail_width" defaults to 1.5 and "frame_depth" to 4.
+                Set "follow_profile" to true on a profiled facade to angle each column.
+                Its depth is then measured from the brick at each jamb and mullion.
     Keys of what slides or turns:
       "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)

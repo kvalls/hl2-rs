@@ -155,7 +155,22 @@ fn facade(
             )));
         }
         stands_in(opening, &kit, (face - plane).abs(), catalog).map_err(error)?;
-        if !profile.is_empty() {
+        let mut placed_slot = slot(kit, rect, opening);
+        if let Some(arch) = &mut placed_slot.choices.arch
+            && arch.follow_profile
+        {
+            let thick = (face - plane).abs();
+            arch.bend = crate::arch::Bend::fit(
+                &profile,
+                seen.facing,
+                face,
+                rect,
+                thick,
+                opening.depth.unwrap_or(thick / 2.),
+                arch.half_depth(),
+            )
+            .map_err(error)?;
+        } else if !profile.is_empty() {
             let thickness = (face - plane).abs();
             let half = opening.arch.as_ref().map_or(0., layout::Arch::half_depth);
             let depth = opening.depth.unwrap_or(thickness / 2.);
@@ -174,7 +189,7 @@ fn facade(
             let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
             stairs.push(flight.map_err(error)?);
         }
-        placed.push(slot(kit, rect, opening));
+        placed.push(placed_slot);
     }
     Ok(plan::Facade {
         id: f.id.clone(),

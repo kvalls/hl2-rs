@@ -1,9 +1,11 @@
 //! Fixed arched window: an arched hole lined with a trim band, a 3 x 3 grid of bars and
 //! glass cells whose upper row follows the arch.
 
+mod bend;
 use crate::format::Panel;
 use crate::geometry::{Facing, polygon_brush};
 use crate::layout::Arch;
+pub(crate) use bend::{Bend, Slope};
 use glam::{Vec2, Vec3};
 use hl2_map_edit::brush::SIDES;
 use modkit_core::{Brush, Surface, Vertex, World};
@@ -126,6 +128,7 @@ pub(crate) fn hole(
 }
 
 struct Trim<'a> {
+    bend: Bend,
     centre: Vec3,
     facing: Facing,
     size: Vec2,
@@ -148,7 +151,7 @@ impl Trim<'_> {
         let mut p = self.centre;
         p[h] += u;
         p[vertical] += z;
-        p[self.facing.axis] += depth;
+        p[self.facing.axis] += depth + self.bend.offset(u);
         p
     }
 
@@ -179,17 +182,22 @@ impl Trim<'_> {
         depth: (f32, f32),
         exposed: &[usize],
     ) -> bool {
-        let Some(brush) = polygon_brush(points, depth, self.facing, self.centre, SOLID) else {
+        let Some(mut brush) = polygon_brush(points, depth, self.facing, self.centre, SOLID) else {
             return false;
         };
+        let lo = points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+        let hi = points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+        let slope = self.bend.segment(lo, hi);
+        slope.brush(&mut brush, self.facing, self.centre);
         push_solid(world, brush, self.panel);
         let ea = Vec3::AXES[self.facing.axis];
         let eh = Vec3::AXES[self.facing.tangents().0];
         let outline =
             |d: f32| -> Vec<Vec3> { points.iter().map(|p| self.place(p.x, p.y, d)).collect() };
         let (near, far) = (outline(depth.0), outline(depth.1));
-        push_face(world, &far, ea, eh, self.panel);
-        push_face(world, &near, -ea, eh, self.panel);
+        let normal = slope.normal(ea, self.facing);
+        push_face(world, &far, normal, eh, self.panel);
+        push_face(world, &near, -normal, eh, self.panel);
         for &i in exposed {
             let j = (i + 1) % points.len();
             let edge = points[j] - points[i];
@@ -206,11 +214,10 @@ impl Trim<'_> {
     }
 
     /// One segment of the band along the arch, through the wall.
-    fn band(&self, world: &mut World, k: usize) -> bool {
-        let (x0, x1) = (sample(k, self.size), sample(k + 1, self.size));
+    fn band(&self, world: &mut World, x0: f32, x1: f32) -> bool {
         let (y0, y1) = (
-            height_at(x0, self.size, self.rise),
-            height_at(x1, self.size, self.rise),
+            chord_at(x0, self.size, self.rise),
+            chord_at(x1, self.size, self.rise),
         );
         let points = [
             Vec2::new(x0, y0),
@@ -225,6 +232,27 @@ impl Trim<'_> {
     fn bar(&self, world: &mut World, [u0, u1]: [f32; 2], [z0, z1]: [f32; 2]) -> bool {
         if u1 <= u0 || z1 <= z0 {
             return false;
+        }
+        if self.bend.active() {
+            for (a, b) in self.bend.spans(u0, u1) {
+                let points = [
+                    Vec2::new(a, z0),
+                    Vec2::new(b, z0),
+                    Vec2::new(b, z1),
+                    Vec2::new(a, z1),
+                ];
+                // Close the jamb edges facing the glass. Rail segments meet at
+                // the mullions, so they need no faces across their joints.
+                let edges: &[usize] = if u0 == -self.size.x / 2. {
+                    &[0, 1, 2]
+                } else if u1 == self.size.x / 2. {
+                    &[0, 2, 3]
+                } else {
+                    &[0, 2]
+                };
+                self.prism(world, &points, (-self.half_depth, self.half_depth), edges);
+            }
+            return true;
         }
         let (h, _) = self.facing.tangents();
         let mut min = self.centre;
@@ -319,6 +347,7 @@ pub(crate) fn build(
 ) -> Vec<Vec<Vec2>> {
     let rise = arch.rise;
     let trim = Trim {
+        bend: arch.bend,
         centre,
         facing,
         size,
@@ -330,7 +359,9 @@ pub(crate) fn build(
         panel,
     };
     for k in 0..SEGMENTS {
-        trim.band(world, k);
+        for (a, b) in arch.bend.spans(sample(k, size), sample(k + 1, size)) {
+            trim.band(world, a, b);
+        }
     }
     let left = -size.x / 2.;
     let right = size.x / 2.;
@@ -448,6 +479,8 @@ mod tests {
             panel: "trim".into(),
             rail_width: None,
             frame_depth: None,
+            follow_profile: false,
+            bend: Default::default(),
         }
     }
 

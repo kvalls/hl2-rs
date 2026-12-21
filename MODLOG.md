@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-21 — Angle the three bay window columns along the brickwork
+
+- Agent/model — Codex (GPT-6 family, exact id not recorded). OpenCode muse-ember-1.1-free supplied the glass placement changes.
+- Changed — The optional arch setting `follow_profile` samples the exterior brush planes at the jambs and mullions. Interpolate depth across each column for the trim, glass, collision planes and bounds. The measured facade profile remains in the map file.
+- Why — A straight frame sat up to 8.26 units behind the brickwork. The measured wall turns asymmetrically. Sampling it directly keeps the new front edge 0.35 to 1.99 units inside, with each glass cell planar.
+- Tested — On macOS, 124 plugin tests passed and seven were ignored. Strict plugin Clippy, plugin selection, formatting and the map-only app check passed. Inspected four packaged views and broke bay_arch_0_glass_5 independently. The new test checks opposing slopes, glass bounds, collision and wall clearance.
+- Result — No protrusion in low or side views. Apple M1 Pro reloads took 5406 ms off-thread and 23.2 ms in game initially, 26109 ms and 22.5 ms under concurrent checks after closing the jamb edges.
+- Limits and next — Windows and matched timings **not tested**. A grey triangle remains visible on the sill after breakage. Investigate fragments separately.
+
 ## 2026-12-21 — Recess the station bay window into the curved brick wall
 
 - Agent/model — Codex (GPT-6 family, exact id not recorded).

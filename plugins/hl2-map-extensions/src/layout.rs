@@ -224,6 +224,10 @@ pub struct Arch {
     pub row_height: Option<f32>,
     pub rail_width: Option<f32>,
     pub frame_depth: Option<f32>,
+    #[serde(default)]
+    pub follow_profile: bool,
+    #[serde(skip)]
+    pub(crate) bend: crate::arch::Bend,
     pub panel: String,
 }
 

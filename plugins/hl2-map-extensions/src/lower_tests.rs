@@ -3,6 +3,7 @@
 use crate::{Catalog, format, lower, plan};
 
 const DESCRIPTORS: &[&str] = &[
+    r#"{ "id":"pane", "kind":"glass", "classname":"func_breakable", "material":"glass/pane", "thickness":0.4 }"#,
     r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "brick", "kind": "panel", "material": "brick/b", "thickness": 4, "repeat": 128 }"#,
     r#"{ "id": "tile", "kind": "panel", "material": "tile/t", "thickness": 2, "repeat": 64 }"#,
@@ -88,6 +89,46 @@ fn facade_openings_are_measured_from_the_street_on_every_side() {
         assert_eq!(f.placed[0].at, [edge + right * 24., 5.], "{facing}");
         assert_eq!((f.face - f.inner).abs(), 8., "{facing}");
     }
+}
+
+#[test]
+fn faceted_arch_keeps_glass_and_collision_on_the_same_three_planes() {
+    let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
+        "width":64,"height":128,"thickness":16,"profile":[[0,10],[20,1],[44,1],[64,6]],
+        "openings":[{"opening":"pane","width":60,"height":80,"x":2,"y":20,
+        "arch":{"panel":"w","rise":12,"frame_depth":2,"follow_profile":true},
+        "depth":1.4,"to":"a"}]}]"#;
+    let text = map("{}", facade, &format!("[{ROOM}]"));
+    let b = lowered(&text).unwrap();
+    let f = &b.facades[0];
+    let mut world = modkit_core::World::default();
+    let catalog = Catalog::parse(DESCRIPTORS).unwrap();
+    crate::placed::place(f, (f.face, f.inner), &catalog, &mut world, &mut Vec::new());
+    assert_eq!(world.brush_models.len(), 9);
+    for (i, model) in world.brush_models.iter().enumerate() {
+        let face = &model.surfaces[0];
+        let delta = face.vertices[1].position.x - face.vertices[0].position.x;
+        match i % 3 {
+            0 => assert!(delta < -2.),
+            1 => assert!(delta.abs() < 1e-4),
+            _ => assert!(delta > 5.),
+        }
+        for v in model.surfaces.iter().flat_map(|s| &s.vertices) {
+            assert!(v.position.cmpge(model.mins - 1e-4).all());
+            assert!(v.position.cmple(model.maxs + 1e-4).all());
+            for plane in &model.brushes[0].planes {
+                assert!(plane.normal.dot(v.position) <= plane.distance + 1e-4);
+            }
+        }
+    }
+    for v in world.surfaces.iter().flat_map(|s| &s.vertices) {
+        assert!(
+            f.profile
+                .iter()
+                .all(|p| p.normal.dot(v.position) < p.distance)
+        );
+    }
+    assert!(error(&text.replace("1.4", "0.9")).contains("outside the wall profile"));
 }
 
 #[test]

@@ -8,8 +8,10 @@ entity through live swaps. Use the baked result instead of the original map
 sample and duplicate model lights. Check a relit prop and the station bathroom,
 sauna and attic ladder in a separate game.
 
-Bay window. Keep a straight sash behind all exterior facets. Clip the reveal
-to the surveyed wall profile and use one row spacing for bars and glass.
+Bay window. Sample the surveyed brush planes at jambs and mullions. Interpolate
+between joints for three planar glass columns. Use the same depth offsets for
+collision, arch segments, rails and glass. Verify both sides and a broken pane.
+Clip the reveal to the surveyed wall profile and use one row spacing for bars and glass.
 Check clearance, the view from below and a broken pane from inside.
 
 Bay room. Use the installed wall facets to orient the opening. A convex

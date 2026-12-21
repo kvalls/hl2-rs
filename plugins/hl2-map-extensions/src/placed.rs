@@ -134,7 +134,7 @@ pub(crate) fn place_opening(
                 add_cell(
                     glass,
                     (&format!("{name}_glass_{n}"), origin, cell),
-                    None,
+                    arch.bend.segment(cell[0].x, cell[1].x),
                     frame,
                     world,
                 );
@@ -222,21 +222,22 @@ pub(crate) fn add_pane(
 }
 
 /// A pane of a convex outline `cell` (in the opening's plane, from `origin`) as a brush model
-/// of its own, both faces showing the glass once across, and its entity, attached to `parent`.
+/// of its own, both faces showing the glass once across, and its entity.
 fn add_cell(
     kit: &GlassKit,
     (name, origin, cell): (&str, Vec3, &[Vec2]),
-    parent: Option<&str>,
+    slope: crate::arch::Slope,
     frame: &Frame,
     world: &mut World,
 ) {
     let (a, b) = frame.facing.tangents();
     let half = kit.thickness / 2.;
-    let Some(brush) =
+    let Some(mut brush) =
         crate::geometry::polygon_brush(cell, (-half, half), frame.facing, Vec3::ZERO, WINDOW)
     else {
         return;
     };
+    slope.brush(&mut brush, frame.facing, Vec3::ZERO);
     let rect = Rect {
         min: cell.iter().copied().reduce(Vec2::min).unwrap_or_default(),
         max: cell.iter().copied().reduce(Vec2::max).unwrap_or_default(),
@@ -261,6 +262,7 @@ fn add_cell(
             });
             let mut face = polygon_face(&kit.material, corners.collect(), normal);
             span(&mut face, frame.facing, rect, [Vec2::ZERO, Vec2::ONE]);
+            slope.surface(&mut face, frame.facing, Vec3::ZERO);
             face
         })
         .collect();
@@ -268,18 +270,21 @@ fn add_cell(
     let mut bounds_max = Vec3::ZERO;
     (bounds_min[a], bounds_max[a]) = (rect.min.x, rect.max.x);
     (bounds_min[b], bounds_max[b]) = (rect.min.y, rect.max.y);
-    (bounds_min[frame.facing.axis], bounds_max[frame.facing.axis]) = (-half, half);
+    let slope_min = slope.offset(rect.min.x);
+    let slope_max = slope.offset(rect.max.x);
+    (bounds_min[frame.facing.axis], bounds_max[frame.facing.axis]) = (
+        slope_min.min(slope_max) - half,
+        slope_min.max(slope_max) + half,
+    );
     let bounds = Aabb {
         min: bounds_min,
         max: bounds_max,
     };
-    let mut keyvalues = kit.keyvalues.clone();
-    keyvalues.extend(parent.map(|p| ("parentname".to_owned(), p.to_owned())));
     spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, vec![brush], bounds),
-        &keyvalues,
+        &kit.keyvalues,
     );
 }
 
