@@ -22,7 +22,7 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::{CurrentView, PendingCommandBuffers, RenderDevice};
 use bevy::render::texture::GpuImage;
 use bevy::render::view::ViewTarget;
-use bevy::render::{RenderApp, RenderStartup};
+use bevy::render::{RenderApp, RenderStartup, init_gpu_resource};
 use hl2_bevy::canvas_renderer::hud_pass::Hud2d;
 use hl2_bevy::video::{GameFrame, HudCamera};
 use std::sync::Arc;
@@ -183,8 +183,15 @@ pub(super) fn install(app: &mut App) {
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
     };
+    // Bevy leaves the creation of the pipelines unordered in this schedule, so without the second
+    // `after` any other startup system (`--profile` adds some) may put `prepare_blit` before it.
     render
-        .add_systems(RenderStartup, prepare_blit.after(init_blit_pipeline))
+        .add_systems(
+            RenderStartup,
+            prepare_blit
+                .after(init_blit_pipeline)
+                .after(init_gpu_resource::<SpecializedRenderPipelines<BlitPipeline>>),
+        )
         .add_schedule(Schedule::new(PicturedHud))
         .add_systems(PicturedHud, draw_and_copy);
 }
@@ -278,7 +285,33 @@ fn copy_frame(world: &mut World, view: Entity, copy: &Copy) {
 
 #[cfg(test)]
 mod tests {
-    use super::rgb;
+    use super::*;
+    use bevy::app::SubApp;
+    use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, Schedules};
+
+    /// Needs no graphics card: the schedule is built, not run. The build fails when the order of
+    /// two systems that share data is left to chance.
+    #[test]
+    fn the_blit_is_prepared_after_everything_it_reads() {
+        let mut app = App::new();
+        app.insert_sub_app(RenderApp, SubApp::new());
+        install(&mut app);
+        let render = app.sub_app_mut(RenderApp);
+        // What Bevy's `BlitPlugin` adds, the pipelines last as nothing there prevents.
+        let pipelines = init_gpu_resource::<SpecializedRenderPipelines<BlitPipeline>>;
+        render.add_systems(RenderStartup, (init_blit_pipeline, pipelines).chain());
+        let world = render.world_mut();
+        let mut startup = (world.resource_mut::<Schedules>())
+            .remove(RenderStartup)
+            .expect("render startup");
+        startup.set_build_settings(ScheduleBuildSettings {
+            ambiguity_detection: LogLevel::Error,
+            ..Default::default()
+        });
+        if let Err(error) = startup.initialize(world) {
+            panic!("the order of the render startup is left to chance: {error:?}");
+        }
+    }
 
     #[test]
     fn padding_and_alpha_are_left_out() {

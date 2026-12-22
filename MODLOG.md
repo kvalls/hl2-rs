@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-22 — `--profile` starts again in builds with the debug tools
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Fixed — A build with `hl2-debug` stopped at startup with exit code 101 when
+  `--profile` was given, hidden (`--background`) or in a window. The plugin prepares
+  the pipeline that copies message pictures once at render startup, and that needs a
+  resource Bevy creates in the same schedule without any order. It now runs after it.
+- Why — Without `--profile` the order happened to be right; the systems `--profile`
+  adds changed it. The profiler itself was not at fault.
+- Tested how — macOS, Apple M1 Pro. The backtrace named the system. A new test
+  builds the render startup schedule and fails when the order is left to chance; it
+  needs no graphics card, and it fails without the fix. Packaged game, muted,
+  d1_trainstation_02 with `--profile`: hidden for 60 and 600 frames, in a window for
+  400. The full local validation.
+- Result — All three runs exit with 0 and their reports hold CPU stage timings (40
+  stages hidden, 35 in a window). The build from before stops in both modes. The other
+  render startup systems of the game and its plugins were read: none has this fault.
+- Still broken or not tested — Other work ran beside these runs, so their times are
+  not measurements. A lost and recovered graphics device, which runs the same schedule
+  again, and Windows are **not tested**.
+- Next — Without `--profile` a hidden run waits for 60 frames a second even with
+  `--uncapped`; measure with `--profile`.
+
 ## 2026-12-22 — A look of its own for every material a map file places
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
