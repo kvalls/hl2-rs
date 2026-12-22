@@ -11,6 +11,8 @@ const DESCRIPTORS: &[&str] = &[
     r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "s", "kind": "panel", "material": "stone/side", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "s" }"#,
+    r#"{ "id": "arched", "kind": "window", "shape": { "arch": { "rise": 12 } }, "glass": "g",
+        "frame": { "panel": "w", "width": 1.5, "depth": 2 }, "grid": { "columns": 3, "rows": 3 } }"#,
     r#"{ "id": "hole", "kind": "opening", "width": 64, "height": 80 }"#,
     r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
 ];
@@ -61,8 +63,7 @@ fn blocked(world: &World, from: Vec3, to: Vec3) -> bool {
     hit.fraction < 1. || hit.start_solid
 }
 
-const ARCH: &str = r#""opening": "g", "width": 64, "height": 80, "depth": 4,
-    "arch": { "rise": 12, "frame_depth": 2, "panel": "w" }"#;
+const ARCH: &str = r#""opening": "arched", "width": 64, "height": 80, "depth": 4"#;
 
 /// The sides of a hole end where the round wall is, the wall is whole around the hole and gone
 /// in it, and what is solid is just the same.

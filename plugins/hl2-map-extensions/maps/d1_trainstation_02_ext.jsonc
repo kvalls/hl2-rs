@@ -47,7 +47,7 @@
             // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
             // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
             // "hinge" and "turn", the edge a door or window
-            // turns about and how far, and "windows", the glass in it.
+            // turns about and how far, "glass", that of a window, and "windows", the panes in a door.
             {
               "opening": "door.hinged", 
               "x": 44, "y": 64, "width": 40, "height": 111, "depth": 2.25,
@@ -69,15 +69,9 @@
             },
             {
               // As the window painted there, its bars with the paint of the original.
-              "opening": "window.tilting.station.sash", 
-              "x": 44, "y": 199.5, "width": 40, "height": 103.5, "depth": 5, 
-              "to": "front",
-              "windows": [
-                { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
-                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
-                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6 },
-                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
-              ]
+              "opening": "window.tilting.station",
+              "x": 44, "y": 199.5, "depth": 5,
+              "to": "front"
             },
             { 
               "opening": "glass.window", 
@@ -95,22 +89,17 @@
           // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
           "openings": [
             { 
-              "opening": "window.tilting.narrow.sash", 
+              "opening": "window.tilting.narrow",
               "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, 
               "turn": 10, 
               "to": "side2" 
             },
             {
               // As the window painted there, in frosted glass, its bars with the paint of the original.
-              "opening": "window.tilting.station.sash", 
-              "x": 44, "y": 7.5, "width": 40, "height": 103.5, "depth": 5, 
+              "opening": "window.tilting.station",
+              "x": 44, "y": 7.5, "depth": 5,
               "to": "bathroom",
-              "windows": [
-                { "x": 2, "y": 2, "width": 15.4, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
-                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4, "glass": "glass.frosted", "angle": 90 },
-                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6, "glass": "glass.frosted", "angle": 90 },
-                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6, "glass": "glass.frosted", "angle": 90 }
-              ]
+              "glass": "glass.frosted", "angle": 90
             }
           ]
         },
@@ -124,15 +113,9 @@
           "openings": [
             {
               // As the window painted there, its bars with the paint of the original.
-              "opening": "window.tilting.station.sash", 
-              "x": 44, "y": 135.5, "width": 40, "height": 103.5, "depth": 5, 
-              "to": "side2",
-              "windows": [
-                { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
-                { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
-                { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6 },
-                { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
-              ]
+              "opening": "window.tilting.station",
+              "x": 44, "y": 135.5, "depth": 5,
+              "to": "side2"
             }
           ]
         },
@@ -288,10 +271,7 @@
         "profile": [[2.349,15.928], [37.27,1.845], [74.926,1.492], [109.429,16.041]],
         "width": 112, "height": 128,
         "openings": [
-          { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
-            "depth": 1.35, "to": "bay_room",
-            "arch": { "rise": 12, "row_height": 31.6,
-                      "rail_width": 1, "frame_depth": 2, "panel": "trim.painted" } }
+          { "opening": "window.arched", "x": 19, "y": 32, "width": 61, "depth": 1.35, "to": "bay_room" }
         ]
       }],
       "storeys": [{
@@ -320,10 +300,7 @@
         "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
         "width": 132, "height": 128, "thickness": 24,
         "openings": [
-          { "opening": "glass.window", "x": 50, "y": 32, "width": 64, "height": 80,
-            "depth": 1.35, "to": "window_room",
-            "arch": { "rise": 12, "row_height": 31.6,
-                      "rail_width": 1, "frame_depth": 2, "panel": "trim.painted" } }
+          { "opening": "window.arched", "x": 50, "y": 32, "depth": 1.35, "to": "window_room" }
         ]
       }, {
         // The stair runs inside the vestibule. Its top step is the full landing.
@@ -442,7 +419,11 @@
     door.sliding       48 x 108    any size               "slide": "left" ("right", "up", "down")
     door.hinged        48 x 108    any size               "hinge": "left", "turn": 90
     window.wood        56 x 64     fixed (a model)
-    window.tilting     56 x 64     each over 16           "hinge": "bottom", "turn": 15
+    window.tilting     56 x 64     each over 16           "hinge": "bottom", "turn": 15, "glass", "angle"
+    window.tilting.station  40 x 103.5  must fit its panes "hinge": "bottom", "turn": 15, "glass", "angle"
+                       (the window painted on the station's facade: its bars fit at x 44, y 7.5)
+    window.arched      64 x 80     must fit the top row   "glass", "angle"
+                       (fixed; 3 x 3 panes under an arch that rises 12)
     Parts that fill the size you give them:
     glass.window                 none        both required
     glass.frosted                none        both required
@@ -451,34 +432,61 @@
     door.square                  none        both required          two leaves sharing one picture
     Set "paired" on a solid rotating leaf descriptor to split its width and picture
     equally between outer hinges. List a single opening without a hinge override.
-    window.tilting.sash          none        both required, over 16 "hinge": "bottom", "turn": 15
-    window.tilting.narrow.sash   none        both required, over 10 "hinge": "bottom", "turn": 15
-    window.tilting.station.sash  none        both required, over 6  "hinge": "bottom", "turn": 15
-                                 (the window painted on the station's facade: its bars fit 40 x 103.5 at x 44, y 7.5)
+    window.tilting.narrow        none        both required, over 10 "hinge": "bottom", "turn": 15, "glass", "angle"
     Keys of every opening:
       "x"       required; its left edge, as seen from the side that lists it
       "y"       0; its bottom edge
       "depth"   halfway through what is there of the wall; how far in the middle of the door or window is,
-                from the flat plane of the facade, or for glass.window and glass.frosted from the wall itself
+                from the flat plane of the facade, or for what is fixed (glass.window, glass.frosted, window.arched)
+                from the wall itself
                 (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2;
-                an arched window's frame does too; a passage has none)
+                a fixed window's frame does too; a passage has none)
       "to"      required; the "room_id" behind it
     Keys of what turns (door.hinged, window.tilting and their parts):
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90
       "opens"   "in"; which way: "in" to the room that lists it (on a facade, the room behind it), "out" the other way, or "both", away from whoever opens it
-      "arch"    none; a fixed arched window: { "rise": required, "panel": required }: the hole's top
-                follows an arch `rise` high over the middle, with a frame of the panel's trim and
-                3 x 3 panes whose upper row follows it (a glass opening, with no leaf). In a wall
-                that bends, the frame bends at its two upright bars, so every pane is flat
-                Optional "row_height" spaces the two rails from the sill (default height / 3).
-                "rail_width" defaults to 1.5 and "frame_depth" to 4.
-    Keys of what slides or turns:
-      "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
-                 (default: none in a door, one pane in a tilting window)
-                 "x", "y"   its bottom left corner, from that of the door or sash (inside its frame)
-                 "glass"    "glass.window" (clear) or "glass.frosted"
-                 "angle"    0; how far its pattern is turned, in degrees clockwise
+    Keys of windows (window.tilting, .narrow, .station and window.arched):
+      "glass"   that of the window: "glass.window" (clear); "glass.frosted", or a glass descriptor of your own
+      "angle"   0; how far the pattern of the glass is turned, in degrees clockwise
+                Both are for all its panes but those that name their own in the descriptor.
+    Keys of doors that slide or turn:
+      "windows"  none; a list of { "x", "y", "width", "height", "glass", "angle" }
+                 "x", "y"   its bottom left corner, from that of the door, inside it
+                 "glass"    "glass.window"
+                 "angle"    0
+    Add these two descriptors in entities/windows.json for a window with one red pane:
+      { "id": "glass.red", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
+        "material": { "base": "models/props_c17/frostedglass_01a", "tint": [255, 40, 40] },
+        "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" } },
+      { "id": "window.shop", "kind": "window", "width": 60, "height": 90, "shape": { "arch": { "rise": 14 } },
+        "glass": "glass.window", "frame": { "panel": "trim.wood", "width": 2, "depth": 3 },
+        "grid": { "columns": 2, "rows": 4, "panes": [{ "column": 1, "row": 1, "glass": "glass.red" }] } }
+      "width", "height"  none; its size where a map file gives none
+      "shape"    "rectangle"; or { "arch": { "rise": required } }: its top and that of its hole follow an arch
+                 that high over the middle. An arched window is fixed.
+      "glass"    required
+      "angle"    0
+      "frame"    none, a bare pane; { "panel": required, "width": required, "depth": required }: bars around the
+                 panes and between them. In a wall that bends a fixed frame bends at its bars, so every pane is flat
+      "grid"     none, one pane; { "columns", "rows": required }, whatever its size
+                 "bar"         the frame's width; that of the upright bars between the panes
+                 "rail"        "bar"; that of the level ones
+                 "row_height"  equal rows; from the foot of the frame to the middle of the first rail, and on
+                 "panes"       none; [{ "column": from the left as you face it, "row": from the bottom, "glass", "angle" }]
+      "panes"    instead of a grid, a nonempty list as "windows" of a door, from the corner of the frame. They keep their
+                 size and place when the window gets another size
+      "picture"  none; what the front and back of the frame show, stretched over the window
+      "motion"   "fixed"; { "turn": { "hinge": required, "degrees": required, "opens": "in" } } or { "slide": "left" }
+      "casing"   none; of one that turns: { "panel", "width", "depth", "stop" }, all required: the fixed frame around it,
+                 with a stop that far over its edges. A positive stop needs a casing deeper than the frame.
+                 Panes then count from the frame inside it.
+      "keyvalues" none; of the door it moves as: "speed", "wait", "spawnflags"
+      "use": "tilting" inherits a bottom hinge, casing and door keys. For fixed or sliding windows start
+      with "kind": "window" instead. A fixed window takes its entity keys from its glass.
+    Doors and windows are named "<facade_id>_<number in its openings>" on a facade and "<building_id>_door_<storey>_<number>"
+    between rooms, all from 0. Their panes add "_glass", with "_0", "_1"... if there are more: in the order of "panes" or
+    "windows", or in a grid from the bottom row up, along each to the higher x or y of the building.
     Stairs up to an opening of a facade:
       "stairs"   none; { "side", "riser", "tread": materials, required, ... }: steps along the wall from the
                  foot of the facade (the z of its "corner") to the opening's "y"

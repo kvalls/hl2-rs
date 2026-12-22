@@ -58,15 +58,28 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | a lamp | `fixtures` of a wall or ceiling |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
+| a window's panes, bars, shape or motion | its descriptor in `entities/windows.json`; its size and glass where it is placed |
 | model, material, light or speed | its entry in `entities/interiors.json` or `entities/<name>.json` |
 
-Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, and to fill a given size `window.tilting.sash`, `window.tilting.narrow.sash`, `window.tilting.station.sash`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
+Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, `window.tilting.station`, `window.arched`, and to fill a given size `window.tilting.narrow`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
 
 ## Recipes
 
 ```jsonc
 // A window in a facade, 34 x 97 at 47 from the left and 138 up, that tilts 10 degrees into the room:
-{ "opening": "window.tilting.narrow.sash", "x": 47, "y": 138, "width": 34, "height": 97, "depth": 5, "turn": 10, "to": "side2" }
+{ "opening": "window.tilting.narrow", "x": 47, "y": 138, "width": 34, "height": 97, "depth": 5, "turn": 10, "to": "side2" }
+// The same design in frosted glass, its pattern turned:
+{ "opening": "window.tilting.station", "x": 44, "y": 7.5, "depth": 5, "glass": "glass.frosted", "angle": 90, "to": "bathroom" }
+// Another design: descriptors in entities/windows.json, placed as "opening": "window.shop". 2 columns by 4 rows
+// under an arch, the pane at the bottom left (as you face it) in red glass. Without "shape" it is a rectangle:
+{ "id": "glass.red", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
+  "material": { "base": "models/props_c17/frostedglass_01a", "tint": [255, 40, 40] },
+  "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" } },
+{ "id": "window.shop", "kind": "window", "width": 60, "height": 90, "shape": { "arch": { "rise": 14 } }, "glass": "glass.window",
+  "frame": { "panel": "trim.wood", "width": 2, "depth": 3 },
+  "grid": { "columns": 2, "rows": 4, "panes": [{ "column": 1, "row": 1, "glass": "glass.red" }] } },
+// One that tilts, all of it in that glass:
+{ "id": "window.tilting.red", "use": "tilting", "width": 40, "height": 60, "glass": "glass.red" }
 // A door that opens away from whoever uses it:
 { "opening": "door.hinged", "x": 44, "y": 64, "to": "hall", "hinge": "left", "opens": "both" }
 // A room; its wall towards the facade stands where the facade ends, whatever min and max say:
@@ -75,7 +88,7 @@ Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; window
 { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "concrete/concretefloor019a" }
 ```
 
-Colour, opacity, reflection or light of its own for one place: a material may be written as a look wherever one is named, `{ "base": "wood/wooddoor015a", "tint": [160, 60, 50], "opacity": 1, "gloss": 0.2, "glow": 0 }`, with only the keys that change. For one window among others, make a glass descriptor with that material and name it in the window. In a command: `wood/wooddoor015a?tint=160,60,50`.
+Colour, opacity, reflection or light of its own for one place: a material may be written as a look wherever one is named, `{ "base": "wood/wooddoor015a", "tint": [160, 60, 50], "opacity": 1, "gloss": 0.2, "glow": 0 }`, with only the keys that change. For glass, make a `glass` descriptor with that material and name it as the `glass` of the window, of one pane of its grid, or of one of a door's `windows`. In a command: `wood/wooddoor015a?tint=160,60,50`.
 
 A new facade: `--see x,y,z,yaw,pitch --do "setpos ..." --do "setang ..." --do "map_ext wall"` in front of the wall measures it and prints a building to paste (`setpos` takes the feet, 64 under the eye).
 

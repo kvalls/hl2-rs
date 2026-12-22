@@ -252,7 +252,7 @@ fn a_leaf_in_a_facade_slides_as_seen_from_the_street() {
 /// A leaf listed with a size fills its opening at that size, and the wall keeps its material.
 #[test]
 fn a_leaf_takes_the_size_the_file_gives() {
-    let window = r#"{ "opening": "window.tilting.narrow.sash", "x": 32, "y": 16, "width": 64, "height": 96, "to": "a" }"#;
+    let window = r#"{ "opening": "window.tilting.narrow", "x": 32, "y": 16, "width": 64, "height": 96, "to": "a" }"#;
     let rooms = r#"[{ "room_id": "a", "min": [-216, 100], "max": [-16, 300] }]"#;
     let map = |opening: &str| facade(opening, 128, rooms).replace("[0, 0, 0]", "[0, 128, 0]");
     let mut world = World::default();
@@ -283,7 +283,7 @@ fn a_leaf_takes_the_size_the_file_gives() {
             Err(e) => e,
         }
     };
-    let e = refused("window.tilting.narrow.sash", "nope");
+    let e = refused("window.tilting.narrow", "nope");
     assert!(
         e.contains("b/facades/f/openings/0: unknown opening nope"),
         "{e}"
@@ -292,7 +292,7 @@ fn a_leaf_takes_the_size_the_file_gives() {
     assert!(e.contains("needs a width and a height"), "{e}");
     let e = refused(r#""width": 64"#, r#""width": 8"#);
     assert!(e.contains("does not fit 8 by 96"), "{e}");
-    let e = refused("window.tilting.narrow.sash", "door.plain");
+    let e = refused("window.tilting.narrow", "door.plain");
     assert!(
         e.contains("models, which keep their size: 48 wide and 108 high"),
         "{e}"
@@ -652,7 +652,6 @@ fn a_leaf_takes_only_what_fits_it() {
     };
     let windows = |list: &str| format!(r#""windows": [{list}]"#);
     assert!(parse("door.hinged", r#""turn": 45, "hinge": "top""#).is_ok());
-    assert!(parse("window.tilting", r#""windows": []"#).is_ok());
     assert!(parse("door.sliding", &windows(&window(10., 20., ""))).is_ok());
     let two = format!("{}, {}", window(10., 20., ""), window(25., 10., ""));
     for (opening, key, expected) in [
@@ -679,6 +678,14 @@ fn a_leaf_takes_only_what_fits_it() {
             &windows(&window(10., 20., "")),
             "has no leaf to put a window in",
         ),
+        ("window.tilting", r#""windows": []"#, "has panes of its own"),
+        (
+            "door.hinged",
+            r#""glass": "glass.frosted""#,
+            "is not a window",
+        ),
+        ("door.plain", r#""angle": 90"#, "is not a window"),
+        ("window.tilting", r#""glass": "nope""#, "unknown glass nope"),
         (
             "door.hinged",
             &windows(&window(30., 20., "")),

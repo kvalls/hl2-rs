@@ -179,6 +179,27 @@ fn owned_plaza_facade_is_found_and_cut() {
         "reveals and room missing"
     );
     assert_eq!(world.brushes.len(), world.brush_side_materials.len());
+    // Map commands address these individual panes by name, including bay_arch_0_glass_5.
+    for (opening, count) in [
+        ("bay_arch_0", 9),
+        ("square_arch_0", 9),
+        ("main_1", 4),
+        ("side_1", 4),
+        ("side_left_0", 4),
+    ] {
+        let prefix = format!("{opening}_glass_");
+        let panes: Vec<_> = world
+            .entities
+            .iter()
+            .filter(|e| e.get("targetname").is_some_and(|n| n.starts_with(&prefix)))
+            .collect();
+        assert_eq!(panes.len(), count, "{opening}");
+        for (i, pane) in panes.iter().enumerate() {
+            assert_eq!(pane.get("targetname").unwrap(), format!("{prefix}{i}"));
+            assert_eq!(pane.class(), "func_breakable");
+            assert_eq!(pane.get("parentname"), (count == 4).then_some(opening));
+        }
+    }
 }
 
 /// The bounds of a model's surfaces in its idle pose, as drawn.

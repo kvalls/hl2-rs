@@ -2,6 +2,7 @@
 //! files (`maps/<map>_ext.jsonc`). Descriptors name installed materials and sizes only, never assets.
 
 use crate::geometry::{self, Aabb, Facing, Rect};
+pub use crate::window::{Pane, WindowKit};
 use glam::{Vec2, Vec3};
 use hl2_map_edit::brush::Texture;
 use modkit_core::Surface;
@@ -20,9 +21,11 @@ pub enum Descriptor {
     Opening(Opening),
     /// An entity placed with an opening, such as a door: class, keys and where it sits.
     Entity(EntityKit),
-    /// A breakable pane filling an opening.
+    /// A window: its shape, frame, panes, glass and motion.
+    Window(WindowKit),
+    /// The glass of a pane, which breaks; alone it fills an opening.
     Glass(GlassKit),
-    /// A moving leaf filling an opening: a sliding or hinged door, a tilting window.
+    /// A moving leaf filling an opening: a sliding or hinged door.
     Leaf(LeafKit),
     /// A fitting placed on a room surface: entities (a lamp model) and the light it gives.
     Fixture(Fixture),
@@ -115,7 +118,7 @@ pub struct Opening {
 
 /// A moving leaf: a brush model `thickness` deep, the size of its opening, spawned as
 /// `classname` with `keyvalues` and those of its `motion`. Its faces show `picture`, or the `edge`
-/// panel as its edges do, around its `pane` if it has one.
+/// panel as its edges do, around its `windows`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeafKit {
@@ -129,10 +132,11 @@ pub struct LeafKit {
     pub edge: String,
     #[serde(default)]
     pub picture: Option<Picture>,
+    /// The panes in it, unless a map file lists others.
     #[serde(default)]
-    pub pane: Option<Pane>,
-    /// The fixed frame a turning leaf sits in; the leaf fills what it leaves of the opening.
-    #[serde(default)]
+    pub windows: Vec<Pane>,
+    /// The fixed frame a window that turns sits in; it fills what that leaves of the opening.
+    #[serde(skip)]
     pub casing: Option<Casing>,
     pub motion: Motion,
     #[serde(default)]
@@ -184,29 +188,6 @@ pub struct Casing {
     pub width: f32,
     pub depth: f32,
     pub stop: f32,
-}
-
-/// A `glass` descriptor set in a frame `frame` units wide, as a breakable pane that moves with it.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Pane {
-    pub glass: String,
-    pub frame: f32,
-}
-
-/// A pane a map file puts in a leaf: its bottom left corner from the leaf's, as seen from where
-/// the opening is listed, its size, and its `glass` descriptor (that of the leaf's own if unset).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Window {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub glass: Option<String>,
-    /// How far its texture is turned, in degrees clockwise as seen from there.
-    #[serde(default)]
-    pub angle: f32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -401,6 +382,7 @@ impl Descriptor {
             Self::Room(r) => &r.id,
             Self::Opening(o) => &o.id,
             Self::Entity(e) => &e.id,
+            Self::Window(w) => &w.id,
             Self::Glass(g) => &g.id,
             Self::Leaf(l) => &l.id,
             Self::Fixture(f) => &f.id,

@@ -1,5 +1,22 @@
 # STATUS
 
+Window templates (2026-12-22, based on `8f82bc61`). The packaged macOS
+build uses the shared designs in the map extensions plugin. Old custom
+maps should drop the `.sash` suffix, move inline `arch` settings into a
+window descriptor and use `panes` there. A door still takes `windows`.
+See the station file's REFERENCE for a 2 by 4 arch with one tinted pane.
+
+With d1_trainstation_02 and `map_ext builtin`, use `setpos -1190 -1322 71`
+and `setang 0 11 0` in noclip. Checked that `ent_fire bay_arch_0_glass_5 Break`
+removes just the middle-left pane and `map_ext reload` restores it. The first
+capture saved a PNG but timed out waiting for a log message with
+`RUST_LOG=warn`. Unsetting it for the checker fixed the wait. A 103-line
+test failed the architecture check and was split by error type. The guide
+check assumed a file per window and now reads ids from catalogs too. Run
+`cargo test --locked -p hl2-map-extensions -- --ignored` for eight installed
+checks including station pane names. Next eligible work includes handles
+(map extensions task 7). Windows and interactive play **not tested**.
+
 Material looks (2026-12-22). A map file may give a material its own tint,
 opacity, gloss and glow for one place (docs/DESIGN.md "Material looks"). The TV
 and the window glass have theirs in the plugin's entities/. Try

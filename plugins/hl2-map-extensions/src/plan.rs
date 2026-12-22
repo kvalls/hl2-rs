@@ -2,7 +2,8 @@
 //! each room's panels resolved through the style cascade and every opening, fixture and link
 //! placed in world coordinates.
 
-use crate::format::{Hinge, Opening, Slide, Window};
+use crate::contents::Contents;
+use crate::format::{Hinge, Slide};
 use crate::geometry::{Facing, Rect};
 use crate::wall::sides::{Hole, Line, Wall};
 use glam::Vec2;
@@ -71,7 +72,7 @@ impl Panels {
     }
 }
 
-/// An `Opening` descriptor between two rooms of a storey that face each other across one wall
+/// An opening between two rooms of a storey that face each other across one wall
 /// gap. Its entities face the first room.
 pub struct InteriorDoor {
     /// Its path in the layout tree, for the brushes it makes.
@@ -101,11 +102,11 @@ impl InteriorDoor {
     }
 }
 
-/// An `Opening` descriptor placed in a wall: `at` is the centre along the first tangent axis
+/// What stands in an opening placed in a wall: `at` is the centre along the first tangent axis
 /// and the sill along the second (for a wall facing x or y: horizontal centre, bottom height).
 #[derive(Clone, Debug)]
 pub struct PlacedOpening {
-    pub opening: Opening,
+    pub opening: Contents,
     pub at: [f32; 2],
     pub choices: Choices,
     /// The room behind it, if it is in a facade.
@@ -126,7 +127,7 @@ impl PlacedOpening {
                 min,
                 max: min + Vec2::new(width, height),
             },
-            rise: self.choices.arch.as_ref().map(|a| a.rise),
+            rise: self.opening.rise,
         }
     }
 }
@@ -134,14 +135,12 @@ impl PlacedOpening {
 /// What the file may settle for one opening.
 #[derive(Clone, Debug, Default)]
 pub struct Choices {
-    pub arch: Option<crate::layout::Arch>,
-    /// Which way its leaf slides, or how far it turns in degrees and about which edge, and the
-    /// glass in it, if not the descriptor's.
+    /// Which way its leaf slides, or how far it turns in degrees and about which edge, if not as
+    /// the descriptor says.
     pub slide: Option<Slide>,
     pub turn: Option<f32>,
     pub hinge: Option<Hinge>,
     pub opens: Option<crate::format::Opens>,
-    pub windows: Option<Vec<Window>>,
 }
 
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's

@@ -9,6 +9,7 @@
 mod angled;
 mod arch;
 mod bake;
+mod bars;
 mod beam;
 #[cfg(feature = "bevy")]
 pub mod bevy;
@@ -16,6 +17,7 @@ pub mod brush_commands;
 mod building;
 pub mod command;
 mod compose;
+mod contents;
 mod edits;
 mod fixtures;
 pub mod format;
@@ -58,10 +60,13 @@ mod templates;
 mod tests;
 mod variants;
 mod wall;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 use format::{
-    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Motion, Opening,
-    Panel, RoomKit, StairsKit,
+    Descriptor, EntityKit, Fixture, GlassKit, LadderKit, LeafKit, MapExtension, Opening, Panel,
+    RoomKit, StairsKit, WindowKit,
 };
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
@@ -99,10 +104,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/door.sliding.leaf.json"),
     include_str!("../entities/door.hinged.json"),
     include_str!("../entities/door.hinged.leaf.json"),
-    include_str!("../entities/window.tilting.json"),
-    include_str!("../entities/window.tilting.sash.json"),
-    include_str!("../entities/window.tilting.narrow.sash.json"),
-    include_str!("../entities/window.tilting.station.sash.json"),
+    include_str!("../entities/windows.json"),
     include_str!("../entities/trim.metal.json"),
     include_str!("../entities/trim.wood.json"),
     include_str!("../entities/trim.painted.json"),
@@ -167,12 +169,10 @@ impl Catalog {
             Descriptor::Leaf(l) => {
                 panel(&l.edge)?;
                 l.picture.iter().try_for_each(|p| p.check())?;
-                l.casing.iter().try_for_each(|c| panel(&c.panel))?;
-                match (&l.casing, l.motion) {
-                    (Some(_), Motion::Slide(_)) => Err("slides, so it takes no casing".to_owned()),
-                    _ => Ok(()),
-                }
+                let mut glass = l.windows.iter().filter_map(|w| w.glass.as_ref());
+                glass.try_for_each(|id| known(self.glass(id).is_some(), "glass", id))
             }
+            Descriptor::Window(w) => w.check(self),
             Descriptor::Panel(_) | Descriptor::Entity(_) | Descriptor::Glass(_) => Ok(()),
         }
     }
@@ -191,6 +191,12 @@ impl Catalog {
     pub fn fixture(&self, id: &str) -> Option<&Fixture> {
         match self.descriptors.get(id)? {
             Descriptor::Fixture(f) => Some(f),
+            _ => None,
+        }
+    }
+    pub fn window(&self, id: &str) -> Option<&WindowKit> {
+        match self.descriptors.get(id)? {
+            Descriptor::Window(w) => Some(w),
             _ => None,
         }
     }

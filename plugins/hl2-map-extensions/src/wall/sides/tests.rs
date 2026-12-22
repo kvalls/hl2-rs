@@ -1,15 +1,17 @@
 use super::{Filling, Hole, Line, Wall};
 use crate::arch;
+use crate::bars::Bars;
 use crate::format::Panel;
 use crate::geometry::{Facing, Rect};
-use crate::layout::Arch;
+use crate::window::{Grid, knots};
 use glam::{Vec2, Vec3};
 use hl2_map_edit::polygon;
-use modkit_core::{Brush, World};
+use modkit_core::Brush;
 
 /// The opening stands far from the map's origin, where a leaning plane shows rounding.
 const MIN: Vec2 = Vec2::new(-2005., 1503.);
 const SIZE: Vec2 = Vec2::new(64., 80.);
+const RISE: f32 = 12.;
 const FACE: f32 = 700.;
 
 /// Depths along a wall: flat, slanted, out, in, and both ways.
@@ -56,11 +58,11 @@ fn walls() -> impl Iterator<Item = Wall> {
     })
 }
 
-fn window() -> Arch {
-    serde_json::from_str(
-        r#"{ "rise": 12, "row_height": 31.6, "rail_width": 1, "frame_depth": 2, "panel": "w" }"#,
-    )
-    .unwrap()
+/// Those of a window of three by three panes under an arch.
+fn panes() -> Vec<Vec<Vec2>> {
+    let text = r#"{ "columns": 3, "rows": 3, "rail": 1, "row_height": 31.6 }"#;
+    let grid: Grid = serde_json::from_str(text).unwrap();
+    grid.panes(SIZE, Some(RISE), 1.5)
 }
 
 fn vertices(brush: &Brush) -> Vec<Vec3> {
@@ -137,11 +139,10 @@ fn the_volume_of_a_hole_is_convex_and_goes_past_both_sides() {
 /// What is refused is what comes out of the wall anywhere, and nothing else.
 #[test]
 fn what_stands_in_a_wall_comes_out_of_neither_side() {
-    let arch = window();
+    let panes = panes();
+    let views: Vec<&[Vec2]> = panes.iter().map(Vec::as_slice).collect();
     for wall in walls() {
-        let follows = wall
-            .front
-            .chords(|run| arch::knots(area(), Some(&arch), run));
+        let follows = wall.front.chords(|run| knots(area(), &views, run));
         for from in [follows, Line::flat(FACE)] {
             for depth in [0.5, 1.5, 3., 5.5, 8., 14., 18.5, 21.5, 25.] {
                 let filling = Filling {
@@ -170,29 +171,34 @@ fn what_stands_in_a_wall_comes_out_of_neither_side() {
 
 #[test]
 fn a_window_follows_its_wall_in_convex_pieces_inside_it() {
-    let (arch, panel) = (window(), panel());
+    let (panes, panel) = (panes(), panel());
+    let views: Vec<&[Vec2]> = panes.iter().map(Vec::as_slice).collect();
     let pose = crate::angled::Pose::new([0.; 3]);
     for wall in walls() {
-        let from = wall
-            .front
-            .chords(|run| arch::knots(area(), Some(&arch), run));
+        let from = wall.front.chords(|run| knots(area(), &views, run));
         let filling = Filling {
             from,
             depth: None,
             half: 1.,
         };
         let middle = wall.stand(area(), filling).unwrap();
-        let mut world = World::default();
-        let on = (wall.facing, &middle);
-        let cells = arch::build(&mut world, on, area(), &arch, &panel);
-        assert_eq!(cells.len(), 9);
+        let bars = Bars {
+            facing: wall.facing,
+            middle: &middle,
+            at: MIN + SIZE / 2.,
+            depth: (-1., 1.),
+            panel: &panel,
+            paint: None,
+        };
+        let (surfaces, mut brushes) = bars.build(&arch::outline(SIZE, RISE), &views, false);
+        assert_eq!(panes.len(), 9);
         let within = |p: Vec3| {
             let (place, across) = (flat(wall.facing, p), p[wall.facing.axis]);
             let depth = |l: &Line| (l.at(place) - across) * wall.facing.sign;
             assert!(depth(&wall.front) > -0.02 && depth(&wall.back) < 0.02);
             assert!((depth(&middle).abs() - 1.).abs() < 0.02, "{p} {wall:?}");
         };
-        for brush in &mut world.brushes {
+        for brush in &mut brushes {
             let built = vertices(brush);
             assert!(built.len() >= 18, "{wall:?}");
             built.iter().copied().for_each(within);
@@ -200,7 +206,7 @@ fn a_window_follows_its_wall_in_convex_pieces_inside_it() {
             pose.solid(brush);
             assert!(vertices(brush).len() >= 18, "{wall:?}");
         }
-        for face in &world.surfaces {
+        for face in &surfaces {
             let on = |b: &Brush| {
                 let on = |p: Vec3| {
                     b.planes
@@ -209,10 +215,10 @@ fn a_window_follows_its_wall_in_convex_pieces_inside_it() {
                 };
                 face.vertices.iter().all(|v| on(v.position))
             };
-            assert!(world.brushes.iter().any(on), "a face on no bar: {wall:?}");
+            assert!(brushes.iter().any(on), "a face on no bar: {wall:?}");
         }
         // Each pane is in one straight piece of the line.
-        for cell in cells {
+        for cell in &panes {
             let shown = vec![true; cell.len()];
             let cell: Vec<Vec2> = cell.iter().map(|p| p + MIN + SIZE / 2.).collect();
             assert_eq!(middle.cut(&cell, &shown).len(), 1);

@@ -1,24 +1,20 @@
-//! Moving leaves: a sliding or hinged door or a tilting window sash, built to the size of its opening as a
+//! Moving leaves: a door or a window that slides or turns, built to the size of its opening as a
 //! brush model of its own, spawned as the Source brush door that moves it, and lit like the
 //! room's walls, as a map compiler lights a brush entity where it stands closed.
 
 use crate::Catalog;
 use crate::bake::CASTS;
-use crate::format::{
-    Casing, Hand, Hinge, LeafKit, Motion, Opening, Opens, Pane, Panel, Picture, Slide, Window,
-};
-use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus};
-use crate::placed::{Frame, add_pane, span, spawn_model};
+use crate::bars::Bars;
+use crate::contents::{Contents, Glazed};
+use crate::format::{Casing, Hand, Hinge, LeafKit, Motion, Opens, Panel, Picture, Slide};
+use crate::geometry::{Aabb, Facing, Rect};
+use crate::placed::{Frame, Sheet, add_pane, named, span, spawn_model};
 use crate::plan::{Choices, PlacedOpening};
+use crate::wall::sides::Line;
+use crate::window::outline;
 use glam::{Vec2, Vec3};
-use hl2_map_edit::brush::{side_at, side_rect};
 use modkit_core::{Brush, Surface, World};
 use std::collections::BTreeMap;
-
-const SOLID: u32 = 1;
-
-/// The glass of a window that names none, in a leaf with none of its own.
-const WINDOW_GLASS: &str = "glass.window";
 
 /// `func_door` and `func_door_rotating` spawnflags (Source SDK `game/server/doors.h`).
 const ROTATE_BACKWARDS: u32 = 2;
@@ -79,7 +75,6 @@ fn single(
         return Vec::new();
     };
     let (a, b) = frame.facing.tangents();
-    let axis = frame.facing.axis;
     let size = kit.size(opening);
     let hinge = hinge(kit, &slot.choices, frame);
     // A leaf that turns is built from the line it turns about, in from its edge by half its
@@ -95,32 +90,28 @@ fn single(
     };
     (shape.min[a], shape.max[a]) = (-size.x / 2., size.x / 2.);
     (shape.min[b], shape.max[b]) = (-size.y / 2., size.y / 2.);
-    let glazing = Glazing::of(kit, slot.choices.windows.as_deref(), size);
-    let cut = |g: &Glazing| {
-        let Rect { min, max } = g.rect;
-        let (x0, x1) = if frame.front.right() > 0. {
-            (min.x, max.x)
-        } else {
-            (size.x - max.x, size.x - min.x)
-        };
-        let mut hole = shape;
-        (hole.min[a], hole.max[a]) = (shape.min[a] + x0, shape.min[a] + x1);
-        (hole.min[b], hole.max[b]) = (shape.min[b] + min.y, shape.min[b] + max.y);
-        hole
+    shape.min -= pivot;
+    shape.max -= pivot;
+    let at = -Vec2::new(pivot[a], pivot[b]);
+    let whole = Rect {
+        min: at - size / 2.,
+        max: at + size / 2.,
     };
-    let holes: Vec<Aabb> = glazing.iter().map(cut).collect();
-    let local = |mut s: Aabb| {
-        s.min -= pivot;
-        s.max -= pivot;
-        s
+    let paint = |face: &mut Surface, side: Facing| {
+        if let Some(picture) = &kit.picture {
+            pictured(face, picture, (side, whole), hinge);
+        }
     };
-    let shape = local(shape);
-    let face = |side: Facing, at: f32, part: Rect| match &kit.picture {
-        Some(p) => pictured(p, (side, at), (side_rect(shape, side), part), hinge),
-        None => edge.quad(side, at, part),
+    let bars = Bars {
+        facing: frame.facing,
+        middle: &Line::flat(0.),
+        at,
+        depth: (-kit.thickness / 2., kit.thickness / 2.),
+        panel: edge,
+        paint: Some(&paint),
     };
-    let cuts: Vec<Aabb> = holes.iter().map(|h| local(*h)).collect();
-    let (surfaces, brushes) = ring(shape, &cuts, axis, (edge, &face), true);
+    let panes = Glazed::outlines(&opening.leaf_panes);
+    let (surfaces, brushes) = bars.build(&outline(size, None), &panes, true);
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
     let mut added = vec![spawn_model(
@@ -129,18 +120,20 @@ fn single(
         (surfaces, brushes, shape),
         &keys(kit, &slot.choices, frame),
     )];
-    for (n, (listed, hole)) in glazing.iter().zip(&holes).enumerate() {
-        let Some(glass) = catalog.glass(&listed.kit) else {
+    for (title, pane) in named(name, &opening.leaf_panes) {
+        let Some(glass) = catalog.glass(&pane.glass) else {
             continue;
         };
-        let size = hole.max - hole.min;
-        let pane = match holes.len() {
-            1 => format!("{name}_glass"),
-            _ => format!("{name}_glass_{n}"),
+        let (middle, outline) = pane.about_middle();
+        let mut at = centre;
+        at[a] += middle.x;
+        at[b] += middle.y;
+        let sheet = Sheet {
+            outline: &outline,
+            angle: pane.angle,
         };
-        let at = centre + (hole.min + hole.max) / 2.;
-        let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]), listed.angle);
-        added.push(add_pane(glass, pane, Some(name), frame, world));
+        let pane = (title.as_str(), at, sheet);
+        added.extend(add_pane(glass, pane, Some(name), (None, frame), world));
     }
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
@@ -167,125 +160,54 @@ fn single(
 fn cased(
     casing: &Casing,
     panel: &Panel,
-    (kit, opening): (&LeafKit, &Opening),
+    (kit, opening): (&LeafKit, &Contents),
     opening_way: Opens,
     frame: &Frame,
 ) -> (Vec<Surface>, Vec<Brush>, Aabb) {
     let axis = frame.facing.axis;
     let (a, b) = frame.facing.tangents();
+    let size = Vec2::new(opening.width, opening.height);
     let mut half = Vec3::splat(casing.depth / 2.);
-    (half[a], half[b]) = (opening.width / 2., opening.height / 2.);
-    let outer = Aabb {
-        min: -half,
-        max: half,
+    (half[a], half[b]) = (size.x / 2., size.y / 2.);
+    let ring = |around: Vec2, by: f32, depth: (f32, f32)| {
+        let bars = Bars {
+            facing: frame.facing,
+            middle: &Line::flat(0.),
+            at: Vec2::ZERO,
+            depth,
+            panel,
+            paint: None,
+        };
+        let hole = outline(around - 2. * by, None);
+        bars.build(&outline(around, None), &[&hole], false)
     };
-    let hole = shrunk(outer, axis, casing.width);
-    let face = |side: Facing, at: f32, part: Rect| panel.quad(side, at, part);
-    let (mut surfaces, mut brushes) = ring(outer, &[hole], axis, (panel, &face), false);
+    let deep = half[axis];
+    let (mut surfaces, mut brushes) = ring(size, casing.width, (-deep, deep));
     let stop_side = match opening_way {
         Opens::In => -frame.inward,
         Opens::Out => frame.inward,
         Opens::Both => 0.,
     };
-    if stop_side != 0. {
-        let mut stop = hole;
-        if stop_side > 0. {
-            stop.min[axis] = kit.thickness / 2.;
-        } else {
-            stop.max[axis] = -kit.thickness / 2.;
-        }
-        let opening = shrunk(stop, axis, casing.stop);
-        let (faces, solids) = ring(stop, &[opening], axis, (panel, &face), false);
+    if stop_side != 0. && casing.stop > 0. {
+        let leaf = kit.thickness / 2.;
+        let depth = match stop_side > 0. {
+            true => (leaf, deep),
+            false => (-deep, -leaf),
+        };
+        let (faces, solids) = ring(size - 2. * casing.width, casing.stop, depth);
         surfaces.extend(faces);
         brushes.extend(solids);
     }
-    (surfaces, brushes, outer)
-}
-
-/// `shape` less `by` on its four sides around `axis`.
-fn shrunk(shape: Aabb, axis: usize, by: f32) -> Aabb {
-    let mut inset = Vec3::splat(by);
-    inset[axis] = 0.;
-    Aabb {
-        min: shape.min + inset,
-        max: shape.max - inset,
-    }
-}
-
-/// `shape` with `holes` through it along `hole_axis`: its front and back made by `face`, the sides
-/// of the holes (and the `outer` ones), and its brushes.
-fn ring(
-    shape: Aabb,
-    holes: &[Aabb],
-    hole_axis: usize,
-    (panel, face): (&Panel, &dyn Fn(Facing, f32, Rect) -> Surface),
-    outer: bool,
-) -> (Vec<Surface>, Vec<Brush>) {
-    let mut surfaces = Vec::new();
-    for axis in 0..3 {
-        for sign in [1f32, -1.] {
-            let side = Facing { axis, sign };
-            let at = side_at(shape, side);
-            if axis == hole_axis {
-                let cuts: Vec<Rect> = holes.iter().map(|h| side_rect(*h, side)).collect();
-                let parts = rect_minus(side_rect(shape, side), &cuts).into_iter();
-                surfaces.extend(parts.map(|part| face(side, at, part)));
-                continue;
-            }
-            if outer {
-                surfaces.push(panel.box_face(side, at, shape));
-            }
-            let inner = Facing { axis, sign: -sign };
-            surfaces.extend(holes.iter().map(|hole| {
-                let at = side_at(*hole, side);
-                panel.box_face(inner, at, *hole)
-            }));
-        }
-    }
-    let mut bars = vec![shape];
-    for hole in holes {
-        let mut through = *hole;
-        through.min[hole_axis] -= 1.;
-        through.max[hole_axis] += 1.;
-        bars = bars.iter().flat_map(|b| b.subtract(through)).collect();
-    }
-    (surfaces, bars.iter().map(|b| b.brush(SOLID)).collect())
-}
-
-/// A pane of the glass in a leaf: its descriptor, and the rectangle it fills from the leaf's
-/// bottom left corner, as seen from where the opening is listed.
-pub(crate) struct Glazing {
-    pub kit: String,
-    pub rect: Rect,
-    pub angle: f32,
-}
-
-impl Glazing {
-    /// The panes of a leaf `size` big: those the map file `listed`, or the leaf's own.
-    pub fn of(leaf: &LeafKit, listed: Option<&[Window]>, size: Vec2) -> Vec<Self> {
-        let own = leaf.pane.as_ref();
-        let pane = |kit: &str, min: Vec2, max: Vec2, angle: f32| Self {
-            kit: kit.to_owned(),
-            rect: Rect { min, max },
-            angle,
-        };
-        let Some(listed) = listed else {
-            let all = |p: &Pane| pane(&p.glass, Vec2::splat(p.frame), size - p.frame, 0.);
-            return own.map(all).into_iter().collect();
-        };
-        let kit = own.map_or(WINDOW_GLASS, |p| &p.glass);
-        let placed = listed.iter().map(|w| {
-            let min = Vec2::new(w.x, w.y);
-            let max = min + Vec2::new(w.width, w.height);
-            pane(w.glass.as_deref().unwrap_or(kit), min, max, w.angle)
-        });
-        placed.collect()
-    }
+    let bounds = Aabb {
+        min: -half,
+        max: half,
+    };
+    (surfaces, brushes, bounds)
 }
 
 impl LeafKit {
     /// The leaf's width and height in `opening`: what its casing leaves of it.
-    pub(crate) fn size(&self, opening: &Opening) -> Vec2 {
+    pub(crate) fn size(&self, opening: &Contents) -> Vec2 {
         let around = self.casing.as_ref().map_or(0., |c| c.width);
         Vec2::new(opening.width, opening.height) - 2. * around
     }
@@ -307,14 +229,15 @@ fn hinge(kit: &LeafKit, choices: &Choices, frame: &Frame) -> Option<Facing> {
     Some(Facing { axis, sign })
 }
 
-/// The `part` of a leaf's face `whole`, which shows the part of a texture a picture names,
-/// upright, and mirrored where its handle would be at the hinges.
+/// Makes a face on one side of a leaf, or a part of that, show the part of a texture a picture
+/// names. It is stretched over the `whole` side, upright, and mirrored where its handle would be
+/// at the hinges.
 fn pictured(
+    face: &mut Surface,
     picture: &Picture,
-    (side, at): (Facing, f32),
-    (whole, part): (Rect, Rect),
+    (side, whole): (Facing, Rect),
     hinge: Option<Facing>,
-) -> Surface {
+) {
     let [mut from, mut to] = picture.shown();
     let upright = hinge.filter(|h| h.axis == side.tangents().0);
     if let (Some(handle), Some(hinge)) = (picture.handle, upright) {
@@ -327,9 +250,8 @@ fn pictured(
             (from.x, to.x) = (to.x, from.x);
         }
     }
-    let mut face = quad(&picture.material, side, at, part, 1.);
-    span(&mut face, side, whole, [from, to]);
-    face
+    face.material.clone_from(&picture.material);
+    span(face, side, whole, [from, to]);
 }
 
 /// Which way a turning leaf opens: the map file's choice, else the descriptor's.

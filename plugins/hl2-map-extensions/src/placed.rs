@@ -2,8 +2,10 @@
 //! breakable glass panes built as brush models of their own, and moving leaves (`leaf`).
 
 use crate::Catalog;
+use crate::bars::{self, Bars, centre};
+use crate::contents::Glazed;
 use crate::format::{EntityKit, GlassKit};
-use crate::geometry::{Aabb, Facing, Rect, quad};
+use crate::geometry::{Aabb, Facing, Rect, polygon_brush};
 use crate::leaf::{self, Leaf};
 use crate::plan::{Facade, PlacedOpening};
 use crate::wall::sides::Line;
@@ -98,51 +100,79 @@ pub(crate) fn place_opening(
             .push(entity(kit, name, origin, frame.yaw() + kit.yaw));
         placed += 1;
     }
-    if let Some(glass) = opening.glass.as_deref().and_then(|g| catalog.glass(g)) {
-        let centre = [opening.width / 2., opening.height / 2., 0.];
-        let origin = frame.point(slot, centre);
-        let size = Vec2::new(opening.width, opening.height);
-        if let Some(arch) = &slot.choices.arch
-            && let Some(panel) = catalog.panel(&arch.panel)
-        {
-            let on = (frame.facing, &slot.middle);
-            let cells = crate::arch::build(world, on, slot.hole().rect, arch, panel);
-            for (n, cell) in cells.iter().enumerate() {
-                leaves.extend(add_cell(
-                    glass,
-                    (&format!("{name}_glass_{n}"), origin, cell),
-                    (&slot.middle, frame),
-                    world,
-                ));
-                placed += 1;
+    let before = leaves.len();
+    if !opening.panes.is_empty() {
+        leaves.extend(fixed(slot, (frame, name), catalog, world));
+    }
+    if let Some(kit) = &opening.leaf {
+        leaves.extend(leaf::add(kit, slot, (frame, name), catalog, world));
+    }
+    placed + (leaves.len() - before)
+}
+
+/// A fixed window: its bars, part of the world as the walls are, and its panes.
+fn fixed(
+    slot: &PlacedOpening,
+    (frame, name): (&Frame, &str),
+    catalog: &Catalog,
+    world: &mut World,
+) -> Vec<Leaf> {
+    let opening = &slot.opening;
+    let bars = opening.frame.as_ref();
+    if let Some((bars, panel)) = bars.and_then(|f| Some((f, catalog.panel(&f.panel)?))) {
+        let whole = slot.hole().rect;
+        let paint = |face: &mut Surface, side: Facing| {
+            if let Some(picture) = &opening.picture {
+                face.material.clone_from(&picture.material);
+                span(face, side, whole, picture.shown());
             }
-        } else if !slot.middle.is_flat() {
-            let (min, max) = (-size / 2., size / 2.);
-            let cell = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
-            leaves.extend(add_cell(
-                glass,
-                (&format!("{name}_glass"), origin, &cell),
-                (&slot.middle, frame),
-                world,
-            ));
-            placed += 1;
-        } else {
-            leaves.push(add_pane(
-                glass,
-                (&format!("{name}_glass"), origin, size, 0.),
-                None,
-                frame,
-                world,
-            ));
-            placed += 1;
+        };
+        let bars = Bars {
+            facing: frame.facing,
+            middle: &slot.middle,
+            at: (whole.min + whole.max) / 2.,
+            depth: (-bars.depth / 2., bars.depth / 2.),
+            panel,
+            paint: Some(&paint),
+        };
+        let outline = crate::window::outline(opening.size(), opening.rise);
+        let (surfaces, brushes) = bars.build(&outline, &Glazed::outlines(&opening.panes), false);
+        world.surfaces.extend(surfaces);
+        let materials = &mut world.brush_side_materials;
+        materials.resize(world.brushes.len(), Vec::new());
+        for brush in brushes {
+            let sides = brush.planes.len();
+            materials.push(vec![panel.material.to_ascii_lowercase(); sides]);
+            world.brushes.push(brush);
         }
     }
-    if let Some(kit) = opening.leaf.as_deref().and_then(|l| catalog.leaf(l)) {
-        let added = leaf::add(kit, slot, (frame, name), catalog, world);
-        placed += added.len();
-        leaves.extend(added);
-    }
-    placed
+    let origin = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
+    let on = (Some(&slot.middle), frame);
+    let panes = named(name, &opening.panes);
+    let panes = panes.filter_map(|(name, pane)| {
+        let sheet = Sheet {
+            outline: &pane.outline,
+            angle: pane.angle,
+        };
+        let glass = catalog.glass(&pane.glass)?;
+        add_pane(glass, (&name, origin, sheet), None, on, world)
+    });
+    panes.collect()
+}
+
+/// The panes of what is named `name`, each with a name of its own: that of the only one has no
+/// number.
+pub(crate) fn named<'a>(
+    name: &'a str,
+    panes: &'a [Glazed],
+) -> impl Iterator<Item = (String, &'a Glazed)> {
+    panes.iter().enumerate().map(move |(n, pane)| {
+        let title = match panes.len() {
+            1 => format!("{name}_glass"),
+            _ => format!("{name}_glass_{n}"),
+        };
+        (title, pane)
+    })
 }
 
 pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
@@ -159,112 +189,67 @@ pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Ent
     Entity { properties }
 }
 
-/// A pane as a brush model of its own (local to its entity's origin, as a compiled brush entity
-/// is), with both faces showing the glass once across, turned by `angle`, and its entity, attached to `parent`.
-pub(crate) fn add_pane(
-    kit: &GlassKit,
-    (name, origin, size, angle): (&str, Vec3, Vec2, f32),
-    parent: Option<&str>,
-    frame: &Frame,
-    world: &mut World,
-) -> Leaf {
-    let (a, b) = frame.facing.tangents();
-    let mut half = Vec3::ZERO;
-    (half[a], half[b], half[frame.facing.axis]) = (size.x / 2., size.y / 2., kit.thickness / 2.);
-    let pane = Aabb {
-        min: -half,
-        max: half,
-    };
-    let rect = Rect {
-        min: Vec2::new(-half[a], -half[b]),
-        max: Vec2::new(half[a], half[b]),
-    };
-    let surfaces = [1f32, -1.]
-        .into_iter()
-        .map(|sign| {
-            let facing = Facing {
-                axis: frame.facing.axis,
-                sign,
-            };
-            let mut face = quad(&kit.material, facing, half[facing.axis] * sign, rect, 1.);
-            // The texture spans the pane once.
-            span(&mut face, facing, rect, [Vec2::ZERO, Vec2::ONE]);
-            if angle != 0. {
-                // Seen from behind, the same turn goes the other way.
-                let behind = if facing == frame.front { 1. } else { -1. };
-                turn(&mut face, facing, size.x, angle * behind);
-            }
-            face
-        })
-        .collect();
-    let mut keyvalues = kit.keyvalues.clone();
-    keyvalues.extend(parent.map(|p| ("parentname".to_owned(), p.to_owned())));
-    spawn_model(
-        world,
-        (&kit.classname, name, origin),
-        (surfaces, vec![pane.brush(WINDOW)], pane),
-        &keyvalues,
-    )
+/// A pane to build: its outline, convex and counterclockwise about its entity's origin, and how
+/// far its texture is turned, in degrees clockwise as seen from where it is listed.
+pub(crate) struct Sheet<'a> {
+    pub outline: &'a [Vec2],
+    pub angle: f32,
 }
 
-/// A pane of a convex outline `cell` (in the opening's plane, from `origin`) as a brush model
-/// of its own, both faces showing the glass once across, and its entity.
-fn add_cell(
+/// A pane as a brush model of its own (local to its entity's origin, as a compiled brush entity
+/// is) on the `middle` line of its wall, or in the plane of a flat leaf. Both faces show the
+/// glass once across. Its entity is attached to `parent`.
+pub(crate) fn add_pane(
     kit: &GlassKit,
-    (name, origin, cell): (&str, Vec3, &[Vec2]),
-    (middle, frame): (&Line, &Frame),
+    (name, origin, pane): (&str, Vec3, Sheet),
+    parent: Option<&str>,
+    (middle, frame): (Option<&Line>, &Frame),
     world: &mut World,
 ) -> Option<Leaf> {
-    let (a, b) = frame.facing.tangents();
+    let facing = frame.facing;
+    let (a, b) = facing.tangents();
     let half = kit.thickness / 2.;
-    let mut brush =
-        crate::geometry::polygon_brush(cell, (-half, half), frame.facing, Vec3::ZERO, WINDOW)?;
+    let mut brush = polygon_brush(pane.outline, (-half, half), facing, Vec3::ZERO, WINDOW)?;
     let at = Vec2::new(origin[a], origin[b]);
-    let inside = cell.iter().sum::<Vec2>() / cell.len() as f32;
-    let slope = middle.slope(at + inside).about(at, frame.depth_mid);
-    slope.brush(&mut brush, frame.facing);
-    let rect = Rect {
-        min: cell.iter().copied().reduce(Vec2::min).unwrap_or_default(),
-        max: cell.iter().copied().reduce(Vec2::max).unwrap_or_default(),
-    };
-    let corners: Vec<Vec3> = cell
-        .iter()
-        .map(|p| {
+    let slope = middle.map(|line| {
+        let slope = line.slope(at + centre(pane.outline));
+        slope.about(at, frame.depth_mid)
+    });
+    if let Some(slope) = slope {
+        slope.brush(&mut brush, facing);
+    }
+    let (min, max) = bars::bounds(pane.outline);
+    let surfaces = [1f32, -1.].map(|sign| {
+        let axis = facing.axis;
+        let side = Facing { axis, sign };
+        let corners = pane.outline.iter().map(|p| {
             let mut v = Vec3::ZERO;
-            (v[a], v[b]) = (p.x, p.y);
+            (v[a], v[b], v[axis]) = (p.x, p.y, half * sign);
             v
-        })
-        .collect();
-    let surfaces: Vec<Surface> = [1f32, -1.]
-        .into_iter()
-        .map(|sign| {
-            let normal = frame.facing.normal() * sign;
-            let at = half * sign;
-            let corners = corners.iter().map(|&p| {
-                let mut q = p;
-                q[frame.facing.axis] += at;
-                q
-            });
-            let mut face = polygon_face(&kit.material, corners.collect(), normal);
-            let seen = Facing {
-                axis: frame.facing.axis,
-                sign: frame.facing.sign * sign,
-            };
-            span(&mut face, seen, rect, [Vec2::ZERO, Vec2::ONE]);
-            slope.surface(&mut face, frame.facing);
-            face
-        })
-        .collect();
+        });
+        let mut face = polygon_face(&kit.material, corners.collect(), side.normal());
+        span(&mut face, side, Rect { min, max }, [Vec2::ZERO, Vec2::ONE]);
+        if pane.angle != 0. {
+            // Seen from behind, the same turn goes the other way.
+            let behind = if side == frame.front { 1. } else { -1. };
+            turn(&mut face, side, Rect { min, max }, pane.angle * behind);
+        }
+        if let Some(slope) = slope {
+            slope.surface(&mut face, facing);
+        }
+        face
+    });
     let corners = surfaces.iter().flat_map(|s| &s.vertices);
     let (min, max) = corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), v| {
         (min.min(v.position), max.max(v.position))
     });
-    let bounds = Aabb { min, max };
+    let mut keyvalues = kit.keyvalues.clone();
+    keyvalues.extend(parent.map(|p| ("parentname".to_owned(), p.to_owned())));
     Some(spawn_model(
         world,
         (&kit.classname, name, origin),
-        (surfaces, vec![brush], bounds),
-        &kit.keyvalues,
+        (surfaces.into(), vec![brush], Aabb { min, max }),
+        &keyvalues,
     ))
 }
 
@@ -302,13 +287,15 @@ fn polygon_face(material: &str, corners: Vec<Vec3>, normal: Vec3) -> Surface {
     }
 }
 
-/// Maps a texture onto a face about its middle, once every `repeat` units, turned by `angle`
-/// degrees clockwise as seen from in front of it.
-fn turn(face: &mut Surface, facing: Facing, repeat: f32, angle: f32) {
+/// Maps a texture onto a face that fills `rect` about its middle, once every width of it, turned
+/// by `angle` degrees clockwise as seen from in front of it.
+fn turn(face: &mut Surface, facing: Facing, rect: Rect, angle: f32) {
     let (a, b) = facing.tangents();
+    let (middle, repeat) = ((rect.min + rect.max) / 2., rect.max.x - rect.min.x);
     let (sin, cos) = angle.to_radians().sin_cos();
     for v in &mut face.vertices {
-        let (x, y) = (v.position[a] * facing.right(), v.position[b]);
+        let x = (v.position[a] - middle.x) * facing.right();
+        let y = v.position[b] - middle.y;
         let at = Vec2::new(x * cos - y * sin, -x * sin - y * cos);
         v.uv = at / repeat + 0.5;
     }

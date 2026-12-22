@@ -71,7 +71,7 @@ fn apply_building(
     let shaped = building
         .facades
         .iter()
-        .any(|f| !f.wall.is_flat() || f.placed.iter().any(|slot| slot.choices.arch.is_some()));
+        .any(|f| !f.wall.is_flat() || f.placed.iter().any(|slot| slot.opening.rise.is_some()));
     let transform = (pose.is_some()
         || shaped
         || building

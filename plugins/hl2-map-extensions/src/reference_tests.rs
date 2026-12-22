@@ -49,14 +49,18 @@ fn every_opening_works_with_the_listed_defaults() {
     let inside = |o: &str| format!(r#", "wall_min_y": {{ "openings": [{o}] }}"#);
     let bare = world("", "");
     for (id, descriptor) in &catalog.descriptors {
-        let (size, leaf) = match descriptor {
-            Descriptor::Opening(o) => (Some((o.width, o.height)), o.leaf.as_deref()),
+        let leaf = |id: &str| catalog.leaf(id).map(|l| l.motion);
+        let (size, motion) = match descriptor {
+            Descriptor::Opening(o) => {
+                let motion = o.leaf.as_deref().and_then(leaf);
+                (Some((o.width, o.height)), motion)
+            }
+            Descriptor::Window(w) => (w.width.zip(w.height), w.motion.moves()),
             Descriptor::Glass(_) => (None, None),
-            Descriptor::Leaf(_) => (None, Some(id.as_str())),
+            Descriptor::Leaf(_) => (None, leaf(id)),
             _ => continue,
         };
         let listed = line(id);
-        let motion = leaf.and_then(|l| catalog.leaf(l)).map(|l| l.motion);
         let (key, value) = match motion {
             Some(Motion::Turn(Turn { hinge, degrees, .. })) => {
                 let edge = format!("{hinge:?}").to_lowercase();

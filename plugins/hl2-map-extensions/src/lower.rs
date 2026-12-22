@@ -6,10 +6,10 @@
 
 mod rounds;
 use crate::Catalog;
-use crate::format::{Motion, Opening};
+use crate::contents::{self, Contents};
+use crate::format::Motion;
 use crate::geometry::{Facing, Rect};
 use crate::layout::{self, SIDES, Style, WallOpening};
-use crate::leaf::Glazing;
 use crate::plan::{self, Choices, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
 use crate::steps::Flight;
 use crate::wall::Front;
@@ -169,7 +169,7 @@ fn facade(
     let (mut placed, mut stairs) = (Vec::new(), Vec::new());
     for (n, opening) in f.openings.iter().enumerate() {
         let error = |e: String| format!("{path}/openings/{n}: {e}");
-        let kit = kit(opening, catalog).map_err(error)?;
+        let kit = contents::of(opening, catalog, seen.facing.right()).map_err(error)?;
         let rect = fitted(opening, &kit, seen, [f.width, f.height]).map_err(error)?;
         let to = opening.to.as_deref();
         let to = to.ok_or_else(|| error("it needs `to`, the room behind it".to_owned()))?;
@@ -194,8 +194,8 @@ fn facade(
             back: all,
             ..wall.clone()
         };
-        let slot = slot((kit, rect), opening, (wall, face), catalog).map_err(error)?;
-        slides_inside(&slot, &whole, catalog).map_err(error)?;
+        let slot = slot((kit, rect), opening, (wall, face)).map_err(error)?;
+        slides_inside(&slot, &whole).map_err(error)?;
         placed.push(PlacedOpening {
             to: Some(to.to_owned()),
             ..slot
@@ -300,117 +300,12 @@ pub(crate) fn room_named<'a>(
     rooms.find(|(_, r)| r.id == id)
 }
 
-/// What an opening places, with its size: an `opening` descriptor, at its own size or the one the
-/// file gives, or one of glass or a leaf alone at the file's.
-pub(crate) fn kit(o: &WallOpening, catalog: &Catalog) -> Result<Opening, String> {
-    let id = &o.opening;
-    if let Some(own) = catalog.opening(id) {
-        let kit = Opening {
-            width: o.width.unwrap_or(own.width),
-            height: o.height.unwrap_or(own.height),
-            ..own.clone()
-        };
-        if (kit.width, kit.height) != (own.width, own.height) && !own.entities.is_empty() {
-            return Err(format!(
-                "{id} is made of models, which keep their size: {} wide and {} high",
-                own.width, own.height
-            ));
-        }
-        holds_leaf(o, &kit, catalog)?;
-        return Ok(kit);
-    }
-    let (glass, leaf) = (catalog.glass(id), catalog.leaf(id));
-    if glass.is_none() && leaf.is_none() {
-        return Err(format!("unknown opening {id}"));
-    }
-    let (Some(width), Some(height)) = (o.width, o.height) else {
-        return Err(format!("{id} needs a width and a height"));
-    };
-    let kit = Opening {
-        id: id.clone(),
-        width,
-        height,
-        entities: Vec::new(),
-        glass: glass.map(|_| id.clone()),
-        leaf: leaf.map(|_| id.clone()),
-    };
-    holds_leaf(o, &kit, catalog)?;
-    Ok(kit)
-}
-
-/// An opening has room for its leaf in its frame, and the leaf for the glass in it.
-fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), String> {
-    if let Some(arch) = &o.arch {
-        if kit.glass.is_none() || kit.leaf.is_some() || !kit.entities.is_empty() {
-            return Err("arch needs a fixed glass opening".into());
-        }
-        crate::arch::fits(glam::Vec2::new(kit.width, kit.height), arch)?;
-        if catalog.panel(&arch.panel).is_none() {
-            return Err(format!("unknown arch panel {}", arch.panel));
-        }
-    }
-    let Some(leaf) = kit.leaf.as_deref().and_then(|l| catalog.leaf(l)) else {
-        return match o.windows {
-            Some(_) => Err(format!("{} has no leaf to put a window in", kit.id)),
-            None => Ok(()),
-        };
-    };
-    let size = leaf.size(kit);
-    if leaf.paired
-        && (leaf.classname != "func_door_rotating"
-            || !matches!(leaf.motion, Motion::Turn(_))
-            || leaf.casing.is_some()
-            || leaf.pane.is_some()
-            || o.windows.is_some()
-            || o.hinge.is_some()
-            || kit.width <= 2. * leaf.thickness)
-    {
-        return Err(
-            "paired needs a solid rotating door with room for two leaves and automatic hinges"
-                .into(),
-        );
-    }
-    let small = || {
-        let (width, height) = (kit.width, kit.height);
-        Err(format!("{} does not fit {width} by {height}", kit.id))
-    };
-    if size.min_element() <= 0. {
-        return small();
-    }
-    let glazing = Glazing::of(leaf, o.windows.as_deref(), size);
-    for (n, glass) in glazing.iter().enumerate() {
-        if catalog.glass(&glass.kit).is_none() {
-            return Err(format!("{}: unknown glass {}", kit.id, glass.kit));
-        }
-        let Rect { min, max } = glass.rect;
-        let inside = min.cmpgt(Vec2::ZERO).all() && max.cmplt(size).all() && max.cmpgt(min).all();
-        let pane = format!(
-            "a pane of its glass, {} to {} across and {} to {} up,",
-            min.x, max.x, min.y, max.y
-        );
-        if !inside && o.windows.is_none() {
-            return small();
-        } else if !inside {
-            return Err(format!(
-                "{pane} does not fit inside the leaf, {} by {}",
-                size.x, size.y
-            ));
-        }
-        let over = |g: &Glazing| g.rect.min.cmplt(max).all() && min.cmplt(g.rect.max).all();
-        if glazing[..n].iter().any(over) {
-            return Err(format!("{pane} lies over another"));
-        }
-    }
-    Ok(())
-}
-
 /// The line through the middle of what stands in an opening, `area` of its wall; its depth
 /// counts from the plane at `face`. A fixed window keeps to the front of the wall, all else is
 /// flat. A door that turns, and the casing of a window that does, may stand proud of a flat wall.
 fn middle(
-    (listed, kit, area): (&WallOpening, &Opening, Rect),
+    (depth, kit, area): (Option<f32>, &Contents, Rect),
     (wall, face): (&Wall, f32),
-    catalog: &Catalog,
 ) -> Result<Line, String> {
     // Rooms may touch, with a flat wall of no thickness between them.
     let touch = wall.is_flat() && wall.front == Line::flat(face);
@@ -418,37 +313,35 @@ fn middle(
     if thinnest < 0. || (thinnest == 0. && !touch) {
         return Err("the front of the wall reaches its back there".to_owned());
     }
-    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
-    if kit.glass.is_none() && leaf.is_none() && kit.entities.is_empty() {
+    if kit.panes.is_empty() && kit.leaf.is_none() && kit.entities.is_empty() {
         return Ok(Line::flat(face));
     }
-    let fixed = kit.glass.is_some() && leaf.is_none() && kit.entities.is_empty();
-    let from = match fixed {
+    let from = match kit.leaf.is_none() && kit.entities.is_empty() {
         true => {
-            let arch = listed.arch.as_ref();
-            wall.front.chords(|run| crate::arch::knots(area, arch, run))
+            let panes = contents::Glazed::outlines(&kit.panes);
+            wall.front
+                .chords(|run| crate::window::knots(area, &panes, run))
         }
         false => Line::flat(face),
     };
-    let half = match (leaf, &listed.arch) {
-        (Some(leaf), _) if !wall.is_flat() => {
+    let half = match &kit.leaf {
+        Some(leaf) if !wall.is_flat() => {
             let casing = leaf.casing.as_ref().map_or(0., |c| c.depth);
             leaf.thickness.max(casing) / 2.
         }
-        (Some(leaf), _) if listed.depth.is_some() && matches!(leaf.motion, Motion::Slide(_)) => {
+        Some(leaf) if depth.is_some() && matches!(leaf.motion, Motion::Slide(_)) => {
             leaf.thickness / 2.
         }
-        (None, Some(arch)) => arch.half_depth(),
-        _ => 0.,
+        Some(_) => 0.,
+        None => kit.frame.as_ref().map_or(0., |f| f.depth) / 2.,
     };
-    let depth = listed.depth;
     wall.stand(area, Filling { from, depth, half })
 }
 
 /// The rectangle an opening takes in a wall `width` by `height`, if it fits.
 fn fitted(
     o: &WallOpening,
-    kit: &Opening,
+    kit: &Contents,
     seen: Front,
     [width, height]: [f32; 2],
 ) -> Result<Rect, String> {
@@ -469,22 +362,19 @@ fn fitted(
 
 /// An opening of a wall over `rect` of it, whose depth counts from the plane at `face`.
 fn slot(
-    (opening, rect): (Opening, Rect),
+    (opening, rect): (Contents, Rect),
     listed: &WallOpening,
     (wall, face): (Wall, f32),
-    catalog: &Catalog,
 ) -> Result<PlacedOpening, String> {
-    let middle = middle((listed, &opening, rect), (&wall, face), catalog)?;
+    let middle = middle((listed.depth, &opening, rect), (&wall, face))?;
     Ok(PlacedOpening {
         at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
         opening,
         choices: Choices {
-            arch: listed.arch.clone(),
             slide: listed.slide,
             turn: listed.turn,
             hinge: listed.hinge,
             opens: listed.opens,
-            windows: listed.windows.clone(),
         },
         to: None,
         wall,
@@ -493,8 +383,8 @@ fn slot(
 }
 
 /// A leaf that slides along a wall that bends stays inside it, all of it (`whole`).
-fn slides_inside(slot: &PlacedOpening, whole: &Wall, catalog: &Catalog) -> Result<(), String> {
-    let leaf = slot.opening.leaf.as_deref().and_then(|l| catalog.leaf(l));
+fn slides_inside(slot: &PlacedOpening, whole: &Wall) -> Result<(), String> {
+    let leaf = slot.opening.leaf.as_ref();
     let Some((leaf, Motion::Slide(own))) = leaf.map(|l| (l, l.motion)) else {
         return Ok(());
     };
@@ -685,10 +575,10 @@ fn lower_opening(
     catalog: &Catalog,
     out: &mut plan::Storey,
 ) -> Result<(), String> {
-    let kit = kit(opening, catalog)?;
     let (room, storey) = (wall.room, wall.site.storey);
     let along = 1 - wall.facing().axis;
     let seen = wall_seen(room, wall.side, storey.z[0]);
+    let kit = contents::of(opening, catalog, seen.facing.right())?;
     let size = [room.max[along] - room.min[along], storey.z[1] - storey.z[0]];
     let rect = fitted(opening, &kit, seen, size)?;
     let to = opening.to.as_ref();
@@ -703,8 +593,8 @@ fn lower_opening(
     let near = wall
         .front
         .furthest((rect.min.x, rect.max.x), wall.facing.sign);
-    let placed = slot((kit, rect), opening, (wall, near), catalog)?;
-    slides_inside(&placed, &whole, catalog)?;
+    let placed = slot((kit, rect), opening, (wall, near))?;
+    slides_inside(&placed, &whole)?;
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
         rooms: [room.id.clone(), to.clone()],

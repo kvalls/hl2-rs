@@ -67,10 +67,9 @@ then transform only new construction before baking. Keep the existing axial
 path unchanged. Check door travel, stair clearance, collision and the landing
 on a diagonal station entrance in a separate game.
 
-Arched windows (2026-12-20). An opening with an `arch` cuts its hole with the
-arch's chords, lines it with a trim band, and fills it with a 3 x 3 grid of bars
-and glass cells whose upper row follows the curve; cells are convex polygon
-brush models. A building without a pose but with an arch takes the carve path
+Arched windows (2026-12-20). The hole, frame and upper row of panes follow
+the same straight segments under the arch. Each pane is a convex polygon
+brush model. A building without a pose but with an arch takes the carve path
 with an identity pose. Angled rooms may hold `partitions`: walls at any angle
 inside the footprint.
 
@@ -83,13 +82,14 @@ Flat, bent and slanted walls and any mix are one case.
 - Each edge of the hole's outline is one face with one lightmap chart. It runs
   from line to line and is made of a strip for each straight piece of the two.
 - What stands in the opening is built around a third line. For a fixed window it
-  is the front seen at the two ends and at the outer edges of the two bars across
-  its way, so every bar and pane is flat. For all else it is a flat plane.
+  is the front seen at the two ends and at one edge of each bar across its way, the
+  outer one (a bar in the middle at both), so every pane is flat. For all else it is
+  a flat plane.
 - The fit check compares the three lines at the ends of the opening and at every
   bend between them. All are straight in between, so nothing is missed. With no
   `depth` the middle of what fits is taken.
-- A building with a wall that is not flat is carved, not split, with or without a
-  pose. A flat `profile` is no profile.
+- A building with a bent wall uses carving with or without a pose. A flat
+  `profile` behaves like an omitted profile.
 - The back line is the outline of the room behind: the sides of the convex
   footprint that look at the facade by more than about 12 degrees (`lower/rounds.rs`).
   An opening that keeps to the one side in the room's furthest plane has that
@@ -112,6 +112,28 @@ Flat, bent and slanted walls and any mix are one case.
   facade are filled from their outer side to its front; each side stays one face.
 - A sliding leaf is checked where it stands open, against the whole wall.
 
+Window templates (2026-12-22). A `window` descriptor (`window.rs`) describes the
+shape, frame, panes, glass, casing, picture and motion of a window. A map file
+places it by id and can override its size, glass, texture angle and direction
+of travel or opening angle.
+- `contents.rs` combines each descriptor with its placement, checks the fit
+  and computes convex pane outlines relative to the opening centre. Turning
+  and sliding windows use the same moving leaves as doors. Motion determines
+  the door class. Fixed glass can share an opening with a moving leaf.
+- `bars.rs` builds the solid parts of fixed frames, moving leaves, casings
+  and stops. It divides the outline into columns at pane edges and removes
+  the panes. The remaining pieces are convex and do not overlap. The strip
+  above a curved pane splits again at the arch segments.
+- `placed.rs::add_pane` builds each pane and attaches moving panes to their leaf.
+- Grid entity numbers preserve the station's names for map logic. They run
+  along increasing building x or y, starting at the bottom row. That order
+  goes right to left on two sides of a building. For glass overrides the
+  author counts columns from the left as seen from the listed side.
+- Arches are fixed. The top row must fit under the arch at both edges of
+  each pane.
+- Check the station's pane names, grid placement on bent walls, glass and
+  picture orientation, and individual breakage and reload in a packaged game.
+
 Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants
 at load time into the existing typed catalog. Keep single descriptors working,
 isolate map-specific names and validate expanded references before applying edits.
@@ -127,7 +149,7 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
 - **Validation.** Unit tests of the geometry and the composer, an owned-map test on the installed BSP, packaged captures from the plaza and from inside the room, and frame-time A/B at the plaza fixture and facing the facade.
 - **Doorways.** `opening` descriptors placed on a facade by centre and sill cut a walkable doorway through the listed brushes. Every facade cut facing a room wall opens that wall.
 - **Door entities.** An `opening` may name an `entity` descriptor (class, keyvalues, origin offset in the opening's frame); the extension appends it to the map's entities, so the ordinary entity code spawns it. `door.wood` is a `prop_door_rotating` with the installed `models/props_c17/door01_left.mdl`, whose drawn leaf runs from 1 unit behind its hinge to 47 in front and 54 up and down from its origin, hung in a 48 × 108 doorway that it fills (an owned-file test poses the model and measures it). `door.frosted` hangs two `door02_double.mdl` leaves, 30 wide each, from both sides of a 60 × 108 opening; they share a name, so Use opens both.
-- **Windows.** An `opening` lists any number of `entities` and may name a `glass` descriptor. `window.wood` (56 × 64) places the installed `models/props_wasteland/woodwall030b_window02a.mdl` frame as a `prop_dynamic` (template `yaw` 90 turns its local +x along the wall) and a `glass.window` pane: a 0.4-unit brush model of `glass/glasswindow017a` added to `World::brush_models` with the next free id, local to its entity origin like a compiled brush entity, spawned as a `func_breakable` with `material` 0 (glass) and `health` 1. That mirrors the d1_trainstation_02 `window_1` setup (a glass `func_breakable` brush behind a frame or bars model). Placed openings live in the room walls of the layout tree (below).
+- **Windows.** (Windows that are not models: "Window templates" above.) An `opening` lists any number of `entities` and may name a `glass` descriptor. `window.wood` (56 × 64) places the installed `models/props_wasteland/woodwall030b_window02a.mdl` frame as a `prop_dynamic` (template `yaw` 90 turns its local +x along the wall) and a `glass.window` pane: a 0.4-unit brush model of `glass/glasswindow017a` added to `World::brush_models` with the next free id, local to its entity origin like a compiled brush entity, spawned as a `func_breakable` with `material` 0 (glass) and `health` 1. That mirrors the d1_trainstation_02 `window_1` setup (a glass `func_breakable` brush behind a frame or bars model). Placed openings live in the room walls of the layout tree (below).
 - **Glazed cutouts.** A facade's `glass` fills each recognized opening with a pane sized to the hole, centred in the cut depth. The cutouts are the texture's painted panes, so its painted frame surrounds the glass; frame models do not fit them (the d1_trainstation_02 station panes are 34 × 97 units, and props scale only uniformly).
 - **Fixtures and lamps.** A `fixture` descriptor lists entity templates and an optional `light` (colour, brightness, fifty- and zero-percent distances, offset). A room places fixtures on its `ceiling`, `floor` or a wall (`wall_min_x`...`wall_max_y`), at a point measured from the room's min corner or the surface's centre; templates face into the room. A lamp adds a Source `light` with those keys and a `light_dynamic` (hl2-rs lights models with it, not the world). hl2-rs lights the world only from baked lightmaps, so the extension bakes what it adds ("Light" below). `lamp.ceiling.dome` uses the installed `props_c17/light_domelight02_on.mdl`, `lamp.wall.cage` uses `props_c17/light_cagelight02_on.mdl`.
 - **Buildings, storeys and rooms.** A map file lists `buildings`. Each names a room `kit` and holds its `facades` and its `storeys`, each storey its heights and its `rooms`, as the layout tree below describes. Every room is built as its own shell: six inward faces minus their holes, and a slab outside each (walls their panel's thickness, floors and ceilings the kit's `slab`, 8), cut around the holes. A wall in the plane of a facade's inner face takes the facade's openings and has no slab (the facade's brushes stand there). The bake covers the whole building in one page and every shell slab shadows it. One opened region covers the building, anchored outside its first facade opening.
@@ -137,7 +159,7 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
     1. Load on command (done 2026-12-19): the game starts with the descriptors and no map file, so every map is the retail one until `map_ext load <file|folder>`, `push` or `builtin`; `clear` goes back. A file loads alone; a folder loads all its files. The first brush edit on a map starts its `edits` file, and is refused when that file exists but is not loaded (a live edit would otherwise bring back older ones at the next load).
     2. No slits around the wooden door (done 2026-12-19): the opening takes the size of the leaf (48 × 108, hinge 1 in, centre 54 up), as measured on the model's idle pose.
     3. Frosted glass door (done 2026-12-19): the pair of `door02_double.mdl` leaves d1_trainstation_03 hangs 58 apart, in one 60 × 108 opening.
-    4. Moving leaves (done 2026-12-19): a `leaf` descriptor is a brush model built to the size of its opening. One that slides is a `func_door` (up, down, left, right, seen from the room that lists the opening; a placement may override it), one that turns is a `func_door_rotating` about its left, right, bottom or top edge (`hinge`, 2026-12-20), the opposite edge coming into the room by `turn` degrees, up to 90. `door.hinged` and `window.tilting` are the same leaf with other defaults; the line it turns about is half its thickness in, so an open leaf stands beside the opening's side. A picture with a `handle` is mirrored to keep it across from upright hinges. A placement's `windows` (a list of `x`, `y`, `width`, `height` and `glass`) cuts panes into any leaf, instead of the descriptor's `pane`. An open leaf must lie inside the walls: a layout that would slide one into a room or another opening, here or on the next storeys, is refused (`slide.rs`); the ends of the map's own wall are not checked, as they are only known with the map. The sliding door keeps a 4-unit edge out of the wall (`lip`), or Use would have nothing to close it by. Baked like the room's own faces, as a compiled brush entity is; a side to the street takes the light of the nearest map face looking the same way. A turning leaf may have a `casing`: a fixed `func_brush` frame lining the opening, with a stop behind the closed sash, on the side it does not open to. Each pane is a `func_breakable` attached to the leaf (`parentname`), so it moves with the sash and breaks alone; Use on it goes to the sash. `opens` (2026-12-20) turns the way round: `in` (that), `out`, or `both`, away from whoever opens it. `both` leaves out SF_DOOR_ONEWAY, with which the entity code turns a door about an upright axis away from its user, as `CBaseDoor::DoorGoUp` does (Source SDK `game/server/doors.cpp`); the game has no such thing for a sash hinged at its bottom or top, so it also sets the key `opens_away`, which is not a Source one. The casing's stop stands on the side the leaf does not open to, and `both` has none.
+    4. Moving leaves (done 2026-12-19): a `leaf` descriptor is a brush model built to the size of its opening. One that slides is a `func_door` (up, down, left, right, seen from the room that lists the opening; a placement may override it), one that turns is a `func_door_rotating` about its left, right, bottom or top edge (`hinge`, 2026-12-20), the opposite edge coming into the room by `turn` degrees, up to 90. `door.hinged` and `window.tilting` are built as the same leaf; the line it turns about is half its thickness in, so an open leaf stands beside the opening's side. A picture with a `handle` is mirrored to keep it across from upright hinges. A placement's `windows` (a list of `x`, `y`, `width`, `height` and `glass`) cuts panes into a door's leaf, instead of the descriptor's `windows`. An open leaf must lie inside the walls: a layout that would slide one into a room or another opening, here or on the next storeys, is refused (`slide.rs`); the ends of the map's own wall are not checked, as they are only known with the map. The sliding door keeps a 4-unit edge out of the wall (`lip`), or Use would have nothing to close it by. Baked like the room's own faces, as a compiled brush entity is; a side to the street takes the light of the nearest map face looking the same way. A turning leaf may have a `casing`: a fixed `func_brush` frame lining the opening, with a stop behind the closed sash, on the side it does not open to. Each pane is a `func_breakable` attached to the leaf (`parentname`), so it moves with the sash and breaks alone; Use on it goes to the sash. `opens` (2026-12-20) turns the way round: `in` (that), `out`, or `both`, away from whoever opens it. `both` leaves out SF_DOOR_ONEWAY, with which the entity code turns a door about an upright axis away from its user, as `CBaseDoor::DoorGoUp` does (Source SDK `game/server/doors.cpp`); the game has no such thing for a sash hinged at its bottom or top, so it also sets the key `opens_away`, which is not a Source one. The casing's stop stands on the side the leaf does not open to, and `both` has none.
     5. Wall panels (done 2026-12-19): three indoor and four outdoor ones, and `repaint` on a facade to repaint its face around the openings, as rooms only draw their insides. The face keeps its baked light, and its brushes record the new material.
     6. Static props removed by a map file (done 2026-12-19): `World::removed_static_props` marks them by slot, and the model loader skips them and takes them out at its end. The slots must last until then: the BSP numbers each prop's baked vertex lighting and lighting origin by them. Retail maps mark none.
 - **Light (2026-12-20, owner request; `bake.rs` and `bake/`).** After a file's buildings stand, its new faces, a brush edit's included, get baked light as the map compiler (Source SDK `utils/vrad`) gives it, on lightmap pages of their own:

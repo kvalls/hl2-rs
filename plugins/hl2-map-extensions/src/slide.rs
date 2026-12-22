@@ -2,10 +2,11 @@
 //! across another opening of the same wall, on its own storey or the next ones.
 
 use crate::Catalog;
-use crate::format::{Motion, Opening, Slide};
+use crate::contents::Contents;
+use crate::format::{Motion, Slide};
 use crate::geometry::{Facing, Rect};
 use crate::layout::{Building, Room, Storey, WallOpening};
-use crate::lower::{MAX_GAP, kit, room_named, street, wall_seen};
+use crate::lower::{MAX_GAP, room_named, street, wall_seen};
 use crate::wall::Front;
 use glam::Vec2;
 
@@ -19,7 +20,7 @@ struct Hole<'a> {
     /// Its wall as seen from where it is listed, a room or the street.
     seen: Front,
     street: bool,
-    kit: Opening,
+    kit: Contents,
     listed: &'a WallOpening,
     rect: Rect,
     path: String,
@@ -51,7 +52,7 @@ impl Hole<'_> {
 pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String> {
     let holes = holes(building, catalog);
     for hole in &holes {
-        let kit = hole.kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+        let kit = hole.kit.leaf.as_ref();
         let turns = turns(hole, kit.map(|k| k.motion));
         turns.map_err(|e| format!("{}: {e}", hole.path))?;
         match kit.map(|k| k.motion) {
@@ -78,18 +79,24 @@ fn turns(hole: &Hole, motion: Option<Motion>) -> Result<(), String> {
         return Ok(());
     }
     match (listed.turn, motion) {
-        (Some(degrees), Some(Motion::Turn(_))) if !(degrees > 0. && degrees <= 90.) => {
-            Err(format!("turn {degrees}: it opens by up to 90 degrees"))
-        }
+        (Some(degrees), Some(Motion::Turn(_))) => check_angle(degrees),
         (_, Some(Motion::Turn(_))) => Ok(()),
         _ => Err(format!("{} has no leaf that turns", listed.opening)),
+    }
+}
+
+pub(crate) fn check_angle(degrees: f32) -> Result<(), String> {
+    if degrees > 0. && degrees <= 90. {
+        Ok(())
+    } else {
+        Err(format!("turn {degrees}: it opens by up to 90 degrees"))
     }
 }
 
 fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
     let mut holes = Vec::new();
     let mut add = |(storey, room, facing), (seen, street): (Front, bool), listed, path: String| {
-        if let Ok(kit) = kit(listed, catalog) {
+        if let Ok(kit) = crate::contents::of(listed, catalog, seen.facing.right()) {
             let size = Vec2::new(kit.width, kit.height);
             let rect = seen.rect([listed.x, listed.y], size);
             holes.push(Hole {

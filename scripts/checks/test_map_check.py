@@ -89,8 +89,15 @@ class MapCheckTests(unittest.TestCase):
     def test_the_guide_names_only_what_exists(self):
         guide = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         entities = REPO / "plugins/hl2-map-extensions/entities"
-        for name in map_check.re.findall(r'"opening": "([a-z.]+)"', guide):
-            self.assertTrue(list(entities.glob(f"{name}.json*")), name)
+        # A file may contain one descriptor or a catalog. Recipes can also
+        # define a window locally before referring to it by name.
+        names = set()
+        for path in entities.glob("*.json*"):
+            data = json.loads(map_check.strip_jsonc(path.read_text(encoding="utf-8")))
+            names.update(entry["id"] for entry in data.get("descriptors", [data]))
+        names.update(map_check.re.findall(r'"id": "([^"]+)", "kind": "window"', guide))
+        for name in map_check.re.findall(r'"opening": "([^"]+)"', guide):
+            self.assertIn(name, names)
 
 
 if __name__ == "__main__":

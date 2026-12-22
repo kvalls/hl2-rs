@@ -10,10 +10,12 @@ const DESCRIPTORS: &[&str] = &[
     r#"{ "id": "tile", "kind": "panel", "material": "tile/t", "thickness": 2, "repeat": 64 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
     r#"{ "id": "leaf", "kind": "leaf", "classname": "func_door_rotating", "thickness": 2, "edge": "w",
-        "pane": { "glass": "pane", "frame": 4 }, "motion": { "turn": { "hinge": "left", "degrees": 90 } } }"#,
-    r#"{ "id": "cased", "kind": "leaf", "classname": "func_door_rotating", "thickness": 2, "edge": "w",
-        "pane": { "glass": "pane", "frame": 4 }, "casing": { "panel": "w", "width": 2, "depth": 5, "stop": 1 },
         "motion": { "turn": { "hinge": "left", "degrees": 90 } } }"#,
+    r#"{ "id": "cased", "kind": "window", "glass": "pane", "frame": { "panel": "w", "width": 4, "depth": 2 },
+        "casing": { "panel": "w", "width": 2, "depth": 5, "stop": 1 },
+        "motion": { "turn": { "hinge": "left", "degrees": 90 } } }"#,
+    r#"{ "id": "arched", "kind": "window", "shape": { "arch": { "rise": 12 } }, "glass": "pane",
+        "frame": { "panel": "w", "width": 1.5, "depth": 2 }, "grid": { "columns": 3, "rows": 3 } }"#,
     r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100 }"#,
     r#"{ "id": "e", "kind": "entity", "classname": "prop_dynamic", "offset": [0, 0, 0] }"#,
     r#"{ "id": "door", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
@@ -103,8 +105,7 @@ fn facade_openings_are_measured_from_the_street_on_every_side() {
 fn faceted_arch_keeps_glass_and_collision_on_the_same_three_planes() {
     let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
         "width":64,"height":128,"thickness":16,"profile":[[0,10],[20,1],[44,1],[64,6]],
-        "openings":[{"opening":"pane","width":60,"height":80,"x":2,"y":20,
-        "arch":{"panel":"w","rise":12,"frame_depth":2},
+        "openings":[{"opening":"arched","width":60,"height":80,"x":2,"y":20,
         "depth":1.4,"to":"a"}]}]"#;
     let text = map("{}", facade, &format!("[{ROOM}]"));
     let b = lowered(&text).unwrap();

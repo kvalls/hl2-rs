@@ -12,12 +12,13 @@ const DESCRIPTORS: &[&str] = &[
     r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
     r#"{ "id": "g", "kind": "glass", "classname": "func_breakable", "material": "glass/pane", "thickness": 0.4 }"#,
+    r#"{ "id": "arched", "kind": "window", "shape": { "arch": { "rise": 12 } }, "glass": "g",
+        "frame": { "panel": "w", "width": 1.5, "depth": 2 }, "grid": { "columns": 3, "rows": 3 } }"#,
     r#"{ "id": "hole", "kind": "opening", "width": 56, "height": 100 }"#,
 ];
 /// Where the wall starts along y: far enough for a leaning plane to be misread as an axial one.
 const LEFT: f32 = -2000.;
-const ARCH: &str = r#""opening": "g", "width": 56, "height": 100,
-    "arch": { "rise": 12, "frame_depth": 2, "panel": "w" }"#;
+const ARCH: &str = r#""opening": "arched", "width": 56, "height": 100"#;
 
 fn file(profile: &[[f32; 2]], opening: &str) -> String {
     let profile = match profile {

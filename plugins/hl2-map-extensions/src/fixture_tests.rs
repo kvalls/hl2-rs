@@ -171,7 +171,7 @@ fn a_misspelt_key_of_any_descriptor_is_refused_by_name() {
             }
         }
     }
-    assert_eq!(kinds.len(), 10, "{kinds:?}");
+    assert_eq!(kinds.len(), 11, "{kinds:?}");
 }
 
 #[test]

@@ -12,6 +12,8 @@ const DESCRIPTORS: &[&str] = &[
     r#"{ "id": "s", "kind": "panel", "material": "stone/side", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "l", "kind": "panel", "material": "wood/floor", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "l", "ceiling": "w", "walls": "w", "reveal": "s" }"#,
+    r#"{ "id": "arched", "kind": "window", "shape": { "arch": { "rise": 12 } }, "glass": "glass.window",
+        "frame": { "panel": "w", "width": 1.5, "depth": 2 }, "grid": { "columns": 3, "rows": 3 } }"#,
     r#"{ "id": "hole", "kind": "opening", "width": 64, "height": 80 }"#,
 ];
 /// The slab under a room's floor, and how far around a door its wall is filled.
@@ -461,8 +463,7 @@ fn a_sliding_door_may_not_come_out_of_a_bent_wall() {
 /// and its hole is lined, with panes and bars between the two walls.
 #[test]
 fn an_arched_window_stands_between_two_rooms() {
-    let arch = r#""opening": "glass.window",
-        "arch": { "rise": 12, "frame_depth": 2, "panel": "w" }"#;
+    let arch = r#""opening": "arched""#;
     let flat = [
         boxed([-160., -90.], [60., 90.]),
         boxed([76., -90.], [160., 90.]),
@@ -627,8 +628,7 @@ fn a_door_beside_a_facade_opening_leaves_it_open() {
 /// the slanted part.
 #[test]
 fn an_arch_beside_a_door_in_a_bent_wall_keeps_its_corners() {
-    let arch = r#""opening": "glass.window",
-        "arch": { "rise": 12, "frame_depth": 2, "panel": "w" }"#;
+    let arch = r#""opening": "arched""#;
     let window = gap((20., 80.), (20., 100.), arch);
     let door = gap((-96., -64.), (0., 80.), HOLE);
     let wall = |openings: &str| {

@@ -186,15 +186,13 @@ pub struct Wall {
     pub fixtures: Vec<Fixture>,
 }
 
-/// A door or window in a wall: an `opening` descriptor, or a `glass` or `leaf` one with the `width`
-/// and `height` to fill. `x` and `y` are its bottom left corner, and `to` the room behind the wall:
+/// A door or window in a wall: a `window` or an `opening` descriptor, or a `glass` or `leaf` one
+/// with the `width` and `height` to fill. `x` and `y` are its bottom left corner, and `to` the room behind the wall:
 /// the one across a room's wall (its entities face the room that lists it), or the one a facade's
 /// opening leads into.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallOpening {
-    /// Rise and trim panel for a fixed arched pane.
-    pub arch: Option<Arch>,
     pub opening: String,
     pub x: f32,
     #[serde(default)]
@@ -214,23 +212,17 @@ pub struct WallOpening {
     pub hinge: Option<crate::format::Hinge>,
     /// Which way its turning leaf opens (the descriptor's if unset).
     pub opens: Option<crate::format::Opens>,
-    /// The glass in its leaf, instead of the descriptor's.
-    pub windows: Option<Vec<crate::format::Window>>,
+    /// The `glass` descriptor of a window's panes and how far its texture is turned, in degrees
+    /// clockwise as seen from where it is listed: for every pane that names none of its own.
+    pub glass: Option<String>,
+    pub angle: Option<f32>,
+    /// The panes in a door's leaf, instead of the descriptor's.
+    pub windows: Option<Vec<crate::format::Pane>>,
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
     /// unset).
     pub slide: Option<crate::format::Slide>,
     /// Stairs along the outside of a facade up to it.
     pub stairs: Option<Stairs>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Arch {
-    pub rise: f32,
-    pub row_height: Option<f32>,
-    pub rail_width: Option<f32>,
-    pub frame_depth: Option<f32>,
-    pub panel: String,
 }
 
 /// Stairs from the foot of a facade up to the bottom edge of an opening in it, along the

@@ -30,7 +30,7 @@ One owner each, so that no two tasks solve the same thing:
 | 3 | The room side of an opening follows the room's wall | 2 | L | done |
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | done |
 | 5 | One look for every material a file places | none | L | done |
-| 6 | One window template | 2, 5 | L | open |
+| 6 | One window template | 2, 5 | L | done |
 | 7 | Handles on doors and windows | 1, 6 | L | open |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | open |
 | 9 | Lamps that break | 8 | M | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 6, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
+Tasks 7, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -98,13 +98,13 @@ Tasks 6, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give t
 - **Limits:** a colour painted live on an added brush reaches the light around it with the next load, as any other paint does. A glow on a brush spawned with `brush_spawn` lights nothing. An installed see-through material named by its path alone still stops light.
 - **What later tasks build on:** `modkit_core::look` (`base`, `of`, `carry`) reads and writes such names, and `host/assets/look.rs` puts one on any material by name, so 13 can give one to a model's materials. `Edit::relights` says whether an edit needs a new bake.
 
-### 6. One window template
+### 6. One window template (done 2026-12-22)
 
-- **Do:** Describe a window once in `kit/`: `shape` (rectangle or arch), `casing`, `grid` or a list of `panes`, `glass`, and `motion` (fixed, turning or sliding). A map file only places it and may override `glass` (with its angle), size and motion. Windows in doors use the same panes.
-- **Replaces:** three near copies of one sash (`kit/window.tilting*.sash.json`), the station's four-pane list written three times in the map file, the arch settings in the map file, two pane builders (`add_pane`, `add_cell` in `ext/placed.rs`), two frame builders (`ring` in `ext/leaf.rs`, `Trim` in `ext/arch.rs`), and the fixed 3 by 3 grid.
-- **Keep:** the names of the panes, since map logic and live swaps use them.
-- **Limit:** arched windows are fixed. An arch with a motion is an error.
-- **Done when:** the station's windows and both arches are built from templates with the same panes, bars and names as before; a 2 by 4 arched window, a tinted tilting one and one with a single tinted pane need only a descriptor; breaking `bay_arch_0_glass_5` breaks one pane.
+- `kit/windows.json` holds the tilting windows and the fixed arch. Use `window.tilting.narrow` and `window.tilting.station` in place of the old sash ids. The station's four panes and the arches' shape and grid now live in their descriptors.
+- `ext/window.rs` defines the frame, motion, casing and panes. `ext/contents.rs` applies the placement's size, glass, angle and motion settings. Arches are fixed. A grid or a list of panes can give individual panes their own glass and angle.
+- `ext/bars.rs` builds frames for both fixed and moving windows and doors. `ext/placed.rs` builds all panes with `add_pane`.
+- Grid overrides count from 1 at the bottom left as seen from the side that lists the opening. Entity numbers still count from 0 along increasing building x or y, bottom row first. On the station, `ent_fire bay_arch_0_glass_5 Break` breaks only the middle-left pane. Use `map_ext reload` to restore it.
+- The map file's reference shows a 2 by 4 arch with one red pane. To tint a tilting window set its `glass` to the same descriptor.
 
 ### 7. Handles on doors and windows
 

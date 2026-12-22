@@ -209,7 +209,9 @@ pub fn polygon_brush(
     let mut area = 0f32;
     for (i, &p) in points.iter().enumerate() {
         let q = points[(i + 1) % points.len()];
-        area += p.x * q.y - q.x * p.y;
+        // Small frame pieces far from the origin lose their area if we subtract
+        // products of world coordinates. Sum triangles about the first corner.
+        area += (p - points[0]).perp_dot(q - points[0]);
         let d = q - p;
         // Outward for a counterclockwise outline.
         let n = Vec2::new(d.y, -d.x);
@@ -258,6 +260,20 @@ mod tests {
             let right = Vec3::AXES[a] * side.right();
             assert_eq!(right.cross(Vec3::AXES[b]), side.normal(), "{side:?}");
         }
+    }
+
+    #[test]
+    fn a_small_prism_keeps_its_winding_far_from_the_origin() {
+        let base = Vec2::new(12000., 4000.);
+        let mut corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].map(|p| base + p * 0.5);
+        let facing = Facing { axis: 0, sign: 1. };
+        let prism = |points: &[Vec2]| polygon_brush(points, (-1., 1.), facing, Vec3::ZERO, 1);
+        let brush = prism(&corners).unwrap();
+        let middle = Vec3::new(0., base.x + 0.25, base.y + 0.25);
+        assert!(holds(&brush, middle));
+        assert!(!holds(&brush, middle + Vec3::Y));
+        corners.reverse();
+        assert!(prism(&corners).is_none());
     }
 
     #[test]

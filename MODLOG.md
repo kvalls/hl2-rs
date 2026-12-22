@@ -1,5 +1,45 @@
 # MODLOG
 
+## 2026-12-22 — Shared window designs for map extensions
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code reviewers (model not recorded). Codex, GPT-6 family (exact id not
+  recorded), finished the review, fixes, tests and documentation.
+- Changed — The station places the windows in `entities/windows.json` by id.
+  Rectangles can be fixed, turn or slide. Arches are fixed. A grid or list
+  describes the panes. Each can have its own glass and texture angle.
+  Windows and doors share the code for bars and panes.
+- Why — Three copies of the station glazing and a hard-coded 3 by 3 grid
+  made new designs require repeated edits or Rust changes.
+- Fixed in review — Small bars can lose their signed area at large map
+  coordinates. The prism builder now measures from the first corner. Fixed
+  glass stays in an opening that also has a moving leaf. An empty pane list,
+  an impossible stop or turn, and door keys on fixed glass give errors.
+- Tested how — On macOS, Apple M1 Pro CPU and GPU, ran the workspace checks,
+  the eight installed-content tests of `hl2-map-extensions`, and builds with
+  map extensions alone and with advanced options and debug tools. Checked
+  d1_trainstation_02 in the muted packaged game at 960 × 540. From eye
+  (-1190, -1322, 135), yaw 11, pitch 0, broke `bay_arch_0_glass_5` and
+  reloaded. Tried a 2 by 4 arch with one red pane live and after a full load,
+  and opened a red tilting window with `ent_fire side_0 Open`.
+- Result — 3,024 active workspace tests, 180 Python checks and all eight
+  installed-content checks for this plugin passed. Strict Clippy, formatting,
+  architecture and isolation passed. Both arches kept nine named panes and all three station sashes
+  kept four attached panes each. Only the middle-left pane broke. Reload
+  restored it. Both loads showed one red pane at bottom left. The tilting
+  glass moved with its sash. The new geometry runs at load time. The live
+  design swap took 7,349 ms on the worker and 17.4 ms in game under load,
+  a single observation with no performance comparison.
+- Rejected — Clear glass in the shaded bay barely showed the tint. The
+  example uses red frosted glass. The first capture timed out because
+  warning-only logging hid the save message. Default logging worked.
+  Split a 103-line validation test after the architecture check flagged it.
+  The guide check failed on a catalog entry because it checked filenames.
+  It now reads ids from individual files, catalogs and the example windows.
+- Still broken or not tested — Custom maps using the old sash ids or inline
+  arch settings need migration. Windows and interactive play **not tested**.
+- Next — Task 7 can use the shared leaf to place handles.
+
 ## 2026-12-22 — `--profile` starts again in builds with the debug tools
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
@@ -51,6 +91,12 @@
   but for one run (19.8 ms; 20.7 in one of the later three). These runs wait for part of
   each frame, so they do not show a small cost. Processor time per frame was 11.6 to
   12.3 ms before and 11.7 to 14.4 after, too noisy to tell apart.
+- Follow-up after the profiler fix — Four alternating pairs at the same
+  camera and resolution, 900 frames each with `--profile --uncapped`, Apple
+  M1 Pro CPU and GPU. Mean frame times in ms were 3.777, 3.835, 3.883, 4.347
+  before material looks and 3.865, 3.775, 3.754, 4.011 after. All runs drew
+  348,244 triangles. No consistent slowdown appeared. Host load was not
+  matched closely enough to attribute the differences.
 - Rejected — A table of looks beside the map: a surface has only a name for its
   material, so the look went into the name.
 - Still broken or not tested — A colour painted live on an added brush reaches the
