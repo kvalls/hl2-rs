@@ -3,7 +3,8 @@
 //! loads the map again where the player stands.
 
 use super::brush::refused_looks;
-use super::{Live, Pose};
+use super::{Live, Pose, enabled, settle_circuits};
+use crate::circuits;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, Swapped};
 use hl2_bevy::simulation::Simulation;
@@ -37,14 +38,22 @@ impl Live {
         let Some((map, outcome)) =
             game.and_then(|game| Some((game.world.name.clone(), game.take_world_swap()?)))
         else {
+            // The map changes at once and play goes on until then.
+            if let Some(game) = context.gameplay.as_deref() {
+                self.circuits = circuits::states(&game.world, enabled(game));
+            }
             return;
         };
         self.swapping = false;
+        let states = std::mem::take(&mut self.circuits);
         let mut lines = self.extensions.take_report();
         let refused = outcome.is_err();
         match outcome {
             Ok(swapped) => {
                 self.extensions.on_screen(&map);
+                if let Some(game) = context.gameplay.as_deref_mut() {
+                    settle_circuits(game, &states);
+                }
                 let game = context.gameplay.as_deref().zip(self.vfs.as_deref());
                 lines.extend(
                     game.into_iter()

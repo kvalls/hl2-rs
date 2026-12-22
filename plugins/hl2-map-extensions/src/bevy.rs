@@ -6,6 +6,7 @@ mod placed;
 mod swap;
 
 use crate::MapExtensions;
+use crate::circuits::{self, States};
 use crate::command::{Op, Request};
 use brush::Done;
 use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension, UiInput};
@@ -26,6 +27,7 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         queued: VecDeque::new(),
         vfs: None,
         placed: PlacedBrushes::default(),
+        circuits: States::new(),
     })
 }
 
@@ -54,6 +56,8 @@ struct Live {
     vfs: Option<Arc<source_assets::vpk::Vfs>>,
     /// The placed brushes on the map and their records.
     placed: PlacedBrushes,
+    /// The state of each lamp circuit while the running map is being changed.
+    circuits: States,
 }
 
 impl RuntimeExtension for Live {
@@ -78,6 +82,7 @@ impl RuntimeExtension for Live {
         self.swapping = false;
         self.restore = false;
         self.extensions.on_screen(&game.world.name);
+        settle_circuits(game, &States::new());
     }
 
     fn loading(&mut self, context: &mut Context<'_>, event: &MapLoad<'_>) {
@@ -103,6 +108,23 @@ impl RuntimeExtension for Live {
                 0.,
             )));
         }
+    }
+}
+
+/// Whether an entity is enabled, if it is still there.
+fn enabled(game: &Gameplay) -> impl Fn(usize) -> Option<bool> {
+    |id| {
+        let state = game.scene.states.get(id).filter(|s| !s.killed)?;
+        Some(state.enabled)
+    }
+}
+
+/// Has every part of every lamp circuit take the state the circuit had `before`, or the one its
+/// file starts it in: what a map or a change to it brings starts as the file says. At once, as the
+/// console that changed the map may still be open and hold up all other inputs.
+fn settle_circuits(game: &mut Gameplay, before: &States) {
+    for (id, input) in circuits::settle(&game.world, before, enabled(game)) {
+        game.scene.deliver_now(&game.world, id, input);
     }
 }
 
@@ -135,7 +157,12 @@ impl Live {
             Op::Builtin => self.extensions.use_builtin().map(Done::Edited),
             Op::Undo => self.undo(context),
             Op::Brush(words) => self.brush(context, &words),
-            Op::Status => Ok(Done::Report(vec![self.extensions.status()])),
+            Op::Status => {
+                let layers = context.gameplay.as_deref();
+                let layers = layers.and_then(|game| circuits::status(&game.world));
+                let lines = [self.extensions.status()].into_iter().chain(layers);
+                Ok(Done::Report(lines.collect()))
+            }
             Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
             Op::Wall => match context.gameplay.as_deref() {
                 Some(game) => {

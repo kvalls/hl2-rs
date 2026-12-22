@@ -312,6 +312,48 @@ pub struct Fixture {
     pub parts: Vec<FixturePart>,
     #[serde(default)]
     pub light: Option<LampLight>,
+    /// The circuit of the map file that switches its light, unless the placed one names another.
+    #[serde(default)]
+    pub circuit: Option<String>,
+    /// What the first `prop_dynamic` of its entities shows instead while its circuit is off.
+    #[serde(default)]
+    pub off: Option<String>,
+}
+
+impl Fixture {
+    /// The place among its entities of the lamp's own model.
+    pub(crate) fn lamp(&self, catalog: &crate::Catalog) -> Option<usize> {
+        let mut kits = self.entities.iter().map(|id| catalog.entity(id));
+        kits.position(|kit| {
+            kit.is_some_and(|kit| {
+                matches!(
+                    kit.classname.as_str(),
+                    "prop_dynamic" | "prop_dynamic_override"
+                )
+            })
+        })
+    }
+
+    /// Refuses a `circuit` and an `off` model that it has nothing for.
+    pub(crate) fn check_lamp(
+        &self,
+        (circuit, off): (Option<&String>, Option<&String>),
+        catalog: &crate::Catalog,
+    ) -> Result<(), String> {
+        if let Some(circuit) = circuit.filter(|_| self.light.is_none()) {
+            return Err(format!(
+                "circuit {circuit}: fixture {} has no light",
+                self.id
+            ));
+        }
+        match off {
+            Some(off) if self.lamp(catalog).is_none() => Err(format!(
+                "off {off}: fixture {} has no prop_dynamic among its entities",
+                self.id
+            )),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A box of a fixture, in its frame, with the look a map brush edit gives.
@@ -427,6 +469,21 @@ pub struct MapExtension {
     /// Named reflection strengths this file sets on the world, each applied as an edit.
     #[serde(default)]
     pub reflections: BTreeMap<String, f32>,
+    /// Lamps that are switched together, by name.
+    #[serde(default)]
+    pub circuits: BTreeMap<String, Circuit>,
+}
+
+/// A circuit: whether its lamps are lit when the map starts.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Circuit {
+    #[serde(default = "lit")]
+    pub on: bool,
+}
+
+fn lit() -> bool {
+    true
 }
 
 /// One of the map's static props, by its model and where it stands.
@@ -455,6 +512,7 @@ impl MapExtension {
             remove_brush_doors: Vec::new(),
             placed: Vec::new(),
             reflections: BTreeMap::new(),
+            circuits: BTreeMap::new(),
         }
     }
     /// Refuses malformed brush edits, placed brushes outside the `edits` file, ones that cannot

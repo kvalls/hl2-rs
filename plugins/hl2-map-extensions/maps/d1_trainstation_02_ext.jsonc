@@ -547,6 +547,11 @@
     thermometer          for walls: a board, its scale, marks and red column
     bench.sauna          for walls: three steps, the highest at the wall
       "x", "y"   the middle of the surface; give both or neither
+      "circuit"  none; of a lamp: the one of "circuits" (below) that switches it. Its light is then baked apart
+                 and does not bounce. Without one a lamp stays on
+      "off"      of a lamp in a circuit: its model when switched off. The domes and cages have one; without it
+                 the lamp keeps its model
+                 "circuit" and "off" may also be in the descriptor of a lamp
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
     stairs.wood    48 wide, 8 up and 12 deep per step; "x", "y" are the middle of the foot
@@ -618,6 +623,9 @@
 
   THE MAP ITSELF (keys beside "buildings"; all none by default)
     "name"                  none; a second file for the same map needs one, and is then maps/<map>_<name>
+    "circuits"              { "hall": { "on": true } }: lamps join one with "circuit". "ent_fire hall_off Trigger" and
+                            "ent_fire hall_on Trigger" switch it. "on" is how it starts; a reload leaves it as it is
+                            switched. A name is made of a-z, 0-9, "_", "-" and ".", and is used once in a map
     "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
     "brushes"               changes to the map's own brushes, in order; "brush" is [min, max] of an existing one
       { "op": "add", "min": required, "max": required, "material": required, "sides": none or { "+z": "a/material" }, "texture": T }

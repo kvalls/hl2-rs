@@ -2,6 +2,7 @@
 //! `utils/vrad`): light straight from the sun, the sky and the lamps, shadowed by the edited
 //! world, and what every lit face hands on, the map's own with the light it was compiled with.
 
+mod layers;
 mod lights;
 pub(crate) mod page;
 mod props;
@@ -11,6 +12,7 @@ mod scene;
 mod tests;
 
 use glam::{Vec2, Vec3};
+use layers::{Layer, Parts};
 use lights::Light;
 use modkit_core::lighting::CUBE_AXES;
 use modkit_core::world_extension::{ModelAmbient, ModelShapes, VerticalLight};
@@ -39,6 +41,8 @@ struct Lit {
     settled: Texel,
     /// Looks that ended at a new face: which look, the texel seen and the face's reflectivity.
     open: Vec<(u16, u32, Vec3)>,
+    /// What comes straight from lamps that can be switched, by their styles.
+    switched: Parts,
     /// All of it lies inside something solid.
     buried: bool,
 }
@@ -50,6 +54,8 @@ const KEPT: usize = 4;
 #[derive(Default)]
 pub(crate) struct Baked {
     new: Vec<Texel>,
+    /// All light of each new face by style, for those with some that is switched.
+    layers: Vec<Vec<Layer>>,
     old: Vec<relight::Patch>,
     /// Relative to the first entity of this file, like the new texels.
     models: Vec<(usize, ModelAmbient)>,
@@ -110,12 +116,16 @@ pub(crate) fn light(
     let places: Vec<_> = light.old.iter().map(|p| shelf.place(p.texels)).collect();
     let mut pages = shelf.blank();
     let base = world.lightmaps.len();
-    page::write(&mut world.surfaces, &slots, &light.new, (&mut pages, base));
+    let new = (&light.new[..], &light.layers[..]);
+    let mut styled = page::write(&mut world.surfaces, &slots, new, (&mut pages, base));
+    let patches = light.old.iter().zip(&places);
+    styled.extend(patches.filter_map(|(patch, &(page, at))| patch.styled((base + page, at))));
     let patches = light.old.iter().zip(places);
     let moved = patches.map(|(patch, place)| patch.moved(world, place, (&mut pages, base)));
     let moved = moved.collect();
     relight::take_out(&light.old, &mut world.surfaces);
     world.lightmaps.extend(pages);
+    world.lightmap_styles.extend(styled);
     moved
 }
 
@@ -137,14 +147,19 @@ fn laid_out(world: &World, key: u64) -> u64 {
     hasher.finish()
 }
 
-/// What light can come from in a map file or a descriptor: its text without comments and without
-/// the strength of reflections, which shine on no other surface.
+/// What light can come from in a map file or a descriptor: its text without comments, without
+/// the strength of reflections, which shine on no other surface, and without the circuits' state.
 pub(crate) fn source(text: &str) -> String {
     let Ok(mut file) = crate::json::parse::<serde_json::Value>(text) else {
         return text.to_owned();
     };
     if let Some(file) = file.as_object_mut() {
         file.remove("reflections");
+        // Whether a circuit starts lit changes none of its light.
+        let circuits = file.get_mut("circuits").and_then(|c| c.as_object_mut());
+        for circuit in circuits.into_iter().flat_map(|c| c.values_mut()) {
+            circuit.as_object_mut().map(|c| c.remove("on"));
+        }
     }
     without_gloss(&mut file);
     file.to_string()
@@ -190,6 +205,7 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         scene: Scene::new(world, (&Shape::of(world), &props), &new),
         slots,
         lights,
+        switched: lights::switched(world, before.count.1),
         sky,
         looks: looks(),
     };
@@ -217,6 +233,17 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         let texels = &mut light[slot.first..][..slot.texels()];
         uncover(texels, slot.luxels, buried, buried);
     }
+    let layers = slots.iter().map(|slot| {
+        let lit = &lit[slot.first..][..slot.texels()];
+        let parts = lit.iter().map(|l| (!l.buried).then_some(&l.switched));
+        let mut layers = layers::gathered(parts, slot.luxels);
+        if !layers.is_empty() {
+            let light = light[slot.first..][..slot.texels()].to_vec();
+            layers.insert(0, Layer { style: 0, light });
+        }
+        layers
+    });
+    let layers = layers.collect();
     let plain = light.iter().zip(&shines);
     let plain: Vec<Vec3> = plain.map(|(t, own)| scene::shown(t[0], *own)).collect();
     let old = relight::changed(world, (before, &props), &gather, &plain);
@@ -235,6 +262,7 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         .collect();
     Baked {
         new: light,
+        layers,
         old,
         models,
     }
@@ -282,6 +310,8 @@ struct Gather<'a> {
     scene: Scene<'a>,
     slots: &'a [Slot],
     lights: Vec<Light>,
+    /// Those that can be switched, by style; none of their light is in any other's.
+    switched: Vec<Light>,
     sky: Vec3,
     looks: Vec<Vec3>,
 }
@@ -345,7 +375,10 @@ impl Gather<'_> {
                 buried: true,
                 ..Lit::default()
             },
-            false => self.gather(&points, &slot.normals),
+            false => Lit {
+                switched: self.switched(&points, &slot.normals),
+                ..self.gather(&points, &slot.normals)
+            },
         }
     }
 
@@ -401,7 +434,7 @@ impl Gather<'_> {
         Lit {
             settled,
             open,
-            buried: false,
+            ..Lit::default()
         }
     }
 
@@ -443,19 +476,23 @@ impl Gather<'_> {
             let handed = plain[texel as usize] * reflects;
             add(&mut light, handed, &weights, self.looks[usize::from(look)]);
         }
-        // The three directions together come to the plain light.
-        let mean = (light[1] + light[2] + light[3]) / 3.;
-        let level = Vec3::from_array([0, 1, 2].map(|c| match mean[c] > 0. {
-            true => light[0][c] / mean[c],
-            false => 0.,
-        }));
-        [
-            light[0],
-            light[1] * level,
-            light[2] * level,
-            light[3] * level,
-        ]
+        level(light)
     }
+}
+
+/// Has the three directions together come to the plain light.
+fn level(light: Texel) -> Texel {
+    let mean = (light[1] + light[2] + light[3]) / 3.;
+    let level = Vec3::from_array([0, 1, 2].map(|c| match mean[c] > 0. {
+        true => light[0][c] / mean[c],
+        false => 0.,
+    }));
+    [
+        light[0],
+        light[1] * level,
+        light[2] * level,
+        light[3] * level,
+    ]
 }
 
 struct Handed {

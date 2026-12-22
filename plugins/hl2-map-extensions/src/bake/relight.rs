@@ -3,14 +3,17 @@
 //! shadows of static props that are gone. Everything else keeps the light it was compiled with,
 //! and what changes keeps it too, less what came before and more what comes now.
 
+use super::layers::{self, Layer};
 use super::page::{self, Normals, Shelf, Texel};
 use super::props::Props;
-use super::scene::{Changed, FAR, Scene, Shape};
+pub(super) use super::scene::Changed;
+use super::scene::{FAR, Scene, Shape};
 use super::{Gather, add, out, shine};
+use crate::circuits::FIRST_STYLE;
 use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::baked;
-use modkit_core::{Brush, Lightmap, Surface, Vertex, World};
+use modkit_core::{Brush, Lightmap, StyledLightmap, Surface, Vertex, World};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// How far from a change the light off faces is looked at again; its shadow from the sun is
@@ -58,6 +61,11 @@ impl Before {
         }
     }
 
+    /// How many entities there were.
+    pub(crate) fn entities(&self) -> usize {
+        self.count.1
+    }
+
     /// Whether the file can not have changed any light.
     pub(crate) fn is_same(&self, world: &World) -> bool {
         self.brushes.is_empty() && self.removed(world).is_empty()
@@ -78,9 +86,42 @@ pub(super) struct Patch {
     from: (usize, usize),
     pub(super) texels: (usize, usize),
     light: Vec<Texel>,
+    /// All its light by style, if some of it is switched.
+    layers: Vec<Layer>,
 }
 
 impl Patch {
+    fn of(face: &Face, light: Vec<Texel>) -> Self {
+        Self {
+            surface: face.surface,
+            triangles: face.triangles.clone(),
+            from: face.from,
+            texels: face.texels,
+            light,
+            layers: Vec::new(),
+        }
+    }
+
+    /// Takes the layers its face has, those of the extensions' styles as they are `found` now.
+    fn switch(&mut self, face: &Face, found: Option<Vec<Layer>>) {
+        let own = |layer: &&Layer| match layer.style {
+            0 => face.compiled,
+            style => style < FIRST_STYLE || found.is_none(),
+        };
+        self.layers = face.layers.iter().filter(own).cloned().collect();
+        self.layers.extend(found.into_iter().flatten());
+        if !face.compiled && !self.layers.is_empty() {
+            let light = self.light.clone();
+            self.layers.insert(0, Layer { style: 0, light });
+        }
+    }
+
+    /// The record of its switched light at a page and a corner.
+    pub(super) fn styled(&self, place: (usize, (usize, usize))) -> Option<StyledLightmap> {
+        let some = !self.layers.is_empty();
+        some.then(|| layers::styled(&self.layers, place, self.texels))
+    }
+
     /// Its triangles as a surface that is lit from `place` (a page and a corner) of the new
     /// `pages`, where it writes its light.
     pub(super) fn moved(
@@ -144,6 +185,10 @@ struct Face {
     /// A point's place and that of one texel farther across and down.
     plane: (Vec3, Vec3, Vec3),
     bounds: Aabb,
+    /// All its light by style, if some of it is switched, and whether that is the map compiler's:
+    /// no change is followed in its light.
+    layers: Vec<Layer>,
+    compiled: bool,
 }
 
 impl Face {
@@ -210,8 +255,15 @@ impl Face {
             texels: (texels.x, texels.y),
             plane: (origin, across, down),
             bounds: Aabb { min, max },
+            layers: Vec::new(),
+            compiled: false,
         })
         .filter(|face| Shelf::takes(face.texels) && a.normal != Vec3::ZERO)
+    }
+
+    /// Its texels' numbers.
+    fn numbers(&self) -> std::ops::Range<u32> {
+        0..(self.texels.0 * self.texels.1) as u32
     }
 
     /// Where a texel lies among the page's, off its middle by `by`.
@@ -323,7 +375,7 @@ fn hills(world: &World) -> Hills {
     vertices.map(|v| (place(v), normal(v))).collect()
 }
 
-/// The map's lit faces, without those whose light is switched.
+/// The map's lit faces.
 fn faces(world: &World) -> Vec<Face> {
     let hills = hills(world);
     let mut faces = Vec::new();
@@ -351,14 +403,17 @@ fn faces(world: &World) -> Vec<Face> {
         let groups = groups.into_values();
         faces.extend(groups.filter_map(|g| Face::new(world, n, g, &hills)));
     }
-    faces.retain(|face| {
-        !world.lightmap_styles.iter().any(|s| {
+    for face in &mut faces {
+        let switched = world.lightmap_styles.iter().find(|s| {
             let apart = |a: usize, w: usize, b: usize, x: usize| a + w <= b || b + x <= a;
             s.page == face.page
                 && !apart(s.x, s.width, face.from.0, face.texels.0)
                 && !apart(s.y, s.height, face.from.1, face.texels.1)
-        })
-    });
+        });
+        if let Some(switched) = switched {
+            (face.layers, face.compiled) = layers::known(switched, face.from, face.texels);
+        }
+    }
     faces
 }
 
@@ -437,21 +492,23 @@ pub(super) fn changed(
     };
     let faces = faces(world);
     let texels: Vec<(u32, u32)> = (faces.iter().enumerate())
-        .filter(|(_, face)| relight.reaches(face))
-        .flat_map(|(f, face)| (0..face.texels.0 * face.texels.1).map(move |n| (f as u32, n as u32)))
+        .filter(|(_, face)| !face.compiled && relight.reaches(face))
+        .flat_map(|(f, face)| face.numbers().map(move |n| (f as u32, n)))
         .collect();
     let now = super::in_parallel(&texels, |&(f, n)| {
         relight.texel(&faces[f as usize], n as usize)
     });
     let mut now = now.into_iter();
-    let mut patches = Vec::new();
+    let mut patches = BTreeMap::new();
     for part in texels.chunk_by(|a, b| a.0 == b.0) {
         let now: Vec<Now> = now.by_ref().take(part.len()).collect();
         if now.iter().any(|n| matches!(n, Now::Lit(_))) {
-            patches.push(relight.patch(&faces[part[0].0 as usize], &now));
+            let f = part[0].0 as usize;
+            patches.insert(f, relight.patch(&faces[f], &now));
         }
     }
-    patches
+    relight.switch(&faces, &mut patches);
+    patches.into_values().collect()
 }
 
 impl Relight<'_> {
@@ -565,12 +622,48 @@ impl Relight<'_> {
         let mut light: Vec<Texel> = light.collect();
         let buried = |n: usize| matches!(now[n], Now::Buried);
         super::uncover(&mut light, face.texels, buried, buried);
-        Patch {
-            surface: face.surface,
-            triangles: face.triangles.clone(),
-            from: face.from,
-            texels: face.texels,
-            light,
+        Patch::of(face, light)
+    }
+
+    /// Has the patches carry the switched light of their faces, and adds those of faces where it
+    /// is not what it was: there it is looked for anew, of every lamp that can be switched.
+    fn switch(&self, faces: &[Face], patches: &mut BTreeMap<usize, Patch>) {
+        let reached = |face: &Face| {
+            let flat = face.ground.is_empty();
+            let plane = flat.then_some((face.corners[0][0], face.normals[0]));
+            layers::reach(&self.gather.switched, (face.bounds, plane), &self.changed)
+        };
+        let reached: Vec<usize> = (0..faces.len()).filter(|&f| reached(&faces[f])).collect();
+        let texels: Vec<(usize, u32)> = (reached.iter())
+            .flat_map(|&f| faces[f].numbers().map(move |n| (f, n)))
+            .collect();
+        let parts = super::in_parallel(&texels, |&(f, n)| {
+            let (face, n) = (&faces[f], n as usize);
+            let points = self.gather.open(|by| face.point(n, by));
+            let normals = face.middle(n).1;
+            (!points.is_empty()).then(|| self.gather.switched(&points, &normals))
+        });
+        let mut found = BTreeMap::new();
+        let mut parts = &parts[..];
+        for &f in &reached {
+            let (own, rest) = parts.split_at(faces[f].numbers().len());
+            parts = rest;
+            let own = own.iter().map(Option::as_ref);
+            found.insert(f, layers::gathered(own, faces[f].texels));
+        }
+        for (f, face) in faces.iter().enumerate() {
+            let found = found.remove(&f);
+            let had = face.layers.iter().filter(|l| l.style >= FIRST_STYLE);
+            let had: Vec<&Layer> = had.collect();
+            let other = |now: &Vec<Layer>| !layers::alike(&had, &now.iter().collect::<Vec<_>>());
+            if found.as_ref().is_some_and(other) {
+                let light = || face.numbers().map(|n| face.light(self.world, n as usize));
+                let patch = || Patch::of(face, light().collect());
+                patches.entry(f).or_insert_with(patch);
+            }
+            if let Some(patch) = patches.get_mut(&f) {
+                patch.switch(face, found);
+            }
         }
     }
 }

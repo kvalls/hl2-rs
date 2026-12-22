@@ -15,6 +15,9 @@ mod beam;
 pub mod bevy;
 pub mod brush_commands;
 mod building;
+#[cfg(test)]
+mod circuit_tests;
+mod circuits;
 pub mod command;
 mod compose;
 mod contents;
@@ -168,7 +171,7 @@ impl Catalog {
                 for (n, part) in f.parts.iter().enumerate() {
                     part.check().map_err(|e| format!("part {n}: {e}"))?;
                 }
-                Ok(())
+                f.check_lamp((f.circuit.as_ref(), f.off.as_ref()), self)
             }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
                 .into_iter()
@@ -270,8 +273,8 @@ struct Sources {
     maps: Vec<String>,
 }
 
-/// Refuses reflection keys that two files of the same game and map both set.
-fn check_reflection_overlaps(maps: &[MapExtension]) -> Result<(), String> {
+/// Refuses reflection keys and circuits that two files of the same game and map both set.
+fn check_overlaps(maps: &[MapExtension]) -> Result<(), String> {
     for (i, a) in maps.iter().enumerate() {
         for b in &maps[i + 1..] {
             if !a.is_for(&b.game, &b.map) {
@@ -287,6 +290,10 @@ fn check_reflection_overlaps(maps: &[MapExtension]) -> Result<(), String> {
                     a.stem(),
                     b.stem()
                 ));
+            }
+            if let Some(name) = a.circuits.keys().find(|k| b.circuits.contains_key(*k)) {
+                let (a, b) = (a.stem(), b.stem());
+                return Err(format!("circuit {name} is in both {a} and {b}"));
             }
         }
     }
@@ -304,7 +311,7 @@ impl Library {
             map.prepare(&catalog)
                 .map_err(|e| format!("{}: {e}", map.stem()))?;
         }
-        check_reflection_overlaps(&parsed)?;
+        check_overlaps(&parsed)?;
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
             catalog,
@@ -444,6 +451,8 @@ impl Library {
                 compose::apply(file, file.local.as_deref().unwrap_or(&self.catalog), world);
             applied.edits += edits;
             applied.problems.extend(uncut);
+            let clashes = circuits::wire(&file.circuits, world, before.entities());
+            applied.problems.extend(clashes);
             let sides = applied.edit_brushes(file, world);
             let lent = leaf::lend(world, &leaves);
             let moved = bake::light(world, models, (&before, bakes, made.finish()));

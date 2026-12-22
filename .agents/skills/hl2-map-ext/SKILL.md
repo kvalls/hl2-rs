@@ -56,6 +56,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | stairs outside | `stairs` of the facade's opening; they follow the door |
 | stairs or a ladder inside | `links` of the lower room |
 | a lamp | `fixtures` of a wall or ceiling |
+| lamps that switch | `"circuits": { "hall": { "on": true } }` beside `buildings`, `"circuit": "hall"` on each lamp; try `--do "ent_fire hall_off Trigger"` (then `hall_on`) |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
 | a window's panes, bars, shape or motion | its descriptor in `entities/windows.json`; its size and glass where it is placed |

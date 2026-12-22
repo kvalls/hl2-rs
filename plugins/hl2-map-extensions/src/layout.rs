@@ -294,6 +294,12 @@ pub struct Fixture {
     pub fixture: String,
     pub x: Option<f32>,
     pub y: Option<f32>,
+    /// The circuit that switches this lamp, in place of its descriptor's.
+    #[serde(default)]
+    pub circuit: Option<String>,
+    /// Its unlit model, in place of its descriptor's.
+    #[serde(default)]
+    pub off: Option<String>,
 }
 
 /// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner

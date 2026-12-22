@@ -3583,3 +3583,15 @@ Accuracy: faces of the map baked as if new, over the light they were compiled wi
 50th, 75th, 90th percentile): station interior 0.90, 0.98, 1.01, 1.06, 1.29; street 1.01, 1.01,
 1.08, 1.27, 1.73. All 124 street samples that come out sunlit here but not in the map have a
 static prop toward the sun, which the bake does not see.
+
+## Lamp circuits (2026-12-22)
+
+Apple M1 Pro, macOS Metal, release build, d1_trainstation_02 with the built-in map file.
+
+- **Bake:** 8.7 s with ten of the 14 lamps in two circuits, 6.3 s with the same lamps in none
+  (one run each, repeated once within 0.1 s). A file without circuits bakes as before.
+- **Memory:** two layers on 577 faces take 3.9 MB; one lamp's layer on 118 faces takes 1.0 MB.
+- **One switch:** the `light styles` stage took 0.29 ms on average and 0.53 ms at most over 12
+  switches of that one lamp, at 1280x720 in a muted background window with `--profile`. Composing
+  364 faces at once took 0.56 ms in a test. The GPU's part of the upload was **not measured**.
+- **Without a switch** the stage does not run: a run of 2,879 frames recorded none.

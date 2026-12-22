@@ -572,6 +572,13 @@ impl Changed {
         Self { boxes, tree }
     }
 
+    /// Whether any of it is in a box.
+    pub(super) fn within(&self, space: Aabb) -> bool {
+        let space = space.expanded(Self::NEAR);
+        let meets = |b: &Aabb| b.min.cmple(space.max).all() && b.max.cmpge(space.min).all();
+        self.boxes.iter().any(meets)
+    }
+
     /// Whether a ray meets any of it before `limit`.
     pub(super) fn meets(&self, ray: (Vec3, Vec3), limit: f32) -> bool {
         let mut met = false;

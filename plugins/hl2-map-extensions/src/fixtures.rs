@@ -4,6 +4,7 @@
 
 use crate::Catalog;
 use crate::building::Level;
+use crate::circuits::{self, Part};
 use crate::format::{FixturePart, LampLight};
 use crate::geometry::{Aabb, Facing};
 use crate::placed::{entity, span};
@@ -26,12 +27,20 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
             continue;
         };
         let name = format!("{room}_{}_{n}", fixture.id);
-        for kit in fixture.entities.iter().filter_map(|e| catalog.entity(e)) {
+        // Only the model of a lamp that is switched has another to change with.
+        let off = placed.off.as_ref().filter(|_| placed.circuit.is_some());
+        let lamp = off.zip(fixture.lamp(catalog));
+        let first = world.entities.len();
+        for (i, kit) in fixture.entities.iter().enumerate() {
+            let Some(kit) = catalog.entity(kit) else {
+                continue;
+            };
             let origin = frame.point(kit.offset);
-            world
-                .entities
-                .push(entity(kit, &name, origin, frame.yaw + kit.yaw));
-            edits += 1;
+            let own = entity(kit, &name, origin, frame.yaw + kit.yaw);
+            match lamp.filter(|(_, lamp)| *lamp == i) {
+                Some((off, _)) => world.entities.extend(lit_and_not(own, off, &name)),
+                None => world.entities.push(own),
+            }
         }
         for part in &fixture.parts {
             edits += box_of(part, &frame, world);
@@ -39,8 +48,11 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
         if let Some(light) = &fixture.light {
             let origin = frame.point(light.offset);
             world.entities.extend(light_entities(light, &name, origin));
-            edits += 2;
         }
+        if let Some(circuit) = &placed.circuit {
+            join(&mut world.entities[first..], circuit);
+        }
+        edits += world.entities.len() - first;
     }
     edits
 }
@@ -158,7 +170,7 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
     [
         entity(&[
             ("classname", "light".to_owned()),
-            ("targetname", format!("{name}_light")),
+            ("targetname", circuits::LIGHT.name(name)),
             ("origin", at.clone()),
             ("_light", format!("{r} {g} {b} {}", light.brightness)),
             ("_fifty_percent_distance", light.fifty_percent.to_string()),
@@ -167,7 +179,7 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
         entity(&[
             ("classname", "light_dynamic".to_owned()),
             ("_baked", "1".to_owned()),
-            ("targetname", format!("{name}_dynamic")),
+            ("targetname", circuits::DYNAMIC.name(name)),
             ("origin", at),
             ("_light", format!("{r} {g} {b} 255")),
             ("brightness", "1".to_owned()),
@@ -175,6 +187,43 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
             ("spawnflags", "0".to_owned()),
         ]),
     ]
+}
+
+/// A lamp's model and the one that stands there while it is off.
+fn lit_and_not(lit: Entity, off: &str, name: &str) -> [Entity; 2] {
+    let mut unlit = lit.clone();
+    set(&mut unlit, "model", off);
+    let mut parts = [lit, unlit];
+    for (entity, part) in parts.iter_mut().zip([circuits::LIT, circuits::UNLIT]) {
+        set(entity, "targetname", &part.name(name));
+    }
+    parts
+}
+
+fn set(entity: &mut Entity, key: &str, value: &str) {
+    let own = &mut entity.properties;
+    own.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+    own.push((key.to_owned(), value.to_owned()));
+}
+
+/// Puts a lamp's entities in a circuit. The baked light of models has none of its light, so its
+/// `light_dynamic` lights them all, and no walls. What is switched has the circuit's name before
+/// its own: a building of another file may have the same id.
+fn join(entities: &mut [Entity], circuit: &str) {
+    for entity in entities {
+        if entity.class() == "light_dynamic" {
+            entity.properties.retain(|(k, _)| k != "_baked");
+            set(entity, "spawnflags", "1");
+        }
+        if let Some(name) = entity
+            .get("targetname")
+            .filter(|_| Part::of(entity).is_some())
+        {
+            let name = format!("{circuit}.{name}");
+            set(entity, "targetname", &name);
+        }
+        set(entity, circuits::KEY, circuit);
+    }
 }
 
 #[cfg(test)]
@@ -202,6 +251,9 @@ mod tests {
             fixture: "gauge".into(),
             surface: "-x".into(),
             at: Some([10., 20.]),
+            circuit: None,
+            off: None,
+            path: String::new(),
         };
         let levels = [Level {
             inner,

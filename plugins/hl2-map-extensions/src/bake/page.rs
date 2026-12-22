@@ -1,9 +1,10 @@
 //! New lightmap pages: where each face lies on them and the texels written to them, plain and
 //! in the three directions of a bumped material.
 
+use super::layers::{self, Layer};
 use crate::geometry::Facing;
 use glam::{Vec2, Vec3};
-use modkit_core::{Lightmap, Surface, Vertex};
+use modkit_core::{Lightmap, StyledLightmap, Surface, Vertex};
 
 /// World units a texel covers, as most of a compiled map.
 const LUXEL: f32 = 16.;
@@ -201,22 +202,23 @@ pub(super) fn put(
 }
 
 /// Writes the faces' light to `pages`, which go after the map's `base`, and points the faces at
-/// them.
+/// them; `layers` has each face's switched light. Returns the records of faces that have any.
 pub(super) fn write(
     surfaces: &mut [Surface],
     slots: &[Slot],
-    light: &[Texel],
+    (light, layers): (&[Texel], &[Vec<Layer>]),
     (pages, base): (&mut [Lightmap], usize),
-) {
-    for slot in slots {
+) -> Vec<StyledLightmap> {
+    let mut styled = Vec::new();
+    for (slot, layers) in slots.iter().zip(layers) {
         let page = &mut pages[slot.page];
         let (w, h) = slot.luxels;
-        put(
-            page,
-            slot.corner,
-            slot.luxels,
-            &light[slot.first..][..w * h],
-        );
+        let light = &light[slot.first..][..w * h];
+        put(page, slot.corner, slot.luxels, light);
+        if !layers.is_empty() {
+            let place = (base + slot.page, slot.corner);
+            styled.push(layers::styled(layers, place, slot.luxels));
+        }
         let surface = &mut surfaces[slot.surface];
         let steps = Vec2::new(w as f32 - 1., h as f32 - 1.);
         let corner = Vec2::new(slot.corner.0 as f32, slot.corner.1 as f32) + 1.5;
@@ -227,6 +229,7 @@ pub(super) fn write(
         }
         surface.lightmap = Some(base + slot.page);
     }
+    styled
 }
 
 /// A page's texels across and down.

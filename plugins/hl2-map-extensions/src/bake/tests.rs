@@ -1,3 +1,5 @@
+mod switched;
+
 use super::page::sample;
 use super::*;
 use crate::geometry::{Aabb, Facing, Rect, quad, rect_minus};

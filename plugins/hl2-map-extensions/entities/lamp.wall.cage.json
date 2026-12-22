@@ -2,5 +2,6 @@
   "id": "lamp.wall.cage",
   "kind": "fixture",
   "entities": ["lamp.wall.cage.model"],
+  "off": "models/props_c17/light_cagelight02_off.mdl",
   "light": { "color": [255, 204, 150], "brightness": 140, "fifty_percent": 96, "zero_percent": 280, "offset": [0, -6, 5] }
 }

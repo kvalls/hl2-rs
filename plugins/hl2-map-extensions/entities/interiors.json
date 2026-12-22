@@ -29,7 +29,7 @@
     {"id": "floor.tile", "use": "panel", "material": "tile/tilefloor011a"},
     {"id": "heater", "use": "prop", "model": "models/props_c17/furnitureradiator001a.mdl", "offset": [0, 18.5, 7]},
     {"id": "lamp.floor", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl", "offset": [0, 33.6, 11]},
-    {"id": "lamp.wall.cage.dim", "kind": "fixture", "entities": ["lamp.wall.cage.model"], "light": {"color": [255, 150, 70], "brightness": 60, "fifty_percent": 70, "zero_percent": 220, "offset": [0, -6, 5]}},
+    {"id": "lamp.wall.cage.dim", "kind": "fixture", "entities": ["lamp.wall.cage.model"], "off": "models/props_c17/light_cagelight02_off.mdl", "light": {"color": [255, 150, 70], "brightness": 60, "fifty_percent": 70, "zero_percent": 220, "offset": [0, -6, 5]}},
     {"id": "picture", "use": "decor", "model": "models/props_c17/frame002a.mdl", "offset": [0, 0, 1]},
     {"id": "shelf", "kind": "fixture", "entities": ["shelf.model", "shelf.radio"]},
     {"id": "shelf.model", "use": "model", "model": "models/props_interiors/furniture_shelf01a.mdl", "offset": [0, 43.6, 10]},

@@ -1,5 +1,46 @@
 # MODLOG
 
+## 2026-12-22 — Lamp circuits for map extensions
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);
+  reviewed by four subagents of the same model.
+- Changed — A map file names `circuits`, and a lamp joins one with
+  `circuit`. `ent_fire <circuit>_off Trigger` and `<circuit>_on Trigger`
+  switch its light on walls and props and its model (`off` names the
+  unlit one; the shared domes and cages have it). Each circuit is baked
+  into a lightmap layer of its own, without bounced light.
+  `map_ext status` counts the layers. A load and a live change leave
+  every part in the circuit's state.
+- Why — Task 8 of the map extension backlog.
+- Tested how — macOS, Apple M1 Pro. Unit tests for the parts, relays,
+  names, errors, layers on new faces, on the map's faces, on slanted
+  ones and beside compiled styles. The station file gave the same
+  brushes, entities and lightmaps as before the change. With ten of its
+  14 lamps in two circuits, the light without the layers was that of a
+  bake without those lamps on all but 8 of 16,833 triangles (at most
+  0.08 apart, summed over three channels), and equal on all 25 models.
+  In the packaged game, room `side2` of d1_trainstation_02 with its dome
+  in a circuit, from eye (-3412, -1168, 272), yaw 29, pitch 8: compared
+  pictures with the circuit off, starting off (live and after `map`), a
+  lamp added while off, and no lamp at all. Repeated two reloads with
+  the console open.
+- Result — The dark pictures differ by 0.44 of 255 on average, mostly
+  the unlit lamp itself. The bake took 8.7 s with two circuits and 6.3 s
+  with the same lamps in none. One switch took 0.29 ms on average, 0.53
+  at most, for 118 faces. See docs/performance.md, "Lamp circuits".
+- Rejected — Settling the state after a change through the input queue:
+  the open console holds the queue up, so the room showed the file's
+  state and a second reload lost the circuit's. Inputs are now delivered
+  at once. The review also found slanted walls without a layer, a solid
+  lamp that lost its collision when off, and parts of like-named
+  buildings in two files switched together. All fixed.
+- Still broken or not tested — New models and lights show the file's
+  state for one frame after a live change. A face lit anew leaves its
+  old layer record behind, which costs memory and a small upload per
+  switch. Doors do not stop a circuit's direct light (task 20). Windows
+  and interactive play **not tested**.
+- Next — Task 9, lamps that break.
+
 ## 2026-12-22 — Live map swaps carry switchable light layers
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`).

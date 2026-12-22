@@ -528,14 +528,18 @@ fn lower_fixtures<'a>(
     listed
         .enumerate()
         .map(|(n, f)| {
-            catalog.fixture(&f.fixture).ok_or(format!(
-                "{path}/fixtures/{n}: unknown fixture {}",
-                f.fixture
-            ))?;
+            let path = format!("{path}/fixtures/{n}");
+            let kit = catalog
+                .fixture(&f.fixture)
+                .ok_or(format!("{path}: unknown fixture {}", f.fixture))?;
+            let circuit = f.circuit.as_ref().or(kit.circuit.as_ref());
+            let off = f.off.as_ref().or(kit.off.as_ref());
+            kit.check_lamp((circuit, off), catalog)
+                .map_err(|e| format!("{path}: {e}"))?;
             let at = match (f.x, f.y) {
                 (Some(x), Some(y)) => Some([x, y]),
                 (None, None) => None,
-                _ => return Err(format!("{path}/fixtures/{n}: x and y go together")),
+                _ => return Err(format!("{path}: x and y go together")),
             };
             // The builders measure from the room's min corner.
             let at = at.map(|[x, y]| match wall {
@@ -549,6 +553,9 @@ fn lower_fixtures<'a>(
                 fixture: f.fixture.clone(),
                 surface: surface.to_owned(),
                 at,
+                circuit: circuit.cloned(),
+                off: off.cloned(),
+                path,
             })
         })
         .collect()

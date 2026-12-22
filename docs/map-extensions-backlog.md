@@ -32,7 +32,7 @@ One owner each, so that no two tasks solve the same thing:
 | 5 | One look for every material a file places | none | L | done |
 | 6 | One window template | 2, 5 | L | done |
 | 7 | Handles on doors and windows | 1, 6 | L | done |
-| 8 | Lamp circuits: baked light that turns on and off | 1 | L | open |
+| 8 | Lamp circuits: baked light that turns on and off | 1 | L | done |
 | 9 | Lamps that break | 8 | M | open |
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | open |
 | 12 | Lamp effects | 9, 11 | L | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
+Tasks 9, 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -121,25 +121,20 @@ Tasks 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the 
 - A picture’s `painted_handle` replaces its old `handle` key. It keeps the picture facing the right way and suppresses extra hardware on `door.hinged` and `door.square`.
 - Tests cover four hinge edges and slide directions, paired leaves, unchanged collision, lighting, overrides and invalid placements. The packaged station kept the painted doors, the sash carried its handle and the sliding pull stayed on the exposed edge. A walking replay crossed the open doorway.
 
-### 8. Lamp circuits: baked light that turns on and off
-
-- **Do:** Give a file named circuits, and let a lamp join one:
+### 8. Lamp circuits: baked light that turns on and off (done 2026-12-22)
 
   ```jsonc
   "circuits": { "hall": { "on": true } }
   { "fixture": "lamp.wall.cage", "x": 182, "y": 80, "circuit": "hall" }
   ```
 
-  Each circuit gets two relays, so that `ent_fire hall_off Trigger` and `ent_fire hall_on Trigger` switch its lamps: walls, props, and the lamp's own model. The relays hold the circuit's state: the one that matches `on` starts disabled, and each one, when it fires, disables itself and enables the other. `"off"` on a lamp names its unlit model. Set it on the shared domes and cages, the dim ones too, whose unlit models are installed. A lamp without `off` keeps its model when it is switched off.
-- **Cause:** All lamps are baked into one layer with the rest of the light (`ext/bake.rs`), and their entities have no light style (`light_entities`, `ext/fixtures.rs`).
-- **How, in core (first, as its own commit):** The renderer draws such layers for a loaded map, but a live swap must also carry them (`take_world_data`, `host/gameplay/world_swap.rs`), renumber their pages and count a page as changed when only its layers differ (`number_pages`, `host/world_swap/build.rs`), mark their styles as used and register the named lights (`sim/entities/late.rs`), and compose every new or changed page at the present style values (`host/rendering/lightstyles.rs`). `logic_relay` joins the classes a swap can add (`LIVE`, `host/world_swap/entities.rs:8`).
-- **How, in the plugin (second):** One list says which parts a lamp has and which input turns each on and off; 9, 11 and 12 use it. Bake each circuit into its own lightmap layer, as compiled maps have them. Its lamps stay out of the baked light of props (`Gather::model`, `ext/bake.rs`), and their `light_dynamic` lights those props instead (no `_baked`). Faces that already have layers are skipped when relit (`faces`, `ext/bake/relight.rs`); an edit beside a circuit lamp must relight them too, with the circuit lamps of the files lit before, which `lights::all` (`ext/bake/lights.rs`) leaves out.
-- **Keep in step:** Parts that a swap adds start in the file's state, and `light_dynamic` always starts lit. So after a load and after a swap the plugin sends each circuit's state to all its parts: the state before the swap, or `on` for a new circuit.
-- **Limits (decision D6):** none of Source's. A map may have as many layers as it needs, and a face as many as reach it; the compiled map's own styles keep their numbers. The file format's three on a face and 32 in a map are for compiled maps only. `map_ext status` shows the count and the memory. The layers are made, counted and switched by this plugin. Core already keeps a list of them for each face and only needs a wider number for a layer than its present byte (256 in a map), which is a change of its own.
-- **Not here:** lamps without a circuit stay as they are, bounced light included (decision D3 is about those that can go out).
-- **Known limit:** the bake ignores doors, open or closed, as the map compiler does. D3 takes away the bounced light behind a closed door, but not the direct light. 20 does both.
-- **Leave room for 20:** how strong a layer shines is one number per layer, worked out in one place. 20 multiplies a lamp's number by how far a door is open.
-- **Done when:** with the circuit off, the room and its props equal a bake without that lamp and the lamp shows its unlit model, live and after a load; the same holds for a circuit that starts off, and for a lamp added to a circuit that was switched in play; a map file without circuits gives the same lightmaps as before; the bake time with two circuits and the cost of one switch are recorded.
+- `ent_fire hall_off Trigger` and `ent_fire hall_on Trigger` switch the walls, the props and the lamp's own model. The relays hold the state: the one that matches it is disabled. `off` names the unlit model; the shared domes and cages have it, the dim ones too.
+- **Core:** a live swap carries light layers, renumbers their pages and composes new ones at the present values. A layer's number is a `u16`; `LightStyles` grows with the highest one in use. A named `light` that comes late is switched with its style.
+- **Plugin:** `ext/circuits.rs` has the one list of a lamp's parts and what turns each on and off (`PARTS`), the relays and the state. A switched part is named `<circuit>.<lamp>_light` and so on. `ext/bake/layers.rs` bakes the layers; how it works is in [DESIGN.md](DESIGN.md), "Light". `map_ext status` shows the layers, their faces and their memory.
+- **State:** a swap leaves a circuit as it was switched, also when the file's `on` changed. `on` counts for a new circuit and after a full load.
+- **Limits:** none of Source's (decision D6). Styles from 64 up belong to the extensions; those of the compiled map keep their numbers. The bake ignores doors, open or closed, as the map compiler does: no light bounces behind a closed door, but direct light still falls through it. 20 does both.
+- **What later tasks build on:** 9 gives a lamp a style of its own; 11 triggers both relays, of which only the enabled one fires; 20 multiplies `LightStyles::value`, the one number per layer.
+- Numbers are in [performance.md](performance.md), "Lamp circuits".
 
 ### 9. Lamps that break
 

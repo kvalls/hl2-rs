@@ -1,5 +1,16 @@
 # STATUS
 
+Lamp circuits (2026-12-22, based on `6c48f70f`). Put
+`"circuits": { "hall": { "on": true } }` beside `buildings` in a map
+extension file and `"circuit": "hall"` on its lamps. In the packaged
+macOS game run `map_ext reload`, then `ent_fire hall_off Trigger` and
+`ent_fire hall_on Trigger`; `map_ext status` counts the layers. A reload
+leaves a circuit as it was switched, also with the console open. No
+shipped file uses a circuit yet. Direct light still passes closed doors
+(task 20). Run `cargo test --locked -p hl2-map-extensions` for the
+checks. Windows and interactive play **not tested**. Lamps that break
+(task 9) are next in numerical order.
+
 Door and window handles (2026-12-22, based on `250c808b`). In custom map
 descriptors rename `picture.handle` to `picture.painted_handle`. Use
 `handle` on a moving leaf or its placement. See the station file's
@@ -15,7 +26,7 @@ The reference check caught missing fixture names and two tests compared
 floating-point depths exactly. Listed all five and checked depths within
 0.0001 unit. Run `cargo test --locked -p hl2-map-extensions -- --ignored`
 for nine checks against installed files. Windows and interactive play
-**not tested**. Lamp circuits (task 8) are next in numerical order.
+**not tested**.
 
 Window templates (2026-12-22, based on `8f82bc61`). The packaged macOS
 build uses the shared designs in the map extensions plugin. Old custom

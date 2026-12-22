@@ -31,6 +31,7 @@ fn owned_slopes_bake_as_compiled() {
             scene: Scene::new(&world, (&Shape::of(&world), &props), &[]),
             slots: &[],
             lights,
+            switched: Vec::new(),
             sky,
             looks: super::super::looks(),
         };

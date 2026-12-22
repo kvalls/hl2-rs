@@ -100,21 +100,39 @@ impl MapExtension {
             self.local = Some(Box::new(local));
         }
         for n in 0..self.buildings.len() {
-            crate::lower::building(&self.buildings, n, self.local.as_deref().unwrap_or(shared))?;
+            let catalog = self.local.as_deref().unwrap_or(shared);
+            let building = crate::lower::building(&self.buildings, n, catalog)?;
+            self.check_circuits(&building)?;
+        }
+        for name in self.circuits.keys() {
+            crate::circuits::check_name(name)?;
         }
         self.check_edits()
     }
+    /// Refuses a lamp in a circuit the file does not have.
+    fn check_circuits(&self, building: &crate::plan::Building) -> Result<(), String> {
+        let rooms = building.storeys.iter().flat_map(|s| &s.rooms);
+        for fixture in rooms.flat_map(|r| &r.fixtures) {
+            let circuit = fixture.circuit.as_ref();
+            if let Some(name) = circuit.filter(|c| !self.circuits.contains_key(*c)) {
+                return Err(format!("{}: unknown circuit {name}", fixture.path));
+            }
+        }
+        Ok(())
+    }
 }
 
-/// A single-model fixture keeps its optional light and names its entity automatically.
+/// A single-model fixture keeps its optional light, with what switches it, and names its entity automatically.
 fn parts(mut entry: Value, id: &str) -> Result<Vec<Value>, String> {
     let prop = entry["kind"] == "prop";
     let mut parts = Vec::new();
     if prop {
         let entity = format!("{id}.model");
         let mut fixture = serde_json::json!({"kind":"fixture", "id":id, "entities":[entity]});
-        if let Some(light) = entry.as_object_mut().unwrap().remove("light") {
-            fixture["light"] = light;
+        for key in ["light", "circuit", "off"] {
+            if let Some(value) = entry.as_object_mut().unwrap().remove(key) {
+                fixture[key] = value;
+            }
         }
         parts.push(fixture);
         entry["id"] = entity.into();

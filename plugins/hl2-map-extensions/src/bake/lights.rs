@@ -1,6 +1,7 @@
 //! What shines: the lights the map's compiler recorded and the `light` entities an extension
 //! adds, with the falloff the compiler gives them (Source SDK `utils/vrad/lightmap.cpp`).
 
+use crate::circuits;
 use glam::Vec3;
 use modkit_core::lighting::{EmitType, WorldLight};
 use modkit_core::{Entity, World};
@@ -90,6 +91,8 @@ pub(super) struct Light {
     radius: f32,
     /// An extension's: the map's own light has none of it.
     pub(super) added: bool,
+    /// The style that scales it, of an extension's that can be switched; else 0.
+    pub(super) style: u16,
 }
 
 /// Light arriving at a point: the way to its source and its strength square on.
@@ -127,6 +130,7 @@ impl Light {
             color: light.intensity,
             radius: light.radius,
             added: false,
+            style: 0,
         })
     }
 
@@ -151,11 +155,18 @@ impl Light {
             color: Vec3::from(color.map(|c| (c / 255.).powf(2.2))) * strength / 255.,
             radius: 0.,
             added: true,
+            style: circuits::style(entity).unwrap_or(0),
         })
     }
 
     pub(super) fn is_sun(&self) -> bool {
         matches!(self.shape, Shape::Sun { .. })
+    }
+
+    /// The most light it gives at `p`, on a face turned to it with nothing in the way.
+    pub(super) fn brightest(&self, p: Vec3) -> f32 {
+        let arrives = self.arrive(p, (0., 0.));
+        arrives.map_or(0., |ray| ray.color.max_element())
     }
 
     /// The light at `p`, if any would arrive there with nothing in the way. `part` (0 to 1 each)
@@ -221,12 +232,26 @@ pub(super) fn all(world: &World, added: usize) -> (Vec<Light>, Vec3) {
     let sky = sky.map(|l| l.intensity).sum();
     let lights = recorded.iter().filter_map(|l| Light::recorded(l, spread));
     let entities = world.entities[added..].iter();
+    let entities = entities.filter_map(Light::of_entity);
     (
-        lights
-            .chain(entities.filter_map(Light::of_entity))
-            .collect(),
+        lights.chain(entities.filter(|l| l.style == 0)).collect(),
         sky,
     )
+}
+
+/// The lights that extensions' styles switch, by style: those there before `added` too.
+pub(super) fn switched(world: &World, added: usize) -> Vec<Light> {
+    let entities = world.entities.iter().enumerate();
+    let own = entities.filter(|(_, e)| circuits::style(e).is_some());
+    let lights = own.filter_map(|(i, e)| {
+        Some(Light {
+            added: i >= added,
+            ..Light::of_entity(e)?
+        })
+    });
+    let mut lights: Vec<_> = lights.collect();
+    lights.sort_by_key(|l| l.style);
+    lights
 }
 
 #[cfg(test)]
