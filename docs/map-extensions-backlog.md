@@ -2,7 +2,7 @@
 
 Tasks for `plugins/hl2-map-extensions` from the owner's request of 2026-12-22: shared fixtures, openings in curved walls, lamps with switches, one material and window vocabulary, handles. They are listed in the recommended order. Causes come from reading the code at `391c7064`. Nothing was tried in the game.
 
-Tasks 15 to 19 are from the owner's second request of the same day: map styles, the sky and the sun, and a `prompt` command. They were written from the code at `f5ce01b1`.
+Tasks 15 to 19 are from the owner's second request of the same day: map styles, the sky and the sun, and a `prompt` command. They were written from the code at `f5ce01b1`. Task 20 came later that day.
 
 Short paths: `ext/` is `plugins/hl2-map-extensions/src/`, `kit/` is `plugins/hl2-map-extensions/entities/`, `edit/` is `plugins/hl2-map-edit/src/`, `host/` is `crates/hl2-bevy/src/`, `sim/` is `crates/hl2-simulation/src/`. "The map file" is `plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc`.
 
@@ -18,6 +18,7 @@ One owner each, so that no two tasks solve the same thing:
 - **Sky and sun** (16, 17, 18) own what is outside: 16 what is drawn there, 17 the light that comes from it, 18 the small scenery in it.
 - **The `prompt` command** (19) belongs to `hl2-debug`, not to this plugin. It uses only console commands.
 - **Lamps** (8, 9, 11, 12) own light that changes: circuits, breaking, switches, effects.
+- **Doors** (20) own what an open door adds to that light.
 - **Buttons** are a retail feature of the core: "Brush buttons" in [retail-differences.md](retail-differences.md). Lamps only use them.
 
 ## Tasks
@@ -42,6 +43,7 @@ One owner each, so that no two tasks solve the same thing:
 | 17 | Sunlight of a style: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | 15 | L | open |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
+| 20 | Light that follows doors | 8 | L | open |
 
 Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time; 17 changes the bake too. 5 and 15 both change where `reflections` are read.
 
@@ -136,7 +138,8 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 - **Keep in step:** Parts that a swap adds start in the file's state, and `light_dynamic` always starts lit. So after a load and after a swap the plugin sends each circuit's state to all its parts: the state before the swap, or `on` for a new circuit.
 - **Limits, as in Source:** 32 switchable styles in a map and three on one face. A lamp that does not fit is reported by name.
 - **Not here:** lamps without a circuit stay as they are, bounced light included (decision D3 is about those that can go out).
-- **Known limit:** the bake ignores doors, open or closed, as the map compiler does. D3 takes away the bounced light behind a closed door, but not the direct light.
+- **Known limit:** the bake ignores doors, open or closed, as the map compiler does. D3 takes away the bounced light behind a closed door, but not the direct light. 20 does both.
+- **Leave room for 20:** how strong a layer shines is one number per layer, worked out in one place, and the count of layers on a face is a limit of the file format, not of the renderer. 20 multiplies a lamp's number by how far a door is open and needs more than three layers on some faces.
 - **Done when:** with the circuit off, the room and its props equal a bake without that lamp and the lamp shows its unlit model, live and after a load; the same holds for a circuit that starts off, and for a lamp added to a circuit that was switched in play; a map file without circuits gives the same lightmaps as before; the bake time with two circuits and the cost of one switch are recorded.
 
 ### 9. Lamps that break
@@ -256,6 +259,19 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 - **Rules:** Sign-in stays with the agent's own program; no key is stored or logged. README names the agents as optional programs. The skill and the command say that the text and the snapshot, picture included, go to the agent's provider.
 - **Done when:** on the station the request above works from the console and from a bound key; text with quotes, `;` and `$(...)` arrives as text; a command that is not allowed is refused and the agent is told; `prompt_cancel`, the time limit and closing the game leave no process behind; without an agent the game starts, runs and costs as before; Windows is tried or marked **not tested**.
 
+### 20. Light that follows doors
+
+- **Do:** A closed door keeps light out and an open one lets it through, direct and bounced, for lamps that burn all the time and for those of a circuit. The baked light changes as the door moves.
+- **How:** Light adds up, so no combination is baked, only its parts. The base is baked with every door closed. Each door adds a layer with what comes through it when it is open, one for each circuit that shines through it and one for all other light, the sky's and the sun's too. A layer counts as much as its lamps burn times how far its door is open. A layer covers only the faces it reaches.
+- **Light through two doors in a row** needs a layer for the pair. Bake one only where it is bright enough to see; below that it is left out, and `map_ext status` says how many were.
+- **Bounced light:** it adds up too, so the lamps of a circuit could keep theirs in their own layer. D3 took it away because it went through closed doors. Ask the owner again when this works.
+- **Props and characters** stand in the same light as the walls: the samples they take it from get the same layers.
+- **Which doors:** those a map file adds that let no light through. An open window changes nothing, as its glass lets light through when closed. The doors of the installed map come later, if at all: their light was compiled as if they were not there.
+- **Not as in Source:** its compiler ignores doors and allows three layers on a face. A map without such doors costs nothing more and looks as before.
+- **Approximate:** a half open door dims the whole patch of light and does not narrow it.
+- **First, as a trial:** two rooms, one lamp and one door. Record the bake time, the memory, and the time of the frames while the door moves. Go on only if a moving door causes no visible hitch.
+- **Done when:** behind a closed door the room equals a bake without that lamp, and with the door open one without the door; two lamps and two doors in any state equal a full bake of that state, but for light through both doors; a character in the doorway follows the walls; it holds live, after a load and after a saved game; the numbers of the trial are recorded for the station.
+
 ## Decisions (owner, 2026-12-22)
 
 | ID | Decision |
@@ -294,3 +310,4 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 | 2D skybox as a material | 16 |
 | 3D skybox customised like the map | 18 |
 | `prompt` command and its setup skill | 19 |
+| Baked light that follows doors and lamps | 8 (lamps), 20 (doors) |
