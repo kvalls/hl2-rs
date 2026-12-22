@@ -80,7 +80,10 @@ pub(crate) fn build_brush_draws(
         let lit = map.is_none() && !definition.unlit && !definition.camera;
         let mut material = match map {
             Some((BakedPage(page), (textures, pages))) => {
-                textures.world_material(cache, pages, (&name, definition), Some(page))
+                let shown = (name.as_str(), definition);
+                let mut material = textures.world_material(cache, pages, shown, Some(page));
+                super::material::apply_entity_modulation(&mut material, modulation);
+                material
             }
             None => runtime::draw_material(cache, definition, lit, modulation),
         };
@@ -103,6 +106,7 @@ pub(crate) fn build_brush_draws(
             crate::visibility::PvsDraw::default(),
             DrawTriangles(triangles),
         ));
+        super::map_draw::insert_order(&mut draw, &name, definition);
         if let Some(page) = page {
             draw.insert(page);
         }
@@ -231,6 +235,65 @@ mod tests {
             .map(|(_, page, batch)| (page.map(|p| p.0), batch.indices.len() / 3))
             .collect();
         assert_eq!(drawn, [(None, 1), (Some(1), 2), (Some(2), 1)]);
+    }
+
+    /// A face with baked light takes the entity's colour and opacity as one lit like a model does,
+    /// and a see-through one its place among the draws behind refracting glass.
+    #[test]
+    fn baked_faces_take_the_entity_colour_and_opacity() {
+        use super::super::{main_pass::RefractionOrder, material::UploadedTextures};
+        let mut surface = face("pane", 8.);
+        surface.lightmap = Some(0);
+        let model = BrushModel {
+            id: 1,
+            surfaces: vec![surface],
+            brushes: Vec::new(),
+            mins: Vec3::ZERO,
+            maxs: Vec3::ZERO,
+        };
+        let keys = [
+            ("model", "*1"),
+            ("rendercolor", "255 0 0"),
+            ("rendermode", "2"),
+            ("renderamt", "51"),
+        ];
+        let keys = keys.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let map = modkit_core::World {
+            entities: vec![modkit_core::Entity {
+                properties: keys.to_vec(),
+            }],
+            brush_models: vec![model],
+            ..Default::default()
+        };
+        let mut app = World::new();
+        let mut images = Assets::<Image>::default();
+        app.insert_resource(super::super::lightstyles::upload(&map, &mut images));
+        app.insert_resource(images);
+        app.init_resource::<Assets<Mesh>>();
+        app.init_resource::<Assets<SourceMaterial>>();
+        let sampling = (hl2_ui::config::Filtering::Trilinear, false);
+        let uploaded = UploadedTextures::default();
+        app.insert_resource(WorldMaterials::new(uploaded, &Handle::default(), sampling));
+        let mut cache = ModelCache::default();
+        let pane = super::super::MaterialData {
+            translucent: true,
+            ..Default::default()
+        };
+        cache.definitions.insert("pane".into(), pane);
+        let build = move |mut commands: Commands,
+                          mut meshes: ResMut<Assets<Mesh>>,
+                          mut materials: ResMut<Assets<SourceMaterial>>,
+                          baked: BakedLight| {
+            let assets = (&mut *meshes, &mut *materials);
+            let at = (0, Transform::IDENTITY);
+            build_brush_draws(&mut commands, assets, (&cache, &baked), &map, at)
+        };
+        assert_eq!(app.run_system_once(build).unwrap(), 1);
+        let mut draws = app.query::<(&MeshMaterial3d<SourceMaterial>, &RefractionOrder)>();
+        let (material, order) = draws.single(&app).unwrap();
+        assert!(matches!(order, RefractionOrder::BlendedSurface));
+        let material = app.resource::<Assets<SourceMaterial>>().get(&material.0);
+        assert_eq!(material.unwrap().tint.to_array(), [1., 0., 0., 0.2]);
     }
 
     /// A reshaped brush keeps its draws, with the new shape in the same mesh; one whose

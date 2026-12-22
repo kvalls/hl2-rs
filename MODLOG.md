@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-22 — Colour and opacity of doors and panes that come live
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Fixed — A brush entity with baked light that is drawn after the map loaded (a door
+  leaf or a pane of a live change) ignored `rendercolor` and `renderamt`, and a
+  see-through one did not take its place among draws behind refracting glass. Both
+  now follow what the load does.
+- Tested how — macOS. `cargo test --locked -p hl2-bevy --lib`, with a new test of a
+  lightmapped pane's colour, opacity and order; strict Clippy.
+- Result — 475 tests pass.
+- Still broken or not tested — Windows and an ordinary playthrough are **not
+  tested**.
+- Next — One look for every material a map file places.
+
 ## 2026-12-22 — Doors between round and flat rooms
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
