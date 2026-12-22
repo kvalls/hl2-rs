@@ -1416,8 +1416,12 @@ fn a_citizen_forced_to_leave_by_a_spawn_output_walks_off_and_is_removed() {
         .push((1, "forcethisnpctoleave".into(), String::new(), 0));
     run(&mut r, 1, player_at(-3000.));
     assert!(r.ai.actors[&0].class.humanoid().unwrap().actbusy.leaving);
-    // Within 64 units of the exit point: done at the next thinks, with no hint locked.
-    run(&mut r, 40, player_at(-3000.));
+    // It starts for the exit point (without an animation set the walk fails); the next
+    // selection finds it within 64 units: done, with no hint locked.
+    run(&mut r, 1, player_at(-3000.));
+    r.scene.tick(&r.world, Vec3::splat(9999.), 0.015);
+    assert!(!r.scene.states[0].killed);
+    run(&mut r, 200, player_at(-3000.));
     r.scene.tick(&r.world, Vec3::splat(9999.), 0.015);
     assert!(r.scene.states[0].killed);
     assert!(r.ai.hint_locks.is_empty());

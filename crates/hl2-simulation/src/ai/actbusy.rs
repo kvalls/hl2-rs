@@ -277,23 +277,24 @@ impl ActBusy {
         self.leaving = true;
         npc.conditions.set(COND_PROVOKED);
     }
-    /// SelectScheduleForLeaving.
+    /// SelectScheduleForLeaving: an NPC starts for the exit it picks even from right beside it,
+    /// and is gone once a later selection finds it there.
     fn select_leaving(&mut self, origin: Vec3) -> &'static str {
-        if self.hint.as_ref().is_some_and(|h| !h.exit) {
-            self.release_hint();
-        }
-        if self.hint.is_none() {
-            self.hint = self.candidate.take();
-        }
-        let Some(exit) = &self.hint else {
-            return "SCHED_IDLE_STAND";
-        };
-        if exit.origin.distance(origin) < EXIT_REACHED_DISTANCE {
+        if let Some(exit) = self.hint.as_ref().filter(|hint| hint.exit) {
+            // UTIL_DistApprox: the sum of the three distances.
+            if (exit.origin - origin).abs().element_sum() >= EXIT_REACHED_DISTANCE {
+                return "SCHED_ACTBUSY_LEAVE";
+            }
             self.remove = true;
             self.outputs.push("OnNPCLeft");
             return "SCHED_IDLE_STAND";
         }
-        "SCHED_ACTBUSY_LEAVE"
+        self.release_hint();
+        self.hint = self.candidate.take();
+        match self.hint {
+            Some(_) => "SCHED_ACTBUSY_LEAVE",
+            None => "SCHED_IDLE_STAND",
+        }
     }
     /// Disable.
     pub fn disable(&mut self, npc: &mut AiNpc, now: f64) {
@@ -828,13 +829,19 @@ mod tests {
         a.candidate = find_exit_hint(&exits, "", 1, 0.9);
         let exit = a.candidate.clone().unwrap();
         assert_eq!((exit.entity, exit.exit), (824, true));
+        // It starts walking even right beside the exit it picks.
+        let near = exit.origin + Vec3::X * 63.;
         assert_eq!(
-            a.select(&mut npc, &at(Vec3::ZERO), ""),
+            a.select(&mut npc, &at(near), ""),
             Some("SCHED_ACTBUSY_LEAVE")
         );
         assert!(!a.remove);
-        // Whatever the base schedule, it keeps walking until 64 units from the exit.
-        let near = exit.origin + Vec3::X * 63.;
+        // Whatever the base schedule, it keeps walking until it is 64 units from the exit, the
+        // three distances added up.
+        assert_eq!(
+            a.select(&mut npc, &at(near + Vec3::Y), "SCHED_CHASE_ENEMY"),
+            Some("SCHED_ACTBUSY_LEAVE")
+        );
         assert_eq!(
             a.select(&mut npc, &at(near), "SCHED_CHASE_ENEMY"),
             Some("SCHED_IDLE_STAND")

@@ -10,6 +10,8 @@
 //! after a step), the player every tick; a trigger that becomes active (the map's start,
 //! Enable) touches everything inside it at once (PostClientActive, Enable).
 
+mod solids;
+
 use super::{is_vphysics_class, number, Scene, PLAYER};
 use crate::npc_makers::is_npc_class;
 use glam::Vec3;
@@ -22,6 +24,9 @@ pub(super) struct Candidates {
     fresh: bool,
     npcs: Vec<usize>,
     objects: Vec<usize>,
+    /// Other solids that moved, gathered when a trigger that takes everything asks.
+    solids: Vec<usize>,
+    solids_fresh: bool,
 }
 
 /// PassesTriggerFilters' spawnflags (clients 1, NPCs 2, physics objects 8, everything 0x40)
@@ -30,6 +35,7 @@ struct Rules<'a> {
     clients: bool,
     npcs: bool,
     objects: bool,
+    solids: bool,
     filter: Option<&'a str>,
 }
 
@@ -40,6 +46,7 @@ fn rules(e: &Entity) -> Rules<'_> {
         clients: !gated || flags & (1 | 0x40) != 0,
         npcs: gated && flags & (2 | 0x40) != 0,
         objects: gated && flags & (8 | 0x40) != 0,
+        solids: gated && flags & 0x40 != 0,
         filter: gated
             .then(|| e.get("filtername").map(str::trim).filter(|f| !f.is_empty()))
             .flatten(),
@@ -112,6 +119,7 @@ impl Scene {
     /// After the trigger pass: every entity's origin, to tell next tick who moved.
     pub(super) fn remember_touch_origins(&mut self) {
         self.touch_candidates.fresh = false;
+        self.touch_candidates.solids_fresh = false;
         self.touch_origins.clear();
         self.touch_origins
             .extend(self.states.iter().map(|state| state.origin));
@@ -128,7 +136,7 @@ impl Scene {
     }
 
     /// Whether `other` still overlaps trigger `id`: the player's hull at the feet, an NPC's
-    /// hull at its origin, a VPhysics object's origin (the small-object test).
+    /// hull at its origin, a VPhysics object's origin (the small-object test), another solid's box.
     fn still_touching(&self, world: &World, id: usize, other: usize) -> bool {
         if other == PLAYER {
             return self.player_inside(world, id, self.player_feet);
@@ -139,10 +147,13 @@ impl Scene {
         if state.killed || !state.visible {
             return false;
         }
-        if is_vphysics_class(self.ent(world, other).class()) {
+        let class = self.ent(world, other).class();
+        if is_vphysics_class(class) {
             self.touches(world, id, state.origin, Vec3::splat(2.))
-        } else {
+        } else if is_npc_class(class) {
             self.player_inside(world, id, state.origin)
+        } else {
+            self.solid_touches(world, id, other)
         }
     }
 
@@ -180,6 +191,12 @@ impl Scene {
         let rules = rules(e);
         if (rules.npcs || rules.objects) && !self.touch_candidates.fresh {
             self.refresh_candidates(world);
+        }
+        if rules.solids && armed && !self.touch_candidates.solids_fresh {
+            let mut solids = std::mem::take(&mut self.touch_candidates.solids);
+            self.list_solids(world, true, &mut solids);
+            self.touch_candidates.solids = solids;
+            self.touch_candidates.solids_fresh = true;
         }
         let entered = self.entering(world, id, armed, &rules);
         for &other in &entered {
@@ -232,6 +249,18 @@ impl Scene {
             for &n in &candidates.objects {
                 let small = Vec3::splat(2.);
                 if alive(n) && starts(n, &|| self.touches(world, id, origin(n), small)) {
+                    entering.push(n);
+                }
+            }
+        }
+        if rules.solids {
+            let mut standing = Vec::new();
+            if !armed {
+                self.list_solids(world, false, &mut standing);
+            }
+            let solids = if armed { &candidates.solids } else { &standing };
+            for &n in solids {
+                if alive(n) && starts(n, &|| self.solid_touches(world, id, n)) {
                     entering.push(n);
                 }
             }

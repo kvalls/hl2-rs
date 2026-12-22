@@ -783,3 +783,54 @@ fn a_scripted_move_plants_its_actor_two_ai_thinks_after_arriving() {
     // The arrival tick, two thinks of seven 15 ms ticks, and the tick order.
     assert!((15..=16).contains(&ticks), "{ticks}");
 }
+
+#[test]
+fn a_scene_finds_an_actor_created_after_its_start_and_skips_a_dead_one() {
+    let world = World {
+        entities: vec![
+            entity(
+                "logic_choreographed_scene",
+                "scene",
+                &[
+                    ("OnTrigger1", "first,Trigger,,1000,-1"),
+                    ("OnTrigger2", "second,Trigger,,1000,-1"),
+                    ("OnTrigger3", "third,Trigger,,1000,-1"),
+                ],
+            ),
+            entity("npc_alyx", "alyx", &[]),
+        ],
+        ..World::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut data = Arc::unwrap_or_clone(choreography(&[
+        (EventType::FireTrigger, 0.1, "1"),
+        (EventType::FireTrigger, 0.2, "2"),
+        (EventType::FireTrigger, 0.3, "3"),
+        (EventType::StopPoint, 5., "noaction"),
+    ]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "Alyx".into(),
+        active: true,
+        channels: Vec::new(),
+    });
+    for event in &mut data.events[..3] {
+        event.actor = Some(0);
+    }
+    scene.install_choreography(0, Arc::new(data));
+    // Not there yet when the scene starts and at its first event.
+    scene.states[1].killed = true;
+    scene.send(0, "Start", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.12);
+    scene.states[1].killed = false;
+    scene.tick(&world, Vec3::ZERO, 0.1);
+    scene.states[1].killed = true;
+    scene.tick(&world, Vec3::ZERO, 0.1);
+    let fired: Vec<_> = scene
+        .queue
+        .iter()
+        .filter(|p| p.caller == 0)
+        .map(|p| (p.target.as_str(), p.activator))
+        .collect();
+    assert_eq!(fired, [("second", 1)]);
+}

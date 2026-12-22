@@ -455,7 +455,7 @@ KEYBOARD_FOCUS = {
     "keyboard-radio": ("focus-skill-radio", "Gameplay", "Skill2Radio"),
     "keyboard-combo": ("focus-resolution", "Video", "Resolution"),
     "keyboard-button": ("focus-advanced", "Video", "AdvancedButton"),
-    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 7 Shift+Tab from the end (the two HL2-RS sliders come after it)
+    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 8 Shift+Tab from the end (two sliders and the classic effects box come after it)
 }
 OPTIONS_STATES = {
     # replay suffix: (label, what the report must show there)

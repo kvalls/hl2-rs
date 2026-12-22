@@ -196,3 +196,41 @@ fn a_resting_npc_inside_a_trigger_multiple_triggers_it_once() {
     scene.states[1].origin = Vec3::new(1., 0., 0.);
     assert_eq!(triggers(touch_tick(&mut scene, &world, FAR)), 1);
 }
+
+#[test]
+fn a_trigger_for_everything_also_takes_solid_brushes_and_props_that_move() {
+    // Everything (0x40) against clients, NPCs and objects (1 | 2 | 8).
+    for (spawnflags, takes) in [("64", true), ("11", false)] {
+        let mut world = touch_world("trigger_multiple", spawnflags, 0);
+        let mut train = |origin: &str, solidity: &str| {
+            world.entities.push(entity(
+                "func_brush",
+                "car",
+                &[("model", "*1"), ("origin", origin), ("Solidity", solidity)],
+            ));
+        };
+        train("0 0 0", "2");
+        train("500 0 0", "2");
+        train("0 0 0", "1");
+        let mut scene = Scene::new(&world);
+        let only = |list: &[(&str, usize)]| fired(if takes { list } else { &[] });
+        // What stands inside touches once; the brush that is never solid does not.
+        let start = touch_tick(&mut scene, &world, FAR);
+        assert_eq!(start, only(&[("st", 1), ("sta", 1)]));
+        assert!(touch_tick(&mut scene, &world, FAR).is_empty());
+        // Its box counts, not its origin: 12 units off, two cubes of 16 still overlap.
+        scene.states[2].origin = Vec3::new(12., 0., 0.);
+        assert_eq!(touch_tick(&mut scene, &world, FAR), only(&[("st", 2)]));
+        scene.states[1].origin = Vec3::new(0., 17., 0.);
+        assert_eq!(touch_tick(&mut scene, &world, FAR), only(&[("et", 1)]));
+        scene.states[2].origin = FAR;
+        let last = touch_tick(&mut scene, &world, FAR);
+        assert_eq!(last, only(&[("et", 2), ("eta", 2)]));
+        // A mover touches before what rides on it, whichever the map lists first.
+        let mut scene = Scene::new(&world);
+        scene.states[2].origin = Vec3::ZERO;
+        scene.set_parent(&world, 1, 2, None, false);
+        let together = touch_tick(&mut scene, &world, FAR);
+        assert_eq!(together, only(&[("st", 2), ("sta", 2), ("st", 1)]));
+    }
+}

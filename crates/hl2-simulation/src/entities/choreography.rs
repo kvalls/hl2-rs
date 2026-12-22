@@ -3,9 +3,9 @@
 //! scene playback.
 
 use super::{
-    angle_diff, clamp_yaw, glob, number, resolve_target_slot, scene_actor_class, Choreography,
-    ChoreographyState, MovementAnimation, Playback, Scene, SceneAnimation, SceneAnimationState,
-    SceneMoveCommand, ScenePause,
+    angle_diff, clamp_yaw, glob, number, scene_actor_class, Choreography, ChoreographyState,
+    MovementAnimation, Playback, Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand,
+    ScenePause,
 };
 use crate::physics;
 use glam::Vec3;
@@ -15,6 +15,7 @@ use source_assets::vpk::Vfs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+mod actors;
 pub(super) mod control;
 pub(super) mod facing;
 mod pose;
@@ -83,49 +84,6 @@ impl Scene {
             },
         );
         self.diagnostics.scenes_loaded = self.choreography.len();
-    }
-
-    /// Every actor-class entity a scene actor name can resolve to, including killed and
-    /// template-pending ones (`!activator` is unknown before playback and resolves to none).
-    fn scene_actor_candidates(&self, world: &World, scene: usize, name: &str) -> Vec<usize> {
-        let name = resolve_target_slot(world, scene, name).to_lowercase();
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, entity)| {
-                scene_actor_class(entity.class())
-                    && entity
-                        .get("targetname")
-                        .is_some_and(|target| glob(&name, &target.to_lowercase()))
-            })
-            .map(|(id, _)| id)
-            .collect()
-    }
-
-    pub(super) fn scene_actor(
-        &self,
-        world: &World,
-        scene: usize,
-        name: &str,
-        activator: usize,
-    ) -> Option<usize> {
-        let name = resolve_target_slot(world, scene, name);
-        if name.eq_ignore_ascii_case("!activator") {
-            return (activator < self.states.len()).then_some(activator);
-        }
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .find(|(id, entity)| {
-                !self.states[*id].killed
-                    && scene_actor_class(entity.class())
-                    && entity
-                        .get("targetname")
-                        .is_some_and(|target| glob(&name.to_lowercase(), &target.to_lowercase()))
-            })
-            .map(|(id, _)| id)
     }
 
     /// Developer fixture setup only; does not reproduce campaign actor placement.
@@ -845,6 +803,7 @@ impl Scene {
                             if !event.active() || event.name.eq_ignore_ascii_case("NULL") {
                                 continue;
                             }
+                            self.find_event_actor(world, id, &scene.data, event, &mut play.actors);
                             let actor = event.actor.and_then(|actor| play.actors[actor]);
                             if event.actor.is_some() && actor.is_none() {
                                 self.unsupported_input(
@@ -856,14 +815,13 @@ impl Scene {
                             self.diagnostics.scene_events_started += 1;
                             match event.kind {
                                 EventType::FireTrigger => {
-                                    if let Ok(trigger) = event.parameters[0].parse::<u8>() {
-                                        if (1..=16).contains(&trigger) {
-                                            self.fire(
-                                                id,
-                                                &format!("OnTrigger{trigger}"),
-                                                actor.unwrap_or(id),
-                                            );
-                                        }
+                                    if let Ok(trigger @ 1..=16) = event.parameters[0].parse::<u8>()
+                                    {
+                                        self.fire(
+                                            id,
+                                            &format!("OnTrigger{trigger}"),
+                                            actor.unwrap_or(id),
+                                        );
                                     }
                                 }
                                 EventType::StopPoint => {
