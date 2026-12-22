@@ -330,3 +330,31 @@ fn a_static_prop_of_the_map_takes_a_look_by_model_and_place() {
         "{report:?}"
     );
 }
+
+#[test]
+fn a_prop_entry_and_a_style_can_give_looks() {
+    let catalog = json!({ "id": "stool", "use": "prop", "model": "models/stool.mdl",
+        "look": { "gloss": 1 } });
+    let wall = json!({ "fixtures": [{ "fixture": "stool", "x": 60, "y": 0 }] });
+    let world = built(&room([0, 0, 0], &json!([catalog]), &wall)).unwrap();
+    assert_eq!(model_looks(&world, "stool.mdl"), [Some("gloss=1")]);
+
+    let map = json!({ "game": "hl2", "map": "m", "styles": [{ "style": "autumn",
+        "look_static_props": [{ "model": "models/tree.mdl", "origin": [0, 0, 0],
+            "look": { "tint": [200, 80, 60] } }] }] });
+    let prop = modkit_core::ModelInstance {
+        model: "models/tree.mdl".into(),
+        kind: "static_prop".into(),
+        ..Default::default()
+    };
+    for (style, look) in [(crate::styles::DEFAULT, ""), ("autumn", "?tint=200,80,60")] {
+        let library = crate::Library::parse(&[], &[&map.to_string()]).unwrap();
+        let extensions = MapExtensions::of(library.using(style).unwrap());
+        let mut world = World {
+            model_instances: vec![prop.clone()],
+            ..Default::default()
+        };
+        extensions.extend("hl2", "m", &mut world, &NO_MODELS);
+        assert_eq!(world.model_instances[0].look, look, "{style}");
+    }
+}

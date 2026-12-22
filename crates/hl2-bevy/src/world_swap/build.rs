@@ -726,4 +726,20 @@ mod tests {
         assert!(!moves(&[("classname", "infodecal"), ("targetname", "a")]));
         assert!(!moves(&[("classname", "info_target")]));
     }
+
+    #[test]
+    fn only_the_static_props_whose_look_differs_are_drawn_anew() {
+        let world = |looks: [&str; 3]| World {
+            model_instances: looks
+                .map(|look| ModelInstance {
+                    look: look.into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        let old = world(["", "?glow=1", "?gloss=1"]);
+        let new = world(["", "?glow=1", ""]);
+        assert_eq!(relooked(&old, &new), [2].into());
+    }
 }

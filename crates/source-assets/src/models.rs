@@ -1926,4 +1926,22 @@ mod body_tests {
         probes.sort_by(|a, b| a.x.total_cmp(&b.x));
         assert_eq!(probes, vec![Vec3::ZERO, Vec3::X * 200.]);
     }
+
+    #[test]
+    fn an_entity_gives_its_model_the_look_it_names() {
+        let entity = |look: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "prop_dynamic".into()),
+                ("model".into(), "models/m.mdl".into()),
+                ("materiallook".into(), look.into()),
+            ],
+        };
+        let mut world = World {
+            entities: vec![entity("glow=1&tint=1,2,3"), entity("shine=1")],
+            ..Default::default()
+        };
+        append_entity_models(&mut world, &Vfs::default());
+        let looks: Vec<_> = world.model_instances.iter().map(|i| &i.look).collect();
+        assert_eq!(looks, ["?tint=1,2,3&glow=1", ""]);
+    }
 }

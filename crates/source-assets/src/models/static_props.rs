@@ -347,4 +347,38 @@ mod tests {
         let left = [(0, Vec3::X), (3, Vec3::Z)].into();
         assert_eq!(world.static_prop_lighting_origins, left);
     }
+
+    #[test]
+    fn a_looked_static_prop_is_batched_apart_from_its_twin() {
+        let root = [modkit_core::Surface {
+            background: false,
+            material: "a/b".into(),
+            lightmap: None,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            flex_source: None,
+        }];
+        let prop = |look: &str| modkit_core::ModelInstance {
+            model: "m.mdl".into(),
+            scale: 1.,
+            look: look.into(),
+            ..Default::default()
+        };
+        let world = modkit_core::World {
+            model_instances: vec![prop(""), prop("?glow=1")],
+            ..Default::default()
+        };
+        let mut batches = Default::default();
+        for (index, instance) in world.model_instances.iter().enumerate() {
+            let geometry = super::StaticPropGeometry {
+                illumination: Default::default(),
+                checksum: 0,
+                vfs: &crate::vpk::Vfs::default(),
+                root: &root,
+            };
+            super::append_static_prop_surfaces(&world, index, instance, geometry, &mut batches);
+        }
+        let names: Vec<_> = batches.values().map(|s| s.material.as_str()).collect();
+        assert_eq!(names, ["a/b", "a/b?glow=1"]);
+    }
 }

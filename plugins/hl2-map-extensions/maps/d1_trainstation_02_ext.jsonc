@@ -584,7 +584,7 @@
     "look"    { "tint": [r, g, b], "opacity", "gloss", "glow" }, only the keys that change, for every material of a
               model: in an entity or prop descriptor, in a fixture descriptor or where a fixture is placed, and in a
               door or window where it is placed (one with a model: door.plain, door.frosted, window.wood). The one
-              placed wins key by key. A lamp that is off or broken does not glow. A model seen through still
+              placed wins key by key. A lamp that shows its "off" model does not glow. A model seen through still
               blocks baked light, and the pieces of one that breaks have no look. For the map's static props:
               "look_static_props" below
 

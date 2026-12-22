@@ -13,8 +13,10 @@
   file in the hidden game, live and back again (two armchairs, two model doors,
   a poplar; also opacity 0.35), and the same after a full load with `--profile`.
 - Result — Only the named one of each pair changes, live and after a load. Bins
-  per frame rise by 1 to 2 in each view, sorted draws are the same. No file
-  without the new keys builds anything else.
+  per frame rise by 1 to 2 in each view, sorted draws are the same. A file
+  without the new keys takes the empty-look path; it was not compared with the
+  build from before. The tests on the owned installation pass: 10 of the
+  plugin, 35 of model loading and 5 of the live swap.
 - Still broken or not tested — Baked light and shadows ignore a look; gibs have
   none. Look glow on a lamp with a circuit in the game, a breakable looked prop
   and Windows **not tested**.

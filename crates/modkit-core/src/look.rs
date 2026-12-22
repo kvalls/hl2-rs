@@ -191,4 +191,45 @@ mod tests {
             assert!(error.contains(says), "{error}");
         }
     }
+
+    #[test]
+    fn a_model_is_dressed_and_a_look_goes_over_another_key_by_key() {
+        let under = Look {
+            tint: Some([1, 2, 3]),
+            gloss: Some(1.),
+            ..Look::default()
+        };
+        let over = Look {
+            gloss: Some(0.5),
+            glow: Some(1.),
+            ..Look::default()
+        };
+        let both = under.under(over);
+        assert_eq!(
+            (both.tint, both.gloss, both.glow),
+            (Some([1, 2, 3]), Some(0.5), Some(1.))
+        );
+        let surface = |material: &str| crate::Surface {
+            background: false,
+            material: material.into(),
+            lightmap: None,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            flex_source: None,
+        };
+        let mut surfaces = [surface("a/b"), surface("c/d?gloss=2")];
+        dress("", &mut surfaces);
+        assert_eq!(surfaces[0].material, "a/b");
+        dress("?tint=1,2,3", &mut surfaces);
+        let names = surfaces.map(|s| s.material);
+        assert_eq!(names, ["a/b?tint=1,2,3", "c/d?tint=1,2,3"]);
+        let mut model = crate::ModelInstance {
+            model: "M.mdl".into(),
+            look: "?glow=1".into(),
+            ..Default::default()
+        };
+        assert_eq!(model.asset_key(), "m.mdl#0?glow=1");
+        model.body = 2;
+        assert_eq!(model.asset_key(), "m.mdl#0@2?glow=1");
+    }
 }

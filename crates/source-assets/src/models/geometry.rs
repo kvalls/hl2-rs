@@ -511,4 +511,41 @@ mod tests {
         }
         assert!(checked > 0);
     }
+
+    #[test]
+    fn a_looked_model_is_stored_dressed_beside_the_plain_one() {
+        let surface = Surface {
+            background: false,
+            material: "a/b".into(),
+            lightmap: None,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            flex_source: None,
+        };
+        let levels = ModelLevels {
+            root: vec![surface.clone()],
+            lower: vec![ModelLod {
+                switch_point: 1.,
+                surfaces: vec![surface],
+            }],
+            mass: None,
+            keyvalues: None,
+            illumination: Default::default(),
+            checksum: 0,
+        };
+        let (mut assets, mut lods) = (BTreeMap::new(), BTreeMap::new());
+        for look in ["?glow=1", ""] {
+            let instance = modkit_core::ModelInstance {
+                model: "m.mdl".into(),
+                entity: Some(0),
+                look: look.into(),
+                ..Default::default()
+            };
+            levels.store(&instance, (&mut assets, &mut lods));
+        }
+        for (key, material) in [("m.mdl#0", "a/b"), ("m.mdl#0?glow=1", "a/b?glow=1")] {
+            assert_eq!(assets[key][0].material, material);
+            assert_eq!(lods[key][0].surfaces[0].material, material);
+        }
+    }
 }
