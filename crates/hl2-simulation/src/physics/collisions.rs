@@ -31,6 +31,8 @@ pub struct PhysicsCollision {
     pub pre_velocities: [Vec3; 2],
     pub post_velocities: [Vec3; 2],
     pub masses: [f32; 2],
+    /// Each side's angular velocity before the impact (rad/s, world axes).
+    pub spins: [Vec3; 2],
     /// Each side's angular speed before the step (deg/s) and DotProductAbs(GetInertia,
     /// local preAngularVelocity): the principal inertia (kg m^2: the retail
     /// vphysics.dll applies no length conversion to it) times the local angular
@@ -148,6 +150,7 @@ impl Physics {
                 pre_velocities: [pre(c1), pre(c2)],
                 post_velocities: [pre(c1), pre(c2)],
                 masses: [mass(c1), mass(c2)],
+                spins: [Vec3::ZERO; 2],
                 colliders: [pair.collider1, pair.collider2],
                 entities: [entity(c1), entity(c2)],
                 surfaceprops: [
@@ -185,7 +188,8 @@ impl Physics {
             let mut event = event.clone();
             let impact = self.impact([a, b], before, dt);
             for (side, (object, push)) in [(a, impact), (b, -impact)].into_iter().enumerate() {
-                if let Some((body, velocity)) = self.moving(object, before) {
+                if let Some((body, velocity, spin)) = self.moving(object, before) {
+                    event.spins[side] = spin;
                     event.pre_velocities[side] = velocity / SCALE;
                     event.post_velocities[side] = (velocity + push / body.mass()) / SCALE;
                 }
@@ -199,17 +203,18 @@ impl Physics {
         let still = Object::Still(collider.user_data);
         Some(collider.parent().map_or(still, Object::Body))
     }
-    /// A dynamic body and its velocity before the step (m/s; it slept without an entry).
+    /// A dynamic body and its velocities before the step (m/s, rad/s; it slept without an entry).
     fn moving(
         &self,
         object: Object,
         before: &HashMap<RigidBodyHandle, PreStep>,
-    ) -> Option<(&RigidBody, Vec3)> {
+    ) -> Option<(&RigidBody, Vec3, Vec3)> {
         let Object::Body(handle) = object else {
             return None;
         };
         let body = self.bodies.get(handle).filter(|b| b.is_dynamic())?;
-        Some((body, before.get(&handle).map_or(Vec3::ZERO, |b| b.0)))
+        let (velocity, spin, _) = before.get(&handle).copied().unwrap_or_default();
+        Some((body, velocity, spin))
     }
     /// The impulse (kg m/s) the contacts of two objects gave the first one in this step.
     /// Rapier reports it along the normals only: friction is what else changed a side's
@@ -224,7 +229,7 @@ impl Physics {
         let mut friction: Option<Vec3> = None;
         let mut reach = 0.;
         for side in 0..2 {
-            let Some((body, velocity)) = self.moving(objects[side], before) else {
+            let Some((body, velocity, _)) = self.moving(objects[side], before) else {
                 continue;
             };
             let pushes = self.pushes(body, objects[1 - side]);
@@ -242,6 +247,21 @@ impl Physics {
             }
         }
         normal + friction.unwrap_or(Vec3::ZERO).clamp_length_max(reach)
+    }
+    /// Gives a collider's body back `share` of these velocities (units/s, rad/s).
+    pub(crate) fn restore_velocity(
+        &mut self,
+        collider: ColliderHandle,
+        (velocity, spin): (Vec3, Vec3),
+        share: f32,
+    ) {
+        let body = self.colliders.get(collider).and_then(|c| c.parent());
+        if let Some(body) = body.and_then(|b| self.bodies.get_mut(b)) {
+            let velocity = body.linvel().lerp(velocity * SCALE, share);
+            let spin = body.angvel().lerp(spin, share);
+            body.set_linvel(velocity, true);
+            body.set_angvel(spin, true);
+        }
     }
     fn pushes(&self, body: &RigidBody, other: Object) -> Pushes {
         let mut pushes = Pushes::default();

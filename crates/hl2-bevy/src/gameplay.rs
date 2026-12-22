@@ -1329,6 +1329,7 @@ impl Gameplay {
         damage.append(&mut self.scene.entity_damage);
         self.inventory
             .apply_projectile_damage(damage, &self.world, &mut self.scene, physics);
+        hl2_simulation::impact_damage::restore_inflictors(&mut self.scene, physics);
         // Explosive props broken by that damage explode before their gibs spawn; chains
         // resolve within the tick (bounded).
         for _ in 0..32 {
@@ -1451,10 +1452,9 @@ impl Gameplay {
         for id in sleeping {
             physics.thrown_by_player.remove(&id);
         }
-        for (prop, npc) in std::mem::take(&mut self.scene.thrown_hits) {
-            let world = self.world.clone();
+        for (prop, npc) in std::mem::take(&mut self.scene.aftermath.thrown_hits) {
             self.ai
-                .hit_by_player_thrown_object(npc, prop, &world, &mut self.scene);
+                .hit_by_player_thrown_object(npc, prop, &self.world, &mut self.scene);
         }
         // Gib poses and SUB_FadeOut (not while seen or held).
         self.gibs

@@ -623,6 +623,7 @@ fn hardest_impacts_come_first_and_a_freed_stuck_prop_leaves_the_wall() {
         delta_time: f32::MAX,
         pre_velocities: [Vec3::ZERO; 2],
         post_velocities: [Vec3::ZERO; 2],
+        spins: [Vec3::ZERO; 2],
         masses: [1., 0.],
         angular: [(0., 0.); 2],
     };

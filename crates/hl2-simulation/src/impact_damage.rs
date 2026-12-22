@@ -7,11 +7,12 @@
 //! floating NPCs are not set by anything here yet.
 use crate::{
     entities::Scene,
-    physics::PhysicsCollision,
+    physics::{Physics, PhysicsCollision},
     projectiles::{Attacker, Damage, DamageTarget},
 };
 use glam::Vec3;
 use modkit_core::World;
+use rapier3d::prelude::ColliderHandle;
 
 /// impactdamagetable_t (npc): linear (speed^2 threshold, damage) entries.
 const NPC_LINEAR: [(f32, f32); 5] = [
@@ -184,6 +185,8 @@ pub fn queue_npc_damage(
                 },
             );
             if damage > 0. {
+                let inflictor = Inflictor::of(world, event, index, *mass);
+                scene.aftermath.inflictors.extend(inflictor);
                 // The object that hit, or the player within 1 s of picking it up or
                 // dropping it (HasPhysicsAttacker(1.0), retail FUN_100f58e0).
                 let attacker = event.entities[other].map_or(Attacker::None, |prop| {
@@ -392,6 +395,67 @@ pub fn prop_damage(
     }
 }
 
+/// What a step's impacts leave for the next tick.
+#[derive(Default)]
+pub struct Aftermath {
+    /// Player-thrown or launched props that hit an NPC this tick (prop, NPC):
+    /// g_interactionHitByPlayerThrownPhysObj for the AI.
+    pub thrown_hits: Vec<(usize, usize)>,
+    inflictors: Vec<Inflictor>,
+}
+/// A body that damaged something, as it was before the impact (inflictorstate_t).
+struct Inflictor {
+    collider: ColliderHandle,
+    velocities: (Vec3, Vec3),
+    mass: f32,
+    slices: bool,
+    target: usize,
+    target_mass: f32,
+}
+impl Inflictor {
+    /// The other side of an impact that damages `index`; None for fixed geometry.
+    fn of(world: &World, event: &PhysicsCollision, index: usize, target_mass: f32) -> Option<Self> {
+        let other = 1 - index;
+        Some(Self {
+            collider: event.colliders[other],
+            velocities: (event.pre_velocities[other], event.spins[other]),
+            mass: Some(event.masses[other]).filter(|mass| *mass > 0.)?,
+            slices: event.entities[other].is_some_and(|id| slices(world, id)),
+            target: event.entities[index]?,
+            target_mass,
+        })
+    }
+    /// How much of its velocity it keeps when what it hit gives way (RestoreDamageInflictorState):
+    /// all of it for blades and large objects, else more the heavier it is of the two.
+    fn share(&self, target_mass: f32) -> f32 {
+        if self.slices || self.mass >= LARGE_MASS_MIN {
+            return 1.;
+        }
+        let ratio = (self.mass / target_mass.max(f32::MIN_POSITIVE)).clamp(0.1, 10.);
+        if ratio < 1. {
+            (ratio - 0.1) / 0.9 * 0.5
+        } else {
+            0.5 + (ratio - 1.) / 9. * 0.5
+        }
+    }
+}
+/// CCollisionEvent::UpdateDamageEvents once the last step's impact damage is dealt: a body flies
+/// on through what its impact broke or killed.
+pub fn restore_inflictors(scene: &mut Scene, physics: &mut Physics) {
+    let hits = std::mem::take(&mut scene.aftermath.inflictors);
+    let mut restored = std::collections::HashSet::new();
+    for hit in &hits {
+        let gone = scene.states.get(hit.target).is_some_and(|s| s.dead());
+        if !gone || !restored.insert(hit.collider) {
+            continue;
+        }
+        // The heaviest thing it damaged in the step.
+        let same = hits.iter().filter(|h| h.collider == hit.collider);
+        let target_mass = same.map(|h| h.target_mass).fold(0., f32::max);
+        physics.restore_velocity(hit.collider, hit.velocities, hit.share(target_mass));
+    }
+}
+
 /// SF_PHYSPROP_DONT_TAKE_PHYSICS_DAMAGE: impacts never hurt this prop.
 const SF_NO_PHYSICS_DAMAGE: u32 = 2;
 
@@ -512,7 +576,7 @@ pub fn queue_prop_damage(
                     .is_some_and(|e| e.class().starts_with("npc_"))
             }) {
                 if thrown.remove(&id) || first_after_launch {
-                    scene.thrown_hits.push((id, npc));
+                    scene.aftermath.thrown_hits.push((id, npc));
                 }
             }
             let mut damage = damage_from_impact(world, scene, event, index, held);
@@ -521,6 +585,8 @@ pub fn queue_prop_damage(
             }
             if damage > 0. {
                 report_hit(scene, event, index, damage);
+                let inflictor = Inflictor::of(world, event, index, event.masses[index]);
+                scene.aftermath.inflictors.extend(inflictor);
                 scene.entity_damage.push(Damage {
                     target: DamageTarget::Entity(id),
                     amount: damage,
@@ -644,6 +710,7 @@ mod tests {
             delta_time: f32::MAX,
             pre_velocities: [Vec3::X * speed, Vec3::ZERO],
             post_velocities: [Vec3::ZERO; 2],
+            spins: [Vec3::ZERO; 2],
             masses: [50., 0.],
             angular: [(0., 0.); 2],
         };
@@ -685,6 +752,7 @@ mod tests {
             delta_time: f32::MAX,
             pre_velocities: [Vec3::ZERO, Vec3::X * 300.],
             post_velocities: [Vec3::ZERO; 2],
+            spins: [Vec3::ZERO; 2],
             masses: [1., 10.],
             angular: [(0., 0.); 2],
         };
@@ -700,6 +768,66 @@ mod tests {
             &held,
         );
         scene.entity_damage.iter().map(|d| d.amount).sum()
+    }
+    #[test]
+    fn heavy_and_sharp_objects_fly_on_through_what_they_break() {
+        let share = |mass: f32, target_mass: f32, slices: bool| {
+            let inflictor = Inflictor {
+                collider: ColliderHandle::invalid(),
+                velocities: (Vec3::ZERO, Vec3::ZERO),
+                mass,
+                slices,
+                target: 0,
+                target_mass,
+            };
+            inflictor.share(target_mass)
+        };
+        assert_eq!(share(20., 20., false), 0.5);
+        assert_eq!(share(20., 2., false), 1.);
+        assert_eq!(share(2., 20., false), 0.);
+        assert!((share(11., 20., false) - 0.25).abs() < 1e-4);
+        assert_eq!(share(600., 6000., false), 1.);
+        assert_eq!(share(10., 90., true), 1.);
+    }
+    #[test]
+    fn a_body_gets_its_speed_back_only_when_what_it_hit_is_gone() {
+        use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
+        let world = World {
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "prop_physics".into())],
+                };
+                2
+            ],
+            ..World::default()
+        };
+        // Two boxes hit in one step, one of 20 kg and one of 5: the heavier one counts.
+        for (killed, expected) in [([false, false], 0.), ([false, true], 150.)] {
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let body = physics.bodies.insert(RigidBodyBuilder::dynamic());
+            let collider = physics.colliders.insert_with_parent(
+                ColliderBuilder::ball(0.2).mass(20.),
+                body,
+                &mut physics.bodies,
+            );
+            for (target, target_mass) in [(0, 20.), (1, 5.)] {
+                scene.states[target].killed = killed[target];
+                scene.aftermath.inflictors.push(Inflictor {
+                    collider,
+                    velocities: (Vec3::X * 300., Vec3::Z * 4.),
+                    mass: 20.,
+                    slices: false,
+                    target,
+                    target_mass,
+                });
+            }
+            restore_inflictors(&mut scene, &mut physics);
+            let speed = physics.bodies[body].linvel().x * 39.37;
+            assert!((speed - expected).abs() < 1e-2, "{killed:?}: {speed}");
+            let spin = physics.bodies[body].angvel().z;
+            assert!((spin - expected / 75.).abs() < 1e-3, "{killed:?}: {spin}");
+        }
     }
     #[test]
     fn held_objects_and_flagged_props_are_spared() {

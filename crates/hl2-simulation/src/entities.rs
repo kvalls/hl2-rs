@@ -384,9 +384,7 @@ pub struct Scene {
     pub fires: crate::fire::Fires,
     /// This tick's bullet impact effects, for the projectile effect list.
     pub impact_effects: Vec<crate::projectiles::Effect>,
-    /// Player-thrown or launched props that hit an NPC this tick (prop, NPC):
-    /// g_interactionHitByPlayerThrownPhysObj for the AI.
-    pub thrown_hits: Vec<(usize, usize)>,
+    pub aftermath: crate::impact_damage::Aftermath,
     /// Props broken this tick (CBreakableProp::Break), for the gib spawner.
     pub prop_breaks: Vec<crate::gibs::PropBreak>,
     /// Explosive props broken this tick (CBreakableProp::Break -> ExplosionCreate):
@@ -708,7 +706,7 @@ impl Scene {
             prop_ignitions: Vec::new(),
             phys_explosions: Vec::new(),
             phys_impacts: Vec::new(),
-            thrown_hits: Vec::new(),
+            aftermath: Default::default(),
             keyvalue_overrides: BTreeMap::new(),
             lighting_origin_changes: 0,
             player_dead: false,
