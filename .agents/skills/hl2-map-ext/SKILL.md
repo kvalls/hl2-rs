@@ -13,7 +13,8 @@ Edit the file, check it with one command, look at one picture. This page is enou
 2. Make every change of the request in one go. Keep the player's comments and layout.
 3. `python3 .agents/skills/hl2-map-ext/scripts/map_check.py --see <place>...` loads the file in a hidden game of its own and prints errors, what changed and what stands at each place. Fix what it names; repeat.
 4. When the text is right, run it once more with `--shot` and open one picture, the one that shows the change. `--plain` leaves out the orange outline and its panel, to judge looks.
-5. `--stop` when done. For a player already using the file, `map_ext reload` rereads it and its catalogs. From a fresh game or `map_ext builtin`, first run `map_ext load plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc` (substitute the target file).
+5. To check behaviour (a switch, a door, a lamp that breaks), write the steps once instead of single commands: `python3 .agents/skills/hl2-map-ext/scripts/map_test.py steps.txt` prints a short table. `--help` lists the steps; `plugins/hl2-map-extensions/game-tests/switches/` is an example.
+6. `map_check.py --stop` when done. For a player already using the file, `map_ext reload` rereads it and its catalogs. From a fresh game or `map_ext builtin`, first run `map_ext load plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc` (substitute the target file).
 
 A place is a `facade_id` (from the street), `facade_id.N` (its opening N, from 0), a `room_id`, or an eye `x,y,z,yaw,pitch`. The check prints each place's eye numbers: change them for another angle. `--do "<console command>"` runs first and may be repeated, such as `--do "ent_fire main_1 Open"`. Another file: name it before the options. Outside a checkout's `maps/` folder it needs the `entities/` folder beside.
 

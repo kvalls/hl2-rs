@@ -243,6 +243,8 @@ pub const COMMANDS: &[Spec] = &[
         cheats::rope_wind_dist,
         cheats::rope_wind_dist_value,
     ),
+    command("+use", "+use: press the Use key until -use", &[], cheats::use_key),
+    command("-use", "-use: release the Use key", &[], cheats::use_key),
     command(
         "toggle_zoom",
         "toggle_zoom: toggle HEV suit zoom",
@@ -1043,6 +1045,8 @@ mod tests {
                 Err(line) if spec.name == "bindtoggle" => {
                     assert_eq!(line, "BindToggle <key> <cvar>: invalid syntax specified")
                 }
+                // The key number a binding adds.
+                Ok(Some(Effect::Use(_))) if spec.name.ends_with("use") => {}
                 // CC_Player_NoClip ignores its arguments.
                 Ok(Some(Effect::Noclip)) if spec.name == "noclip" => {}
                 other => assert_eq!(other, Err(spec.usage()), "{}", spec.name),

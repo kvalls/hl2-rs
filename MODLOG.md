@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-22 — Faster checks with short output, and a reusable game test
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6.
+- Changed — `scripts/checks/architecture.py` reads each file once and skips
+  plain stretches. Tests of the map extensions that look only at shapes bake
+  no light, and those that do bake no longer repeat it. New `brief.py` runs a
+  check and prints failures and totals. New `map_test.py` tests a map file in
+  the hidden game from a list of steps; the first is for wall switches. The
+  console has `+use` and `-use`, as the game has.
+- Why — Owner request: less time and output for each change.
+- Tested how — macOS, Apple M1 Pro. The old and the new reading of 1,017
+  source files compared. Unit tests. The switch steps in the packaged game.
+- Result — Architecture check 57 s before, 4 s now, same results. Map
+  extension tests 47 s before, 14 s now, all 251 kept: every listed opening,
+  lamp and link is still lit once. The switch steps take 15 s.
+- Still broken or not tested — The panel test no longer bakes light. `+use`
+  held on a wheel or charger, and Windows, **not tested**.
+- Next — Looks on props and model doors (map extension task 13).
+
 ## 2026-12-22 — Wall switches for lamp circuits
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6.

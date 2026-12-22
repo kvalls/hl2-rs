@@ -47,6 +47,9 @@ pub enum Effect {
     Commander,
     /// `toggle_zoom`: toggle HEV suit zoom (`CHL2_Player::ToggleZoom`).
     ToggleZoom,
+    /// `+use` / `-use`: the Use key goes down and stays down until it goes up (IN_UseDown,
+    /// IN_UseUp).
+    Use(bool),
     /// `god`: toggle player invulnerability (`CC_God_f`).
     God,
     /// `buddha`: toggle lethal-damage clamp at 1 HP (`CC_Buddha_f`).

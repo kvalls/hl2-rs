@@ -181,7 +181,9 @@ fn built(text: &str, solid: bool) -> Result<World, String> {
         world.brushes.push(block.brush(1));
         world.brush_side_materials.push(vec![String::new(); 6]);
     }
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     assert_eq!(world.brushes.len(), world.brush_side_materials.len());
     Ok(world)
 }
@@ -666,7 +668,9 @@ fn the_wall_around_a_door_ignores_the_map_where_a_posed_building_is_not() {
     };
     world.brushes.push(far.brush(1));
     world.brush_side_materials.push(vec![String::new(); 6]);
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     for x in [81., 88., 94., 100., 105., 111., 115.] {
         let p = Vec3::new(1000. + x, -80., 84.1);
         assert!(solid(&world, p), "{p}");

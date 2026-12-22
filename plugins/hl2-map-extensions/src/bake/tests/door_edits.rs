@@ -44,15 +44,11 @@ fn spots(world: &World, open: &[&str]) -> BTreeMap<[i32; 6], Vec3> {
 
 type Change<'a> = &'a dyn Fn(&mut World);
 
-/// The most that rooms changed after their bake differ by from rooms baked as they
-/// are then, with these doors open.
-fn apart(plain: &World, change: Change, open: &[&str]) -> f32 {
-    let mut world = baked(plain, None);
-    changed(&mut world, change, &[]);
-    let after = spots(&world, open);
-    let mut whole = plain.clone();
-    change(&mut whole);
-    let whole = spots(&baked(&whole, Some(open)), &[]);
+/// The most that rooms `after` a change to their bake differ by from the rooms changed
+/// `before` it, with these doors open.
+fn apart(after: &World, before: &World, open: &[&str]) -> f32 {
+    let after = spots(after, open);
+    let whole = spots(&baked(before, Some(open)), &[]);
     let far = |(p, a): (_, &Vec3)| Some((*a - *whole.get(p)?).abs().max_element());
     let far: Vec<f32> = after.iter().filter_map(far).collect();
     assert!(far.len() > 50, "{}", far.len());
@@ -103,17 +99,20 @@ fn rooms_changed_later_have_the_light_through_their_doors_of_a_bake_of_them() {
         ("a lamp before it", &light),
         ("a circuit's lamp beyond it", &circuit),
     ];
-    let pairs = baked(&plain, None).entities;
-    let mut pairs = pairs.iter().filter_map(circuits::passage);
+    let bake = baked(&plain, None);
+    let mut pairs = bake.entities.iter().filter_map(circuits::passage);
     assert!(
         pairs.any(|(doors, _)| doors.len() == 2),
         "light through both"
     );
     for (name, change) in changes {
+        let (mut after, mut before) = (bake.clone(), plain.clone());
+        changed(&mut after, change, &[]);
+        change(&mut before);
         // Changed light is not passed on between faces that were there, doors or not.
-        let shut = apart(&plain, change, &[]);
+        let shut = apart(&after, &before, &[]);
         for open in [&[a][..], &[a, b]] {
-            let most = apart(&plain, change, open);
+            let most = apart(&after, &before, open);
             assert!(most < shut + 0.02, "{name} {open:?}: {most}, shut {shut}");
         }
     }

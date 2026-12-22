@@ -143,7 +143,7 @@ fn map_files_apply_only_when_loaded() {
         let mut world = World::default();
         extensions.extend("hl2", "d1_trainstation_02", &mut world, &crate::NO_MODELS)
     };
-    let extensions = MapExtensions::unloaded().unwrap();
+    let extensions = MapExtensions::unloaded().unwrap().dark();
     assert_eq!(station(&extensions), 0);
     assert!(extensions.status().contains("no map files loaded"));
     extensions.use_builtin().unwrap();

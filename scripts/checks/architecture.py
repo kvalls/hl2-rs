@@ -23,6 +23,7 @@ run `UPDATE_BASELINE=1 python3 scripts/checks/architecture.py`: it only lowers o
 `ACCEPT_GROWTH=1` records the current state as it is, growth included: only after merging main
 (for upstream code) or with the owner's approval, and say so in MODLOG.
 """
+import functools
 import hashlib
 import json
 import os
@@ -85,9 +86,16 @@ STATIC = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?static\s+\w+\s*:\s*([^=]+)")
 MUTABLE = re.compile(r"Mutex|RwLock|Atomic|Cell<")
 
 
+# Stretches without anything that `scan` has to look at: of code, and of a string with escapes.
+CODE_RUN = re.compile(r"""[^"'/br]+""")
+STRING_RUN = re.compile(r'[^"\\]+')
+
+
+@functools.lru_cache(maxsize=None)
 def scan(text):
     """Each line's code without comments, string and char contents (for braces and patterns),
-    and without comments only (for duplicates)."""
+    and without comments only (for duplicates). Several checks ask for the same files: the
+    result is kept, and is not to be changed."""
     code_lines, plain_lines = [], []
     in_block = 0
     in_string = None  # the closing quote: '"' (escapes apply), or a raw string's '"#..' (none)
@@ -109,6 +117,11 @@ def scan(text):
                 continue
             if in_string:
                 if not raw_closing:
+                    run = STRING_RUN.match(raw, i)
+                    if run:
+                        plain.append(run[0])
+                        i = run.end()
+                        continue
                     if c == "\\":
                         plain.append(raw[i:i + 2])
                         i += 2
@@ -127,6 +140,12 @@ def scan(text):
                     continue
                 plain.append(c)
                 i += 1
+                continue
+            run = CODE_RUN.match(raw, i)
+            if run:
+                code.append(run[0])
+                plain.append(run[0])
+                i = run.end()
                 continue
             if raw.startswith("//", i):
                 break

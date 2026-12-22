@@ -72,7 +72,9 @@ fn world(profile: &[[f32; 2]]) -> World {
 fn built(wall: &[[f32; 2]], profile: &[[f32; 2]], opening: &str) -> World {
     let mut world = world(wall);
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&file(profile, opening)]).unwrap();
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 
@@ -181,7 +183,9 @@ fn a_room_wall_stays_behind_a_bent_facade() {
         .replace(r#""z": [0, 256]"#, r#""z": [0, 400]"#);
     let mut world = world(shape);
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&text]).unwrap();
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     let first = |y: f32, z: f32| {
         let (start, end) = (Vec3::new(40., LEFT + y, z), Vec3::new(-40., LEFT + y, z));
         40. - 80. * world.trace(start, end, Vec3::ZERO, Vec3::ZERO).fraction

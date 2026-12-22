@@ -42,7 +42,9 @@ fn built(keys: &str, facing: i32, bent: bool, more: &str) -> Result<World, Strin
     let descriptors = [DESCRIPTORS, &[RED, &window]].concat();
     let extensions = MapExtensions::parse(&descriptors, &[&map])?;
     let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     Ok(world)
 }
 

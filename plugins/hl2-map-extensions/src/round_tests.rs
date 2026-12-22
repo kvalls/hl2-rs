@@ -49,7 +49,9 @@ fn built(text: &str, solid: bool) -> Result<World, String> {
         world.brushes.push(block.brush(1));
         world.brush_side_materials.push(vec![String::new(); 6]);
     }
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     Ok(world)
 }
 

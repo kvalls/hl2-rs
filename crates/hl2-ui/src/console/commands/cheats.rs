@@ -179,6 +179,12 @@ pub(super) fn rope_wind_dist_value(console: &Console) -> Option<String> {
     Some(console.rope_wind_dist.to_string())
 }
 
+/// `+use`, `-use` (Source SDK `game/client/in_main.cpp`): the Use key without a keyboard; not
+/// cheats. The key number a binding adds is ignored.
+pub(super) fn use_key(_: &mut Console, spec: &Spec, _args: &[String]) -> Outcome {
+    Ok(Some(Effect::Use(spec.name == "+use")))
+}
+
 /// `toggle_zoom` toggles HEV suit zoom (`CHL2_Player::ToggleZoom`; not a cheat).
 pub(super) fn toggle_zoom(_console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     if !args.is_empty() {
@@ -451,6 +457,10 @@ mod tests {
     fn toggle_zoom_emits_effect_without_cheats_and_rejects_extra_args() {
         let mut console = Console::default();
         assert_eq!(console.submit("toggle_zoom"), vec![Effect::ToggleZoom]);
+        assert_eq!(
+            console.submit("+use; -use"),
+            vec![Effect::Use(true), Effect::Use(false)]
+        );
         assert_eq!(console.submit("toggle_zoom 1"), vec![]);
     }
 

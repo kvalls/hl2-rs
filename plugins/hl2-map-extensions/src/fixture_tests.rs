@@ -45,7 +45,9 @@ fn room(key: &str, fixture: &str, [x, y]: [f32; 2]) -> World {
             key: { "fixtures": [{ "fixture": fixture, "x": x, "y": y }] } }] }] }] });
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map.to_string()]).unwrap();
     let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 

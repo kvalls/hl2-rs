@@ -4,8 +4,9 @@ Wall switches (2026-12-22, map extension task 11). Give a lamp of a map
 file `"circuit": "hall"` and put
 `{ "fixture": "switch.wall", "x": 40, "y": 48, "controls": ["hall"] }` on a
 wall of the room, then `map_ext reload` and press it with Use. Run
-`cargo test --locked -p hl2-map-extensions switch`. Sounds by ear, Windows,
-interactive play and saved games **not tested**.
+`cargo test --locked -p hl2-map-extensions switch`, and in the packaged game
+`python3 .agents/skills/hl2-map-ext/scripts/map_test.py plugins/hl2-map-extensions/game-tests/switches/steps.txt`.
+Sounds by ear, Windows, interactive play and saved games **not tested**.
 
 Buttons and the Use key (2026-12-22). Brush buttons, levers and valve
 wheels work, as do props, physics boxes and characters that answer Use. In

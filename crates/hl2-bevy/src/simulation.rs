@@ -117,6 +117,8 @@ pub struct Simulation {
     death_buttons_released: bool,
     /// `impulse 100` presses and commands since the flashlight last read them.
     pub flashlight_toggles: u32,
+    /// The Use key is held down by the console (`+use`).
+    pub console_use: bool,
     /// `impulse 50` presses and commands since the AI last read them.
     pub commander_toggles: u32,
     /// Set to finish this run's trace file now; the profiling status finishes it once, as at its
@@ -176,6 +178,7 @@ impl Simulation {
             viewmodel_fov: hl2_simulation::viewmodel_effects::VIEWMODEL_FOV,
             death_buttons_released: true,
             flashlight_toggles: 0,
+            console_use: false,
             commander_toggles: 0,
             finish_trace: false,
         }

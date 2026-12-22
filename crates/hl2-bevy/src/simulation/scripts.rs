@@ -89,6 +89,7 @@ impl Simulation {
                 | Effect::Flashlight
                 | Effect::Commander
                 | Effect::ToggleZoom
+                | Effect::Use(_)
                 | Effect::PhysSwap => self.player_effect(ui, game, effect),
                 // `impulse 101`: quiet like retail (CBasePlayer::CheatImpulseCommands prints nothing).
                 Effect::Loadout => {
@@ -163,6 +164,12 @@ impl Simulation {
             Effect::Flashlight => self.flashlight_toggles += 1,
             Effect::Commander => self.commander_toggles += 1,
             Effect::ToggleZoom => game.actions.push(crate::gameplay::Action::ToggleZoom),
+            Effect::Use(down) => {
+                if down && !self.console_use {
+                    game.actions.push(crate::gameplay::Action::Use);
+                }
+                self.console_use = down;
+            }
             Effect::God => {
                 game.god_mode = !game.god_mode;
                 ui.source.log(if game.god_mode {

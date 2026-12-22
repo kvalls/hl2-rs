@@ -407,6 +407,14 @@ impl MapExtensions {
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
         Library::parse(descriptors, maps).map(Self::of)
     }
+    /// For tests of shapes: builds everything and bakes no light, which takes most of the time.
+    #[cfg(test)]
+    pub(crate) fn dark(self) -> Self {
+        Self {
+            bakes: Arc::new(bake::Cache::dark()),
+            ..self
+        }
+    }
     pub(crate) fn of(library: Library) -> Self {
         Self {
             bakes: Arc::default(),

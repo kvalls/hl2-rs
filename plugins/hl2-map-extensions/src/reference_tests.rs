@@ -20,6 +20,10 @@ fn line(id: &str) -> &'static str {
 /// Two storeys of two 256-unit rooms, 8 units apart, `a` with `keys` of its own. A facade in
 /// front of `a` has `street` openings.
 fn world(street: &str, keys: &str) -> World {
+    made([street, keys], MapExtensions::dark)
+}
+
+fn made([street, keys]: [&str; 2], light: fn(MapExtensions) -> MapExtensions) -> World {
     let map = format!(
         r#"{{ "game": "hl2", "map": "m", "circuits": {{ "c": {{}} }}, "buildings": [{{ "building_id": "b", "kit": "room.basic",
           "facades": [{{ "facade_id": "f", "corner": [272, 0, 0], "facing": 0, "width": 256, "height": 128,
@@ -33,14 +37,18 @@ fn world(street: &str, keys: &str) -> World {
     let mut world = World::default();
     let extensions = MapExtensions::parse(DESCRIPTORS, &[&map]);
     let extensions = extensions.unwrap_or_else(|e| panic!("{e}: {street}{keys}"));
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    light(extensions).extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 
-/// `short` builds the same as `full`, which spells the defaults out, and more than nothing.
-fn same(bare: &World, short: &World, full: &World, what: &str) {
-    assert_eq!(digest(short), digest(full), "{what}");
-    assert_ne!(digest(short), digest(bare), "{what}");
+/// `short` builds the same as `full`, which spells the defaults out, and more than nothing. The
+/// light is no part of that: it is baked once, to see that it can be.
+fn same(bare: &World, short: [&str; 2], full: [&str; 2], what: &str) {
+    let built = digest(&made(short, MapExtensions::dark));
+    assert_eq!(built, digest(&made(full, MapExtensions::dark)), "{what}");
+    assert_ne!(built, digest(bare), "{what}");
+    let lit = made(short, |extensions| extensions);
+    assert!(!lit.lightmaps.is_empty(), "{what}");
 }
 
 #[test]
@@ -98,10 +106,9 @@ fn every_opening_works_with_the_listed_defaults() {
         };
         // Between rooms the wall is 8 thick; from the street it is 16.
         let (short, full) = opening("b", 4.);
-        let (short, full) = (world("", &inside(&short)), world("", &inside(&full)));
-        same(&bare, &short, &full, id);
+        same(&bare, ["", &inside(&short)], ["", &inside(&full)], id);
         let (short, full) = opening("a", 8.);
-        same(&bare, &world(&short, ""), &world(&full, ""), id);
+        same(&bare, [&short, ""], [&full, ""], id);
     }
 }
 
@@ -133,7 +140,7 @@ fn every_lamp_and_link_works_with_the_listed_defaults() {
             }
             _ => continue,
         };
-        same(&bare, &world("", &short), &world("", &full), id);
+        same(&bare, ["", &short], ["", &full], id);
     }
 }
 

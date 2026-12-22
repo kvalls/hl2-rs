@@ -55,6 +55,8 @@
 !/plugins/*/entities/*.json
 !/plugins/*/maps/*.jsonc
 !/plugins/*/entities/*.jsonc
+!/plugins/*/game-tests/*/*_ext.jsonc
+!/plugins/*/game-tests/*/steps.txt
 !/crates/**/Cargo.toml
 !/crates/**/src/**/*.rs
 !/crates/source-assets/tests/replay_coords.rs

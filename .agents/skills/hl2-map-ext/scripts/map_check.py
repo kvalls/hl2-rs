@@ -264,16 +264,32 @@ class Game:
         time.sleep(0.3)  # A missing material is named just after.
         return report(self.console()[start:])
 
-    def look_at(self, view: tuple, name: str, keep: bool, plain: bool) -> list[str]:
+    def ready(self, game_map: str) -> None:
+        """Starts the game on a map, unless it runs there with the newest build."""
+        exe = session.executable_path(REPO)
+        if not exe.is_file():
+            raise CheckError("no packaged game; build one with the map-extensions plugin")
+        fresh = (self.state.get("map"), self.state.get("built")) == (game_map, exe.stat().st_mtime)
+        if not fresh or not self.running():
+            self.stop()
+            self.start(exe, game_map)
+
+    def aim(self, view: tuple) -> None:
         x, y, z, yaw, pitch = view
         self.send(f"setpos {x:.1f} {y:.1f} {z - EYE:.1f}")
         self.send(f"setang {pitch:.1f} {yaw:.1f} 0")
-        self.send(f"debug_geometry {0 if plain else 1}")
-        time.sleep(0.6)
+
+    def picture(self) -> Path:
         start = len(self.log())
         self.send("screenshot")
         text = self.wait(self.log, re.compile(r"Wrote .+\.png"), start, 20)
-        image = Path(re.search(r"Wrote (.+\.png)", text)[1])
+        return Path(re.search(r"Wrote (.+\.png)", text)[1])
+
+    def look_at(self, view: tuple, name: str, keep: bool, plain: bool) -> list[str]:
+        self.aim(view)
+        self.send(f"debug_geometry {0 if plain else 1}")
+        time.sleep(0.6)
+        image = self.picture()
         geometry = image.with_suffix(".json")
         eye = ",".join(str(round(v)) for v in view)
         lines = [f"{name} (--see {eye})"]
@@ -291,6 +307,12 @@ class Game:
         image.unlink(missing_ok=True)
         geometry.unlink(missing_ok=True)
         return lines
+
+
+def own_game() -> Game:
+    """The hidden game of this checkout."""
+    checkout = hashlib.sha256(str(REPO).encode()).hexdigest()[:8]
+    return Game(Path(tempfile.gettempdir()) / f"hl2rs-map-check-{checkout}")
 
 
 def map_file(name: str | None) -> Path:
@@ -311,13 +333,7 @@ def check(args: argparse.Namespace, game: Game) -> int:
         print(f"{file.name}: {error}")
         return 1
     views = [(place, place_view(data, place, args.style)) for place in args.see]
-    exe = session.executable_path(REPO)
-    if not exe.is_file():
-        raise CheckError("no packaged game; build one with the map-extensions plugin")
-    fresh = (game.state.get("map"), game.state.get("built")) == (data.get("map"), exe.stat().st_mtime)
-    if not fresh or not game.running():
-        game.stop()
-        game.start(exe, data["map"])
+    game.ready(data["map"])
     lines, bad = game.load(file, args.style)
     print("\n".join(lines))
     if bad:
@@ -349,8 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stop", action="store_true", help="close the hidden game")
     args = parser.parse_args(spaced(sys.argv[1:] if argv is None else argv))
     args.see = [place.strip() for place in args.see]
-    checkout = hashlib.sha256(str(REPO).encode()).hexdigest()[:8]
-    game = Game(Path(tempfile.gettempdir()) / f"hl2rs-map-check-{checkout}")
+    game = own_game()
     try:
         if args.stop:
             game.stop()

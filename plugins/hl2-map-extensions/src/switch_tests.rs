@@ -29,7 +29,9 @@ fn file(fixtures: &Value) -> Value {
 fn built(fixtures: &Value) -> World {
     let mut world = World::default();
     let extensions = parse(fixtures).unwrap();
-    extensions.extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    extensions
+        .dark()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
     world
 }
 
@@ -130,7 +132,7 @@ fn a_button_turns_with_its_building() {
     };
     let models = std::collections::BTreeMap::from([("a.mdl".to_owned(), vec![piece])]);
     let mut world = World::default();
-    extensions.extend("hl2", "m", &mut world, &models);
+    extensions.dark().extend("hl2", "m", &mut world, &models);
     let turn = glam::Quat::from_rotation_z(45_f32.to_radians());
     let at = Vec3::X * 1000. + turn * Vec3::new(50., 60., 0.);
     for (button, half) in buttons(&world).into_iter().zip([2.7, 11.]) {

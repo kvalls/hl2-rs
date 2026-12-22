@@ -71,14 +71,38 @@ pub(crate) struct Baked {
     faint: usize,
 }
 
+#[cfg(test)]
+impl Baked {
+    fn dark(texels: usize, faces: usize) -> Self {
+        Self {
+            new: vec![Default::default(); texels],
+            layers: vec![Vec::new(); faces],
+            old: Vec::new(),
+            models: Vec::new(),
+            passages: Vec::new(),
+            faint: 0,
+        }
+    }
+}
+
 /// The last bakes, so that a map made again from the same files is not lit again: a change to
 /// the running map makes both the old version and the new one.
 #[derive(Default)]
 pub(crate) struct Cache {
     kept: Mutex<VecDeque<(u64, Arc<Baked>)>>,
+    /// For tests of shapes: every new face is black, and nothing is solved.
+    #[cfg(test)]
+    dark: bool,
 }
 
 impl Cache {
+    #[cfg(test)]
+    pub(crate) fn dark() -> Self {
+        Self {
+            dark: true,
+            ..Self::default()
+        }
+    }
     fn get(&self, key: u64, texels: usize, bake: impl FnOnce() -> Baked) -> Arc<Baked> {
         let lock = || self.kept.lock().unwrap_or_else(|p| p.into_inner());
         let known = |(k, light): &&(u64, Arc<Baked>)| *k == key && light.new.len() == texels;
@@ -116,6 +140,10 @@ pub(crate) fn light(
     }
     let texels = slots.iter().map(Slot::texels).sum();
     let light = cache.get(laid_out(world, key), texels, || {
+        #[cfg(test)]
+        if cache.dark {
+            return Baked::dark(texels, slots.len());
+        }
         solve(world, models, &slots, before)
     });
     world.model_ambient.extend(
