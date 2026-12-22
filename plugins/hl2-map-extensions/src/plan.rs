@@ -4,6 +4,8 @@
 
 use crate::format::{Hinge, Opening, Slide, Window};
 use crate::geometry::{Facing, Rect};
+use crate::wall::sides::{Hole, Line, Wall};
+use glam::Vec2;
 
 pub struct Building {
     pub id: String,
@@ -21,7 +23,9 @@ pub struct Facade {
     /// The plane of its face, and that of the rooms' walls behind its openings.
     pub face: f32,
     pub inner: f32,
-    pub profile: crate::wall::Profile,
+    /// Its sides as they are, and how far they go.
+    pub wall: Wall,
+    pub area: Rect,
     /// The panel painted over it, and where (along it, up).
     pub repaint: Option<(String, Rect)>,
     pub placed: Vec<PlacedOpening>,
@@ -72,21 +76,38 @@ impl Panels {
 pub struct InteriorDoor {
     /// Its path in the layout tree, for the brushes it makes.
     pub path: String,
-    pub opening: Opening,
     pub rooms: [String; 2],
-    pub at: f32,
     pub outward: Facing,
     pub gap: crate::geometry::Aabb,
-    pub choices: Choices,
+    pub placed: PlacedOpening,
 }
 
-/// An `Opening` descriptor placed on a facade: `at` is the centre along the first tangent axis
+/// An `Opening` descriptor placed in a wall: `at` is the centre along the first tangent axis
 /// and the sill along the second (for a wall facing x or y: horizontal centre, bottom height).
 #[derive(Clone, Debug)]
 pub struct PlacedOpening {
     pub opening: Opening,
     pub at: [f32; 2],
     pub choices: Choices,
+    /// The wall it goes through.
+    pub wall: Wall,
+    /// Where the middle of what stands in it is across the wall.
+    pub middle: Line,
+}
+
+impl PlacedOpening {
+    /// The hole it stands in.
+    pub fn hole(&self) -> Hole {
+        let (width, height) = (self.opening.width, self.opening.height);
+        let min = Vec2::new(self.at[0] - width / 2., self.at[1]);
+        Hole {
+            rect: Rect {
+                min,
+                max: min + Vec2::new(width, height),
+            },
+            rise: self.choices.arch.as_ref().map(|a| a.rise),
+        }
+    }
 }
 
 /// What the file may settle for one opening.
@@ -100,8 +121,6 @@ pub struct Choices {
     pub hinge: Option<Hinge>,
     pub opens: Option<crate::format::Opens>,
     pub windows: Option<Vec<Window>>,
-    /// How deep it stands in the wall from the face it is listed on; in the middle if unset.
-    pub depth: Option<f32>,
 }
 
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's

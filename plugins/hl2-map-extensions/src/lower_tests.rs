@@ -1,7 +1,7 @@
 //! The building tree: the style cascade, facade binding, and load errors naming their path.
 
 use crate::{Catalog, format, lower, plan};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 const DESCRIPTORS: &[&str] = &[
     r#"{ "id":"pane", "kind":"glass", "classname":"func_breakable", "material":"glass/pane", "thickness":0.4 }"#,
@@ -9,7 +9,14 @@ const DESCRIPTORS: &[&str] = &[
     r#"{ "id": "brick", "kind": "panel", "material": "brick/b", "thickness": 4, "repeat": 128 }"#,
     r#"{ "id": "tile", "kind": "panel", "material": "tile/t", "thickness": 2, "repeat": 64 }"#,
     r#"{ "id": "r", "kind": "room", "floor": "w", "ceiling": "w", "walls": "w", "reveal": "w" }"#,
+    r#"{ "id": "leaf", "kind": "leaf", "classname": "func_door_rotating", "thickness": 2, "edge": "w",
+        "pane": { "glass": "pane", "frame": 4 }, "motion": { "turn": { "hinge": "left", "degrees": 90 } } }"#,
+    r#"{ "id": "cased", "kind": "leaf", "classname": "func_door_rotating", "thickness": 2, "edge": "w",
+        "pane": { "glass": "pane", "frame": 4 }, "casing": { "panel": "w", "width": 2, "depth": 5, "stop": 1 },
+        "motion": { "turn": { "hinge": "left", "degrees": 90 } } }"#,
     r#"{ "id": "d", "kind": "opening", "width": 48, "height": 100 }"#,
+    r#"{ "id": "e", "kind": "entity", "classname": "prop_dynamic", "offset": [0, 0, 0] }"#,
+    r#"{ "id": "door", "kind": "opening", "width": 48, "height": 100, "entities": ["e"] }"#,
 ];
 
 /// A building with `facades` and one storey of `rooms` (JSON arrays), `style` on the building.
@@ -97,14 +104,14 @@ fn faceted_arch_keeps_glass_and_collision_on_the_same_three_planes() {
     let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
         "width":64,"height":128,"thickness":16,"profile":[[0,10],[20,1],[44,1],[64,6]],
         "openings":[{"opening":"pane","width":60,"height":80,"x":2,"y":20,
-        "arch":{"panel":"w","rise":12,"frame_depth":2,"follow_profile":true},
+        "arch":{"panel":"w","rise":12,"frame_depth":2},
         "depth":1.4,"to":"a"}]}]"#;
     let text = map("{}", facade, &format!("[{ROOM}]"));
     let b = lowered(&text).unwrap();
     let f = &b.facades[0];
     let mut world = modkit_core::World::default();
     let catalog = Catalog::parse(DESCRIPTORS).unwrap();
-    crate::placed::place(f, (f.face, f.inner), &catalog, &mut world, &mut Vec::new());
+    crate::placed::place(f, &catalog, &mut world, &mut Vec::new());
     assert_eq!(world.brush_models.len(), 9);
     for (i, model) in world.brush_models.iter().enumerate() {
         let face = &model.surfaces[0];
@@ -123,55 +130,71 @@ fn faceted_arch_keeps_glass_and_collision_on_the_same_three_planes() {
         }
     }
     for v in world.surfaces.iter().flat_map(|s| &s.vertices) {
-        assert!(
-            f.profile
-                .planes
-                .iter()
-                .all(|p| p.normal.dot(v.position) < p.distance)
-        );
+        assert!(v.position.x > f.placed[0].wall.front.at(Vec2::new(v.position.y, 0.)));
     }
-    assert!(error(&text.replace("1.4", "0.9")).contains("outside the wall profile"));
+    assert!(error(&text.replace("1.4", "0.9")).contains("sticks out of the wall"));
 }
 
 #[test]
 fn profile_checks_both_edges_of_a_recessed_frame() {
     let facade = r#"[{"facade_id":"f","corner":[-8,64,0],"facing":180,
         "width":64,"height":128,"thickness":8,"profile":[[0,7],[32,0],[64,6]],
-        "openings":[{"opening":"d","x":8,"y":5,"depth":6,"to":"a"}]}]"#;
+        "openings":[{"opening":"door","x":8,"y":5,"depth":6,"to":"a"}]}]"#;
     let text = map("{}", facade, &format!("[{ROOM}]"));
     assert!(lowered(&text).is_ok());
     let shallow = text.replace(r#""depth":6"#, r#""depth":5"#);
-    assert!(error(&shallow).contains("outside the wall profile"));
+    assert!(
+        error(&shallow)
+            .contains("depth 5: it sticks out of the wall, where it fits from 5.25 to 8")
+    );
     assert!(
         error(
             &shallow
                 .replace("[0,7]", "[0,6]")
                 .replace("[64,6]", "[64,7]")
         )
-        .contains("outside the wall profile")
+        .contains("where it fits from 5.25 to 8")
     );
-    let both = text.replace("[32,0]", "[20,0],[40,8]");
-    assert!(error(&both).contains("not one that is both"));
+    // One that bends both ways is refused only where it reaches the back of the wall.
+    let both = text.replace("[32,0]", "[20,0],[40,5]");
+    assert!(lowered(&both).is_ok());
+    let through = both.replace("[40,5]", "[40,8]");
+    assert!(error(&through).contains("the front of the wall reaches its back"));
+    // What turns has its thickness, or its casing's: 11 deep, 5.25 of it in front of the wall.
+    let deep = text.replace("[-8,64,0]", "[-11,64,0]");
+    let deep = deep.replace(r#""thickness":8"#, r#""thickness":11"#);
+    for (leaf, fits) in [("leaf", "from 6.25 to 10"), ("cased", "from 7.75 to 8.5")] {
+        let own = format!(r#""opening":"{leaf}","width":48,"height":100"#);
+        let listed = deep.replace(r#""opening":"door""#, &own);
+        let shallow = listed.replace(r#""depth":6"#, r#""depth":4"#);
+        assert!(error(&shallow).contains(fits), "{}", error(&shallow));
+        let within = listed.replace(r#""depth":6"#, r#""depth":8"#);
+        assert!(lowered(&within).is_ok(), "{leaf}");
+    }
+    // Nothing stands in a passage, so only the wall itself counts.
+    let passage = shallow.replace("door", "d");
+    assert!(lowered(&passage).is_ok());
 }
 
 #[test]
 fn a_hollow_wall_is_lined_up_to_its_faces() {
     let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
         "width":64,"height":128,"thickness":16,"profile":[[0,0],[32,8],[64,0]],
-        "openings":[{"opening":"d","x":8,"y":5,"to":"a"}]}]"#;
+        "openings":[{"opening":"door","x":8,"y":5,"to":"a"}]}]"#;
     let b = lowered(&map("{}", facade, &format!("[{ROOM}]"))).unwrap();
-    let profile = &b.facades[0].profile;
-    // The floor of the hole: 16 deep at its ends, 8 in the middle, where the wall bends.
-    let quad = [[-16., 0.], [0., 0.], [0., 64.], [-16., 64.]];
-    let pieces = profile.clip(&quad.map(|[x, y]| Vec3::new(x, y, 5.)));
-    let area: f32 = pieces
-        .iter()
-        .flat_map(|p| (1..p.len() - 1).map(|i| [p[0], p[i], p[i + 1]]))
-        .map(hl2_map_edit::polygon::area)
-        .sum();
-    assert!((area - 64. * 12.).abs() < 0.01, "{area}");
-    assert!(profile.holds(Vec3::new(-15., 1., 5.)));
-    assert!(!profile.holds(Vec3::new(-9., 32., 5.)));
+    let slot = &b.facades[0].placed[0];
+    let (wall, hole) = (&slot.wall, slot.hole());
+    let panel = Catalog::parse(DESCRIPTORS).unwrap();
+    let sides = wall.sides(hole, |_| panel.panel("w").unwrap());
+    // The floor of the hole: 14 deep at its ends, 8 in the middle, where the wall bends.
+    let floor = sides.iter().find(|s| s.vertices[0].normal == Vec3::Z);
+    let floor = floor.unwrap();
+    let corners = |t: &[u32; 3]| t.map(|i| floor.vertices[i as usize].position);
+    let triangles = floor.indices.as_chunks::<3>().0.iter().map(corners);
+    let area: f32 = triangles.map(hl2_map_edit::polygon::area).sum();
+    assert!((area - 48. * 11.).abs() < 0.01, "{area}");
+    // The door is flat, halfway between the deepest of the front and the back.
+    assert_eq!(slot.middle, crate::wall::sides::Line::flat(-4.));
 }
 
 #[test]
@@ -310,7 +333,7 @@ fn an_opening_between_rooms_is_declared_once() {
         b.storeys[0].doors[0].rooms,
         ["a".to_owned(), "c".to_owned()]
     );
-    assert_eq!(b.storeys[0].doors[0].at, 32.);
+    assert_eq!(b.storeys[0].doors[0].placed.at[0], 32.);
 }
 
 #[test]

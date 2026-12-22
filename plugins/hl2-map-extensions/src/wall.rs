@@ -1,10 +1,10 @@
 //! A wall as someone in front of it sees it: places on it are measured from its bottom left
 //! corner, `x` to the right and `y` up.
 
+pub(crate) mod sides;
 use crate::geometry::{Facing, Rect};
 use glam::{Vec2, Vec3};
-use hl2_map_edit::polygon::{self, Polygon};
-use modkit_core::Plane;
+use sides::Line;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Front {
@@ -15,75 +15,24 @@ pub(crate) struct Front {
     pub bottom: f32,
 }
 
-/// The faces of a wall that is not flat, each the front of a half-space.
-#[derive(Default)]
-pub struct Profile {
-    pub planes: Vec<Plane>,
-    /// The wall bends around whoever faces it: it is all that any of the planes holds, not
-    /// only what every one does.
-    pub hollow: bool,
-}
-
-impl Profile {
-    pub fn is_empty(&self) -> bool {
-        self.planes.is_empty()
-    }
-
-    /// Whether `point` is in the wall, not in front of it.
-    pub fn holds(&self, point: Vec3) -> bool {
-        let behind = |p: &Plane| p.normal.dot(point) <= p.distance;
-        match self.hollow {
-            true => self.planes.iter().any(behind),
-            false => self.planes.iter().all(behind),
-        }
-    }
-
-    /// The parts of `polygon` in the wall.
-    pub fn clip(&self, polygon: &[Vec3]) -> Vec<Polygon> {
-        if !self.hollow {
-            return vec![polygon::inside(polygon, &self.planes)];
-        }
-        let front: Vec<Plane> = self
-            .planes
-            .iter()
-            .map(|p| Plane {
-                normal: -p.normal,
-                distance: -p.distance,
-            })
-            .collect();
-        polygon::outside(vec![polygon.to_vec()], &front)
-    }
-}
-
 impl Front {
-    /// Each segment bounds a half-space, on a wall that bends one way only.
-    pub fn profile(self, face: f32, samples: &[[f32; 2]]) -> Result<Profile, String> {
-        if samples.len() == 1 {
-            return Err("a wall profile needs at least two samples".into());
-        }
-        let mut planes = Vec::new();
-        let mut slopes = Vec::new();
+    /// The line of its side that is `samples` (distance right, inset) behind the plane at `face`.
+    pub fn line(self, face: f32, samples: &[[f32; 2]]) -> Result<Line, String> {
         let right = self.facing.right();
-        for pair in samples.windows(2) {
-            let ([x, d], [end, inset]) = (pair[0], pair[1]);
-            let slope = (inset - d) / (end - x);
-            if end <= x || d < 0. || inset < 0. || !slope.is_finite() {
-                return Err("expected a wall profile ordered from left to right".into());
-            }
-            slopes.push(slope);
-            let mut normal = self.facing.normal();
-            normal[1 - self.facing.axis] = slope * right;
-            let distance = face * self.facing.sign + slope * (self.left * right + x) - d;
-            planes.push(Plane {
-                normal: normal.normalize(),
-                distance: distance / normal.length(),
-            });
+        let [[first, _], .., [last, _]] = samples else {
+            return match samples {
+                [] => Ok(Line::flat(face)),
+                _ => Err("a wall profile needs at least two samples".into()),
+            };
+        };
+        if last <= first || samples.iter().any(|[_, inset]| *inset < 0.) {
+            return Err("expected a wall profile ordered from left to right".into());
         }
-        let hollow = slopes.windows(2).any(|s| s[1] < s[0]);
-        if hollow && slopes.windows(2).any(|s| s[1] > s[0]) {
-            return Err("expected a convex or a hollow wall profile, not one that is both".into());
-        }
-        Ok(Profile { planes, hollow })
+        let place = |&[x, inset]: &[f32; 2]| {
+            Vec2::new(self.left + right * x, face - self.facing.sign * inset)
+        };
+        Line::through(0, samples.iter().map(place).collect())
+            .map_err(|_| "expected a wall profile ordered from left to right".into())
     }
 
     /// The wall on side `out` of a box over `min..max` (x, y) that stands on `bottom`, seen

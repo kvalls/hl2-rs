@@ -1,12 +1,13 @@
 //! Applies one map extension to a decoded world: cuts facade openings through faces and brushes, lines them with reveals and builds the rooms behind them from descriptors.
 
 use crate::Catalog;
-use crate::building::{FacadeCut, Hole};
+use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, triangle_in_rect, triangle_minus_rect};
 use crate::leaf::Leaf;
-use crate::plan::{Building, Facade};
-use glam::{Vec2, Vec3};
+use crate::plan::{Building, Facade, PlacedOpening};
+use crate::wall::sides::Hole;
+use glam::Vec3;
 use modkit_core::{OpenedRegion, World};
 use std::collections::BTreeSet;
 
@@ -61,12 +62,13 @@ fn apply_building(
     let reveal = catalog.panel(&kit.reveal);
     let mut edits = 0;
     let mut cuts = Vec::new();
-    let arched = building
+    // A box is all that the plain cut takes, out of boxes.
+    let shaped = building
         .facades
         .iter()
-        .any(|f| f.placed.iter().any(|slot| slot.choices.arch.is_some()));
+        .any(|f| !f.wall.is_flat() || f.placed.iter().any(|slot| slot.choices.arch.is_some()));
     let transform = (pose.is_some()
-        || arched
+        || shaped
         || building
             .storeys
             .iter()
@@ -89,7 +91,7 @@ fn apply_building(
             edits += cut_faces(&cut, world);
         }
         edits += repaint(facade, catalog, world, problems);
-        edits += crate::placed::place(facade, cut.depth, catalog, world, leaves);
+        edits += crate::placed::place(facade, catalog, world, leaves);
         edits += facade.stairs.iter().map(|s| s.build(world)).sum::<usize>();
         // The map's visibility data calls the opened space solid: each hole reads it from just
         // outside the facade.
@@ -102,15 +104,19 @@ fn apply_building(
             });
         }
         if let Some(panel) = reveal {
-            edits += line_openings(&cut, &facade.profile, panel, world);
+            for slot in &facade.placed {
+                let sides = slot.wall.sides(slot.hole(), |_| panel);
+                edits += sides.len();
+                world.surfaces.extend(sides);
+            }
         }
         if !cut.holes.is_empty() {
-            cuts.push(cut);
+            cuts.push((cut, facade));
         }
     }
     let facades: Vec<FacadeCut> = cuts
         .iter()
-        .map(|c| FacadeCut {
+        .map(|(c, facade)| FacadeCut {
             facing: c.facing,
             inner: if c.facing.sign > 0. {
                 c.depth.0
@@ -118,6 +124,8 @@ fn apply_building(
                 c.depth.1
             },
             depth: c.depth.1 - c.depth.0,
+            wall: &facade.wall,
+            area: facade.area,
             holes: &c.holes,
         })
         .collect();
@@ -125,7 +133,7 @@ fn apply_building(
     // The rooms read the map's leaf data outside the building's first opening.
     let anchor = cuts
         .first()
-        .and_then(|c| c.holes.first().map(|h| outside(c, h.rect)));
+        .and_then(|(c, _)| c.holes.first().map(|h| outside(c, h.rect)));
     if let (Some(b), Some(anchor)) = (crate::building::bounds(building), anchor) {
         world.opened.push(OpenedRegion {
             min: b.min,
@@ -167,21 +175,29 @@ fn carve_building(
             room.min.z = lower.ceiling;
         }
         if let Some(volume) = crate::building::outline::volume(room, outline) {
-            edits += pose.carve(world, &volume);
+            edits += pose.carve(world, &volume).len();
         }
     }
     for gap in passages(building) {
-        edits += pose.carve(world, &gap.brush(SOLID));
+        edits += pose.carve(world, &gap.brush(SOLID)).len();
     }
     for facade in &building.facades {
-        let cut = Cut::of(facade);
-        for hole in &cut.holes {
-            let n = pose.carve(world, &hole_volume(&cut, *hole));
-            if n == 0 {
-                problems.push(format!("{}: no wall at opening", facade.path));
+        let first = world.brushes.len();
+        let mut changed = BTreeSet::new();
+        for (n, slot) in facade.placed.iter().enumerate() {
+            let volume = slot.wall.volume(slot.hole(), facade.face);
+            let cut = volume.map_or(Vec::new(), |v| pose.carve(world, &v));
+            if cut.is_empty() {
+                let path = &facade.path;
+                problems.push(format!("{path}/openings/{n}: no wall of the map is there"));
             }
-            edits += n;
+            edits += cut.len();
+            changed.extend(cut.into_iter().filter(|&i| i < first));
         }
+        for index in changed {
+            made_by(world, facade, index..index + 1);
+        }
+        made_by(world, facade, first..world.brushes.len());
     }
     edits
 }
@@ -203,37 +219,13 @@ fn outside(cut: &Cut, hole: Rect) -> Vec3 {
 
 impl Cut {
     fn of(facade: &Facade) -> Self {
-        let holes = facade.placed.iter().map(|slot| {
-            let (width, height) = (slot.opening.width, slot.opening.height);
-            let min = Vec2::new(slot.at[0] - width / 2., slot.at[1]);
-            Hole {
-                rect: Rect {
-                    min,
-                    max: min + Vec2::new(width, height),
-                },
-                rise: slot.choices.arch.as_ref().map(|a| a.rise),
-            }
-        });
+        let holes = facade.placed.iter().map(PlacedOpening::hole);
         Self {
             facing: facade.facing,
             holes: holes.collect(),
             depth: (facade.face.min(facade.inner), facade.face.max(facade.inner)),
         }
     }
-}
-
-/// What a hole takes out of the wall: its box, or the arched volume of its rise.
-fn hole_volume(cut: &Cut, hole: Hole) -> modkit_core::Brush {
-    let b = hole_box(cut, hole.rect);
-    let Some(rise) = hole.rise else {
-        return b.brush(SOLID);
-    };
-    let (a, c) = cut.facing.tangents();
-    let mut centre = Vec3::ZERO;
-    (centre[a], centre[c]) = ((b.min[a] + b.max[a]) / 2., (b.min[c] + b.max[c]) / 2.);
-    centre[cut.facing.axis] = (cut.depth.0 + cut.depth.1) / 2.;
-    let size = Vec2::new(b.max[a] - b.min[a], b.max[c] - b.min[c]);
-    crate::arch::hole(centre, cut.facing, size, rise, cut.depth).unwrap_or(b.brush(SOLID))
 }
 
 fn hole_box(cut: &Cut, hole: Rect) -> Aabb {
@@ -408,72 +400,6 @@ fn cut_faces(cut: &Cut, world: &mut World) -> usize {
         }
         surface.indices = keep;
         edits += 1;
-    }
-    edits
-}
-
-/// The four sides of each opening through the wall's depth; an arched one keeps its top to the
-/// arch's band.
-fn line_openings(
-    cut: &Cut,
-    profile: &crate::wall::Profile,
-    panel: &Panel,
-    world: &mut World,
-) -> usize {
-    let (a, b) = cut.facing.tangents();
-    let mut edits = 0;
-    for hole in &cut.holes {
-        let prism = hole_box(cut, hole.rect);
-        if !profile.is_empty() {
-            let size = hole.rect.max - hole.rect.min;
-            let outline = if let Some(rise) = hole.rise {
-                crate::arch::outline(size, rise)
-            } else {
-                let half = size / 2.;
-                vec![
-                    -half,
-                    Vec2::new(half.x, -half.y),
-                    half,
-                    Vec2::new(-half.x, half.y),
-                ]
-            };
-            let along = Vec3::AXES[a];
-            let axis = Vec3::AXES[cut.facing.axis];
-            let centre = (prism.min + prism.max) / 2.;
-            let point = |p: Vec2, d: f32| {
-                let mut v = centre + along * p.x + Vec3::Z * p.y;
-                v[cut.facing.axis] = d;
-                v
-            };
-            let (lo, hi) = cut.depth;
-            for (&p, &q) in outline.iter().zip(outline.iter().cycle().skip(1)) {
-                let quad = [point(p, lo), point(q, lo), point(q, hi), point(p, hi)];
-                let edge = q - p;
-                let normal = Vec3::Z * edge.x - along * edge.y;
-                let pieces = profile.clip(&quad);
-                let sides = pieces
-                    .iter()
-                    .filter_map(|piece| crate::arch::face(piece, normal, axis, panel));
-                let before = world.surfaces.len();
-                world.surfaces.extend(sides);
-                edits += world.surfaces.len() - before;
-            }
-            continue;
-        }
-        for (axis, lo, hi) in [
-            (a, hole.rect.min.x, hole.rect.max.x),
-            (b, hole.rect.min.y, hole.rect.max.y),
-        ] {
-            for (sign, at) in [(1., lo), (-1., hi)] {
-                if hole.rise.is_some() && axis == b && sign < 0. {
-                    continue;
-                }
-                let facing = Facing { axis, sign };
-                let side = panel.box_face(facing, at, prism);
-                world.surfaces.push(side);
-                edits += 1;
-            }
-        }
     }
     edits
 }

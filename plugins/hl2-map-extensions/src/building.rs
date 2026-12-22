@@ -10,8 +10,8 @@ use crate::geometry::{Aabb, Facing, Rect, rect_minus};
 use crate::leaf::Leaf;
 use crate::links;
 use crate::placed::{Frame, place_opening};
-use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
-use crate::wall::Front;
+use crate::plan::{Building, InteriorDoor, Panels, RoomFixture};
+use crate::wall::{Front, sides::Hole, sides::Wall};
 use glam::{Vec2, Vec3};
 use modkit_core::World;
 
@@ -23,21 +23,82 @@ pub struct Level<'a> {
     pub fixtures: &'a [RoomFixture],
 }
 
-/// An opening through a facade: its box in the tangent plane, and the rise of its arch.
-#[derive(Clone, Copy)]
-pub struct Hole {
-    pub rect: Rect,
-    pub rise: Option<f32>,
-}
-
-/// What a facade cut: its outward facing, the plane of its inner face, how far behind its outer
-/// face that is, and its holes in its tangent plane. A room wall in that plane takes the holes,
+/// What a facade cut: its outward facing, the plane of its inner face, its wall
+/// and its holes in its tangent plane. A room wall in that plane takes the holes,
 /// and its slab fills only what the map's own wall leaves open.
 pub struct FacadeCut<'a> {
     pub facing: Facing,
     pub inner: f32,
+    /// From the plane of its face to that of its inner face.
     pub depth: f32,
+    pub wall: &'a Wall,
+    /// How far the facade goes.
+    pub area: Rect,
     pub holes: &'a [Hole],
+}
+
+impl FacadeCut<'_> {
+    /// How thick a room's wall over `part` of its plane may be and not come out through the
+    /// facade.
+    fn holds(&self, part: Rect) -> f32 {
+        let there = clip(part, self.area).map_or(self.depth, |r| self.wall.thinnest(r));
+        there.min(self.depth)
+    }
+}
+
+/// The slab behind one side of a room, the box `inner`, without its holes: `thickness` deep, or
+/// what the facades in front of each part leave.
+fn slab(
+    (inner, facing, at): (Aabb, Facing, f32),
+    thickness: f32,
+    holes: &[Hole],
+    against: &[&FacadeCut],
+) -> Vec<Aabb> {
+    let (x, y) = facing.tangents();
+    let whole = Rect {
+        min: Vec2::new(inner.min[x], inner.min[y]),
+        max: Vec2::new(inner.max[x], inner.max[y]),
+    };
+    let stops = |run: usize| {
+        let (lo, hi) = (whole.min[run], whole.max[run]);
+        let mut stops = vec![lo, hi];
+        for f in against {
+            let ends = [f.area.min[run], f.area.max[run]].into_iter();
+            stops.extend(ends.filter(|x| lo < *x && *x < hi));
+            stops.extend(f.wall.bends(run, lo, hi));
+        }
+        stops.sort_by(f32::total_cmp);
+        stops.dedup();
+        stops
+    };
+    let (across, up) = (stops(0), stops(1));
+    let mut parts = Vec::new();
+    for x in across.windows(2) {
+        for y in up.windows(2) {
+            let part = Rect {
+                min: Vec2::new(x[0], y[0]),
+                max: Vec2::new(x[1], y[1]),
+            };
+            let holds = against.iter().map(|f| f.holds(part));
+            parts.push((part, holds.fold(thickness, f32::min)));
+        }
+    }
+    if parts.iter().all(|(_, t)| *t == parts[0].1) {
+        parts = vec![(whole, parts[0].1)];
+    }
+    parts.retain(|(_, thick)| *thick > 0.);
+    let boxes = parts.into_iter().map(|(part, thick)| {
+        let back = at - facing.sign * thick;
+        crate::compose::prism(facing, (at.min(back), at.max(back)), part)
+    });
+    let mut pieces: Vec<Aabb> = boxes.collect();
+    for hole in holes {
+        let mut prism = inner.expanded(thickness + 1.);
+        (prism.min[x], prism.min[y]) = (hole.rect.min.x, hole.rect.min.y);
+        (prism.max[x], prism.max[y]) = (hole.rect.max.x, hole.rect.max.y);
+        pieces = pieces.into_iter().flat_map(|p| p.subtract(prism)).collect();
+    }
+    pieces
 }
 
 /// A hole through the floor at height `floor` and the ceiling under it.
@@ -306,18 +367,12 @@ fn interior_door(
     label(world, &door.path, first, listed.frame(near));
     let frame = Frame {
         facing: Facing { axis, sign: -sign },
-        span: (near.min(far), near.max(far)),
-        depth_mid: (near + far) / 2.,
-        face: near,
+        depth_mid: door.placed.middle.at(hole.min),
+        band: Some((near.min(far), near.max(far))),
         inward: -sign,
         front: listed.facing,
     };
-    let slot = PlacedOpening {
-        opening: door.opening.clone(),
-        at: [door.at, bottom],
-        choices: door.choices.clone(),
-    };
-    5 + place_opening(&slot, (&frame, &name), catalog, world, leaves)
+    5 + place_opening(&door.placed, (&frame, &name), catalog, world, leaves)
 }
 
 /// A room's six faces, inward, minus their holes; and a slab outside each (`slab` under the
@@ -384,26 +439,15 @@ fn build_shell(
                     edits += 1;
                 }
             }
+            for hole in &holes {
+                let holds = against.iter().map(|f| f.holds(hole.rect));
+                let thick = holds.fold(thickness, f32::min);
+                edits += arch_caps(*hole, (facing, at, panel), thick, world);
+            }
             if thickness <= 0. {
-                edits += arch_caps(&holes, (facing, at, panel), (sign, 0.), world);
                 continue;
             }
-            // Never out through the facade.
-            let thickness = against.iter().fold(thickness, |t, f| t.min(f.depth));
-            let mut slab = inner;
-            (slab.min[axis], slab.max[axis]) = if sign > 0. {
-                (at - thickness, at)
-            } else {
-                (at, at + thickness)
-            };
-            let mut pieces = vec![slab];
-            for hole in &holes {
-                let mut prism = slab.expanded(1.);
-                (prism.min[x], prism.min[y]) = (hole.rect.min.x, hole.rect.min.y);
-                (prism.max[x], prism.max[y]) = (hole.rect.max.x, hole.rect.max.y);
-                pieces = pieces.into_iter().flat_map(|p| p.subtract(prism)).collect();
-            }
-            edits += arch_caps(&holes, (facing, at, panel), (sign, thickness), world);
+            let mut pieces = slab((inner, facing, at), thickness, &holes, &against);
             if !against.is_empty() {
                 pieces = left_open(pieces, world);
             }
@@ -436,56 +480,48 @@ fn add_slabs(pieces: Vec<Aabb>, footprint: &[Vec2], panel: &Panel, world: &mut W
     }
 }
 
-/// Fills the part of each arched opening above its arch in a room's wall face, and through its
+/// Fills the part of an arched opening above its arch in a room's wall face, and through its
 /// slab when it has one: the face keeps the wall's own texture layout.
 fn arch_caps(
-    holes: &[Hole],
+    hole: Hole,
     (facing, at, panel): (Facing, f32, &Panel),
-    (sign, thickness): (f32, f32),
+    thickness: f32,
     world: &mut World,
 ) -> usize {
     let (a, z) = facing.tangents();
     let mut edits = 0;
-    for hole in holes {
-        let Some(rise) = hole.rise else {
-            continue;
+    let Some(rise) = hole.rise else {
+        return 0;
+    };
+    let size = hole.rect.max - hole.rect.min;
+    let middle = (hole.rect.min + hole.rect.max) / 2.;
+    let mut origin = Vec3::ZERO;
+    (origin[a], origin[z]) = (middle.x, middle.y);
+    origin[facing.axis] = at;
+    for outline in crate::arch::caps(size, rise) {
+        let depth = if facing.sign > 0. {
+            (-thickness, 0.)
+        } else {
+            (0., thickness)
         };
-        let size = hole.rect.max - hole.rect.min;
-        let middle = (hole.rect.min + hole.rect.max) / 2.;
-        let mut origin = Vec3::ZERO;
-        (origin[a], origin[z]) = (middle.x, middle.y);
-        origin[facing.axis] = at;
-        for outline in crate::arch::caps(size, rise) {
-            let depth = if sign > 0. {
-                (-thickness, 0.)
-            } else {
-                (0., thickness)
-            };
-            if thickness > 0.
-                && let Some(brush) =
-                    crate::geometry::polygon_brush(&outline, depth, facing, origin, SOLID)
-            {
-                let sides = brush.planes.len();
-                world.brushes.push(brush);
-                world
-                    .brush_side_materials
-                    .push(vec![panel.material.to_ascii_lowercase(); sides]);
-                edits += 1;
-            }
-            let corners: Vec<Vec3> = outline
-                .iter()
-                .map(|p| origin + Vec3::AXES[a] * p.x + Vec3::Z * p.y)
-                .collect();
-            if let Some(mut surface) =
-                crate::arch::face(&corners, facing.normal(), Vec3::AXES[a], panel)
-            {
-                let texture = panel.texture();
-                for v in &mut surface.vertices {
-                    v.uv = texture.uv(v.position, facing);
-                }
-                world.surfaces.push(surface);
-                edits += 1;
-            }
+        if thickness > 0.
+            && let Some(brush) =
+                crate::geometry::polygon_brush(&outline, depth, facing, origin, SOLID)
+        {
+            let sides = brush.planes.len();
+            world.brushes.push(brush);
+            world
+                .brush_side_materials
+                .push(vec![panel.material.to_ascii_lowercase(); sides]);
+            edits += 1;
+        }
+        let corners: Vec<Vec3> = outline
+            .iter()
+            .map(|p| origin + Vec3::AXES[a] * p.x + Vec3::Z * p.y)
+            .collect();
+        if let Some(surface) = panel.face(&corners, facing.normal(), Vec3::AXES[a]) {
+            world.surfaces.push(surface);
+            edits += 1;
         }
     }
     edits

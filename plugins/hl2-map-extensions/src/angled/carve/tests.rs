@@ -101,7 +101,7 @@ fn rotated_volume_cuts_axial_solid() {
         target_materials.clone(),
     );
     let cut = rotated_box(Vec3::splat(32.), Vec3::new(80., 8., 80.), 0.5, SOLID, false);
-    assert_eq!(subtract(&mut world, &cut), 1);
+    assert_eq!(subtract(&mut world, &cut).len(), 1);
     assert_eq!(index, 0);
     assert_eq!(world.brush_side_materials.len(), world.brushes.len());
     assert!(world.brushes.len() > 1);
@@ -139,7 +139,7 @@ fn rotated_volume_cuts_rotated_brush_without_bevels() {
         SOLID,
         false,
     );
-    assert_eq!(subtract(&mut world, &cut), 1);
+    assert_eq!(subtract(&mut world, &cut).len(), 1);
     assert_eq!(world.brush_side_materials.len(), world.brushes.len());
     assert!(!world.brushes.is_empty());
     let mut total = 0.;
@@ -176,7 +176,7 @@ fn rotated_volume_cuts_rotated_brush_with_bevels() {
         SOLID,
         false,
     );
-    assert_eq!(subtract(&mut world, &cut), 1);
+    assert_eq!(subtract(&mut world, &cut).len(), 1);
     assert_eq!(world.brush_side_materials.len(), world.brushes.len());
     assert!(!world.brushes.is_empty());
     for i in 0..world.brushes.len() {
@@ -199,7 +199,7 @@ fn touching_volume_leaves_brush_untouched() {
     let original = axial(Vec3::ZERO, Vec3::splat(16.), SOLID);
     add(&mut world, original.clone(), target_materials.clone());
     let cut = axial(Vec3::new(16., 0., 0.), Vec3::new(32., 16., 16.), SOLID);
-    assert_eq!(subtract(&mut world, &cut), 0);
+    assert_eq!(subtract(&mut world, &cut).len(), 0);
     assert_eq!(world.brushes.len(), 1);
     assert_eq!(world.brushes[0].contents, original.contents);
     assert_eq!(world.brushes[0].planes.len(), original.planes.len());
@@ -220,7 +220,7 @@ fn contained_volume_hollows_or_clears_brush() {
     );
     let inner = rotated_box(Vec3::splat(32.), Vec3::splat(8.), 0.4, SOLID, false);
     let hollowed = brush_volume(&inner);
-    assert_eq!(subtract(&mut world, &inner), 1);
+    assert_eq!(subtract(&mut world, &inner).len(), 1);
     let total: f32 = world.brushes.iter().map(brush_volume).sum();
     // The faces are clipped polygons, accurate to about a tenth of a percent.
     let expected = 64f32.powi(3) - hollowed;
@@ -254,7 +254,7 @@ fn contained_volume_hollows_or_clears_brush() {
         materials("clip", 6),
     );
     let outer = rotated_box(Vec3::splat(32.), Vec3::splat(20.), 0.3, SOLID, false);
-    assert_eq!(subtract(&mut covered, &outer), 1);
+    assert_eq!(subtract(&mut covered, &outer).len(), 1);
     assert_eq!(covered.brushes.len(), 1);
     assert!(covered.brushes[0].planes.is_empty());
     assert_eq!(covered.brushes[0].contents, 0);
@@ -286,7 +286,7 @@ fn only_blocking_brushes_change_and_indices_are_preserved() {
         SOLID,
         false,
     );
-    assert_eq!(subtract(&mut world, &cut), 1);
+    assert_eq!(subtract(&mut world, &cut).len(), 1);
     assert_eq!(world.brush_side_materials.len(), world.brushes.len());
     assert_eq!(world.brushes[0].contents, TRIGGER);
     assert_eq!(world.brushes[0].planes.len(), 6);

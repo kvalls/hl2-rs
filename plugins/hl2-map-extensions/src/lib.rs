@@ -36,6 +36,8 @@ mod lower;
 mod lower_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod measure;
+#[cfg(test)]
+mod opening_tests;
 mod overlays;
 mod partitions;
 mod placed;

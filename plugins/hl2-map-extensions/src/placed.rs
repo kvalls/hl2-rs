@@ -6,6 +6,7 @@ use crate::format::{EntityKit, GlassKit};
 use crate::geometry::{Aabb, Facing, Rect, quad};
 use crate::leaf::{self, Leaf};
 use crate::plan::{Facade, PlacedOpening};
+use crate::wall::sides::Line;
 use glam::{Vec2, Vec3};
 use modkit_core::{Brush, BrushModel, Entity, Surface, Vertex, World};
 use std::collections::BTreeMap;
@@ -15,12 +16,11 @@ const WINDOW: u32 = 2;
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
     pub(crate) facing: Facing,
-    /// Across the wall, from one face to the other.
-    pub(crate) span: (f32, f32),
-    /// Where what is placed stands across the wall: its middle at first.
+    /// Where the middle of what is placed stands across the wall, halfway along the opening.
     pub(crate) depth_mid: f32,
-    /// The plane of the wall's face on the side it is listed from.
-    pub(crate) face: f32,
+    /// From where to where across the wall the trim under an arch goes, if not only as deep as
+    /// the frame.
+    pub(crate) band: Option<(f32, f32)>,
     /// The sign of the way into the room that lists the opening: `facing`'s between rooms,
     /// the other one on a facade.
     pub(crate) inward: f32,
@@ -30,17 +30,14 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
-    /// The frame of openings cut `depth` through a facade: the room is behind it.
-    fn in_facade(facing: Facing, depth: (f32, f32)) -> Self {
+    /// The frame of an opening of a facade: the room is behind it.
+    fn in_facade(slot: &PlacedOpening) -> Self {
+        let facing = slot.wall.facing;
+        let Rect { min, max } = slot.hole().rect;
         Self {
             facing,
-            span: (depth.0.min(depth.1), depth.0.max(depth.1)),
-            depth_mid: (depth.0 + depth.1) / 2.,
-            face: if facing.sign > 0. {
-                depth.0.max(depth.1)
-            } else {
-                depth.0.min(depth.1)
-            },
+            depth_mid: slot.middle.at((min + max) / 2.),
+            band: None,
             inward: -facing.sign,
             front: facing,
         }
@@ -50,14 +47,6 @@ impl Frame {
         Facing {
             axis: self.facing.axis,
             sign: self.inward,
-        }
-    }
-    /// The frame of one opening: at its own depth if it has one.
-    fn at_depth_of(&self, slot: &PlacedOpening) -> Self {
-        let own = slot.choices.depth.map(|d| self.face - d * self.front.sign);
-        Self {
-            depth_mid: own.unwrap_or(self.depth_mid),
-            ..*self
         }
     }
     /// A point `along` the opening from its first edge, `up` from the sill, `out` from mid-depth.
@@ -79,28 +68,21 @@ impl Frame {
     }
 }
 
-/// Appends the entities and glass of every placed opening of `facade`, cut `depth` deep.
+/// Appends the entities and glass of every placed opening of `facade`.
 pub fn place(
     facade: &Facade,
-    depth: (f32, f32),
     catalog: &Catalog,
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let mut placed = 0;
-    for (n, slot) in facade.placed.iter().enumerate() {
-        let name = format!("{}_{n}", facade.id);
-        let mut frame = Frame::in_facade(facade.facing, depth);
-        if !facade.profile.is_empty()
-            && let Some(arch) = &slot.choices.arch
-        {
-            frame = frame.at_depth_of(slot);
-            let half = arch.half_depth();
-            frame.span = (frame.depth_mid - half, frame.depth_mid + half);
-        }
-        placed += place_opening(slot, (&frame, &name), catalog, world, leaves);
-    }
-    placed
+    let slots = facade.placed.iter().enumerate();
+    slots
+        .map(|(n, slot)| {
+            let name = format!("{}_{n}", facade.id);
+            let frame = Frame::in_facade(slot);
+            place_opening(slot, (&frame, &name), catalog, world, leaves)
+        })
+        .sum()
 }
 
 /// Appends one placed opening's entities, glass and moving leaf, named `name`.
@@ -111,7 +93,6 @@ pub(crate) fn place_opening(
     world: &mut World,
     leaves: &mut Vec<Leaf>,
 ) -> usize {
-    let frame = &frame.at_depth_of(slot);
     let opening = &slot.opening;
     let mut placed = 0;
     for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
@@ -128,18 +109,27 @@ pub(crate) fn place_opening(
         if let Some(arch) = &slot.choices.arch
             && let Some(panel) = catalog.panel(&arch.panel)
         {
-            let cells =
-                crate::arch::build(world, origin, frame.facing, size, arch, panel, frame.span);
+            let on = (frame.facing, &slot.middle);
+            let cells = crate::arch::build(world, on, slot.hole().rect, arch, panel, frame.band);
             for (n, cell) in cells.iter().enumerate() {
                 add_cell(
                     glass,
                     (&format!("{name}_glass_{n}"), origin, cell),
-                    arch.bend.segment(cell[0].x, cell[1].x),
-                    frame,
+                    (&slot.middle, frame),
                     world,
                 );
                 placed += 1;
             }
+        } else if !slot.middle.is_flat() {
+            let (min, max) = (-size / 2., size / 2.);
+            let cell = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
+            add_cell(
+                glass,
+                (&format!("{name}_glass"), origin, &cell),
+                (&slot.middle, frame),
+                world,
+            );
+            placed += 1;
         } else {
             add_pane(
                 glass,
@@ -226,8 +216,7 @@ pub(crate) fn add_pane(
 fn add_cell(
     kit: &GlassKit,
     (name, origin, cell): (&str, Vec3, &[Vec2]),
-    slope: crate::arch::Slope,
-    frame: &Frame,
+    (middle, frame): (&Line, &Frame),
     world: &mut World,
 ) {
     let (a, b) = frame.facing.tangents();
@@ -237,7 +226,10 @@ fn add_cell(
     else {
         return;
     };
-    slope.brush(&mut brush, frame.facing, Vec3::ZERO);
+    let at = Vec2::new(origin[a], origin[b]);
+    let inside = cell.iter().sum::<Vec2>() / cell.len() as f32;
+    let slope = middle.slope(at + inside).about(at, frame.depth_mid);
+    slope.brush(&mut brush, frame.facing);
     let rect = Rect {
         min: cell.iter().copied().reduce(Vec2::min).unwrap_or_default(),
         max: cell.iter().copied().reduce(Vec2::max).unwrap_or_default(),
@@ -250,7 +242,7 @@ fn add_cell(
             v
         })
         .collect();
-    let surfaces = [1f32, -1.]
+    let surfaces: Vec<Surface> = [1f32, -1.]
         .into_iter()
         .map(|sign| {
             let normal = frame.facing.normal() * sign;
@@ -261,25 +253,20 @@ fn add_cell(
                 q
             });
             let mut face = polygon_face(&kit.material, corners.collect(), normal);
-            span(&mut face, frame.facing, rect, [Vec2::ZERO, Vec2::ONE]);
-            slope.surface(&mut face, frame.facing, Vec3::ZERO);
+            let seen = Facing {
+                axis: frame.facing.axis,
+                sign: frame.facing.sign * sign,
+            };
+            span(&mut face, seen, rect, [Vec2::ZERO, Vec2::ONE]);
+            slope.surface(&mut face, frame.facing);
             face
         })
         .collect();
-    let mut bounds_min = Vec3::ZERO;
-    let mut bounds_max = Vec3::ZERO;
-    (bounds_min[a], bounds_max[a]) = (rect.min.x, rect.max.x);
-    (bounds_min[b], bounds_max[b]) = (rect.min.y, rect.max.y);
-    let slope_min = slope.offset(rect.min.x);
-    let slope_max = slope.offset(rect.max.x);
-    (bounds_min[frame.facing.axis], bounds_max[frame.facing.axis]) = (
-        slope_min.min(slope_max) - half,
-        slope_min.max(slope_max) + half,
-    );
-    let bounds = Aabb {
-        min: bounds_min,
-        max: bounds_max,
-    };
+    let corners = surfaces.iter().flat_map(|s| &s.vertices);
+    let (min, max) = corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), v| {
+        (min.min(v.position), max.max(v.position))
+    });
+    let bounds = Aabb { min, max };
     spawn_model(
         world,
         (&kit.classname, name, origin),

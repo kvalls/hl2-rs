@@ -1,13 +1,11 @@
 //! Fixed arched window: an arched hole lined with a trim band, a 3 x 3 grid of bars and
 //! glass cells whose upper row follows the arch.
 
-mod bend;
 use crate::format::Panel;
-use crate::geometry::{Facing, polygon_brush};
+use crate::geometry::{Facing, Rect, polygon_brush};
 use crate::layout::Arch;
-pub(crate) use bend::{Bend, Slope};
+use crate::wall::sides::Line;
 use glam::{Vec2, Vec3};
-use hl2_map_edit::brush::SIDES;
 use modkit_core::{Brush, Surface, Vertex, World};
 
 const SOLID: u32 = 1;
@@ -108,51 +106,44 @@ pub(crate) fn outline(size: Vec2, rise: f32) -> Vec<Vec2> {
     points
 }
 
-/// The volume of the arched hole through the wall from `depth.0` to `depth.1`, about
-/// `centre`, whose facing axis coordinate is the middle of the two.
-pub(crate) fn hole(
-    centre: Vec3,
-    facing: Facing,
-    size: Vec2,
-    rise: f32,
-    depth: (f32, f32),
-) -> Option<Brush> {
-    let mid = (depth.0 + depth.1) / 2.;
-    polygon_brush(
-        &outline(size, rise),
-        (depth.0 - mid, depth.1 - mid),
-        facing,
-        centre,
-        SOLID,
-    )
+/// Where a frame may bend along the first or second tangent of its wall: at its ends and at the
+/// outer edges of the two bars across it, so that each pane and each bar is in one plane. A
+/// pane without an arch has no bars.
+pub(crate) fn knots(area: Rect, arch: Option<&Arch>, run: usize) -> Vec<f32> {
+    let (lo, hi) = (area.min[run], area.max[run]);
+    let Some(arch) = arch else {
+        return vec![lo, hi];
+    };
+    let (first, second) = if run == 0 {
+        let step = (hi - lo - 2. * BAR) / COLUMNS as f32;
+        (lo + BAR + step - BAR / 2., hi - BAR - step + BAR / 2.)
+    } else {
+        let step = arch.row_height.unwrap_or((hi - lo) / ROWS as f32);
+        let half = arch.rail() / 2.;
+        (lo + step - half, lo + 2. * step + half)
+    };
+    vec![lo, first, second, hi]
 }
 
 struct Trim<'a> {
-    bend: Bend,
-    centre: Vec3,
     facing: Facing,
+    /// Where the middle of the frame stands across the wall.
+    middle: &'a Line,
+    /// The middle of the opening, along the wall and up.
+    centre: Vec2,
     size: Vec2,
     rise: f32,
     row_height: f32,
     rail: f32,
     half_depth: f32,
-    /// Across the wall, from one face to the other, about the centre.
-    span: (f32, f32),
+    /// The trim under the arch, about the middle line.
+    band: (f32, f32),
     panel: &'a Panel,
 }
 
 impl Trim<'_> {
     fn row(&self, r: usize) -> f32 {
         -self.size.y / 2. + self.row_height * r as f32
-    }
-
-    fn place(&self, u: f32, z: f32, depth: f32) -> Vec3 {
-        let (h, vertical) = self.facing.tangents();
-        let mut p = self.centre;
-        p[h] += u;
-        p[vertical] += z;
-        p[self.facing.axis] += depth + self.bend.offset(u);
-        p
     }
 
     /// The height of the trim band's underside at `x`.
@@ -173,48 +164,47 @@ impl Trim<'_> {
         points
     }
 
-    /// A convex solid of `points` (u, z) from `depth.0` to `depth.1` across the facing axis,
-    /// in the trim panel, with a face on each side.
-    fn prism(
-        &self,
-        world: &mut World,
-        points: &[Vec2],
-        depth: (f32, f32),
-        exposed: &[usize],
-    ) -> bool {
-        let Some(mut brush) = polygon_brush(points, depth, self.facing, self.centre, SOLID) else {
-            return false;
-        };
-        let lo = points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
-        let hi = points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
-        let slope = self.bend.segment(lo, hi);
-        slope.brush(&mut brush, self.facing, self.centre);
-        push_solid(world, brush, self.panel);
-        let ea = Vec3::AXES[self.facing.axis];
-        let eh = Vec3::AXES[self.facing.tangents().0];
-        let outline =
-            |d: f32| -> Vec<Vec3> { points.iter().map(|p| self.place(p.x, p.y, d)).collect() };
-        let (near, far) = (outline(depth.0), outline(depth.1));
-        let normal = slope.normal(ea, self.facing);
-        push_face(world, &far, normal, eh, self.panel);
-        push_face(world, &near, -normal, eh, self.panel);
-        for &i in exposed {
-            let j = (i + 1) % points.len();
-            let edge = points[j] - points[i];
-            let normal = eh * edge.y - Vec3::Z * edge.x;
-            push_face(
-                world,
-                &[near[i], near[j], far[j], far[i]],
-                normal,
-                ea,
-                self.panel,
-            );
+    /// Trim over a convex outline of `points` (u, z) from `depth.0` to `depth.1` about the
+    /// middle line, a solid for each straight piece of that. The edges that start at the
+    /// `exposed` points show a face.
+    fn prism(&self, world: &mut World, points: &[Vec2], depth: (f32, f32), exposed: &[usize]) {
+        let outline: Vec<Vec2> = points.iter().map(|&p| p + self.centre).collect();
+        let shown: Vec<bool> = (0..points.len()).map(|i| exposed.contains(&i)).collect();
+        for (points, shown) in self.middle.cut(&outline, &shown) {
+            self.solid(world, &points, depth, &shown);
         }
-        true
     }
 
-    /// One segment of the band along the arch, through the wall.
-    fn band(&self, world: &mut World, x0: f32, x1: f32) -> bool {
+    fn solid(&self, world: &mut World, points: &[Vec2], depth: (f32, f32), shown: &[bool]) {
+        let facing = self.facing;
+        let Some(mut brush) = polygon_brush(points, depth, facing, Vec3::ZERO, SOLID) else {
+            return;
+        };
+        let inside = points.iter().sum::<Vec2>() / points.len() as f32;
+        let slope = self.middle.slope(inside);
+        slope.brush(&mut brush, facing);
+        push_solid(world, brush, self.panel);
+        let (a, b) = facing.tangents();
+        let (along, up, across) = (Vec3::AXES[a], Vec3::AXES[b], Vec3::AXES[facing.axis]);
+        let outline = |d: f32| -> Vec<Vec3> {
+            let place = |&p: &Vec2| along * p.x + up * p.y + across * (d + slope.at(p));
+            points.iter().map(place).collect()
+        };
+        let (near, far) = (outline(depth.0), outline(depth.1));
+        let normal = slope.normal(across, facing);
+        push_face(world, &far, normal, along, self.panel);
+        push_face(world, &near, -normal, along, self.panel);
+        for i in (0..points.len()).filter(|&i| shown[i]) {
+            let j = (i + 1) % points.len();
+            let edge = points[j] - points[i];
+            let corners = [near[i], near[j], far[j], far[i]];
+            let normal = along * edge.y - up * edge.x;
+            push_face(world, &corners, normal, across, self.panel);
+        }
+    }
+
+    /// One segment of the band along the arch.
+    fn band(&self, world: &mut World, x0: f32, x1: f32) {
         let (y0, y1) = (
             chord_at(x0, self.size, self.rise),
             chord_at(x1, self.size, self.rise),
@@ -225,69 +215,32 @@ impl Trim<'_> {
             Vec2::new(x1, y1 - BAR),
             Vec2::new(x1, y1),
         ];
-        self.prism(world, &points, self.span, &[1])
+        self.prism(world, &points, self.band, &[1]);
     }
 
-    /// A solid trim bar in the opening's local horizontal span and height span.
-    fn bar(&self, world: &mut World, [u0, u1]: [f32; 2], [z0, z1]: [f32; 2]) -> bool {
-        if u1 <= u0 || z1 <= z0 {
-            return false;
-        }
-        if self.bend.active() {
-            for (a, b) in self.bend.spans(u0, u1) {
-                let points = [
-                    Vec2::new(a, z0),
-                    Vec2::new(b, z0),
-                    Vec2::new(b, z1),
-                    Vec2::new(a, z1),
-                ];
-                // Close the jamb edges facing the glass. Rail segments meet at
-                // the mullions, so they need no faces across their joints.
-                let edges: &[usize] = if u0 == -self.size.x / 2. {
-                    &[0, 1, 2]
-                } else if u1 == self.size.x / 2. {
-                    &[0, 2, 3]
-                } else {
-                    &[0, 2]
-                };
-                self.prism(world, &points, (-self.half_depth, self.half_depth), edges);
-            }
-            return true;
-        }
-        let (h, _) = self.facing.tangents();
-        let mut min = self.centre;
-        let mut max = self.centre;
-        min[h] = self.centre[h] + u0;
-        max[h] = self.centre[h] + u1;
-        min[2] = self.centre.z + z0;
-        max[2] = self.centre.z + z1;
-        min[self.facing.axis] = self.centre[self.facing.axis] - self.half_depth;
-        max[self.facing.axis] = self.centre[self.facing.axis] + self.half_depth;
-        let b = crate::geometry::Aabb { min, max };
-        push_solid(world, b.brush(SOLID), self.panel);
-        for side in SIDES {
-            let at = if side.sign > 0. {
-                b.max[side.axis]
-            } else {
-                b.min[side.axis]
-            };
-            world.surfaces.push(self.panel.box_face(side, at, b));
-        }
-        true
+    /// A bar over a span along the wall and one up. The edges it shows are under it, to the
+    /// right, over it and to the left, from 0.
+    fn bar(&self, world: &mut World, [u0, u1]: [f32; 2], [z0, z1]: [f32; 2], shown: &[usize]) {
+        let points = [
+            Vec2::new(u0, z0),
+            Vec2::new(u1, z0),
+            Vec2::new(u1, z1),
+            Vec2::new(u0, z1),
+        ];
+        self.prism(world, &points, self.across(), shown);
+    }
+
+    fn across(&self) -> (f32, f32) {
+        (-self.half_depth, self.half_depth)
     }
 
     /// A bar between two columns, from the sill to the band.
-    fn muntin(&self, world: &mut World, x: f32) -> bool {
+    fn muntin(&self, world: &mut World, x: f32) {
         let (x0, x1) = (x - BAR / 2., x + BAR / 2.);
         let bottom = -self.size.y / 2. + BAR;
         let mut points = vec![Vec2::new(x0, bottom), Vec2::new(x1, bottom)];
         points.extend(self.top_points(x0, x1));
-        self.prism(
-            world,
-            &points,
-            (-self.half_depth, self.half_depth),
-            &[1, points.len() - 1],
-        )
+        self.prism(world, &points, self.across(), &[1, points.len() - 1]);
     }
 
     /// The glass cells, each a convex outline (u, z) from the bottom row up; the upper row
@@ -333,57 +286,50 @@ impl Trim<'_> {
     }
 }
 
-/// Builds the trim and bars of an arched window centred on `centre`, its band through the
-/// wall from `span.0` to `span.1` across the facing axis, and returns its glass cells, each a
-/// convex outline (u, z) in the opening's plane.
+/// Builds the trim and bars of an arched window over `area` of a wall that faces `facing`, about
+/// its middle line, and returns its glass cells, each a convex outline from the middle of
+/// `area`. The trim under the arch goes across the wall as far as `band` says, or is as deep as
+/// the frame.
 pub(crate) fn build(
     world: &mut World,
-    centre: Vec3,
-    facing: Facing,
-    size: Vec2,
+    (facing, middle): (Facing, &Line),
+    area: Rect,
     arch: &Arch,
     panel: &Panel,
-    span: (f32, f32),
+    band: Option<(f32, f32)>,
 ) -> Vec<Vec<Vec2>> {
-    let rise = arch.rise;
+    let (size, centre) = (area.max - area.min, (area.min + area.max) / 2.);
+    let half_depth = arch.half_depth();
+    let at = middle.at(centre);
     let trim = Trim {
-        bend: arch.bend,
-        centre,
         facing,
+        middle,
+        centre,
         size,
-        rise,
+        rise: arch.rise,
         row_height: arch.row_height.unwrap_or(size.y / ROWS as f32),
         rail: arch.rail(),
-        half_depth: arch.half_depth(),
-        span: (span.0 - centre[facing.axis], span.1 - centre[facing.axis]),
+        half_depth,
+        band: band.map_or((-half_depth, half_depth), |(a, b)| (a - at, b - at)),
         panel,
     };
     for k in 0..SEGMENTS {
-        for (a, b) in arch.bend.spans(sample(k, size), sample(k + 1, size)) {
-            trim.band(world, a, b);
-        }
+        trim.band(world, sample(k, size), sample(k + 1, size));
     }
-    let left = -size.x / 2.;
-    let right = size.x / 2.;
-    let spring = size.y / 2. - rise;
-    trim.bar(world, [left, left + BAR], [-size.y / 2., spring]);
-    trim.bar(world, [right - BAR, right], [-size.y / 2., spring]);
-    trim.bar(
-        world,
-        [left + BAR, right - BAR],
-        [-size.y / 2., -size.y / 2. + BAR],
-    );
+    let (left, right) = (-size.x / 2., size.x / 2.);
+    let bottom = -size.y / 2.;
+    let spring = size.y / 2. - arch.rise;
+    trim.bar(world, [left, left + BAR], [bottom, spring], &[0, 1, 2]);
+    trim.bar(world, [right - BAR, right], [bottom, spring], &[0, 2, 3]);
+    let between = [left + BAR, right - BAR];
+    trim.bar(world, between, [bottom, bottom + BAR], &[0, 2]);
     for column in 1..COLUMNS {
         let x = left + BAR + (size.x - 2. * BAR) * column as f32 / COLUMNS as f32;
         trim.muntin(world, x);
     }
     for row in 1..ROWS {
-        let z = trim.row(row);
-        trim.bar(
-            world,
-            [left + BAR, right - BAR],
-            [z - trim.rail / 2., z + trim.rail / 2.],
-        );
+        let (z, half) = (trim.row(row), trim.rail / 2.);
+        trim.bar(world, between, [z - half, z + half], &[0, 2]);
     }
     trim.cells()
 }
@@ -463,14 +409,22 @@ pub(crate) fn face(corners: &[Vec3], normal: Vec3, grain: Vec3, panel: &Panel) -
 
 #[cfg(test)]
 mod tests {
-    use super::{Arch, BAR, SEGMENTS, build, chord_at, height_at, hole, sample};
+    use super::{Arch, BAR, SEGMENTS, build, chord_at, height_at, sample};
     use crate::format::Panel;
-    use crate::geometry::Facing;
+    use crate::geometry::{Facing, Rect};
+    use crate::wall::sides::{Hole, Line, Wall};
     use glam::{Vec2, Vec3};
     use modkit_core::{Brush, World};
 
     const SIZE: Vec2 = Vec2::new(64., 96.);
     const RISE: f32 = 16.;
+
+    fn area(middle: Vec2, size: Vec2) -> Rect {
+        Rect {
+            min: middle - size / 2.,
+            max: middle + size / 2.,
+        }
+    }
 
     fn arch(rise: f32, row_height: Option<f32>) -> Arch {
         Arch {
@@ -479,8 +433,6 @@ mod tests {
             panel: "trim".into(),
             rail_width: None,
             frame_depth: None,
-            follow_profile: false,
-            bend: Default::default(),
         }
     }
 
@@ -523,7 +475,11 @@ mod tests {
     fn the_hole_is_arched_through_the_wall() {
         let facing = Facing { axis: 0, sign: 1. };
         let centre = Vec3::new(21., 20., 30.);
-        let brush = hole(centre, facing, SIZE, RISE, (12., 30.)).unwrap();
+        let hole = Hole {
+            rect: area(Vec2::new(20., 30.), SIZE),
+            rise: Some(RISE),
+        };
+        let brush = Wall::flat(facing, 30., 12.).volume(hole, 30.).unwrap();
         for (u, z) in [(0., 40.), (30., 20.), (-30., 20.)] {
             let p = centre + Vec3::new(0., u, z);
             for plane in &brush.planes {
@@ -540,26 +496,24 @@ mod tests {
         let x = sample(3, SIZE) + 1.;
         let z = height_at(x, SIZE, RISE) - 0.01;
         assert!(!holds(&brush, centre + Vec3::new(0., x, z)));
-        // It goes through the wall's depth only.
-        assert!(holds(&brush, centre + Vec3::new(8.9, 0., 0.)));
-        assert!(holds(&brush, centre + Vec3::new(-8.9, 0., 0.)));
-        assert!(!holds(&brush, centre + Vec3::new(9.1, 0., 0.)));
-        assert!(!holds(&brush, centre + Vec3::new(-9.1, 0., 0.)));
+        // It goes through the wall's depth only, and the faces on both ends of it.
+        assert!(holds(&brush, centre + Vec3::new(9.4, 0., 0.)));
+        assert!(holds(&brush, centre + Vec3::new(-9.4, 0., 0.)));
+        assert!(!holds(&brush, centre + Vec3::new(9.6, 0., 0.)));
+        assert!(!holds(&brush, centre + Vec3::new(-9.6, 0., 0.)));
     }
 
     #[test]
     fn cells_are_three_by_three_with_the_upper_row_arched() {
         let mut world = World::default();
         let facing = Facing { axis: 1, sign: -1. };
-        let centre = Vec3::new(100., 200., 300.);
         let cells = build(
             &mut world,
-            centre,
-            facing,
-            SIZE,
+            (facing, &Line::flat(200.)),
+            area(Vec2::new(100., 300.), SIZE),
             &arch(RISE, None),
             &panel(),
-            (192., 208.),
+            Some((192., 208.)),
         );
         let underside = world
             .surfaces
@@ -605,12 +559,11 @@ mod tests {
         custom.frame_depth = Some(2.);
         let cells = build(
             &mut world,
-            Vec3::ZERO,
-            Facing { axis: 0, sign: -1. },
-            Vec2::new(61., 80.),
+            (Facing { axis: 0, sign: -1. }, &Line::flat(0.)),
+            area(Vec2::ZERO, Vec2::new(61., 80.)),
             &custom,
             &panel(),
-            (-1., 1.),
+            None,
         );
         assert_eq!(cells.len(), 9);
         for row in 1..3 {

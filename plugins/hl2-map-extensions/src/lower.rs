@@ -12,6 +12,7 @@ use crate::leaf::Glazing;
 use crate::plan::{self, Choices, InteriorDoor, Panels, PlacedLink, PlacedOpening, RoomFixture};
 use crate::steps::Flight;
 use crate::wall::Front;
+use crate::wall::sides::{Filling, Line, Wall};
 use glam::Vec2;
 
 /// Rooms facing each other across at most this gap can be joined by an opening.
@@ -137,9 +138,7 @@ fn facade(
         None => None,
     };
     let face = f.corner[seen.facing.axis];
-    let profile = seen
-        .profile(face, &f.profile)
-        .map_err(|e| format!("{path}: {e}"))?;
+    let front = seen.line(face, &f.profile).map_err(error)?;
     let mut inner = None;
     let (mut placed, mut stairs) = (Vec::new(), Vec::new());
     for (n, opening) in f.openings.iter().enumerate() {
@@ -154,48 +153,32 @@ fn facade(
                 "the wall of {to} is not in line with the other rooms'; list it on a facade of its own"
             )));
         }
-        stands_in(opening, &kit, (face - plane).abs(), catalog).map_err(error)?;
-        let mut placed_slot = slot(kit, rect, opening);
-        if let Some(arch) = &mut placed_slot.choices.arch
-            && arch.follow_profile
-        {
-            let thick = (face - plane).abs();
-            arch.bend = crate::arch::Bend::fit(
-                &profile,
-                seen.facing,
-                face,
-                rect,
-                thick,
-                opening.depth.unwrap_or(thick / 2.),
-                arch.half_depth(),
-            )
-            .map_err(error)?;
-        } else if !profile.is_empty() {
-            let thickness = (face - plane).abs();
-            let half = opening.arch.as_ref().map_or(0., layout::Arch::half_depth);
-            let depth = opening.depth.unwrap_or(thickness / 2.);
-            let mut front = seen.facing.normal() * (face * seen.facing.sign - depth + half);
-            for edge in [rect.min.x, rect.max.x] {
-                front[1 - seen.facing.axis] = edge;
-                if depth + half > thickness || !profile.holds(front) {
-                    return Err(error("frame extends outside the wall profile".into()));
-                }
-            }
-        }
+        let wall = Wall {
+            facing: seen.facing,
+            front: front.clone(),
+            back: Line::flat(plane),
+        };
+        placed.push(slot((kit, rect), opening, (wall, face), catalog).map_err(error)?);
         inner = Some(plane);
         if let Some(s) = &opening.stairs {
             let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
             stairs.push(flight.map_err(error)?);
         }
-        placed.push(placed_slot);
     }
+    let inner = inner.unwrap_or(face);
+    let wall = Wall {
+        facing: seen.facing,
+        front,
+        back: Line::flat(inner),
+    };
     Ok(plan::Facade {
         id: f.id.clone(),
         path,
         facing: seen.facing,
         face,
-        inner: inner.unwrap_or(face),
-        profile,
+        inner,
+        wall,
+        area: seen.rect([0.; 2], Vec2::new(f.width, f.height)),
         repaint,
         placed,
         stairs,
@@ -383,25 +366,45 @@ fn holds_leaf(o: &WallOpening, kit: &Opening, catalog: &Catalog) -> Result<(), S
     Ok(())
 }
 
-/// An opening's `depth` is inside its wall, `thick` units through, and a leaf that slides into
-/// the wall does not show on either face of it.
-fn stands_in(o: &WallOpening, kit: &Opening, thick: f32, catalog: &Catalog) -> Result<(), String> {
-    let Some(depth) = o.depth else {
-        return Ok(());
-    };
-    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
-    let hidden = leaf.filter(|l| matches!(l.motion, Motion::Slide(_)));
-    let half = hidden.map_or(0., |l| l.thickness / 2.);
-    if (half..=thick - half).contains(&depth) {
-        return Ok(());
+/// The line through the middle of what stands in an opening, `area` of its wall; its depth
+/// counts from the plane at `face`. A fixed window keeps to the front of the wall, all else is
+/// flat. A door that turns, and the casing of a window that does, may stand proud of a flat wall.
+fn middle(
+    (listed, kit, area): (&WallOpening, &Opening, Rect),
+    (wall, face): (&Wall, f32),
+    catalog: &Catalog,
+) -> Result<Line, String> {
+    // Rooms may touch, with a flat wall of no thickness between them.
+    let touch = wall.is_flat() && wall.front == Line::flat(face);
+    let thinnest = wall.thinnest(area);
+    if thinnest < 0. || (thinnest == 0. && !touch) {
+        return Err("the front of the wall reaches its back there".to_owned());
     }
-    Err(match hidden {
-        Some(_) => format!(
-            "depth {depth}: its leaf slides into the {thick}-unit wall only from {half} to {}",
-            thick - half
-        ),
-        None => format!("depth {depth} is not in the wall, {thick} units thick"),
-    })
+    let leaf = kit.leaf.as_deref().and_then(|l| catalog.leaf(l));
+    if kit.glass.is_none() && leaf.is_none() && kit.entities.is_empty() {
+        return Ok(Line::flat(face));
+    }
+    let fixed = kit.glass.is_some() && leaf.is_none() && kit.entities.is_empty();
+    let from = match fixed {
+        true => {
+            let arch = listed.arch.as_ref();
+            wall.front.chords(|run| crate::arch::knots(area, arch, run))
+        }
+        false => Line::flat(face),
+    };
+    let half = match (leaf, &listed.arch) {
+        (Some(leaf), _) if !wall.is_flat() => {
+            let casing = leaf.casing.as_ref().map_or(0., |c| c.depth);
+            leaf.thickness.max(casing) / 2.
+        }
+        (Some(leaf), _) if listed.depth.is_some() && matches!(leaf.motion, Motion::Slide(_)) => {
+            leaf.thickness / 2.
+        }
+        (None, Some(arch)) => arch.half_depth(),
+        _ => 0.,
+    };
+    let depth = listed.depth;
+    wall.stand(area, Filling { from, depth, half })
 }
 
 /// The rectangle an opening takes in a wall `width` by `height`, if it fits.
@@ -426,8 +429,15 @@ fn fitted(
     Ok(seen.rect([o.x, o.y], Vec2::new(kit.width, kit.height)))
 }
 
-fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
-    PlacedOpening {
+/// An opening of a wall over `rect` of it, whose depth counts from the plane at `face`.
+fn slot(
+    (opening, rect): (Opening, Rect),
+    listed: &WallOpening,
+    (wall, face): (Wall, f32),
+    catalog: &Catalog,
+) -> Result<PlacedOpening, String> {
+    let middle = middle((listed, &opening, rect), (&wall, face), catalog)?;
+    Ok(PlacedOpening {
         at: [(rect.min.x + rect.max.x) / 2., rect.min.y],
         opening,
         choices: Choices {
@@ -437,9 +447,10 @@ fn slot(opening: Opening, rect: Rect, listed: &WallOpening) -> PlacedOpening {
             hinge: listed.hinge,
             opens: listed.opens,
             windows: listed.windows.clone(),
-            depth: listed.depth,
         },
-    }
+        wall,
+        middle,
+    })
 }
 
 /// A room's wall on `side`, as seen from inside.
@@ -623,11 +634,9 @@ fn lower_opening(
     let other = storey.rooms.iter().find(|r| &r.id == to);
     let other = other.ok_or(format!("unknown room {to}"))?;
     let gap = joins(wall, other, rect)?;
-    stands_in(opening, &kit, gap, catalog)?;
     if opening.stairs.is_some() {
         return Err("stairs: only an opening of a facade can have them".to_owned());
     }
-    let placed = slot(kit, rect, opening);
     let outward = wall.facing();
     let axis = outward.axis;
     let near = if outward.sign > 0. {
@@ -638,14 +647,14 @@ fn lower_opening(
     let far = near + outward.sign * gap;
     on_straight(room, (outward, near), rect)?;
     on_straight(other, (outward, far), rect)?;
+    let wall = Wall::flat(seen.facing, near, far);
+    let placed = slot((kit, rect), opening, (wall, near), catalog)?;
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
-        opening: placed.opening,
         rooms: [room.id.clone(), to.clone()],
-        at: placed.at[0],
         outward,
         gap: crate::compose::prism(outward, (near.min(far), near.max(far)), rect),
-        choices: placed.choices.clone(),
+        placed,
     });
     Ok(())
 }
@@ -726,12 +735,14 @@ fn lower_link(
 fn check_doors_once(storey: &plan::Storey, path: &str) -> Result<(), String> {
     for (i, a) in storey.doors.iter().enumerate() {
         let twice = storey.doors[i + 1..].iter().any(|b| {
-            b.rooms[0] == a.rooms[1] && b.rooms[1] == a.rooms[0] && (b.at - a.at).abs() < 1.
+            b.rooms[0] == a.rooms[1]
+                && b.rooms[1] == a.rooms[0]
+                && (b.placed.at[0] - a.placed.at[0]).abs() < 1.
         });
         if twice {
             return Err(format!(
                 "{path}: the opening between {} and {} at {} is declared from both rooms",
-                a.rooms[0], a.rooms[1], a.at
+                a.rooms[0], a.rooms[1], a.placed.at[0]
             ));
         }
     }

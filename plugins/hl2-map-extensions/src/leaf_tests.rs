@@ -172,7 +172,7 @@ fn an_opening_sets_its_size_and_depth() {
     let Err(e) = MapExtensions::parse(DESCRIPTORS, &[&map]) else {
         panic!("accepted");
     };
-    assert!(e.contains("only from 2 to 6"), "{e}");
+    assert!(e.contains("it fits from 2 to 6"), "{e}");
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn a_leaf_takes_the_size_the_file_gives() {
     );
     for depth in ["-1", "17"] {
         let e = refused(r#""y": 16"#, &format!(r#""y": 16, "depth": {depth}"#));
-        assert!(e.contains("is not in the wall, 16 units thick"), "{e}");
+        assert!(e.contains("it fits from 0 to 16"), "{e}");
     }
 }
 

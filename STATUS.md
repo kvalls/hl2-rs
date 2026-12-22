@@ -1,5 +1,11 @@
 # STATUS
 
+Openings by two lines (2026-12-22). Holes, their sides, frames and glass of
+facade openings follow a front and a back line (docs/DESIGN.md "Walls by two
+lines"). On d1_trainstation_02, `setpos -1341.34 -1323.81 0.03; setang -17.09
+26.05 0` shows two windows of one design. The room side is flat until backlog
+task 3. Windows **not tested**.
+
 Shared fixtures (2026-12-22). The station's box-made fixtures are in the
 plugin's entities/ and hang unmirrored on every wall. A map file keeps only
 what fits one place of its map; a test lists those ids. Next work:

@@ -39,7 +39,8 @@ pub struct Facade {
     pub id: String,
     /// Its bottom left corner as seen from the street, in world units.
     pub corner: [f32; 3],
-    /// Convex exterior measured as [distance right from corner, inset].
+    /// Its front if it is not flat: [distance right from corner, inset] at each bend, straight
+    /// between them. It may bend out, in or both ways.
     #[serde(default)]
     pub profile: Vec<[f32; 2]>,
     /// The way it faces, as a yaw: 0 is +x, 90 is +y. Only multiples of 90 can be built.
@@ -199,7 +200,8 @@ pub struct WallOpening {
     pub width: Option<f32>,
     pub height: Option<f32>,
     /// How deep in the wall the middle of the door or window stands, from the face it is listed on;
-    /// halfway through if unset.
+    /// halfway through what is there of it if unset. A fixed window follows the wall, and its
+    /// depth is from the wall itself.
     pub depth: Option<f32>,
     pub to: Option<String>,
     /// How far its turning leaf opens, in degrees, and the edge it turns about, as seen from where
@@ -224,10 +226,6 @@ pub struct Arch {
     pub row_height: Option<f32>,
     pub rail_width: Option<f32>,
     pub frame_depth: Option<f32>,
-    #[serde(default)]
-    pub follow_profile: bool,
-    #[serde(skip)]
-    pub(crate) bend: crate::arch::Bend,
     pub panel: String,
 }
 

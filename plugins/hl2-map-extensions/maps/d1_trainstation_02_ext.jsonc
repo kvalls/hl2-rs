@@ -292,7 +292,7 @@
         "openings": [
           { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
             "depth": 1.35, "to": "bay_room",
-            "arch": { "follow_profile": true, "rise": 12, "row_height": 31.6,
+            "arch": { "rise": 12, "row_height": 31.6,
                       "rail_width": 1, "frame_depth": 2, "panel": "trim.painted" } }
         ]
       }],
@@ -323,7 +323,9 @@
         "width": 132, "height": 128, "thickness": 24,
         "openings": [
           { "opening": "glass.window", "x": 50, "y": 32, "width": 64, "height": 80,
-            "arch": { "rise": 12, "panel": "trim.station" }, "depth": 4, "to": "window_room" }
+            "depth": 1.35, "to": "window_room",
+            "arch": { "rise": 12, "row_height": 31.6,
+                      "rail_width": 1, "frame_depth": 2, "panel": "trim.painted" } }
         ]
       }, {
         // The stair runs inside the vestibule. Its top step is the full landing.
@@ -340,7 +342,7 @@
         "facade_id": "bay_passage", "corner": [32.248, -384, 64], "facing": 270,
         "profile": [[0,9.39], [41.497,14.617], [72.055,8.511], [84.79,0]],
         "width": 84.79, "height": 120, "thickness": 26,
-        "openings": [{ "opening": "passage", "x": 31.752, "width": 52, "depth": 20, "to": "bay_link" }]
+        "openings": [{ "opening": "passage", "x": 31.752, "width": 52, "to": "bay_link" }]
       }],
       "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
       "storeys": [
@@ -423,10 +425,11 @@
   DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
     "remove_brush_doors" at file level takes Hammer IDs of original brush doors.
     Doors with something parented to them reload the map. Other doors keep their entity indices.
-    A facade may have a "profile" of [distance right, inset] pairs, ordered from left to
-    right around a convex wall, or a hollow one, such as a round room seen from inside.
-    Its reveals follow these faces. Set the opening depth so the whole straight frame
-    fits behind both ends of the cut.
+    A facade whose wall is not flat has a "profile": [distance right, inset] pairs from left
+    to right, one where it starts, one at each bend and one where it ends. It may bend out, in
+    (a round room seen from inside) or both ways, or be straight and slanted. Holes, their
+    sides and fixed windows follow it. Doors and what turns stay flat, and must fit in the
+    wall from end to end: an error says which depths do.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     passage            72 x 104    any size, open without a door
@@ -450,20 +453,21 @@
     Keys of every opening:
       "x"       required; its left edge, as seen from the side that lists it
       "y"       0; its bottom edge
-      "depth"   half the wall; how far in the middle of the door or window is
-                (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2)
+      "depth"   halfway through what is there of the wall; how far in the middle of the door or window is,
+                from the flat plane of the facade, or for glass.window and glass.frosted from the wall itself
+                (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2;
+                an arched window's frame does too; a passage has none)
       "to"      required; the "room_id" behind it
     Keys of what turns (door.hinged, window.tilting and their parts):
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90
       "opens"   "in"; which way: "in" to the room that lists it (on a facade, the room behind it), "out" the other way, or "both", away from whoever opens it
       "arch"    none; a fixed arched window: { "rise": required, "panel": required }: the hole's top
-                follows an arch `rise` high over the middle, lined with the panel's trim, with
-                3 x 3 panes whose upper row follows it (a glass opening, with no leaf)
+                follows an arch `rise` high over the middle, with a frame of the panel's trim and
+                3 x 3 panes whose upper row follows it (a glass opening, with no leaf). In a wall
+                that bends, the frame bends at its two upright bars, so every pane is flat
                 Optional "row_height" spaces the two rails from the sill (default height / 3).
                 "rail_width" defaults to 1.5 and "frame_depth" to 4.
-                Set "follow_profile" to true on a profiled facade to angle each column.
-                Its depth is then measured from the brick at each jamb and mullion.
     Keys of what slides or turns:
       "windows"  the glass in it, a list of { "x", "y", "width", "height", "glass", "angle" }; [] is none
                  (default: none in a door, one pane in a tilting window)

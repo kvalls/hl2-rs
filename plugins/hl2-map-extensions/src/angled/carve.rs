@@ -1,5 +1,5 @@
 use crate::compose::BLOCKS;
-use crate::geometry::Aabb;
+use crate::geometry::{Aabb, axis_of};
 use glam::Vec3;
 use hl2_map_edit::polygon;
 use modkit_core::{Brush, Plane, World};
@@ -19,13 +19,13 @@ struct Piece {
     materials: Vec<String>,
 }
 
-pub(super) fn subtract(world: &mut World, volume: &Brush) -> usize {
+pub(super) fn subtract(world: &mut World, volume: &Brush) -> Vec<usize> {
     if volume.planes.is_empty() {
-        return 0;
+        return Vec::new();
     }
     let corners = brush_vertices(volume);
     if corners.is_empty() || !has_volume(&corners) {
-        return 0;
+        return Vec::new();
     }
     let volume = Volume {
         planes: &volume.planes,
@@ -33,13 +33,13 @@ pub(super) fn subtract(world: &mut World, volume: &Brush) -> usize {
         bounds: bounds_of(&corners),
     };
     let original_count = world.brushes.len();
-    let mut intersecting = 0;
+    let mut intersecting = Vec::new();
     for index in 0..original_count {
         let contents = world.brushes[index].contents;
         let Some(pieces) = subtract_one(world, index, &volume) else {
             continue;
         };
-        intersecting += 1;
+        intersecting.push(index);
         apply(world, index, contents, pieces);
     }
     intersecting
@@ -383,9 +383,7 @@ fn corners_of(bounds: Aabb) -> [Vec3; 8] {
 }
 
 fn is_axis_normal(normal: Vec3, axis: usize, sign: f32) -> bool {
-    let mut rest = normal;
-    rest[axis] = 0.;
-    (normal[axis] * sign - 1.).abs() < 1e-5 && rest.length_squared() < 1e-8
+    axis_of(normal) == Some(axis) && normal[axis] * sign > 0.
 }
 
 #[cfg(test)]

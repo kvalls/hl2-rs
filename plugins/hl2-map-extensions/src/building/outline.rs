@@ -71,12 +71,7 @@ pub(super) fn face(
         return Some(panel.quad(facing, at, rect));
     }
     let points = clipped(p, rect, at);
-    let mut face = crate::arch::face(&points, facing.normal(), Vec3::X, panel)?;
-    let texture = panel.texture();
-    for v in &mut face.vertices {
-        v.uv = texture.uv(v.position, facing);
-    }
-    Some(face)
+    panel.face(&points, facing.normal(), Vec3::X)
 }
 
 pub(crate) fn span(p: &[Vec2], facing: Facing, at: f32, rect: &mut Rect) -> bool {

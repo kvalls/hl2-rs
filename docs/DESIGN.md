@@ -74,6 +74,25 @@ brush models. A building without a pose but with an arch takes the carve path
 with an identity pose. Angled rooms may hold `partitions`: walls at any angle
 inside the footprint.
 
+Walls by two lines (2026-12-22). The wall an opening goes through is a front line
+and a back line (`wall/sides.rs`): where each side stands across the wall at
+points along either of its tangents, straight between them and on past the ends.
+Flat, bent and slanted walls and any mix are one case.
+- The hole cut from the map is one convex prism from the shallowest front to the
+  deepest back, and half a unit past both, so faces in the end planes go too.
+- Each edge of the hole's outline is one face with one lightmap chart. It runs
+  from line to line and is made of a strip for each straight piece of the two.
+- What stands in the opening is built around a third line. For a fixed window it
+  is the front seen at the two ends and at the outer edges of the two bars across
+  its way, so every bar and pane is flat. For all else it is a flat plane.
+- The fit check compares the three lines at the ends of the opening and at every
+  bend between them. All are straight in between, so nothing is missed. With no
+  `depth` the middle of what fits is taken.
+- A building with a wall that is not flat is carved, not split, with or without a
+  pose. A flat `profile` is no profile.
+- Doors between rooms and the room side stay flat boxes until their own tasks in
+  docs/map-extensions-backlog.md.
+
 Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants
 at load time into the existing typed catalog. Keep single descriptors working,
 isolate map-specific names and validate expanded references before applying edits.

@@ -20,7 +20,7 @@ One owner each, so that no two tasks solve the same thing:
 | ID | Task | Needs | Size | Status |
 |---|---|---|---|---|
 | 1 | Shared fixtures that look right on any wall | none | M | done |
-| 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | open |
+| 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | done |
 | 3 | The room side of an opening follows the room's wall | 2 | L | open |
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | open |
 | 5 | One look for every material a file places | none | L | open |
@@ -33,7 +33,7 @@ One owner each, so that no two tasks solve the same thing:
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
 
-Tasks 2, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
+Tasks 3, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
 
 ### Every task
 
@@ -52,11 +52,10 @@ Tasks 2, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 
 ### 2. One opening geometry for outer walls; the left window takes the right one's design
 
-- **Do:** Describe a wall by two lines, front and back: depth at points along it, straight between them. Flat, convex, hollow and S-shaped are then the same case, and so is any mix: the two lines need not match. A wall may be round on one side and flat on the other, such as `)||`: a round room, a flat door, a flat wall (owner, 2026-12-22). The hole, its sides, the window's frame and glass, their collision and the fit check all come from these two lines. The sides end on the lines, each on its own; frame and panes are straight between their bars, and a door leaf is always flat. The direction along the wall is a free axis, so the same code serves walls that curve with height, floors and ceilings (used by 14).
-- **Replaces:** the test that refuses walls both convex and hollow (`ext/wall.rs:82`), the bend that refuses hollow and flat walls (`ext/arch/bend.rs:30`), the separate flat and curved branches of `line_openings` (`ext/compose.rs`), the fit check that looks only at the two edges (`ext/lower.rs`), and the cut that skips slanted brushes and faces in a building without a pose, arch or outline (`ext/compose.rs:64`). A wall with a profile is always carved. `follow_profile` goes away: the frame of a fixed window always follows its wall.
-- **Do:** Give `square_arch` the design of `bay_arch` (trim, row heights, thin bars, shallow frame) on its flat wall. Fit the size to the arch in the brick texture there.
-- **Not here:** the room side stays flat until 3. Bars and panes keep the fixed 3 by 3 grid until 6.
-- **Done when:** unit tests cover flat, convex, hollow and S-shaped lines, front and back in every combination, on every axis: the sides of the hole end on the two lines, solids are convex, and a frame that sticks out anywhere is refused. A wall without a profile and one with a flat profile build the same. In the game, `setpos -1341.34 -1323.81 0.03; setang -17.09 26.05 0` shows two windows of one design, and `setpos -1166.248 -1332.073 0.031; setang -60.786 14.305 0` shows the bay as before.
+- **Done (2026-12-22):** A wall is two lines, front and back (`ext/wall/sides.rs`, DESIGN.md "Walls by two lines"): flat, slanted, convex, hollow and S-shaped fronts and backs in any mix, on any axis, along either tangent. The hole, its sides, the frame, the glass, their collision and the fit check come from them. A fixed window always follows its wall; `follow_profile` is gone. A building with a wall that is not flat is always carved. `square_arch` has the design of `bay_arch`.
+- **Changed on purpose:** a `depth` left out is the middle of what fits, not of the facade's planes. The frame of an arched window must fit in the wall, and its trim is only as deep as the frame. A passage has no depth.
+- **What later tasks build on:** `Wall::sides` takes a panel for each edge, so doors between rooms can keep the floor's panel on their sill. `Wall::stand` takes any area, so a sliding leaf can be checked over its whole way.
+- **Left for 3 and 4:** the back line is always flat. A door between rooms still has its own box, and nothing solid fills the corners above an arch in the gap between two rooms.
 
 ### 3. The room side of an opening follows the room's wall
 

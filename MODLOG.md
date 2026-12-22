@@ -1,5 +1,39 @@
 # MODLOG
 
+## 2026-12-22 — One geometry for openings in outer walls; the left arched window matches the right
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code subagents (model not recorded) for reviewing the design and the code.
+- Changed — The wall an opening goes through is a front line and a back line,
+  straight between points. The hole, its sides, the window's frame and glass,
+  their collision and the fit check come from them, for flat, slanted, convex,
+  hollow and S-shaped walls. A wall that is not flat opens in a building without
+  a pose too. A fixed window always follows its wall, so `follow_profile` is
+  gone. The station's left arched window has the right one's painted trim, thin
+  bars and shallow frame. A room's wall behind a facade is only as thick as each
+  part of the facade leaves, so nothing solid and unseen stands in the street.
+- On purpose — A `depth` left out is the middle of what fits in the wall. An
+  arched window whose frame comes out of the wall is refused, and its trim is as
+  deep as its frame, no longer as deep as the wall. `depth` of a passage is ignored.
+- Why — Curved walls had their own code beside the flat one, refused hollow and
+  S-shaped walls, and looked only at the two edges of an opening.
+- Tested how — macOS. `cargo test --locked -p hl2-map-extensions -p
+  hl2-map-edit`, the ignored tests on the owned installation too. New tests put
+  six shapes of front before six of back, on six facings, along both tangents,
+  2000 units from the origin, and compare area, corners, normals and solids with
+  the lines. A text dump of the built station before and after. A hidden packaged
+  game: eight views of both windows from the street and from inside before, after
+  a live change from the old design, and after a full load.
+- Result — In the station the left window changed as asked. Otherwise only the
+  texture direction in the bay window's and the round room passage's sides did,
+  and a few faces are gone that were left of a brush cut out of the entrance. The
+  live change took 9 ms in the game and 7 s beside it.
+- Still broken — The room side of the bay window is flat (backlog task 3). The
+  map's own ivy decal beside the left window also lies on its bars, as before,
+  and shows more on the pale paint.
+- Still **not tested** — Windows. Walls that bend with height and floors, in the game.
+- Next — docs/map-extensions-backlog.md: 3.
+
 ## 2026-12-22 — Map extension fixtures are shared and look right on any wall
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).

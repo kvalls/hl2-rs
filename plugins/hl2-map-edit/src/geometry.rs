@@ -124,19 +124,17 @@ impl Aabb {
         }
         Brush { planes, contents }
     }
-    /// The box of an axial brush; `None` when any plane is not axis-aligned or a side is missing.
+    /// The box of an axial brush; `None` when a side is missing or is not axis-aligned. A side
+    /// that leans less than [`LEANS`] from end to end counts as straight.
     pub fn of_brush(brush: &Brush) -> Option<Self> {
-        let mut min = Vec3::splat(f32::NEG_INFINITY);
-        let mut max = Vec3::splat(f32::INFINITY);
-        for plane in &brush.planes {
-            let axis = (0..3).find(|&a| plane.normal[a].abs() > 0.999)?;
-            if plane.normal[axis] > 0. {
-                max[axis] = max[axis].min(plane.distance);
-            } else {
-                min[axis] = min[axis].max(-plane.distance);
-            }
-        }
-        (min.is_finite() && max.is_finite()).then_some(Self { min, max })
+        let b = Self::enclosing(brush)?;
+        let straight = |p: &Plane| {
+            let farthest = Vec3::select(p.normal.cmpgt(Vec3::ZERO), b.max, b.min);
+            axis_of(p.normal).is_some()
+                || (p.normal.abs().max_element() > 0.999
+                    && p.normal.dot(farthest) - p.distance < LEANS)
+        };
+        brush.planes.iter().all(straight).then_some(b)
     }
     /// The box of a brush's axis-aligned planes alone, which holds the whole brush when it has
     /// all six (compiled map brushes carry them as bevels); `None` when one is missing.
@@ -144,7 +142,7 @@ impl Aabb {
         let mut min = Vec3::splat(f32::NEG_INFINITY);
         let mut max = Vec3::splat(f32::INFINITY);
         for plane in &brush.planes {
-            let Some(axis) = (0..3).find(|&a| plane.normal[a].abs() > 0.999) else {
+            let Some(axis) = axis_of(plane.normal) else {
                 continue;
             };
             if plane.normal[axis] > 0. {
@@ -178,6 +176,19 @@ impl Aabb {
         );
         (near <= far).then_some(near)
     }
+}
+
+/// How far a side of a box may lean and still be one.
+const LEANS: f32 = 0.5;
+
+/// The axis a unit normal lies along. One that leans is not axial however little: far from the
+/// map's origin its plane is elsewhere than its distance says.
+pub fn axis_of(normal: Vec3) -> Option<usize> {
+    (0..3).find(|&a| {
+        let mut rest = normal;
+        rest[a] = 0.;
+        rest.abs().max_element() < 1e-6
+    })
 }
 
 /// A convex prism of `contents`: the outline `points` (counterclockwise, in `facing`'s tangent

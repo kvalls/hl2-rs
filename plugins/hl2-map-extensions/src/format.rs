@@ -2,7 +2,7 @@
 //! files (`maps/<map>_ext.jsonc`). Descriptors name installed materials and sizes only, never assets.
 
 use crate::geometry::{self, Aabb, Facing, Rect};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use hl2_map_edit::brush::Texture;
 use modkit_core::Surface;
 use serde::Deserialize;
@@ -66,6 +66,21 @@ impl Panel {
             }
         }
         face
+    }
+
+    /// A convex face of this panel. Square to the axes it shows the panel as the side of a box
+    /// does, any other along `grain`.
+    pub fn face(&self, corners: &[Vec3], normal: Vec3, grain: Vec3) -> Option<Surface> {
+        let mut face = crate::arch::face(corners, normal, grain, self)?;
+        let normal = normal.normalize();
+        let axis = normal.abs().max_position();
+        if normal[axis].abs() > 0.999_999 {
+            let sign = normal[axis].signum();
+            for v in &mut face.vertices {
+                v.uv = self.texture().uv(v.position, Facing { axis, sign });
+            }
+        }
+        Some(face)
     }
 
     /// The side of a box as a face of this panel.

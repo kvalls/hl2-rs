@@ -2,10 +2,10 @@
 mod carve;
 #[cfg(test)]
 mod tests;
-use crate::geometry::{Aabb, triangle_minus_planes};
+use crate::geometry::{Aabb, axis_of, triangle_minus_planes};
 use crate::leaf::Leaf;
 use glam::{Quat, Vec3};
-use modkit_core::{Brush, Plane, Surface, World, parse_vec3};
+use modkit_core::{Brush, Plane, Surface, Vertex, World, parse_vec3};
 
 pub(crate) struct Pose {
     origin: Vec3,
@@ -76,23 +76,22 @@ impl Pose {
         });
         if let Some(bounds) = bounds {
             for plane in bounds.brush(b.contents).planes {
-                if !b
-                    .planes
-                    .iter()
-                    .any(|p| p.normal.dot(plane.normal) > 0.999999)
-                {
+                let there =
+                    |p: &Plane| axis_of(p.normal).is_some() && p.normal.dot(plane.normal) > 0.9;
+                if !b.planes.iter().any(there) {
                     b.planes.push(plane);
                 }
             }
         }
     }
-    pub fn carve(&self, w: &mut World, volume: &Brush) -> usize {
+    /// Takes `volume` out of the map; returns the brushes it was cut from.
+    pub fn carve(&self, w: &mut World, volume: &Brush) -> Vec<usize> {
         let mut hole = volume.clone();
         self.turn(&mut hole);
-        let count = carve::subtract(w, &hole);
+        let cut = carve::subtract(w, &hole);
         let points = carve::brush_vertices(&hole);
         if points.is_empty() {
-            return count;
+            return cut;
         }
         let bounds = carve::bounds_of(&points).expanded(0.025);
         let local: Vec<Plane> = hole
@@ -108,7 +107,7 @@ impl Pose {
                 self.clip(face, &local, bounds);
             }
         }
-        count
+        cut
     }
     fn clip(&self, face: &mut Surface, planes: &[Plane], bounds: Aabb) {
         let inverse = self.rotation.conjugate();
@@ -125,7 +124,22 @@ impl Pose {
                 p.position = inverse * (p.position - self.origin);
                 p
             });
-            let outside = triangle_minus_planes(local, planes);
+            // A face in the plane of a side goes with the solid it is on: that is cut away if it
+            // looks out of the hole, and stays around it if it looks in.
+            let planes = planes.iter().map(|p| {
+                let on = |v: &Vertex| (p.normal.dot(v.position) - p.distance).abs() < 0.01;
+                let looks = (self.rotation * p.normal).dot(local[0].normal);
+                let by = match looks.abs() > 0.99 && local.iter().all(on) {
+                    true => 0.5 * looks.signum(),
+                    false => 0.,
+                };
+                Plane {
+                    distance: p.distance + by,
+                    ..*p
+                }
+            });
+            let planes: Vec<Plane> = planes.collect();
+            let outside = triangle_minus_planes(local, &planes);
             keep.extend_from_slice(&face.indices[start..3 * n]);
             start = 3 * n + 3;
             for mut tri in outside {
