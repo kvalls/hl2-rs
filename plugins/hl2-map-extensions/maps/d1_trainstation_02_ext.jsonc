@@ -19,7 +19,7 @@
     ] },
     { "id": "door.square", "use": "hinged", "paired": true,
       "picture": { "material": "building_template/building_template014i",
-                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512] } }
+                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512], "painted_handle": "right" } }
   ],
   // The lock on the diagonal entrance has a separate invisible use and collision brush.
   "remove_brush_doors": [1023548],
@@ -442,6 +442,21 @@
                 (a sliding door's leaf is 4 thick and stays inside the wall: 2 to the wall's thickness less 2;
                 a fixed window's frame does too; a passage has none)
       "to"      required; the "room_id" behind it
+    Handles on moving leaves. Set "handle" on the descriptor or the opening.
+    The opening overrides the fields it gives. Use false for none, true for the default or
+      "handle": { "fixture": "handle.lever", "at": 44, "inset": 2.6, "angle": 0, "sides": "both" }
+    Fixtures in entities/handles.json (or use your own boxes, +x toward the hinge, +z out):
+      handle.lever       turning door, inset 2.6
+      handle.pull        sliding door, inset 2 on the edge that stays in reach
+      handle.window      moving window, halfway across the frame, room side only
+      handle.knob        optional
+      handle.push_bar    optional, needs 26 units toward the hinge
+    "at" starts at the bottom or left of the free edge of each leaf, as seen from the side
+    that lists it. Default halfway. "inset" runs toward the hinge or in the slide direction.
+    "angle" turns clockwise from that direction in degrees. "sides" is "room", "other" or "both".
+    Both sides on doors. A picture's "painted_handle" ("left" or "right") suppresses the
+    default fixture, as on door.hinged and door.square. Fixed glass and passages take no handle.
+    On door.plain and door.frosted use "handle": "none", "lever" or "push_bar" without placement.
     Keys of what turns (door.hinged, window.tilting and their parts):
       "hinge"   the edge it turns about: "left", "right", "bottom" or "top", as seen from the side that lists it
       "turn"    how far it opens into the room, in degrees, up to 90

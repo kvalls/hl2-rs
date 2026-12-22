@@ -1,5 +1,22 @@
 # STATUS
 
+Door and window handles (2026-12-22, based on `250c808b`). In custom map
+descriptors rename `picture.handle` to `picture.painted_handle`. Use
+`handle` on a moving leaf or its placement. See the station file's
+REFERENCE for the five box fixtures and the choices on model doors.
+
+In the packaged macOS game, load d1_trainstation_02, run `map_ext builtin`
+and wait for the live change or reload the map. From `setpos -3200 -882 64`
+and `setang 0 270 0`, walk forward. The closed door stops the player.
+Run `ent_fire station_west_door_0_0 Open` and walk through. The pull stays
+on the exposed edge. The first replay began walking before the live change
+and fell below the room. Discarded that run and used a full load.
+The reference check caught missing fixture names and two tests compared
+floating-point depths exactly. Listed all five and checked depths within
+0.0001 unit. Run `cargo test --locked -p hl2-map-extensions -- --ignored`
+for nine checks against installed files. Windows and interactive play
+**not tested**. Lamp circuits (task 8) are next in numerical order.
+
 Window templates (2026-12-22, based on `8f82bc61`). The packaged macOS
 build uses the shared designs in the map extensions plugin. Old custom
 maps should drop the `.sash` suffix, move inline `arch` settings into a
@@ -14,8 +31,7 @@ capture saved a PNG but timed out waiting for a log message with
 test failed the architecture check and was split by error type. The guide
 check assumed a file per window and now reads ids from catalogs too. Run
 `cargo test --locked -p hl2-map-extensions -- --ignored` for eight installed
-checks including station pane names. Next eligible work includes handles
-(map extensions task 7). Windows and interactive play **not tested**.
+checks including station pane names. Windows and interactive play **not tested**.
 
 Material looks (2026-12-22). A map file may give a material its own tint,
 opacity, gloss and glow for one place (docs/DESIGN.md "Material looks"). The TV

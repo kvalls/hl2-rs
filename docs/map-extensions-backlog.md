@@ -31,7 +31,7 @@ One owner each, so that no two tasks solve the same thing:
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | done |
 | 5 | One look for every material a file places | none | L | done |
 | 6 | One window template | 2, 5 | L | done |
-| 7 | Handles on doors and windows | 1, 6 | L | open |
+| 7 | Handles on doors and windows | 1, 6 | L | done |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | open |
 | 9 | Lamps that break | 8 | M | open |
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 7, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
+Tasks 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -106,9 +106,9 @@ Tasks 7, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give t
 - Grid overrides count from 1 at the bottom left as seen from the side that lists the opening. Entity numbers still count from 0 along increasing building x or y, bottom row first. On the station, `ent_fire bay_arch_0_glass_5 Break` breaks only the middle-left pane. Use `map_ext reload` to restore it.
 - The map file's reference shows a 2 by 4 arch with one red pane. To tint a tilting window set its `glass` to the same descriptor.
 
-### 7. Handles on doors and windows
+### 7. Handles on doors and windows (done 2026-12-22)
 
-- **Do:** Every leaf that turns or slides gets a handle by default, unless its picture already shows one (decision D2): a lever on hinged doors, a small handle on windows (room side only), a flush pull on sliding doors. A knob and a push bar can be chosen. It sits in the middle of the edge away from the hinge and points away from that edge. On a sliding leaf that is the edge opposite to the way it slides, which stays in reach when it is open.
+- Every leaf that turns or slides gets a handle by default, unless its picture already shows one (decision D2): a lever on hinged doors, a small handle on windows (room side only), a flush pull on sliding doors. A knob and a push bar can be chosen. It sits in the middle of the edge away from the hinge and points away from that edge. On a sliding leaf that is the edge opposite to the way it slides, which stays in reach when it is open.
 
   ```jsonc
   "handle": false
@@ -116,10 +116,10 @@ Tasks 7, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give t
   ```
 
   `at` runs along the edge from its bottom or left end, `inset` away from it, and `angle` 0 is at a right angle to it. A leaf's descriptor or a placed opening may set any of them.
-- **How:** Handles are fixtures made of boxes in `kit/`, drawn as part of the leaf's own model. They move and are lit with it, are not solid, and do not change its travel. The installed game has no model of a door handle alone.
-- **Doors that are models** already have hardware: `handle` picks none, lever or push bar there, and a position is an error.
-- **Painted handles:** `door.hinged` and `door.square` have one in their picture, so they get none unless a file asks for it. The picture's `handle` key becomes `painted_handle`, so that `handle` has one meaning, and `door.square` gets that key too. Its presence is what turns the default off.
-- **Done when:** unit tests cover all four hinge edges, sliding and paired leaves; `false` gives exactly today's model; a handle on fixed glass or a passage is an error; in the game no handle blocks the player, shows through a wall, and `door.hinged` and `door.square` look as before.
+- Handles are fixtures made of boxes in `kit/handles.json`, drawn as part of the leaf's own model. They move and are lit with it, are not solid, and do not change its travel. The installed game has no model of a door handle alone.
+- Model doors take `"none"`, `"lever"` or `"push_bar"` through the installed hardware group. They reject placement settings.
+- A picture’s `painted_handle` replaces its old `handle` key. It keeps the picture facing the right way and suppresses extra hardware on `door.hinged` and `door.square`.
+- Tests cover four hinge edges and slide directions, paired leaves, unchanged collision, lighting, overrides and invalid placements. The packaged station kept the painted doors, the sash carried its handle and the sliding pull stayed on the exposed edge. A walking replay crossed the open doorway.
 
 ### 8. Lamp circuits: baked light that turns on and off
 

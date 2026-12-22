@@ -95,9 +95,9 @@ pub(crate) fn place_opening(
     let mut placed = 0;
     for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
         let origin = frame.point(slot, kit.offset);
-        world
-            .entities
-            .push(entity(kit, name, origin, frame.yaw() + kit.yaw));
+        let mut placed_entity = entity(kit, name, origin, frame.yaw() + kit.yaw);
+        opening.hardware.select(&mut placed_entity);
+        world.entities.push(placed_entity);
         placed += 1;
     }
     let before = leaves.len();

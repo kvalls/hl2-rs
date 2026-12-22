@@ -21,6 +21,7 @@ mod contents;
 mod edits;
 mod fixtures;
 pub mod format;
+mod handles;
 mod json;
 pub mod layout;
 mod leaf;
@@ -81,6 +82,7 @@ use std::sync::Arc;
 pub(crate) const NO_MODELS: BTreeMap<String, Vec<modkit_core::ConvexPiece>> = BTreeMap::new();
 
 const DESCRIPTORS: &[&str] = &[
+    include_str!("../entities/handles.json"),
     include_str!("../entities/wall.plaster.json"),
     include_str!("../entities/wall.indoor.plaster.json"),
     include_str!("../entities/wall.indoor.tile.json"),
@@ -150,7 +152,15 @@ impl Catalog {
                 let leaf = |id: &String| known(self.leaf(id).is_some(), "leaf", id);
                 o.entities.iter().try_for_each(entity)?;
                 o.glass.iter().try_for_each(glass)?;
-                o.leaf.iter().try_for_each(leaf)
+                o.leaf.iter().try_for_each(leaf)?;
+                if let Some(h) = &o.handle {
+                    if o.leaf.is_some() {
+                        h.check(self)?;
+                    } else {
+                        h.check_model(&o.entities, self)?;
+                    }
+                }
+                Ok(())
             }
             Descriptor::Ladder(l) => l.entities.iter().try_for_each(entity),
             Descriptor::Fixture(f) => {
@@ -168,6 +178,7 @@ impl Catalog {
                 .try_for_each(|id| panel(id).and_then(|()| self.finishes(id))),
             Descriptor::Leaf(l) => {
                 panel(&l.edge)?;
+                l.handle.iter().try_for_each(|h| h.check(self))?;
                 l.picture.iter().try_for_each(|p| p.check())?;
                 let mut glass = l.windows.iter().filter_map(|w| w.glass.as_ref());
                 glass.try_for_each(|id| known(self.glass(id).is_some(), "glass", id))

@@ -56,7 +56,7 @@ pub(crate) fn add(
             let middle = (picture.face_px[0] + picture.face_px[2]) / 2.;
             picture.face_px[if sign < 0. { 2 } else { 0 }] = middle;
             // Mirror the back so the same painted edge meets its partner.
-            picture.handle = Some(handle);
+            picture.painted_handle = Some(handle);
         }
         leaves.extend(single(&part, &half, (frame, name), catalog, world));
     }
@@ -84,14 +84,12 @@ fn single(
         let along = if h.axis == a { size.x } else { size.y };
         pivot = h.normal() * (along - kit.thickness) / 2.;
     }
-    let mut shape = Aabb {
-        min: Vec3::splat(-kit.thickness / 2.),
-        max: Vec3::splat(kit.thickness / 2.),
+    let mut half = Vec3::splat(kit.thickness / 2.);
+    (half[a], half[b]) = (size.x / 2., size.y / 2.);
+    let shape = Aabb {
+        min: -half - pivot,
+        max: half - pivot,
     };
-    (shape.min[a], shape.max[a]) = (-size.x / 2., size.x / 2.);
-    (shape.min[b], shape.max[b]) = (-size.y / 2., size.y / 2.);
-    shape.min -= pivot;
-    shape.max -= pivot;
     let at = -Vec2::new(pivot[a], pivot[b]);
     let whole = Rect {
         min: at - size / 2.,
@@ -114,12 +112,20 @@ fn single(
     let (surfaces, brushes) = bars.build(&outline(size, None), &panes, true);
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
-    let mut added = vec![spawn_model(
+    let door = spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
         &keys(kit, &slot.choices, frame),
-    )];
+    );
+    crate::handles::draw(
+        slot,
+        frame,
+        -pivot,
+        catalog,
+        &mut world.brush_models[door.model].surfaces,
+    );
+    let mut added = vec![door];
     for (title, pane) in named(name, &opening.leaf_panes) {
         let Some(glass) = catalog.glass(&pane.glass) else {
             continue;
@@ -213,20 +219,47 @@ impl LeafKit {
     }
 }
 
+impl Motion {
+    /// The edge opposite the handle, as seen from where the opening is listed.
+    pub(crate) fn edge(self, hinge: Option<Hinge>, slide: Option<Slide>) -> Hinge {
+        match self {
+            Self::Turn(turn) => hinge.unwrap_or(turn.hinge),
+            Self::Slide(own) => slide.unwrap_or(own).edge(),
+        }
+    }
+}
+
+impl Slide {
+    pub(crate) fn edge(self) -> Hinge {
+        match self {
+            Self::Up => Hinge::Top,
+            Self::Down => Hinge::Bottom,
+            Self::Left => Hinge::Left,
+            Self::Right => Hinge::Right,
+        }
+    }
+}
+
+impl Hinge {
+    pub(crate) fn facing(self, front: Facing) -> Facing {
+        let (a, b) = front.tangents();
+        let (axis, sign) = match self {
+            Self::Left => (a, -front.right()),
+            Self::Right => (a, front.right()),
+            Self::Bottom => (b, -1.),
+            Self::Top => (b, 1.),
+        };
+        Facing { axis, sign }
+    }
+}
+
 /// The way from the middle of a turning leaf to its hinges.
 fn hinge(kit: &LeafKit, choices: &Choices, frame: &Frame) -> Option<Facing> {
-    let Motion::Turn(own) = kit.motion else {
-        return None;
-    };
-    let (a, b) = frame.facing.tangents();
-    let right = frame.front.right();
-    let (axis, sign) = match choices.hinge.unwrap_or(own.hinge) {
-        Hinge::Left => (a, -right),
-        Hinge::Right => (a, right),
-        Hinge::Bottom => (b, -1.),
-        Hinge::Top => (b, 1.),
-    };
-    Some(Facing { axis, sign })
+    matches!(kit.motion, Motion::Turn(_)).then(|| {
+        kit.motion
+            .edge(choices.hinge, choices.slide)
+            .facing(frame.front)
+    })
 }
 
 /// Makes a face on one side of a leaf, or a part of that, show the part of a texture a picture
@@ -240,7 +273,7 @@ fn pictured(
 ) {
     let [mut from, mut to] = picture.shown();
     let upright = hinge.filter(|h| h.axis == side.tangents().0);
-    if let (Some(handle), Some(hinge)) = (picture.handle, upright) {
+    if let (Some(handle), Some(hinge)) = (picture.painted_handle, upright) {
         let hinged = if hinge.sign == side.right() {
             Hand::Right
         } else {
@@ -313,16 +346,14 @@ fn keys(kit: &LeafKit, choices: &Choices, frame: &Frame) -> BTreeMap<String, Str
 
 /// The `movedir` angles of a slide, left and right as seen by someone the wall faces with `front`.
 fn movedir(slide: Slide, front: Facing) -> String {
-    let right = (-front.normal()).cross(Vec3::Z);
-    let level = |d: Vec3| {
-        let yaw = d.y.atan2(d.x).to_degrees().rem_euclid(360.);
-        format!("0 {yaw} 0")
-    };
+    let d = slide.edge().facing(front).normal();
     match slide {
         Slide::Up => "-90 0 0".to_owned(),
         Slide::Down => "90 0 0".to_owned(),
-        Slide::Left => level(-right),
-        Slide::Right => level(right),
+        Slide::Left | Slide::Right => {
+            let yaw = d.y.atan2(d.x).to_degrees().rem_euclid(360.);
+            format!("0 {yaw} 0")
+        }
     }
 }
 

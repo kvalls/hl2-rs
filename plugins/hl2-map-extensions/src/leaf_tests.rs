@@ -62,6 +62,32 @@ fn leaf<'a>(world: &'a World, class: &str) -> (&'a Entity, &'a BrushModel) {
     (entity, model)
 }
 
+/// Distances of the fittings from the middle of a leaf along one axis. Its other
+/// faces all end at its thickness, including those of a metal door.
+fn hardware(model: &BrushModel, normal: Vec3, axis: Vec3) -> (f32, f32) {
+    let centre = (model.mins + model.maxs) / 2.;
+    let half = (model.maxs - centre).dot(normal).abs();
+    let points = model
+        .surfaces
+        .iter()
+        .flat_map(|s| &s.vertices)
+        .map(|v| v.position - centre);
+    points
+        .filter(|p| p.dot(normal).abs() > half + 0.001)
+        .map(|p| p.dot(axis))
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), d| {
+            (min.min(d), max.max(d))
+        })
+}
+
+fn assert_depth(model: &BrushModel, normal: Vec3, min: f32, max: f32) {
+    let (a, b) = hardware(model, normal, normal);
+    assert!(
+        (a - min).abs() < 1e-4 && (b - max).abs() < 1e-4,
+        "hardware depth {a}..{b}"
+    );
+}
+
 #[test]
 fn paired_leaves_share_one_picture_and_hinge_at_the_jambs() {
     let descriptor = r#"{"id":"pair","use":"hinged","paired":true,
@@ -89,6 +115,10 @@ fn paired_leaves_share_one_picture_and_hinge_at_the_jambs() {
         assert_eq!(origin.y, [33., 95.][i]);
         let id: usize = e.get("model").unwrap()[1..].parse().unwrap();
         let model = world.brush_models.iter().find(|m| m.id == id).unwrap();
+        let to_middle = [Vec3::Y, Vec3::NEG_Y][i];
+        let (tip, plate) = hardware(model, Vec3::X, to_middle);
+        assert!((7. ..8.).contains(&tip) && (14. ..15.).contains(&plate));
+        assert_depth(model, Vec3::X, -3.85, 3.85);
         let mut count = 0;
         for v in model
             .surfaces
@@ -132,6 +162,10 @@ fn a_door_slides_the_way_seen_from_the_room_that_lists_it() {
             let size = model.maxs - model.mins;
             let expected = out.abs() * 4. + left.abs() * 48. + Vec3::Z * 108.;
             assert!(size.distance(expected) < 1e-3, "{wall}: {size}");
+            let half = size.dot(way.abs()) / 2.;
+            let (near, far) = hardware(model, out, -way);
+            assert!(near > half - 4. && far < half && near < far);
+            assert_depth(model, out, -2.28, 2.28);
             let centre = Vec3::new(128., 128., 54.) + out * 132.;
             assert_eq!(
                 entity.get("origin").unwrap(),
@@ -274,6 +308,8 @@ fn a_leaf_takes_the_size_the_file_gives() {
     let (entity, model) = leaf(&world, "func_door_rotating");
     assert_eq!(model.maxs - model.mins, Vec3::new(2., 60., 92.));
     assert_eq!(entity.get("origin"), Some("-8 192 19"));
+    // Its room is behind this facade, on the -x side.
+    assert_depth(model, Vec3::X, -3.2, -1.18);
     assert!(world.surfaces.iter().any(|s| s.material == "brick/wall"));
 
     let refused = |from: &str, to: &str| {
@@ -481,6 +517,15 @@ fn a_leaf_turns_about_the_edge_the_file_names() {
                 let expected = Vec3::new(128., 128., 60.) + out * 132. + left * (128. - 120.);
                 assert!(middle.distance(expected) < 1e-3, "{what}: {middle}");
                 let long = size.dot(to_hinge.abs());
+                let (near, far) = hardware(model, out, -to_hinge);
+                if kit == "window.tilting" {
+                    // The grip reaches 4.5 inward from a plate 2 units from the free edge.
+                    assert!((near - (long / 2. - 6.5)).abs() < 1e-4);
+                    assert!((far - (long / 2. - 1.2)).abs() < 1e-4);
+                    assert_depth(model, out, -3.2, -1.18);
+                } else {
+                    assert!(near > far, "painted door has extra hardware");
+                }
                 let line = expected + to_hinge * (long / 2. - 1.);
                 assert!(origin.distance(line) < 1e-3, "{what}: {origin}");
 
@@ -732,6 +777,111 @@ fn the_glass_of_a_pane_turns_by_degrees() {
                 let (s, t) = ((de * ff - df * ef) / across, (df * ee - de * ef) / across);
                 let u = (b.uv.x - a.uv.x) * s + (c.uv.x - a.uv.x) * t;
                 assert!(u.abs() < 1e-4, "{wall} {angle}: {u}");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_handle_faces_change_and_they_are_lit_with_the_leaf() {
+    let build = |extra: &str| {
+        built(
+            "wall_max_x",
+            Vec3::X,
+            &format!(r#"{{"opening":"door.hinged","x":104,"to":"b"{extra}}}"#),
+        )
+    };
+    let paint = build("");
+    let off = build(r#","handle":false"#);
+    let on = build(r#","handle":true"#);
+    let (before, bare) = leaf(&off, "func_door_rotating");
+    let (_, original) = leaf(&paint, "func_door_rotating");
+    let (after, fitted) = leaf(&on, "func_door_rotating");
+    assert_eq!(
+        serde_json::to_value(original).unwrap(),
+        serde_json::to_value(bare).unwrap()
+    );
+    assert_eq!(before.properties, after.properties);
+    assert_eq!(bare.mins, fitted.mins);
+    assert_eq!(bare.maxs, fitted.maxs);
+    assert_eq!(
+        serde_json::to_value(&bare.brushes).unwrap(),
+        serde_json::to_value(&fitted.brushes).unwrap()
+    );
+    let extra = &fitted.surfaces[bare.surfaces.len()..];
+    assert!(!extra.is_empty());
+    assert!(extra.iter().all(|s| s.lightmap.is_some()));
+}
+
+#[test]
+fn a_placement_overrides_only_the_handle_fields_it_names() {
+    let mut kits = DESCRIPTORS.to_vec();
+    kits.push(r#"{"id":"turn","use":"hinged","handle":{"at":22,"sides":"room","inset":4}}"#);
+    kits.push(r#"{"id":"swing","kind":"opening","leaf":"turn","width":48,"height":108,"handle":{"angle":90}}"#);
+    let map = rooms(
+        "wall_max_x",
+        Vec3::X,
+        r#"[{"opening":"swing","x":104,"to":"b","handle":{"at":44}}]"#,
+    );
+    let mut world = World::default();
+    MapExtensions::parse(&kits, &[&map])
+        .unwrap()
+        .extend("hl2", "m", &mut world, &crate::NO_MODELS);
+    let (_, model) = leaf(&world, "func_door_rotating");
+    assert_depth(model, Vec3::X, -3.85, -1.22);
+    // Right edge, four units in. Clockwise from left is up.
+    let (a, b) = hardware(model, Vec3::X, Vec3::Y);
+    assert!((a + 22.4).abs() < 1e-4 && (b + 17.6).abs() < 1e-4);
+    let (a, b) = hardware(model, Vec3::X, Vec3::Z);
+    assert!((a + 11.2).abs() < 1e-4 && (b + 4.2).abs() < 1e-4);
+}
+
+#[test]
+fn a_handle_needs_a_moving_leaf_and_model_hardware_has_no_placement() {
+    for (id, choice, why) in [
+        ("passage", "true", "moving leaf"),
+        ("glass.window", "false", "moving leaf"),
+        ("window.arched", "true", "moving leaf"),
+        ("door.plain", r#"{"at":44}"#, "position"),
+        ("door.plain", r#""handle.knob""#, "push_bar"),
+        ("door.hinged", r#"{"at":113}"#, "at"),
+        ("door.hinged", r#"{"inset":-1}"#, "inset"),
+        ("door.hinged", r#"{"fixture":"armchair"}"#, "boxes"),
+        ("door.hinged", r#"{"fixture":"bad"}"#, "unknown handle"),
+        ("door.hinged", r#"{"angel":0}"#, "angel"),
+    ] {
+        let opening = format!(
+            r#"[{{"opening":"{id}","width":48,"height":108,"x":104,"to":"b","handle":{choice}}}]"#
+        );
+        let map = rooms("wall_max_x", Vec3::X, &opening);
+        let Err(e) = MapExtensions::parse(DESCRIPTORS, &[&map]) else {
+            panic!("accepted {opening}")
+        };
+        assert!(e.contains(why), "{opening}: {e}");
+    }
+}
+
+#[test]
+#[ignore = "needs the owned installation"]
+fn model_handle_selects_the_installed_body_on_every_leaf() {
+    use source_assets::{install, models, vpk::Vfs};
+    let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
+    for (id, count) in [("door.plain", 1), ("door.frosted", 2)] {
+        for (value, expected) in [("false", 0), (r#""lever""#, 1), (r#""push_bar""#, 2)] {
+            let opening = format!(r#"{{"opening":"{id}","x":96,"to":"b","handle":{value}}}"#);
+            let world = built("wall_max_x", Vec3::X, &opening);
+            let doors = world
+                .entities
+                .iter()
+                .filter(|e| e.class() == "prop_door_rotating");
+            assert_eq!(doors.clone().count(), count);
+            for e in doors {
+                let path = e.get("model").unwrap();
+                assert_eq!(
+                    models::entity_body(&vfs, e, 0, path),
+                    expected,
+                    "{id} {value}"
+                );
             }
         }
     }

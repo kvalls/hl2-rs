@@ -15,7 +15,7 @@
         "material": "wood/wooddoor015a",
         "texture_px": [256, 512],
         "face_px": [18, 84, 206, 512],
-        "handle": "right"
+        "painted_handle": "right"
       }
     }
   ]

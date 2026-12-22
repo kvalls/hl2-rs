@@ -63,6 +63,14 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 
 Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, `window.tilting.station`, `window.arched`, and to fill a given size `window.tilting.narrow`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
 
+## Door and window handles
+
+Set `handle` on a moving leaf or window descriptor or on the opening. A placement overrides only the fields it gives. A turning door gets `handle.lever`, a sliding door gets `handle.pull` and a moving window gets `handle.window` on the room side. A picture with `painted_handle` set to `left` or `right` turns that default off. Use `true` to add hardware anyway, or `false` to remove it.
+
+For example, `"handle": {"fixture":"handle.knob","at":44,"inset":2.6,"sides":"both"}`. Measure `at` from the bottom or left of the edge opposite the hinge or slide direction, halfway by default. Measure `inset` inward and `angle` clockwise from inward. Choose `room`, `other` or `both`. For a push bar use `handle.push_bar`. Check both open and closed. The fixtures in `entities/handles.json` use boxes with +x inward and +z out of the face.
+
+Model doors (`door.plain`, `door.frosted`) take `"handle": "none"`, `"lever"` or `"push_bar"` at their built-in position. Omit the key on fixed glass and passages.
+
 ## Recipes
 
 ```jsonc

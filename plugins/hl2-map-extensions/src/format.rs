@@ -102,6 +102,7 @@ impl Panel {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
+    pub handle: Option<crate::handles::Handle>,
     pub id: String,
     pub width: f32,
     pub height: f32,
@@ -122,6 +123,7 @@ pub struct Opening {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeafKit {
+    pub handle: Option<crate::handles::Handle>,
     pub id: String,
     /// Split a solid door and its picture down the middle, with hinges at both jambs.
     #[serde(default)]
@@ -155,7 +157,7 @@ pub struct Picture {
     /// The side its handle is painted on: a leaf that turns shows it mirrored where its hinges
     /// are there.
     #[serde(default)]
-    pub handle: Option<Hand>,
+    pub painted_handle: Option<Hand>,
 }
 
 impl Picture {
@@ -347,7 +349,7 @@ impl FixturePart {
         let Some(picture) = &self.picture else {
             return Ok(());
         };
-        if picture.handle.is_some() {
+        if picture.painted_handle.is_some() {
             return Err("picture: only that of a door or window has a handle".to_owned());
         }
         if self.sides.contains_key(Self::FRONT) {

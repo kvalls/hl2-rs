@@ -4,6 +4,7 @@ use crate::{Catalog, format, lower, plan};
 use glam::{Vec2, Vec3};
 
 const DESCRIPTORS: &[&str] = &[
+    include_str!("../entities/handles.json"),
     r#"{ "id":"pane", "kind":"glass", "classname":"func_breakable", "material":"glass/pane", "thickness":0.4 }"#,
     r#"{ "id": "w", "kind": "panel", "material": "plaster/wall", "thickness": 8, "repeat": 128 }"#,
     r#"{ "id": "brick", "kind": "panel", "material": "brick/b", "thickness": 4, "repeat": 128 }"#,

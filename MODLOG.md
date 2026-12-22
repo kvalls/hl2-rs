@@ -1,5 +1,47 @@
 # MODLOG
 
+## 2026-12-22 — Handles on map extension doors and windows
+
+- Agent/model — Codex, GPT-6 family (exact id not recorded).
+- Changed — Moving brush leaves carry the faces of box fixtures from
+  `entities/handles.json`. They share the leaf's light and motion. The
+  existing brushes, bounds, pivot and travel stay the same. Model doors
+  select the installed hardware group. A descriptor and its placement
+  can each supply handle settings. Renamed the picture key to
+  `painted_handle` and marked both painted designs in the station.
+- Why — The free edge needs a visible grip that follows the leaf. Painted
+  doors already have one, and the sliding door leaves only four units
+  exposed when open.
+- Tested how — macOS, Apple M1 Pro CPU and GPU. Checked the plugin alone
+  and packaged it with advanced options and debug tools. Tested every
+  hinge edge and slide direction, paired doors, settings, errors, baked
+  light, collision and the installed single and double model doors.
+  Compared five 960 × 540 views in d1_trainstation_02. From eye
+  (-3140, -992, 276), yaw 0, pitch -15, opened `side_0`. From
+  (-3200, -856, 118), yaw 270, pitch 0, opened
+  `station_west_door_0_0`. Tried a lever, paired knobs, push bar and
+  disabled hardware in a separate map file. Walked from the hall at
+  (-3200, -882, 64) into the bathroom with flight off after a full load.
+  Repeated with the pull disabled. All six samples matched exactly,
+  including y = -913.97 at the shut door and y = -1005.57 inside.
+- Result — Both painted entrances looked unchanged. The sash carried its
+  grip and the sliding pull stayed visible on the exposed edge. Live
+  switching from a push bar to no hardware replaced the two model doors
+  and kept 121 entities. That reload took 7,337 ms on the worker and
+  1.3 ms in game. One observation under load, no speed comparison.
+  All 3,027 active workspace tests, 180 Python tests and nine installed
+  checks for this plugin passed. Strict Clippy passed.
+- Rejected — The first movement script ran before the live addition
+  finished. Reloading the map with the set selected put the floor in
+  place before the walk. Added missing fixture names to the reference
+  and replaced exact depth comparisons after a 0.0000001-unit difference.
+  Formatted the shared brush helper after the workspace formatting check
+  flagged its shorter public signature.
+- Still broken or not tested — Maps with the old picture key need the
+  rename. Check custom box sizes and offsets against nearby walls.
+  Windows and interactive play **not tested**.
+- Next — Task 8 covers switchable lamp circuits.
+
 ## 2026-12-22 — Shared window designs for map extensions
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude

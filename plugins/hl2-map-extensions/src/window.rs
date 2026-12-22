@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowKit {
+    pub handle: Option<crate::handles::Handle>,
     pub id: String,
     /// Its size; a map file gives it if unset, or another one.
     pub width: Option<f32>,
@@ -142,8 +143,17 @@ impl WindowKit {
         if motion.is_none() && !self.keyvalues.is_empty() {
             return error("is fixed, so keyvalues belong on its glass");
         }
-        if self.picture.as_ref().is_some_and(|p| p.handle.is_some()) && motion.is_none() {
-            return error("is fixed, so its picture takes no handle");
+        if motion.is_none()
+            && (self.handle.is_some()
+                || self
+                    .picture
+                    .as_ref()
+                    .is_some_and(|p| p.painted_handle.is_some()))
+        {
+            return error("is fixed, so it takes no handle");
+        }
+        if let Some(h) = &self.handle {
+            h.check(catalog)?;
         }
         if self.grid.is_some() && self.panes.is_some() {
             return error("has a grid and panes: it takes one of them");
@@ -168,6 +178,7 @@ impl WindowKit {
             Motion::Turn(_) => "func_door_rotating",
         };
         Some(LeafKit {
+            handle: self.handle.clone(),
             id: self.id.clone(),
             paired: false,
             classname: classname.to_owned(),

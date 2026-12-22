@@ -193,6 +193,7 @@ pub struct Wall {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallOpening {
+    pub handle: Option<crate::handles::Handle>,
     pub opening: String,
     pub x: f32,
     #[serde(default)]

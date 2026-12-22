@@ -141,14 +141,9 @@ fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
 /// further.
 pub(crate) fn parked(rect: Rect, facing: Facing, slide: Slide) -> Rect {
     let size = rect.max - rect.min;
-    let left = Vec2::new(-facing.right(), 0.);
-    let by = size
-        * match slide {
-            Slide::Up => Vec2::Y,
-            Slide::Down => Vec2::NEG_Y,
-            Slide::Left => left,
-            Slide::Right => -left,
-        };
+    let direction = slide.edge().facing(facing).normal();
+    let (a, b) = facing.tangents();
+    let by = size * Vec2::new(direction[a], direction[b]);
     Rect {
         min: rect.min + by,
         max: rect.max + by,

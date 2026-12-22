@@ -15,6 +15,7 @@ const WINDOW_GLASS: &str = "glass.window";
 #[derive(Clone, Debug)]
 pub struct Contents {
     pub id: String,
+    pub hardware: crate::handles::Hardware,
     /// The size of the hole.
     pub width: f32,
     pub height: f32,
@@ -50,6 +51,7 @@ impl Contents {
     fn new(id: &str, size: Vec2) -> Self {
         Self {
             id: id.to_owned(),
+            hardware: crate::handles::Hardware::None,
             width: size.x,
             height: size.y,
             entities: Vec::new(),
@@ -72,6 +74,12 @@ impl Contents {
 /// size or the one the file gives, or one of glass or a leaf alone at the file's. `right` says
 /// which way along its wall's first tangent is right for whoever sees it as the file lists it.
 pub(crate) fn of(o: &WallOpening, catalog: &Catalog, right: f32) -> Result<Contents, String> {
+    let mut contents = resolve(o, catalog, right)?;
+    contents.hardware = crate::handles::resolve(o, &contents, catalog)?;
+    Ok(contents)
+}
+
+fn resolve(o: &WallOpening, catalog: &Catalog, right: f32) -> Result<Contents, String> {
     let id = &o.opening;
     let sized = |own: [Option<f32>; 2]| match (o.width.or(own[0]), o.height.or(own[1])) {
         (Some(width), Some(height)) => Ok(Vec2::new(width, height)),

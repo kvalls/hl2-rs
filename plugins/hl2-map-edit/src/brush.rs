@@ -247,12 +247,7 @@ fn push_face(
 }
 
 /// The face of box `b` on the plane `facing.axis = at`, front toward `facing`.
-pub(crate) fn face(
-    material: &str,
-    (facing, at): (Facing, f32),
-    b: Aabb,
-    texture: Texture,
-) -> Surface {
+pub fn face(material: &str, (facing, at): (Facing, f32), b: Aabb, texture: Texture) -> Surface {
     let mut face = box_face(material, facing, at, b, texture.repeat);
     for v in &mut face.vertices {
         v.uv = texture.uv(v.position, facing);

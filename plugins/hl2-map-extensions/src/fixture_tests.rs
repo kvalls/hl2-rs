@@ -213,7 +213,7 @@ fn a_picture_that_cannot_be_shown_is_refused() {
     assert_eq!(part("", whole), Ok(()));
     for (more, picture) in [
         (r#", "sides": { "+z": "c" }"#, whole.to_owned()),
-        ("", format!(r#"{whole}, "handle": "left""#)),
+        ("", format!(r#"{whole}, "painted_handle": "left""#)),
         ("", whole.replace("[64, 64]", "[64, 0]")),
         ("", whole.replace("[0, 0, 64, 64]", "[0, 9, 64, 9]")),
     ] {
