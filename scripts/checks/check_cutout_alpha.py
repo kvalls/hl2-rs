@@ -14,10 +14,10 @@ from images import pixel_changes, png_rgb
 MAX_FENCE_BRIGHTER = 8
 
 PROBE = '''
-#ifdef MAY_DISCARD
-    if base.a < 0.999 { return vec4(1.0,0.0,1.0,1.0); }
-    return vec4(0.0,1.0,0.0,1.0);
-#endif
+    @if(MAY_DISCARD) {
+        if base.a < 0.999 { return vec4(1.0,0.0,1.0,1.0); }
+        return vec4(0.0,1.0,0.0,1.0);
+    }
 '''
 
 
