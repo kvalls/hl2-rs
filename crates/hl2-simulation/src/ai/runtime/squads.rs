@@ -169,7 +169,7 @@ impl AiRuntime {
                             actor.npc.conditions.has(COND_SEE_ENEMY),
                             now - actor.npc.enemies.last_time_seen(current),
                         ) {
-                            actor.npc.enemy = Some(*enemy);
+                            actor.npc.set_enemy(Some(*enemy), now);
                             actor.squad_new_enemy = true;
                             *self
                                 .diagnostics

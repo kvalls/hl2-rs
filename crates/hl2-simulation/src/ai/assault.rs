@@ -600,6 +600,12 @@ impl Assault {
     }
 }
 
+/// RunTask(TASK_WAIT_FOR_MOVEMENT): an assaulting NPC on its way takes the best enemy itself when
+/// it has none, and looks for a better one after a second with the same one.
+pub fn seeks_enemy(npc: &AiNpc, task: &str, now: f64) -> bool {
+    task == "TASK_WAIT_FOR_MOVEMENT" && (npc.enemy.is_none() || now - npc.enemy_since > 1.)
+}
+
 /// The assault behavior's interrupts while it runs (none otherwise).
 pub fn running_interrupts(
     running: bool,

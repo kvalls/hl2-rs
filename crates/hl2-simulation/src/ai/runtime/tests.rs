@@ -100,6 +100,28 @@ fn ai_is_off_by_default_and_shoves_a_close_player_when_enabled() {
 }
 
 #[test]
+fn an_assaulting_npc_looks_for_an_enemy_on_its_way() {
+    let mut r = rig();
+    let schedules = std::mem::take(&mut r.ai.schedules);
+    let actor = r.ai.actors.get_mut(&0).unwrap();
+    let choice =
+        |actor: &mut AiActor, now| gather::enemy_choice(actor, &schedules, (false, false), now);
+    let walk = &schedules.0["SCHED_MOVE_TO_ASSAULT_POINT"].tasks;
+    let wait = walk.iter().position(|t| t.0 == "TASK_WAIT_FOR_MOVEMENT");
+    actor.npc.force_schedule("SCHED_MOVE_TO_ASSAULT_POINT");
+    actor.npc.task = wait.unwrap();
+    assert_eq!(choice(actor, 5.), EnemyChoice::Skipped);
+    actor.class.cop_mut().unwrap().running_assault = true;
+    assert_eq!(choice(actor, 5.), EnemyChoice::Sought);
+    // The same enemy for a second: a better one may have come.
+    actor.npc.set_enemy(Some(PLAYER), 5.);
+    assert_eq!(choice(actor, 5.5), EnemyChoice::Skipped);
+    assert_eq!(choice(actor, 6.1), EnemyChoice::Sought);
+    actor.npc.force_schedule("SCHED_IDLE_STAND");
+    assert_eq!(choice(actor, 6.1), EnemyChoice::Open);
+}
+
+#[test]
 fn using_a_calm_cop_counts_as_bothering_him() {
     let mut r = rig();
     let far = player_at(500.);

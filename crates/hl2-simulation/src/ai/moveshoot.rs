@@ -77,6 +77,16 @@ impl MoveShoot {
         }
         self.no_shoot = false;
     }
+    /// RunShootWhileMove of an NPC without an enemy: running on `task`, the overlay takes the
+    /// best one itself.
+    pub fn seeks_enemy(&self, task: (&str, &str, usize), now: f64) -> bool {
+        let (schedule, name, index) = task;
+        let started = self.started_task.as_ref();
+        !self.no_shoot
+            && continuous_move_task(name)
+            && started.is_some_and(|(s, i)| s == schedule && *i == index)
+            && self.suspend_until.is_none_or(|t| now >= t)
+    }
     /// StartTaskOverlay / RunTaskOverlay / EndTaskOverlay for this think's task: `task`
     /// with its schedule and index identifies a new task start.
     #[allow(clippy::too_many_arguments)]
@@ -198,7 +208,10 @@ mod tests {
         let mut seen = Conditions::default();
         seen.set(COND_SEE_ENEMY);
         seen.set(COND_CAN_RANGE_ATTACK1);
-        let task = Some(("SCHED_COMBINE_PRESS_ATTACK", "TASK_WAIT_FOR_MOVEMENT", 3));
+        let walk = ("SCHED_COMBINE_PRESS_ATTACK", "TASK_WAIT_FOR_MOVEMENT", 3);
+        let task = Some(walk);
+        // Without an enemy it looks for one from the task's start on.
+        assert!(!overlay.seeks_enemy(walk, 1.));
         // First think on the task: aim (no shot for 0.3 s after the activity change).
         let out = overlay.think(
             task,
@@ -212,6 +225,8 @@ mod tests {
         );
         assert_eq!(out.aim, Some(true));
         assert!(!out.shoot && out.face_enemy);
+        assert!(overlay.seeks_enemy(walk, 1.1));
+        assert!(!overlay.seeks_enemy((walk.0, "TASK_WAIT", walk.2), 1.1));
         let mut shots = 0;
         let mut t = 1.1;
         while t < 4. {

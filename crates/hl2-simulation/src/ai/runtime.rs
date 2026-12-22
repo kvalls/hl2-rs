@@ -50,6 +50,7 @@ mod gather;
 mod goal_inputs;
 mod manhacks;
 mod navlinks;
+use gather::EnemyChoice;
 use navlinks::overlaps;
 pub use toss::{vec_check_throw, vec_check_toss};
 mod requests;
@@ -1516,26 +1517,14 @@ impl AiRuntime {
             let eluded = went_null
                 || initial
                     .is_some_and(|e| actor.npc.enemies.find(Some(e)).is_some_and(|m| m.eluded));
-            let schedule = actor
-                .npc
-                .schedule
-                .as_ref()
-                .and_then(|n| self.schedules.0.get(n));
-            let (new_enemy_interrupts, lost_enemy_interrupts) = match schedule {
-                Some(s) if actor.npc.task < s.tasks.len() => {
-                    let custom = actor.class.behavior_mut().custom_interrupts(&actor.npc);
-                    let all = s.interrupts.union(custom);
-                    (all.has(COND_NEW_ENEMY), all.has(COND_LOST_ENEMY))
-                }
-                _ => (true, true),
-            };
-            let skip = !went_null && !new_enemy_interrupts && !(lost_enemy_interrupts && eluded);
-            if !skip {
+            let choice = gather::enemy_choice(actor, &self.schedules, (went_null, eluded), now);
+            let sought = choice == EnemyChoice::Sought;
+            if choice != EnemyChoice::Skipped {
                 let c = actor.npc.conditions;
                 let sees_hostile = c.has(COND_SEE_HATE) || c.has(COND_SEE_FEAR);
                 let mut chosen = if went_null { None } else { initial };
                 // ForceChooseNewEnemy (RememberUnreachable of the enemy).
-                if std::mem::take(&mut actor.npc.force_choose_enemy) {
+                if std::mem::take(&mut actor.npc.force_choose_enemy) || sought {
                     actor.choose.serial = -1;
                 }
                 if super::enemy_choice::should_choose_new_enemy(
@@ -1581,11 +1570,16 @@ impl AiRuntime {
                         },
                     );
                 }
+                // A search on the way never gives up the enemy it has.
+                chosen = chosen.or(initial.filter(|_| sought));
                 if chosen != initial || went_null {
                     if went_null {
                         actor.npc.conditions.set(COND_ENEMY_DEAD);
                     }
-                    actor.npc.enemy = chosen;
+                    actor.npc.set_enemy(chosen, now);
+                    if sought && chosen.is_some() {
+                        actor.npc.set_state(NpcState::Combat);
+                    }
                     // Forget(bits_MEMORY_HAD_LOS): the LOS outputs fire again.
                     actor.npc.had_enemy_los = false;
                     if chosen.is_none() && !went_null {

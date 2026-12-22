@@ -26,6 +26,11 @@ pub enum NpcState {
 /// TIME_CARE_ABOUT_DAMAGE.
 pub const TIME_CARE_ABOUT_DAMAGE: f64 = 3.;
 impl AiNpc {
+    /// SetEnemy: whom it is after, and since when.
+    pub fn set_enemy(&mut self, enemy: Option<usize>, now: f64) {
+        self.enemy = enemy;
+        self.enemy_since = now;
+    }
     /// SetState: the state and the ideal state; going idle drops the enemy.
     pub fn set_state(&mut self, state: NpcState) {
         if state == NpcState::Idle {

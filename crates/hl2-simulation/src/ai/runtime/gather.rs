@@ -1,6 +1,10 @@
 //! Stages of `AiRuntime::think` that only need the actor and what surrounds it: the zombies'
-//! door and swat conditions, the soldiers' grenade and alt-fire probes, move and shoot.
-use super::super::conditions::{COND_NO_PRIMARY_AMMO, COND_SEE_ENEMY};
+//! door and swat conditions, the soldiers' grenade and alt-fire probes, move and shoot, and
+//! whether the NPC may take another enemy.
+use super::super::assault;
+use super::super::conditions::{
+    COND_LOST_ENEMY, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_SEE_ENEMY,
+};
 use super::super::host::{PhysicsSight, SceneMotor};
 use super::super::humanoid::{self, Humanoid};
 use super::super::relationships::{classify, Class};
@@ -33,6 +37,49 @@ pub(super) struct ThinkView<'a> {
     pub viewer: &'a Viewer,
     pub player: PlayerState,
     pub precriminal: bool,
+}
+
+/// Whether this think may change the enemy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EnemyChoice {
+    /// Not while nothing interrupts what the NPC does for a new enemy.
+    Skipped,
+    Open,
+    /// Its movement looks for an enemy itself, and puts it in combat without stopping it.
+    Sought,
+}
+
+/// ChooseEnemy's gate: the running schedule can be interrupted by COND_NEW_ENEMY (or by
+/// COND_LOST_ENEMY, with an eluded enemy), or the enemy `went_null`. Otherwise the assault's walk
+/// (CAI_AssaultBehavior::RunTask) and the move-and-shoot overlay (RunShootWhileMove) look for one.
+pub(super) fn enemy_choice(
+    actor: &mut AiActor,
+    schedules: &Schedules,
+    (went_null, eluded): (bool, bool),
+    now: f64,
+) -> EnemyChoice {
+    let custom = actor.class.behavior_mut().custom_interrupts(&actor.npc);
+    let npc = &actor.npc;
+    let name = npc.schedule.as_deref().unwrap_or_default();
+    let schedule = schedules.0.get(name);
+    let Some((task, _)) = schedule.and_then(|s| s.tasks.get(npc.task)) else {
+        return EnemyChoice::Open;
+    };
+    let all = schedule.map_or(custom, |s| s.interrupts.union(custom));
+    if went_null || all.has(COND_NEW_ENEMY) || all.has(COND_LOST_ENEMY) && eluded {
+        return EnemyChoice::Open;
+    }
+    let assaults = match &actor.class {
+        AiClass::Humanoid(h) => h.running_assault,
+        AiClass::Metropolice(cop) => cop.running_assault,
+        _ => false,
+    };
+    let shoots = npc.enemy.is_none() && actor.move_shoot.seeks_enemy((name, task, npc.task), now);
+    if shoots || assaults && assault::seeks_enemy(npc, task, now) {
+        EnemyChoice::Sought
+    } else {
+        EnemyChoice::Skipped
+    }
 }
 
 /// The zombies' GatherConditions.

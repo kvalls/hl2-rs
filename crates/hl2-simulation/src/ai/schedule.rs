@@ -275,6 +275,9 @@ pub struct AiNpc {
     /// m_UnreachableEnts: entities a path request failed to reach, until the expiry or
     /// until they move more than 120 units from where they were.
     pub unreachable: Vec<Unreachable>,
+    /// m_flTimeEnemyAcquired.
+    #[serde(skip)]
+    pub enemy_since: f64,
     /// ForceChooseNewEnemy (RememberUnreachable of the enemy): ChooseEnemy runs again.
     pub force_choose_enemy: bool,
     /// SelectIdealState's SquadNewEnemy: the new enemy an idle or alert NPC tells its squad
