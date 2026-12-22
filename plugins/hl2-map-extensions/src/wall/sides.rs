@@ -6,7 +6,7 @@
 use crate::format::Panel;
 use crate::geometry::{Facing, Rect, polygon_brush};
 use glam::{Vec2, Vec3};
-use modkit_core::{Brush, Surface};
+use modkit_core::{Brush, Plane, Surface};
 
 /// Places nearer to each other than this along a wall are one.
 const NEAR: f32 = 0.01;
@@ -191,12 +191,16 @@ impl Slope {
 
     /// Moves a solid built about 0 across a wall onto the slope.
     pub(crate) fn brush(self, brush: &mut Brush, facing: Facing) {
-        let start = self.at.y - self.at.x * self.rate;
         for p in &mut brush.planes {
-            let normal = self.normal(p.normal, facing);
-            p.distance = (p.distance + start * p.normal[facing.axis]) / normal.length();
-            p.normal = normal.normalize();
+            self.plane(p, facing);
         }
+    }
+
+    fn plane(self, p: &mut Plane, facing: Facing) {
+        let start = self.at.y - self.at.x * self.rate;
+        let normal = self.normal(p.normal, facing);
+        p.distance = (p.distance + start * p.normal[facing.axis]) / normal.length();
+        p.normal = normal.normalize();
     }
 
     /// Moves a face built about 0 across a wall onto the slope.
@@ -218,6 +222,12 @@ pub struct Hole {
 }
 
 impl Hole {
+    /// One without an arch.
+    pub fn plain(min: Vec2, max: Vec2) -> Self {
+        let rect = Rect { min, max };
+        Self { rect, rise: None }
+    }
+
     /// Its corners, counterclockwise from the lowest, round the arch.
     pub fn outline(self) -> Vec<Vec2> {
         let Rect { min, max } = self.rect;
@@ -327,15 +337,51 @@ impl Wall {
     /// What a hole takes out of the map: straight through, from the plane at `face` or what
     /// stands out of it to the deepest of the back.
     pub fn volume(&self, hole: Hole, face: f32) -> Option<Brush> {
-        let stops = self.stops(hole.rect, &self.front).into_iter();
-        let sides = stops.flat_map(|p| [self.front.at(p), self.back.at(p)]);
-        let (lo, hi) = sides.fold((face, face), |(lo, hi), at| (lo.min(at), hi.max(at)));
+        let (lo, hi) = self.reach(hole.rect);
         // A face of the map in the plane of either end is cut too.
-        let reach = (lo - PAST, hi + PAST);
+        self.through(hole, (lo.min(face), hi.max(face)), PAST)
+    }
+
+    /// From where to where across it its sides are in `area`.
+    pub fn reach(&self, area: Rect) -> (f32, f32) {
+        let stops = self.stops(area, &self.front).into_iter();
+        let sides = stops.flat_map(|p| [self.front.at(p), self.back.at(p)]);
+        let none = (f32::INFINITY, f32::NEG_INFINITY);
+        sides.fold(none, |(lo, hi), at| (lo.min(at), hi.max(at)))
+    }
+
+    /// The inside of a hole from `lo` to `hi` across, and `past` both.
+    pub fn through(&self, hole: Hole, (lo, hi): (f32, f32), past: f32) -> Option<Brush> {
+        let reach = (lo - past, hi + past);
         match hole.rise {
             Some(_) => polygon_brush(&hole.outline(), reach, self.facing, Vec3::ZERO, SOLID),
             None => Some(crate::compose::prism(self.facing, reach, hole.rect).brush(SOLID)),
         }
+    }
+
+    /// What fills it from side to side over a convex outline: a solid for each straight piece.
+    pub fn solids(&self, outline: &[Vec2]) -> Vec<Brush> {
+        let shown = vec![true; outline.len()];
+        let parts = self.front.cut(outline, &shown).into_iter();
+        let parts = parts.flat_map(|(part, shown)| self.back.cut(&part, &shown));
+        let solid = |part: Vec<Vec2>| {
+            let deep = |p: &Vec2| self.behind(self.front.at(*p), self.back.at(*p));
+            if part.iter().map(deep).fold(0., f32::max) < NEAR {
+                return None;
+            }
+            let inside = part.iter().sum::<Vec2>() / part.len() as f32;
+            let mut brush = polygon_brush(&part, (-1., 1.), self.facing, Vec3::ZERO, SOLID)?;
+            for p in &mut brush.planes {
+                let looks = p.normal[self.facing.axis] * self.facing.sign;
+                if looks != 0. {
+                    let side = if looks > 0. { &self.front } else { &self.back };
+                    p.distance = 0.;
+                    side.slope(inside).plane(p, self.facing);
+                }
+            }
+            Some(brush)
+        };
+        parts.filter_map(|(part, _)| solid(part)).collect()
     }
 
     /// The sides of a hole, one face for each edge of its outline, from the front to the back.
@@ -377,12 +423,17 @@ impl Wall {
             panel.face(&corners, normal, Vec3::AXES[self.facing.axis])
         });
         parts.reduce(|mut side, part| {
-            let first = side.vertices.len() as u32;
-            side.vertices.extend(part.vertices);
-            side.indices.extend(part.indices.iter().map(|i| i + first));
+            join(&mut side, part);
             side
         })
     }
+}
+
+/// Makes `part` a part of a face.
+pub(crate) fn join(face: &mut Surface, part: Surface) {
+    let first = face.vertices.len() as u32;
+    face.vertices.extend(part.vertices);
+    face.indices.extend(part.indices.iter().map(|i| i + first));
 }
 
 #[cfg(test)]

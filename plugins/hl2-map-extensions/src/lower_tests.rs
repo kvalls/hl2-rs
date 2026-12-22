@@ -198,7 +198,7 @@ fn a_hollow_wall_is_lined_up_to_its_faces() {
 }
 
 /// A door from the street stands across a corner of an outlined room's wall; its room side is
-/// that wall. One between two rooms keeps to the straight part.
+/// that wall, and so is that of one between two rooms.
 #[test]
 fn an_opening_follows_the_outline_of_the_room_behind_a_facade() {
     let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
@@ -221,8 +221,12 @@ fn an_opening_follows_the_outline_of_the_room_behind_a_facade() {
     let next = r#"{ "room_id": "b", "min": [-72, 0], "max": [-8, 60],
         "wall_max_x": { "openings": [{ "opening": "d", "x": 8, "to": "a" }] } }"#;
     let doors = |end| outlined("[]", format!("[{ROOM}, {next}]"), end);
-    assert!(lowered(&doors(56.)).is_ok());
-    assert!(error(&doors(40.)).contains("past the straight part of the wall of a, 0 to 40"));
+    for (end, flat) in [(56., true), (40., false)] {
+        let b = lowered(&doors(end)).unwrap();
+        let wall = &b.storeys[0].doors[0].placed.wall;
+        assert!(wall.front.is_flat(), "the room that lists it is a box");
+        assert_eq!(wall.back.is_flat(), flat, "{end}");
+    }
 }
 
 #[test]

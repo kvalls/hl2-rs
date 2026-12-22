@@ -1,4 +1,5 @@
 //! A convex footprint uses the same edges for carving, slabs and the inside wall faces.
+use super::doors::less;
 use super::{Catalog, FacadeCut, Panel, SOLID, Shell, clip};
 use crate::geometry::{Aabb, Facing, Rect, polygon_brush, triangle_minus_planes};
 use crate::wall::sides::{Line, Wall};
@@ -94,6 +95,9 @@ pub(super) fn joined(shell: &Shell, facing: Facing, part: Rect, facades: &[Facad
     if shell.outline.is_empty() {
         return false;
     }
+    if shell.bent.iter().any(|(f, _)| *f == facing) {
+        return true;
+    }
     let mut ahead = facades
         .iter()
         .filter(|f| f.facing.axis == facing.axis && f.facing.sign == -facing.sign);
@@ -117,6 +121,19 @@ struct Side {
 }
 
 impl Side {
+    /// Lays the panel's texture on its face upright, and the way along it goes on the wall that
+    /// faces `facing`.
+    fn lay(self, face: &mut Surface, panel: &Panel, facing: Facing) {
+        let along = 1 - facing.axis;
+        let way = (self.b - self.a).normalize();
+        let way = way * way[along].signum();
+        for v in &mut face.vertices {
+            let mut flat = v.position;
+            flat[along] = v.position.truncate().dot(way);
+            v.uv = panel.texture().uv(flat, facing);
+        }
+    }
+
     fn straight(self) -> bool {
         self.a.x == self.b.x || self.a.y == self.b.y
     }
@@ -145,13 +162,16 @@ impl Side {
             let through = own.filter(|o| straight || !o.wall.back.is_flat());
             cut.extend(through.filter_map(|o| o.wall.volume(o.hole(), face)));
         }
-        for (facing, rect) in shell.holes.iter().filter(|_| straight) {
+        for (facing, hole, _) in shell.holes.iter().filter(|_| straight) {
             if facing.axis != 2 && self.n[facing.axis] * facing.sign < -0.5 {
                 let at = self.a[facing.axis];
                 let reach = (at - crate::lower::MAX_GAP, at + crate::lower::MAX_GAP);
-                cut.push(crate::compose::prism(*facing, reach, *rect).brush(SOLID));
+                cut.extend(Wall::flat(*facing, at, at).through(*hole, reach, 0.));
             }
         }
+        let doors = shell.bent.iter();
+        let doors = doors.filter(|(facing, _)| self.n[facing.axis] * facing.sign < -0.01);
+        cut.extend(doors.map(|(_, volume)| volume.clone()));
         cut
     }
 
@@ -236,8 +256,9 @@ fn cut_face(face: &mut Surface, volume: &Brush) {
     }
 }
 
-/// The sides of the outline that `build_shell` leaves: the oblique ones, and the `joined`. For each oblique one use the style of the side it
-/// faces most nearly, and meet its neighbours at the bisectors.
+/// The sides of the outline that `build_shell` leaves: the oblique ones, and the `joined`. Each
+/// oblique one has the style of the side it faces most nearly, and meets its neighbours at the
+/// bisectors.
 pub(super) fn walls(
     shell: &Shell,
     facades: &[FacadeCut],
@@ -272,6 +293,7 @@ pub(super) fn walls(
         let cut = side.cuts(shell, facades);
         let corners = [a.extend(z.0), b.extend(z.0), b.extend(z.1), a.extend(z.1)];
         if let Some(mut face) = panel.face(&corners, (-n).extend(0.), (a - b).extend(0.)) {
+            side.lay(&mut face, panel, facing);
             cut.iter().for_each(|volume| cut_face(&mut face, volume));
             if !face.indices.is_empty() {
                 world.surfaces.push(face);
@@ -296,13 +318,8 @@ pub(super) fn walls(
                 end,
             ];
             let whole = polygon_brush(&foot, z, UP, Vec3::ZERO, SOLID);
-            let mut pieces: Vec<Brush> = whole.into_iter().collect();
-            for volume in &cut {
-                let left = pieces.into_iter();
-                let left = left.flat_map(|piece| crate::angled::carve::minus(piece, volume));
-                pieces = left.collect();
-            }
-            for brush in pieces {
+            let pieces = less(whole.into_iter().collect(), &cut);
+            for brush in less(pieces, &shell.keep_out) {
                 let sides = brush.planes.len();
                 let material = panel.material.to_ascii_lowercase();
                 world.brush_side_materials.push(vec![material; sides]);

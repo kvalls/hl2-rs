@@ -72,14 +72,33 @@ impl Panels {
 }
 
 /// An `Opening` descriptor between two rooms of a storey that face each other across one wall
-/// gap. Its entities face the first room. The same gap cuts the map and lines the passage.
+/// gap. Its entities face the first room.
 pub struct InteriorDoor {
     /// Its path in the layout tree, for the brushes it makes.
     pub path: String,
     pub rooms: [String; 2],
     pub outward: Facing,
-    pub gap: crate::geometry::Aabb,
     pub placed: PlacedOpening,
+}
+
+impl InteriorDoor {
+    /// What it opens of the map: what is between the two rooms, and where the walls bend or it
+    /// has an arch, a little of both rooms too.
+    pub fn volume(&self) -> Option<modkit_core::Brush> {
+        let (wall, hole) = (&self.placed.wall, self.placed.hole());
+        if wall.is_flat() {
+            let gap = self.gap();
+            return (!gap.is_empty()).then(|| gap.brush(1));
+        }
+        let (face, _) = wall.reach(hole.rect);
+        wall.volume(hole, face)
+    }
+
+    /// The box between two flat walls.
+    pub fn gap(&self) -> crate::geometry::Aabb {
+        let (wall, rect) = (&self.placed.wall, self.placed.hole().rect);
+        crate::compose::prism(wall.facing, wall.reach(rect), rect)
+    }
 }
 
 /// An `Opening` descriptor placed in a wall: `at` is the centre along the first tangent axis

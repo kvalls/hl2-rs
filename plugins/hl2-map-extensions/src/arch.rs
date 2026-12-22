@@ -136,8 +136,6 @@ struct Trim<'a> {
     row_height: f32,
     rail: f32,
     half_depth: f32,
-    /// The trim under the arch, about the middle line.
-    band: (f32, f32),
     panel: &'a Panel,
 }
 
@@ -215,7 +213,7 @@ impl Trim<'_> {
             Vec2::new(x1, y1 - BAR),
             Vec2::new(x1, y1),
         ];
-        self.prism(world, &points, self.band, &[1]);
+        self.prism(world, &points, self.across(), &[1]);
     }
 
     /// A bar over a span along the wall and one up. The edges it shows are under it, to the
@@ -288,19 +286,16 @@ impl Trim<'_> {
 
 /// Builds the trim and bars of an arched window over `area` of a wall that faces `facing`, about
 /// its middle line, and returns its glass cells, each a convex outline from the middle of
-/// `area`. The trim under the arch goes across the wall as far as `band` says, or is as deep as
-/// the frame.
+/// `area`.
 pub(crate) fn build(
     world: &mut World,
     (facing, middle): (Facing, &Line),
     area: Rect,
     arch: &Arch,
     panel: &Panel,
-    band: Option<(f32, f32)>,
 ) -> Vec<Vec<Vec2>> {
     let (size, centre) = (area.max - area.min, (area.min + area.max) / 2.);
     let half_depth = arch.half_depth();
-    let at = middle.at(centre);
     let trim = Trim {
         facing,
         middle,
@@ -310,7 +305,6 @@ pub(crate) fn build(
         row_height: arch.row_height.unwrap_or(size.y / ROWS as f32),
         rail: arch.rail(),
         half_depth,
-        band: band.map_or((-half_depth, half_depth), |(a, b)| (a - at, b - at)),
         panel,
     };
     for k in 0..SEGMENTS {
@@ -513,15 +507,16 @@ mod tests {
             area(Vec2::new(100., 300.), SIZE),
             &arch(RISE, None),
             &panel(),
-            Some((192., 208.)),
         );
         let underside = world
             .surfaces
             .iter()
             .filter(|s| {
+                let arch = 300. + SIZE.y / 2. - RISE - BAR - 0.01;
                 s.vertices[0].normal.z < 0.
-                    && s.vertices.iter().any(|v| v.position.y == 192.)
-                    && s.vertices.iter().any(|v| v.position.y == 208.)
+                    && s.vertices.iter().all(|v| v.position.z > arch)
+                    && s.vertices.iter().any(|v| v.position.y == 198.)
+                    && s.vertices.iter().any(|v| v.position.y == 202.)
             })
             .count();
         assert_eq!(underside, SEGMENTS);
@@ -563,7 +558,6 @@ mod tests {
             area(Vec2::ZERO, Vec2::new(61., 80.)),
             &custom,
             &panel(),
-            None,
         );
         assert_eq!(cells.len(), 9);
         for row in 1..3 {

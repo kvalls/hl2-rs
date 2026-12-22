@@ -1,5 +1,38 @@
 # MODLOG
 
+## 2026-12-22 — Doors between round and flat rooms
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code subagents (model not recorded) for reviewing the code.
+- Changed — An opening between two rooms goes from the wall of one to the wall of
+  the other, round or flat, so doors between two round rooms and between a round
+  and a flat one work, listed from either. Stair and ladder holes and steps along
+  the outside use the same geometry; steps end on a facade that bends. A sliding
+  door that would come out of a bent wall when open is refused.
+- Fixed — The texture of a round room's slanted walls was upside down. The corners
+  over an arched window between two rooms were open.
+- On purpose — Such a window's trim is as deep as its frame, as in a facade.
+- Why — A door between rooms had to stand in a straight piece of an outline.
+- Tested how — macOS. `cargo test --locked -p hl2-map-extensions`, the ignored
+  tests on the owned installation too. New tests compare what is open and solid
+  with the outlines of the rooms, point by point, for eight pairs of rooms, in
+  rock and in empty space, listed from both sides and in a turned building; turn
+  and slide door leaves; and look at an arched window and at steps along a bay. A
+  text dump of the built station before and after. A hidden packaged game: a copy of the
+  station's file with two round rooms added by a live change, five views with
+  their hinged doors closed and open.
+- Result — 173 tests and the 7 on the owned installation pass. The station's dump
+  differs only in the texture of the round room's slanted walls. In the game the
+  doors open both ways clear of the walls, and once the eye has settled the
+  picture after a live change is the one after a full load. The live change took
+  28 to 30 ms in the game and 7 to 32 s beside it, with other work on the
+  machine. The review found that what fills a bent wall around a door could
+  block an opening less than 8 away or a facade's, that an arch beside such a door
+  lost its corners, and that the end of outside steps at an inset facade had no
+  face; all are fixed, each with a test.
+- Still **not tested** — Windows.
+- Next — docs/map-extensions-backlog.md: 5, 8 or 14.
+
 ## 2026-12-22 — The room side of an opening follows the room's wall
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude

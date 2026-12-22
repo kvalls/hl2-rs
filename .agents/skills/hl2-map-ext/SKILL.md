@@ -51,7 +51,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | To change | Edit |
 |---|---|
 | a door or window onto the street | the facade's `openings`, with `to` the room behind |
-| a door between two rooms | the wall of one of them, once |
+| a door between two rooms | the wall of one of them, once; either room may have a curved `outline` |
 | what a room's walls, floor, ceiling are made of | `style` of the room, storey or building, or `panel` of one surface |
 | stairs outside | `stairs` of the facade's opening; they follow the door |
 | stairs or a ladder inside | `links` of the lower room |

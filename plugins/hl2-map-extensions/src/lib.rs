@@ -24,6 +24,8 @@ pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
 #[cfg(test)]
+mod door_tests;
+#[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]
 mod leaf_tests;

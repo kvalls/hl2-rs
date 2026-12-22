@@ -2,6 +2,8 @@
 
 Tasks for `plugins/hl2-map-extensions` from the owner's request of 2026-12-22: shared fixtures, openings in curved walls, lamps with switches, one material and window vocabulary, handles. They are listed in the recommended order. Causes come from reading the code at `391c7064`. Nothing was tried in the game.
 
+Tasks 15 to 19 are from the owner's second request of the same day: map styles, the sky and the sun, and a `prompt` command. They were written from the code at `f5ce01b1`.
+
 Short paths: `ext/` is `plugins/hl2-map-extensions/src/`, `kit/` is `plugins/hl2-map-extensions/entities/`, `edit/` is `plugins/hl2-map-edit/src/`, `host/` is `crates/hl2-bevy/src/`, `sim/` is `crates/hl2-simulation/src/`. "The map file" is `plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc`.
 
 ## Who owns what
@@ -12,6 +14,9 @@ One owner each, so that no two tasks solve the same thing:
 - **The window template** (6) says what fills the hole: shape, bars, panes, frame, motion.
 - **Looks** (5, 13) say how a material appears: tint, opacity, gloss, glow.
 - **Handles** (7) add only the handle.
+- **Map styles** (15) own the layering: which of several values for one setting wins. The other tasks only add settings to it.
+- **Sky and sun** (16, 17, 18) own what is outside: 16 what is drawn there, 17 the light that comes from it, 18 the small scenery in it.
+- **The `prompt` command** (19) belongs to `hl2-debug`, not to this plugin. It uses only console commands.
 - **Lamps** (8, 9, 11, 12) own light that changes: circuits, breaking, switches, effects.
 - **Buttons** are a retail feature of the core: "Brush buttons" in [retail-differences.md](retail-differences.md). Lamps only use them.
 
@@ -22,7 +27,7 @@ One owner each, so that no two tasks solve the same thing:
 | 1 | Shared fixtures that look right on any wall | none | M | done |
 | 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | done |
 | 3 | The room side of an opening follows the room's wall | 2 | L | done |
-| 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | open |
+| 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | done |
 | 5 | One look for every material a file places | none | L | open |
 | 6 | One window template | 2, 5 | L | open |
 | 7 | Handles on doors and windows | 1, 6 | L | open |
@@ -32,8 +37,13 @@ One owner each, so that no two tasks solve the same thing:
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
+| 15 | Map styles and `map_ext reload [style]` | none | M | open |
+| 16 | The sky of a style: 2D sky, sun disc, fog | 15 | M | open |
+| 17 | Sunlight of a style: the whole map relit | 8, 16 | XL | open |
+| 18 | Building in the 3D skybox | 15 | L | open |
+| 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 
-Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
+Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time; 17 changes the bake too. 5 and 15 both change where `reflections` are read.
 
 ### Every task
 
@@ -62,14 +72,15 @@ Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 - **Done (2026-12-22):** The back line of an opening is the outline of the room behind it (`ext/lower/rounds.rs`), and the hole is cut through every wall piece it crosses (`walls`, `ext/building/outline.rs`), so `)))`, `)||` and `||)` all work for openings in a facade. `bay_room` has its three facets back. A facade's `thickness` no longer moves a room with an outline.
 - **New key:** `profile_of` on a facade takes its front from a room of a building listed before it, as `bay_passage` does from `bay_room`. A wrong order is an error.
 - **What later tasks build on:** `rounds::wall` gives the line of any room's wall on one side. `outline::walls` takes any convex volumes out of a room's sides.
-- **Left for 4:** a door between two rooms still keeps to the straight part of an outline (`on_straight`). `arch_caps` stays for arches in straight walls.
+- **Stays:** `arch_caps`, for arches in straight walls.
 
 ### 4. Room doors, stairwells, ladder hatches and outside stairs use the same geometry
 
-- **Do:** Build the sides of doors between rooms (`interior_door`) and of stair and ladder holes (`open_cutouts`, both in `ext/building.rs`) with the function of 2, and remove their own versions. A door between rooms may then stand in a curved wall, also between a round and a straight room (`)||`): its flat leaf and casing keep their place, and each side of the hole reaches its own room. Steps along the outside of a facade meet a curved wall without a gap (`ext/steps.rs`).
-- **Do:** Refuse a sliding leaf that would stick out of a curved wall when open (`ext/slide.rs`).
+- **Done (2026-12-22):** `Wall::sides` makes the sides of every opening in a wall, floor or ceiling. A door between two rooms stands in any wall, `)(`, `)||` or `||(`, and turns or slides there (`ext/building/doors.rs`). Steps outside a facade end on its curve (`ext/steps.rs`). A sliding leaf that would come out of a curved wall is an error. The station builds exactly what it built before, but for the texture of the round room's slanted walls, which was upside down.
+- **Also changed:** an arch between two rooms has its corners closed and its trim as deep as its frame, as in a facade.
+- **Limits:** a door leaf is flat, so a wall that runs aslant or is thin where it bends has no room for one; the error says by how much. A passage has no such limit.
+- **What later tasks build on:** `Wall::solids` fills any outline from one side of a wall to the other. A stair hole in a room with an outline is still cut to the box around it, for 14.
 - **Stay separate:** panes in a flat door leaf and the `cut` brush edit. They are holes in one flat box, not in a wall.
-- **Done when:** one function makes the sides of every opening in a wall, floor or ceiling, a door between two round rooms and one between a round and a straight room have no gap or overlap, and both open and close (unit test), and the station's straight rooms build exactly what they built before.
 
 ### 5. One look for every material a file places
 
@@ -161,6 +172,90 @@ Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 - **Do:** Add a small test file with convex, hollow, S-shaped and flat walls and one that curves with height, each with a window and a door, a curved floor with a stairwell and a curved ceiling with a hatch. The station has no such room.
 - **Done when:** that file shows no gaps from inside or outside, the player can walk its floors, and every opening in it uses the geometry of 2.
 
+### 15. Map styles and `map_ext reload [style]`
+
+- **Do:** A style is an optional file in `styles/`, beside `maps/` and `entities/`, laid over the map and its map files as a style sheet is over a page:
+
+  ```jsonc
+  { "style": "night", "game": "hl2", "map": "d1_trainstation_02",   // no "map": for every map
+    "sky": {}, "sun": {}, "fog": {},                                // 16, 17
+    "materials": { "plaster/plasterwall034a": "plaster/plasterwall030a" },
+    "reflections": {} }
+  ```
+
+- **Which value wins:** the installed map, then its map files, then the style `default` for every map, `default` for this map, the named style for every map, and the named style for this map. The later one wins key by key, not section by section, so a style says only what it changes. `null` takes a value back to the installed map's.
+- **Decorate:** A style for one map may also hold what a map file holds (`buildings`, `brushes`, `remove_static_props` and so on). They are added after those of the map files. In a style for every map they are an error.
+- **`default`:** Sky, sun and fog may be set only in styles; in a map file they are an error that says so. Without a `default` file, the default style is the installed map as it is. No map file sets up a sky today, so nothing of that kind has to be moved. What moves to the station's `default` style is its map-wide `reflections`, but not the lines of the TV and the window glass, which 5 turns into looks.
+- **Commands:** `map_ext reload [style]` reads the files again and shows that style, or `default` when none is named. `map_ext load <file|folder> [style]` does the same. A map change keeps the style in use. A name that no file has is an error that lists those there are, and the running map stays as it is. `map_ext status` names the style and its files. `map_ext style` prints the map's present sky, sun and fog as a style to start from, as `map_ext wall` does for a building.
+- **`materials`:** Replaces a material everywhere on the map and on what the files build. A path now, and a look of 5 or 13 once those are done.
+- **Done when:** `reload night` and then `reload` give exactly the map from before, with the same dump and lightmaps; `night` live equals `night` after a load; two styles that set different keys of one section both count; an unknown key, style or material is an error naming the file; a set without styles builds, costs and looks as before; the station's reflections look the same from `default`.
+
+### 16. The sky of a style: 2D sky, sun disc, fog
+
+- **Do:** What is drawn outside, all of it live and without a new light bake:
+
+  ```jsonc
+  "sky": "sky_day01_09_hdr",
+  "sun": { "position": [165, 35],                                   // direction and height, degrees
+           "disc": { "material": "sprites/light_glow02_add_noz", "color": [237, 218, 143], "size": 8,
+                     "glare": { "material": "...", "color": [255, 230, 180], "size": 24 } } },
+  "fog": { "color": [223, 216, 173], "start": 512, "end": 20000, "density": 1 }
+  ```
+
+- **2D sky:** The name of an installed sky (six materials, `skybox/<name>rt` and so on) or one material for all six sides. It replaces the map's `skyname`.
+- **Sun disc:** `disc` is the map's `env_sun`, with its second sprite as `glare`; `false` takes it out, and a map without one gets one. `position` moves the disc and, from 17 on, the light. `disc.position` moves the disc alone, because maps set the two apart: the station's disc stands 25 degrees high and its light comes from 35. Its colour is scaled to full strength when drawn (`sim/env_sun.rs`), so a dark colour does not dim it; `disc.brightness`, 1 by default, does (`HDRColorScale`).
+- **Fog:** the world's and, as `fog.sky`, the 3D skybox's. Without it the horizon of a new sky does not match.
+- **Shadows:** the shadows under moving things follow `position` (`shadow_control`).
+- **How:** `Suns`, fog and shadow settings are read from the entities only at map start (`sim/entities/startup.rs`, `sim/fog.rs`, `sim/shadows.rs`), and the six sky faces and sprites are loaded only then (`host/sky.rs`, `load_map_sprites`). A live swap has to carry changed values of the map's own entities, load the new textures beside the game and put them in with the rest. Core gets that as a general feature, without the word style.
+- **Rules:** The state that map logic gave these entities in play (`TurnOff`, a fog change) survives a reload that does not change them.
+- **Limit, until 17:** the light in the map stays as it was compiled, so a night sky over a sunlit street is possible. The console says so when `position` is more than 15 degrees from the light. Reflections keep showing the old sky, since the map's cubemaps are pictures made for it.
+- **Done when:** each key changes live and equals a load; the sun hides behind roofs at its new place; water and monitors show the new sky; taking the style off brings back the map's; the menu's background map is never touched; the cost of a frame does not rise.
+
+### 17. Sunlight of a style: the whole map relit
+
+- **Do:** `sun` also takes `color`, `brightness` and `spread`, and `sky_light` a colour and brightness for the light of the open sky. The light of the whole map follows them and `position`: walls, ground, static props, props and characters.
+
+  ```jsonc
+  "sun": { "position": [165, 12], "color": [255, 150, 90], "brightness": 500, "spread": 0.5 },
+  "sky_light": { "color": [90, 110, 160], "brightness": 60 }
+  ```
+
+  They are the keys of `light_environment` in its own units, so the installed map's values can be written down as they are.
+- **Cause:** The sun and the sky's light are in the lightmaps, in the light of static props and in the samples that light moving things. The bake reads both from the compiler's record (`lights::all`, `ext/bake/lights.rs`) and relights only what lies near a change (`ext/bake/relight.rs`).
+- **How:** The present way, what came before taken away and what comes now added, applied to every face, static prop and sample. The sky faces and the lamps stay as compiled. Lamps of 8 have their own layers and are not touched. Then the bounced light, as the map compiler does it.
+- **First, as a trial:** relight the station with the installed values and compare it with the installed light, then with the sun moved. Record the time and the memory. Go on only if the first looks the same in play; report to the owner if one style takes more than about a minute.
+- **Time:** It runs beside the game on the free cores, and the map changes in one step at the end, with no more than the hitch of a reload today.
+- **Kept on disk (decision D5):** the finished light of a style lies in the user's cache folder, one file for each map and style, so the second time only reads it. The files of several styles stay side by side: with `sunset` and `night` both baked, going from one to the other bakes nothing, and changing or removing one leaves the other's file alone. The file names what it was made from: the map, `sun`, `sky_light`, and whatever in the map files and the style changes the light (shapes, lamps, materials). If any of that differs, it is baked again and the new file takes the place of the old one. A new 2D sky, sun disc or fog alone keeps it, since none of them gives light.
+- **Clean-up:** at each load and reload, beside the game, files are deleted whose style or map is gone, that an older version of the bake made, or that were not used for 30 days. Above a size limit the longest unused go first. The plugin deletes only files it made, and never the one in use. `map_ext status` shows the number and size.
+- **Limits:** the sun does not move while playing; a style is one time of day. Reflections stay those of the installed map. The station's lamps burn in every style, unless they are in a circuit (8).
+- **Done when:** the installed values give the installed picture; a low sun throws long shadows in the right direction, indoors through windows too; a character is lit like the wall beside them; brush edits made in that style match it; going back to `default` restores the installed light exactly; with `sunset` and `night` baked, going back and forth bakes nothing; changing the sun of `night` twice bakes only `night` and leaves one file for it, and removing `night` deletes only its file; changing only the 2D sky bakes nothing; time, memory and cache size are recorded.
+
+### 18. Building in the 3D skybox
+
+- **Do:** Buildings, brush edits, fixtures and models in the 3D skybox with the same keys as in the map: `"in": "sky"` on a building, a `brushes` entry or a model. Coordinates and sizes are those seen from the map; the plugin makes them smaller by the scale of the map's `sky_camera` (16 on the station) and puts them there. `remove_static_props` takes props of the skybox out. It works in map files and in styles.
+- **How:** What is built there is marked as background in faces, overlays, models and entities. Today everything the plugin makes is marked as map, and carving and the overlays skip the skybox (`ext/angled.rs`, `ext/overlays.rs`). A swap clears the list of background entities for what it adds (`read_models`, `host/world_swap/build.rs`). Thickness, texture repeat and lamp reach shrink with it.
+- **Rules:** Nothing in it is solid, can be used or takes damage: doors there do not open, and glass is one pane. A map without a 3D skybox gives an error.
+- **Commands:** the `brush_*` commands take the skybox when the crosshair is on it, and say so.
+- **Not here:** the 3D skybox of another map. A map without one cannot get one, since its compiled visibility has no place for it.
+- **Done when:** a tower added to the station's skybox stands where its map coordinates say, seen from two places; it has the light and the fog of its neighbours; it is never drawn in the map itself; an added and a removed one work live and equal a load.
+
+### 19. `prompt`: an agent carries out one request with console commands
+
+- **Do:** `prompt make this wall brick and add a lamp over the door` starts a short session of an installed command line agent, which does it with console commands in the running game, answers in the console and ends. Optional: without a chosen agent the command prints how to set one up.
+- **Possible:** yes. Claude Code (`claude -p`) and OpenCode (`opencode run`) run one request without a window. Claude Code takes limits on its tools as arguments; how to limit those of OpenCode is to be tried. Codex and Antigravity were not looked at. What is needed in the game exists: `agent_rcon`, the snapshot of `say_context` (what is under the crosshair, the view, the entities), `agent_status`, and answers through `say`.
+- **How:**
+  1. `prompt` takes the same snapshot as `say_context`, so "this" and "here" mean what the player looks at.
+  2. It starts the agent beside the game with a short fixed instruction, the folder of the snapshot and the list of commands. The text is passed as one argument, never through a shell.
+  3. The agent has one tool: a helper that sends a console command and returns its answer. It reads the answer and corrects its own mistakes.
+  4. The status line shows that it works, and its last answer comes as `say`.
+- **Commands:** `prompt <text>`, `prompt_cancel`, and `prompt_agent <none|claude|opencode>` (stored, `none` by default). One at a time; closing the game ends it. Limits on time (two minutes) and on the number of commands are settings.
+- **What it may run:** every console command, cheats such as weapons and spawning included (decision D4), but for a short list kept in one table in `hl2-debug`: `quit`, `exec`, `bind`, `alias`, anything about RCON, and `prompt` itself. These end the game, outlast the request or get around the list. A cheat still needs `sv_cheats 1`, which the agent may set and then says so. It has no access to files, the shell or the web.
+- **Who may start it:** only a person at the local console or a key they bound. From RCON, a config file or map logic it is refused, since it starts a program that costs money.
+- **Undo:** the answer says how many `brush_undo` steps take the changes back.
+- **Skill:** a separate `hl2-prompt`, not a part of `hl2-session`. That one is a long conversation that the agent leads and may change the code; this one is set up once and then runs without it. The skill finds the installed agents, tries one harmless request, sets `prompt_agent` and explains the limits. The fixed instruction and the list of commands lie beside it, and `hl2-session` links to them for the commands both use.
+- **Rules:** Sign-in stays with the agent's own program; no key is stored or logged. README names the agents as optional programs. The skill and the command say that the text and the snapshot, picture included, go to the agent's provider.
+- **Done when:** on the station the request above works from the console and from a bound key; text with quotes, `;` and `$(...)` arrives as text; a command that is not allowed is refused and the agent is told; `prompt_cancel`, the time limit and closing the game leave no process behind; without an agent the game starts, runs and costs as before; Windows is tried or marked **not tested**.
+
 ## Decisions (owner, 2026-12-22)
 
 | ID | Decision |
@@ -168,6 +263,8 @@ Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 | D1 | Core's table of reflection strengths becomes a table of material looks. |
 | D2 | A leaf with a painted handle gets no other one by default. Everywhere else the handle sits in the middle of the edge. |
 | D3 | Lamps that can go out (in a circuit, breakable or flickering) give no bounced light, as the map compiler does it. Their rooms are darker than now. |
+| D4 | `prompt` may run every console command, other cheats included, without a setting. |
+| D5 | The finished light of every style is kept on disk, several side by side. One is baked again when its style changes and deleted when that is removed or long unused. |
 
 ## Left out on purpose
 
@@ -192,3 +289,8 @@ Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 | Tint, gloss, opacity and self-illumination on materials | 5; models 13 |
 | Reusable window templates | 6 |
 | Handles and knobs | 7 |
+| Custom map styles, `reload` with a style, sky setup in the default style | 15 |
+| Sun position, colour, brightness and sprite | 16 (what is seen), 17 (the light) |
+| 2D skybox as a material | 16 |
+| 3D skybox customised like the map | 18 |
+| `prompt` command and its setup skill | 19 |

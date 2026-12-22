@@ -184,7 +184,7 @@ fn a_window_follows_its_wall_in_convex_pieces_inside_it() {
         let middle = wall.stand(area(), filling).unwrap();
         let mut world = World::default();
         let on = (wall.facing, &middle);
-        let cells = arch::build(&mut world, on, area(), &arch, &panel, None);
+        let cells = arch::build(&mut world, on, area(), &arch, &panel);
         assert_eq!(cells.len(), 9);
         let within = |p: Vec3| {
             let (place, across) = (flat(wall.facing, p), p[wall.facing.axis]);

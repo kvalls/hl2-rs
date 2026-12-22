@@ -290,7 +290,7 @@ fn vertices_of(planes: &[Plane]) -> Vec<Vec3> {
     brush_vertices(&brush)
 }
 
-pub(super) fn brush_vertices(brush: &Brush) -> Vec<Vec3> {
+pub(crate) fn brush_vertices(brush: &Brush) -> Vec<Vec3> {
     let mut points = Vec::new();
     for i in 0..brush.planes.len() {
         points.extend(polygon::side(brush, i));
@@ -309,7 +309,7 @@ fn heights(points: &[Vec3], plane: &Plane) -> (f32, f32) {
     (lo, hi)
 }
 
-pub(super) fn bounds_of(points: &[Vec3]) -> Aabb {
+pub(crate) fn bounds_of(points: &[Vec3]) -> Aabb {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
     for &p in points {

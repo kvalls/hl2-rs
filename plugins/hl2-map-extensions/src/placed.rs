@@ -18,9 +18,6 @@ pub(crate) struct Frame {
     pub(crate) facing: Facing,
     /// Where the middle of what is placed stands across the wall, halfway along the opening.
     pub(crate) depth_mid: f32,
-    /// From where to where across the wall the trim under an arch goes, if not only as deep as
-    /// the frame.
-    pub(crate) band: Option<(f32, f32)>,
     /// The sign of the way into the room that lists the opening: `facing`'s between rooms,
     /// the other one on a facade.
     pub(crate) inward: f32,
@@ -37,7 +34,6 @@ impl Frame {
         Self {
             facing,
             depth_mid: slot.middle.at((min + max) / 2.),
-            band: None,
             inward: -facing.sign,
             front: facing,
         }
@@ -110,7 +106,7 @@ pub(crate) fn place_opening(
             && let Some(panel) = catalog.panel(&arch.panel)
         {
             let on = (frame.facing, &slot.middle);
-            let cells = crate::arch::build(world, on, slot.hole().rect, arch, panel, frame.band);
+            let cells = crate::arch::build(world, on, slot.hole().rect, arch, panel);
             for (n, cell) in cells.iter().enumerate() {
                 add_cell(
                     glass,

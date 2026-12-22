@@ -103,8 +103,14 @@ Flat, bent and slanted walls and any mix are one case.
 - `profile_of` makes a facade's front the outline of a room of an earlier
   building, taken through both poses. The later building must open the wall,
   since the earlier one would build it closed again.
-- Doors between rooms stay flat boxes until their own task in
-  docs/map-extensions-backlog.md.
+- A door between two rooms has the wall of each for its two lines
+  (`building/doors.rs`). The gap that counts (0 to 32) is the one at the door, as
+  round rooms may stand closer elsewhere. Where a wall bends, the space between
+  the two rooms' slabs around the hole is filled, so nothing hollow is behind its
+  sides, and neither room's slab reaches into the other room.
+- Stair and ladder holes are holes in a wall that faces up. Steps outside a bent
+  facade are filled from their outer side to its front; each side stays one face.
+- A sliding leaf is checked where it stands open, against the whole wall.
 
 Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants
 at load time into the existing typed catalog. Keep single descriptors working,

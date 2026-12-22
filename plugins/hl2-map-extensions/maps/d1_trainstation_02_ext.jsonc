@@ -434,6 +434,9 @@
     where a corridor opens into a round room.
     The room behind an opening may have an "outline". The sides of the hole then reach its wall
     wherever that is, and "thickness" does not move the room.
+    An opening between two rooms does the same, whichever of them have an outline. They may be up
+    to 32 apart where it is. A door is flat, so a curved wall needs room for all of it: an error
+    says how much is missing. A sliding door may not come out of the curve when it is open.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     passage            72 x 104    any size, open without a door
@@ -488,6 +491,7 @@
                  "steps"    none; how many there are with the landing, whatever "height" says (none over 18 high)
                  "depth"    12; of each step
                  "landing"  64; the length of the top one, centred on the opening
+    Where the facade bends, the steps end on it.
     A sliding door needs wall beside it, on the side it slides to, that hides the whole leaf.
     Glass and windows break; "ent_fire <name> Break" does it from the console.
 
@@ -570,7 +574,7 @@
       "rooms"       none
         "room_id", "min", "max"   required
         "outline"                 optional convex list of [x,y] corners counterclockwise, spanning min to max
-                                  in building coordinates. Openings must fit the straight spans of the four named sides.
+                                  in building coordinates. Each named side is all of the outline that looks that way.
         "style"                   the storey's
         "floor", "ceiling"        { "panel": the style's, "fixtures": none }
         "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"

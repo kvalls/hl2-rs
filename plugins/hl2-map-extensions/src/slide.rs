@@ -37,8 +37,12 @@ impl Hole<'_> {
     fn shares_wall(&self, other: &Hole) -> bool {
         let out = (other.plane() - self.plane()) * self.facing.sign;
         let across = other.facing.sign != self.facing.sign;
-        let reach = if across { MAX_GAP } else { 0.5 };
-        other.facing.axis == self.facing.axis && (-0.5..=reach).contains(&out)
+        // Two round rooms side by side may each reach past the furthest place of the other.
+        let round = |h: &Hole| !h.room.outline.is_empty();
+        let past = across && !std::ptr::eq(self.room, other.room) && (round(self) || round(other));
+        let near = if past { -MAX_GAP } else { -0.5 };
+        let far = if across { MAX_GAP } else { 0.5 };
+        other.facing.axis == self.facing.axis && (near..=far).contains(&out)
     }
 }
 
@@ -52,7 +56,8 @@ pub(crate) fn check(building: &Building, catalog: &Catalog) -> Result<(), String
         turns.map_err(|e| format!("{}: {e}", hole.path))?;
         match kit.map(|k| k.motion) {
             Some(Motion::Slide(own)) => {
-                let parked = parked(hole, hole.listed.slide.unwrap_or(own));
+                let slide = hole.listed.slide.unwrap_or(own);
+                let parked = parked(hole.rect, hole.seen.facing, slide);
                 fits(hole, parked, building, &holes)
             }
             _ if hole.listed.slide.is_some() => {
@@ -125,10 +130,11 @@ fn holes<'a>(building: &'a Building, catalog: &Catalog) -> Vec<Hole<'a>> {
     holes
 }
 
-/// The rectangle of an open leaf: its opening's, one size further.
-fn parked(hole: &Hole, slide: Slide) -> Rect {
-    let size = hole.rect.max - hole.rect.min;
-    let left = Vec2::new(-hole.seen.facing.right(), 0.);
+/// The rectangle of an open leaf: its opening's, `rect` of a wall that faces `facing`, one size
+/// further.
+pub(crate) fn parked(rect: Rect, facing: Facing, slide: Slide) -> Rect {
+    let size = rect.max - rect.min;
+    let left = Vec2::new(-facing.right(), 0.);
     let by = size
         * match slide {
             Slide::Up => Vec2::Y,
@@ -137,8 +143,8 @@ fn parked(hole: &Hole, slide: Slide) -> Rect {
             Slide::Right => -left,
         };
     Rect {
-        min: hole.rect.min + by,
-        max: hole.rect.max + by,
+        min: rect.min + by,
+        max: rect.max + by,
     }
 }
 

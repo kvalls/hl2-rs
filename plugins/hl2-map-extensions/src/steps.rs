@@ -1,11 +1,14 @@
 //! Stairs along the outside of a facade, up to a door in it.
 
-use crate::format::Hand;
+use crate::angled::carve::{bounds_of, brush_vertices};
+use crate::format::{Hand, Panel};
 use crate::geometry::{Aabb, Facing, Rect};
 use crate::layout::{StairStyle, Stairs};
-use glam::Vec3;
-use hl2_map_edit::brush::{self, SIDES, Sides, Texture};
-use modkit_core::World;
+use crate::wall::sides::{Hole, Line, Wall, join};
+use glam::{Vec2, Vec3};
+use hl2_map_edit::brush::{self, SIDES, Sides, Texture, side_at, side_rect};
+use hl2_map_edit::polygon;
+use modkit_core::{Plane, Surface, World};
 
 const SOLID: u32 = 1;
 /// The highest step a player walks up.
@@ -13,12 +16,21 @@ const STEP_UP: f32 = 18.;
 /// A little more than how far from its place a map decal finds faces (5 units).
 const DECAL_REACH: f32 = 5.5;
 
+fn opposite(facing: Facing) -> Facing {
+    Facing {
+        sign: -facing.sign,
+        ..facing
+    }
+}
+
 /// The steps of one door and what their sides show.
 pub struct Flight {
     steps: Vec<Aabb>,
     sides: Sides,
     /// The way they stand out from the facade.
     out: Facing,
+    /// The line of its front, where it is not flat, and from where to where along it that goes.
+    front: Option<(Line, [f32; 2])>,
 }
 
 impl Flight {
@@ -81,6 +93,7 @@ impl Flight {
         Ok(Self {
             steps: steps.collect(),
             out,
+            front: None,
             sides: Sides {
                 materials: SIDES
                     .each_ref()
@@ -90,13 +103,131 @@ impl Flight {
         })
     }
 
+    /// The same steps, up to the front of a facade that goes from `lo` to `hi` along it.
+    pub fn against(mut self, front: &Line, (lo, hi): (f32, f32)) -> Result<Self, String> {
+        if front.is_flat() {
+            return Ok(self);
+        }
+        self.front = Some((front.clone(), [lo, hi]));
+        let along = 1 - self.out.axis;
+        for step in &self.steps {
+            let (from, to) = (step.min[along].max(lo), step.max[along].min(hi));
+            let (wall, side) = (self.wall(*step, front.clone()), side_rect(*step, self.out));
+            let part = Rect {
+                min: Vec2::new(from, side.min.y),
+                max: Vec2::new(to, side.max.y),
+            };
+            if from < to && wall.thinnest(part) <= 0. {
+                return Err("stairs: the wall comes out past their width".into());
+            }
+        }
+        Ok(self)
+    }
+
+    /// What a step fills: from its outer side back to `back`.
+    fn wall(&self, step: Aabb, back: Line) -> Wall {
+        Wall {
+            facing: self.out,
+            front: Line::flat(side_at(step, self.out)),
+            back,
+        }
+    }
+
     /// Adds the steps to the map; returns how many.
     pub fn build(&self, world: &mut World) -> usize {
         for &step in &self.steps {
-            brush::add(world, step, &self.sides, SOLID);
+            match &self.front {
+                Some((front, ends)) => self.fitted(world, step, front, *ends),
+                None => {
+                    brush::add(world, step, &self.sides, SOLID);
+                }
+            }
         }
         self.clear_decals(world);
         self.steps.len()
+    }
+
+    /// Adds a step that ends on the front: a solid for each straight piece of that, and one face
+    /// for each side of them all, to be lit as one. Past the facade's ends it keeps its box.
+    fn fitted(&self, world: &mut World, step: Aabb, front: &Line, [lo, hi]: [f32; 2]) {
+        let along = 1 - self.out.axis;
+        let side = side_rect(step, self.out);
+        let mut ends = vec![side.min.x, side.max.x];
+        ends.extend(
+            [lo, hi]
+                .iter()
+                .filter(|x| side.min.x < **x && **x < side.max.x),
+        );
+        ends.sort_by(f32::total_cmp);
+        let straight = side_at(step, opposite(self.out));
+        let mut solids = Vec::new();
+        for part in ends.windows(2) {
+            let middle = (part[0] + part[1]) / 2.;
+            let back = match (lo..=hi).contains(&middle) {
+                true => front.clone(),
+                false => Line::flat(straight),
+            };
+            let (min, max) = (side.min.with_x(part[0]), side.max.with_x(part[1]));
+            let outline = Hole::plain(min, max).outline();
+            solids.extend(self.wall(step, back).solids(&outline));
+        }
+        // Where two of them meet nothing shows, but for the end of a front that lies further
+        // back than the straight side beside it.
+        let seam = |p: &Plane| {
+            let at = p.distance * p.normal[along];
+            let inside = side.min.x + 0.01 < at && at < side.max.x - 0.01;
+            let end = if p.normal[along] < 0. { lo } else { hi };
+            let deeper = (straight - front.at(Vec2::splat(end))) * self.out.sign > 0.01;
+            let shows = (at - end).abs() < 0.01 && deeper;
+            p.normal[along].abs() > 0.999 && inside && !shows
+        };
+        for (facing, material) in SIDES.iter().zip(&self.sides.materials) {
+            let panel = Panel {
+                id: String::new(),
+                material: material.clone(),
+                thickness: 0.,
+                repeat: self.sides.texture.repeat,
+                offset: self.sides.texture.offset.into(),
+            };
+            let mut whole: Option<Surface> = None;
+            for solid in &solids {
+                for (n, p) in solid.planes.iter().enumerate() {
+                    let nearest = p.normal.abs().max_position() == facing.axis;
+                    if !nearest || p.normal[facing.axis] * facing.sign <= 0. || seam(p) {
+                        continue;
+                    }
+                    let corners = polygon::side(solid, n);
+                    let Some(face) = panel.face(&corners, p.normal, Vec3::AXES[along]) else {
+                        continue;
+                    };
+                    match &mut whole {
+                        Some(whole) => join(whole, face),
+                        None => whole = Some(face),
+                    }
+                }
+            }
+            world.surfaces.extend(whole);
+        }
+        let corners: Vec<Vec3> = solids.iter().flat_map(brush_vertices).collect();
+        let bounds = match corners.is_empty() {
+            true => step,
+            false => bounds_of(&corners),
+        };
+        let bounds = bounds.expanded(1.);
+        world.bare.push([bounds.min, bounds.max]);
+        world
+            .brush_side_materials
+            .resize(world.brushes.len(), Vec::new());
+        for solid in solids {
+            let shown = solid.planes.iter().map(|p| {
+                let looks = |f: &Facing| p.normal[f.axis] * f.sign;
+                let best =
+                    (0..SIDES.len()).max_by(|&a, &b| looks(&SIDES[a]).total_cmp(&looks(&SIDES[b])));
+                self.sides.materials[best.expect("six sides")].clone()
+            });
+            world.brush_side_materials.push(shown.collect());
+            world.brushes.push(solid);
+        }
     }
 
     /// A map decal sticks to every face within reach of its place: one on the ground under the
@@ -134,7 +265,6 @@ impl Flight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec2;
 
     /// A door 40 wide in a facade on x or y 100, its sill 64 up from a ground at 8.
     fn flight(keys: &str, out: Facing) -> Result<Flight, String> {
@@ -254,5 +384,80 @@ mod tests {
             let error = flight(keys, EAST).err().unwrap();
             assert!(error.contains(why), "{error}");
         }
+    }
+
+    /// Steps along a front that bends go up to it with no gap and not into it, each side of a
+    /// step is one face, and past the ends of the facade they keep their straight side.
+    #[test]
+    fn they_meet_a_front_that_bends() {
+        // From y 150 to 260 it is a bay: 100 at the middle, 20 less at its ends.
+        let points = [[150., 80.], [180., 97.], [225., 100.], [260., 80.]];
+        let front = Line::through(0, points.map(Vec2::from).into()).unwrap();
+        let ends = (150., 260.);
+        for keys in ["", r#", "style": "hollow", "thickness": 3"#] {
+            let f = flight(keys, EAST).unwrap();
+            let boxes = f.steps.clone();
+            let f = f.against(&front, ends).unwrap();
+            let mut world = World::default();
+            f.build(&mut world);
+            assert_eq!(world.brushes.len(), world.brush_side_materials.len());
+            let solid = |p: Vec3| {
+                let inside = |b: &modkit_core::Brush| {
+                    let mut planes = b.planes.iter();
+                    planes.all(|q| q.normal.dot(p) < q.distance)
+                };
+                world.brushes.iter().any(inside)
+            };
+            let mut seen = [0; 2];
+            for step in &boxes {
+                let z = (step.min.z + step.max.z) / 2.;
+                let long = step.max.y - step.min.y;
+                for part in [0.13f32, 0.37, 0.61, 0.89] {
+                    let y = step.min.y + long * part;
+                    let on = ends.0 < y && y < ends.1;
+                    let wall = if on { front.at(Vec2::splat(y)) } else { 100. };
+                    seen[usize::from(on)] += 1;
+                    for (x, expected) in [(-0.1, false), (0.1, true), (10., true)] {
+                        let p = Vec3::new(wall + x, y, z);
+                        assert_eq!(solid(p), expected, "{keys} {p}");
+                    }
+                    assert!(solid(Vec3::new(147.9, y, z)) && !solid(Vec3::new(148.1, y, z)));
+                }
+            }
+            assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+            // The front starts 20 further back than the straight side beside it: that end shows.
+            let ends_seen = world.surfaces.iter().filter(|s| {
+                let mut all = s.indices.as_chunks::<3>().0.iter();
+                all.any(|t| {
+                    t.iter()
+                        .all(|&i| s.vertices[i as usize].position.y == ends.0)
+                })
+            });
+            assert_eq!(ends_seen.count(), 1, "{keys}");
+            for v in world.brushes.iter().flat_map(brush_vertices) {
+                let mut bare = world.bare.iter();
+                assert!(bare.any(|[min, max]| min.cmple(v).all() && v.cmple(*max).all()));
+            }
+            let treads = world.surfaces.iter().filter(|s| s.material == "a/tread");
+            let treads: Vec<_> = treads.collect();
+            assert_eq!(treads.len(), boxes.len());
+            for (tread, step) in treads.iter().zip(&boxes) {
+                let all = tread.indices.as_chunks::<3>().0.iter();
+                let all = all.map(|t| t.map(|i| tread.vertices[i as usize].position));
+                let area: f32 = all.map(polygon::area).sum();
+                let steps = 4000u16;
+                let long = step.max.y - step.min.y;
+                let deep = (0..steps).map(|i| {
+                    let y = step.min.y + long * (f32::from(i) + 0.5) / f32::from(steps);
+                    let on = ends.0 < y && y < ends.1;
+                    148. - if on { front.at(Vec2::splat(y)) } else { 100. }
+                });
+                let whole = deep.sum::<f32>() / f32::from(steps) * long;
+                assert!((area - whole).abs() < 0.5, "{area} {whole}");
+            }
+        }
+        let far = front.moved(60.);
+        let e = flight("", EAST).unwrap().against(&far, ends).err().unwrap();
+        assert!(e.contains("comes out past their width"), "{e}");
     }
 }

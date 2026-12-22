@@ -177,7 +177,8 @@ fn facade(
         if let Some(reach) = reach {
             rounds::within(rect, reach, f.profile_of.as_deref().unwrap_or("")).map_err(error)?;
         }
-        let (plane, back) = leads_to(to, (seen.facing, face), rect, building).map_err(error)?;
+        let (plane, [back, all]) =
+            leads_to(to, (seen.facing, face), rect, building).map_err(error)?;
         if inner.is_some_and(|i: f32| (i - plane).abs() > 0.5) {
             return Err(error(format!(
                 "the wall of {to} is not in line with the other rooms'; list it on a facade of its own"
@@ -188,16 +189,19 @@ fn facade(
             front: front.clone(),
             back,
         };
+        let whole = Wall {
+            back: all,
+            ..wall.clone()
+        };
         let slot = slot((kit, rect), opening, (wall, face), catalog).map_err(error)?;
+        slides_inside(&slot, &whole, catalog).map_err(error)?;
         placed.push(PlacedOpening {
             to: Some(to.to_owned()),
             ..slot
         });
         inner = Some(plane);
-        if let Some(s) = &opening.stairs {
-            let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
-            stairs.push(flight.map_err(error)?);
-        }
+        let flight = flight(opening, (seen.facing, face, rect), (f, &front, area));
+        stairs.extend(flight.map_err(error)?);
     }
     let face = match faces.into_iter().reduce(f32::max) {
         Some(furthest) => furthest * seen.facing.sign,
@@ -223,6 +227,19 @@ fn facade(
     })
 }
 
+/// The stairs up to an opening over `rect` of a facade, whose face there is the plane at `face`.
+fn flight(
+    opening: &WallOpening,
+    (facing, face, rect): (Facing, f32, Rect),
+    (f, front, area): (&layout::Facade, &Line, Rect),
+) -> Result<Option<Flight>, String> {
+    let Some(stairs) = &opening.stairs else {
+        return Ok(None);
+    };
+    let flight = Flight::new(stairs, rect, (facing, face), f.corner[2])?;
+    flight.against(front, (area.min.x, area.max.x)).map(Some)
+}
+
 /// A facade's wall as seen from the street.
 pub(crate) fn street(f: &layout::Facade) -> Result<Front, String> {
     let facing = match f.facing.rem_euclid(360.) {
@@ -245,13 +262,13 @@ pub(crate) fn street(f: &layout::Facade) -> Result<Front, String> {
 }
 
 /// The plane that the wall of room `to` behind `rect` of a facade reaches up to, and the line of
-/// that wall, which must hold `rect` whole.
+/// that wall there, which must hold `rect` whole, and all along it.
 fn leads_to(
     to: &str,
     (facing, face): (Facing, f32),
     rect: Rect,
     building: &layout::Building,
-) -> Result<(f32, Line), String> {
+) -> Result<(f32, [Line; 2]), String> {
     let (storey, room) = room_named(to, building).ok_or(format!("unknown room {to}"))?;
     let plane = match facing.sign > 0. {
         true => room.max[facing.axis],
@@ -269,29 +286,7 @@ fn leads_to(
     if rect.min.cmplt(low).any() || rect.max.cmpgt(high).any() {
         return Err(format!("it reaches out of the wall of {to}"));
     }
-    if on_straight(room, (facing, plane), rect).is_ok() {
-        return Ok((plane, Line::flat(plane)));
-    }
-    let (line, reach) = rounds::wall(&rounds::corners(room), facing)?;
-    rounds::within(rect, reach, to)?;
-    Ok((plane, line))
-}
-
-/// An opening stands in the flat part of a room's wall. Past it the outline turns away, and
-/// the wall there would keep a piece of the hole closed.
-fn on_straight(room: &layout::Room, (facing, at): (Facing, f32), rect: Rect) -> Result<(), String> {
-    let outline: Vec<Vec2> = room.outline.iter().copied().map(Vec2::from).collect();
-    let mut flat = rect;
-    if !crate::building::outline::span(&outline, facing, at, &mut flat) {
-        return Err(format!("{} has no straight wall there", room.id));
-    }
-    if rect.min.x < flat.min.x || rect.max.x > flat.max.x {
-        return Err(format!(
-            "it reaches past the straight part of the wall of {}, {} to {}",
-            room.id, flat.min.x, flat.max.x
-        ));
-    }
-    Ok(())
+    Ok((plane, rounds::behind(room, facing, rect)?))
 }
 
 /// The room of that id, in whichever storey it is.
@@ -496,6 +491,28 @@ fn slot(
     })
 }
 
+/// A leaf that slides along a wall that bends stays inside it, all of it (`whole`).
+fn slides_inside(slot: &PlacedOpening, whole: &Wall, catalog: &Catalog) -> Result<(), String> {
+    let leaf = slot.opening.leaf.as_deref().and_then(|l| catalog.leaf(l));
+    let Some((leaf, Motion::Slide(own))) = leaf.map(|l| (l, l.motion)) else {
+        return Ok(());
+    };
+    if whole.is_flat() {
+        return Ok(());
+    }
+    let slide = slot.choices.slide.unwrap_or(own);
+    let parked = crate::slide::parked(slot.hole().rect, whole.facing, slide);
+    let open = Filling {
+        from: slot.middle.clone(),
+        depth: Some(0.),
+        half: leaf.thickness / 2.,
+    };
+    match whole.stand(parked, open) {
+        Ok(_) => Ok(()),
+        Err(_) => Err("its leaf sticks out of the wall, which bends, when it is open".to_owned()),
+    }
+}
+
 /// A room's wall on `side`, as seen from inside.
 pub(crate) fn wall_seen(room: &layout::Room, side: &str, floor: f32) -> Front {
     let out = Facing::parse(side).expect("a wall side");
@@ -676,47 +693,48 @@ fn lower_opening(
     let to = to.ok_or("it needs `to`, the room behind it; a street door goes on a facade")?;
     let other = storey.rooms.iter().find(|r| &r.id == to);
     let other = other.ok_or(format!("unknown room {to}"))?;
-    let gap = joins(wall, other, rect)?;
     if opening.stairs.is_some() {
         return Err("stairs: only an opening of a facade can have them".to_owned());
     }
     let outward = wall.facing();
-    let axis = outward.axis;
-    let near = if outward.sign > 0. {
-        room.max[axis]
-    } else {
-        room.min[axis]
-    };
-    let far = near + outward.sign * gap;
-    on_straight(room, (outward, near), rect)?;
-    on_straight(other, (outward, far), rect)?;
-    let wall = Wall::flat(seen.facing, near, far);
+    let [wall, whole] = joins(wall, other, rect)?;
+    let near = wall
+        .front
+        .furthest((rect.min.x, rect.max.x), wall.facing.sign);
     let placed = slot((kit, rect), opening, (wall, near), catalog)?;
+    slides_inside(&placed, &whole, catalog)?;
     out.doors.push(InteriorDoor {
         path: path.to_owned(),
         rooms: [room.id.clone(), to.clone()],
         outward,
-        gap: crate::compose::prism(outward, (near.min(far), near.max(far)), rect),
         placed,
     });
     Ok(())
 }
 
-/// The room across the wall faces it within the joining gap and spans the opening; returns the
-/// gap, the wall's thickness.
-fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<f32, String> {
-    let facing = wall.facing();
-    let (axis, along) = (facing.axis, 1 - facing.axis);
-    let gap = if facing.sign > 0. {
-        other.min[axis] - wall.room.max[axis]
-    } else {
-        wall.room.min[axis] - other.max[axis]
+/// The wall between a room and the one across it, from the first to the other: that one faces it
+/// within the joining gap and spans the opening. First as it is at the opening, then all of it.
+fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<[Wall; 2], String> {
+    let out = wall.facing();
+    let facing = Facing {
+        axis: out.axis,
+        sign: -out.sign,
     };
-    let spans = other.min[along] <= rect.min.x && rect.max.x <= other.max[along];
-    if (0. ..=MAX_GAP).contains(&gap) && spans {
-        Ok(gap)
-    } else {
-        Err(format!("{} is not across this wall", other.id))
+    let along = 1 - out.axis;
+    let apart = || format!("{} is not across this wall", other.id);
+    if rect.min.x < other.min[along] || rect.max.x > other.max[along] {
+        return Err(apart());
+    }
+    let [front, front_all] = rounds::behind(wall.room, out, rect)?;
+    let [back, back_all] = rounds::behind(other, facing, rect)?;
+    let walls = [(front, back), (front_all, back_all)].map(|(front, back)| Wall {
+        facing,
+        front,
+        back,
+    });
+    match (0. ..=MAX_GAP).contains(&walls[0].thinnest(rect)) {
+        true => Ok(walls),
+        false => Err(apart()),
     }
 }
 

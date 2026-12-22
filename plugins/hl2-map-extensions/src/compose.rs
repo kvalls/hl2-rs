@@ -5,7 +5,7 @@ use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, triangle_in_rect, triangle_minus_rect};
 use crate::leaf::Leaf;
-use crate::plan::{Building, Facade, PlacedOpening};
+use crate::plan::{Building, Facade, InteriorDoor, PlacedOpening};
 use crate::wall::sides::Hole;
 use glam::Vec3;
 use modkit_core::{OpenedRegion, World};
@@ -154,7 +154,7 @@ fn passages(building: &Building) -> impl Iterator<Item = Aabb> + '_ {
         .storeys
         .iter()
         .flat_map(|s| &s.doors)
-        .map(|door| door.gap)
+        .map(|door| door.gap())
         .filter(|gap| !gap.is_empty())
 }
 
@@ -179,8 +179,9 @@ fn carve_building(
             edits += pose.carve(world, &volume).len();
         }
     }
-    for gap in passages(building) {
-        edits += pose.carve(world, &gap.brush(SOLID)).len();
+    let doors = building.storeys.iter().flat_map(|s| &s.doors);
+    for volume in doors.filter_map(InteriorDoor::volume) {
+        edits += pose.carve(world, &volume).len();
     }
     for facade in &building.facades {
         let first = world.brushes.len();

@@ -50,6 +50,24 @@ pub(super) fn wall(corners: &[Vec2], out: Facing) -> Result<(Line, Reach), Strin
     Ok((Line::through(0, points)?, reach))
 }
 
+/// The line of a room's wall on the side `out` for an opening over `rect` of it, a plane if the
+/// opening keeps to the straight side in the room's furthest plane; and all of that wall's.
+pub(super) fn behind(room: &Room, out: Facing, rect: Rect) -> Result<[Line; 2], String> {
+    let plane = match out.sign > 0. {
+        true => room.max[out.axis],
+        false => room.min[out.axis],
+    };
+    let outline: Vec<Vec2> = room.outline.iter().copied().map(Vec2::from).collect();
+    let mut flat = rect;
+    let straight = crate::building::outline::span(&outline, out, plane, &mut flat);
+    let (all, reach) = wall(&corners(room), out)?;
+    if straight && flat.min.x <= rect.min.x && rect.max.x <= flat.max.x {
+        return Ok([Line::flat(plane), all]);
+    }
+    within(rect, reach, &room.id)?;
+    Ok([all.clone(), all])
+}
+
 /// An opening stands in that wall whole.
 pub(super) fn within(rect: Rect, reach: Reach, room: &str) -> Result<(), String> {
     if rect.min.y < reach.min.y - NEAR || rect.max.y > reach.max.y + NEAR {
