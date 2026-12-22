@@ -220,6 +220,7 @@ pub fn prepare_npcs(
     vfs: &Vfs,
     map: &str,
     revision: u32,
+    scene: &crate::entities::Scene,
 ) -> crate::npc::Controller {
     let graph = load_graph(world, vfs, map, revision);
     let restrictions = graph
@@ -250,7 +251,8 @@ pub fn prepare_npcs(
                     .rigs
                     .get(&instance.asset_key())
                     .ok_or_else(|| anyhow::anyhow!("no rig for {}", instance.model))?;
-                let custom = custom_moves(world, actor);
+                let mut custom = custom_moves(world, actor);
+                custom.extend(scene.scene_move_sequences(world, actor));
                 let variants = locomotion_variants(vfs, &instance.model, rig, &custom)?;
                 let equipment = world.entities[actor]
                     .get("additionalequipment")
@@ -550,7 +552,8 @@ mod tests {
             .get("")
             .unwrap_or_else(|| panic!("variants {keys:?}"));
         assert_eq!(v.custom_failure, None);
-        assert_eq!(v.sequence_name(MoveStyle::Custom), "walk_all_holdbroom");
+        let broom = MoveStyle::custom("walk_all_holdbroom");
+        assert_eq!(v.sequence_name(broom), "walk_all_holdbroom");
         assert!(v.required_clips().contains("walk_all_holdbroom"));
     }
     #[test]

@@ -362,7 +362,7 @@ impl Gameplay {
         scene.load_choreography(&world, vfs)?;
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();
-        let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision);
+        let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision, &scene);
         let weapons = hl2_simulation::gameplay::definitions(vfs)?;
         actors::prepare_weapons(&mut world, vfs, &weapons)?;
         let impacts = hl2_simulation::impacts::Impacts::new(vfs, &world);

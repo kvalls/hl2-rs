@@ -45,13 +45,13 @@ pub struct GoalKey {
 pub enum MoveStyle {
     Walk,
     Run,
-    /// A scripted_sequence's CINE_MOVETO_CUSTOM with m_iszCustomMove's sequence (tracks.rs).
-    Custom,
+    /// ACT_SCRIPT_CUSTOM_MOVE: a move with a named sequence (move_style.rs, tracks.rs).
+    Custom(u64),
 }
 impl MoveStyle {
     fn sequence(self) -> &'static str {
         match self {
-            Self::Walk | Self::Custom => "walk_all",
+            Self::Walk | Self::Custom(_) => "walk_all",
             Self::Run => "run_all",
         }
     }
@@ -59,7 +59,7 @@ impl MoveStyle {
         match self {
             Self::Walk => "ACT_WALK",
             Self::Run => "ACT_RUN",
-            Self::Custom => "ACT_SCRIPT_CUSTOM_MOVE",
+            Self::Custom(_) => "ACT_SCRIPT_CUSTOM_MOVE",
         }
     }
 }
@@ -1882,7 +1882,7 @@ pub(crate) mod tests {
             super::tracks::validate_forward_track(&sideways),
             Err(GoalBlockReason::UnsupportedLocomotion(_))
         ));
-        assert!(MoveStyle::parse("crouch").is_err());
+        assert!(MoveStyle::parse("CrouchWalk").is_err());
         assert_eq!(MoveStyle::parse("RUN").unwrap(), MoveStyle::Run);
         assert_eq!(
             normal_human(1., 18., 1.).unwrap().hull.maxs,

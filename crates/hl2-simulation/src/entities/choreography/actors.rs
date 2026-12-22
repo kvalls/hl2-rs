@@ -3,8 +3,10 @@
 //! event looks its actor up again while there is none, or once the one found has died (SDK
 //! sceneentity.cpp CSceneEntity::FindNamedActor).
 use super::super::{glob, resolve_target_slot, scene_actor_class, Scene};
+use crate::npc::MoveStyle;
 use modkit_core::World;
-use source_assets::scenes::{ChoreoScene, Event};
+use source_assets::scenes::{ChoreoScene, Event, EventType};
+use std::collections::BTreeSet;
 
 impl Scene {
     /// The actor of an event about to start, kept for the scene's later events; none when
@@ -23,6 +25,29 @@ impl Scene {
             let started_by = actors[actor].unwrap_or(usize::MAX);
             actors[actor] = self.scene_actor(world, scene, &data.actors[actor].name, started_by);
         }
+    }
+
+    /// The sequences this map's scenes may move `actor` with (a MOVETO style that is no
+    /// activity), to load their root motion before the scenes run.
+    pub(crate) fn scene_move_sequences(&self, world: &World, actor: usize) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for (&id, scene) in &self.choreography {
+            for event in &scene.data.events {
+                let style = event.parameters[1].split_whitespace().next().unwrap_or("");
+                if event.kind == EventType::MoveTo
+                    && event.active()
+                    && matches!(MoveStyle::parse(style), Ok(MoveStyle::Custom(_)))
+                    && event.actor.is_some_and(|a| {
+                        let name = &scene.data.actors[a].name;
+                        self.scene_actor_candidates(world, id, name)
+                            .contains(&actor)
+                    })
+                {
+                    names.insert(style.to_owned());
+                }
+            }
+        }
+        names
     }
 
     /// Every actor-class entity a scene actor name can resolve to, including killed and

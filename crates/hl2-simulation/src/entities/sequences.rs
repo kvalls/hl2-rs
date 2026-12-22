@@ -409,7 +409,9 @@ impl Scene {
                         target_feet: script.origin(),
                         style: match movement {
                             2 => crate::npc::MoveStyle::Run,
-                            3 if !custom_move_walks(script) => crate::npc::MoveStyle::Custom,
+                            3 if !custom_move_walks(script) => crate::npc::MoveStyle::custom(
+                                script.get("m_iszCustomMove").unwrap_or(""),
+                            ),
                             _ => crate::npc::MoveStyle::Walk,
                         },
                         event_distance: 0.,

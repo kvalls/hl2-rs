@@ -1,7 +1,7 @@
-//! Locomotion root-motion tracks: the forward-track check and a scripted custom move's
-//! track (SDK ai_basenpc_schedule.cpp StartScriptMoveToTargetTask: CINE_MOVETO_CUSTOM
-//! moves with GetScriptCustomMoveActivity, ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove
-//! names a sequence, and GetScriptCustomMoveSequence plays that sequence).
+//! Locomotion root-motion tracks: the forward-track check and the custom moves' tracks (SDK
+//! ai_basenpc_schedule.cpp: CINE_MOVETO_CUSTOM and a scene MOVETO move with
+//! ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove or the event's style names a sequence, and
+//! GetScriptCustomMoveSequence plays that sequence).
 use super::{GoalBlockReason, Locomotion, MoveStyle};
 use glam::Vec3;
 use modkit_core::animation::RootMotion;
@@ -32,14 +32,15 @@ pub(super) fn checked_track(
 }
 
 impl Locomotion {
-    /// The custom move's sequence and its central forward track, read at actor setup
+    /// One custom move's sequence and its central forward track, read at actor setup
     /// (d1_trainstation_01's vort_sweepy: Walk_all_HoldBroom). A missing or unusable
     /// sequence is kept as the failure and the custom move walks.
     pub fn set_custom(&mut self, name: &str, sequences: &BTreeMap<String, MotionSequence>) {
         match checked_track(sequences, name, None) {
             Ok(track) => {
-                self.names.insert(MoveStyle::Custom, name.to_lowercase()); // rig clips use lower case
-                self.tracks.insert(MoveStyle::Custom, track);
+                let style = MoveStyle::custom(name);
+                self.names.insert(style, name.to_lowercase()); // rig clips use lower case
+                self.tracks.insert(style, track);
             }
             Err(reason) => {
                 self.custom_failure = Some(reason);
@@ -48,7 +49,7 @@ impl Locomotion {
     }
     /// The style that moves: a custom move without its own track walks.
     pub(super) fn resolved(&self, style: MoveStyle) -> MoveStyle {
-        if style == MoveStyle::Custom && !self.tracks.contains_key(&MoveStyle::Custom) {
+        if matches!(style, MoveStyle::Custom(_)) && !self.tracks.contains_key(&style) {
             MoveStyle::Walk
         } else {
             style
@@ -138,24 +139,30 @@ mod tests {
         let mut l = Locomotion::default();
         l.tracks
             .insert(MoveStyle::Walk, sequence(1, 80.).blends[0].clone());
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Walk);
-        assert_eq!(l.played_name(MoveStyle::Custom, false), "walk_all");
+        let broom = MoveStyle::custom("walk_all_HoldBroom");
+        assert_eq!(l.resolved(broom), MoveStyle::Walk);
+        assert_eq!(l.played_name(broom, false), "walk_all");
         let sequences = BTreeMap::from([
             ("walk_all_holdbroom".to_owned(), sequence(1, 40.)),
+            ("walk_all_moderate".to_owned(), sequence(1, 60.)),
             ("broom_once".to_owned(), sequence(0, 40.)),
         ]);
         // Not looping: kept as the failure; the custom move walks.
         l.set_custom("broom_once", &sequences);
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Walk);
+        assert_eq!(l.resolved(broom), MoveStyle::Walk);
         assert!(l.custom_failure.is_some());
         l.set_custom("Walk_all_HoldBroom", &sequences);
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Custom);
-        assert_eq!(
-            l.played_name(MoveStyle::Custom, false),
-            "walk_all_holdbroom"
-        );
+        assert_eq!(l.resolved(broom), broom);
+        assert_eq!(l.played_name(broom, false), "walk_all_holdbroom");
         assert!(l.required_clips().contains("walk_all_holdbroom"));
-        assert_eq!(l.track(MoveStyle::Custom).unwrap().records[0].v0, 40.);
+        assert_eq!(l.track(broom).unwrap().records[0].v0, 40.);
+        // An actor may have several (d3_breen_01's Breen); a scene names one as its style.
+        l.set_custom("Walk_all_moderate", &sequences);
+        let moderate = MoveStyle::parse("Walk_All_Moderate Close_Distance_Once").unwrap();
+        assert_eq!(l.played_name(moderate, false), "walk_all_moderate");
+        assert_eq!(l.played_name(broom, false), "walk_all_holdbroom");
+        assert_eq!(MoveStyle::parse("Run"), Ok(MoveStyle::Run));
+        assert!(MoveStyle::parse("CrouchWalk").is_err());
         // The walk and run are untouched.
         assert_eq!(l.resolved(MoveStyle::Walk), MoveStyle::Walk);
     }

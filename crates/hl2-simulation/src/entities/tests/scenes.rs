@@ -834,3 +834,41 @@ fn a_scene_finds_an_actor_created_after_its_start_and_skips_a_dead_one() {
         .collect();
     assert_eq!(fired, [("second", 1)]);
 }
+
+#[test]
+fn a_scene_move_may_name_a_sequence_as_its_style() {
+    let world = World {
+        entities: vec![
+            entity("logic_choreographed_scene", "scene", &[]),
+            entity("npc_alyx", "alyx", &[]),
+            entity("info_target", "mark", &[("origin", "100 0 0")]),
+        ],
+        ..World::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut data = Arc::unwrap_or_clone(choreography(&[
+        (EventType::MoveTo, 0.1, "mark"),
+        (EventType::StopPoint, 5., "noaction"),
+    ]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "Alyx".into(),
+        active: true,
+        channels: Vec::new(),
+    });
+    data.events[0].actor = Some(0);
+    data.events[0].parameters[1] = "Walk_all_moderate".into();
+    scene.install_choreography(0, Arc::new(data));
+    // Its root motion is loaded with the map, for the actors the name can stand for.
+    let loaded = scene.scene_move_sequences(&world, 1);
+    assert_eq!(loaded, ["Walk_all_moderate".to_owned()].into());
+    assert!(scene.scene_move_sequences(&world, 2).is_empty());
+    scene.send(0, "Start", "");
+    for _ in 0..10 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let style = crate::npc::MoveStyle::custom("walk_all_moderate");
+    assert!(matches!(
+        &scene.movement_commands[..],
+        [SceneMoveCommand::Start { request, .. }] if request.style == style
+    ));
+}
