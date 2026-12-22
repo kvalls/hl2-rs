@@ -136,10 +136,10 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 - **How, in core (first, as its own commit):** The renderer draws such layers for a loaded map, but a live swap must also carry them (`take_world_data`, `host/gameplay/world_swap.rs`), renumber their pages and count a page as changed when only its layers differ (`number_pages`, `host/world_swap/build.rs`), mark their styles as used and register the named lights (`sim/entities/late.rs`), and compose every new or changed page at the present style values (`host/rendering/lightstyles.rs`). `logic_relay` joins the classes a swap can add (`LIVE`, `host/world_swap/entities.rs:8`).
 - **How, in the plugin (second):** One list says which parts a lamp has and which input turns each on and off; 9, 11 and 12 use it. Bake each circuit into its own lightmap layer, as compiled maps have them. Its lamps stay out of the baked light of props (`Gather::model`, `ext/bake.rs`), and their `light_dynamic` lights those props instead (no `_baked`). Faces that already have layers are skipped when relit (`faces`, `ext/bake/relight.rs`); an edit beside a circuit lamp must relight them too, with the circuit lamps of the files lit before, which `lights::all` (`ext/bake/lights.rs`) leaves out.
 - **Keep in step:** Parts that a swap adds start in the file's state, and `light_dynamic` always starts lit. So after a load and after a swap the plugin sends each circuit's state to all its parts: the state before the swap, or `on` for a new circuit.
-- **Limits, as in Source:** 32 switchable styles in a map and three on one face. A lamp that does not fit is reported by name.
+- **Limits (decision D6):** none of Source's. A map may have as many layers as it needs, and a face as many as reach it; the compiled map's own styles keep their numbers. The file format's three on a face and 32 in a map are for compiled maps only. `map_ext status` shows the count and the memory. The layers are made, counted and switched by this plugin. Core already keeps a list of them for each face and only needs a wider number for a layer than its present byte (256 in a map), which is a change of its own.
 - **Not here:** lamps without a circuit stay as they are, bounced light included (decision D3 is about those that can go out).
 - **Known limit:** the bake ignores doors, open or closed, as the map compiler does. D3 takes away the bounced light behind a closed door, but not the direct light. 20 does both.
-- **Leave room for 20:** how strong a layer shines is one number per layer, worked out in one place, and the count of layers on a face is a limit of the file format, not of the renderer. 20 multiplies a lamp's number by how far a door is open and needs more than three layers on some faces.
+- **Leave room for 20:** how strong a layer shines is one number per layer, worked out in one place. 20 multiplies a lamp's number by how far a door is open.
 - **Done when:** with the circuit off, the room and its props equal a bake without that lamp and the lamp shows its unlit model, live and after a load; the same holds for a circuit that starts off, and for a lamp added to a circuit that was switched in play; a map file without circuits gives the same lightmaps as before; the bake time with two circuits and the cost of one switch are recorded.
 
 ### 9. Lamps that break
@@ -267,7 +267,7 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 - **Bounced light:** it adds up too, so the lamps of a circuit could keep theirs in their own layer. D3 took it away because it went through closed doors. Ask the owner again when this works.
 - **Props and characters** stand in the same light as the walls: the samples they take it from get the same layers.
 - **Which doors:** those a map file adds that let no light through. An open window changes nothing, as its glass lets light through when closed. The doors of the installed map come later, if at all: their light was compiled as if they were not there.
-- **Not as in Source:** its compiler ignores doors and allows three layers on a face. A map without such doors costs nothing more and looks as before.
+- **Not as in Source:** its compiler ignores doors, and its three layers on a face do not hold here (D6). A map without such doors costs nothing more and looks as before.
 - **Approximate:** a half open door dims the whole patch of light and does not narrow it.
 - **First, as a trial:** two rooms, one lamp and one door. Record the bake time, the memory, and the time of the frames while the door moves. Go on only if a moving door causes no visible hitch.
 - **Done when:** behind a closed door the room equals a bake without that lamp, and with the door open one without the door; two lamps and two doors in any state equal a full bake of that state, but for light through both doors; a character in the doorway follows the walls; it holds live, after a load and after a saved game; the numbers of the trial are recorded for the station.
@@ -281,6 +281,7 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 | D3 | Lamps that can go out (in a circuit, breakable or flickering) give no bounced light, as the map compiler does it. Their rooms are darker than now. |
 | D4 | `prompt` may run every console command, other cheats included, without a setting. |
 | D5 | The finished light of every style is kept on disk, several side by side. One is baked again when its style changes and deleted when that is removed or long unused. |
+| D6 | The number of light layers is not held to Source's limits: a live map editor is beyond retail anyway. |
 
 ## Left out on purpose
 
