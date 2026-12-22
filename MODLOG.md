@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-22 — Task list for the next map extension work
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code subagents (model not recorded) for reading and review.
+- Changed — docs/map-extensions-backlog.md: 14 tasks from the owner's request
+  about shared fixtures, curved openings, lamps, materials, windows and
+  handles, with causes, order, checks and the owner's three decisions. A new row for
+  brush buttons in docs/retail-differences.md. No code.
+- Why — The request had five items that overlapped: windows were in three of
+  them, reflections in two and lamp light in two.
+- Tested how — macOS. The causes were read in the code, and two review rounds
+  tried to refute the list. A hidden packaged game aimed Use at the suit case
+  button of d1_trainstation_05 from four sides with an I/O trace.
+- Result — The button fires no output. `func_button` has no collision shape,
+  so the use ray cannot reach it. The installed campaign has 74 in 21 maps.
+- Still **not tested** — Everything else in the list comes from reading.
+- Next — Task 1, or task 10 for the buttons alone.
+
 ## 2026-12-22 — A removed brush door comes back live
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).

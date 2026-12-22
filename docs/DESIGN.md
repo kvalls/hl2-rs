@@ -6,6 +6,9 @@ load and check a late-added pane separately. Preserve explicit baked cubes.
 
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
+The next tasks, their order and the owner's decisions on them are in
+[map-extensions-backlog.md](map-extensions-backlog.md) (2026-12-22).
+
 Diagonal entry. Keep the street threshold and double doors in place. Split
 the ascent at the arched rooms' floor. Use one doorway volume for the room
 shells and the original solid between them. Test the stair walk, sweep a
