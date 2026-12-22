@@ -292,7 +292,7 @@ fn turned(own: Aabb, entity: &Entity, origin: Vec3) -> (Brush, Aabb) {
 }
 
 /// What a press sends, and the relays that a push button has for the way back. These wait for
-/// its `delay`; a press on any button of the circuit starts that anew.
+/// its `delay`; a press on any switch of the circuit ends that wait.
 fn wire(
     controls: &str,
     circuits: &BTreeMap<String, Circuit>,
@@ -302,14 +302,16 @@ fn wire(
     for name in controls.split(' ') {
         let on = circuits.get(name).is_none_or(|circuit| circuit.on);
         let relay = |on| circuits::relay_name(name, on);
+        // No circuit has this sign in its name, so the pattern finds no relay of another.
+        let waits = format!("{name}~back_");
+        outputs.push(format!("{waits}*,CancelPending,,0,-1"));
         let Some(delay) = delay else {
             // The one that would change nothing is disabled.
             outputs.extend([true, false].map(|on| format!("{},Trigger,,0,-1", relay(on))));
             continue;
         };
-        let back = format!("{name}_back_{button}");
+        let back = format!("{waits}{button}");
         outputs.extend([
-            format!("{name}_back_*,CancelPending,,0,-1"),
             format!("{},Trigger,,0,-1", relay(!on)),
             format!("{back},Trigger,,0,-1"),
         ]);

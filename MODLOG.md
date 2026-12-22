@@ -15,12 +15,15 @@
   on, one of them broken, and of a circuit that starts off; then the
   settings, a lock, removal and return, all live. A push button pressed
   twice, and a reload while it was pressed, by the brightness of the room.
+  The same Use presses on switches that were added live.
 - Result — All pass. A review found six faults; five are fixed: a switch in
   a turned building or on a model at an angle had a box that was not turned,
   the first of two push buttons to come out ended the light of both, a
   reload lost the way back, `"switch": false` was refused on some fixtures,
   and a missing model gave an unseen solid cube. A changed setting no longer
   bakes the light again: 0.3 s in place of 13.6 s, 4 ms of it in the game.
+  A press of a toggle ends the wait of a push button of its circuit, and a
+  circuit named `hall_back` is no longer taken for that wait of `hall`.
 - Still broken or not tested — The rocker does not move. After a live change
   of a circuit's `on`, the first press of a push button may change nothing.
   Sounds by ear, Windows, interactive play and saved games **not tested**.

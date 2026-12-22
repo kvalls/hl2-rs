@@ -153,7 +153,7 @@ Tasks 13, 14, 17, 18 and 19 can start now, in any order. Number 10 was the retai
   ```
 
 - `switch.wall` and `button.wall` are fixtures made of boxes in `kit/switches.json`. Any fixture with a shape becomes one with `"switch": true` or its settings; the place overrides single settings of the descriptor. Refused: a loose prop, a lamp with `health` (the button would take its damage), and a switch without `controls`.
-- `ext/switches.rs` puts an undrawn `func_button` around the fixture (its shape and one unit). `toggle` triggers both relays of each circuit, and the disabled one does nothing, so all switches of a circuit stay in step. `push` triggers the relay away from the circuit's start and a relay `<circuit>_back_<button>`, which triggers the way back after `delay`; each press of a push button cancels the ones that wait, so the last press counts, and a live reload does not lose them.
+- `ext/switches.rs` puts an undrawn `func_button` around the fixture (its shape and one unit). `toggle` triggers both relays of each circuit, and the disabled one does nothing, so all switches of a circuit stay in step. `push` triggers the relay away from the circuit's start and a relay `<circuit>~back_<button>`, which triggers the way back after `delay`; each press of a switch cancels the ones that wait, so the last press counts, and a live reload does not lose them.
 - **Core:** a live swap adds and removes a `func_button`, with its sounds.
 - "Wired" means linked to its lamps; no cable is drawn. The rocker does not move. After a live change of a circuit's `on` the lamps stay as they were, so the first press of a push button may change nothing.
 

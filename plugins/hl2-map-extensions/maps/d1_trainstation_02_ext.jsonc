@@ -563,10 +563,10 @@
       "controls" none; of a switch: ["hall", ...], the circuits it switches. A circuit may have several switches
       "switch"   none; true, or { "mode": "toggle", "delay": 0.5, "sound": 14, "locked": false } makes any of these a
                  switch that the Use key presses: not a loose prop, nor a lamp with "health". "mode" "toggle"
-                 switches over with each press; "push" switches for "delay" seconds from the last press of any push
-                 button of the circuit, then back to how the circuit starts. "delay" of a "toggle" is how soon it can be pressed again. "sound" is the number of an
-                 installed Buttons.snd<n>, false for none: 14 a light switch, 9 a button, 21 a lever. "locked" only
-                 makes a sound, until "ent_fire <building_id>_<fixture>_<n>_button Unlock"
+                 switches over with each press; "push" switches for "delay" seconds, then back to how the circuit
+                 starts, unless a switch of the circuit is pressed before that. "delay" of a "toggle" is how soon
+                 it can be pressed again. "sound" is the number of an installed Buttons.snd<n>, false for none:
+                 14 a light switch, 9 a button, 21 a lever. "locked" only makes a sound, until "ent_fire <building_id>_<fixture>_<n>_button Unlock"
                  "controls" and "switch" may also be in its descriptor; "switch": false here is none
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)

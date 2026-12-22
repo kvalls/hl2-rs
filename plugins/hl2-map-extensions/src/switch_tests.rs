@@ -60,18 +60,26 @@ fn a_switch_triggers_both_relays_of_each_circuit_and_a_push_button_goes_back() {
     assert_eq!(switch.get("spawnflags"), Some("1025"));
     let sent = ["hall_on", "hall_off", "cellar_on", "cellar_off"];
     let sent = sent.map(|relay| format!("{relay},Trigger,,0,-1"));
-    assert_eq!(outputs(switch, "OnPressed"), sent);
+    // `~` is in no circuit's name, so no circuit cancels what waits for another.
+    let cancel = |circuit: &str| format!("{circuit}~back_*,CancelPending,,0,-1");
+    let all = [
+        &[cancel("hall")],
+        &sent[..2],
+        &[cancel("cellar")],
+        &sent[2..],
+    ];
+    assert_eq!(outputs(switch, "OnPressed"), all.concat());
+    assert!(crate::circuits::check_name("hall~back").is_err());
     assert!(outputs(switch, "OnOut").is_empty());
     let [hall_on, hall_off, cellar_on, _] = &sent;
-    let back = |circuit: &str| format!("{circuit}_back_b_button.wall_1_button,Trigger,,0,-1");
-    let cancel = |circuit: &str| format!("{circuit}_back_*,CancelPending,,0,-1");
+    let back = |circuit: &str| format!("{circuit}~back_b_button.wall_1_button,Trigger,,0,-1");
     let pressed = [
         [cancel("cellar"), cellar_on.clone(), back("cellar")],
         [cancel("hall"), hall_off.clone(), back("hall")],
     ];
     assert_eq!(outputs(push, "OnPressed"), pressed.concat());
     assert_eq!(push.get("wait"), Some("0.5"));
-    let name = Some("hall_back_b_button.wall_1_button");
+    let name = Some("hall~back_b_button.wall_1_button");
     let mut all = world.entities.iter();
     let back = all.find(|e| e.get("targetname") == name).unwrap();
     assert_eq!(outputs(back, "OnTrigger"), [hall_on.replace(",0,", ",20,")]);
