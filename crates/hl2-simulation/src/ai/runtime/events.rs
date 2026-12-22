@@ -37,7 +37,7 @@ impl AiRuntime {
     ) {
         let actor = self.actors.get_mut(&id).expect("actor");
         if actor.npc.state != NpcState::Script {
-            actor.npc.state = NpcState::Script;
+            actor.npc.set_state(NpcState::Script);
             actor.npc.schedule = None;
         }
         if let Some(key) = actor.goal.take() {

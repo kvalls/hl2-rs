@@ -1,7 +1,7 @@
 //! The AI think loop in the NPC stage (CAI_BaseNPC::NPCThink every 0.1 s): per-NPC
 //! GatherConditions (sight of the player and hated NPCs, hearing, enemy memory and
-//! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY), SelectIdealState and
-//! MaintainSchedule through the class behavior. Switched by `enabled` (the host's
+//! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY) and MaintainSchedule (with
+//! SelectIdealState) through the class behavior. Switched by `enabled` (the host's
 //! `ai_enable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
@@ -25,7 +25,7 @@ use super::police::{PoliceGoal, Policing};
 use super::relationships::{classify, Class, Disposition, Relationships};
 use super::schedule::{self, AiNpc, Behavior, Context, Schedules};
 use super::senses::{self, SightWorld, SoundEnt, Viewer};
-use super::state::{select_ideal_state, NpcState, StateInputs};
+use super::state::NpcState;
 use super::zombie::{self, Zombie};
 use crate::{
     entities::Scene,
@@ -1139,6 +1139,7 @@ impl AiRuntime {
             weapon_range,
             weapon_burst,
             best_sound_volume: 0.,
+            best_sound_alarms: false,
             // m_flDistTooFar (SF_NPC_LONG_RANGE is not read yet).
             dist_too_far: 1024.,
             enemy_sees_me: self.enemy_sees(id, scene, player),
@@ -1401,7 +1402,7 @@ impl AiRuntime {
         // A cop keeps the player as its enemy for the rest of a chase.
         let chasing = actor.class.cop().is_some_and(|cop| cop.chase_until > now);
         if actor.npc.state == NpcState::Script || actor.npc.state == NpcState::None {
-            actor.npc.state = NpcState::Idle;
+            actor.npc.set_state(NpcState::Idle);
         }
         if player_visible {
             actor.npc.conditions.set(COND_SEE_PLAYER);
@@ -1996,53 +1997,11 @@ impl AiRuntime {
                 .extend(lines.into_iter().map(CopRequest::Sentence));
         }
         // Listen.
-        let (heard, best) = senses::listen(eye, id, sound_interests, &self.sounds);
-        actor.npc.conditions = actor.npc.conditions.union(heard);
+        let best = actbusy_host::hear(actor, (eye, id), sound_interests, &self.sounds, &sight);
+        actbusy_host::check_furniture(actor, (id, origin), controller.actor_hull(id), physics);
         ctx.best_sound = best.map(|s| s.origin);
         ctx.best_sound_volume = best.map_or(0., |s| s.volume);
-        // SelectIdealState: squad members idle or alert share a new enemy first.
-        if let (Some(squad), Some(enemy)) = (&actor.squad, actor.npc.enemy) {
-            if matches!(actor.npc.state, NpcState::Idle | NpcState::Alert)
-                && actor.npc.conditions.has(COND_NEW_ENEMY)
-            {
-                self.squad_events.push(SquadEvent::NewEnemy {
-                    squad: squad.clone(),
-                    enemy,
-                });
-            }
-        }
-        let (ideal, _) = select_ideal_state(
-            actor.npc.state,
-            &StateInputs {
-                conditions: actor.npc.conditions,
-                has_enemy: actor.npc.enemy.is_some(),
-                since_unknown_enemy: 999.,
-                threat: None,
-                best_sound: best.map(|s| {
-                    (
-                        s.origin,
-                        s.kind
-                            & (senses::sound::COMBAT
-                                | senses::sound::DANGER
-                                | senses::sound::BULLET_IMPACT)
-                            != 0,
-                    )
-                }),
-                // CAI_BaseNPC::ShouldGoToIdleState is false for cops: alert returns to
-                // idle only through TASK_SUGGEST_STATE (SCHED_ALERT_STAND).
-                go_idle: false,
-                ideal: match actor.npc.ideal_state {
-                    NpcState::None | NpcState::Script => NpcState::Idle,
-                    other => other,
-                },
-            },
-        );
-        // SetIdealState(SelectIdealState()): later thinks fall back to this ideal.
-        actor.npc.ideal_state = ideal;
-        if ideal != actor.npc.state {
-            actor.npc.state = ideal;
-            actor.npc.schedule = None;
-        }
+        ctx.best_sound_alarms = best.is_some_and(|s| s.alarms());
         ctx.enemy = actor.npc.enemy.map(|e| {
             (
                 e,
@@ -2251,6 +2210,13 @@ impl AiRuntime {
             &ctx,
             &mut motor,
         );
+        // SelectIdealState's SquadNewEnemy.
+        if let (Some(squad), Some(enemy)) = (&actor.squad, actor.npc.squad_alert.take()) {
+            self.squad_events.push(SquadEvent::NewEnemy {
+                squad: squad.clone(),
+                enemy,
+            });
+        }
         // CAI_PlayerAlly::OnStartSchedule: TLK_HIDEANDRELOAD.
         if matches!(&actor.class, AiClass::Humanoid(h) if matches!(h.kind, humanoid::Kind::Companion { .. }))
             && self

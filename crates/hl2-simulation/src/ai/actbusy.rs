@@ -4,14 +4,19 @@
 //! (random, or the nearest), walks there, faces along the hint, plays the hint's busy
 //! activity from scripts/actbusy.txt for U(min_time, max_time) seconds (forever without a
 //! max time) and then searches again. A forced leave (ForceActBusyLeave) walks to a random
-//! HINT_NPC_EXIT_POINT and removes the NPC there. SDK behavior; entry/exit animations, sounds,
-//! see entities, queues, combat actbusies, teleports and the exit hint's hull-clear check are
-//! not reconstructed.
+//! HINT_NPC_EXIT_POINT and removes the NPC there. A hint or an input can ask for a teleport
+//! instead of the walk (teleport.rs), and the busy animation says what ends it (interrupts.rs).
+//! SDK behavior; sounds, see entities, combat actbusies and the hints' hull-clear check are not
+//! reconstructed.
+mod interrupts;
+mod teleport;
+
 use super::conditions::COND_PROVOKED;
 use super::schedule::{
     AiNpc, Behavior, Context, Goal, Motor, Schedule, Schedules, TaskArg, TaskStatus,
 };
 use glam::Vec3;
+pub use interrupts::BusyInterrupt;
 use serde::Serialize;
 
 /// ai_actbusy_search_time.
@@ -44,6 +49,7 @@ const SCHEDULES: &[(&str, &str)] = &[
         "SCHED_ACTBUSY_STOP_BUSYING",
         "Tasks TASK_ACTBUSY_VERIFY_EXIT 0 TASK_ACTBUSY_PLAY_EXIT 0 TASK_WAIT 0.1 Interrupts",
     ),
+    teleport::SCHEDULE,
 ];
 pub fn add_schedules(schedules: &mut Schedules) {
     for (name, text) in SCHEDULES {
@@ -70,6 +76,7 @@ pub struct BusyAnim {
     pub exit_sequence: String,
     pub min_time: f32,
     pub max_time: f32,
+    pub interrupts: BusyInterrupt,
 }
 impl BusyAnim {
     /// PlayAnimForActBusy(BA_BUSY): the sequence first, the activity second.
@@ -123,6 +130,7 @@ pub fn parse_busy_anims(text: &str) -> Vec<BusyAnim> {
             exit_sequence: get("exit_sequence").unwrap_or_default().to_owned(),
             min_time: time("min_time"),
             max_time: time("max_time"),
+            interrupts: BusyInterrupt::parse(block.get("interrupts").and_then(|e| e.text())),
         });
     }
     anims
@@ -160,17 +168,18 @@ pub fn hint_sequences(
         })
         .collect()
 }
-/// FindBusyAnim: the first entry named like the hint's activity or sequence, or whose busy
-/// activity is the hint's activity.
+/// FindBusyAnim: the first entry named like the hint's activity or sequence (without its
+/// " teleport"), or whose busy activity is the hint's activity.
 pub fn find_busy_anim<'a>(anims: &'a [BusyAnim], hint_activity: &str) -> Option<&'a BusyAnim> {
+    let (name, _) = teleport::split_activity(hint_activity);
     anims.iter().find(|a| {
-        a.name.eq_ignore_ascii_case(hint_activity)
-            || (!a.activity.is_empty() && a.activity.eq_ignore_ascii_case(hint_activity))
+        a.name.eq_ignore_ascii_case(name)
+            || (!a.activity.is_empty() && a.activity.eq_ignore_ascii_case(name))
     })
 }
 
 /// A locked hint node and its busy animation.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct BusyHint {
     pub entity: usize,
     pub origin: Vec3,
@@ -178,6 +187,8 @@ pub struct BusyHint {
     pub anim: BusyAnim,
     /// A HINT_NPC_EXIT_POINT: no animation, never locked.
     pub exit: bool,
+    /// Its activity ends in " teleport".
+    pub teleport: bool,
 }
 
 /// CAI_ActBusyBehavior state.
@@ -188,6 +199,8 @@ pub struct ActBusy {
     pub enabled: bool,
     pub forced: bool,
     pub use_nearest: bool,
+    /// m_bTeleportToBusy: the next hint is teleported to, not walked to.
+    pub teleport: bool,
     /// The forced max time (None: NO_MAX_TIME, the animation's own times).
     pub forced_max_time: Option<f32>,
     pub busy: bool,
@@ -209,8 +222,13 @@ pub struct ActBusy {
     /// and NPCStoppedUsing).
     #[serde(skip)]
     pub hint_outputs: Vec<(usize, &'static str)>,
-    /// The behavior selected the current schedule.
+    /// The host's current behavior (m_pCurBehavior): it selected last. What the NPC selects
+    /// without asking its behaviors (cover from danger, a flinch) leaves it current.
     pub running: bool,
+    /// m_bInQueue: the goal is an ai_goal_actbusy_queue; its busies never end by themselves.
+    pub in_queue: bool,
+    /// The host found a busy NPC's hull inside its furniture as something interrupted it.
+    pub stuck: bool,
     /// m_bLeaving: ForceActBusyLeave.
     pub leaving: bool,
     /// ForceNPCToActBusy's named hint node: taken without a search while it is free.
@@ -235,7 +253,8 @@ impl ActBusy {
         self.end_busy_at = 0.;
         self.search_range = range;
     }
-    /// ForceActBusy (no hint node, teleport, see entity or forced activity).
+    /// ForceActBusy (no see entity or forced activity; the caller sets the named hint and
+    /// the teleport).
     pub fn force(
         &mut self,
         goal: Option<usize>,
@@ -291,6 +310,7 @@ impl ActBusy {
         }
         self.end_busy_at = now;
         self.forced = false;
+        self.teleport = false;
         self.use_nearest = false;
         self.moving_to_busy = false;
         self.leaving = false;
@@ -314,6 +334,34 @@ impl ActBusy {
             return true;
         }
         self.enabled && Self::overridable(npc) && self.next_search < now
+    }
+    /// This behavior's turn in BehaviorSelectSchedule: its schedule from the NPC's own
+    /// selection `base`, None when it cannot select (`can_select`) or leaves the choice to the
+    /// NPC; it then stops being the current behavior (EndScheduleSelection).
+    pub fn turn(&mut self, npc: &mut AiNpc, ctx: &Context, base: Option<&str>) -> Option<String> {
+        let schedule = base.and_then(|base| self.select(npc, ctx, base));
+        let was_running = std::mem::replace(&mut self.running, schedule.is_some());
+        if was_running && !self.running {
+            self.notify_ending(ctx);
+        }
+        schedule.map(String::from)
+    }
+    /// NotifyBusyEnding: the hint is free again (OnNPCStoppedUsing), a busy NPC no longer is
+    /// (OnNPCFinishedBusy) or gave up on its way (OnNPCAbortedMoveTo), and the next search
+    /// waits.
+    fn notify_ending(&mut self, ctx: &Context) {
+        let moving = std::mem::take(&mut self.moving_to_busy);
+        if let Some(hint) = self.hint.as_ref().filter(|_| self.busy || moving) {
+            self.hint_outputs.push((hint.entity, "OnNPCStoppedUsing"));
+        }
+        self.release_hint();
+        if std::mem::take(&mut self.busy) {
+            self.outputs.push("OnNPCFinishedBusy");
+        } else if moving {
+            self.outputs.push("OnNPCAbortedMoveTo");
+        }
+        self.end_busy_at = 0.;
+        self.next_search = ctx.now + SEARCH_TIME * (1. + f64::from(ctx.random));
     }
     /// SelectSchedule. `base` is the NPC's own selection; actbusy acts only when it would
     /// idle (or when forced). None: keep the base schedule.
@@ -348,8 +396,7 @@ impl ActBusy {
                 self.hint = self.candidate.take();
             }
             if self.hint.is_some() {
-                self.moving_to_busy = true;
-                return Some("SCHED_ACTBUSY_START_BUSYING");
+                return Some(self.approach());
             }
         }
         None
@@ -395,8 +442,8 @@ impl ActBusy {
             return TaskStatus::Failed;
         }
         self.moving_to_busy = false;
-        if !self.busy {
-            self.busy = true;
+        let started = !std::mem::replace(&mut self.busy, true);
+        if started {
             self.hint_outputs.push((hint.entity, "OnNPCStartedUsing"));
             self.outputs.push("OnNPCStartedBusy");
             let (mut min, mut max) = (hint.anim.min_time, hint.anim.max_time);
@@ -408,19 +455,32 @@ impl ActBusy {
                     }
                 }
             }
-            self.end_busy_at = if max <= 0. {
+            self.end_busy_at = if max <= 0. || self.in_queue {
                 0.
             } else {
                 ctx.now + f64::from(min + (max - min) * ctx.random)
             };
         }
-        npc.activity = hint.anim.busy_label().to_owned();
-        motor.set_activity(hint.anim.busy_label());
+        let label = hint.anim.busy_label();
+        npc.activity = label.to_owned();
+        // What interrupts a busy without ending it (the player seen every think) selects it
+        // again: PlayAnimForActBusy keeps a looping sequence where it is.
+        if started {
+            motor.set_activity(label);
+        } else {
+            motor.reselect_activity(label);
+        }
         self.forced = false;
+        self.teleport = false;
         self.use_nearest = false;
         TaskStatus::Running
     }
-    fn start_exit_task(&mut self, npc: &mut AiNpc, motor: &mut dyn Motor) -> TaskStatus {
+    fn start_exit_task(
+        &mut self,
+        npc: &mut AiNpc,
+        ctx: &Context,
+        motor: &mut dyn Motor,
+    ) -> TaskStatus {
         let exit_label = self
             .hint
             .as_ref()
@@ -432,19 +492,8 @@ impl ActBusy {
                 return TaskStatus::Running;
             }
         }
-        self.finish_busy();
+        self.notify_ending(ctx);
         TaskStatus::Complete
-    }
-    /// The busy animation is over: OnNPCFinishedBusy, the hint's OnNPCStoppedUsing, hint released.
-    fn finish_busy(&mut self) {
-        if self.busy {
-            self.outputs.push("OnNPCFinishedBusy");
-            let hint = self.hint.as_ref().map(|h| h.entity);
-            let stopped = hint.map(|h| (h, "OnNPCStoppedUsing"));
-            self.hint_outputs.extend(stopped);
-        }
-        self.busy = false;
-        self.release_hint();
     }
 }
 impl Behavior for ActBusy {
@@ -478,10 +527,11 @@ impl Behavior for ActBusy {
                 }
                 None => TaskStatus::Failed,
             },
+            "TASK_ACTBUSY_TELEPORT_TO_BUSY" => self.start_teleport_task(motor),
             "TASK_ACTBUSY_VERIFY_EXIT" => TaskStatus::Complete,
             "TASK_ACTBUSY_PLAY_ENTRY" => self.start_entry_task(npc, ctx, motor),
             "TASK_ACTBUSY_PLAY_BUSY_ANIM" => self.start_busy_anim_task(npc, ctx, motor),
-            "TASK_ACTBUSY_PLAY_EXIT" => self.start_exit_task(npc, motor),
+            "TASK_ACTBUSY_PLAY_EXIT" => self.start_exit_task(npc, ctx, motor),
             _ => return None,
         })
     }
@@ -516,7 +566,7 @@ impl Behavior for ActBusy {
             ),
             "TASK_ACTBUSY_PLAY_EXIT" => Some(if motor.activity_finished() {
                 motor.auto_movement(true);
-                self.finish_busy();
+                self.notify_ending(ctx);
                 TaskStatus::Complete
             } else {
                 motor.auto_movement(false);
@@ -570,6 +620,7 @@ pub fn find_exit_hint(
         yaw: pick.yaw,
         anim: BusyAnim::default(),
         exit: true,
+        teleport: false,
     })
 }
 /// ForceActBusy's named hint: the hint `entity` with its busy animation, whatever its group,
@@ -582,6 +633,7 @@ pub fn named_hint(hints: &[HintCandidate], anims: &[BusyAnim], entity: usize) ->
         yaw: hint.yaw,
         anim: find_busy_anim(anims, &hint.activity)?.clone(),
         exit: false,
+        teleport: teleport::split_activity(&hint.activity).1,
     })
 }
 
@@ -623,6 +675,7 @@ pub fn find_hint(
         yaw: pick.0.yaw,
         anim: pick.1.clone(),
         exit: false,
+        teleport: teleport::split_activity(&pick.0.activity).1,
     })
 }
 
@@ -856,8 +909,8 @@ mod tests {
         );
         assert!(!a.busy && a.hint.is_none());
         assert_eq!(a.released, vec![824]);
-        // The next search waits for the search time set at the forced selection (now + 2).
-        assert!(a.wants_hint(16.7));
+        // The next search waits 10-20 s (random 0.5: 15 s).
+        assert!(!a.wants_hint(31.5) && a.wants_hint(31.7));
         // A base schedule other than idle (e.g. combat) leaves actbusy alone.
         assert_eq!(a.select(&mut npc, &ctx(17.), "SCHED_CHASE_ENEMY"), None);
     }
@@ -943,6 +996,7 @@ mod tests {
                 yaw: 180.,
                 anim: anims[0].clone(),
                 exit: false,
+                teleport: false,
             }),
             ..Default::default()
         };

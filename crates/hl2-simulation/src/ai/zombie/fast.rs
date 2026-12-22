@@ -469,7 +469,7 @@ impl Zombie {
         if !lost || !matches!(npc.state, NpcState::Combat | NpcState::Alert) {
             return None;
         }
-        npc.state = NpcState::Alert;
+        npc.set_state(NpcState::Alert);
         npc.conditions.clear(COND_LOST_ENEMY);
         npc.conditions.clear(COND_ENEMY_UNREACHABLE);
         npc.enemy = None;

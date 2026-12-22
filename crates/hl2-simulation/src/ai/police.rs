@@ -202,7 +202,7 @@ impl Policing {
     fn become_hostile(&mut self, npc: &mut AiNpc, ctx: &Context) {
         self.hostile = true;
         npc.enemy = self.goal.target;
-        npc.state = NpcState::Combat;
+        npc.set_state(NpcState::Combat);
         if let Some(target) = self.goal.target {
             npc.enemies.update(
                 Some(target),
@@ -420,7 +420,7 @@ impl Policing {
         if self.aggressive_until < ctx.now {
             if npc.enemy.is_some() {
                 npc.enemy = None;
-                npc.state = NpcState::Alert;
+                npc.set_state(NpcState::Alert);
             }
             self.baton = false;
             self.hostile = false;

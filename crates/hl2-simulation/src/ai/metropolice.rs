@@ -220,8 +220,6 @@ pub struct Metropolice {
     pub running_assault: bool,
     /// CAI_ActBusyBehavior (ai_goal_actbusy Activate / ForceNPCToActBusy).
     pub actbusy: super::actbusy::ActBusy,
-    /// The actbusy behavior selected the current schedule.
-    pub running_actbusy: bool,
     /// HandleInteraction's COND_METROPOLICE_PHYSOBJECT_ASSAULT, raised between thinks
     /// (a think starts with cleared conditions; GatherConditions sets it).
     #[serde(skip)]
@@ -386,7 +384,7 @@ impl Metropolice {
             }
             self.chase_until = ctx.now + 3. + 4. * f64::from(ctx.random);
             npc.enemy = Some(PLAYER);
-            npc.state = NpcState::Combat;
+            npc.set_state(NpcState::Combat);
             if let Some(player) = self.player {
                 npc.enemies
                     .update(Some(PLAYER), player.feet, 0., true, ctx.now);
@@ -589,7 +587,6 @@ impl Metropolice {
     }
     fn select_inner(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_behavior = false;
-        self.running_actbusy = false;
         if npc.conditions.has(COND_METROPOLICE_ON_FIRE) {
             self.requests
                 .push(CopRequest::Sentence("METROPOLICE_ON_FIRE"));
@@ -651,21 +648,15 @@ impl Metropolice {
                 // change condition now; the new schedule then clears it).
                 let want = policing.baton;
                 self.set_baton_state(npc, want);
+                self.actbusy.turn(npc, ctx, None);
                 return schedule.into();
             }
         }
-        // CAI_ActBusyBehavior, after policing in CNPC_MetroPolice's behavior order. Its
-        // base selection (BaseClass::SelectSchedule) is idle when there is no enemy, no
-        // combat and nothing to face.
-        if self.actbusy.can_select(npc, ctx.now) {
-            let base_idle = npc.state != NpcState::Combat
-                && npc.enemy.is_none()
-                && !(self.keep_facing_player && !self.player_is_criminal());
-            let base = if base_idle { "SCHED_IDLE_STAND" } else { "" };
-            if let Some(schedule) = self.actbusy.select(npc, ctx, base) {
-                self.running_actbusy = true;
-                return schedule.into();
-            }
+        // CAI_ActBusyBehavior, after policing in CNPC_MetroPolice's behavior order.
+        let base =
+            (self.actbusy.can_select(npc, ctx.now)).then(|| default_select_schedule(npc, ctx));
+        if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
+            return schedule;
         }
         if let Some(assault) = &mut self.assault {
             if assault.can_select(npc, ctx) {
@@ -827,6 +818,9 @@ impl Behavior for Metropolice {
         }
         let (assault, interrupts) = (&self.assault, super::assault::running_interrupts);
         c = c.union(interrupts(self.running_assault, assault, npc, self.now));
+        if self.actbusy.running {
+            c = c.union(self.actbusy.custom_interrupts(npc));
+        }
         if self.running_behavior {
             if let Some(policing) = &self.policing {
                 c = c.union(policing.custom_interrupts(npc));
@@ -857,7 +851,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if self.running_actbusy {
+        if self.actbusy.running {
             if let Some(status) = self.actbusy.start_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }
@@ -954,7 +948,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if self.running_actbusy {
+        if self.actbusy.running {
             if let Some(status) = self.actbusy.run_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }

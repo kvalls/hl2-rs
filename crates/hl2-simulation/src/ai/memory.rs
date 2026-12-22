@@ -12,8 +12,8 @@ pub const MEMORY_FLINCHED: &str = "FLINCHED";
 /// AI_FREE_KNOWLEDGE_DURATION / AI_DEF_ENEMY_DISCARD_TIME.
 pub const FREE_KNOWLEDGE_DURATION: f64 = 1.75;
 pub const ENEMY_DISCARD_TIME: f64 = 60.;
-/// AI_INVALID_TIME.
-pub const INVALID_TIME: f64 = -1.;
+/// AI_INVALID_TIME (-FLT_MAX): longer ago than any time limit.
+pub const INVALID_TIME: f64 = f32::MIN as f64;
 
 /// AI_EnemyInfo_t.
 #[derive(Clone, Debug, Serialize)]

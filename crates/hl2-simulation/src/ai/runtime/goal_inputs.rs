@@ -19,16 +19,6 @@ pub(super) struct AppliedRelationships {
     pub stale: bool,
 }
 
-/// SCHED_ACTBUSY_TELEPORT_TO_BUSY (ForceNPCToActBusy's "teleport"): the NPC is placed on the
-/// hint, facing its angles, and goes straight into its busy animation (no walk there).
-fn teleport_to_hint(world: &World, scene: &mut Scene, place: Option<(usize, usize)>) {
-    let Some((hint, npc)) = place else {
-        return;
-    };
-    let yaw = super::yaw_keyvalue(&world.entities[hint]).to_radians();
-    scene.states[npc].origin = world.entities[hint].origin();
-    scene.states[npc].rotation = glam::Quat::from_rotation_z(yaw);
-}
 impl AiRuntime {
     /// CAI_GoalEntity::Activate at spawn for StartActive goals.
     fn start_goals(&mut self, world: &World, scene: &mut Scene) {
@@ -224,8 +214,8 @@ impl AiRuntime {
 
     /// ai_goal_actbusy inputs: Activate (EnableGoal on its actors), Deactivate,
     /// ForceNPCToActBusy ("<npc> [hint] [teleport] [nearest] [$activity] [max time]";
-    /// a named hint, teleports and forced activities are not reconstructed) and
-    /// SetBusySearchRange. Metrocops and player companions host the behavior so far.
+    /// forced activities and see entities are not reconstructed) and SetBusySearchRange.
+    /// Metrocops, player companions and soldiers host the behavior so far.
     fn actbusy_goal_input(
         &mut self,
         world: &World,
@@ -264,11 +254,8 @@ impl AiRuntime {
                 for token in tokens {
                     match token {
                         "nearest" => nearest = true,
-                        "teleport" => teleport = true,
-                        t if t.starts_with("teleport")
-                            || t.starts_with('$')
-                            || t.starts_with("see:") =>
-                        {
+                        t if t.starts_with("teleport") => teleport = true,
+                        t if t.starts_with('$') || t.starts_with("see:") => {
                             *self
                                 .diagnostics
                                 .unknown_goals
@@ -314,8 +301,8 @@ impl AiRuntime {
                 if let Some(busy) = actor.class.actbusy_mut() {
                     busy.force(Some(goal), range, max_time, nearest, &mut actor.npc, now);
                     busy.forced_hint = hint;
+                    busy.teleport = teleport;
                 }
-                teleport_to_hint(world, scene, hint.zip(target).filter(|_| teleport));
             }
             "setbusysearchrange" => {
                 if let Ok(v) = parameter.trim().parse() {
@@ -762,8 +749,7 @@ impl AiRuntime {
                 }
             };
             if let Some(state) = state {
-                actor.npc.state = state;
-                actor.npc.ideal_state = state;
+                actor.npc.set_state(state);
             }
             *actor.class.script_goal_mut() = Some((goal, run));
             actor.npc.force_schedule("SCHED_AISCRIPTED_MOVE_TO_GOAL");

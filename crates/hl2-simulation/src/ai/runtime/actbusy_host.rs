@@ -1,5 +1,6 @@
 //! The runtime's side of CAI_ActBusyBehavior for every class that hosts it: finding hints
-//! for a behavior about to search, hint locks, goal outputs and removing an NPC that left.
+//! for a behavior about to search, what a busy NPC hears and notices, hint locks, goal outputs
+//! and removing an NPC that left.
 use std::collections::BTreeMap;
 
 use glam::Vec3;
@@ -8,22 +9,75 @@ use modkit_core::World;
 use super::super::actbusy::{
     find_exit_hint, find_hint, named_hint, ActBusy, BusyAnim, HintCandidate,
 };
-use super::super::humanoid::{Humanoid, Kind};
-use super::{AiClass, NpcState};
+use super::super::senses::{self, SightWorld, Sound, SoundEnt};
+use super::{AiActor, AiClass, NpcState};
 use crate::entities::Scene;
+use crate::npc_probe::{self, Hull, Query};
+use crate::physics::Physics;
 
 impl AiClass {
-    /// The hosted CAI_ActBusyBehavior: metrocops and player companions so far.
+    /// The hosted CAI_ActBusyBehavior: metrocops, player companions and soldiers (the SDK's
+    /// zombies and stalkers host it too).
     pub fn actbusy_mut(&mut self) -> Option<&mut ActBusy> {
         match self {
             Self::Metropolice(cop) => Some(&mut cop.actbusy),
-            Self::Humanoid(h) if hosts_actbusy(h) => Some(&mut h.actbusy),
+            Self::Humanoid(h) => Some(&mut h.actbusy),
             _ => None,
         }
     }
+    /// The behavior while it is the NPC's current one.
+    fn current_actbusy(&self) -> Option<&ActBusy> {
+        let busy = match self {
+            Self::Metropolice(cop) => &cop.actbusy,
+            Self::Humanoid(h) => &h.actbusy,
+            _ => return None,
+        };
+        busy.running.then_some(busy)
+    }
 }
-fn hosts_actbusy(h: &Humanoid) -> bool {
-    matches!(h.kind, Kind::Companion { .. })
+
+/// CAI_BehaviorHost::GatherConditions: the NPC listens (its current behavior may ignore a
+/// sound), then forgets what its busy animation does not let it notice. Returns the best sound.
+pub(super) fn hear(
+    actor: &mut AiActor,
+    (ear, id): (Vec3, usize),
+    interests: u32,
+    sounds: &SoundEnt,
+    sight: &dyn SightWorld,
+) -> Option<Sound> {
+    let busy = actor.class.current_actbusy();
+    let hears = |s: &Sound| busy.is_none_or(|b| b.hears(|| sight.visible(ear, s.origin, &[id])));
+    let (heard, best) = senses::listen(ear, id, interests, sounds, hears);
+    actor.npc.conditions = actor.npc.conditions.union(heard);
+    if let Some(busy) = busy {
+        busy.ignore(&mut actor.npc.conditions);
+    }
+    best
+}
+/// Whether a busy NPC that something interrupts is inside its furniture and has an exit
+/// animation to leave it with (CNPC_PlayerCompanion::SelectSchedule's hull trace).
+pub(super) fn check_furniture(
+    actor: &mut AiActor,
+    (id, origin): (usize, Vec3),
+    hull: Option<Hull>,
+    physics: &Physics,
+) {
+    let conditions = actor.npc.conditions;
+    let stuck = actor.class.current_actbusy().is_some_and(|busy| {
+        let anim = busy.hint.as_ref().map(|h| &h.anim).filter(|_| busy.busy);
+        anim.is_some_and(|a| a.exit_label().is_some())
+            && conditions.intersects(busy.custom_interrupts(&actor.npc))
+            && hull.is_some_and(|hull| {
+                let query = Query {
+                    excluded_entities: &[id],
+                    ..Default::default()
+                };
+                !npc_probe::fits(physics, origin, hull, query)
+            })
+    });
+    if let Some(busy) = actor.class.actbusy_mut() {
+        busy.stuck = stuck;
+    }
 }
 
 /// What FindActBusyHintNode and SelectScheduleForLeaving search.
@@ -43,6 +97,8 @@ impl HintSearch<'_> {
         roll: f32,
     ) {
         busy.candidate = None;
+        let goal = busy.goal.and_then(|goal| world.entities.get(goal));
+        busy.in_queue = goal.is_some_and(|e| e.class() == "ai_goal_actbusy_queue");
         if !busy.wants_hint(now) {
             return;
         }

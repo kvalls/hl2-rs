@@ -263,8 +263,6 @@ pub struct Humanoid {
     pub running_assault: bool,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
-    /// The actbusy behavior selected the current schedule.
-    pub running_actbusy: bool,
     /// The time of this think (custom interrupts read it).
     #[serde(skip)]
     pub now: f64,
@@ -353,7 +351,6 @@ impl Humanoid {
             requests: Vec::new(),
             assault: None,
             actbusy: Default::default(),
-            running_actbusy: false,
             script_goal: None,
             running_assault: false,
             now: 0.,
@@ -466,7 +463,6 @@ impl Humanoid {
         }
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
-        self.running_actbusy = false;
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {
             if let Some(assault) = &mut self.assault {
@@ -490,6 +486,9 @@ impl Humanoid {
         if let Some(schedule) = self.train_schedule() {
             return schedule;
         }
+        if let Some(schedule) = self.leave_furniture(npc, ctx) {
+            return schedule;
+        }
         // SelectScheduleDanger.
         if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() {
             return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
@@ -499,13 +498,6 @@ impl Humanoid {
         }
         // SelectSchedulePriorityAction: player pushing (COND_PLAYER_PUSHING) is not
         // gathered yet.
-        if self.actbusy.can_select(npc, ctx.now) {
-            let base = base_select_schedule(npc, ctx, self.armed);
-            if let Some(schedule) = self.actbusy.select(npc, ctx, &base) {
-                self.running_actbusy = true;
-                return schedule.into();
-            }
-        }
         if let Some(schedule) = self.behavior_select(npc, ctx) {
             return schedule;
         }
@@ -816,6 +808,7 @@ impl Behavior for Humanoid {
             npc,
             self.now,
         ))
+        .union(self.busy_interrupts(npc))
     }
     fn start_task(
         &mut self,

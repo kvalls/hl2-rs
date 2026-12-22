@@ -1,11 +1,13 @@
 //! NPC_STATE (ai_npcstate.h) and CAI_BaseNPC::SelectIdealState with the idle, alert
 //! and script selectors (ai_basenpc.cpp). The yaw side effects (SetIdealYawToTarget
-//! toward the enemy/sound) are returned for the motor. SDK behavior.
+//! toward the enemy/sound) are returned for the motor. The state is reconsidered only when
+//! a schedule ended or was interrupted (MaintainSchedule). SDK behavior.
 use super::conditions::{
     Conditions, COND_HEAR_BULLET_IMPACT, COND_HEAR_COMBAT, COND_HEAR_DANGER, COND_HEAR_PLAYER,
     COND_HEAR_THUMPER, COND_HEAR_WORLD, COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_NEW_ENEMY,
-    COND_SEE_ENEMY, COND_SMELL,
+    COND_SCHEDULE_DONE, COND_SEE_ENEMY, COND_SMELL,
 };
+use super::schedule::{AiNpc, Context};
 use glam::Vec3;
 use serde::Serialize;
 
@@ -23,7 +25,62 @@ pub enum NpcState {
 }
 /// TIME_CARE_ABOUT_DAMAGE.
 pub const TIME_CARE_ABOUT_DAMAGE: f64 = 3.;
-impl super::schedule::AiNpc {
+impl AiNpc {
+    /// SetState: the state and the ideal state; going idle drops the enemy.
+    pub fn set_state(&mut self, state: NpcState) {
+        if state == NpcState::Idle {
+            self.enemy = None;
+        }
+        self.state = state;
+        self.ideal_state = state;
+    }
+    /// The state a new schedule is selected in (MaintainSchedule, GetNewSchedule): the ideal
+    /// one, but nobody is in combat without an enemy.
+    pub(super) fn enter_ideal_state(&mut self) {
+        self.set_state(self.ideal_state);
+        if self.state == NpcState::Combat && self.enemy.is_none() {
+            self.set_state(NpcState::Alert);
+        }
+    }
+    /// ShouldSelectIdealState: after an interruption or a failure, or when a schedule that ran
+    /// to its end leaves the state and the enemy at odds. Otherwise a finished schedule keeps
+    /// the state, or moves to the one its TASK_SUGGEST_STATE asked for.
+    fn reconsiders_state(&self) -> bool {
+        !self.conditions.has(COND_SCHEDULE_DONE)
+            || match self.state {
+                NpcState::Combat => self.enemy.is_none(),
+                NpcState::Idle | NpcState::Alert => self.enemy.is_some(),
+                _ => false,
+            }
+    }
+    /// MaintainSchedule's ideal state for an NPC whose schedule ended or was interrupted.
+    /// While a schedule runs nothing reconsiders the state: what does not interrupt it does
+    /// not change the state either.
+    pub(super) fn select_ideal_state(&mut self, ctx: &Context) {
+        if !self.reconsiders_state() {
+            return;
+        }
+        if matches!(self.state, NpcState::Idle | NpcState::Alert)
+            && self.conditions.has(COND_NEW_ENEMY)
+        {
+            self.squad_alert = self.enemy;
+        }
+        let inputs = StateInputs {
+            conditions: self.conditions,
+            has_enemy: self.enemy.is_some(),
+            since_unknown_enemy: ctx.now - self.enemies.last_time_seen(None),
+            threat: None,
+            best_sound: ctx.best_sound.map(|s| (s, ctx.best_sound_alarms)),
+            // CAI_BaseNPC::ShouldGoToIdleState is false: an alert NPC goes idle only through
+            // TASK_SUGGEST_STATE (SCHED_ALERT_STAND).
+            go_idle: false,
+            ideal: match self.ideal_state {
+                NpcState::None | NpcState::Script => NpcState::Idle,
+                other => other,
+            },
+        };
+        self.ideal_state = select_ideal_state(self.state, &inputs).0;
+    }
     /// SelectCombatSchedule's first choice: a new enemy first seen under 2 s ago.
     pub fn wakes_angry(&self, now: f64) -> bool {
         self.conditions.has(COND_NEW_ENEMY)
@@ -122,6 +179,33 @@ mod tests {
             ideal: NpcState::Idle,
         }
     }
+    #[test]
+    fn a_finished_schedule_keeps_the_state_unless_the_enemy_disagrees() {
+        let ctx = Context {
+            now: 100.,
+            ..Default::default()
+        };
+        let ideal = |state: NpcState, enemy: Option<usize>, conditions: &[Cond]| {
+            let mut npc = AiNpc::new(1);
+            npc.set_state(state);
+            npc.enemy = enemy;
+            npc.conditions = Conditions::of(conditions);
+            npc.select_ideal_state(&ctx);
+            (npc.ideal_state, npc.squad_alert)
+        };
+        let (idle, alert, combat) = (NpcState::Idle, NpcState::Alert, NpcState::Combat);
+        // Interrupted: damage makes it alert, a new enemy angry (and its squad hears of it).
+        assert_eq!(ideal(idle, None, &[COND_LIGHT_DAMAGE]), (alert, None));
+        assert_eq!(ideal(alert, Some(7), &[COND_NEW_ENEMY]), (combat, Some(7)));
+        // Finished: the same damage waits for the next interruption.
+        let done = [COND_SCHEDULE_DONE, COND_LIGHT_DAMAGE];
+        assert_eq!(ideal(idle, None, &done), (idle, None));
+        // Finished with an enemy it does not fight, or without the one it fought.
+        assert_eq!(ideal(alert, Some(7), &done), (combat, None));
+        assert_eq!(ideal(combat, None, &done), (alert, None));
+        assert_eq!(ideal(combat, Some(7), &done), (combat, None));
+    }
+
     #[test]
     fn ideal_state_follows_the_sdk_selectors() {
         assert_eq!(

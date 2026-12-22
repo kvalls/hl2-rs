@@ -142,6 +142,8 @@ pub trait Motor {
     fn auto_movement(&mut self, _finish: bool) -> bool {
         false
     }
+    /// Teleport + SetIdealYaw: at `origin` facing `yaw` at once, any move dropped.
+    fn teleport(&mut self, _origin: Vec3, _yaw: f32) {}
     /// SetIdealActivity of the activity already playing: MaintainActivity changes the
     /// sequence only when SelectWeightedSequence picks another one (cycle 0); the same
     /// sequence keeps playing. Hosts without weighted sequences restart it.
@@ -275,6 +277,10 @@ pub struct AiNpc {
     pub unreachable: Vec<Unreachable>,
     /// ForceChooseNewEnemy (RememberUnreachable of the enemy): ChooseEnemy runs again.
     pub force_choose_enemy: bool,
+    /// SelectIdealState's SquadNewEnemy: the new enemy an idle or alert NPC tells its squad
+    /// about (the host passes it on).
+    #[serde(skip)]
+    pub squad_alert: Option<usize>,
 }
 
 /// UnreachableEnt_t.
@@ -529,12 +535,14 @@ impl AiNpc {
                     && !self.conditions.has(COND_SCHEDULE_DONE)
                     && !self.conditions.intersects(interrupts)
             });
-            if !valid {
-                let next = if failed {
+            if !valid || self.state != self.ideal_state {
+                self.select_ideal_state(ctx);
+                // A state change means an entirely new schedule, even after a failure.
+                let next = if failed && self.state == self.ideal_state {
                     let name = self.schedule.clone().unwrap_or_default();
                     behavior.select_fail_schedule(self, &name)
                 } else {
-                    // GetNewSchedule: SelectIdealState is applied by the caller each think.
+                    self.enter_ideal_state();
                     behavior.select_schedule(self, ctx)
                 };
                 let next = behavior.translate_schedule(&next, self, ctx);
@@ -1000,6 +1008,7 @@ pub(crate) mod tests {
         pub path_requests: u32,
         /// SetIdealActivity calls for the activity already playing.
         pub reselects: u32,
+        pub teleported: Option<(Vec3, f32)>,
     }
     impl Motor for FakeMotor {
         fn set_activity(&mut self, activity: &str) {
@@ -1008,6 +1017,9 @@ pub(crate) mod tests {
         }
         fn reselect_activity(&mut self, _activity: &str) {
             self.reselects += 1;
+        }
+        fn teleport(&mut self, origin: Vec3, yaw: f32) {
+            self.teleported = Some((origin, yaw));
         }
         fn activity_finished(&self) -> bool {
             self.finished
@@ -1185,9 +1197,8 @@ pub(crate) mod tests {
         assert_eq!(npc.schedule.as_deref(), Some("SCHED_IDLE_STAND"));
         assert_eq!(motor.activity, "ACT_IDLE");
         assert_eq!(npc.task, 2, "waiting in TASK_WAIT 5");
-        // COND_NEW_ENEMY interrupts; in combat the base picks SCHED_WAKE_ANGRY or faces.
+        // COND_NEW_ENEMY interrupts and makes it angry; the base then picks SCHED_WAKE_ANGRY.
         npc.conditions.set(COND_NEW_ENEMY);
-        npc.state = NpcState::Combat;
         npc.enemy = Some(7);
         npc.enemies
             .update(Some(7), Vec3::X * 100., 0., true, ctx.now);
@@ -1216,7 +1227,6 @@ pub(crate) mod tests {
         assert_eq!(motor.stops, settled);
         // SCHED_WAKE_ANGRY has no TASK_STOP_MOVING of its own: SetSchedule's ClearGoal stops it.
         npc.conditions.set(COND_NEW_ENEMY);
-        npc.state = NpcState::Combat;
         npc.enemy = Some(7);
         npc.enemies
             .update(Some(7), Vec3::X * 100., 0., true, ctx.now);

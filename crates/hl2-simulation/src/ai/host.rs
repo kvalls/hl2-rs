@@ -172,6 +172,12 @@ impl Motor for SceneMotor<'_> {
     fn auto_movement(&mut self, finish: bool) -> bool {
         self.scene.ai_auto_movement(self.world, self.entity, finish)
     }
+    fn teleport(&mut self, origin: Vec3, yaw: f32) {
+        self.release_goal();
+        let state = &mut self.scene.states[self.entity];
+        state.origin = origin;
+        state.rotation = glam::Quat::from_rotation_z(yaw.to_radians());
+    }
     fn reselect_activity(&mut self, activity: &str) {
         let activity = self.translate_activity(activity);
         if self
