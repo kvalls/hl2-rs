@@ -8,6 +8,7 @@ use source_ui::console::command::{Arg, Outcome, Spec};
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", content = "value", rename_all = "snake_case")]
 pub enum Op {
+    Enabled(Option<bool>),
     /// Use one map file, or a folder's `entities/` and `maps/` (read off the
     /// frame), and show a style of theirs.
     Load(Option<String>, Option<String>),
@@ -42,8 +43,12 @@ pub struct Request {
 
 const OPS: &[(&str, &str)] = &[
     (
+        "enabled",
+        "enabled [0|1]: show or save automatic map extension loading and update the current map",
+    ),
+    (
         "load",
-        "load [file|folder] [style]: use one map file (<folder>/maps/<map>_ext.jsonc or .json), or all of a folder's entities/ and maps/ (default: the last one or the plugin's own), and change the running map to match; in one of the styles the map files list, or in none; nothing is loaded at the start",
+        "load [file|folder] [style]: use one map file (<folder>/maps/<map>_ext.jsonc or .json), or all of a folder's entities/ and maps/ (default: the last one or the plugin's own), and change the running map to match; in one of the styles the map files list, or in none",
     ),
     (
         "clear",
@@ -75,7 +80,7 @@ const OPS: &[(&str, &str)] = &[
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <load|clear|push|reload|builtin|status|props|wall> [file|folder|json|style|radius]: load map extensions and edit them live",
+        help: "map_ext <enabled|load|clear|push|reload|builtin|status|props|wall> [0|1|file|folder|json|style|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -101,6 +106,12 @@ pub(crate) fn request(op: Op) -> Outcome<hl2_ui::console::Effect> {
 pub fn parse(args: &[String]) -> Option<Op> {
     let (op, rest) = args.split_first()?;
     Some(match (op.to_ascii_lowercase().as_str(), rest) {
+        ("enabled", []) => Op::Enabled(None),
+        ("enabled", [value]) => Op::Enabled(Some(match value.as_str() {
+            "0" => false,
+            "1" => true,
+            _ => return None,
+        })),
         ("load", []) => Op::Load(None, None),
         ("load", [path]) => Op::Load(Some(path.clone()), None),
         ("load", [path, style]) => Op::Load(Some(path.clone()), Some(style.clone())),

@@ -1,5 +1,33 @@
 # MODLOG
 
+## 2026-12-22 — Persistent `map_ext enabled [0|1]` setting
+
+- Agent/model — Codex (GPT-6 family, exact model id not recorded) drafted the
+  command, setting persistence, and startup wiring; Antigravity (Gemini Neon,
+  Medium) reviewed, hardened the default folder check, added unit tests,
+  verified restart persistence in the packaged game, updated docs, and
+  validated.
+- Changed — Added `map_ext enabled [0|1]` to `hl2-map-extensions`, persisting
+  `extensions.map_ext_enabled` in `Config`, syncing `Options`, applying the
+  change live (`enable_defaults()` / `clear()`), and restoring automatic
+  loading in `RuntimeExtension::startup` before the first map loads while
+  preserving explicit selections (`load`, `builtin`, `push`,
+  `HL2_RS_MAP_EXTENSIONS`).
+- Why — Owner request so enabling map extensions once persists across restarts
+  and automatically applies to subsequent `map <name>` loads without repeating
+  `map_ext load`.
+- Tested how — macOS, Apple M1 Pro. Unit tests for argument parsing,
+  `enable_defaults` keeping explicit selections, and `startup` honoring
+  serialized `Config`; isolated four-launch packaged test (`HL2RS_SETTINGS`)
+  verifying `map_ext enabled 1` persists and applies 840 edits on
+  `d1_trainstation_02` on the next launch, and `map_ext enabled 0` persists
+  and returns `d1_trainstation_02` to stock; core-only, per-plugin, and
+  combined builds; full validation suite.
+- Result — All unit tests, packaged restart persistence checks, plugin build
+  matrix, formatting, strict Clippy, architecture, and isolation checks passed.
+- Still broken or not tested — Windows and interactive gameplay **not tested**.
+- Next — Continue remaining map-extensions backlog tasks.
+
 ## 2026-12-22 — Opaque model doors and two-sided panel lighting
 
 - Agent/model — Codex, GPT-6 family (exact model id not recorded).

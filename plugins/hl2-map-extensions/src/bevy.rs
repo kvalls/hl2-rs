@@ -16,6 +16,12 @@ use placed::PlacedBrushes;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+const AUTO_LOAD: &str = "map_ext_enabled";
+
+fn auto_load(config: &hl2_ui::config::Config) -> bool {
+    config.extensions.bool(AUTO_LOAD).unwrap_or(false)
+}
+
 /// The adapter for `extensions`, the same instance the application gave the map loader.
 pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
     Box::new(Live {
@@ -65,6 +71,14 @@ struct Live {
 }
 
 impl RuntimeExtension for Live {
+    fn startup(&mut self, config: &hl2_ui::config::Config) {
+        if auto_load(config)
+            && let Err(error) = self.extensions.enable_defaults()
+        {
+            self.extensions.report(format!("map_ext: {error}"));
+        }
+    }
+
     fn effect(&mut self, context: &mut Context<'_>, event: &serde_json::Value) -> bool {
         let Ok(request) = serde_json::from_value::<Request>(event.clone()) else {
             return false;
@@ -159,7 +173,10 @@ impl Live {
 
     /// Runs a command, or queues it when it has to wait for the map.
     fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
-        let reads = matches!(op, Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall);
+        let reads = matches!(
+            op,
+            Op::Enabled(None) | Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall
+        );
         // A map on its way in takes a changed set afterwards; brushes need it there.
         let edits = matches!(op, Op::Brush(_) | Op::Undo);
         if !reads && (self.swapping || edits && context.simulation.loading) {
@@ -174,6 +191,7 @@ impl Live {
             )]));
         }
         match op {
+            Op::Enabled(value) => self.set_enabled(context, value),
             Op::Load(path, style) => self.load(context, (path.as_deref(), style.as_deref())),
             Op::Clear => self.extensions.clear().map(Done::Edited),
             Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
@@ -208,6 +226,36 @@ impl Live {
                 None => Err("map_ext props: no map is loaded".to_owned()),
             },
         }
+    }
+
+    fn set_enabled(&self, context: &mut Context<'_>, value: Option<bool>) -> Result<Done, String> {
+        let ui = context
+            .console
+            .as_deref_mut()
+            .ok_or("map_ext: no console")?;
+        let console = &mut ui.source;
+        let on = value.unwrap_or_else(|| auto_load(&console.config));
+        let line = format!("map_ext enabled {}", u8::from(on));
+        if value.is_none() {
+            return Ok(Done::Report(vec![line]));
+        }
+        let mut saved = console.config.clone();
+        saved.extensions.set_bool(AUTO_LOAD, on);
+        saved
+            .save()
+            .map_err(|e| format!("map_ext: cannot save setting: {e}"))?;
+        console.config = saved;
+        console
+            .options
+            .sync_extension(|c| &mut c.extensions, AUTO_LOAD, on);
+        if on {
+            if !self.extensions.enable_defaults()? {
+                return Ok(Done::Report(vec![line]));
+            }
+        } else {
+            self.extensions.clear()?;
+        }
+        Ok(Done::Edited(line))
     }
 
     /// Uses a map file or folder; a file for another map than the one being played waits for it.
@@ -245,5 +293,31 @@ impl Live {
             }
             Err(error) => ui.source.log(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AUTO_LOAD, auto_load, runtime};
+    use crate::MapExtensions;
+    use std::sync::Arc;
+
+    #[test]
+    fn startup_honors_persisted_auto_load_setting() {
+        let mut config = hl2_ui::config::Config::default();
+        assert!(!auto_load(&config));
+
+        let off = Arc::new(MapExtensions::unloaded().unwrap());
+        runtime(off.clone()).startup(&config);
+        assert!(off.status().contains("no map files"));
+
+        config.extensions.set_bool(AUTO_LOAD, true);
+        let text = serde_json::to_string(&config).expect("serialize");
+        let loaded: hl2_ui::config::Config = serde_json::from_str(&text).expect("deserialize");
+        assert!(auto_load(&loaded));
+
+        let on = Arc::new(MapExtensions::unloaded().unwrap());
+        runtime(on.clone()).startup(&loaded);
+        assert!(!on.status().contains("no map files"));
     }
 }

@@ -1,7 +1,7 @@
 //! The set in use and how it changes while the game runs: a folder of descriptor and map files
 //! (or one map file of it) read again on the worker that next builds a map, or one descriptor or
-//! map file pushed as JSON. It starts without map files, so maps stay as they are until one is
-//! loaded. A set that fails to parse or check is reported and the previous one kept.
+//! map file pushed as JSON. Automatic loading is off by default.
+//! A set that fails to parse or check is reported and the previous one kept.
 
 use crate::bake::Cache;
 use crate::format::MapExtension;
@@ -115,6 +115,24 @@ impl State {
 }
 
 impl MapExtensions {
+    /// Keep an explicit selection, including a startup path waiting for the worker.
+    #[cfg(any(test, feature = "bevy"))]
+    pub(crate) fn enable_defaults(&self) -> Result<bool, String> {
+        let mut state = self.state();
+        if state.folder.is_some() || !state.library.maps.is_empty() || !state.pushed.is_empty() {
+            return Ok(false);
+        }
+        let folder = PathBuf::from(DEFAULT_FOLDER);
+        if folder.join("maps").is_dir() && folder.join("entities").is_dir() {
+            state.folder = Some(folder);
+            state.reread = true;
+        } else {
+            drop(state);
+            self.use_builtin()?;
+        }
+        Ok(true)
+    }
+
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()

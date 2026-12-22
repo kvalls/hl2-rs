@@ -223,6 +223,11 @@ fn a_brush_edit_joins_the_loaded_files_only() {
 #[test]
 fn map_ext_arguments_parse() {
     let words = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(parse(&words("enabled")), Some(Op::Enabled(None)));
+    assert_eq!(parse(&words("enabled 0")), Some(Op::Enabled(Some(false))));
+    assert_eq!(parse(&words("ENABLED 1")), Some(Op::Enabled(Some(true))));
+    assert_eq!(parse(&words("enabled 2")), None);
+    assert_eq!(parse(&words("enabled 1 0")), None);
     assert_eq!(parse(&words("load")), Some(Op::Load(None, None)));
     assert_eq!(
         parse(&words("LOAD some/dir")),
@@ -711,4 +716,31 @@ fn files_may_be_json_or_jsonc() {
     let error = extensions.reload(None).unwrap_err();
     assert!(error.contains("the same file twice"), "{error}");
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn enable_defaults_loads_when_empty_and_keeps_explicit_selections() {
+    let extensions = MapExtensions::unloaded().unwrap();
+    assert!(extensions.enable_defaults().unwrap());
+    assert!(!extensions.enable_defaults().unwrap());
+
+    let root = folder(
+        "keep-explicit",
+        &[("w.json", PANEL)],
+        &[("m_ext.json", BOX)],
+    );
+    let explicit = MapExtensions::unloaded().unwrap();
+    explicit.load(root.to_str(), None).unwrap();
+    assert!(!explicit.enable_defaults().unwrap());
+    let _ = explicit.current();
+    assert!(explicit.status().contains(&root.display().to_string()));
+    let _ = std::fs::remove_dir_all(root);
+
+    let builtin = MapExtensions::unloaded().unwrap();
+    builtin.use_builtin().unwrap();
+    assert!(!builtin.enable_defaults().unwrap());
+
+    let pushed = MapExtensions::unloaded().unwrap();
+    pushed.push(BOX).unwrap();
+    assert!(!pushed.enable_defaults().unwrap());
 }

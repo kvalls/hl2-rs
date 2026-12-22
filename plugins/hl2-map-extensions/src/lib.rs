@@ -3,8 +3,7 @@
 //!
 //! Data is built into the plugin: `entities/` descriptors and `maps/<map>_ext` files, `.json` or
 //! `.jsonc`.
-//! No map file applies until the `map_ext` console command loads one (a file, a folder, pushed
-//! JSON or the built-in ones).
+//! Map files are opt-in via `map_ext enabled 1` or an explicit load.
 
 mod angled;
 mod arch;
