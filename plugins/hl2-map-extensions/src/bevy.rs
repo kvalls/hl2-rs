@@ -78,10 +78,14 @@ impl RuntimeExtension for Live {
 
     fn map_installed(&mut self, game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
         self.vfs = Some(vfs.clone());
+        let content = vfs.clone();
+        let check = move |material: &str| brush::check_swatch(&content, material);
+        self.extensions.check_materials_with(Arc::new(check));
         self.placed.map_installed();
         self.swapping = false;
         self.restore = false;
         self.extensions.on_screen(&game.world.name);
+        self.extensions.check_styles();
         settle_circuits(game, &States::new());
     }
 
@@ -146,11 +150,11 @@ impl Live {
             )]));
         }
         match op {
-            Op::Load(path) => self.load(context, path.as_deref()),
+            Op::Load(path, style) => self.load(context, (path.as_deref(), style.as_deref())),
             Op::Clear => self.extensions.clear().map(Done::Edited),
             Op::Push(json) => self.extensions.push(&json).map(Done::Edited),
-            Op::Reload => {
-                let reloaded = self.extensions.reload();
+            Op::Reload(style) => {
+                let reloaded = self.extensions.reload(style.as_deref());
                 self.restore = reloaded.is_ok();
                 reloaded.map(Done::Edited)
             }
@@ -183,8 +187,12 @@ impl Live {
     }
 
     /// Uses a map file or folder; a file for another map than the one being played waits for it.
-    fn load(&self, context: &Context<'_>, path: Option<&str>) -> Result<Done, String> {
-        let loaded = self.extensions.load(path)?;
+    fn load(
+        &self,
+        context: &Context<'_>,
+        (path, style): (Option<&str>, Option<&str>),
+    ) -> Result<Done, String> {
+        let loaded = self.extensions.load(path, style)?;
         let game = context.gameplay.as_deref();
         let playing = game.filter(|_| !context.simulation.background_level);
         let other = loaded.map.filter(|map| {

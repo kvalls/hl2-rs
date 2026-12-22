@@ -22,7 +22,7 @@ fn materials(extensions: &MapExtensions) -> Vec<String> {
 }
 
 /// A temporary folder with `entities/` and `maps/` holding the given files.
-fn folder(name: &str, entities: &[(&str, &str)], maps: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn folder(name: &str, entities: &[(&str, &str)], maps: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("hl2rs-map-ext-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for (dir, files) in [("entities", entities), ("maps", maps)] {
@@ -100,7 +100,7 @@ fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
         &[("w.json", &metal), ("r.json", KIT)],
         &[("m_ext.json", MAP)],
     );
-    let line = extensions.load(Some(good.to_str().unwrap())).unwrap();
+    let line = extensions.load(Some(good.to_str().unwrap()), None).unwrap();
     assert!(line.line.contains("reading") && line.map.is_none());
     assert!(materials(&extensions).iter().all(|m| m == "metal/m"));
     let report = extensions.take_report().join("\n");
@@ -108,7 +108,7 @@ fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
     assert!(report.contains("edits on hl2/m"), "{report}");
     // The same folder, now with a broken file: the error names it and the set stays.
     std::fs::write(good.join("entities/w.json"), "{ not json").unwrap();
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     assert!(materials(&extensions).iter().all(|m| m == "metal/m"));
     let report = extensions.take_report().join("\n");
     assert!(
@@ -117,7 +117,7 @@ fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
     );
     // The folder disappears between the command and the next load: the read fails and the
     // set stays.
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     std::fs::remove_dir_all(&good).unwrap();
     materials(&extensions);
     assert!(
@@ -127,7 +127,7 @@ fn a_folder_is_read_when_a_map_is_next_built_and_a_broken_file_is_named() {
             .contains("keeping the previous set")
     );
     // A missing folder is refused at once and nothing is read later.
-    let missing = extensions.load(Some("/nonexistent/hl2rs-map-ext"));
+    let missing = extensions.load(Some("/nonexistent/hl2rs-map-ext"), None);
     assert!(missing.unwrap_err().contains("hl2rs-map-ext"));
     assert!(extensions.status().contains(good.to_str().unwrap()));
     extensions.use_builtin().unwrap();
@@ -163,7 +163,7 @@ fn map_files_apply_only_when_loaded() {
     );
     let file = |name: &str| root.join("maps").join(name).to_str().unwrap().to_owned();
     // The whole folder has a broken file; the one asked for is fine, and names its map.
-    let loaded = extensions.load(Some(&file("m_ext.json"))).unwrap();
+    let loaded = extensions.load(Some(&file("m_ext.json")), None).unwrap();
     assert_eq!(loaded.map.as_deref(), Some("m"));
     assert_eq!(materials(&extensions).len(), 6);
     let status = extensions.status();
@@ -176,13 +176,13 @@ fn map_files_apply_only_when_loaded() {
             "maps/",
         ),
     ] {
-        let error = extensions.load(Some(&bad)).unwrap_err();
+        let error = extensions.load(Some(&bad), None).unwrap_err();
         assert!(error.contains(why), "{error}");
     }
     // `reload` reads the same file again; `clear` drops it.
     let metal = PANEL.replace("plaster/wall", "metal/m");
     std::fs::write(root.join("entities/w.json"), metal).unwrap();
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     let all = materials(&extensions);
     assert!(all.len() == 6 && all.iter().all(|m| m == "metal/m"));
     extensions.clear().unwrap();
@@ -201,15 +201,15 @@ fn a_brush_edit_joins_the_loaded_files_only() {
     );
     let file = |name: &str| root.join("maps").join(name).to_str().unwrap().to_owned();
     let extensions = MapExtensions::unloaded().unwrap();
-    extensions.load(Some(&file("m_ext.json"))).unwrap();
+    extensions.load(Some(&file("m_ext.json")), None).unwrap();
     materials(&extensions);
     let paint = serde_json::from_str(PAINT_TOP).unwrap();
     extensions.brush_edit("m", &paint).unwrap();
     assert!(painted(&extensions), "{:?}", extensions.take_report());
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     assert!(painted(&extensions));
     // Loaded alone again, the file the edits made stays out, and is not added to.
-    extensions.load(Some(&file("m_ext.json"))).unwrap();
+    extensions.load(Some(&file("m_ext.json")), None).unwrap();
     assert!(!painted(&extensions));
     let before = std::fs::read_to_string(file("m_edits.json")).unwrap();
     let error = extensions.store_placed("m", &placed_box(0.)).unwrap_err();
@@ -223,22 +223,30 @@ fn a_brush_edit_joins_the_loaded_files_only() {
 #[test]
 fn map_ext_arguments_parse() {
     let words = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-    assert_eq!(parse(&words("load")), Some(Op::Load(None)));
+    assert_eq!(parse(&words("load")), Some(Op::Load(None, None)));
     assert_eq!(
         parse(&words("LOAD some/dir")),
-        Some(Op::Load(Some("some/dir".into())))
+        Some(Op::Load(Some("some/dir".into()), None))
     );
     assert_eq!(
         parse(&words("push {'id': 'w', 'kind': 'panel'}")),
         Some(Op::Push(r#"{"id": "w", "kind": "panel"}"#.into()))
     );
     assert_eq!(parse(&words("clear")), Some(Op::Clear));
-    assert_eq!(parse(&words("reload")), Some(Op::Reload));
+    assert_eq!(parse(&words("reload")), Some(Op::Reload(None)));
+    let night = Some("night".to_owned());
+    assert_eq!(
+        parse(&words("reload night")),
+        Some(Op::Reload(night.clone()))
+    );
+    let load = Op::Load(Some("some/dir".into()), night);
+    assert_eq!(parse(&words("load some/dir night")), Some(load));
     assert_eq!(parse(&words("builtin")), Some(Op::Builtin));
     assert_eq!(parse(&words("status")), Some(Op::Status));
     assert_eq!(parse(&words("wall")), Some(Op::Wall));
     assert_eq!(parse(&words("push")), None);
-    assert_eq!(parse(&words("load a b")), None);
+    assert_eq!(parse(&words("load a b c")), None);
+    assert_eq!(parse(&words("reload a b")), None);
     assert_eq!(parse(&words("brush look")), None);
 }
 
@@ -285,7 +293,7 @@ fn every_brush_command_parses_its_words() {
 #[test]
 fn the_plugin_source_folder_reads_like_the_built_in_set() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let library = crate::live::read_folder(&root, None).unwrap();
+    let library = crate::live::read_folder(&root, None, "default").unwrap();
     let builtin = crate::Library::parse(crate::DESCRIPTORS, crate::MAPS).unwrap();
     let shipped = |library: &crate::Library| {
         let files = library.files().filter(|f| !f.ends_with("_edits"));
@@ -299,7 +307,7 @@ fn reload_without_a_folder_reads_the_plugin_folder() {
     let extensions = MapExtensions::parse(&[PANEL, KIT], &[MAP]).unwrap();
     // Tests run in the crate folder, where the checkout-relative default is missing: refused
     // at once, the built-in set stays.
-    let error = extensions.reload().unwrap_err();
+    let error = extensions.reload(None).unwrap_err();
     assert!(error.contains(crate::live::DEFAULT_FOLDER), "{error}");
     assert!(extensions.status().contains("built in"));
     assert!(materials(&extensions).iter().all(|m| m == "plaster/wall"));
@@ -309,8 +317,8 @@ fn reload_without_a_folder_reads_the_plugin_folder() {
     std::fs::create_dir_all(plugin.join("entities")).unwrap();
     std::fs::create_dir_all(plugin.join("maps")).unwrap();
     let line = extensions
-        .load(Some(plugin.to_str().unwrap()))
-        .and_then(|_| extensions.reload())
+        .load(Some(plugin.to_str().unwrap()), None)
+        .and_then(|_| extensions.reload(None))
         .unwrap();
     assert!(line.contains(crate::live::DEFAULT_FOLDER), "{line}");
     let _ = std::fs::remove_dir_all(root);
@@ -341,7 +349,7 @@ fn the_edits_file_applies_after_the_others_whatever_their_order() {
         &[("m_edits.json", PAINT), ("m_ext.json", BOX)],
     );
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     assert!(painted(&extensions));
     // Pushing the edits file replaces it, not the other file of the map.
     extensions
@@ -384,7 +392,7 @@ fn placed_brushes_are_stored_read_back_and_undone_live() {
     let root = folder("placed", &[], &[("m_ext.json", BOX)]);
     let edits = root.join("maps").join("m_edits.json");
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     materials(&extensions);
     let mut first = placed_box(0.);
     assert!(extensions.store_placed("other", &first).is_err());
@@ -454,7 +462,7 @@ fn a_lifted_brush_is_stored_with_its_removal_and_lit_by_the_map() {
     let root = folder("lift", &[], &[("m_ext.json", BOX)]);
     let edits = root.join("maps").join("m_edits.json");
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     let load = || {
         let mut world = World::default();
         // The map file's box, with the baked light a compiled one has.
@@ -498,7 +506,7 @@ fn a_push_keeps_live_changes() {
     let root = folder("push", &[("w.json", PANEL)], &[("m_ext.json", BOX)]);
     let edits = root.join("maps").join("m_edits.json");
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     materials(&extensions);
     let ids = || {
         materials(&extensions);
@@ -535,7 +543,7 @@ fn a_push_keeps_live_changes() {
     assert!(walls("metal/m"));
     extensions.store_placed("m", &placed_box(20.)).unwrap();
     // `reload` reads the folder.
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     assert_eq!(ids(), [1, 2, 3]);
     assert!(walls("plaster/wall"));
     extensions.undo(Some("m")).unwrap();
@@ -550,7 +558,7 @@ fn a_hand_changed_edits_file_is_kept() {
     let root = folder("hand", &[], &[]);
     let edits = root.join("maps").join("m_edits.json");
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     materials(&extensions);
     extensions.store_placed("m", &placed_box(0.)).unwrap();
     let text = std::fs::read_to_string(&edits).unwrap();
@@ -567,7 +575,7 @@ fn a_hand_changed_edits_file_is_kept() {
     assert_eq!(std::fs::read_to_string(&edits).unwrap(), broken);
     std::fs::write(&edits, &by_hand).unwrap();
     // `reload` reads it and the next change extends it.
-    extensions.reload().unwrap();
+    extensions.reload(None).unwrap();
     materials(&extensions);
     assert_eq!(extensions.placed("m")[0].sides["+x"].material, "metal/hand");
     let (id, _) = extensions.store_placed("m", &placed_box(9.)).unwrap();
@@ -599,7 +607,7 @@ fn brush_edits_are_written_by_the_next_load_and_undone() {
     let root = folder("brush", &[], &[("m_ext.json", BOX)]);
     let edits = root.join("maps").join("m_edits.json");
     let extensions = MapExtensions::parse(&[], &[]).unwrap();
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     assert!(!painted(&extensions));
     let paint: Edit = serde_json::from_str(
         r#"{ "op": "paint", "brush": [[0, 0, 0], [64, 16, 64]], "side": "+z", "material": "edited/top" }"#,
@@ -658,7 +666,7 @@ fn the_map_on_screen_keeps_its_set_until_another_build_is_shown() {
         let brushes = world.brushes.iter();
         brushes.filter(|b| !b.planes.is_empty()).count()
     };
-    extensions.load(Some(root.to_str().unwrap())).unwrap();
+    extensions.load(Some(root.to_str().unwrap()), None).unwrap();
     assert!(!materials(&extensions).is_empty());
     // Another map built meanwhile is not the one that comes on screen.
     extensions.extend("hl2", "n", &mut World::default(), &crate::NO_MODELS);
@@ -689,20 +697,18 @@ fn files_may_be_json_or_jsonc() {
     );
     let file = |name: &str| root.join("maps").join(name);
     let extensions = MapExtensions::unloaded().unwrap();
-    let loaded = extensions.load(file("m_ext.jsonc").to_str()).unwrap();
+    let loaded = extensions.load(file("m_ext.jsonc").to_str(), None).unwrap();
     assert_eq!(loaded.map.as_deref(), Some("m"));
     materials(&extensions);
     assert!(extensions.status().contains("(m_ext)"));
-    extensions.load(root.to_str()).unwrap();
+    extensions.load(root.to_str(), None).unwrap();
     materials(&extensions);
     let (_, name) = extensions.store_placed("m", &placed_box(0.)).unwrap();
     assert_eq!(name, "m_edits");
     let text = std::fs::read_to_string(file("m_edits.jsonc")).unwrap();
     assert!(text.contains("placed") && !file("m_edits.json").exists());
     std::fs::write(file("m_ext.json"), BOX).unwrap();
-    extensions.reload().unwrap();
-    materials(&extensions);
-    let report = extensions.take_report().join("\n");
-    assert!(report.contains("the same file twice"), "{report}");
+    let error = extensions.reload(None).unwrap_err();
+    assert!(error.contains("the same file twice"), "{error}");
     let _ = std::fs::remove_dir_all(root);
 }

@@ -30,7 +30,7 @@ fn main() -> anyhow::Result<()> {
         // An extension file or folder for the first map load already.
         if let Some(path) = std::env::var_os("HL2_RS_MAP_EXTENSIONS") {
             extensions
-                .load(Some(&path.to_string_lossy()))
+                .load(Some(&path.to_string_lossy()), None)
                 .map_err(anyhow::Error::msg)?;
         }
         hl2_map_extensions::register(&mut application.ui).map_err(anyhow::Error::msg)?;

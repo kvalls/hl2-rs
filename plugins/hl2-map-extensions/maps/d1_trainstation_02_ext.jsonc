@@ -639,4 +639,19 @@
       { "op": "cut", "brush": required, "hole": [min, max], "material": required, "texture": T }
       { "op": "paint", "brush": required, "side": "-x" to "+z" or "all", "material" or "texture": one required }
       T is { "repeat": 128, "offset": [0, 0], "angle": 0 }: units per tile, a shift in units, and degrees the texture is turned
+    "reflections"           { "a/material": 1 }: strength of the reflections of one of the map's own materials. 0 turns
+                            them off, 1 keeps the map's, more than 1 boosts them. Above 0, plain surfaces and props
+                            reflect what is near too. The name is exact: a variant the map has for one place
+                            (maps/<map>/..._x_y_z) is named itself. What this file places has "gloss" in its look
+    "materials"             { "a/material": "b/material" }: shown in its place all over the map and on what the files build.
+                            The new one may have a look, { "base": "b/material", "tint": [255, 220, 180] }; one without keeps
+                            the look of the old. The variants a map has of a material for reflections go with it, unless
+                            they are named themselves (maps/<map>/...). Baked light stays that of the old material
+    "styles"                [{ "style": "night", ... }]: other looks of the map. "map_ext reload night" shows one,
+                            "map_ext reload" the file as it is without one. Each has
+      "style"               required; its name
+      "materials", "reflections"
+                            as above; only what differs, and null takes a key back to the installed map
+      "buildings", "descriptors", "circuits", "brushes", "remove_static_props"
+                            as in the file: added after its own, and gone with the style
 */

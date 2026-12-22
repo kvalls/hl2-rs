@@ -22,6 +22,11 @@ const MAP: &str = "d1_trainstation_02";
 
 /// The version that takes a door out of the map and sets how a material reflects.
 const WITHOUT_DOOR: usize = 3;
+/// The version that shows every use of a brush entity's material with another one, and the one
+/// that takes that entity out.
+const PAINTED: usize = 4;
+const WITHOUT_BRUSH: usize = 5;
+const PAINT: &str = "brick/brickwall031b";
 
 /// An extension with a little of everything, in one of its versions.
 struct Fake(usize);
@@ -99,6 +104,20 @@ impl WorldExtension for Fake {
             world.reflections.insert(wall, 0.5);
             return 1;
         }
+        if version == PAINTED {
+            let (_, from) = shown_brush(world);
+            let models = world.brush_models.iter_mut().flat_map(|m| &mut m.surfaces);
+            let faces = world.surfaces.iter_mut().chain(models);
+            for surface in faces.filter(|s| s.material == from) {
+                surface.material = PAINT.into();
+            }
+            return 1;
+        }
+        if version == WITHOUT_BRUSH {
+            let (own, _) = shown_brush(world);
+            world.entities[own].properties = vec![("classname".into(), "info_null".into())];
+            return 1;
+        }
         // Both versions make the first change, each its own second one.
         Self::move_faces(world, 101, Vec3::Z * 8.);
         Self::move_faces(world, 37 + version, Vec3::X * 8.);
@@ -133,6 +152,17 @@ impl WorldExtension for Fake {
         Self::entity(world, &[prop[0], prop[1], ("origin", "-2900 -1000 40")], 0.);
         1
     }
+}
+
+/// The first brush entity of the map with faces, and what it shows.
+fn shown_brush(world: &World) -> (usize, String) {
+    let mut own =
+        (0..world.entities.len()).filter(|id| world.entities[*id].class() == "func_brush");
+    let shown = own.find_map(|id| {
+        let model = crate::rendering::brush_model(world, id)?;
+        Some((id, model.surfaces.first()?.material.clone()))
+    });
+    shown.unwrap()
 }
 
 fn loaded(root: &Path, version: usize) -> LoadedMap {
@@ -397,6 +427,44 @@ fn a_door_of_the_map_goes_and_comes_back_without_a_load() {
     let door = *fresh.extended.returned.values().next().unwrap();
     let door = &fresh.game.scene.states[door];
     assert!(!door.killed && door.collides());
+}
+
+/// Another material on faces and brush entities of the map is what a load gives, and goes again.
+#[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn brush_entities_of_the_map_are_painted_without_a_load() {
+    let root = source_assets::install::discover().unwrap();
+    let [mut live, painted, whole, mut without] = std::thread::scope(|scope| {
+        let loads = [0, PAINTED, 0, WITHOUT_BRUSH].map(|v| {
+            let root = &root;
+            scope.spawn(move || Live::new(loaded(root, v), v))
+        });
+        loads.map(|l| l.join().unwrap())
+    });
+    let base = live.game.world.lightmaps.len();
+    let models = |l: &Live| {
+        let models = l.game.world.brush_models.iter();
+        let models = models.map(|m| format!("{} {:?}", m.id, m.surfaces));
+        models.collect::<Vec<_>>()
+    };
+    assert_ne!(models(&painted), models(&whole));
+    let swapped = live.swap(PAINTED);
+    assert!(swapped.repainted > 0 && swapped.entities == [0, 0, 0]);
+    assert_eq!(live.game.brush_reshapes.len(), swapped.repainted);
+    live.check(&painted, base);
+    assert!(models(&live) == models(&painted));
+    live.swap(0);
+    live.check(&whole, base);
+    assert!(models(&live) == models(&whole));
+    // One that came back shows it too, also one the load left out.
+    live.swap(WITHOUT_BRUSH);
+    for live in [&mut live, &mut without] {
+        live.swap(0);
+        live.swap(PAINTED);
+        let own = *live.extended.returned.values().next().unwrap();
+        let own = crate::rendering::brush_model(&live.game.world, own).unwrap();
+        assert!(own.surfaces.iter().any(|s| s.material == PAINT));
+    }
 }
 
 /// A material read for a swap says what the load would have to build for it, so the swap is

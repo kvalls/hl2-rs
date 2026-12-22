@@ -183,7 +183,9 @@ fn install(
         return Err("the map is not drawn yet".into());
     };
     if let Some(material) = built_at_load(&new, cache) {
-        return Err(format!("{material} is water or a moving two-layer effect"));
+        return Err(format!(
+            "{material} is water, a camera screen or a moving two-layer effect"
+        ));
     }
     let game = &mut *host.game;
     let loaded = std::mem::take(&mut new.materials);
@@ -242,7 +244,7 @@ fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
     let built = |material: &&str| {
         let late = new.materials.get(*material).map(|m| &m.material);
         let definition = cache.definitions.get(*material).or(late);
-        definition.is_some_and(|d| d.water.is_some() || d.two_texture.is_some())
+        definition.is_some_and(|d| d.water.is_some() || d.two_texture.is_some() || d.camera)
     };
     let entities = new.entities.iter();
     let entities = entities.chain(new.returning.iter().map(|(_, added)| added));
@@ -251,7 +253,8 @@ fn built_at_load(new: &Prepared, cache: &ModelCache) -> Option<String> {
     let faces = faces.chain(new.overlays.iter().map(|(_, overlay)| overlay));
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));
     let shown = faces.map(|s| s.material.as_str());
-    let mut shown = shown.chain(new.removed.materials());
+    let painted = new.repainted.values().flatten().map(String::as_str);
+    let mut shown = shown.chain(new.removed.materials()).chain(painted);
     shown.find(built).map(str::to_owned)
 }
 

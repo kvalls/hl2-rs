@@ -60,6 +60,9 @@ mod reference_tests;
 mod round_tests;
 mod slide;
 mod steps;
+#[cfg(test)]
+mod style_tests;
+mod styles;
 mod templates;
 #[cfg(test)]
 mod tests;
@@ -77,7 +80,7 @@ use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
 use modkit_core::World;
 use modkit_core::world_extension::{ModelShapes, WorldExtension};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -265,6 +268,8 @@ impl Catalog {
 pub struct Library {
     catalog: Catalog,
     maps: Vec<MapExtension>,
+    /// The style in use, in lower case.
+    style: String,
     sources: Sources,
 }
 
@@ -275,7 +280,7 @@ struct Sources {
 }
 
 /// Refuses reflection keys and circuits that two files of the same game and map both set.
-fn check_overlaps(maps: &[MapExtension]) -> Result<(), String> {
+fn check_overlaps(maps: &[&MapExtension]) -> Result<(), String> {
     for (i, a) in maps.iter().enumerate() {
         for b in &maps[i + 1..] {
             if !a.is_for(&b.game, &b.map) {
@@ -288,6 +293,13 @@ fn check_overlaps(maps: &[MapExtension]) -> Result<(), String> {
             {
                 return Err(format!(
                     "reflection {key} is set by both {} and {}",
+                    a.stem(),
+                    b.stem()
+                ));
+            }
+            if let Some(key) = a.shared(b) {
+                return Err(format!(
+                    "{key} is set by both {} and {}",
                     a.stem(),
                     b.stem()
                 ));
@@ -312,11 +324,12 @@ impl Library {
             map.prepare(&catalog)
                 .map_err(|e| format!("{}: {e}", map.stem()))?;
         }
-        check_overlaps(&parsed)?;
+        check_overlaps(&parsed.iter().collect::<Vec<_>>())?;
         let own = |texts: &[&str]| texts.iter().map(|t| (*t).to_owned()).collect();
         Ok(Self {
             catalog,
             maps: parsed,
+            style: styles::DEFAULT.to_owned(),
             sources: Sources {
                 descriptors: own(descriptors),
                 maps: own(maps),
@@ -338,13 +351,15 @@ impl Library {
         if let Some(map) = &mut new {
             map.prepare(&self.catalog)?;
         }
-        if let Some(i) = self.maps.iter().position(|m| m.same_file(file)) {
+        let known = self.maps.iter().position(|m| m.same_file(file));
+        if let Some(i) = known {
             self.maps.remove(i);
             self.sources.maps.remove(i);
         }
         if let (Some(new), Some(text)) = (new, text) {
-            self.maps.push(new);
-            self.sources.maps.push(text.to_owned());
+            let at = known.unwrap_or(self.maps.len());
+            self.maps.insert(at, new);
+            self.sources.maps.insert(at, text.to_owned());
         }
         Ok(())
     }
@@ -381,11 +396,13 @@ impl MapExtensions {
         Self::parse(DESCRIPTORS, MAPS)
     }
     pub fn parse(descriptors: &[&str], maps: &[&str]) -> Result<Self, String> {
-        let library = Library::parse(descriptors, maps)?;
-        Ok(Self {
+        Library::parse(descriptors, maps).map(Self::of)
+    }
+    pub(crate) fn of(library: Library) -> Self {
+        Self {
             bakes: Arc::default(),
             state: std::sync::Mutex::new(live::State::new(library)),
-        })
+        }
     }
 }
 
@@ -413,11 +430,15 @@ pub(crate) struct Applied {
     problems: Vec<String>,
     /// The baked light of the map brushes that were lifted, by placed brush id.
     light: BTreeMap<u32, Vec<Lit>>,
+    /// The brushes that the style in use added or changed.
+    styled: BTreeSet<usize>,
 }
 
 impl Library {
     /// Applies the map's files: each one's buildings, then its brush edits, with the `edits`
-    /// file last (the `brush` commands name brushes as the world stands after the others).
+    /// file last (the `brush` commands name brushes as the world stands after the others). What
+    /// the style in use adds follows, and then its materials go over everything: no light is
+    /// made anew for these.
     /// Each is lit before the next, so that a change to the `edits` file leaves the light of the
     /// others as it was kept.
     fn apply(
@@ -426,9 +447,12 @@ impl Library {
         world: &mut World,
         (bakes, models): (&bake::Cache, &dyn ModelShapes),
     ) -> Applied {
-        let mut files: Vec<&MapExtension> =
-            self.maps.iter().filter(|m| m.is_for(game, map)).collect();
-        files.sort_by_key(|m| m.name.eq_ignore_ascii_case(format::EDITS));
+        let own = self.maps.iter().zip(&self.sources.maps);
+        let mut files: Vec<(&MapExtension, &str)> = own.map(|(m, t)| (m, t.as_str())).collect();
+        files.sort_by_key(|(m, _)| m.name.eq_ignore_ascii_case(format::EDITS));
+        let own = files.len();
+        files.extend(self.added());
+        let installed = world.reflections.clone();
         let mut applied = Applied::default();
         // All that the light of a file's changes comes from.
         let mut made = DefaultHasher::new();
@@ -437,10 +461,15 @@ impl Library {
             bake::source(text).hash(&mut made);
         }
         bake::hash_lights(world, &mut made);
-        for file in files {
-            self.source_of(file)
-                .map(|text| bake::source(&text))
-                .hash(&mut made);
+        let mut plain = None;
+        for (i, (file, text)) in files.into_iter().enumerate() {
+            if !file.is_for(game, map) {
+                continue;
+            }
+            if i >= own && plain.is_none() {
+                plain = Some((world.brushes.clone(), world.brush_side_materials.clone()));
+            }
+            Some(bake::source(text)).hash(&mut made);
             for (key, value) in &file.reflections {
                 world.reflections.insert(key.clone(), *value);
                 applied.edits += 1;
@@ -465,6 +494,26 @@ impl Library {
                 overlays::follow(world, &before.surfaces, &sides);
             }
         }
+        if let Some((brushes, materials)) = plain {
+            let shape = |b: &modkit_core::Brush| {
+                let planes = b.planes.iter().map(|p| (p.normal, p.distance));
+                (b.contents, planes.collect::<Vec<_>>())
+            };
+            let other = |i: &usize| {
+                brushes.get(*i).map(shape) != world.brushes.get(*i).map(shape)
+                    || materials.get(*i) != world.brush_side_materials.get(*i)
+            };
+            applied.styled = (0..world.brushes.len()).filter(other).collect();
+            // A side may show the same material otherwise.
+            let added = self.added().filter(|(file, _)| file.is_for(game, map));
+            let named = added.flat_map(|(file, _)| &file.brushes);
+            let named =
+                named.filter_map(|edit| hl2_map_edit::edit::named(world, edit.brush()?).ok());
+            applied.styled.extend(named);
+        }
+        let on = (game, map);
+        applied.edits += self.reflect(on, world, &installed);
+        applied.edits += self.materials(game, map).dress(world);
         applied
     }
 }

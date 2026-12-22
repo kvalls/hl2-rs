@@ -5,6 +5,7 @@
 
 use crate::bake::Cache;
 use crate::format::MapExtension;
+use crate::styles::{self, DEFAULT};
 use crate::{Applied, DESCRIPTORS, ID, Library, MAPS, MapExtensions};
 use hl2_map_edit::baked::Lit;
 use modkit_core::{
@@ -27,7 +28,13 @@ pub(crate) struct Shown {
     pub(crate) library: Arc<Library>,
     light: BTreeMap<u32, Vec<Lit>>,
     bakes: Arc<Cache>,
+    /// The brushes that the style in use added or changed.
+    #[cfg(feature = "bevy")]
+    styled: Arc<BTreeSet<usize>>,
 }
+
+/// Says what is wrong with a material, if anything is.
+pub(crate) type Check = dyn Fn(&str) -> Result<(), String> + Send + Sync;
 
 /// Makes of a map what the running one shows, whatever the set in use is by now.
 impl WorldExtension for Shown {
@@ -49,6 +56,11 @@ pub struct State {
     pub(crate) only: Option<BTreeSet<String>>,
     /// Read the folder again when a map is next built.
     pub(crate) reread: bool,
+    /// The style to show from then on; `None` for the one in use.
+    style: Option<String>,
+    /// Tells a material that styles cannot show from one they can, once content is mounted: of
+    /// the game last built.
+    pub(crate) materials: Option<Arc<Check>>,
     /// Lines for the console since it last asked.
     report: Vec<String>,
     /// The map on screen; changes to the set show once it is made from the new one.
@@ -75,6 +87,8 @@ impl State {
             folder: None,
             only: None,
             reread: false,
+            style: None,
+            materials: None,
             report: Vec::new(),
             shown: None,
             built: Vec::new(),
@@ -83,6 +97,16 @@ impl State {
             pending: None,
             pushed: BTreeSet::new(),
             history: Vec::new(),
+        }
+    }
+}
+
+impl State {
+    /// Refuses files for the game last built that name materials it does not have.
+    fn check(&self, files: &[MapExtension]) -> Result<(), String> {
+        match (&self.last, &self.materials) {
+            (Some((game, map)), Some(check)) => styles::check_shown(files, (game, map), &**check),
+            _ => Ok(()),
         }
     }
 }
@@ -97,18 +121,24 @@ impl MapExtensions {
     /// The set a map is built from. Runs on a worker: writes a pending `edits` file, then reads
     /// the folder if it is to be read again.
     pub(crate) fn current(&self) -> Arc<Library> {
-        let (pending, folder, only) = {
+        let (pending, folder, only, style) = {
             let mut state = self.state();
             let pending = state.pending.take();
+            let style = state.style.take();
             if !std::mem::take(&mut state.reread) {
                 drop(state);
                 self.write_pending(pending);
                 return self.state().library.clone();
             }
-            (pending, state.folder.clone(), state.only.clone())
+            let style = style.unwrap_or_else(|| state.library.style.clone());
+            (pending, state.folder.clone(), state.only.clone(), style)
         };
         self.write_pending(pending);
-        let read = folder.as_deref().map(|f| read_folder(f, only.as_ref()));
+        let read = folder.as_deref().map(|folder| {
+            let library = read_folder(folder, only.as_ref(), &style)?;
+            self.state().check(&library.maps)?;
+            Ok::<_, String>(library)
+        });
         let mut state = self.state();
         match (folder, read) {
             (Some(folder), Some(Ok(library))) => {
@@ -138,6 +168,9 @@ impl MapExtensions {
             edits,
             problems,
             light,
+            #[cfg(feature = "bevy")]
+            styled,
+            ..
         } = applied;
         let mut state = self.state();
         let name = (game.to_owned(), map.to_owned());
@@ -149,6 +182,8 @@ impl MapExtensions {
             library,
             light,
             bakes: self.bakes.clone(),
+            #[cfg(feature = "bevy")]
+            styled: Arc::new(styled),
         });
         if edits > 0 {
             state
@@ -175,14 +210,46 @@ impl MapExtensions {
         Some(Arc::new(shown))
     }
 
+    /// Has styles checked for materials that are not there or cannot be shown by name.
+    #[cfg(feature = "bevy")]
+    pub(crate) fn check_materials_with(&self, check: Arc<Check>) {
+        self.state().materials = Some(check);
+    }
+
+    /// What the style in use shows in place of materials on the running map.
+    #[cfg(feature = "bevy")]
+    pub(crate) fn shown_materials(&self) -> crate::styles::Materials {
+        let shown = self.state().shown.clone();
+        let of = |s: Shown| s.library.materials(&s.name.0, &s.name.1);
+        shown.map(of).unwrap_or_default()
+    }
+
+    /// Whether the style in use added or changed brush `index` of the running map.
+    #[cfg(feature = "bevy")]
+    pub(crate) fn is_of_style(&self, index: usize) -> bool {
+        let state = self.state();
+        let shown = state.shown.as_ref();
+        shown.is_some_and(|shown| shown.styled.contains(&index))
+    }
+
+    /// Says what is wrong with the materials the files name for the running map's game, whose content is there now.
+    #[cfg(feature = "bevy")]
+    pub(crate) fn check_styles(&self) {
+        let mut state = self.state();
+        if let Err(error) = state.check(&state.library.maps) {
+            state.report.push(format!("map_ext: {error}"));
+        }
+    }
+
     pub(crate) fn report(&self, line: String) {
         self.state().report.push(line);
     }
 
     /// Uses a map file alone, or every file of a folder (the last one, or [`DEFAULT_FOLDER`],
     /// when given none), for the maps built from now on. A path that is not there and a map file
-    /// that does not parse are errors at once; the set is read and checked on the worker.
-    pub fn load(&self, path: Option<&str>) -> Result<Loaded, String> {
+    /// that does not parse are errors at once; the set is read and checked on the worker. The maps
+    /// show `style`, or the one named `default`.
+    pub fn load(&self, path: Option<&str>, style: Option<&str>) -> Result<Loaded, String> {
         let file = path
             .map(Path::new)
             .filter(|p| crate::json::stem(p).is_some());
@@ -190,7 +257,7 @@ impl MapExtensions {
             let folder = path.map(PathBuf::from);
             let folder = folder.or_else(|| self.state().folder.clone());
             return Ok(Loaded {
-                line: self.read_next(folder, None)?,
+                line: self.read_next(folder, None, style)?,
                 map: None,
             });
         };
@@ -208,7 +275,7 @@ impl MapExtensions {
         };
         let only = BTreeSet::from([name]);
         Ok(Loaded {
-            line: self.read_next(Some(folder.to_owned()), Some(only))?,
+            line: self.read_next(Some(folder.to_owned()), Some(only), style)?,
             map: Some(parsed.map),
         })
     }
@@ -219,6 +286,7 @@ impl MapExtensions {
         let library = Library::parse(DESCRIPTORS, &[])?;
         let mut state = self.state();
         (state.folder, state.only, state.reread) = (None, None, false);
+        state.style = None;
         state.pushed.clear();
         state.history.clear();
         state.library = Arc::new(library);
@@ -229,6 +297,7 @@ impl MapExtensions {
         &self,
         folder: Option<PathBuf>,
         only: Option<BTreeSet<String>>,
+        style: Option<&str>,
     ) -> Result<String, String> {
         let mut state = self.state();
         let folder = folder.unwrap_or_else(|| PathBuf::from(DEFAULT_FOLDER));
@@ -238,24 +307,35 @@ impl MapExtensions {
                 folder.display()
             ));
         }
+        // A style that is not there is known at once: the running map takes no part in it, not even
+        // to have broken things mended.
+        let look = style.unwrap_or(DEFAULT);
+        let known = read_maps(&folder, only.as_ref()).and_then(|(_, files)| {
+            styles::check_used(&files, look)?;
+            state.check(&files)
+        });
+        known.map_err(|e| format!("map_ext: {e}; keeping the previous set"))?;
         let what = match &only {
             Some(files) => files.iter().cloned().collect::<Vec<_>>().join(", ") + " of ",
             None => String::new(),
         };
-        let line = format!("map_ext: reading {what}{}", folder.display());
+        let named = style.map(|style| format!(", style {style}"));
+        let named = named.unwrap_or_default();
+        let line = format!("map_ext: reading {what}{}{named}", folder.display());
+        state.style = Some(look.to_owned());
         (state.folder, state.only) = (Some(folder), only);
         state.reread = true;
         Ok(line)
     }
 
     /// Reads the files in use again, or all of [`DEFAULT_FOLDER`] if there is no folder yet
-    /// (the built-in set only changes with a rebuild).
-    pub fn reload(&self) -> Result<String, String> {
+    /// (the built-in set only changes with a rebuild), and shows `style` as `load` does.
+    pub fn reload(&self, style: Option<&str>) -> Result<String, String> {
         let (folder, only) = {
             let state = self.state();
             (state.folder.clone(), state.only.clone())
         };
-        self.read_next(folder, only)
+        self.read_next(folder, only, style)
     }
 
     /// Loads the descriptors and map files built into the plugin.
@@ -263,6 +343,7 @@ impl MapExtensions {
         let library = Library::parse(DESCRIPTORS, MAPS)?;
         let mut state = self.state();
         (state.folder, state.only, state.reread) = (None, None, false);
+        state.style = None;
         state.pushed.clear();
         state.library = Arc::new(library);
         Ok("map_ext: built-in set".to_owned())
@@ -298,6 +379,8 @@ impl MapExtensions {
             );
         };
         let library = Library::parse(&refs(&sources.descriptors), &refs(&sources.maps))
+            .and_then(|library| library.using(&state.library.style))
+            .and_then(|library| state.check(&library.maps).map(|()| library))
             .map_err(|e| format!("map_ext push: {e}; keeping the previous set"))?;
         state.library = Arc::new(library);
         state.reread = false;
@@ -316,15 +399,19 @@ impl MapExtensions {
         if state.reread {
             return "map_ext: files are read at the next map load".to_owned();
         }
+        let style = state.library.style_status(state.last.as_ref());
+        let style = style.map(|line| format!("\n{line}")).unwrap_or_default();
         if maps == 0 {
-            return format!("map_ext: {descriptors} descriptors, no map files loaded");
+            return format!("map_ext: {descriptors} descriptors, no map files loaded{style}");
         }
         let source = state
             .folder
             .as_ref()
             .map_or("built in or pushed".to_owned(), |f| f.display().to_string());
         let files = state.library.files().collect::<Vec<_>>().join(", ");
-        format!("map_ext: {descriptors} descriptors, {maps} map files ({files}); source: {source}")
+        format!(
+            "map_ext: {descriptors} descriptors, {maps} map files ({files}); source: {source}{style}"
+        )
     }
 }
 
@@ -347,21 +434,38 @@ fn refs(texts: &[String]) -> Vec<&str> {
     texts.iter().map(String::as_str).collect()
 }
 
-/// Every data file in `entities/` and `maps/` of `folder`, each checked to parse on its own (so
-/// an error names its file), then the whole set; `only` these map files (one that is gone is
-/// left out).
-pub fn read_folder(folder: &Path, only: Option<&BTreeSet<String>>) -> Result<Library, String> {
+/// Every data file in `entities/` and `maps/` of `folder`, each checked to parse on its own (so an error names its file), then the whole set; `only` these map
+/// files (one that is gone is left out). It shows `style`.
+pub fn read_folder(
+    folder: &Path,
+    only: Option<&BTreeSet<String>>,
+    style: &str,
+) -> Result<Library, String> {
     let descriptors = read_json(&folder.join("entities"), None)?;
-    let maps = read_json(&folder.join("maps"), only)?;
+    let (maps, _) = read_maps(folder, only)?;
     for (path, text) in &descriptors {
         crate::variants::bundle(text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    for (path, text) in &maps {
-        crate::json::parse::<MapExtension>(text).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    let texts = |files: &[(PathBuf, String)]| files.iter().map(|(_, t)| t.clone()).collect();
-    let (descriptors, maps): (Vec<String>, Vec<String>) = (texts(&descriptors), texts(&maps));
-    Library::parse(&refs(&descriptors), &refs(&maps))
+    let descriptors: Vec<String> = descriptors.into_iter().map(|(_, text)| text).collect();
+    Library::parse(&refs(&descriptors), &refs(&maps))?.using(style)
+}
+
+/// The texts of the map files of `folder` (`only` these), and the files themselves as far as they
+/// say which styles there are.
+fn read_maps(
+    folder: &Path,
+    only: Option<&BTreeSet<String>>,
+) -> Result<(Vec<String>, Vec<MapExtension>), String> {
+    let files = read_json(&folder.join("maps"), only)?.into_iter();
+    let files = files.map(|(path, text)| {
+        let file = crate::json::parse::<MapExtension>(&text).map_err(|e| e.to_string());
+        let file = file.and_then(|mut file| file.read_styles().map(|()| file));
+        Ok((text, file.map_err(|e| format!("{}: {e}", path.display()))?))
+    });
+    Ok(files
+        .collect::<Result<Vec<_>, String>>()?
+        .into_iter()
+        .unzip())
 }
 
 fn read_json(

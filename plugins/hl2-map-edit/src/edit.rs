@@ -282,7 +282,7 @@ fn most_shown(world: &World, index: usize) -> String {
 }
 
 /// The brush with bounds `b`.
-pub(crate) fn named(world: &World, b: Bounds) -> Result<usize, String> {
+pub fn named(world: &World, b: Bounds) -> Result<usize, String> {
     let b = Aabb::from_bounds(b);
     brush::by_bounds(world, b)
         .ok_or_else(|| format!("no brush with bounds {:?}..{:?}", b.min, b.max))
@@ -397,6 +397,17 @@ impl Edit {
                 || sides.is_some_and(|s| s.iter().any(|m| glows(m)))
         };
         material.as_deref().is_some_and(glows) || named(world, *brush).is_ok_and(was)
+    }
+
+    /// The bounds of the brush it changes, if it does not add one.
+    pub fn brush(&self) -> Option<Bounds> {
+        match self {
+            Edit::Add { .. } => None,
+            Edit::Remove { brush }
+            | Edit::Reshape { brush, .. }
+            | Edit::Cut { brush, .. }
+            | Edit::Paint { brush, .. } => Some(*brush),
+        }
     }
 
     /// The materials it puts on faces.

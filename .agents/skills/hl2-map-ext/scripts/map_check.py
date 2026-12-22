@@ -104,14 +104,15 @@ def posed(building: dict, view: tuple) -> tuple:
     return (pose[0] + x * cos - y * sin, pose[1] + x * sin + y * cos, z, yaw + pose[2], pitch)
 
 
-def place_view(data: dict, place: str) -> tuple:
-    """The eye position, yaw and pitch of a place named on the command line."""
+def place_view(data: dict, place: str, style: str = "") -> tuple:
+    """The eye position, yaw and pitch of a place named on the command line, `style`'s too."""
     numbers = place.split(",")
     if len(numbers) == 5:
         return tuple(float(n) for n in numbers)
     name, _, part = place.partition(".")
     known = []
-    for building in data.get("buildings", []):
+    styles = [s for s in data.get("styles", []) if s.get("style", "").lower() == style.lower()]
+    for building in [b for part in (data, *styles) for b in part.get("buildings", [])]:
         for facade in building.get("facades", []):
             known.append(facade["facade_id"])
             if facade["facade_id"] == name:
@@ -252,9 +253,9 @@ class Game:
         (self.folder / "game.json").unlink(missing_ok=True)
         self.state = {}
 
-    def load(self, file: Path) -> tuple[list[str], bool]:
+    def load(self, file: Path, style: str = "") -> tuple[list[str], bool]:
         start = len(self.console())
-        reply = self.send(f"map_ext load {file}")
+        reply = self.send(f"map_ext load {file} {style}".rstrip())
         if reply.startswith("Unknown or unimplemented command"):
             raise CheckError("the packaged game has no map-extensions plugin; build it with that one")
         if ERROR.search(reply):  # Not in the log: the file could not be read at all.
@@ -309,7 +310,7 @@ def check(args: argparse.Namespace, game: Game) -> int:
     except json.JSONDecodeError as error:
         print(f"{file.name}: {error}")
         return 1
-    views = [(place, place_view(data, place)) for place in args.see]
+    views = [(place, place_view(data, place, args.style)) for place in args.see]
     exe = session.executable_path(REPO)
     if not exe.is_file():
         raise CheckError("no packaged game; build one with the map-extensions plugin")
@@ -317,7 +318,7 @@ def check(args: argparse.Namespace, game: Game) -> int:
     if not fresh or not game.running():
         game.stop()
         game.start(exe, data["map"])
-    lines, bad = game.load(file)
+    lines, bad = game.load(file, args.style)
     print("\n".join(lines))
     if bad:
         return 1
@@ -343,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shot", action="store_true", help="keep a picture of each place")
     parser.add_argument("--plain", action="store_true", help="no geometry outline and panel in the pictures")
     parser.add_argument("--do", action="append", default=[], metavar="COMMAND", help="console command to run first")
+    parser.add_argument("--style", default="", help="a style the map file lists (default: none)")
     parser.add_argument("--wait", type=float, default=2, help="seconds to wait after --do (default 2)")
     parser.add_argument("--stop", action="store_true", help="close the hidden game")
     args = parser.parse_args(spaced(sys.argv[1:] if argv is None else argv))

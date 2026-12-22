@@ -38,14 +38,14 @@ One owner each, so that no two tasks solve the same thing:
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
-| 15 | Map styles and `map_ext reload [style]` | none | M | open |
-| 16 | The sky of a style: 2D sky, sun disc, fog | 15 | M | open |
-| 17 | Sunlight of a style: the whole map relit | 8, 16 | XL | open |
-| 18 | Building in the 3D skybox | 15 | L | open |
+| 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sky and sun |
+| 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | open |
+| 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
+| 18 | Building in the 3D skybox | none | L | open |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 13, 14, 16, 18, 19 and 20 can start now, in any order. 16 gives the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -171,30 +171,34 @@ Tasks 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the
 - **Do:** Add a small test file with convex, hollow, S-shaped and flat walls and one that curves with height, each with a window and a door, a curved floor with a stairwell and a curved ceiling with a hatch. The station has no such room.
 - **Done when:** that file shows no gaps from inside or outside, the player can walk its floors, and every opening in it uses the geometry of 2.
 
-### 15. Map styles and `map_ext reload [style]`
+### 15. Map styles and `map_ext reload [style]` (waits for 16 and 17)
 
-- **Do:** A style is an optional file in `styles/`, beside `maps/` and `entities/`, laid over the map and its map files as a style sheet is over a page:
+- A map file lists other looks of its map. What it has at its top level is the look without a style, called `default` in commands:
 
   ```jsonc
-  { "style": "night", "game": "hl2", "map": "d1_trainstation_02",   // no "map": for every map
-    "sky": {}, "sun": {}, "fog": {},                                // 16, 17
-    "materials": { "plaster/plasterwall034a": "plaster/plasterwall030a" },
-    "reflections": {} }
+  { "game": "hl2", "map": "d1_trainstation_02",
+    "styles": [
+      { "style": "night",
+        "skybox": "...", "sun": {},                                   // 16, 17
+        "materials": { "plaster/plasterwall034a": "plaster/plasterwall030a" },
+        "reflections": { "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 0 } } ] }
   ```
 
-- **Which value wins:** the installed map, then its map files, then the style `default` for every map, `default` for this map, the named style for every map, and the named style for this map. The later one wins key by key, not section by section, so a style says only what it changes. `null` takes a value back to the installed map's.
-- **Decorate:** A style for one map may also hold what a map file holds (`buildings`, `brushes`, `remove_static_props` and so on). They are added after those of the map files. In a style for every map they are an error.
-- **`default`:** Sky, sun and fog may be set only in styles; in a map file they are an error that says so. Without a `default` file, the default style is the installed map as it is. No map file sets up a sky today, so nothing of that kind has to be moved. What moves to the station's `default` style is its map-wide `reflections`, but not the lines of the TV and the window glass, which 5 turns into looks.
-- **Commands:** `map_ext reload [style]` reads the files again and shows that style, or `default` when none is named. `map_ext load <file|folder> [style]` does the same. A map change keeps the style in use. A name that no file has is an error that lists those there are, and the running map stays as it is. `map_ext status` names the style and its files. `map_ext style` prints the map's present sky, sun and fog as a style to start from, as `map_ext wall` does for a building.
-- **`materials`:** Replaces a material everywhere on the map and on what the files build. A path now, and a look of 5 or 13 once those are done.
-- **Done when:** `reload night` and then `reload` give exactly the map from before, with the same dump and lightmaps; `night` live equals `night` after a load; two styles that set different keys of one section both count; an unknown key, style or material is an error naming the file; a set without styles builds, costs and looks as before; the station's reflections look the same from `default`.
+- **Still to do:** a style sets `skybox`, `sun` and `fog` once 16 and 17 have made them keys of a map file. Until then they are unknown keys. Everything below is done (2026-12-22).
+- **Which value wins:** a style says only what differs; its keys go over those at the top level, one by one. `null` takes a value back to the installed map's. Several files for one map may each have a part of a style, not the same key.
+- **Decorate:** a style may hold what a map file holds; it is added after the files' own and uses the descriptors of its file.
+- **Commands:** `map_ext reload [style]` and `map_ext load <file|folder> [style]` show that style, or none. A map change, a push and a brush edit keep the one in use. A name that no file has, or a material that is not installed, is an error and the running map stays. `map_ext status` names the style and the files that have it.
+- **`materials`**, in a style or at the top level, replaces a material on the world, overlays, brush entities and what the files build, and takes along the variants the map compiler made of it for reflections and blends. A replacement may be a look of 5. Texture coordinates stay, as with a painted side. `reflections` are by exact name: a variant the map has for one place is named itself.
+- `ext/styles.rs` reads and layers them; `Library::apply` adds a style's things after the map files and puts reflections and materials on last, so no light is baked again for them.
+- **Core:** a live swap may change the materials of the map's own brush entities (`host/gameplay/world_swap.rs`, `repaint_own`), without the word style.
+- **Limits:** baked light keeps the colour and glow of the old material. While materials are replaced, a brush edit builds the map again instead of changing one brush, and `brush_lift` refuses a side that shows a replacement. A brush that a style added or changed is changed in the map file, not by `brush_*`.
 
-### 16. The sky of a style: 2D sky, sun disc, fog
+### 16. The sky of a map file: 2D sky, sun disc, fog
 
-- **Do:** What is drawn outside, all of it live and without a new light bake:
+- **Do:** Keys at the top level of a map file, and in its styles, for what is drawn outside, all of it live and without a new light bake:
 
   ```jsonc
-  "sky": "sky_day01_09_hdr",
+  "skybox": "sky_day01_09_hdr",
   "sun": { "position": [165, 35],                                   // direction and height, degrees
            "disc": { "material": "sprites/light_glow02_add_noz", "color": [237, 218, 143], "size": 8,
                      "glare": { "material": "...", "color": [255, 230, 180], "size": 24 } } },
@@ -206,11 +210,12 @@ Tasks 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the
 - **Fog:** the world's and, as `fog.sky`, the 3D skybox's. Without it the horizon of a new sky does not match.
 - **Shadows:** the shadows under moving things follow `position` (`shadow_control`).
 - **How:** `Suns`, fog and shadow settings are read from the entities only at map start (`sim/entities/startup.rs`, `sim/fog.rs`, `sim/shadows.rs`), and the six sky faces and sprites are loaded only then (`host/sky.rs`, `load_map_sprites`). A live swap has to carry changed values of the map's own entities, load the new textures beside the game and put them in with the rest. Core gets that as a general feature, without the word style.
+- **Command:** `map_ext style` prints the map's present sky, sun and fog to start from, as `map_ext wall` does for a building.
 - **Rules:** The state that map logic gave these entities in play (`TurnOff`, a fog change) survives a reload that does not change them.
 - **Limit, until 17:** the light in the map stays as it was compiled, so a night sky over a sunlit street is possible. The console says so when `position` is more than 15 degrees from the light. Reflections keep showing the old sky, since the map's cubemaps are pictures made for it.
 - **Done when:** each key changes live and equals a load; the sun hides behind roofs at its new place; water and monitors show the new sky; taking the style off brings back the map's; the menu's background map is never touched; the cost of a frame does not rise.
 
-### 17. Sunlight of a style: the whole map relit
+### 17. Sunlight of a map file: the whole map relit
 
 - **Do:** `sun` also takes `color`, `brightness` and `spread`, and `sky_light` a colour and brightness for the light of the open sky. The light of the whole map follows them and `position`: walls, ground, static props, props and characters.
 

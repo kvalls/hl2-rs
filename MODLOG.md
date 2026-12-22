@@ -1,5 +1,43 @@
 # MODLOG
 
+## 2026-12-22 — Map styles
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);
+  reviewed by two subagents of the same model, checked by a third.
+- Changed — A map file may list `styles`: other looks of its map, each
+  with materials, reflection strengths and additions that go over what
+  the file has at its top level. `map_ext reload night` shows one,
+  `map_ext reload` the file without one. `materials` also works at the
+  top level. A map file that cannot be read is now an error of the
+  command itself, so a reload no longer mends broken things first.
+  In core, a live swap can now change the materials of the map's own
+  brush entities; before, that loaded the map again.
+- Why — Task 15 of the map extension backlog. The first version kept
+  styles in files of their own, shared by maps and layered four deep; the
+  owner wanted them in the map file.
+- Tested how — macOS, Apple M1 Pro. Unit tests for the order of values,
+  `null`, materials with their compiled variants and looks, errors, and
+  switching with an edits file and errors that keep the running map. On the installed station: a style and
+  back gives the same faces, materials and lightmaps, and without one
+  the build equals the one before this change. In the packaged game, a style
+  with two materials and one brush, pictures from room `side2` and from
+  the street at (-2585, -994, 224), yaw 163.
+- Result — Live equals a fresh load, and going back gives the first
+  picture again. The switch takes 468 ms beside the game and 4.6 ms in
+  it, back 235 and 4.7 ms. A set without styles costs nothing more.
+- Found in review and fixed — A wrong style name still mended broken
+  things on the running map. `brush_*` could change a brush that the
+  style had changed, which no build followed. Decals kept their material.
+  A pushed style with a missing material was accepted. `null` on one
+  compiled variant was ignored. A brush entity with a render effect, in
+  the 3D skybox or behind an areaportal window lost that when painted
+  live: such a map loads again instead.
+  A style's rooms were left out when they used descriptors of its file.
+- Still broken or not tested — A style has no sky and sun yet, so task 15
+  stays open until tasks 16 and 17. Baked light keeps the colour of the
+  old material. Windows **not tested**.
+- Next — Task 20, light that follows doors.
+
 ## 2026-12-22 — Lamps of map extensions that break
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);

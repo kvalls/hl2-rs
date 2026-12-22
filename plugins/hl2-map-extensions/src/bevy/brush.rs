@@ -6,10 +6,13 @@ use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
-use hl2_map_edit::edit::Edit;
+use hl2_map_edit::edit::{Bounds, Edit};
 use modkit_core::{World, look};
 use source_assets::vpk::Vfs;
 use std::collections::BTreeSet;
+
+/// Why a brush of the style in use stays as it is.
+const OF_STYLE: &str = "brush: this brush is of the style in use; change it in the map file";
 
 /// Most materials `brush_materials` lists.
 const MATERIALS_LIMIT: usize = 40;
@@ -45,6 +48,7 @@ impl Live {
                 self.check_entity_material(Some(&spec.material))?;
                 self.spawn_placed(context, (&map, &spec)).map(Done::Report)
             }
+            Outcome::Lift(brush) if self.is_of_style(&game.world, brush) => Err(OF_STYLE.into()),
             Outcome::Lift(brush) => self.lift(context, (&map, brush)).map(Done::Edited),
             Outcome::List => Ok(Done::Report(self.list_placed())),
             Outcome::Kill(id) => self.kill_brush(context, (&map, id)).map(Done::Report),
@@ -61,8 +65,17 @@ impl Live {
                 Ok(Done::Report(vec![format!("brush: grid {units}")]))
             }
             Outcome::Edit(edit) => {
+                let named = edit.brush();
+                if named.is_some_and(|brush| self.is_of_style(&game.world, brush)) {
+                    return Err(OF_STYLE.into());
+                }
                 self.check_materials(&edit)?;
-                match live_edit(context, &edit, self.vfs.as_deref()) {
+                // What a style shows in place of the material is known once the map is built.
+                let live = match self.extensions.shown_materials().is_empty() {
+                    true => live_edit(context, &edit, self.vfs.as_deref()),
+                    false => None,
+                };
+                match live {
                     Some(change) => change.and_then(|lines| {
                         let stored = self.extensions.brush_edit_live(&map, &edit)?;
                         Ok(Done::Report([lines, vec![stored]].concat()))
@@ -71,6 +84,13 @@ impl Live {
                 }
             }
         }
+    }
+
+    /// Whether the style in use added a brush of the map: the `edits` file, made before it, has
+    /// none by these bounds.
+    fn is_of_style(&self, world: &World, brush: Bounds) -> bool {
+        let index = hl2_map_edit::edit::named(world, brush);
+        index.is_ok_and(|index| self.extensions.is_of_style(index))
     }
 
     /// Refuses an edit naming a material the installation does not have.
@@ -126,6 +146,21 @@ impl Live {
         }
         lines
     }
+}
+
+/// Refuses a material that a style cannot name.
+pub(super) fn check_swatch(vfs: &Vfs, material: &str) -> Result<(), String> {
+    if !installed(vfs, material) {
+        return Err(format!(
+            "no material {material}; brush_materials <part of a name> lists them"
+        ));
+    }
+    if built_at_load(vfs, material) {
+        return Err(format!(
+            "{material} is water or a moving two-layer effect, which styles leave as they are"
+        ));
+    }
+    check_look(vfs, material)
 }
 
 fn installed(vfs: &Vfs, material: &str) -> bool {

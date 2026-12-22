@@ -55,6 +55,13 @@ class MapCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(map_check.CheckError, named):
                 map_check.place_view(DATA, wrong)
 
+    def test_a_style_has_places_of_its_own(self):
+        data = {**DATA, "styles": [{"style": "Night", "buildings": DATA["buildings"]}]}
+        data["buildings"] = []
+        self.assertEqual(map_check.place_view(data, "hall", "night"), map_check.place_view(DATA, "hall"))
+        with self.assertRaises(map_check.CheckError):
+            map_check.place_view(data, "hall")
+
     def test_a_place_may_start_with_a_minus(self):
         self.assertEqual(map_check.spaced(["--see", "-3328,-870,128,180,0", "hall", "--shot"]),
                          ["--see", " -3328,-870,128,180,0", "hall", "--shot"])
@@ -74,6 +81,10 @@ class MapCheckTests(unittest.TestCase):
         refused = "map_ext load: a.jsonc: unknown field `wall`"
         game.send = lambda line: refused
         self.assertEqual(game.load(Path("a.jsonc")), ([refused], True))
+        sent = []
+        game.send = lambda line: sent.append(line) or refused
+        game.load(Path("a.jsonc"), "night")
+        self.assertEqual(sent, ["map_ext load a.jsonc night"])
         game.send = lambda line: "Unknown or unimplemented command: map_ext"
         with self.assertRaises(map_check.CheckError):
             game.load(Path("a.jsonc"))

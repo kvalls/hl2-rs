@@ -10,6 +10,8 @@ use crate::assets::{
     work::Cancellation,
 };
 use crate::audio::{late::PreparedLateAudio, preparation, reuse::AudioReuse};
+use crate::gameplay::world_swap::brush_model_id;
+use crate::rendering::portal_windows::PortalWindows;
 use crate::runtime_materials::{self, Loaded};
 use anyhow::{Context, Result, bail};
 use modkit_core::{
@@ -80,6 +82,8 @@ pub(crate) struct Prepared {
     pub(crate) emptied: Vec<usize>,
     /// Those that were gone and come back, by their places in the map.
     pub(crate) returning: Vec<(usize, Added)>,
+    /// The map's own brush models that show other materials, with those of their surfaces.
+    pub(crate) repainted: Repainted,
     /// How the materials reflect whose strength changed.
     pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
@@ -192,11 +196,16 @@ pub(super) fn unchanged(a: &World, b: &World, index: usize) -> bool {
         && a.brush_side_materials.get(index) == b.brush_side_materials.get(index)
 }
 
-/// The map's own entities that go and that come back, by their places.
+/// The materials of brush models' surfaces, in order, by the model's id.
+pub(crate) type Repainted = BTreeMap<usize, Vec<String>>;
+
+/// The map's own entities that go and that come back, by their places, and its own brush models
+/// that are painted otherwise.
 #[derive(Debug, Default, PartialEq)]
 struct OwnChanges {
     emptied: Vec<usize>,
     returning: Vec<usize>,
+    repainted: Repainted,
 }
 
 /// Refuses what the live map derives once per load and no swap follows; returns the map's own
@@ -238,12 +247,53 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
             bail!("an entity of the map with others on it goes or comes back");
         }
     }
-    let faces = |m: &BrushModel| format!("{:?}{:?}", m.surfaces, m.brushes);
-    let mut models = old.brush_models.iter().zip(&new.brush_models);
-    if models.any(|(a, b)| a.surfaces.len() != b.surfaces.len() || faces(a) != faces(b)) {
-        bail!("the map's own brush entities change shape");
-    }
+    own.repainted = repainted(old, new)?;
     Ok(own)
+}
+
+/// The map's own brush models that `new` shows with other materials; refuses another shape.
+fn repainted(old: &World, new: &World) -> Result<Repainted> {
+    let materials = |m: &BrushModel| -> Vec<String> {
+        let materials = m.surfaces.iter().map(|s| s.material.clone());
+        materials.collect()
+    };
+    let shape = |m: &BrushModel| {
+        let mut surfaces = m.surfaces.clone();
+        surfaces.iter_mut().for_each(|s| s.material.clear());
+        format!("{surfaces:?}{:?}", m.brushes)
+    };
+    let mut repainted = Repainted::new();
+    for (a, b) in old.brush_models.iter().zip(&new.brush_models) {
+        if shape(a) != shape(b) {
+            bail!("the map's own brush entities change shape");
+        }
+        let now = materials(b);
+        if materials(a) != now {
+            repainted.insert(b.id, now);
+        }
+    }
+    if !repainted.is_empty() {
+        let windows = PortalWindows::from_world(new);
+        let shows = |id: &usize| {
+            let model = brush_model_id(new, *id);
+            model.is_some_and(|model| repainted.contains_key(&model))
+        };
+        // Their draws have parts that only a load gives them.
+        let alone = |id: usize| {
+            let effect = new.entities[id].get("renderfx");
+            new.background_entities.contains(&id)
+                || windows.contains(id)
+                || effect.is_some_and(|fx| !matches!(fx.trim(), "" | "0"))
+        };
+        let mut shown = (0..new.entities.len()).filter(shows);
+        if let Some(id) = shown.find(|id| alone(*id)) {
+            bail!(
+                "a {} of the map with an effect or in its 3D skybox is painted",
+                new.entities[id].class()
+            );
+        }
+    }
+    Ok(repainted)
 }
 
 /// Entity `id` of the map with its brush model, to spawn on the running map.
@@ -379,7 +429,8 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let added = new_faces(&mut new, &mut left);
     let overlays = new_overlays(&input.overlays, &std::mem::take(&mut new.world.overlays));
     let gibs = finish_models(&mut new.world, &input.vfs, input.root_lod);
-    let materials = load_materials(input, &new, (&added, &returning), &gibs);
+    let painted = own.repainted.values().flatten();
+    let materials = load_materials(input, &new, (&added, &returning, painted), &gibs);
     cancel.check()?;
     let audio = load_audio(input, &new.world);
     let props = [&mut old.world, &mut new.world].map(|w| std::mem::take(&mut w.model_instances));
@@ -398,6 +449,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         lineup,
         emptied: own.emptied,
         returning,
+        repainted: own.repainted,
         retuned,
         props,
         materials,
@@ -455,10 +507,14 @@ fn new_overlays(live: &[Surface], new: &[Surface]) -> Vec<(usize, Surface)> {
 }
 
 /// Reads the materials the new faces and models show that the map does not have yet.
-fn load_materials(
+fn load_materials<'a>(
     input: &Input,
     new: &Version,
-    (added, returning): (&[NewFaces], &[(usize, Added)]),
+    (added, returning, painted): (
+        &[NewFaces],
+        &[(usize, Added)],
+        impl Iterator<Item = &'a String>,
+    ),
     gibs: &Gibs,
 ) -> BTreeMap<String, Loaded> {
     let entities = new.entities.iter();
@@ -468,6 +524,7 @@ fn load_materials(
     let faces = faces.chain(models.flat_map(|m| &m.surfaces));
     let mut names = model_materials(&new.world, gibs);
     names.extend(faces.map(|s| s.material.clone()));
+    names.extend(painted.cloned());
     // As the load does: whatever shows one of these later finds it with its strength.
     names.extend(new.world.reflections.keys().cloned());
     let missing = names.into_iter();
@@ -544,12 +601,59 @@ mod tests {
         let own = |emptied: &[usize], returning: &[usize]| OwnChanges {
             emptied: emptied.into(),
             returning: returning.into(),
+            ..OwnChanges::default()
         };
         assert_eq!(check_base(&whole, &without).unwrap(), own(&[1], &[]));
         assert_eq!(check_base(&without, &without).unwrap(), own(&[], &[]));
         assert_eq!(check_base(&without, &whole).unwrap(), own(&[], &[1]));
         assert!(check_base(&whole, &world(&["a", "func_brush"])).is_err());
         assert!(own_brush_entity(&whole, 1).is_err(), "without a model");
+    }
+
+    #[test]
+    fn a_brush_entity_of_the_map_may_change_its_materials_but_not_its_shape() {
+        let world = |material: &str, page: Option<usize>| World {
+            brush_models: vec![BrushModel {
+                id: 7,
+                surfaces: vec![Surface {
+                    background: false,
+                    material: material.into(),
+                    vertices: Vec::new(),
+                    indices: Vec::new(),
+                    lightmap: page,
+                    flex_source: None,
+                }],
+                brushes: Vec::new(),
+                mins: glam::Vec3::ZERO,
+                maxs: glam::Vec3::ONE,
+            }],
+            ..World::default()
+        };
+        let old = world("a/wood", None);
+        let same = check_base(&old, &world("a/wood", None)).unwrap();
+        assert_eq!(same, OwnChanges::default());
+        let other = check_base(&old, &world("a/metal", None)).unwrap();
+        assert_eq!(other.repainted, [(7, vec!["a/metal".to_owned()])].into());
+        assert!(check_base(&old, &world("a/metal", Some(1))).is_err());
+        let shown = |material: &str, properties: &[(&str, &str)]| World {
+            entities: vec![Entity {
+                properties: (properties.iter())
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            }],
+            ..world(material, None)
+        };
+        let brush = [("classname", "func_brush"), ("model", "*7")];
+        let paint = |own: &[(&str, &str)], sky: &[usize]| {
+            let mut new = shown("a/metal", own);
+            new.background_entities = sky.into();
+            check_base(&shown("a/wood", own), &new).is_ok()
+        };
+        assert!(
+            paint(&brush, &[]) && !paint(&brush, &[0]),
+            "in the 3D skybox"
+        );
+        assert!(!paint(&[brush[0], brush[1], ("renderfx", "3")], &[]));
     }
 
     /// A load leaves the children of a door it lacks; the running map would take them along.

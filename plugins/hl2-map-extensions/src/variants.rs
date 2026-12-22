@@ -107,6 +107,7 @@ impl MapExtension {
         for name in self.circuits.keys() {
             crate::circuits::check_name(name)?;
         }
+        self.prepare_styles(shared)?;
         self.check_edits()
     }
     /// Refuses a lamp in a circuit the file does not have.

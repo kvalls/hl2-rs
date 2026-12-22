@@ -123,6 +123,7 @@ fn summary(swapped: &Swapped) -> String {
     let changes = [
         (swapped.surfaces, "surfaces changed"),
         (swapped.brushes, "brushes changed"),
+        (swapped.repainted, "brush entities repainted"),
         (came, "entities added"),
         (went, "entities removed"),
         (taken, "static props removed"),

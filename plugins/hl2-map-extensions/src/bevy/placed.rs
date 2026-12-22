@@ -4,12 +4,14 @@
 
 use super::Live;
 use super::brush::Done;
+use crate::styles::Materials;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::Gameplay;
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Bounds;
 use hl2_map_edit::entity::{BrushEntity, Painting, Placed, Pose, Size};
+use modkit_core::BrushModel;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -17,11 +19,27 @@ use std::sync::Arc;
 struct Held {
     entity: usize,
     record: Placed,
-    light: Light,
+    skin: Skin,
 }
 
 /// The baked light a lifted brush keeps; empty for others.
 type Light = Arc<[Lit]>;
+
+/// What a placed brush has beside its record: its light, and what the style in use shows in place
+/// of its materials.
+#[derive(Clone, Default, PartialEq)]
+struct Skin {
+    light: Light,
+    materials: Arc<Materials>,
+}
+
+impl Skin {
+    fn model(&self, record: &Placed) -> BrushModel {
+        let mut model = record.model(&self.light);
+        self.materials.paint(&mut model.surfaces);
+        model
+    }
+}
 
 /// The placed brushes of the map on screen.
 #[derive(Default)]
@@ -29,6 +47,7 @@ pub(super) struct PlacedBrushes {
     held: Vec<Held>,
     /// The light of every lifted brush, by record id: one `kill` removed can come back.
     light: BTreeMap<u32, Light>,
+    materials: Arc<Materials>,
     /// A map was installed and its records are still to be spawned.
     restore: bool,
 }
@@ -41,10 +60,12 @@ impl PlacedBrushes {
         self.restore = true;
     }
 
-    /// A record with the light its brush had in the map.
-    fn lit(&self, record: Placed) -> (Placed, Light) {
-        let light = self.light.get(&record.id).cloned();
-        (record, light.unwrap_or_default())
+    /// What the brush of a record has beside it: the light it had in the map, if it was lifted.
+    fn skin(&self, id: u32) -> Skin {
+        Skin {
+            light: self.light.get(&id).cloned().unwrap_or_default(),
+            materials: self.materials.clone(),
+        }
     }
 
     fn of(&mut self, entity: usize) -> Result<&mut Held, String> {
@@ -69,16 +90,16 @@ fn point(p: [f32; 3]) -> String {
 }
 
 fn spawned(
-    (record, light): (Placed, Light),
+    (record, skin): (Placed, Skin),
     (game, sim): (&mut Gameplay, &mut Simulation),
 ) -> Result<Held, String> {
     let entity = game
-        .insert_brush_entity(record.model(&light), record.entity(), &mut sim.physics)
+        .insert_brush_entity(skin.model(&record), record.entity(), &mut sim.physics)
         .map_err(|e| format!("brush_spawn: {e}"))?;
     Ok(Held {
         entity,
         record,
-        light,
+        skin,
     })
 }
 
@@ -91,7 +112,7 @@ impl Held {
     ) -> Result<(), String> {
         if !self.record.same_shape(&record) {
             game.reshape_brush_entity(self.entity, &mut sim.physics, |_| {
-                Ok(record.model(&self.light))
+                Ok(self.skin.model(&record))
             })?;
             self.record = Placed {
                 origin: self.record.origin,
@@ -167,6 +188,10 @@ impl Live {
             (id, light.into())
         });
         self.placed.light = light.collect();
+        let materials = self.extensions.shown_materials();
+        if *self.placed.materials != materials {
+            self.placed.materials = Arc::new(materials);
+        }
         let mut records: BTreeMap<u32, Option<Placed>> = BTreeMap::new();
         for held in &self.placed.held {
             if held.record.id != 0 {
@@ -193,9 +218,9 @@ impl Live {
         for side in record.iter().flat_map(|record| record.sides.values()) {
             self.check_entity_material(Some(&side.material))?;
         }
-        let light = self.placed.light.get(&id).cloned().unwrap_or_default();
+        let skin = self.placed.skin(id);
         let held = self.placed.held.iter().find(|held| held.record.id == id);
-        if held.is_some_and(|held| held.light != light) {
+        if held.is_some_and(|held| held.skin != skin) {
             self.put_back(context, id, None)?;
         }
         self.put_back(context, id, record).map(drop)
@@ -217,7 +242,7 @@ impl Live {
         let record = Placed::from(spec);
         let checked = record.check();
         checked.map_err(|e| format!("brush_spawn: {e}"))?;
-        let held = spawned((record, Light::default()), live(context)?)?;
+        let held = spawned((record, self.placed.skin(0)), live(context)?)?;
         let entity = held.entity;
         self.placed.held.push(held);
         let done = format!(
@@ -240,6 +265,13 @@ impl Live {
         let record = hl2_map_edit::lift::lift(&game.world, brush);
         let (record, _) = record.map_err(|e| format!("brush_lift: {e}"))?;
         for side in record.sides.values() {
+            // Its record would keep what the style shows, whatever was under it.
+            if self.placed.materials.shows(&side.material) {
+                return Err(format!(
+                    "brush_lift: the style in use shows {} in place of another material; map_ext reload shows the map without it",
+                    side.material
+                ));
+            }
             self.check_entity_material(Some(&side.material))?;
         }
         let (id, file) = self.extensions.store_lifted(map, &record)?;
@@ -377,7 +409,7 @@ impl Live {
                 Ok(format!("entity {entity} is gone"))
             }
             (None, Some(record)) => {
-                let held = spawned(self.placed.lit(record), (game, sim))?;
+                let held = spawned((record, self.placed.skin(id)), (game, sim))?;
                 let line = held.line();
                 self.placed.held.push(held);
                 Ok(format!("back as {line}"))

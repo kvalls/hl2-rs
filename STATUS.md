@@ -10,6 +10,14 @@ shipped file uses a circuit yet. Direct light still passes closed doors
 (task 20). Run `cargo test --locked -p hl2-map-extensions` for the
 checks. Windows and interactive play **not tested**.
 
+Map styles (2026-12-22): a map file may list `styles`, each with other
+materials and reflections and additions of its own; no sky and sun yet.
+The station's file has none. `map_ext load
+plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc`, then
+`map_ext reload <style>`; `map_ext reload` goes back to the file without one. The
+map stays running, and a wrong name lists those there are. Baked light
+keeps the colour of a replaced material.
+
 Lamps that break (2026-12-22): `"health": 5` on a lamp of a map file. Two
 pistol shots break it (bullets count half on a `func_breakable`), `map_ext reload` mends it. Explosions and thrown
 props **not tested**.

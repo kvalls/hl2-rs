@@ -37,6 +37,8 @@ pub struct Swapped {
     pub base_pages: usize,
     pub surfaces: usize,
     pub brushes: usize,
+    /// The map's own brush entities that show other materials.
+    pub repainted: usize,
     /// Entities that came, went and stayed as they were.
     pub entities: [usize; 3],
     /// Static props that came and went.
@@ -56,6 +58,8 @@ pub(crate) struct Extended {
     pub(crate) pages: Option<Vec<usize>>,
     /// The live ids of the map's own entities that came back, by their places in the map.
     pub(crate) returned: BTreeMap<usize, usize>,
+    /// The live brush models of those, by the ones they have in the map.
+    pub(crate) copies: BTreeMap<usize, usize>,
     /// Surfaces drawn in an order of their own (static decals over one another).
     pub(crate) layered: BTreeSet<usize>,
 }
@@ -142,12 +146,14 @@ impl Gameplay {
             physics.set_static_prop(&self.world, i, returned.contains(&i));
         }
         let counts = self.swap_entities(new, (before, extended), physics)?;
+        let repainted = self.repaint_own(new, extended);
         physics.refresh_entity_queries();
         let swapped = Swapped {
             pages: new.pages.clone(),
             base_pages: new.base_pages,
             surfaces: change.surfaces.len(),
             brushes: brushes.len(),
+            repainted,
             entities: counts,
             props: [returned.len(), props.len()],
             ..Default::default()
@@ -246,13 +252,48 @@ impl Gameplay {
         }
         let stayed = live.len() - spawned.len();
         for (own, added) in new.returning.drain(..) {
+            let model = added.brush.as_ref().map(|model| model.id);
             let id = self.spawn_added(added, physics)?;
+            let live = brush_model_id(&self.world, id);
+            extended.copies.extend(model.zip(live));
             extended.returned.insert(own, id);
             spawned.push(id);
         }
         self.scene.follow_map_entities(&self.world, &gone, &spawned);
         extended.entities = Some(live);
         Ok([spawned.len(), gone.len(), stayed])
+    }
+
+    /// Shows the map's own brush entities with the materials they have now, the stand-ins of
+    /// those that came back too; counts them.
+    fn repaint_own(&mut self, new: &mut Prepared, extended: &Extended) -> usize {
+        let painted = std::mem::take(&mut new.repainted);
+        if painted.is_empty() {
+            return 0;
+        }
+        let world = Arc::make_mut(&mut self.world);
+        let mut materials = painted.clone();
+        for (own, &live) in &extended.copies {
+            materials.extend(painted.get(own).map(|now| (live, now.clone())));
+        }
+        // Copies made in play share the model of what they are copies of.
+        let shows = |id: &usize| {
+            let model = brush_model_id(world, *id);
+            model.is_some_and(|m| materials.contains_key(&m))
+        };
+        let shown: Vec<usize> = (0..world.entities.len()).filter(shows).collect();
+        for model in &mut world.brush_models {
+            let now = materials.get(&model.id).into_iter().flatten();
+            for (surface, now) in model.surfaces.iter_mut().zip(now) {
+                surface.material.clone_from(now);
+            }
+        }
+        for &id in &shown {
+            if !self.brush_reshapes.contains(&id) {
+                self.brush_reshapes.push(id);
+            }
+        }
+        shown.len()
     }
 
     /// Spawns an entity with the model and light it brings; returns its id.
@@ -276,6 +317,12 @@ impl Gameplay {
         }
         Ok(id)
     }
+}
+
+/// The brush model an entity shows.
+pub(crate) fn brush_model_id(world: &World, id: usize) -> Option<usize> {
+    let name = world.entities[id].get("model")?.strip_prefix('*')?;
+    name.parse().ok()
 }
 
 fn spawn_limit() -> usize {

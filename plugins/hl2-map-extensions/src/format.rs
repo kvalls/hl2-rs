@@ -481,6 +481,15 @@ pub struct MapExtension {
     /// Lamps that are switched together, by name.
     #[serde(default)]
     pub circuits: BTreeMap<String, Circuit>,
+    /// Materials shown in place of others all over the map.
+    #[serde(default)]
+    pub(crate) materials: BTreeMap<String, crate::styles::Shown>,
+    /// Other looks of the map, by name.
+    #[serde(default)]
+    pub(crate) styles: Vec<serde_json::Map<String, serde_json::Value>>,
+    /// Those read.
+    #[serde(skip)]
+    pub(crate) looks: Vec<crate::styles::Style>,
 }
 
 /// A circuit: whether its lamps are lit when the map starts.
@@ -522,6 +531,9 @@ impl MapExtension {
             placed: Vec::new(),
             reflections: BTreeMap::new(),
             circuits: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            styles: Vec::new(),
+            looks: Vec::new(),
         }
     }
     /// Refuses malformed brush edits, placed brushes outside the `edits` file, ones that cannot
@@ -544,32 +556,9 @@ impl MapExtension {
                 return error(format!("{}: {e}", placed.id));
             }
         }
-        self.check_reflections()
-    }
-    /// Refuses reflection keys that are not a plain lowercase material name, and values that
-    /// are negative or not finite.
-    fn check_reflections(&self) -> Result<(), String> {
-        for (name, value) in &self.reflections {
-            if name.trim().is_empty() || name.trim() != name.as_str() {
-                return Err(format!(
-                    "{}: reflection {name:?} is blank or padded",
-                    self.stem()
-                ));
-            }
-            if name != &name.to_ascii_lowercase() {
-                return Err(format!(
-                    "{}: reflection {name} is not lowercase",
-                    self.stem()
-                ));
-            }
-            if *value < 0. || !value.is_finite() {
-                return Err(format!(
-                    "{}: reflection {name} is {value}, not zero or positive",
-                    self.stem()
-                ));
-            }
-        }
-        Ok(())
+        let mut strengths = self.reflections.iter();
+        let checked = strengths.try_for_each(|(name, value)| check_reflection(name, *value));
+        checked.map_err(|e| format!("{}: {e}", self.stem()))
     }
     pub fn is_for(&self, game: &str, map: &str) -> bool {
         self.game.eq_ignore_ascii_case(game) && self.map.eq_ignore_ascii_case(map)
@@ -586,6 +575,23 @@ impl MapExtension {
         };
         format!("{}_{name}", self.map).to_ascii_lowercase()
     }
+}
+
+/// Refuses a reflection key that is not a plain lowercase material name, and a value that is
+/// negative or not finite.
+pub(crate) fn check_reflection(name: &str, value: f32) -> Result<(), String> {
+    if name.trim().is_empty() || name.trim() != name {
+        return Err(format!("reflection {name:?} is blank or padded"));
+    }
+    if name != name.to_ascii_lowercase() {
+        return Err(format!("reflection {name} is not lowercase"));
+    }
+    if value < 0. || !value.is_finite() {
+        return Err(format!(
+            "reflection {name} is {value}, not zero or positive"
+        ));
+    }
+    Ok(())
 }
 
 /// A flight of solid steps from one storey to the next. The step count follows from the
