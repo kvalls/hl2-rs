@@ -169,6 +169,7 @@ pub struct RoomFixture {
     pub off: Option<String>,
     /// The damage that breaks it, if it can.
     pub health: Option<u32>,
+    pub switch: Option<crate::switches::Placed>,
     /// Of its entry in the map file, for errors.
     pub path: String,
 }

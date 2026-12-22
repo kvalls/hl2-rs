@@ -110,7 +110,7 @@ impl MapExtension {
         self.prepare_styles(shared)?;
         self.check_edits()
     }
-    /// Refuses a lamp in a circuit the file does not have.
+    /// Refuses a lamp in, or a switch of, a circuit the file does not have.
     fn check_circuits(&self, building: &crate::plan::Building) -> Result<(), String> {
         let rooms = building.storeys.iter().flat_map(|s| &s.rooms);
         for fixture in rooms.flat_map(|r| &r.fixtures) {
@@ -118,6 +118,7 @@ impl MapExtension {
             if let Some(name) = circuit.filter(|c| !self.circuits.contains_key(*c)) {
                 return Err(format!("{}: unknown circuit {name}", fixture.path));
             }
+            crate::switches::check(fixture, &self.circuits)?;
         }
         Ok(())
     }
@@ -130,7 +131,7 @@ fn parts(mut entry: Value, id: &str) -> Result<Vec<Value>, String> {
     if prop {
         let entity = format!("{id}.model");
         let mut fixture = serde_json::json!({"kind":"fixture", "id":id, "entities":[entity]});
-        for key in ["light", "circuit", "off", "health"] {
+        for key in ["light", "circuit", "off", "health", "switch", "controls"] {
             if let Some(value) = entry.as_object_mut().unwrap().remove(key) {
                 fixture[key] = value;
             }

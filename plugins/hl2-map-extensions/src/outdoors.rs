@@ -511,7 +511,7 @@ pub(crate) fn report(world: &World, at: Option<Position>) -> Vec<String> {
         )
     };
     let on = |e: &&Entity| number(e, "fogenable", 0.) != 0.;
-    let near = of("env_fog_controller").filter(on).map(&fog);
+    let near = of("env_fog_controller").filter(on).map(fog);
     let sky = of("sky_camera")
         .filter(on)
         .map(|e| format!("\"sky\": {{ {} }}", fog(e)));

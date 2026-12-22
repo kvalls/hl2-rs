@@ -303,6 +303,12 @@ pub struct Fixture {
     /// The damage that breaks it, in place of its descriptor's; 0 for a lamp that cannot.
     #[serde(default)]
     pub health: Option<u32>,
+    /// Makes it a switch, or changes some of its descriptor's settings.
+    #[serde(default)]
+    pub switch: Option<crate::switches::Switch>,
+    /// The circuits that a switch is for, in place of its descriptor's.
+    #[serde(default)]
+    pub controls: Option<Vec<String>>,
 }
 
 /// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner

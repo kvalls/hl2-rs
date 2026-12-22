@@ -34,7 +34,7 @@ One owner each, so that no two tasks solve the same thing:
 | 7 | Handles on doors and windows | 1, 6 | L | done |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | done |
 | 9 | Lamps that break | 8 | M | done |
-| 11 | Wall switches and buttons for circuits | 9, brush buttons | M | open |
+| 11 | Wall switches and buttons for circuits | 9, brush buttons | M | done (2026-12-22) |
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
@@ -145,12 +145,17 @@ Tasks 13, 14, 17, 18 and 19 can start now, in any order. Number 10 was the retai
 - **Limit:** two buildings of one map with the same `building_id` and such a lamp in the same place are reported, and the second lamp does not break.
 - **What later tasks build on:** `sparks` of 12 is one more output of the glass; a lamp with a `pattern` can take its own style the same way (`_lamp`).
 
-### 11. Wall switches and buttons for circuits
+### 11. Wall switches and buttons for circuits (done 2026-12-22)
 
-- **Do:** Shared `switch.wall` (plate and rocker made of boxes, the installed light switch click) and `button.wall`, placed like any fixture with `"controls": ["hall"]`. One switch may control several circuits, and a circuit may have several switches.
-- **Do:** Any fixture or model becomes a switch with a `switch` key, which takes `mode` (`toggle` or `push`), `delay`, `sound` and `locked`. The part to press is a `func_button` around it, without drawn faces, which a live swap must be able to add and remove (`LIVE`, `host/world_swap/entities.rs:8`). A toggle press triggers both relays of the circuit, and only the enabled one fires.
-- **Meaning:** "wired" means linked to its lamps. No cable is drawn.
-- **Done when:** two switches of one circuit stay in step; a broken lamp stays dark; a circuit that starts off is lit by its first press; an installed prop with a `switch` key works as a button; each setting changes live.
+  ```jsonc
+  { "fixture": "switch.wall", "x": 40, "y": 48, "controls": ["hall"] }
+  "switch": { "mode": "toggle", "delay": 0.5, "sound": 14, "locked": false }
+  ```
+
+- `switch.wall` and `button.wall` are fixtures made of boxes in `kit/switches.json`. Any fixture with a shape becomes one with `"switch": true` or its settings; the place overrides single settings of the descriptor. Refused: a loose prop, a lamp with `health` (the button would take its damage), and a switch without `controls`.
+- `ext/switches.rs` puts an undrawn `func_button` around the fixture (its shape and one unit). `toggle` triggers both relays of each circuit, and the disabled one does nothing, so all switches of a circuit stay in step. `push` triggers the relay away from the circuit's start and a relay `<circuit>_back_<button>`, which triggers the way back after `delay`; each press of a push button cancels the ones that wait, so the last press counts, and a live reload does not lose them.
+- **Core:** a live swap adds and removes a `func_button`, with its sounds.
+- "Wired" means linked to its lamps; no cable is drawn. The rocker does not move. After a live change of a circuit's `on` the lamps stay as they were, so the first press of a push button may change nothing.
 
 ### 12. Lamp effects
 

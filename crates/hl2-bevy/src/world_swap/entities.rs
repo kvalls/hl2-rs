@@ -10,6 +10,7 @@ const LIVE: &[&str] = &[
     "env_sun",
     "func_breakable",
     "func_brush",
+    "func_button",
     "func_door",
     "func_door_rotating",
     "func_useableladder",

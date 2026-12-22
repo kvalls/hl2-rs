@@ -38,6 +38,16 @@ impl Start {
     }
 }
 
+/// Adds the sides of its `bounds` that a turned brush does not have.
+pub(crate) fn bevel(b: &mut Brush, bounds: Aabb) {
+    for plane in bounds.brush(b.contents).planes {
+        let there = |p: &Plane| axis_of(p.normal).is_some() && p.normal.dot(plane.normal) > 0.9;
+        if !b.planes.iter().any(there) {
+            b.planes.push(plane);
+        }
+    }
+}
+
 impl Pose {
     pub fn new([x, y, yaw]: [f32; 3]) -> Self {
         Self {
@@ -75,13 +85,7 @@ impl Pose {
             (!points.is_empty()).then(|| carve::bounds_of(&points))
         });
         if let Some(bounds) = bounds {
-            for plane in bounds.brush(b.contents).planes {
-                let there =
-                    |p: &Plane| axis_of(p.normal).is_some() && p.normal.dot(plane.normal) > 0.9;
-                if !b.planes.iter().any(there) {
-                    b.planes.push(plane);
-                }
-            }
+            bevel(b, bounds);
         }
     }
     /// Takes `volume` out of the map; returns the brushes it was cut from.

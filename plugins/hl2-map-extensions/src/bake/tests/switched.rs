@@ -161,3 +161,15 @@ fn whether_a_circuit_starts_lit_does_not_change_its_light() {
     assert_eq!(source(r#"{ "on": true }"#), source(r#"{ "on": false }"#));
     assert_eq!(source("{}"), source(r#"{ "on": false }"#));
 }
+
+#[test]
+fn what_is_a_switch_does_not_change_the_light() {
+    let source = |own: &str| {
+        super::super::source(&format!(
+            r#"{{ "map": "m", "rooms": [{{ "fixtures": [{{ "fixture": "button.wall"{own} }}] }}] }}"#
+        ))
+    };
+    let own = r#", "controls": ["hall"], "switch": { "delay": 7 }"#;
+    assert_eq!(source(own), source(""));
+    assert_ne!(source(r#", "x": 7"#), source(""));
+}

@@ -71,10 +71,7 @@ fn twin(world: &World, (lamp, ids): (&str, &[usize]), from: usize) -> Option<Str
 fn surround(world: &mut World, (lamp, own): (&str, &[usize]), models: &dyn ModelShapes) {
     let parts = own.iter().map(|id| &world.entities[*id]);
     let boxes = parts.clone().filter_map(|e| bounds(e, models));
-    let around = boxes.reduce(|a, b| Aabb {
-        min: a.min.min(b.min),
-        max: a.max.max(b.max),
-    });
+    let around = boxes.reduce(Aabb::union);
     let Some(around) = around.map(|b| b.expanded(AROUND)) else {
         return;
     };
@@ -122,28 +119,40 @@ fn surround(world: &mut World, (lamp, own): (&str, &[usize]), models: &dyn Model
 /// The room a lamp's model takes where it stands.
 pub(crate) fn bounds(entity: &Entity, models: &dyn ModelShapes) -> Option<Aabb> {
     let model = entity.get("model").filter(|_| Part::of(entity).is_some())?;
+    let (origin, turn) = place(entity);
+    let shape = own_bounds(points(entity, model, models).map(|p| origin + turn * p));
+    Some(shape.unwrap_or(Aabb {
+        min: origin - NO_SHAPE,
+        max: origin + NO_SHAPE,
+    }))
+}
+
+/// Where an entity stands and how it is turned.
+pub(crate) fn place(entity: &Entity) -> (Vec3, Mat3) {
     let numbers = |key: &str| {
         let own = entity.get(key).unwrap_or_default().split_whitespace();
         let mut own = own.map(|n| n.parse::<f32>().unwrap_or(0.));
         Vec3::from_array(std::array::from_fn(|_| own.next().unwrap_or(0.)))
     };
-    let origin = numbers("origin");
     let turn = numbers("angles") * std::f32::consts::PI / 180.;
     let turn = Mat3::from_rotation_z(turn.y)
         * Mat3::from_rotation_y(turn.x)
         * Mat3::from_rotation_x(turn.z);
+    (numbers("origin"), turn)
+}
+
+/// The corners of a model's shape as the entity scales it.
+pub(crate) fn points(
+    entity: &Entity,
+    model: &str,
+    models: &dyn ModelShapes,
+) -> impl Iterator<Item = Vec3> + use<> {
     let scale = crate::placed::model_scale(entity);
     let pieces = models.pieces(&model.to_ascii_lowercase());
-    let corners = pieces.iter().flat_map(|piece| &piece.vertices);
-    let corners = corners.map(|p| origin + turn * (*p * scale));
-    let shape = corners
-        .map(|p| Aabb { min: p, max: p })
-        .reduce(|a, b| Aabb {
-            min: a.min.min(b.min),
-            max: a.max.max(b.max),
-        });
-    Some(shape.unwrap_or(Aabb {
-        min: origin - NO_SHAPE,
-        max: origin + NO_SHAPE,
-    }))
+    let corners: Vec<Vec3> = pieces.iter().flat_map(|p| p.vertices.clone()).collect();
+    corners.into_iter().map(move |p| p * scale)
+}
+
+pub(crate) fn own_bounds(points: impl Iterator<Item = Vec3>) -> Option<Aabb> {
+    points.map(|p| Aabb { min: p, max: p }).reduce(Aabb::union)
 }

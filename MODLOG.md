@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-22 — Wall switches for lamp circuits
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6.
+- Changed — `switch.wall` and `button.wall` switch the circuits of a map
+  file with the Use key (map extension task 11), and `"switch"` with
+  `"controls"` makes any other fixture a switch: toggle or push, delay,
+  sound, locked. Core: a live swap adds and removes a `func_button`. The map
+  checker says at once that a file is not in a folder it can load.
+- Why — Owner request: lamps with switches.
+- Tested how — macOS, Apple M1 Pro. Unit tests in the plugin. In the
+  packaged game, hidden, on d1_trainstation_02: Use on two wall switches, a
+  push button and a clock that is a switch. Pictures of the lamps off and
+  on, one of them broken, and of a circuit that starts off; then the
+  settings, a lock, removal and return, all live. A push button pressed
+  twice, and a reload while it was pressed, by the brightness of the room.
+- Result — All pass. A review found six faults; five are fixed: a switch in
+  a turned building or on a model at an angle had a box that was not turned,
+  the first of two push buttons to come out ended the light of both, a
+  reload lost the way back, `"switch": false` was refused on some fixtures,
+  and a missing model gave an unseen solid cube. A changed setting no longer
+  bakes the light again: 0.3 s in place of 13.6 s, 4 ms of it in the game.
+- Still broken or not tested — The rocker does not move. After a live change
+  of a circuit's `on`, the first press of a push button may change nothing.
+  Sounds by ear, Windows, interactive play and saved games **not tested**.
+- Next — Looks on props and model doors (map extension task 13).
+
 ## 2026-12-22 — Buttons, levers, valve wheels and the Use key
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6.

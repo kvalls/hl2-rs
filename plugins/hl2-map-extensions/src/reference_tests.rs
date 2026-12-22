@@ -21,7 +21,7 @@ fn line(id: &str) -> &'static str {
 /// front of `a` has `street` openings.
 fn world(street: &str, keys: &str) -> World {
     let map = format!(
-        r#"{{ "game": "hl2", "map": "m", "buildings": [{{ "building_id": "b", "kit": "room.basic",
+        r#"{{ "game": "hl2", "map": "m", "circuits": {{ "c": {{}} }}, "buildings": [{{ "building_id": "b", "kit": "room.basic",
           "facades": [{{ "facade_id": "f", "corner": [272, 0, 0], "facing": 0, "width": 256, "height": 128,
             "openings": [{street}] }}],
           "storeys": [
@@ -111,9 +111,10 @@ fn every_lamp_and_link_works_with_the_listed_defaults() {
     let bare = world("", "");
     for (id, descriptor) in &catalog.descriptors {
         let (short, full) = match descriptor {
-            Descriptor::Fixture(_) => {
+            Descriptor::Fixture(kit) => {
+                let own = kit.switch.as_ref().map_or("", |_| r#", "controls": ["c"]"#);
                 let on = |key: &str, at: &str| {
-                    format!(r#", "{key}": {{ "fixtures": [{{ "fixture": "{id}"{at} }}] }}"#)
+                    format!(r#", "{key}": {{ "fixtures": [{{ "fixture": "{id}"{own}{at} }}] }}"#)
                 };
                 let wall = line(id).contains("walls");
                 let (key, y) = if wall {

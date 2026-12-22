@@ -243,7 +243,7 @@ fn relay(
     }
 }
 
-fn relay_name(circuit: &str, on: bool) -> String {
+pub(crate) fn relay_name(circuit: &str, on: bool) -> String {
     format!("{circuit}_{}", if on { "on" } else { "off" })
 }
 

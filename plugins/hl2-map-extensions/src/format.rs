@@ -351,6 +351,11 @@ pub struct Fixture {
     /// The damage that breaks this lamp; without it, or with 0, none does.
     #[serde(default)]
     pub health: Option<u32>,
+    /// Makes it a switch, and the circuits of the map file that it is for.
+    #[serde(default)]
+    pub switch: Option<crate::switches::Switch>,
+    #[serde(default)]
+    pub controls: Option<Vec<String>>,
 }
 
 impl Fixture {

@@ -160,7 +160,8 @@ fn laid_out(world: &World, key: u64) -> u64 {
 }
 
 /// What light can come from in a map file or a descriptor: its text without comments, without
-/// the strength of reflections, which shine on no other surface, and without the circuits' state.
+/// the strength of reflections, which shine on no other surface, without the switches and the
+/// circuits' state.
 pub(crate) fn source(text: &str) -> String {
     let Ok(mut file) = crate::json::parse::<serde_json::Value>(text) else {
         return text.to_owned();
@@ -178,19 +179,22 @@ pub(crate) fn source(text: &str) -> String {
             circuit.as_object_mut().map(|c| c.remove("on"));
         }
     }
-    without_gloss(&mut file);
+    without_lightless(&mut file);
     file.to_string()
 }
 
-fn without_gloss(value: &mut serde_json::Value) {
+/// Takes out what changes no light, however deep: the gloss of looks, and what is a switch.
+fn without_lightless(value: &mut serde_json::Value) {
     use serde_json::Value;
     match value {
-        Value::Array(items) => items.iter_mut().for_each(without_gloss),
+        Value::Array(items) => items.iter_mut().for_each(without_lightless),
         Value::Object(keys) => {
+            keys.remove("switch");
+            keys.remove("controls");
             if keys.contains_key("base") {
                 keys.remove("gloss");
             }
-            keys.values_mut().for_each(without_gloss);
+            keys.values_mut().for_each(without_lightless);
             // A look that only reflected is the material as it is.
             if let (1, Some(Value::String(base))) = (keys.len(), keys.get("base")) {
                 *value = Value::String(base.clone());

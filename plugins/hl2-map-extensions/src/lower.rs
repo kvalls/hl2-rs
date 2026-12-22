@@ -537,6 +537,9 @@ fn lower_fixtures<'a>(
             let health = f.health.or(kit.health).filter(|health| *health > 0);
             kit.check_lamp((circuit, off, health), catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
+            let own = (f.switch.as_ref(), f.controls.as_ref());
+            let switch =
+                crate::switches::placed(kit, own, catalog).map_err(|e| format!("{path}: {e}"))?;
             let at = match (f.x, f.y) {
                 (Some(x), Some(y)) => Some([x, y]),
                 (None, None) => None,
@@ -557,6 +560,7 @@ fn lower_fixtures<'a>(
                 circuit: circuit.cloned(),
                 off: off.cloned(),
                 health,
+                switch,
                 path,
             })
         })

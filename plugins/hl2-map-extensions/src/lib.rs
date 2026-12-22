@@ -67,6 +67,9 @@ mod steps;
 #[cfg(test)]
 mod style_tests;
 mod styles;
+#[cfg(test)]
+mod switch_tests;
+mod switches;
 mod templates;
 #[cfg(test)]
 mod tests;
@@ -94,6 +97,7 @@ pub(crate) const NO_MODELS: BTreeMap<String, Vec<modkit_core::ConvexPiece>> = BT
 
 const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/handles.json"),
+    include_str!("../entities/switches.json"),
     include_str!("../entities/wall.plaster.json"),
     include_str!("../entities/wall.indoor.plaster.json"),
     include_str!("../entities/wall.indoor.tile.json"),
@@ -492,6 +496,8 @@ impl Library {
             applied.problems.extend(clashes);
             let unguarded = breaks::guard(world, before.entities(), models);
             applied.problems.extend(unguarded);
+            let shapeless = switches::fit(world, before.entities(), &file.circuits, models);
+            applied.problems.extend(shapeless);
             let sides = applied.edit_brushes(file, world);
             let lent = leaf::lend(world, &leaves);
             let (moved, faint) = bake::light(world, models, (&before, bakes, made.finish()));

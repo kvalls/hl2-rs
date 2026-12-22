@@ -42,7 +42,7 @@ OUT = REPO / "artifacts/map-check"
 EYE = 64
 SIZE = (960, 540)
 DONE = re.compile(r"map_ext: live: |map_ext load: |keeping the previous set|map_ext: it is for |^Loaded \S+/", re.M)
-ERROR = re.compile(r"map_ext load: |keeping the previous set|map_ext: it is for ")
+ERROR = re.compile(r"map_ext load: |has no entities/ and maps/ folders|keeping the previous set|map_ext: it is for ")
 NOISE = re.compile(r"^(rcon from |Loaded |map extension |map_ext: reading |map_ext: \d+ (descriptors|edits) )")
 
 

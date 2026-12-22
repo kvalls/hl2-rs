@@ -43,8 +43,11 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
                 false => world.entities.push(own),
             }
         }
+        let mut boxes = None;
         for part in &fixture.parts {
-            edits += box_of(part, &frame, world);
+            let own = bounds_of(part, &frame);
+            edits += box_of(part, (&frame, own), world);
+            boxes = Some(boxes.map_or(own, |all: Aabb| all.union(own)));
         }
         if let Some(light) = &fixture.light {
             let origin = frame.point(light.offset);
@@ -53,19 +56,29 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
         if goes_out {
             join(&mut world.entities[first..], placed, &name);
         }
+        if let Some(switch) = &placed.switch {
+            let entities = world.entities.len() - first;
+            let point = Aabb {
+                min: frame.origin,
+                max: frame.origin,
+            };
+            switch.add(world, &name, entities, boxes.unwrap_or(point));
+        }
         edits += world.entities.len() - first;
     }
     edits
 }
 
-/// One box of a fixture as a brush, its sides' materials set.
-fn box_of(part: &FixturePart, frame: &SurfaceFrame, world: &mut World) -> usize {
-    let a = frame.point(part.min);
-    let b = frame.point(part.max);
-    let bounds = Aabb {
+fn bounds_of(part: &FixturePart, frame: &SurfaceFrame) -> Aabb {
+    let (a, b) = (frame.point(part.min), frame.point(part.max));
+    Aabb {
         min: a.min(b),
         max: a.max(b),
-    };
+    }
+}
+
+/// One box of a fixture as a brush, its sides' materials set.
+fn box_of(part: &FixturePart, (frame, bounds): (&SurfaceFrame, Aabb), world: &mut World) -> usize {
     if bounds.is_empty() {
         return 0;
     }
@@ -280,6 +293,7 @@ mod tests {
             circuit: None,
             off: None,
             health: None,
+            switch: None,
             path: String::new(),
         };
         let levels = [Level {

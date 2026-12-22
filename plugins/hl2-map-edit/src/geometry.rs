@@ -68,6 +68,12 @@ impl Aabb {
             max: Vec3::from_array(b[1]),
         }
     }
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
+    }
     pub fn expanded(self, by: f32) -> Self {
         Self {
             min: self.min - Vec3::splat(by),
