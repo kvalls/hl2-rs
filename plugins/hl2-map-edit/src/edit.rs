@@ -16,7 +16,7 @@ pub type Bounds = [[f32; 3]; 2];
 
 /// One brush edit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     /// A new solid box: `material` on every side, `sides` overriding some (`"+z": ...`).
     Add {
@@ -65,6 +65,7 @@ pub enum Edit {
 
 /// A world-planar texture mapping: units per texture tile and a shift in units.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TextureSpec {
     #[serde(default = "default_repeat")]
     pub repeat: f32,

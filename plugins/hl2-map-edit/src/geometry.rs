@@ -36,9 +36,13 @@ impl Facing {
         n[self.axis] = self.sign;
         n
     }
-    /// Which way along its axis is right for someone who looks at a wall that faces this way.
+    /// Which way along the first of its tangents is right for someone who looks at a surface that
+    /// faces this way, with the second one up: z on a wall, y on a floor or ceiling.
     pub fn right(self) -> f32 {
-        (-self.normal()).cross(Vec3::Z)[1 - self.axis]
+        match self.axis {
+            2 => self.sign,
+            _ => (-self.normal()).cross(Vec3::Z)[1 - self.axis],
+        }
     }
     /// The two in-plane axes, in increasing order.
     pub fn tangents(self) -> (usize, usize) {
@@ -233,6 +237,16 @@ mod tests {
             .planes
             .iter()
             .all(|plane| plane.normal.dot(p) <= plane.distance + 1e-3)
+    }
+
+    /// Right, up and out are three axes that no surface mirrors.
+    #[test]
+    fn right_is_the_viewers_on_walls_floors_and_ceilings() {
+        for side in crate::brush::SIDES {
+            let (a, b) = side.tangents();
+            let right = Vec3::AXES[a] * side.right();
+            assert_eq!(right.cross(Vec3::AXES[b]), side.normal(), "{side:?}");
+        }
     }
 
     #[test]

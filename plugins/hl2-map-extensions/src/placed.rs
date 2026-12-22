@@ -338,11 +338,10 @@ fn turn(face: &mut Surface, facing: Facing, repeat: f32, angle: f32) {
 /// right as seen from in front of it.
 pub(crate) fn span(face: &mut Surface, facing: Facing, rect: Rect, [from, to]: [Vec2; 2]) {
     let (a, b) = facing.tangents();
-    let right = (-facing.normal()).cross(Vec3::Z)[a];
     let size = rect.max - rect.min;
     for v in &mut face.vertices {
         let at = (Vec2::new(v.position[a], v.position[b]) - rect.min) / size;
-        let u = if right > 0. { at.x } else { 1. - at.x };
+        let u = if facing.right() > 0. { at.x } else { 1. - at.x };
         v.uv = from + Vec2::new(u, 1. - at.y) * (to - from);
     }
 }

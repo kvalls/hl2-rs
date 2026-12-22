@@ -317,8 +317,7 @@ fn pictured(
     (whole, part): (Rect, Rect),
     hinge: Option<Facing>,
 ) -> Surface {
-    let size = Vec2::from(picture.texture_px);
-    let [mut x0, y0, mut x1, y1] = picture.face_px;
+    let [mut from, mut to] = picture.shown();
     let upright = hinge.filter(|h| h.axis == side.tangents().0);
     if let (Some(handle), Some(hinge)) = (picture.handle, upright) {
         let hinged = if hinge.sign == side.right() {
@@ -327,12 +326,11 @@ fn pictured(
             Hand::Left
         };
         if handle == hinged {
-            (x0, x1) = (x1, x0);
+            (from.x, to.x) = (to.x, from.x);
         }
     }
-    let shown = [Vec2::new(x0, y0) / size, Vec2::new(x1, y1) / size];
     let mut face = quad(&picture.material, side, at, part, 1.);
-    span(&mut face, side, whole, shown);
+    span(&mut face, side, whole, [from, to]);
     face
 }
 

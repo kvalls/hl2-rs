@@ -68,6 +68,16 @@ class MapCheckTests(unittest.TestCase):
         missing = "a/b: VMT absent: materials/a/b.vmt"
         self.assertEqual(map_check.report(f"{good}\n{missing}")[1], True)
 
+    def test_a_file_the_game_cannot_read_fails_at_once(self):
+        game = map_check.Game(Path("no such folder"))
+        game.console = lambda: ""
+        refused = "map_ext load: a.jsonc: unknown field `wall`"
+        game.send = lambda line: refused
+        self.assertEqual(game.load(Path("a.jsonc")), ([refused], True))
+        game.send = lambda line: "Unknown or unimplemented command: map_ext"
+        with self.assertRaises(map_check.CheckError):
+            game.load(Path("a.jsonc"))
+
     def test_summary_names_the_parts_in_view(self):
         sides = [{"side": "+x", "material": "wood/a"}]
         shot = {"crosshair": {"brush": 7, "side": "+x", "point": [1.5, 2, 3]},

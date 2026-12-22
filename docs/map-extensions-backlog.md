@@ -19,7 +19,7 @@ One owner each, so that no two tasks solve the same thing:
 
 | ID | Task | Needs | Size | Status |
 |---|---|---|---|---|
-| 1 | Shared fixtures that look right on any wall | none | M | open |
+| 1 | Shared fixtures that look right on any wall | none | M | done |
 | 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | open |
 | 3 | The room side of an opening follows the room's wall | 2 | L | open |
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | open |
@@ -33,7 +33,7 @@ One owner each, so that no two tasks solve the same thing:
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
 
-Tasks 1, 2 and 5 can start in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
+Tasks 2, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
 
 ### Every task
 
@@ -46,25 +46,21 @@ Tasks 1, 2 and 5 can start in any order. Number 10 was the retail buttons, now o
 
 ### 1. Shared fixtures that look right on any wall
 
-- **Do:** Move `tv.plasma`, `clock.hands`, `thermometer`, `bench.sauna`, `table.plain`, `dome.bay` and `passage` out of the map file into `kit/`. Put the TV and its `glow.screen` light into one fixture, and the clock and its hands into one. Rename `dome.bay` to a dim dome lamp beside the normal one.
-- **Do:** Place parts with one face frame (origin, right, up, out). `SurfaceFrame::point` (`ext/fixtures.rs`) always goes along the positive world axis, so `wall_min_y` and `wall_max_x` show fixtures mirrored.
-- **Do:** Let a fixture part show a rectangle of a texture with the `picture` that door leaves already use. The TV picture is now placed by world position, so it only fits where it hangs today.
-- **Keep it that way:** A test lists the ids a map file may keep private, each with a reason. Today those are `entry.tile` and `door.square`, which are fitted to this one facade. Any other private id fails and names the shared file. The skill (step 2 of "Adding props and fixtures") and the map file's reference now tell people to put one-offs in the map file; replace that advice with this rule.
-- **Do:** Every struct a file can fill refuses unknown keys. Missing today: `Panel`, `GlassKit`, `EntityKit`, `RoomKit`, `Opening`, `Fixture`, `LampLight`, `StairsKit`, `LadderKit` (`ext/format.rs`), `Edit` and `TextureSpec` (`edit/edit.rs`).
-- **Not here:** the TV's gloss stays in the map's `reflections` until 5.
-- **Done when:** the TV and the clock are upright and unmirrored on all four walls and at two positions (unit test); the hall, sauna, `side2`, entry hall, bay room and the passages look as before; a new private fixture fails the test.
+- **Done (2026-12-22):** `tv.plasma` (with its light), `clock.wall` (with its hands), `thermometer`, `bench.sauna` and `table.plain` are in `kit/interiors.json`, `passage` in its own file, and `dome.bay` is `lamp.ceiling.dome.dim` beside the normal dome.
+- **What later tasks build on:** x, y and z of a fixture go right, up and out of its surface on every wall. A part's `picture` is stretched over its front. A map file keeps only `entry.tile` and `door.square`; `ext/fixture_tests.rs` lists them with reasons and refuses others. Unknown keys are errors everywhere in a file.
+- **Left for 5:** the TV's gloss is still in the map's `reflections`.
 
 ### 2. One opening geometry for outer walls; the left window takes the right one's design
 
-- **Do:** Describe a wall by two lines, front and back: depth at points along it, straight between them. Flat, convex, hollow and S-shaped are then the same case. The hole, its sides, the window's frame and glass, their collision and the fit check all come from these two lines. The sides end on the lines; frame and panes are straight between their bars. The direction along the wall is a free axis, so the same code serves walls that curve with height, floors and ceilings (used by 14).
+- **Do:** Describe a wall by two lines, front and back: depth at points along it, straight between them. Flat, convex, hollow and S-shaped are then the same case, and so is any mix: the two lines need not match. A wall may be round on one side and flat on the other, such as `)||`: a round room, a flat door, a flat wall (owner, 2026-12-22). The hole, its sides, the window's frame and glass, their collision and the fit check all come from these two lines. The sides end on the lines, each on its own; frame and panes are straight between their bars, and a door leaf is always flat. The direction along the wall is a free axis, so the same code serves walls that curve with height, floors and ceilings (used by 14).
 - **Replaces:** the test that refuses walls both convex and hollow (`ext/wall.rs:82`), the bend that refuses hollow and flat walls (`ext/arch/bend.rs:30`), the separate flat and curved branches of `line_openings` (`ext/compose.rs`), the fit check that looks only at the two edges (`ext/lower.rs`), and the cut that skips slanted brushes and faces in a building without a pose, arch or outline (`ext/compose.rs:64`). A wall with a profile is always carved. `follow_profile` goes away: the frame of a fixed window always follows its wall.
 - **Do:** Give `square_arch` the design of `bay_arch` (trim, row heights, thin bars, shallow frame) on its flat wall. Fit the size to the arch in the brick texture there.
 - **Not here:** the room side stays flat until 3. Bars and panes keep the fixed 3 by 3 grid until 6.
-- **Done when:** unit tests cover flat, convex, hollow and S-shaped walls on every axis: the sides of the hole end on the two lines, solids are convex, and a frame that sticks out anywhere is refused. A wall without a profile and one with a flat profile build the same. In the game, `setpos -1341.34 -1323.81 0.03; setang -17.09 26.05 0` shows two windows of one design, and `setpos -1166.248 -1332.073 0.031; setang -60.786 14.305 0` shows the bay as before.
+- **Done when:** unit tests cover flat, convex, hollow and S-shaped lines, front and back in every combination, on every axis: the sides of the hole end on the two lines, solids are convex, and a frame that sticks out anywhere is refused. A wall without a profile and one with a flat profile build the same. In the game, `setpos -1341.34 -1323.81 0.03; setang -17.09 26.05 0` shows two windows of one design, and `setpos -1166.248 -1332.073 0.031; setang -60.786 14.305 0` shows the bay as before.
 
 ### 3. The room side of an opening follows the room's wall
 
-- **Do:** Take the back line of 2 from the outline of the room behind, and cut the hole through all the wall pieces it crosses. The sides of the hole then run from curve to curve: `)))`, not `|))`.
+- **Do:** Take the back line of 2 from the outline of the room behind, and cut the hole through all the wall pieces it crosses. The sides of the hole then run from curve to curve, `)))`, where both sides are curved, and end flat where one is flat, as in `)||` or `||)`.
 - **Cause:** An opening must fit in one straight, axis-aligned piece of the room's outline (`on_straight`, `ext/lower.rs:257`), and slanted room walls are built without holes (`walls`, `ext/building/outline.rs`). So the map file replaces three facets of the round room by one flat edge.
 - **Do in the map file:** In `bay_room`, put the corners (-66.4, 44.4), (-78.3, 15.6) and (-78.3, -15.6) back in place of (-76, 39) and (-76, -31), and set min x to -78.3. A facade's `thickness` now moves the wall of the room behind it (`behind_facades`, `ext/lower.rs`); it must not do so for a room with an outline.
 - **Do:** Let a facade take its profile from a named room, also one of another building, converted through both poses. Use it for `bay_passage` in `square_window`, whose four points are a hand-made copy of `bay_room` in `square_bay`. A building is lowered without seeing the others today (`ext/compose.rs:41`). Report buildings listed in an order that would leave such an opening closed.
@@ -73,10 +69,10 @@ Tasks 1, 2 and 5 can start in any order. Number 10 was the retail buttons, now o
 
 ### 4. Room doors, stairwells, ladder hatches and outside stairs use the same geometry
 
-- **Do:** Build the sides of doors between rooms (`interior_door`) and of stair and ladder holes (`open_cutouts`, both in `ext/building.rs`) with the function of 2, and remove their own versions. A door between rooms may then stand in a curved wall. Steps along the outside of a facade meet a curved wall without a gap (`ext/steps.rs`).
+- **Do:** Build the sides of doors between rooms (`interior_door`) and of stair and ladder holes (`open_cutouts`, both in `ext/building.rs`) with the function of 2, and remove their own versions. A door between rooms may then stand in a curved wall, also between a round and a straight room (`)||`): its flat leaf and casing keep their place, and each side of the hole reaches its own room. Steps along the outside of a facade meet a curved wall without a gap (`ext/steps.rs`).
 - **Do:** Refuse a sliding leaf that would stick out of a curved wall when open (`ext/slide.rs`).
 - **Stay separate:** panes in a flat door leaf and the `cut` brush edit. They are holes in one flat box, not in a wall.
-- **Done when:** one function makes the sides of every opening in a wall, floor or ceiling, a door between two round rooms has no gap or overlap (unit test), and the station's straight rooms build exactly what they built before.
+- **Done when:** one function makes the sides of every opening in a wall, floor or ceiling, a door between two round rooms and one between a round and a straight room have no gap or overlap, and both open and close (unit test), and the station's straight rooms build exactly what they built before.
 
 ### 5. One look for every material a file places
 
@@ -189,6 +185,7 @@ Tasks 1, 2 and 5 can start in any order. Number 10 was the retail buttons, now o
 |---|---|
 | Move brush-made fixtures out of the map file, and keep it so | 1 |
 | Cutout follows the inner side, `)))` | 3 |
+| Mixed walls, `)\|\|`, such as a door into the round room | 2 (geometry), 3 (facades), 4 (between rooms) |
 | Convex, concave and wavy; vertical and horizontal; floors and ceilings | 2 (geometry), 14 (rooms, floors, ceilings) |
 | Same logic for windows, doors, ladders, stairs, frames | 2, 4 |
 | Left window takes the right one's design, on a flat wall | 2 |

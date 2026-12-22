@@ -1,5 +1,35 @@
 # MODLOG
 
+## 2026-12-22 — Map extension fixtures are shared and look right on any wall
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).
+- Changed — The plasma TV, wall clock, thermometer, sauna benches, plain table,
+  dim dome lamp and open passage moved from the station's map file to the
+  plugin's entities/. The TV carries its own light and the clock its hands. A
+  fixture's x, y and z now go right, up and out of its surface as seen from
+  the room. A box of a fixture may show a `picture`, part of a texture
+  stretched over its front. Every struct a map or descriptor file can fill
+  refuses unknown keys. A test refuses new private descriptors in a map file.
+  The map check tool shows at once why a file could not be read, and says when
+  the game was built without the plugin; both used to wait 60 s.
+- Why — Offsets followed the positive world axis, so fixtures were mirrored on
+  the walls `wall_min_y` and `wall_max_x`. The TV's picture was placed by
+  world position and fitted only the one spot where it hung.
+- Tested how — macOS, plugin code only, core unchanged. `cargo test --locked
+  -p hl2-map-extensions -p hl2-map-edit`, the ignored tests on the owned
+  installation too. New tests hang the TV, clock and thermometer on all four
+  walls at two places each; with the old offsets they fail. A text dump of
+  the built station before and after. A hidden packaged game: eleven views of
+  the hall, sauna, side room, entry and round rooms before, after a live
+  change from the old file, and after a full load. The TV and clock in a test
+  file on the two walls that used to mirror.
+- Result — In the station only entity names and the TV's texture coordinates
+  changed, those by less than a tenth of a texel; brushes, faces and lightmaps
+  are the same. All views look as before. The live change took 4.1 ms in the
+  game and 6.3 s beside it, as the light was baked for the changed files.
+- Still **not tested** — Windows. A fixture with boxes on a ceiling, in the game.
+- Next — docs/map-extensions-backlog.md: 2, 5 or 8.
+
 ## 2026-12-22 — Task list for the next map extension work
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude

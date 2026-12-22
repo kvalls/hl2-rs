@@ -6,7 +6,7 @@ use crate::Catalog;
 use crate::building::Level;
 use crate::format::{FixturePart, LampLight};
 use crate::geometry::{Aabb, Facing};
-use crate::placed::entity;
+use crate::placed::{entity, span};
 use crate::plan::RoomFixture;
 use glam::Vec3;
 use hl2_map_edit::brush::{self, Sides};
@@ -72,13 +72,24 @@ fn box_of(
         return 0;
     }
     let mut sides = Sides::all(&part.material, part.texture.into());
+    let front = side_index(frame.side).zip(part.picture.as_ref());
     for (side, material) in &part.sides {
         let Some(i) = world_facing(side, frame).and_then(side_index) else {
             continue;
         };
         sides.materials[i] = material.to_ascii_lowercase();
     }
+    if let Some((i, picture)) = front {
+        sides.materials[i] = picture.material.to_ascii_lowercase();
+    }
     brush::add(world, bounds, &sides, brush::SOLID);
+    // Its six faces come last, in the order of the sides.
+    let faces = world.surfaces.len() - brush::SIDES.len();
+    if let Some((i, picture)) = front {
+        let face = &mut world.surfaces[faces + i];
+        let rect = brush::side_rect(bounds, frame.side);
+        span(face, frame.side, rect, picture.shown());
+    }
     for (side, light) in &part.glow {
         if let Some(facing) = world_facing(side, frame) {
             glows.push((bounds, facing, *light));
@@ -91,33 +102,27 @@ fn side_index(facing: Facing) -> Option<usize> {
     brush::SIDES.iter().position(|f| *f == facing)
 }
 
-/// A box side's name in the box's own axes, `-x` to `+z`, in the room's: x and y along the
-/// surface and z out of it.
+/// A box side's name in the fixture's axes, `-x` to `+z`, in the room's.
 fn world_facing(side: &str, frame: &SurfaceFrame) -> Option<Facing> {
-    let (a, b) = (frame.axes.0, frame.axes.1);
-    let facing = match side {
-        "-x" => Facing { axis: a, sign: -1. },
-        "+x" => Facing { axis: a, sign: 1. },
-        "-y" => Facing { axis: b, sign: -1. },
-        "+y" => Facing { axis: b, sign: 1. },
-        "-z" => Facing {
-            axis: frame.side.axis,
-            sign: -frame.side.sign,
-        },
-        "+z" => frame.side,
-        _ => return None,
+    let local = Facing::parse(side)?;
+    let (a, b) = frame.side.tangents();
+    let (axis, sign) = match local.axis {
+        0 => (a, frame.side.right()),
+        1 => (b, 1.),
+        _ => (frame.side.axis, frame.side.sign),
     };
-    Some(facing)
+    Some(Facing {
+        axis,
+        sign: sign * local.sign,
+    })
 }
 
-/// Where a fixture sits: a point on a room surface, its tangent axes, the normal into the room,
-/// and the yaw that turns local +x along that normal.
+/// Where a fixture sits: a point on a room surface, which way that faces into the room, and the
+/// yaw that turns local +x along its normal. A fixture's x, y and z go right, up and out of the
+/// surface as seen from in front of it, so it looks the same on every wall.
 struct SurfaceFrame {
     origin: Vec3,
-    axes: (usize, usize),
-    /// The surface's facing into the room.
     side: Facing,
-    inward: Vec3,
     yaw: f32,
 }
 
@@ -146,16 +151,15 @@ impl SurfaceFrame {
         let inward = side.normal();
         Some(Self {
             origin,
-            axes: (a, b),
             side,
-            inward,
             yaw: inward.y.atan2(inward.x).to_degrees(),
         })
     }
-    fn point(&self, [along, across, out]: [f32; 3]) -> Vec3 {
-        let mut p = self.origin + self.inward * out;
-        p[self.axes.0] += along;
-        p[self.axes.1] += across;
+    fn point(&self, [right, up, out]: [f32; 3]) -> Vec3 {
+        let (a, b) = self.side.tangents();
+        let mut p = self.origin + self.side.normal() * out;
+        p[a] += right * self.side.right();
+        p[b] += up;
         p
     }
 }

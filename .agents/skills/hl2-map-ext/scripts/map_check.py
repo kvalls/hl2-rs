@@ -254,7 +254,11 @@ class Game:
 
     def load(self, file: Path) -> tuple[list[str], bool]:
         start = len(self.console())
-        self.send(f"map_ext load {file}")
+        reply = self.send(f"map_ext load {file}")
+        if reply.startswith("Unknown or unimplemented command"):
+            raise CheckError("the packaged game has no map-extensions plugin; build it with that one")
+        if ERROR.search(reply):  # Not in the log: the file could not be read at all.
+            return report(reply)
         self.wait(self.console, DONE, start, 60)
         time.sleep(0.3)  # A missing material is named just after.
         return report(self.console()[start:])

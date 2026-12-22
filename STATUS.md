@@ -1,5 +1,11 @@
 # STATUS
 
+Shared fixtures (2026-12-22). The station's box-made fixtures are in the
+plugin's entities/ and hang unmirrored on every wall. A map file keeps only
+what fits one place of its map; a test lists those ids. Next work:
+docs/map-extensions-backlog.md. Fixtures with boxes on a ceiling were not
+looked at in the game. Windows **not tested**.
+
 Diagonal entrance (2026-12-21). On d1_trainstation_02 climb the first eight
 steps and turn right, then left for the two arched rooms at z=64. Straight
 ahead leads upstairs. The first layout hit the upper lintel and left a solid

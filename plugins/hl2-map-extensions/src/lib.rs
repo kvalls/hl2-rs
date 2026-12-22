@@ -24,6 +24,8 @@ pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
 #[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
 mod leaf_tests;
 mod links;
 mod live;
@@ -79,6 +81,7 @@ const DESCRIPTORS: &[&str] = &[
     include_str!("../entities/interiors.json"),
     include_str!("../entities/reveal.concrete.json"),
     include_str!("../entities/room.basic.json"),
+    include_str!("../entities/passage.json"),
     include_str!("../entities/door.plain.json"),
     include_str!("../entities/door.wood.json"),
     include_str!("../entities/door.frosted.json"),
@@ -142,17 +145,10 @@ impl Catalog {
             Descriptor::Ladder(l) => l.entities.iter().try_for_each(entity),
             Descriptor::Fixture(f) => {
                 f.entities.iter().try_for_each(entity)?;
-                f.parts.iter().enumerate().try_for_each(|(n, part)| {
-                    let edit = hl2_map_edit::edit::Edit::Add {
-                        min: part.min,
-                        max: part.max,
-                        material: part.material.clone(),
-                        sides: part.sides.clone(),
-                        texture: part.texture,
-                        glow: part.glow.clone(),
-                    };
-                    hl2_map_edit::edit::check(&edit).map_err(|e| format!("part {n}: {e}"))
-                })
+                for (n, part) in f.parts.iter().enumerate() {
+                    part.check().map_err(|e| format!("part {n}: {e}"))?;
+                }
+                Ok(())
             }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
                 .into_iter()
@@ -162,6 +158,7 @@ impl Catalog {
                 .try_for_each(panel),
             Descriptor::Leaf(l) => {
                 panel(&l.edge)?;
+                l.picture.iter().try_for_each(|p| p.check())?;
                 l.casing.iter().try_for_each(|c| panel(&c.panel))?;
                 match (&l.casing, l.motion) {
                     (Some(_), Motion::Slide(_)) => Err("slides, so it takes no casing".to_owned()),

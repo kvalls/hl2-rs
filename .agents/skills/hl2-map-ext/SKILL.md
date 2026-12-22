@@ -22,13 +22,13 @@ With a template-aware packaged game, **JSON/JSONC edits need no rebuild**, inclu
 ## Adding props and fixtures
 
 1. Under `plugins/hl2-map-extensions/`, search the map and `entities/` for the id or model path. Reuse an existing fixture directly, for example `"fixtures": [{"fixture":"armchair","x":232,"y":0}]` on a room wall. Confirm new models and materials exist in mounted content.
-2. For a new variant, append **one** entry to the map's top-level `"descriptors"` array beside `"buildings"` for a one-off, or to `entities/interiors.json`'s `"descriptors"` for reuse across maps. Choose a unique id. Skip separate fixture/model files and Rust registrations.
-3. Pick a template from `entities/interiors.json`. Use `prop` for solid furniture, `decor` for non-solid objects, `lamp` for a lit prop, and `panel` or `plaster` for surfaces. The first three create both the fixture and `<id>.model`. For multiple parts, use `model` for individual entities and list their ids in a `kind: "fixture"` descriptor (see `table.chess`).
+2. For a new fixture or variant, append **one** entry to `"descriptors"` in `entities/interiors.json`, even if only one map uses it today. Choose a unique id that says what it is, not where it stands. Skip separate fixture/model files and Rust registrations. The map file's own `"descriptors"` are only for what is fitted to one place of that map; a test refuses others.
+3. Pick a template from `entities/interiors.json`. Use `prop` for solid furniture, `decor` for non-solid objects, `lamp` for a lit prop, and `panel` or `plaster` for surfaces. The first three create both the fixture and `<id>.model`. For multiple parts, use `model` for individual entities and list their ids in a `kind: "fixture"` descriptor (see `table.chess`). Boxes go in its `parts`, together with the models and the light they belong to (see `clock.wall`, `tv.plasma`).
 
 Example variant of the existing floor lamp and its placement on a room wall:
 
 ```jsonc
-// In descriptors
+// In the descriptors of entities/interiors.json
 { "id": "lamp.reading", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl",
   "offset": [0, 33.6, 11], "light": { "brightness": 60 } }
 // In the wall's fixtures
@@ -58,7 +58,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | a lamp | `fixtures` of a wall or ceiling |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
-| model, material, light or speed | the map's local descriptor, shared catalog entry or existing `entities/<name>.json` |
+| model, material, light or speed | its entry in `entities/interiors.json` or `entities/<name>.json` |
 
 Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; windows `window.wood`, `window.tilting`, and to fill a given size `window.tilting.sash`, `window.tilting.narrow.sash`, `window.tilting.station.sash`, `glass.window`, `glass.frosted`; lamps `lamp.ceiling.dome`, `lamp.wall.cage`; links `stairs.wood`, `ladder.metal`; panels `wall.plaster`, `wall.indoor.plaster|tile|wood`, `wall.outdoor.brick|metal|siding|stone`, `floor.wood`, `floor.wood.planks`, `floor.metal`, `ceiling.plaster|wood|metal`.
 

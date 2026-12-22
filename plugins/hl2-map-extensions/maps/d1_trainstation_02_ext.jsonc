@@ -15,50 +15,13 @@
     "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 1
   },
   "descriptors": [
-    { "id": "passage", "kind": "opening", "width": 72, "height": 104 },
     // Cap the street surface just inside the doors, up to the first riser.
     { "id": "entry.tile", "kind": "fixture", "parts": [
       { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
     ] },
     { "id": "door.square", "use": "hinged", "paired": true,
       "picture": { "material": "building_template/building_template014i",
-                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512] } },
-    { "id": "dome.bay", "use": "dome", "light": { "brightness": 90, "fifty_percent": 90, "zero_percent": 240 } },
-    { "id": "table.plain", "kind": "fixture", "entities": ["table.chess.model"] },
-    // The TV on a wall: a thin black box with a shining picture in front.
-    { 
-      "id": "tv.plasma", "kind": "fixture", 
-      "parts": [
-      { "min": [-54, 0, 0], "max": [54, 63, 3], "material": "tools/toolsblack" },
-      { "min": [-52, 2, 3], "max": [52, 61, 3.5], "material": "tools/toolsblack",
-        "sides": { "+z": "vgui/appchooser/background_hl2_widescreen" },
-        "texture": { "repeat": 104, "offset": [48, 92] }, "glow": { "+z": 0.9 } }
-      ] 
-    },
-    // The hands of a clock, three o'clock; place it where the clock is.
-    { "id": "clock.hands", "kind": "fixture", "parts": [
-      { "min": [-0.2, -0.4, 1.3], "max": [0.2, 5.4, 1.5], "material": "tools/toolsblack" },
-      { "min": [-0.4, -0.25, 1.3], "max": [3.8, 0.25, 1.5], "material": "tools/toolsblack" }
-    ] },
-    // A wall thermometer: a board, its scale, the marks and the red column.
-    { "id": "thermometer", "kind": "fixture", "parts": [
-      { "min": [-2.5, -8.5, 0], "max": [2.5, 8.5, 0.6], "material": "wood/woodwall009a", "texture": { "repeat": 64 } },
-      { "min": [-1.6, -7, 0.6], "max": [1.6, 7.5, 0.8], "material": "plaster/plasterwall034a", "texture": { "repeat": 64 } },
-      { "min": [0.4, -4, 0.8], "max": [1.3, -3.8, 0.9], "material": "tools/toolsblack" },
-      { "min": [0.4, -2, 0.8], "max": [1.3, -1.8, 0.9], "material": "tools/toolsblack" },
-      { "min": [0.4, 0, 0.8], "max": [1.3, 0.2, 0.9], "material": "tools/toolsblack" },
-      { "min": [0.4, 2, 0.8], "max": [1.3, 2.2, 0.9], "material": "tools/toolsblack" },
-      { "min": [0.4, 4, 0.8], "max": [1.3, 4.2, 0.9], "material": "tools/toolsblack" },
-      { "min": [0.4, 6, 0.8], "max": [1.3, 6.2, 0.9], "material": "tools/toolsblack" },
-      { "min": [-0.2, -5.5, 0.8], "max": [0.2, 4, 1], "material": "effects/red" },
-      { "min": [-0.6, -6.6, 0.8], "max": [0.6, -5.4, 1.2], "material": "effects/red" }
-    ] },
-    // Sauna benches: three solid steps along a wall, the highest at the wall.
-    { "id": "bench.sauna", "kind": "fixture", "parts": [
-      { "min": [-78, 0, 40], "max": [78, 16, 60], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } },
-      { "min": [-78, 0, 20], "max": [78, 32, 40], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } },
-      { "min": [-78, 0, 0], "max": [78, 48, 20], "material": "wood/woodfloor007a", "texture": { "repeat": 96, "angle": 90 } }
-    ] }
+                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512] } }
   ],
   // The lock on the diagonal entrance has a separate invisible use and collision brush.
   "remove_brush_doors": [1023548],
@@ -211,7 +174,7 @@
                 "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }, { "fixture": "couch", "x": 290, "y": 0 }]
               },
               "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
-              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "glow.screen", "x": 60, "y": 76 }, { "fixture": "tv.plasma", "x": 60, "y": 45 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45 }] },
               // On a floor or ceiling, x and y start at the room's "min".
               "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
@@ -245,7 +208,6 @@
               "wall_min_x": { "fixtures": [{ "fixture": "doll.hula", "x": 12, "y": 48 }] },
               "wall_max_y": { "fixtures": [
                 { "fixture": "clock.wall", "x": 79, "y": 93 },
-                { "fixture": "clock.hands", "x": 79, "y": 93 },
                 { "fixture": "thermometer", "x": 102, "y": 93 }
               ] },
               "wall_min_y": { "fixtures": [{ "fixture": "bench.sauna", "x": 78, "y": 0 }] }
@@ -313,7 +275,7 @@
           "floor": { "fixtures": [{ "fixture": "entry.tile", "x": 0, "y": 0 }] },
           "ceiling": { "fixtures": [
             { "fixture": "lamp.ceiling.dome", "x": 52, "y": 64 },
-            { "fixture": "dome.bay", "x": 204, "y": 64 }
+            { "fixture": "lamp.ceiling.dome.dim", "x": 204, "y": 64 }
           ] }
         }] }
       ]
@@ -348,7 +310,7 @@
             [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
             [-15.6,78.3], [-44.4,66.4], [-76,39]
           ],
-          "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
+          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome.dim" }] }
         }]
       }]
     },
@@ -396,7 +358,7 @@
           {
             // The brick outside stands at x = 51 here.
             "room_id": "bay_link", "min": [60, -358], "max": [152, -314],
-            "ceiling": { "fixtures": [{ "fixture": "dome.bay" }] }
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome.dim" }] }
           }
         ] }
       ]
@@ -440,16 +402,20 @@
 /*
   REFERENCE: everything this file can name, with its keys and their defaults.
   "required" keys have no default. A name or key that is not known is an error in the console.
-  Use entities/interiors.json for shared defaults and variants, or add "descriptors" beside "buildings"
-  for names private to this file. Keep the "id" on the variant. "use" inherits a template's defaults.
+  New ones go into entities/interiors.json, or a file of their own in entities/, so that every map can use
+  them. "descriptors" beside "buildings" are private to this file: only for what is fitted to one place of
+  this map, and a test lists each with its reason. Keep the "id" on the variant. "use" inherits a template's defaults.
   Objects merge by key, arrays replace. A prop makes a fixture and its <id>.model automatically.
     { "id": "seat", "use": "prop", "model": "models/props_interiors/furniture_couch02a.mdl", "offset": [0, 21.8, 20] }
     { "id": "paint", "use": "plaster", "material": "plaster/plasterwall040a" }
     { "id": "reading", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl", "light": { "brightness": 80 } }
-  A fixture may also be made of boxes, built as brushes in its frame (along and across the surface,
-  out into the room), with the keys of a brush edit:
+  A fixture may also be made of boxes, built as brushes with the keys of a brush edit. Their x goes to the
+  right, y up and z out of the surface as you face it, on every wall alike (on a floor or ceiling, up is +y):
     { "id": "gauge", "kind": "fixture", "parts": [ { "min": [0, 0, 0], "max": [4, 8, 1], "material": "wood/woodwall009a",
       "sides": { "+z": "plaster/plasterwall034a" }, "texture": { "repeat": 64 }, "glow": { "+z": 0.6 } } ] }
+  A "picture" is stretched over the front of a box (+z), upright wherever it hangs; "texture" lines up with the
+  map instead. "face_px" is the part it shows: left, top, right and bottom in a texture of "texture_px":
+      "picture": { "material": "a/texture", "texture_px": [1024, 1024], "face_px": [0, 256, 1024, 837] }
   Single descriptors in entities/<name>.json (or .jsonc) also work.
   Files there that are only parts of these (door.wood, window.frame.wood, lamp.wall.cage.model, ...)
   are not placed by name.
@@ -519,7 +485,7 @@
 
   LAMPS AND FURNITURE ("fixtures" of a floor, ceiling or wall; on a wall they face into the room)
     lamp.ceiling.dome    for ceilings
-    dome.bay             the same dome with less light for a small room
+    lamp.ceiling.dome.dim  for ceilings, with less light for a small room
     lamp.wall.cage       for walls
     lamp.wall.cage.dim   for walls, dim and warm
     stove.sauna          for floors: an iron stove with a weak fire glow; 15 from the wall behind it
@@ -531,9 +497,8 @@
     bucket               for floors
     sink.pedestal        for walls, with a tap; "y" 22.8 stands it on the floor
     picture              for walls
-    clock.wall           for walls; it has no hands of its own
+    clock.wall           for walls; it shows three o'clock
     doll.hula            for walls; "y" is what it stands on
-    glow.screen          for walls: the light of a screen, nothing else
     lamp.floor           for walls; "y" 0 stands it on the floor
     couch                for walls; "y" 0 stands it on the floor
     armchair             for walls; "y" 0 stands it on the floor
@@ -544,8 +509,8 @@
     heater               for walls; "y" 0 stands it on the floor
     bench.station        for walls; "y" 0 stands it on the floor
     suitcase             for walls; "y" 0 stands it on the floor
-    tv.plasma            for walls: a black TV with a shining picture. Tune gloss in reflections.
-    clock.hands          for walls: three o'clock, where clock.wall is
+    tv.plasma            for walls: a black TV with a shining picture that lights the room; "x", "y" are the
+                         middle of its bottom edge. Tune gloss in reflections.
     thermometer          for walls: a board, its scale, marks and red column
     bench.sauna          for walls: three steps, the highest at the wall
       "x", "y"   the middle of the surface; give both or neither

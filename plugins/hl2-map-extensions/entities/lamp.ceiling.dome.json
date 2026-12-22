@@ -7,6 +7,7 @@
     }
   },
   "descriptors": [
-    { "id": "lamp.ceiling.dome", "use": "dome" }
+    { "id": "lamp.ceiling.dome", "use": "dome" },
+    { "id": "lamp.ceiling.dome.dim", "use": "dome", "light": { "brightness": 90, "fifty_percent": 90, "zero_percent": 240 } }
   ]
 }

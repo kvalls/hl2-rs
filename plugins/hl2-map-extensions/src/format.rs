@@ -33,6 +33,7 @@ pub enum Descriptor {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Panel {
     pub id: String,
     /// Installed material path without `materials/` and `.vmt`.
@@ -80,6 +81,7 @@ impl Panel {
 
 /// A placed opening's size, in units.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Opening {
     pub id: String,
     pub width: f32,
@@ -133,6 +135,27 @@ pub struct Picture {
     /// are there.
     #[serde(default)]
     pub handle: Option<Hand>,
+}
+
+impl Picture {
+    /// The top left and bottom right corner of the part, in texture coordinates.
+    pub fn shown(&self) -> [Vec2; 2] {
+        let [x0, y0, x1, y1] = self.face_px;
+        let size = Vec2::from(self.texture_px);
+        [Vec2::new(x0, y0) / size, Vec2::new(x1, y1) / size]
+    }
+    /// Refuses a texture without a size, and a part of it without one.
+    pub fn check(&self) -> Result<(), String> {
+        if !self.texture_px.iter().all(|px| px.is_finite() && *px > 0.) {
+            return Err(format!("picture: texture_px {:?}", self.texture_px));
+        }
+        let [from, to] = self.shown();
+        let size = to - from;
+        match size.is_finite() && size.x != 0. && size.y != 0. {
+            true => Ok(()),
+            false => Err(format!("picture: face_px {:?} is empty", self.face_px)),
+        }
+    }
 }
 
 /// A fixed frame lining an opening, `width` wide and `depth` deep, with a `stop` standing that
@@ -229,6 +252,7 @@ pub enum Slide {
 /// A breakable pane: a thin brush model of `material` spanning its opening, spawned as
 /// `classname` (`func_breakable`) with `keyvalues` (Source `material` 0 is glass).
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GlassKit {
     pub id: String,
     pub classname: String,
@@ -242,6 +266,7 @@ pub struct GlassKit {
 /// from its first edge, up from the sill, and along the outward normal from the middle of the
 /// cut depth. The template's local +y runs along the opening, as a door leaf from its hinge.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EntityKit {
     pub id: String,
     pub classname: String,
@@ -255,6 +280,7 @@ pub struct EntityKit {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RoomKit {
     pub id: String,
     pub floor: String,
@@ -271,10 +297,11 @@ fn default_slab() -> f32 {
     8.
 }
 
-/// A reusable fitting. Entity offsets are in the frame of the room surface it is placed on:
-/// along its first and second tangent axes and out into the room; their local +x faces into
-/// the room from a wall.
+/// A reusable fitting. Its offsets are to the right, up and out of the room surface it is placed
+/// on, as seen from in front of it (up is +y on a floor or ceiling); the local +x of its entities
+/// faces into the room from a wall.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fixture {
     pub id: String,
     #[serde(default)]
@@ -286,8 +313,7 @@ pub struct Fixture {
     pub light: Option<LampLight>,
 }
 
-/// A box of a fixture, in its frame: along and across the room surface and out into the room,
-/// with the look a map brush edit gives.
+/// A box of a fixture, in its frame, with the look a map brush edit gives.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixturePart {
@@ -298,6 +324,9 @@ pub struct FixturePart {
     /// material.
     #[serde(default)]
     pub sides: BTreeMap<String, String>,
+    /// What its front (`+z`) shows, upright and stretched over it wherever the fixture hangs.
+    #[serde(default)]
+    pub picture: Option<Picture>,
     #[serde(default)]
     pub texture: hl2_map_edit::edit::TextureSpec,
     /// Sides that shine by themselves: their light whatever falls on them, 1 the material as
@@ -306,10 +335,41 @@ pub struct FixturePart {
     pub glow: BTreeMap<String, f32>,
 }
 
+impl FixturePart {
+    /// The side a picture is on.
+    const FRONT: &str = "+z";
+
+    /// Refuses a box a brush edit could not make, and a picture that cannot be shown on it.
+    pub fn check(&self) -> Result<(), String> {
+        hl2_map_edit::edit::check(&hl2_map_edit::edit::Edit::Add {
+            min: self.min,
+            max: self.max,
+            material: self.material.clone(),
+            sides: self.sides.clone(),
+            texture: self.texture,
+            glow: self.glow.clone(),
+        })?;
+        let Some(picture) = &self.picture else {
+            return Ok(());
+        };
+        if picture.handle.is_some() {
+            return Err("picture: only that of a door or window has a handle".to_owned());
+        }
+        if self.sides.contains_key(Self::FRONT) {
+            return Err(format!(
+                "its picture and sides {} cover the same side",
+                Self::FRONT
+            ));
+        }
+        picture.check()
+    }
+}
+
 /// A lamp's light, in Source `light` terms: colour 0..255, brightness, and the distances at
 /// which it falls to half and to nothing. It is baked into the room's lightmap and also lights
 /// models through a `light_dynamic`.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LampLight {
     pub color: [f32; 3],
     pub brightness: f32,
@@ -469,6 +529,7 @@ impl MapExtension {
 /// above the tread: 72 tall, lifted 18 by the step-up, and a margin) would hit it, back by
 /// the player's width, through to the top step.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StairsKit {
     pub id: String,
     pub max_rise: f32,
@@ -493,6 +554,7 @@ fn default_headroom() -> f32 {
 /// cuts in the slab it climbs through. Offsets are `[forward, left, up]` from its foot at the
 /// wall, forward pointing away from the wall; top dismounts are measured from the top floor.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LadderKit {
     pub id: String,
     #[serde(default)]

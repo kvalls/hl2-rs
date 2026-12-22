@@ -439,7 +439,7 @@ fn a_facade_that_misses_the_map_is_reported() {
     );
 }
 
-/// Every material the built-in panels and leaves name is in the installation.
+/// Every material the built-in descriptors name is in the installation.
 #[test]
 #[ignore = "needs the owned installation"]
 fn owned_materials_of_the_descriptors_exist() {
@@ -452,6 +452,15 @@ fn owned_materials_of_the_descriptors_exist() {
             Descriptor::Panel(p) => vec![&p.material],
             Descriptor::Glass(g) => vec![&g.material],
             Descriptor::Leaf(l) => (l.picture.iter().map(|p| &p.material)).collect(),
+            Descriptor::Fixture(f) => (f.parts.iter())
+                .flat_map(|part| {
+                    let picture = part.picture.iter().map(|p| &p.material);
+                    [&part.material]
+                        .into_iter()
+                        .chain(part.sides.values())
+                        .chain(picture)
+                })
+                .collect(),
             _ => Vec::new(),
         };
         for material in materials {
