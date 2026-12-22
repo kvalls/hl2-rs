@@ -649,8 +649,9 @@ impl Inventory {
         } else if let Some(npc) = npc::listed(scene, id) {
             self.punt_npc(scene, npc, forward, hit.position);
         } else {
-            let class = world.entities.get(id).map_or("", |e| e.class());
-            if !crate::brush_solidity::takes_damage(class)
+            let entity = world.entities.get(id);
+            let class = entity.map_or("", |e| e.class());
+            if !entity.is_some_and(crate::brush_solidity::takes_damage)
                 && !class.starts_with("prop_")
                 && class != "item_item_crate"
             {

@@ -341,7 +341,7 @@ fn install_prop_job(
                     &world,
                     id,
                     transform,
-                    None,
+                    Default::default(),
                 )
             };
             let class = world.entities[id].class();
@@ -386,8 +386,15 @@ pub fn poll(
         );
         let cache = &render.cache;
         // A runtime brush entity has no model instance: its brush model draws instead.
-        if rendering::build_model_draws(&mut commands, assets, cache, &world, id, transform, None)
-            == 0
+        if rendering::build_model_draws(
+            &mut commands,
+            assets,
+            cache,
+            &world,
+            id,
+            transform,
+            Default::default(),
+        ) == 0
         {
             let assets = (&mut *render.meshes, &mut *render.materials);
             let cache = (&**cache, &render.baked);

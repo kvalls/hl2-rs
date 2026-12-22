@@ -265,9 +265,10 @@ impl Scene {
         if other == PLAYER {
             return !self.player_dead;
         }
-        let class = self.ent(world, other).class();
+        let entity = self.ent(world, other);
+        let class = entity.class();
         is_npc_class(class)
-            || crate::brush_solidity::takes_damage(class)
+            || crate::brush_solidity::takes_damage(entity)
             || class.starts_with("prop_physics")
             || class == "item_item_crate"
     }

@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-12-22 — Buttons, levers, valve wheels and the Use key
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6.
+- Changed — `func_button`, `func_rot_button` and `momentary_rot_button` work:
+  Use, touch, damage, wait, lock, travel, sparks, sounds, inputs and outputs.
+  The Use key searches as the SDK's FindUseEntity does, for everything that
+  can be used, and fires `OnPlayerUse` of props, physics boxes and
+  characters. `SetAnimation`, `SetDefaultAnimation` and `Skin` sent by
+  outputs work on models: what they name loads with the map. `env_sprite`
+  takes `Color` and `SetScale`. Movement scripts take `use_held`.
+- Why — Owner request; brush buttons did nothing before.
+- Tested how — macOS, Apple M1 Pro. Unit tests in source-assets,
+  hl2-simulation and hl2-bevy. An owned-install test looks for each of the
+  213 buttons in 125 maps from around it. In the packaged game, hidden: the
+  suit case button, a keypad and its error screen (d1_trainstation_05), a
+  valve wheel and its gate (d1_canals_05), a locked wheel, a lever
+  (d1_town_01), a physics box, a citizen and a button that is shot
+  (d1_canals_12). Two separate reviews found nine faults, all fixed; among
+  them the gravity gun stopping at player clips, a shotgun counting as many
+  hits, and a touch button repeating while the player stands at it.
+- Result — All pass. Use held down on ep1_c17_02a took 4.51 ms a tick
+  against 4.45 ms without (medians of 400 ticks each, one run).
+  The 119 packaged replays end exactly as on the revision before, in every
+  recorded outcome.
+- Found, not from this change — 56 of those replays fail on both revisions:
+  54 on outcomes recorded earlier, mostly one trigger entry, and
+  `background_reveal` and `options_status`.
+- Still broken or not tested — A few inputs that buttons send do nothing
+  yet (docs/retail-differences.md). The touch button in the game, Windows,
+  interactive play and saved games **not tested**.
+- Next — Wall switches of map files (map extension task 11).
+
 ## 2026-12-22 — Sky, sun disc and fog of a map file
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6.

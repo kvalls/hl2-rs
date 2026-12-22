@@ -15,6 +15,7 @@ mod color_correction;
 mod inputs;
 mod microphones;
 pub use microphones::Speaker;
+pub mod buttons;
 mod io;
 mod io_trace;
 mod late;
@@ -281,6 +282,8 @@ pub struct State {
     pub corpse: bool,
     /// FSOLID_NOT_SOLID set by the entity itself (a cracked func_breakable_surf): drawn, no collider.
     pub not_solid: bool,
+    /// Solid though its `rendermode` hides it: a button over the model of one.
+    pub solid_unseen: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -309,7 +312,7 @@ impl State {
         !self.killed
             && !self.corpse
             && !self.not_solid
-            && self.visible
+            && (self.visible || self.solid_unseen)
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
 }
@@ -468,6 +471,7 @@ pub struct Scene {
     pub view_control: crate::view_control::ViewControl,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
     pub trains: crate::trains::Trains,
+    pub buttons: buttons::Buttons,
     pub lightstyles: crate::lightstyles::LightStyles,
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,
@@ -556,6 +560,8 @@ pub struct Scene {
     /// Studio body values changed at runtime (CBaseAnimating::SetBodygroup), by entity;
     /// the host draws the matching preloaded variant. Others keep their spawn body.
     pub bodies: BTreeMap<usize, i32>,
+    /// Skins changed at runtime (the Skin input), drawn the same way.
+    pub skins: BTreeMap<usize, usize>,
     /// Runtime model swaps queued by simulation (entity -> model path), applied by the
     /// host's draw rebuild (canister landing swaps to the broken model).
     pub model_swaps: BTreeMap<usize, String>,

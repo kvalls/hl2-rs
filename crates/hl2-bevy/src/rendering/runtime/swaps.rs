@@ -2,7 +2,7 @@
 //! and rebuild them from the preloaded variant (extracted from `runtime` when the model
 //! swap grew it past the architecture limits).
 use super::super::{
-    EyeMesh, ModelCache, NpcWeaponDraw, SourceEntity, SourceMaterial, build_model_draws,
+    EyeMesh, Look, ModelCache, NpcWeaponDraw, SourceEntity, SourceMaterial, build_model_draws,
     entity_transform,
 };
 use bevy::{
@@ -21,6 +21,13 @@ type DrawQuery<'w, 's> = Query<
         Has<NpcWeaponDraw>,
     ),
 >;
+
+fn look(scene: &hl2_simulation::entities::Scene, id: usize) -> Look {
+    Look {
+        body: scene.bodies.get(&id).copied(),
+        skin: scene.skins.get(&id).copied(),
+    }
+}
 
 /// Why a rebuild refused: `Retry` is a transient preload miss (the late
 /// precache may still land it); `Permanent` failures are remembered so they
@@ -64,7 +71,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
         draws: &DrawQuery<'_, '_>,
         id: usize,
     ) -> Result<(), SwapError> {
-        let body = game.scene.bodies.get(&id).copied();
+        let look = look(&game.scene, id);
         let model = game.scene.model_swaps.get(&id);
         let index = game
             .world
@@ -73,10 +80,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
             .position(|i| i.entity == Some(id))
             .ok_or_else(|| SwapError::Permanent(format!("{id}: no model instance")))?;
         let instance = &game.world.model_instances[index];
-        let mut candidate = instance.clone();
-        if let Some(body) = body {
-            candidate.body = body;
-        }
+        let mut candidate = look.of(instance);
         if let Some(model) = model {
             candidate.model.clone_from(model);
         }
@@ -108,7 +112,7 @@ impl<'a, 'w, 's> Rebuild<'a, 'w, 's> {
             &game.world,
             id,
             transform,
-            body,
+            look,
         );
         if count == 0 {
             if let Some(model) = previous {
@@ -157,7 +161,8 @@ pub fn apply_skybox_layers(
 /// body differs from the one it is drawn with gets its draws (and GPU skeleton) rebuilt
 /// from the preloaded variant. Entities with eye or bone-merged weapon draws, which
 /// build_model_draws does not make, are refused and reported. Queued model swaps
-/// (canister landing) rebuild the same way from the preloaded broken model.
+/// (canister landing) rebuild the same way from the preloaded broken model, and so does a
+/// skin given by the Skin input.
 pub fn swap_runtime_bodies(
     mut commands: Commands,
     mut game: ResMut<crate::gameplay::Gameplay>,
@@ -173,8 +178,9 @@ pub fn swap_runtime_bodies(
         .scene
         .bodies
         .iter()
-        .filter(|(id, body)| game.drawn_bodies.get(id) != Some(body))
         .map(|(&id, _)| id)
+        .chain(game.scene.skins.keys().copied())
+        .filter(|&id| game.drawn_looks.get(&id) != Some(&look(&game.scene, id)))
         .chain(
             game.scene
                 .model_swaps
@@ -201,8 +207,9 @@ pub fn swap_runtime_bodies(
     for id in changed {
         // A new request supersedes any missing key for this entity.
         game.pending_swaps.remove(&id);
-        if let Some(body) = game.scene.bodies.get(&id).copied() {
-            game.drawn_bodies.insert(id, body);
+        let look = look(&game.scene, id);
+        if look != Look::default() {
+            game.drawn_looks.insert(id, look);
         }
         if let Some(model) = game.scene.model_swaps.get(&id).cloned() {
             game.drawn_models.insert(id, model);
@@ -355,6 +362,33 @@ mod tests {
         let game = app.world().resource::<Gameplay>();
         assert!(game.pending_swaps.is_empty());
         assert_eq!(game.body_swaps, 1);
-        assert_eq!(game.drawn_bodies[&0], 2);
+        assert_eq!(game.drawn_looks[&0].body, Some(2));
+    }
+
+    #[test]
+    fn a_new_skin_is_drawn_and_the_first_one_comes_back() {
+        let mut app = swap_app(false);
+        {
+            let mut game = app.world_mut().resource_mut::<Gameplay>();
+            game.scene.model_swaps.clear();
+            game.scene.bodies.clear();
+            let world = std::sync::Arc::make_mut(&mut game.world);
+            for key in ["before.mdl#0", "before.mdl#2"] {
+                world.model_assets.insert(key.into(), after_asset());
+            }
+        }
+        for (skin, swaps) in [(2, 1), (2, 1), (0, 2)] {
+            app.world_mut()
+                .resource_mut::<Gameplay>()
+                .scene
+                .skins
+                .insert(0, skin);
+            app.update();
+            let game = app.world().resource::<Gameplay>();
+            assert!(game.body_swap_failures.is_empty());
+            assert_eq!(game.body_swaps, swaps);
+            let world = app.world_mut();
+            assert_eq!(world.query::<&SourceEntity>().iter(world).count(), 1);
+        }
     }
 }

@@ -1,5 +1,14 @@
 # STATUS
 
+Buttons and the Use key (2026-12-22). Brush buttons, levers and valve
+wheels work, as do props, physics boxes and characters that answer Use. In
+the packaged macOS game on `d1_trainstation_05` press the keypad at
+`-6546 -1536 53`: its screen shows an error for two seconds. Run
+`cargo test --locked -p hl2-simulation buttons` and
+`cargo test --locked -p hl2-simulation every_installed_button -- --ignored`.
+The touch button in the game, Windows, interactive play and saved games
+**not tested**.
+
 Sky, sun and fog of a map file (2026-12-22, map extension task 16). In the
 packaged macOS game on `d1_trainstation_02` load a file with
 `"skybox": "sky_day03_06_hdr"` or a `sun` or `fog`, then `map_ext reload`;

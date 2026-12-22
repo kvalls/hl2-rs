@@ -199,10 +199,10 @@ impl Scene {
             if entity.class() == "func_door_rotating" {
                 self.queue.last_mut().expect("queued door use").opener = opener;
             }
-        } else if entity.class() == "func_button" {
-            self.fire(id, "OnPressed", usize::MAX);
+        } else if super::buttons::is_button(entity.class()) {
+            self.use_button(world, id, usize::MAX);
         } else {
-            self.prop_player_used(world, id);
+            self.tell_use(world, id);
             if crate::brush_solidity::is_breakable_prop(entity.class())
                 || entity.class().starts_with("npc_")
             {
@@ -214,16 +214,6 @@ impl Scene {
             return parent.is_some_and(|p| self.use_with_opener(world, p, opener));
         }
         true
-    }
-
-    /// CPhysicsProp::Use by the player: OnPlayerUse with SF_PHYSPROP_ENABLE_PICKUP_OUTPUT
-    /// (256), before the pickup attempt.
-    pub fn prop_player_used(&mut self, world: &World, id: usize) {
-        if world.entities.get(id).is_some_and(|e| {
-            e.class().starts_with("prop_physics") && number(e, "spawnflags", 0.) as u32 & 256 != 0
-        }) {
-            self.fire(id, "OnPlayerUse", usize::MAX);
-        }
     }
 
     /// CPhysicsProp / CPhysBox::OnPhysGunPickup outputs for a player pickup (+USE),
@@ -404,6 +394,10 @@ impl Scene {
                 });
             }
             "sethealth" if class.starts_with("npc_") => self.states[id].value = value,
+            // CBaseAnimating's m_nSkin.
+            "skin" if has_model(world, id) => {
+                self.skins.insert(id, value.max(0.) as usize);
+            }
             "setdefaultanimation" if class.starts_with("prop_dynamic") => {
                 // CDynamicProp stores the name without restarting or validating the active clip.
                 self.states[id].default_animation = p.parameter.clone();
@@ -624,4 +618,8 @@ fn is_ai_input(class: &str, input: &str) -> bool {
         "ai_script_conditions" => matches!(input, "enable" | "disable"),
         _ => false,
     }
+}
+
+fn has_model(world: &World, id: usize) -> bool {
+    world.model_instances.iter().any(|i| i.entity == Some(id))
 }

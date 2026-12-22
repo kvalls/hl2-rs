@@ -6,6 +6,7 @@ mod env_fires;
 mod npc_death;
 mod npc_spawn;
 mod player_outcome;
+mod player_use;
 mod shot_effect;
 mod templates;
 mod tick_stages;
@@ -227,7 +228,7 @@ pub struct Gameplay {
     pub world_copies: usize,
     /// Last processed body/model requests, including refused ones. The actual
     /// draws are kept on refusal (`rendering::swap_runtime_bodies`).
-    pub drawn_bodies: std::collections::BTreeMap<usize, i32>,
+    pub drawn_looks: std::collections::BTreeMap<usize, crate::rendering::Look>,
     pub drawn_models: std::collections::BTreeMap<usize, String>,
     /// Missing keys are retried only when the model is available or the request changes.
     pub pending_swaps: std::collections::BTreeMap<usize, String>,

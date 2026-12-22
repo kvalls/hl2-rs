@@ -121,6 +121,7 @@ pub fn studio_submodels(data: &[u8]) -> Result<Vec<Vec<StudioSubmodel>>> {
 /// (RUNTIME_BODYGROUPS) into `model_assets` with their body part table, at map load so the
 /// frame systems never read models.
 fn append_runtime_body_variants(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
+    runtime_skins::append(world, vfs, report);
     let mut wanted = Vec::new();
     for instance in &world.model_instances {
         let Some(class) = instance
@@ -337,6 +338,8 @@ pub use pickups::{
 };
 mod prop_data;
 mod root_motion;
+mod runtime_skins;
+pub use runtime_skins::runtime_skins;
 mod static_props;
 pub use ai_activities::{
     class_ai_activities, HUMANOID_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES, ZOMBIE_AI_ACTIVITIES,

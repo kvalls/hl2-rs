@@ -16,6 +16,9 @@ impl Inventory {
         (id, damage): (usize, &Damage),
     ) {
         let entity = &world.entities[id];
+        if scene.hit_button(world, id, damage.attacker.activator()) {
+            return;
+        }
         let enough = damage.dissolve || damage.amount >= number(entity, "minhealthdmg", 0.);
         if !crate::brush_solidity::is_breakable_prop(entity.class()) || !enough {
             return;

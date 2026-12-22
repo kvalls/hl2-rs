@@ -16,6 +16,9 @@ pub struct Command {
     pub(crate) primary: bool,
     #[serde(default)]
     pub(crate) secondary: bool,
+    /// The Use key stays down after its press (the `use` action).
+    #[serde(default)]
+    pub(crate) use_held: bool,
     pub(crate) label: Option<String>,
     pub(crate) profile_window: Option<ProfileWindow>,
     pub(crate) eye: Option<[f32; 3]>,

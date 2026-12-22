@@ -782,6 +782,23 @@ fn spawn_model_batch(
     }
 }
 
+/// The body and the skin an entity was given in play; `None` is the one it spawned with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub body: Option<i32>,
+    pub skin: Option<usize>,
+}
+
+impl Look {
+    fn of(self, instance: &modkit_core::ModelInstance) -> modkit_core::ModelInstance {
+        modkit_core::ModelInstance {
+            body: self.body.unwrap_or(instance.body),
+            skin: self.skin.unwrap_or(instance.skin),
+            ..instance.clone()
+        }
+    }
+}
+
 /// One runtime entity's studio-model draws (DESIGN 14r part B: models loaded after the
 /// map): one mesh per material like the map build's entity batches, lit per entity,
 /// GPU-skinned on its own skeleton when the model has bone weights.
@@ -796,21 +813,14 @@ pub(crate) fn build_model_draws(
     world: &modkit_core::World,
     id: usize,
     transform: Transform,
-    body: Option<i32>,
+    look: Look,
 ) -> usize {
     let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
         return 0;
     };
-    // A runtime body draws its preloaded variant's surfaces; the rig, lighting and
+    // A runtime body or skin draws its preloaded variant's surfaces; the rig, lighting and
     // animation stay on the spawn key.
-    let surface_key = match body {
-        Some(body) => modkit_core::ModelInstance {
-            body,
-            ..instance.clone()
-        }
-        .asset_key(),
-        None => instance.asset_key(),
-    };
+    let surface_key = look.of(instance).asset_key();
     let Some(surfaces) = world.model_assets.get(&surface_key) else {
         return 0;
     };

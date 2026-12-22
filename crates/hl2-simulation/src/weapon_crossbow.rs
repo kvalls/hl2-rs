@@ -386,7 +386,7 @@ fn takes_damage(world: &World, physics: &Physics, id: usize) -> bool {
         || world.entities.get(id).is_some_and(|e| {
             e.class().starts_with("npc_")
                 || crate::brush_solidity::is_breakable_prop(e.class())
-                || crate::brush_solidity::takes_damage(e.class())
+                || crate::brush_solidity::takes_damage(e)
         })
 }
 

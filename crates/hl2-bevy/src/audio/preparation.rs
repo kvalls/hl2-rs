@@ -165,6 +165,7 @@ fn collect_entity_cues(world: &modkit_core::World, cues: &mut BTreeSet<String>) 
                     .map(str::to_owned),
             );
         }
+        cues.extend(hl2_simulation::entities::buttons::sound_cues(entity));
         if let Some(name) = hl2_simulation::sounds::message_cue(entity) {
             cues.insert(name.to_owned());
         }

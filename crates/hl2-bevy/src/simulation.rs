@@ -548,6 +548,7 @@ impl Simulation {
             }
         } else if let Some(game) = game.as_deref_mut() {
             game.buttons(c.primary, c.secondary);
+            game.use_held = c.use_held;
             game.actions.extend(c.actions);
         }
         if let (Some(ui), Some(game)) = (ui, game) {

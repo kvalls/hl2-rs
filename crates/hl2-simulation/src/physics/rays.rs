@@ -124,6 +124,20 @@ impl Physics {
     pub fn pick_ray(&self, origin: Vec3, direction: Vec3, distance: f32) -> Option<RayHit> {
         self.ray_with(origin, direction, distance, PICK_GROUPS, false)
     }
+    /// The player's Use trace: `pick_ray` with player clips, which a button may be made of.
+    pub fn use_ray(&self, origin: Vec3, direction: Vec3, distance: f32) -> Option<RayHit> {
+        self.ray_with(origin, direction, distance, PICK_GROUPS, true)
+    }
+    /// `use_ray` with a box.
+    pub fn use_hull(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        distance: f32,
+        half: Vec3,
+    ) -> Option<RayHit> {
+        self.hull_with(origin, direction, distance, half, PICK_GROUPS, true)
+    }
     /// `impact_hull` with COLLISION_GROUP_NONE: also hits thrown frags.
     pub fn pick_hull(
         &self,
@@ -134,6 +148,15 @@ impl Physics {
     ) -> Option<RayHit> {
         self.hull_with(origin, direction, distance, half, PICK_GROUPS, false)
     }
+    /// Whether a trace meets this collider: a clip brush only with `player_clips`, and only
+    /// when it stops players (an NPC-only clip never counts).
+    pub(super) fn traced(&self, handle: ColliderHandle, player_clips: bool) -> bool {
+        // SDK bspflags.h MASK_PLAYERSOLID.
+        const MASK_PLAYERSOLID: u32 = 0x1 | 0x4000 | 0x10000 | 0x2 | 0x2000000 | 0x8;
+        let contents = || self.world_brush_contents.get(&handle);
+        !self.world_sides.clip_brushes.contains(&handle)
+            || player_clips && contents().is_some_and(|c| c & MASK_PLAYERSOLID != 0)
+    }
     pub(super) fn ray_with(
         &self,
         origin: Vec3,
@@ -142,16 +165,8 @@ impl Physics {
         groups: InteractionGroups,
         player_clips: bool,
     ) -> Option<RayHit> {
-        // SDK bspflags.h MASK_PLAYERSOLID.
-        const MASK_PLAYERSOLID: u32 = 0x1 | 0x4000 | 0x10000 | 0x2 | 0x2000000 | 0x8;
         let predicate = |handle: ColliderHandle, collider: &Collider| {
-            collider.is_enabled()
-                && (!self.world_sides.clip_brushes.contains(&handle)
-                    || player_clips
-                        && self
-                            .world_brush_contents
-                            .get(&handle)
-                            .is_some_and(|contents| contents & MASK_PLAYERSOLID != 0))
+            collider.is_enabled() && self.traced(handle, player_clips)
         };
         self.cast_in(groups, origin, direction, distance, &predicate)
     }

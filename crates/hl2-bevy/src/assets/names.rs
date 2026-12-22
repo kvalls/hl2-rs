@@ -36,13 +36,21 @@ pub(crate) fn rendered_material_names(world: &World) -> BTreeSet<String> {
             append(&brush.surfaces);
         }
     }
+    let skins = source_assets::models::runtime_skins(world);
     for instance in &world.model_instances {
         if !instance.entity.is_some_and(|id| visible_entity(world, id)) {
             continue;
         }
-        for body in drawable_bodies(world, instance) {
+        let bodies = drawable_bodies(world, instance).into_iter();
+        let given = instance.entity.and_then(|id| skins.get(&id));
+        let given = given.into_iter().flatten();
+        for (body, skin) in bodies
+            .map(|body| (body, instance.skin))
+            .chain(given.map(|skin| (instance.body, *skin)))
+        {
             let key = modkit_core::ModelInstance {
                 body,
+                skin,
                 ..instance.clone()
             }
             .asset_key();

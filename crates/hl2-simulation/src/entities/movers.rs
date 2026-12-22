@@ -1,7 +1,7 @@
 //! Doors and linear movers advancing each tick: the delayed close and the travel toward the
 //! target fraction.
 
-use super::Scene;
+use super::{Scene, State};
 use glam::{Quat, Vec3};
 use modkit_core::World;
 
@@ -15,16 +15,22 @@ pub(super) fn moves(class: &str) -> bool {
             | "func_movelinear"
             | "func_tracktrain"
             | "func_rotating"
-    )
+    ) || super::buttons::is_button(class)
 }
 
-/// Doors and linear movers whose travel is an offset from their closed pose: a parented one
+/// Doors, buttons and linear movers whose travel is an offset from their closed pose: a parented one
 /// travels in its parent's frame (SDK CBaseDoor::Spawn keeps local origins).
 pub(super) fn travels(class: &str) -> bool {
     matches!(
         class,
         "func_door" | "func_door_rotating" | "func_movelinear"
-    )
+    ) || super::buttons::is_button(class)
+}
+
+/// Puts a mover where its share of the way says, about the pose it was authored in.
+pub(super) fn take_pose(s: &mut State) {
+    s.origin = s.base_origin + s.translation * s.fraction;
+    s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
 }
 
 impl Scene {
@@ -77,6 +83,9 @@ impl Scene {
                 self.states[id].rotation = crate::physics::angles(angles);
                 return;
             }
+            class if super::buttons::is_button(class) => {
+                return self.advance_button(world, id, dt);
+            }
             _ => {}
         }
         if self.states[id].return_at.is_some_and(|t| t <= self.time) {
@@ -90,10 +99,13 @@ impl Scene {
         let s = &mut self.states[id];
         if (s.target - s.fraction).abs() > 0.00001 {
             s.fraction += (s.target - s.fraction).clamp(-s.rate * dt, s.rate * dt);
-            s.origin = s.base_origin + s.translation * s.fraction;
-            s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
+            take_pose(s);
             if (s.target - s.fraction).abs() < 0.00001 {
                 let open = s.target > 0.;
+                // CFuncMoveLinear::MoveDone: a place on the way (SetPosition) is neither end.
+                if e.class() == "func_movelinear" && s.target > 0. && s.target < 1. {
+                    return;
+                }
                 if open && s.wait >= 0. && !no_auto_return {
                     s.return_at = Some(self.time + s.wait);
                 }

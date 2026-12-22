@@ -97,7 +97,8 @@ impl Motion {
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
-        if k.starts_with("On") || k.starts_with("Out") {
+        let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
+        if k.starts_with("On") || k.starts_with("Out") || position {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -155,6 +156,8 @@ impl Scene {
     /// Point-template children are dormant until released or copied. Give the
     /// live instance its own think state and start relative timers at creation.
     pub(super) fn spawn_set_piece(&mut self, world: &World, id: usize) {
+        let at = (id, self.time);
+        self.buttons.spawn_one(world, &mut self.states, at);
         match world.entities[id].class() {
             "env_entity_maker" => self.entity_makers.spawn_one(world, &mut self.states, id),
             "env_headcrabcanister" => {
@@ -354,6 +357,7 @@ impl Scene {
             parent: None,
             corpse: false,
             not_solid: false,
+            solid_unseen: false,
             tick_flags: TickFlags::of(e.class()),
         };
         s.origin = s.base_origin + s.translation * s.fraction;

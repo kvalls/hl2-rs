@@ -145,6 +145,22 @@ impl EnvSparks {
         });
     }
 
+    /// One spark at `position` that no env_spark makes (DoSpark with magnitude and trail 1, all
+    /// round); returns when a source of them sparks next (CBaseButton::ButtonSpark).
+    pub(crate) fn single(&mut self, position: Vec3, time: f64) -> f64 {
+        self.serial += 1;
+        self.bursts.push(Burst {
+            serial: self.serial,
+            time,
+            position,
+            direction: Vec3::ZERO,
+            magnitude: 1,
+            trail: 1,
+            glow: false,
+        });
+        time + 0.1 + f64::from(self.random(1.5))
+    }
+
     /// Whether spark `id` plays `DoSpark`.
     pub fn sounds(&self, id: usize) -> bool {
         self.sparks.get(&id).is_some_and(|s| s.flags & SILENT == 0)

@@ -2542,7 +2542,7 @@ impl Physics {
             return None;
         }
         let predicate = |handle: ColliderHandle, collider: &Collider| {
-            collider.is_enabled() && (clips || !self.world_sides.clip_brushes.contains(&handle))
+            collider.is_enabled() && self.traced(handle, clips)
         };
         let shape = Cuboid::new(vector(half));
         let options = ShapeCastOptions {

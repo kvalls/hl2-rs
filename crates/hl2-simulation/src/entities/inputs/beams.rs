@@ -28,7 +28,7 @@ pub(super) fn splash(scene: &mut Scene, d: &Delivery) -> bool {
 
 /// ShowSprite, HideSprite, ToggleSprite.
 pub(super) fn sprite(scene: &mut Scene, d: &Delivery) -> bool {
-    scene.sprites.input(d.id, d.input)
+    scene.sprites.input(d.id, d.input, &d.pending.parameter)
 }
 
 /// env_steam, env_steamjet and env_smokestack: TurnOn, TurnOff, Toggle and the value inputs.

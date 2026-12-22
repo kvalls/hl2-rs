@@ -33,15 +33,8 @@ impl Gameplay {
         for action in actions {
             self.apply_action(action, physics, player, (eye, direction, fly));
         }
-        if self.use_held
-            && !just_used
-            && !player.dead
-            && self.inventory.carry.is_none()
-            && let Some((id, _)) = physics.ray(eye, direction, 96.)
-            && self.scene.is_charger(id)
-        {
-            self.scene
-                .use_charger(&self.world, id, &mut self.inventory, false);
+        if self.use_held && !just_used {
+            self.hold_use(physics, player, (eye, direction, fly));
         }
         if self.selection.pending.is_some()
             && ((self.primary || self.queued_primary) && !self.primary_consumed
@@ -128,65 +121,6 @@ impl Gameplay {
             }
         };
         self.select(result);
-    }
-
-    fn apply_use_action(
-        &mut self,
-        physics: &mut Physics,
-        player: &Player,
-        (eye, direction, fly): (Vec3, Vec3, bool),
-    ) {
-        if !fly
-            && !player.dead
-            && self.scene.trains.player_ladders.use_key(
-                player,
-                physics,
-                direction,
-                self.inventory.player_max_speed().unwrap_or(190.),
-            )
-        {
-            return;
-        }
-        // CPlayerPickupController first (drop while carrying, pick up a
-        // small prop), then the existing door/button use.
-        if self.inventory.player_use(
-            &self.weapons,
-            &self.world,
-            &mut self.scene,
-            physics,
-            eye,
-            direction,
-            player.feet,
-            player.crouched,
-        ) {
-            return;
-        }
-        if let Some((id, _)) = physics.ray(eye, direction, 96.) {
-            if self.scene.is_charger(id) {
-                self.scene
-                    .use_charger(&self.world, id, &mut self.inventory, true);
-                return;
-            }
-            if self.scene.is_ammo_crate(id) {
-                self.scene.use_ammo_crate(&self.world, id);
-                return;
-            }
-            let state = self.ai_player_state(player, fly, direction);
-            if self
-                .ai
-                .player_used(id, &self.world, &mut self.scene, physics, state)
-                || self.scene.use_entity_at(&self.world, id, player.feet)
-            {
-                return;
-            }
-        }
-        // Action::Use is a press edge. Ladder use and held charger ticks
-        // have their own paths and never enter this fallback.
-        if !player.dead {
-            self.scene
-                .sounds
-                .push(hl2_simulation::player_pickup::USE_DENY.into());
-        }
     }
 
     fn apply_fixture_action(&mut self, action: Action, physics: &mut Physics) {

@@ -124,8 +124,8 @@ impl EnvSprites {
             .collect();
     }
 
-    /// ShowSprite, HideSprite, ToggleSprite.
-    pub fn input(&mut self, id: usize, input: &str) -> bool {
+    /// ShowSprite, HideSprite, ToggleSprite, Color and SetScale.
+    pub fn input(&mut self, id: usize, input: &str, value: &str) -> bool {
         let Some(sprite) = self.sprites.get_mut(&id) else {
             return false;
         };
@@ -133,6 +133,16 @@ impl EnvSprites {
             "showsprite" => true,
             "hidesprite" => false,
             "togglesprite" => !sprite.on,
+            "color" => {
+                if let Some(rgb) = modkit_core::parse_vec3(value) {
+                    sprite.rgb = (rgb / 255.).clamp(Vec3::ZERO, Vec3::ONE).to_array();
+                }
+                return true;
+            }
+            "setscale" => {
+                sprite.scale = value.trim().parse().unwrap_or(0.);
+                return true;
+            }
             _ => return false,
         };
         true
@@ -333,7 +343,7 @@ mod tests {
         );
         assert_eq!(out[0].color, [128, 128, 128, 255]);
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
-        assert!(sprites.input(0, "showsprite"));
+        assert!(sprites.input(0, "showsprite", ""));
         out.clear();
         sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
         // The glow at 400 units is twice its texture size, without depth test.
@@ -411,5 +421,25 @@ mod tests {
             &mut out,
         );
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn color_and_scale_change_in_play() {
+        let properties = [("classname", "env_sprite"), ("rendermode", "9")];
+        let properties = properties.map(|(k, v)| (k.into(), v.into())).into();
+        let mut sprite = Entity { properties };
+        sprite
+            .properties
+            .push(("model".into(), "sprites/glow1.vmt".into()));
+        let world = World {
+            entities: vec![sprite],
+            ..Default::default()
+        };
+        let mut sprites = EnvSprites::default();
+        sprites.spawn(&world);
+        assert!(sprites.input(0, "color", "255 0 51"));
+        assert!(sprites.input(0, "setscale", "0.5"));
+        assert_eq!(sprites.sprites[&0].rgb, [1., 0., 0.2]);
+        assert_eq!(sprites.sprites[&0].scale, 0.5);
     }
 }

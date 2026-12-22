@@ -169,6 +169,10 @@ impl Chargers {
     pub fn is_charger(&self, id: usize) -> bool {
         self.items.contains_key(&id)
     }
+
+    pub fn any(&self) -> bool {
+        !self.items.is_empty()
+    }
 }
 
 fn clip_duration(world: &World, id: usize, sequence: &str) -> f32 {

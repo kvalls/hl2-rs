@@ -9,7 +9,7 @@
   "hl2-simulation": {
    "glob imports": 11,
    "mutable statics": 2,
-   "too_many_arguments allowances": 31
+   "too_many_arguments allowances": 30
   },
   "hl2-ui": {
    "glob imports": 4,
@@ -298,14 +298,14 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 478,
-  "hl2-debug": 172,
-  "hl2-map-edit": 39,
-  "hl2-map-extensions": 181,
-  "hl2-simulation": 1243,
+  "hl2-bevy": 485,
+  "hl2-debug": 173,
+  "hl2-map-edit": 41,
+  "hl2-map-extensions": 248,
+  "hl2-simulation": 1273,
   "hl2-ui": 389,
-  "modkit-core": 105,
-  "source-assets": 172,
+  "modkit-core": 106,
+  "source-assets": 176,
   "source-ui": 169
  },
  "test_files": {

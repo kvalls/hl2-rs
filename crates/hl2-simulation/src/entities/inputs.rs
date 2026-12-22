@@ -2,7 +2,7 @@
 //! class's handler first; an input the handler does not take falls back to the inputs every
 //! entity takes (Kill, Enable, SetParent, ...), then is reported as unsupported.
 
-use super::{Pending, Scene};
+use super::{buttons::Press, Pending, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -56,6 +56,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
     ("func_movelinear", doors::movelinear),
+    ("func_button", button),
+    ("func_rot_button", button),
+    ("momentary_rot_button", button),
     ("func_tracktrain", trains::tracktrain),
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
@@ -134,6 +137,26 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_physbox", moving_breakable),
     ("func_physbox_multiplayer", motion),
 ];
+
+fn button(scene: &mut Scene, d: &Delivery) -> bool {
+    let activator = d.pending.activator;
+    let press = match d.input {
+        "press" => Press::Either,
+        "pressin" => Press::In,
+        "pressout" => Press::Out,
+        "use" => {
+            scene.button_use_input(d.world, d.id, activator);
+            return true;
+        }
+        "lock" | "unlock" => {
+            scene.lock_button(d.id, d.input == "lock");
+            return true;
+        }
+        _ => return scene.valve_input(d),
+    };
+    scene.press_button(d.world, d.id, press, activator);
+    true
+}
 
 fn breakable(scene: &mut Scene, d: &Delivery) -> bool {
     scene.breakable_input(d.world, d.id, (d.input, d.value), d.pending.activator)

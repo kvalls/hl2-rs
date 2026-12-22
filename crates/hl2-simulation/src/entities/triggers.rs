@@ -3,7 +3,7 @@
 use super::{number, HurtState, Scene, PLAYER};
 use crate::trains::{BodyPush, BodyTeleport, Teleport};
 use glam::Vec3;
-use modkit_core::{parse_vec3, Entity, World};
+use modkit_core::{parse_vec3, BrushModel, Entity, World};
 use std::collections::BTreeMap;
 
 /// Repeating looping soundscript cues played on the player inside `trigger_waterydeath`.
@@ -32,6 +32,12 @@ fn parse_bool_key(e: &Entity, key: &str) -> bool {
 
 fn parse_angles(e: &Entity, key: &str) -> Vec3 {
     parse_vec3(e.get(key).unwrap_or("0 0 0")).unwrap_or(Vec3::ZERO)
+}
+
+/// The brush model `e` is made of.
+pub(crate) fn brush_model_of<'a>(world: &'a World, e: &Entity) -> Option<&'a BrushModel> {
+    let id = e.get("model")?.strip_prefix('*')?.parse::<usize>().ok()?;
+    world.brush_models.iter().find(|m| m.id == id)
 }
 
 impl Scene {
@@ -142,12 +148,8 @@ impl Scene {
         self.touches(world, id, feet + Vec3::Z * 36., Vec3::new(16., 16., 36.))
     }
 
-    fn brush_model<'a>(&self, world: &'a World, id: usize) -> Option<&'a modkit_core::BrushModel> {
-        self.ent(world, id)
-            .get("model")
-            .and_then(|s| s.strip_prefix('*'))
-            .and_then(|s| s.parse::<usize>().ok())
-            .and_then(|model_id| world.brush_models.iter().find(|m| m.id == model_id))
+    pub(crate) fn brush_model<'a>(&self, world: &'a World, id: usize) -> Option<&'a BrushModel> {
+        brush_model_of(world, self.ent(world, id))
     }
 
     /// `CTriggerHurt::RadiationThink`: notifies the player's Geiger counter of `CalcDistanceFromPoint * 3.0`.
