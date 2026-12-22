@@ -32,6 +32,9 @@ def fixture(case):
     frames = json.loads((replay.REPO / f"test-inputs/bevy-{source}.json").read_text())
     end = {"grenade": 250, "rocket": 145, "bugbait": 170}[case]
     frames = [f for f in frames if f["tick"] <= end]
+    if case == "grenade":
+        # Thrown past the lamp post in the middle of the gameplay fixture's view, not behind it.
+        frames[0]["yaw"] += 10
     frames.append({"tick": end+1, "label": "flight"})
     return frames
 
@@ -102,7 +105,7 @@ def colors(result):
 
 def main():
     configure()
-    shader = replay.GAME / "bevy-assets/shaders/weapon_blur.wgsl"
+    shader = replay.GAME / "bevy-assets/shaders/weapon_blur.wesl"
     original = shader.read_text(encoding="utf-8")
     try:
         for case in ("camera", "lamp", "grenade", "rocket", "bugbait"):

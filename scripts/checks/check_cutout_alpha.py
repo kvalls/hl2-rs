@@ -69,7 +69,7 @@ def main():
     replay.OUT.mkdir(parents=True, exist_ok=True)
     replay.build()
     replay.stage()
-    shader = replay.GAME / "bevy-assets/shaders/source.wgsl"
+    shader = replay.GAME / "bevy-assets/shaders/source.wesl"
     original = shader.read_text(encoding="utf-8")
     hook = "    let baked = select("
     replay.holds("cutout probe hook", hook in original)
