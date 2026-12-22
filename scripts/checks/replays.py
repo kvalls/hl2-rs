@@ -1500,7 +1500,8 @@ def outcome(sample: dict) -> dict:
     diagnostics.pop("occluded_blast_targets", None)  # varies between runs of the same build
     counters = lambda d: {k: v for k, v in d.items() if v}  # zero counters left out
     return {
-        "io": counters({k: v for k, v in g["io"].items() if k != "unsupported"}),
+        # prop_hits lists each hit's exact velocities; the counters below hold its outcome.
+        "io": counters({k: v for k, v in g["io"].items() if k not in ("unsupported", "prop_hits")}),
         "owned": inventory["owned"], "reserve": inventory["reserve_ammo"], "active": inventory["active"],
         "pending": g["pending"], "shots": inventory["shots"], "bullets": inventory["bullets"],
         "hits": inventory["hits"], "kills": inventory["kills"], "health": inventory["health"],
