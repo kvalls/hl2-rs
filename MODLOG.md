@@ -61,6 +61,22 @@
   interactive play and saved games **not tested**.
 - Next — Wall switches of map files (map extension task 11).
 
+## 2026-12-22 — Merge upstream main through `6bc3a415`
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed — Merged main's four commits: `DecalModulate` studio and impact
+  decals now blend both mod2x terms. In `effects.wesl` kept the branch's fog
+  fade together with main's half multiplier; fog is applied before halving,
+  so a fully fogged decal returns 0.5, which the two-term blend leaves neutral.
+- Why — Owner request; the pull request conflicted with main.
+- Tested how — macOS, Apple M1 Pro. `scripts/checks/validate.sh`; packaged
+  replay suite on `3bf9387c` and on the merge.
+- Result — Validation passed. 119 checks with 56 failures both times: the same
+  checks with identical mismatches, none new.
+- Still broken or not tested — The 56 failures predate the merge. A fogged
+  mod2x decal was not looked at in the game. Windows **not tested**.
+- Next — Trace the replay failures.
+
 ## 2026-12-22 — Sky, sun disc and fog of a map file
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6.
@@ -4656,6 +4672,16 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
   - Windows runtime.
 - Next — none.
 
+## 2026-11-30 session 75: rapier 0.36 replays explained, the train's glass cracks drawn (Claude Code desktop, claude-opus-5-5)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-5`. No subagents.
+- Changed: wip/session73-rapier: 2132b02 a sleeping dynamic body makes no contact with fixed geometry (physics/hooks.rs sleeping_on_fixed, filter_sleeping_contacts for bodies created asleep; PhysicsHooks moved out of physics.rs, 3266 -> 3170 lines, baseline locked; unit test); 9cee28a eight replay outcomes recorded after review. wip/session75-20261130 (off wip/session74-20261127): the rapier branch merged; ebda8e9 DecalModulate blends DST x SRC + SRC x DST (material.rs mod2x_blend, unit test) and source.wesl returns half the linear multiplier; d66ecc5 the same for the effects (studio/impact) DecalModulate (unit test); STATUS.
+- Why: owner decision 2026-11-26 (update every dependency: rapier3d 0.36.1 was the last); owner priority d1_trainstation_01 (the car's window cracks).
+- Tested how: rapier sources 0.26.1 against 0.36.1 (narrow-phase wake rule); replay reports' entity samples (cupcop_can, pallets, junk props, the player at the station door) against the 0.26 reports; hl2-simulation release tests (861 passed) and a run of the new test without the fix (fails); all gameplay replays on the rapier build (JOBS=1) and the eight changed ones again alone; owned map faces near the crack infodecals (artifacts/s75/decal_faces.py), the crack texture decoded (artifacts/s75/vtfdxt1.py); SDK world.cpp CDecal::StaticDecal and DecalModulate_dx9.cpp; packaged views of the car (intro covered at 9 s, ride at 68.5 s, stopped car at 110 s, --no-pvs, a red-output shader probe in a build copy) and native's ride view at ~68 s (oracle, raw); the fixed build's view at 110 s; validation: validation 1 on ebda8e9 (strict workspace Clippy 0, tests 1776 passed + the 2 known --release failures, fmt 0, architecture 0, build, regression passed, replays 72/73 with only the Kleiner flake) and validation 2 on d66ecc5 (Clippy 0, hl2-bevy tests, fmt, architecture, build, regression passed); native views of the unplaced infodecal spots.
+- Result: see STATUS "Current session 75". rapier 0.36: 9 of 73 replays change (was 58), each explained; the cracks draw at native's places.
+- Still broken or not tested: the effects (studio/impact) DecalModulate blend has a unit test but no packaged capture shows a studio mod2x decal; the cracks' brightest lines reach 2x linear (about 1.37x in gamma) where native reaches 2x in gamma; the changed replays were not compared with native; one GPU device loss on a first launch of the fixed build (the repeat ran cleanly); the three unplaced infodecals match native at three views (a faint stain could hide); shader-family smoke runs (need a private config copy); queue, session 68's list, I/O diffs of stations 02-06.
+- Next: artifacts/s75/next-session-prompt.txt.
+
 ## 2026-11-29 — Non-retail commands and command output out of core
 
 - Agent/model — Claude Code desktop (claude-opus-5-5). Its audit and review subagents ran on the
@@ -6089,6 +6115,7 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result: The automatic run rejected an invalid token, kept the same PID and map with the console closed, reused the authenticated endpoint on repeat attach and removed credentials on normal exit. Manual activation and startup RCON remained functional.
 - Still broken or not tested: The first capture checked UI before the startup transition settled, so the replacement fixture waits for the expected gameplay state. Windows and Linux runtime attachment, windowed focus and separate idle CPU timing are **not tested**. Builds with the manual command but without the new endpoint still need manual activation.
 - Next: Use the updated skill with an ordinary running game.
+
 
 ## 2026-11-27 session 74: dependency replays explained, main past the dependencies, rapier 0.36 compiles (Claude Code desktop, claude-opus-5-5)
 
