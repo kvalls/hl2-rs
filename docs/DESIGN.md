@@ -286,6 +286,22 @@ material and one draw. Values are written in one order and form.
   door leaves are, as a compiled `func_breakable` is. The key of a
   kept bake leaves out `gloss`.
 
+### Looks of models (2026-12-22)
+
+`ModelInstance::look` holds the changes without a material (`?tint=1,2,3`). It is
+part of the asset key, and the model loader writes it into the name of every
+material of that model, so the material loader above does the rest and two equal
+models of which one has a look are two assets. An entity gets it from its
+`materiallook` keyvalue (`tint=1,2,3`); an extension sets it on a static prop.
+
+- A static prop is baked into the faces with its changed materials and keeps
+  its baked vertex light. A live swap treats a static prop whose look differs as
+  one that goes and one that comes.
+- Each look of a model loads its meshes, collision and rig once more. Draws rise
+  only where a look splits what was one batch.
+- Gibs, a ragdoll's later bodies from other models and a model given in play
+  by console have no look. Baked light and shadows ignore it.
+
 ## Studio normals and reflections (2026-12-18)
 
 Keep the authored VVD tangent and handedness through VTX indexing, batch

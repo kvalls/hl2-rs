@@ -1183,6 +1183,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         });
         // combine_soldier runall: 6004 at 0.389, 6005 at 0.889 ("NPC_CombineS").
         world.rigs.insert(

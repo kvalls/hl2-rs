@@ -51,6 +51,7 @@ fn prop(class: &str, pairs: &[(&str, &str)], data: PropData) -> (World, Scene, P
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        look: String::new(),
     });
     world.model_prop_data.insert(KEY.into(), data);
     world.model_physics.insert(

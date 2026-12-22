@@ -818,6 +818,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         };
         PreparedTemplate {
             entity,

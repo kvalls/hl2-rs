@@ -504,17 +504,15 @@ fn create(
         .collect(),
     };
     let instance = modkit_core::ModelInstance {
-        background: false,
         model: job.request.model.clone(),
         origin,
         angles: glam::Vec3::ZERO,
-        skin: 0,
-        body: 0,
         scale: 1.,
         kind: "prop_physics".into(),
         solid: true,
         solid_mode: None,
         entity: Some(id),
+        ..Default::default()
     };
     game.insert_entity(entity, Some(instance), &mut sim.physics)
         .map_err(|e| format!("Can't create {}: {e}", job.request.model))
@@ -541,17 +539,15 @@ fn create_model_entity(
         .and_then(modkit_core::parse_vec3)
         .unwrap_or_default();
     let instance = modkit_core::ModelInstance {
-        background: false,
         model: request.model.clone(),
         origin,
         angles,
-        skin: 0,
-        body: 0,
         scale: 1.,
         kind: entity.class().into(),
         solid: true,
         solid_mode: None,
         entity: Some(game.world.entities.len()),
+        ..Default::default()
     };
     entity.properties.retain(|(key, _)| {
         !key.eq_ignore_ascii_case("origin") && !key.eq_ignore_ascii_case("model")

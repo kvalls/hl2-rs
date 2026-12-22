@@ -252,6 +252,7 @@ mod tests {
                 scale: 1.,
                 solid: true,
                 solid_mode: None,
+                look: String::new(),
             }],
             ..Default::default()
         };

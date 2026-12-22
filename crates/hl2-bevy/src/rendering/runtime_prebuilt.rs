@@ -565,6 +565,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         };
         world.model_instances.push(instance.clone());
         let tri = Surface {

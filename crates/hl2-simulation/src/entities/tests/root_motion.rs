@@ -52,6 +52,7 @@ fn ai_auto_movement_rotates_root_motion_by_yaw_and_clamps_on_finish() {
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([(
             "female_ss.mdl#0".into(),

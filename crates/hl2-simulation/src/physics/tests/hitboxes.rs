@@ -17,6 +17,7 @@ fn hitbox_world() -> World {
         solid: true,
         solid_mode: Some(2),
         entity: Some(0),
+        look: String::new(),
     };
     let key = instance.asset_key();
     let rig = modkit_core::animation::Rig {

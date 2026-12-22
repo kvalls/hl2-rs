@@ -27,6 +27,7 @@ fn item_item_crate_takes_bullet_and_blast_damage_and_spawns_item() {
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        look: String::new(),
     });
     world.model_prop_data.insert(
         "models/items/item_item_crate.mdl#0".into(),
@@ -121,6 +122,7 @@ fn motion_disabled_prop_and_wood_func_breakable_emit_gibs_and_sound() {
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        look: String::new(),
     });
     world.model_physics.insert(
         "models/props_junk/wood_crate002a.mdl#0".into(),

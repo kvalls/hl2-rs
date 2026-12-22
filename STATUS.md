@@ -1,5 +1,10 @@
 # STATUS
 
+Looks on models (2026-12-22, map extension task 13). Give a chair, lamp, door or
+window frame of a map file `"look": { "tint": [200, 80, 60] }`, or name a static
+prop of the map in `look_static_props`; also `opacity`, `gloss`, `glow`. Run
+`cargo test --locked -p hl2-map-extensions look`.
+
 Wall switches (2026-12-22, map extension task 11). Give a lamp of a map
 file `"circuit": "hall"` and put
 `{ "fixture": "switch.wall", "x": 40, "y": 48, "controls": ["hall"] }` on a

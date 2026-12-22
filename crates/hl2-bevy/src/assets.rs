@@ -1063,6 +1063,7 @@ mod tests {
             kind: "prop_dynamic".into(),
             solid: false,
             solid_mode: None,
+            look: String::new(),
         };
         let world = World {
             surfaces: vec![

@@ -44,6 +44,19 @@ pub fn carry(name: &str, material: &str) -> String {
     of(name).unwrap_or_default().name(base(material))
 }
 
+/// The keyvalue that gives an entity's model a look, written as after the `?` of a name.
+pub const KEY: &str = "materiallook";
+
+/// Gives the surfaces of a model the look of its instance.
+pub fn dress<'a>(look: &str, surfaces: impl IntoIterator<Item = &'a mut crate::Surface>) {
+    if look.is_empty() {
+        return;
+    }
+    for surface in surfaces {
+        surface.material = carry(look, &surface.material);
+    }
+}
+
 impl Look {
     /// The material and the look of a name, or what is wrong with it.
     pub fn parse(name: &str) -> Result<(&str, Self), String> {
@@ -107,6 +120,16 @@ impl Look {
         match changes.is_empty() {
             true => material,
             false => format!("{material}{MARK}{}", changes.join("&")),
+        }
+    }
+
+    /// This look with what `over` changes in place of its own.
+    pub fn under(self, over: Self) -> Self {
+        Self {
+            tint: over.tint.or(self.tint),
+            opacity: over.opacity.or(self.opacity),
+            gloss: over.gloss.or(self.gloss),
+            glow: over.glow.or(self.glow),
         }
     }
 

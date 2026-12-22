@@ -284,9 +284,23 @@ pub struct EntityKit {
     /// light. Omit for glazed doors.
     #[serde(default)]
     pub closed_bounds: Option<[[f32; 3]; 2]>,
+    /// What its model's materials show changed.
+    #[serde(default)]
+    pub look: crate::looks::ModelLook,
 }
 
 impl EntityKit {
+    pub(crate) fn has_model(&self) -> bool {
+        crate::looks::has_model(self.keyvalues.iter())
+    }
+
+    pub(crate) fn check_look(&self) -> Result<(), String> {
+        match self.look.is_none() || self.has_model() {
+            true => Ok(()),
+            false => Err("look needs a model".into()),
+        }
+    }
+
     pub(crate) fn check_closed_bounds(&self) -> Result<(), String> {
         let Some(bounds) = self.closed_bounds else {
             return Ok(());
@@ -356,6 +370,9 @@ pub struct Fixture {
     pub switch: Option<crate::switches::Switch>,
     #[serde(default)]
     pub controls: Option<Vec<String>>,
+    /// Over that of each of its models.
+    #[serde(default)]
+    pub look: crate::looks::ModelLook,
 }
 
 impl Fixture {
@@ -370,6 +387,19 @@ impl Fixture {
                 )
             })
         })
+    }
+
+    /// Refuses a look on a fixture without a model.
+    pub(crate) fn check_look(
+        &self,
+        look: crate::looks::ModelLook,
+        catalog: &crate::Catalog,
+    ) -> Result<(), String> {
+        let mut kits = self.entities.iter().filter_map(|id| catalog.entity(id));
+        match look.is_none() || kits.any(EntityKit::has_model) {
+            true => Ok(()),
+            false => Err(format!("look: fixture {} has no model", self.id)),
+        }
     }
 
     /// Refuses a `circuit`, an `off` model and a `health` that it has nothing for.
@@ -502,6 +532,9 @@ pub struct MapExtension {
     /// Static props of the map taken out (`map_ext props` lists those nearby).
     #[serde(default)]
     pub remove_static_props: Vec<StaticProp>,
+    /// Static props of the map shown with another look.
+    #[serde(default)]
+    pub look_static_props: Vec<LookedProp>,
     /// Existing brush doors to replace, by Hammer ID. Entity indices stay fixed.
     #[serde(default)]
     pub remove_brush_doors: Vec<u32>,
@@ -553,6 +586,15 @@ pub struct StaticProp {
     pub origin: [f32; 3],
 }
 
+/// A static prop of the map with another look.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookedProp {
+    pub model: String,
+    pub origin: [f32; 3],
+    pub look: crate::looks::ModelLook,
+}
+
 /// The name of the map file the `brush` commands write.
 pub const EDITS: &str = "edits";
 
@@ -576,6 +618,7 @@ impl MapExtension {
             buildings: Vec::new(),
             brushes: Vec::new(),
             remove_static_props: Vec::new(),
+            look_static_props: Vec::new(),
             remove_brush_doors: Vec::new(),
             placed: Vec::new(),
             reflections: BTreeMap::new(),

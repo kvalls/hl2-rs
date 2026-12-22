@@ -608,6 +608,7 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
             solid: false,
             solid_mode: None,
             entity: Some(1),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#2".into(),

@@ -537,6 +537,9 @@ fn lower_fixtures<'a>(
             let health = f.health.or(kit.health).filter(|health| *health > 0);
             kit.check_lamp((circuit, off, health), catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
+            let look = kit.look.under(f.look);
+            kit.check_look(look, catalog)
+                .map_err(|e| format!("{path}: {e}"))?;
             let own = (f.switch.as_ref(), f.controls.as_ref());
             let switch =
                 crate::switches::placed(kit, own, catalog).map_err(|e| format!("{path}: {e}"))?;
@@ -561,6 +564,7 @@ fn lower_fixtures<'a>(
                 off: off.cloned(),
                 health,
                 switch,
+                look,
                 path,
             })
         })

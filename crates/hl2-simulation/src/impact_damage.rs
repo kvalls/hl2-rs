@@ -554,6 +554,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         });
         let key = world.model_instances[0].asset_key();
         world.model_prop_data.insert(

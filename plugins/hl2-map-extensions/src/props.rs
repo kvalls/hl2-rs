@@ -59,6 +59,38 @@ pub(crate) fn remove(file: &MapExtension, world: &mut World) -> (usize, Vec<Stri
     (removed, problems)
 }
 
+/// Gives the static props the file names their looks; returns how many, and a console line for
+/// each it names that is not there.
+pub(crate) fn dress(file: &MapExtension, world: &mut World) -> (usize, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut dressed = 0;
+    for (n, prop) in file.look_static_props.iter().enumerate() {
+        let id = StaticProp {
+            model: prop.model.clone(),
+            origin: prop.origin,
+        };
+        let found = placed(world)
+            .filter(|(i, p)| !world.removed_static_props.contains(i) && is(&id, p))
+            .map(|(i, _)| i)
+            .next();
+        let Some(index) = found else {
+            problems.push(format!(
+                "map_ext: {} look_static_props {}: no {} at {:?}",
+                file.stem(),
+                n + 1,
+                prop.model,
+                prop.origin
+            ));
+            continue;
+        };
+        let instance = &mut world.model_instances[index];
+        let own = modkit_core::look::of(&instance.look).unwrap_or_default();
+        instance.look = own.under(prop.look.0).name("");
+        dressed += 1;
+    }
+    (dressed, problems)
+}
+
 fn is(prop: &StaticProp, instance: &ModelInstance) -> bool {
     instance.model.eq_ignore_ascii_case(&prop.model)
         && instance.origin.distance(Vec3::from(prop.origin)) <= NEAR
@@ -110,6 +142,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: None,
+            look: String::new(),
         }
     }
 

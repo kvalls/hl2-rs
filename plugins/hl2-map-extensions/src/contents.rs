@@ -31,6 +31,8 @@ pub struct Contents {
     /// Fixed glass stays in the opening even if a separate leaf moves.
     pub panes: Vec<Glazed>,
     pub leaf_panes: Vec<Glazed>,
+    /// Where it is placed, over those of its models.
+    pub look: crate::looks::ModelLook,
 }
 
 /// A pane with its glass: a convex outline about the middle of the opening, counterclockwise in
@@ -61,6 +63,7 @@ impl Contents {
             leaf: None,
             panes: Vec::new(),
             leaf_panes: Vec::new(),
+            look: Default::default(),
         }
     }
 
@@ -76,6 +79,11 @@ impl Contents {
 pub(crate) fn of(o: &WallOpening, catalog: &Catalog, right: f32) -> Result<Contents, String> {
     let mut contents = resolve(o, catalog, right)?;
     contents.hardware = crate::handles::resolve(o, &contents, catalog)?;
+    let mut kits = contents.entities.iter().filter_map(|e| catalog.entity(e));
+    if !o.look.is_none() && !kits.any(crate::format::EntityKit::has_model) {
+        return Err(format!("look: {} has no model", contents.id));
+    }
+    contents.look = o.look;
     Ok(contents)
 }
 

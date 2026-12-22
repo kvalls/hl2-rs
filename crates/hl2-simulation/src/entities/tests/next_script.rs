@@ -57,6 +57,7 @@ fn a_finished_script_hands_its_actor_to_the_next_script() {
             solid: true,
             solid_mode: None,
             entity: Some(2),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),

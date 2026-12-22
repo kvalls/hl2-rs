@@ -36,7 +36,7 @@ One owner each, so that no two tasks solve the same thing:
 | 9 | Lamps that break | 8 | M | done |
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | done (2026-12-22) |
 | 12 | Lamp effects | 9, 11 | L | open |
-| 13 | Looks on props, model doors and static props | 5 | L | open |
+| 13 | Looks on props, model doors and static props | 5 | L | done |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
 | 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
-Tasks 13, 14, 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 14, 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -166,6 +166,10 @@ Tasks 13, 14, 17, 18 and 19 can start now, in any order. Number 10 was the retai
 - **Done when:** a dome with `beam` matches the station's own at (-4319, -540, 161); effects go out with the switch and with breaking; adding, removing and changing the colour and size of each is live.
 
 ### 13. Looks on props, model doors and static props
+
+- **Done (2026-12-22):** `look` on a descriptor or where it is placed, and `look_static_props` for the map's own (DESIGN.md "Looks of models"). All four keys work on both.
+- **Limits:** baked light and shadows take a looked model as it was, gibs have no look, and a model cannot be refused for a material that cannot show a key (refracting ones have no opacity or glow; the loader says so).
+- **Draws** (d1_trainstation_02, 960 x 540, M1 Pro, bins per frame, plain to looked): armchair view 476.5 to 477.5, door view 633.6 to 635.6, poplar view 183 to 185; sorted draws unchanged.
 
 - **Do:** `look` on any descriptor that names a model (furniture, model doors, window frames, lamps), or where it is placed: tint and opacity first, which the entities already support, then gloss and glow. The same for the map's own static props, chosen by model and position as `remove_static_props` does.
 - **Done when:** one of two equal armchairs and one of two equal model doors is tinted, glossy or glowing alone, live and after a load; one tree of the map is recoloured; draws are recorded before and after.

@@ -75,7 +75,8 @@ pub(super) fn append(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
         }
         let model = variant.model.to_lowercase();
         match read_model_body(vfs, &model, variant.skin, variant.body) {
-            Ok(surfaces) => {
+            Ok(mut surfaces) => {
+                modkit_core::look::dress(&variant.look, &mut surfaces);
                 world.model_assets.insert(key, surfaces);
             }
             Err(e) => report.errors.push(format!("{key}: {e:#}")),

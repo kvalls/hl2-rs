@@ -576,7 +576,7 @@ pub struct BrushModel {
     pub mins: Vec3,
     pub maxs: Vec3,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct ModelInstance {
     #[serde(default)]
     pub background: bool,
@@ -598,13 +598,18 @@ pub struct ModelInstance {
     pub solid_mode: Option<u8>,
     #[serde(default)]
     pub entity: Option<usize>,
+    /// What its materials show changed, as [`look::Look::name`] writes it after no material
+    /// (`?tint=1,2,3`); empty for the model as it is.
+    #[serde(default)]
+    pub look: String,
 }
 impl ModelInstance {
     pub fn asset_key(&self) -> String {
+        let (model, skin, look) = (self.model.to_lowercase(), self.skin, &self.look);
         if self.body == 0 {
-            format!("{}#{}", self.model.to_lowercase(), self.skin)
+            format!("{model}#{skin}{look}")
         } else {
-            format!("{}#{}@{}", self.model.to_lowercase(), self.skin, self.body)
+            format!("{model}#{skin}@{}{look}", self.body)
         }
     }
 }

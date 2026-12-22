@@ -167,11 +167,18 @@ impl Version {
     }
 
     /// Reads the models of the entities `fresh` and of the static props only this version has
-    /// (`other` lacks them), and merges those props into the faces, as the load does for all.
-    fn read_models(&mut self, input: &Input, (other, fresh): (&BTreeSet<usize>, &[usize])) {
+    /// (`other` lacks them, or shows them `relooked`), and merges those props into the faces, as
+    /// the load does for all.
+    fn read_models(
+        &mut self,
+        input: &Input,
+        (other, relooked, fresh): (&BTreeSet<usize>, &BTreeSet<usize>, &[usize]),
+    ) {
         let world = &mut self.world;
         let props = 0..world.model_instances.len();
-        let shown = |i: &usize| other.contains(i) && !self.removed_props.contains(i);
+        let shown = |i: &usize| {
+            (other.contains(i) || relooked.contains(i)) && !self.removed_props.contains(i)
+        };
         world.removed_static_props = props.filter(|i| !shown(i)).collect();
         world.background_entities.clear();
         world.entities = fresh
@@ -187,6 +194,13 @@ impl Version {
         }
         world.model_instances.retain(|i| i.entity.is_none());
     }
+}
+
+/// The static props whose look differs, by their places.
+fn relooked(old: &World, new: &World) -> BTreeSet<usize> {
+    let props = std::iter::zip(&old.model_instances, &new.model_instances).enumerate();
+    let differ = props.filter(|(_, (a, b))| a.look != b.look);
+    differ.map(|(i, _)| i).collect()
 }
 
 fn same_brush(a: &Brush, b: &Brush) -> bool {
@@ -433,8 +447,9 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let removed = [&new.removed_props, &old.removed_props].map(Clone::clone);
     let fresh = lineup.kept.iter().enumerate();
     let fresh: Vec<usize> = fresh.filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
-    old.read_models(input, (&removed[0], &[]));
-    new.read_models(input, (&removed[1], &fresh));
+    let relooked = relooked(&old.world, &new.world);
+    old.read_models(input, (&removed[0], &relooked, &[]));
+    new.read_models(input, (&removed[1], &relooked, &fresh));
     let back = returning.iter().map(|(_, added)| added.entity.clone());
     new.world.entities.extend(back);
     cancel.check()?;

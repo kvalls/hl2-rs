@@ -222,6 +222,9 @@ pub struct WallOpening {
     /// Which way its sliding leaf opens, as seen from where it is listed (the descriptor's if
     /// unset).
     pub slide: Option<crate::format::Slide>,
+    /// Over that of each model that stands in it.
+    #[serde(default)]
+    pub look: crate::looks::ModelLook,
     /// Stairs along the outside of a facade up to it.
     pub stairs: Option<Stairs>,
 }
@@ -309,6 +312,9 @@ pub struct Fixture {
     /// The circuits that a switch is for, in place of its descriptor's.
     #[serde(default)]
     pub controls: Option<Vec<String>>,
+    /// Over that of its descriptor, key by key.
+    #[serde(default)]
+    pub look: crate::looks::ModelLook,
 }
 
 /// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner

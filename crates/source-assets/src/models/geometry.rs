@@ -7,7 +7,7 @@ use super::{body_parts, body_selection, studio_submodels};
 use crate::{bytes, i32le, u32le, vpk::Vfs};
 use anyhow::{bail, Context, Result};
 use glam::{Vec2, Vec3};
-use modkit_core::{ModelLod, Surface, Vertex};
+use modkit_core::{look, ModelLod, Surface, Vertex};
 use std::collections::BTreeMap;
 
 /// Index of the LOD drawn for `root_lod`: clamped to the authored LODs, excluding a
@@ -49,10 +49,18 @@ impl ModelLevels {
     pub fn store(&self, instance: &modkit_core::ModelInstance, (assets, lods): Tables) {
         let key = instance.asset_key();
         if instance.entity.is_some() && !self.lower.is_empty() {
-            lods.entry(key.clone())
-                .or_insert_with(|| self.lower.clone());
+            lods.entry(key.clone()).or_insert_with(|| {
+                let mut lower = self.lower.clone();
+                let surfaces = lower.iter_mut().flat_map(|level| &mut level.surfaces);
+                look::dress(&instance.look, surfaces);
+                lower
+            });
         }
-        assets.entry(key).or_insert_with(|| self.root.clone());
+        assets.entry(key).or_insert_with(|| {
+            let mut root = self.root.clone();
+            look::dress(&instance.look, &mut root);
+            root
+        });
     }
 }
 

@@ -164,7 +164,8 @@ fn append_runtime_body_variants(world: &mut World, vfs: &Vfs, report: &mut Model
                 continue;
             }
             match read_model_body(vfs, &path, instance.skin, body) {
-                Ok(surfaces) => {
+                Ok(mut surfaces) => {
+                    modkit_core::look::dress(&instance.look, &mut surfaces);
                     world.model_assets.insert(key, surfaces);
                 }
                 Err(e) => report.errors.push(format!("{key}: {e:#}")),
@@ -307,6 +308,7 @@ fn parse_static(data: &[u8], version: u16) -> Result<StaticPropTable> {
             solid: record[30] != 0,
             solid_mode: Some(record[30]),
             entity: None,
+            look: String::new(),
         });
     }
     Ok(StaticPropTable {
@@ -476,6 +478,11 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     && !missing_phy,
                 solid_mode: None,
                 entity: Some(entity_id),
+                look: entity
+                    .get(modkit_core::look::KEY)
+                    .and_then(|changes| modkit_core::look::of(&format!("?{changes}")))
+                    .map(|look| look.name(""))
+                    .unwrap_or_default(),
             });
         }
     }
@@ -1852,6 +1859,7 @@ mod body_tests {
                     solid: false,
                     solid_mode: None,
                     entity: None,
+                    look: String::new(),
                 },
                 ModelInstance {
                     background: false,
@@ -1865,6 +1873,7 @@ mod body_tests {
                     solid: false,
                     solid_mode: None,
                     entity: None,
+                    look: String::new(),
                 },
             ],
             ..Default::default()

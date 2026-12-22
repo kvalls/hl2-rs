@@ -79,9 +79,13 @@ pub(super) fn append_static_prop_surfaces(
         .filter(|lighting| lighting.checksum == checksum);
     let baked_colors = baked.as_ref().map(baked_color_table);
     for surface in root {
+        let material = match instance.look.is_empty() {
+            true => surface.material.clone(),
+            false => modkit_core::look::carry(&instance.look, &surface.material),
+        };
         let out = batches
             .entry((
-                surface.material.clone(),
+                material.clone(),
                 surface.lightmap,
                 instance.background,
                 cubemap,
@@ -89,7 +93,7 @@ pub(super) fn append_static_prop_surfaces(
             .or_insert_with(|| Surface {
                 flex_source: None,
                 background: instance.background,
-                material: surface.material.clone(),
+                material,
                 lightmap: surface.lightmap,
                 vertices: Vec::new(),
                 indices: Vec::new(),

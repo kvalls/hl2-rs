@@ -170,6 +170,8 @@ pub struct RoomFixture {
     /// The damage that breaks it, if it can.
     pub health: Option<u32>,
     pub switch: Option<crate::switches::Placed>,
+    /// Of its descriptor under that of its entry, over those of its models.
+    pub look: crate::looks::ModelLook,
     /// Of its entry in the map file, for errors.
     pub path: String,
 }

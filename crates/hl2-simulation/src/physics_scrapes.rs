@@ -271,6 +271,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: Some(0),
+            look: String::new(),
         };
         let surface = modkit_core::Surface {
             flex_source: None,

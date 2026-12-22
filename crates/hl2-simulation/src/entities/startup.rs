@@ -530,6 +530,7 @@ mod tests {
                 kind: "npc_metropolice".into(),
                 solid: false,
                 solid_mode: None,
+                look: String::new(),
             }],
             ..Default::default()
         };

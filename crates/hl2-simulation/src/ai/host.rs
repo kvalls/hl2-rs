@@ -581,6 +581,7 @@ mod tests {
             solid: true,
             solid_mode: Some(2),
             entity: Some(0),
+            look: String::new(),
         };
         let prop_inst = modkit_core::ModelInstance {
             background: false,
@@ -594,6 +595,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: Some(1),
+            look: String::new(),
         };
         let mut model_assets = std::collections::BTreeMap::new();
         model_assets.insert(

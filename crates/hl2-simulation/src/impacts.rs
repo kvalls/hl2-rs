@@ -1018,6 +1018,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: None,
+            look: String::new(),
         });
         let physics = Physics::new(&world);
         let hit = physics
@@ -1207,6 +1208,7 @@ mod tests {
             solid: true,
             solid_mode: Some(0),
             entity: None,
+            look: String::new(),
         });
         let physics = Physics::new(&world);
         let hit = physics

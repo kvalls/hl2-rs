@@ -217,3 +217,116 @@ fn owned_a_tinted_wall_keeps_its_surface_property() {
         assert_eq!(of(&format!("{base}?tint=1,2,3&glow=0.5")), plain);
     }
 }
+
+/// The looks of the entities that show `model`, in order.
+fn model_looks<'a>(world: &'a World, model: &str) -> Vec<Option<&'a str>> {
+    let shows = world.entities.iter().filter(|e| {
+        e.get("model")
+            .is_some_and(|m| m.to_ascii_lowercase().ends_with(model))
+    });
+    shows.map(|e| e.get(modkit_core::look::KEY)).collect()
+}
+
+#[test]
+fn one_of_two_equal_pieces_of_furniture_takes_a_look() {
+    let wall = json!({ "fixtures": [
+        { "fixture": "armchair", "x": 60, "y": 0 },
+        { "fixture": "armchair", "x": 180, "y": 0, "look": { "tint": [200, 80, 60], "gloss": 0.5 } },
+        { "fixture": "chair.red", "x": 120, "y": 0, "look": { "gloss": 1 } }] });
+    let descriptors = json!([
+        { "id": "chair.red.model", "kind": "entity", "classname": "prop_dynamic",
+          "keyvalues": { "model": "models/red.mdl" }, "look": { "tint": [255, 0, 0], "gloss": 0.1 } },
+        { "id": "chair.red", "kind": "fixture", "entities": ["chair.red.model"],
+          "look": { "glow": 1 } }]);
+    let world = built(&room([0, 0, 0], &descriptors, &wall)).unwrap();
+    let armchairs = model_looks(&world, "furniture_couch02a.mdl");
+    assert_eq!(
+        armchairs,
+        [None, Some("tint=200,80,60&gloss=0.5")],
+        "{armchairs:?}"
+    );
+    // Each place puts its keys over the ones below it.
+    assert_eq!(
+        model_looks(&world, "red.mdl"),
+        [Some("tint=255,0,0&gloss=1&glow=1")]
+    );
+}
+
+#[test]
+fn one_of_two_equal_model_doors_takes_a_look() {
+    let wall = json!({ "openings": [
+        { "opening": "door.plain", "x": 30, "to": "n" },
+        { "opening": "door.plain", "x": 160, "to": "n", "look": { "tint": [90, 140, 90] } }] });
+    let mut map = room([0, 0, 0], &json!([]), &json!({}));
+    let rooms = &mut map["buildings"][0]["storeys"][0]["rooms"];
+    rooms[0]["wall_max_x"] = wall;
+    rooms
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "room_id": "n", "min": [264, 0], "max": [400, 256] }));
+    let world = built(&map).unwrap();
+    let doors = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "prop_door_rotating");
+    let looks: Vec<_> = doors.map(|e| e.get(modkit_core::look::KEY)).collect();
+    assert_eq!(looks, [None, Some("tint=90,140,90")]);
+}
+
+#[test]
+fn a_look_where_no_model_is_says_where() {
+    let look = json!({ "tint": [1, 2, 3] });
+    for (wall, says) in [
+        (
+            json!({ "fixtures": [{ "fixture": "f", "look": look }] }),
+            "fixtures/0: look: fixture f has no model",
+        ),
+        (
+            json!({ "openings": [{ "opening": "window.tilting.narrow", "x": 40, "y": 40, "width": 34, "height": 60, "to": "n", "look": look }] }),
+            "has no model",
+        ),
+    ] {
+        let part = json!({ "min": [0, 0, 0], "max": [8, 8, 2], "material": "a/b" });
+        let descriptors = json!([{ "id": "f", "kind": "fixture", "parts": [part] }]);
+        let mut map = room([0, 0, 0], &descriptors, &wall);
+        let rooms = map["buildings"][0]["storeys"][0]["rooms"].as_array_mut();
+        rooms
+            .unwrap()
+            .push(json!({ "room_id": "n", "min": [-200, 0], "max": [-8, 256] }));
+        let error = built(&map).unwrap_err();
+        assert!(error.contains(says), "{error}");
+    }
+}
+
+#[test]
+fn a_static_prop_of_the_map_takes_a_look_by_model_and_place() {
+    let prop = |x: f32| modkit_core::ModelInstance {
+        model: "models/tree.mdl".into(),
+        origin: glam::Vec3::new(x, 0., 0.),
+        kind: "static_prop".into(),
+        scale: 1.,
+        ..Default::default()
+    };
+    let map = json!({ "game": "hl2", "map": "m", "look_static_props": [
+        { "model": "models/tree.mdl", "origin": [100, 0, 0], "look": { "tint": [200, 80, 60] } },
+        { "model": "models/bush.mdl", "origin": [0, 0, 0], "look": { "glow": 1 } } ] });
+    let extensions = MapExtensions::parse(&[], &[&map.to_string()]).unwrap();
+    let mut world = World {
+        model_instances: vec![prop(0.), prop(100.)],
+        ..Default::default()
+    };
+    assert_eq!(extensions.extend("hl2", "m", &mut world, &NO_MODELS), 1);
+    let looks: Vec<_> = world.model_instances.iter().map(|i| &i.look).collect();
+    assert_eq!(looks, ["", "?tint=200,80,60"]);
+    assert_eq!(
+        world.model_instances[1].asset_key(),
+        "models/tree.mdl#0?tint=200,80,60"
+    );
+    let report = extensions.take_report();
+    assert!(
+        report
+            .iter()
+            .any(|l| l.contains("look_static_props 2: no models/bush.mdl")),
+        "{report:?}"
+    );
+}

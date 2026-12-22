@@ -51,6 +51,7 @@ fn door_world() -> World {
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        look: String::new(),
     };
     let idle = Pose {
         position: Vec3::new(-1., -1., 0.),
@@ -235,6 +236,7 @@ fn runtime_spawn_copies_a_template_npc_with_hull_and_trace_shape() {
         solid: true,
         solid_mode: Some(2),
         entity: Some(0),
+        look: String::new(),
     };
     let key = instance.asset_key();
     let mut world = World {
@@ -306,6 +308,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
         solid: true,
         solid_mode: Some(2),
         entity: Some(0),
+        look: String::new(),
     };
     let key = instance.asset_key();
     let world = World {
@@ -419,6 +422,7 @@ pub(super) fn native_prop_world() -> World {
         solid: true,
         solid_mode: Some(6),
         entity: None,
+        look: String::new(),
     };
     let piece = |min, max| {
         let surface = box_surface(min, max);

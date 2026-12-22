@@ -34,6 +34,8 @@ pub(crate) fn apply(
     world: &mut World,
 ) -> (usize, Vec<String>, Vec<Leaf>) {
     let (removed, mut problems) = crate::props::remove(ext, world);
+    let (dressed, missing) = crate::props::dress(ext, world);
+    problems.extend(missing);
     let mut cut = Vec::new();
     let mut leaves = Vec::new();
     let first = world.brushes.len();
@@ -50,7 +52,7 @@ pub(crate) fn apply(
     }
     let file = ext.stem();
     problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
-    (removed + edits, problems, leaves)
+    (removed + dressed + edits, problems, leaves)
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.

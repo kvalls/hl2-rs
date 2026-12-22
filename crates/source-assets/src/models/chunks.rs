@@ -219,6 +219,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         });
         world.model_instances.push(ModelInstance {
             background: false,
@@ -232,6 +233,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: Some(1),
+            look: String::new(),
         });
         world.model_prop_data.insert(
             "models/a.mdl#0".into(),

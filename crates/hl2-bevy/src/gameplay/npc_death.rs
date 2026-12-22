@@ -171,18 +171,16 @@ impl Gameplay {
             .collect(),
         };
         let instance = modkit_core::ModelInstance {
-            background: false,
             model: model.clone(),
             origin,
             angles,
-            skin: 0,
-            body: 0,
             scale: 1.,
             // A VPhysics object like a physics prop (its .phy and propdata).
             kind: "prop_physics".into(),
             solid: true,
             solid_mode: None,
             entity: Some(id),
+            ..Default::default()
         };
         let Ok(id) = self.insert_entity(entity, Some(instance), physics) else {
             return;

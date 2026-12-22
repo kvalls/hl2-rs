@@ -19,6 +19,7 @@ fn instance(id: usize, scale: f32) -> ModelInstance {
         solid: false,
         solid_mode: None,
         entity: Some(id),
+        look: String::new(),
     }
 }
 

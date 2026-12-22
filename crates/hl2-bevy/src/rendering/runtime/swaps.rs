@@ -271,6 +271,7 @@ mod tests {
             background: false,
             solid: false,
             solid_mode: None,
+            look: String::new(),
         });
         if preloaded {
             world

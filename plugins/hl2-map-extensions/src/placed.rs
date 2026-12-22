@@ -102,6 +102,7 @@ pub(crate) fn place_opening(
         let origin = frame.point(slot, kit.offset);
         let mut placed_entity = entity(kit, name, origin, frame.yaw() + kit.yaw);
         opening.hardware.select(&mut placed_entity);
+        crate::looks::give(&mut placed_entity, opening.look);
         if let Some([min, max]) = kit.closed_bounds {
             placed_entity.properties.extend([
                 (SHUTS.to_owned(), "1".to_owned()),
@@ -209,7 +210,9 @@ pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Ent
         ("angles".to_owned(), format!("0 {} 0", yaw.rem_euclid(360.))),
     ];
     properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
-    Entity { properties }
+    let mut entity = Entity { properties };
+    crate::looks::give(&mut entity, kit.look);
+    entity
 }
 
 /// A pane to build: its outline, convex and counterclockwise about its entity's origin, and how

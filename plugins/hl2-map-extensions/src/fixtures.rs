@@ -37,7 +37,8 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
                 continue;
             };
             let origin = frame.point(kit.offset);
-            let own = entity(kit, &name, origin, frame.yaw + kit.yaw);
+            let mut own = entity(kit, &name, origin, frame.yaw + kit.yaw);
+            crate::looks::give(&mut own, placed.look);
             match lamp == Some(i) {
                 true => world.entities.extend(models(&own, placed, &name)),
                 false => world.entities.push(own),
@@ -213,6 +214,7 @@ fn models(own: &Entity, placed: &RoomFixture, name: &str) -> Vec<Entity> {
         }
         if let Some(model) = model {
             set(&mut entity, "model", model);
+            crate::looks::put_out(&mut entity);
         }
         entity
     };
@@ -295,6 +297,7 @@ mod tests {
             health: None,
             switch: None,
             path: String::new(),
+            look: Default::default(),
         };
         let levels = [Level {
             inner,

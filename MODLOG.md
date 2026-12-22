@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-22 — Looks on models and static props of map files
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — Map extension task 13: `look` on entity, prop and fixture
+  descriptors and where a fixture, door or window is placed, and
+  `look_static_props` in a map file. Core: a model instance has a look that the
+  loader writes into its material names (`materiallook` keyvalue on entities),
+  and a live swap redraws a static prop whose look changed.
+- Why — Owner request: paint one chair, door or tree without new assets.
+- Tested how — macOS, Apple M1 Pro. Unit tests. A scratch copy of the station
+  file in the hidden game, live and back again (two armchairs, two model doors,
+  a poplar; also opacity 0.35), and the same after a full load with `--profile`.
+- Result — Only the named one of each pair changes, live and after a load. Bins
+  per frame rise by 1 to 2 in each view, sorted draws are the same. No file
+  without the new keys builds anything else.
+- Still broken or not tested — Baked light and shadows ignore a look; gibs have
+  none. Look glow on a lamp with a circuit in the game, a breakable looked prop
+  and Windows **not tested**.
+- Next — Wavy rooms, curved floors and ceilings (map extension task 14).
+
 ## 2026-12-22 — Faster checks with short output, and a reusable game test
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6.

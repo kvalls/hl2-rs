@@ -43,6 +43,7 @@ mod live;
 mod live_tests;
 #[cfg(test)]
 mod look_tests;
+mod looks;
 mod lower;
 #[cfg(test)]
 mod lower_tests;
@@ -183,6 +184,7 @@ impl Catalog {
                 for (n, part) in f.parts.iter().enumerate() {
                     part.check().map_err(|e| format!("part {n}: {e}"))?;
                 }
+                f.check_look(f.look, self)?;
                 f.check_lamp((f.circuit.as_ref(), f.off.as_ref(), f.health), self)
             }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
@@ -199,7 +201,7 @@ impl Catalog {
                 glass.try_for_each(|id| known(self.glass(id).is_some(), "glass", id))
             }
             Descriptor::Window(w) => w.check(self),
-            Descriptor::Entity(e) => e.check_closed_bounds(),
+            Descriptor::Entity(e) => e.check_closed_bounds().and_then(|()| e.check_look()),
             Descriptor::Panel(_) | Descriptor::Glass(_) => Ok(()),
         }
     }

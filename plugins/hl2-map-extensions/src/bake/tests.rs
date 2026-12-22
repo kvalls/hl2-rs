@@ -110,6 +110,7 @@ fn tree(x: f32) -> ModelInstance {
         solid: false,
         solid_mode: None,
         entity: None,
+        look: String::new(),
     }
 }
 

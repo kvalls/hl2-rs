@@ -589,6 +589,7 @@ mod tests {
             solid: true,
             solid_mode: None,
             entity: None,
+            look: String::new(),
         };
         // The crosshair meets its box at [3, 11] or [13, 5] of the square: a triangle holds one.
         let places = [(29., 21.), (19., 27.)].map(|(y, z)| {

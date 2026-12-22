@@ -917,6 +917,7 @@ mod tests {
                 kind: "item_ammo_crate".into(),
                 solid: true,
                 solid_mode: None,
+                look: String::new(),
             }],
             ..Default::default()
         };

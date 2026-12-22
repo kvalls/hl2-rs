@@ -240,6 +240,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: None,
+            look: String::new(),
         });
         world
     }
@@ -310,6 +311,7 @@ mod tests {
             solid: true,
             solid_mode: Some(6),
             entity: None,
+            look: String::new(),
         });
         let hit = RayHit {
             entity: usize::MAX,

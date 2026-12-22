@@ -118,6 +118,7 @@ fn scene_aim_reaches_the_pose_values() {
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([("soldier.mdl#0".into(), rig.clone())]),
         ..Default::default()

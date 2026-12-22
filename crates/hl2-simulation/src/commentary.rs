@@ -214,6 +214,7 @@ pub fn append_world_commentary(world: &mut World, vfs: &Vfs, map: &str) -> usize
                 solid: false,
                 solid_mode: None,
                 entity: Some(entity_id),
+                look: String::new(),
             });
         }
         world.entities.push(entity);

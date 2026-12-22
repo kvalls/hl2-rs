@@ -254,17 +254,15 @@ fn owned_template_actors_get_scene_gesture_clips_before_force_spawn() {
     ] {
         let id = entity(&world, name);
         world.model_instances.push(modkit_core::ModelInstance {
-            background: false,
             model: model.into(),
             origin: world.entities[id].origin(),
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: world.entities[id].class().into(),
             solid: true,
             solid_mode: None,
             entity: Some(id),
+            ..Default::default()
         });
     }
     let mut scene = Scene::new(&world);
@@ -724,17 +722,15 @@ fn metrocops_idle_on_their_weapon_translated_idle_activity() {
         ],
         model_instances: (0..3)
             .map(|id| ModelInstance {
-                background: false,
                 model: "police.mdl".into(),
                 origin: Vec3::ZERO,
                 angles: Vec3::ZERO,
-                skin: 0,
-                body: 0,
                 scale: 1.,
                 kind: "npc_metropolice".into(),
                 solid: false,
                 solid_mode: None,
                 entity: Some(id),
+                ..Default::default()
             })
             .collect(),
         rigs: BTreeMap::from([(
@@ -785,17 +781,15 @@ fn combine_cameras_deploy_retract_and_redeploy() {
         ],
         model_instances: (0..2)
             .map(|id| ModelInstance {
-                background: false,
                 model: "camera.mdl".into(),
                 origin: Vec3::ZERO,
                 angles: Vec3::ZERO,
-                skin: 0,
-                body: 0,
                 scale: 1.,
                 kind: "npc_combine_camera".into(),
                 solid: false,
                 solid_mode: None,
                 entity: Some(id),
+                ..Default::default()
             })
             .collect(),
         rigs: BTreeMap::from([(
@@ -952,17 +946,15 @@ fn props_parent_to_entities_and_follow_animated_attachments() {
             ),
         ],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "barney.mdl".into(),
             origin: Vec3::new(100., 0., 0.),
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_barney".into(),
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "barney.mdl#0".into(),
@@ -1052,17 +1044,15 @@ fn setting_default_animation_preserves_playback_and_completion() {
             entity("math_counter", "result", &[]),
         ],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "prop.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "prop_dynamic".into(),
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "prop.mdl#0".into(),
@@ -1162,17 +1152,15 @@ fn scripted_post_idle_output_waits_for_its_clip() {
             entity("math_counter", "result", &[]),
         ],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "actor.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_citizen".into(),
             solid: true,
             solid_mode: None,
             entity: Some(1),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),
@@ -1260,14 +1248,12 @@ fn implicit_idle_and_scripted_activity_use_real_clip_and_deadlines() {
             model: "actor.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_kleiner".into(),
-            background: false,
             solid: false,
             solid_mode: None,
             entity: Some(1),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),
@@ -1584,17 +1570,16 @@ fn runtime_bodygroups_change_the_scene_body() {
         properties: vec![("classname".into(), "npc_poisonzombie".into())],
     });
     world.model_instances.push(modkit_core::ModelInstance {
-        background: false,
         model: "models/zombie/Poison.mdl".into(),
         origin: Vec3::ZERO,
         angles: Vec3::ZERO,
-        skin: 0,
         body: 15,
         scale: 1.,
         kind: "npc_poisonzombie".into(),
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        ..Default::default()
     });
     let mut scene = Scene::new(&world);
     // No body part table: SetBodygroup is refused and the spawn body stays.
@@ -1642,17 +1627,15 @@ pub(super) fn turning_police_world() -> World {
     World {
         entities: vec![entity("npc_metropolice", "cop", &[])],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "police.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_metropolice".into(),
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "police.mdl#0".into(),
