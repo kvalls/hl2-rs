@@ -26,10 +26,10 @@ const ONE_WAY: u32 = 16;
 const ROTATE_ROLL: u32 = 64;
 const ROTATE_PITCH: u32 = 128;
 
-/// A leaf put into the world, for its light.
+/// A leaf, its casing or a pane put into the world, for its light.
 pub(crate) struct Leaf {
     /// Index of its brush model.
-    model: usize,
+    pub(crate) model: usize,
     pub(crate) origin: Vec3,
 }
 
@@ -123,12 +123,12 @@ fn single(
     let (surfaces, brushes) = ring(shape, &cuts, axis, (edge, &face), true);
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
-    let model = spawn_model(
+    let mut added = vec![spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
         &keys(kit, &slot.choices, frame),
-    );
+    )];
     for (n, (listed, hole)) in glazing.iter().zip(&holes).enumerate() {
         let Some(glass) = catalog.glass(&listed.kit) else {
             continue;
@@ -140,9 +140,8 @@ fn single(
         };
         let at = centre + (hole.min + hole.max) / 2.;
         let pane = (pane.as_str(), at, Vec2::new(size[a], size[b]), listed.angle);
-        add_pane(glass, pane, Some(name), frame, world);
+        added.push(add_pane(glass, pane, Some(name), frame, world));
     }
-    let mut added = vec![Leaf { model, origin }];
     let casing = kit.casing.as_ref();
     if let Some((casing, panel)) = casing.and_then(|c| Some((c, catalog.panel(&c.panel)?))) {
         let origin = centre;
@@ -153,13 +152,12 @@ fn single(
             opens(kit, &slot.choices),
             frame,
         );
-        let model = spawn_model(
+        added.push(spawn_model(
             world,
             ("func_brush", &format!("{name}_frame"), origin),
             (surfaces, brushes, bounds),
             &BTreeMap::from([(CASTS.to_owned(), "1".to_owned())]),
-        );
-        added.push(Leaf { model, origin });
+        ));
     }
     added
 }

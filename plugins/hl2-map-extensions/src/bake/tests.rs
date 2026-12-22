@@ -120,16 +120,26 @@ fn added(world: &mut World, surfaces: usize, entities: usize) {
     light(world, &models(), (&before, &Cache::default(), 0));
 }
 
-/// The plain light and that of the three directions at (x, y) of a horizontal face.
-fn at(world: &World, face: &Surface, p: Vec2) -> [f32; 4] {
-    let page = &world.lightmaps[face.lightmap.expect("lit")];
+/// Where `p` lies on a rectangle's lightmap page.
+fn place(face: &Surface, p: Vec2) -> Vec2 {
     // Two opposite corners.
     let far = |v: &&modkit_core::Vertex| v.position.x + v.position.y;
     let by = |a: &&modkit_core::Vertex, b: &&modkit_core::Vertex| far(a).total_cmp(&far(b));
     let a = face.vertices.iter().min_by(by).expect("a corner");
     let c = face.vertices.iter().max_by(by).expect("a corner");
     let t = (p - a.position.truncate()) / (c.position - a.position).truncate();
-    let uv = a.light_uv + (c.light_uv - a.light_uv) * t;
+    a.light_uv + (c.light_uv - a.light_uv) * t
+}
+
+fn at_color(world: &World, face: &Surface, p: Vec2) -> Vec3 {
+    let page = &world.lightmaps[face.lightmap.expect("lit")];
+    sample(page, place(face, p))
+}
+
+/// The plain light and that of the three directions at (x, y) of a horizontal face.
+fn at(world: &World, face: &Surface, p: Vec2) -> [f32; 4] {
+    let page = &world.lightmaps[face.lightmap.expect("lit")];
+    let uv = place(face, p);
     let layer = |rgba: &Vec<u16>| {
         let page = modkit_core::Lightmap {
             rgba: rgba.clone(),
@@ -512,32 +522,136 @@ fn terrain_is_lit_anew_where_it_lies_and_by_its_slope() {
     assert!((light - expected).abs() < 0.03, "{light} for {expected}");
 }
 
-#[test]
-fn a_side_that_shines_by_itself_has_that_light_all_over_and_the_others_do_not() {
-    let edits = |glow: &str| {
-        format!(
-            r#"{{ "game": "hl2", "map": "m", "brushes": [{{ "op": "add", "min": [32, 32, 64],
-            "max": [96, 96, 96], "material": "a/box", "glow": {{ {glow} }} }}] }}"#
-        )
-    };
+/// The ground of `open_ground(2., 0.2)` with a box of 64 on four legs' height over it, its sides
+/// as in `look` (JSON): the light at `p` on the ground, and the box.
+fn under_a_box(extensions: &crate::MapExtensions, p: Vec2) -> (Vec3, Vec<Surface>) {
     let mut world = open_ground(2., 0.2);
-    let extensions = crate::MapExtensions::parse(&[], &[&edits(r#""+z": 0.6"#)]).unwrap();
+    bake(&mut world);
     extensions.extend("hl2", "m", &mut world, &models());
-    let sides = world.surfaces.iter().filter(|s| s.material == "a/box");
-    let facing = |z: f32| move |s: &&Surface| s.vertices[0].normal.z == z;
-    let top = sides.clone().find(facing(1.)).expect("a top");
-    for p in [33., 64., 95.] {
-        let light = at(&world, top, Vec2::splat(p));
-        assert!(light.iter().all(|l| (l - 0.6).abs() < 0.01), "{light:?}");
-    }
-    let under = sides.clone().find(facing(-1.)).expect("a bottom");
-    assert!(at(&world, under, Vec2::splat(64.))[0] < 0.5);
-    for bad in [r#""+z": -1"#, r#""up": 1"#] {
+    let shown = || world.surfaces.iter().filter(|s| !s.indices.is_empty());
+    let holds = |s: &&Surface| {
+        s.material == "a/floor"
+            && s.indices.as_chunks::<3>().0.iter().any(|t| {
+                let [a, b, c] = t.map(|i| s.vertices[i as usize].position.truncate());
+                let side = |a: Vec2, b: Vec2| (b - a).perp_dot(p - a);
+                let sides = [side(a, b), side(b, c), side(c, a)];
+                sides.iter().all(|s| *s >= 0.) || sides.iter().all(|s| *s <= 0.)
+            })
+    };
+    let ground = shown().find(holds).expect("ground");
+    let light = at_color(&world, ground, p);
+    let sides = shown().filter(|s| s.material.starts_with("a/box"));
+    (light, sides.cloned().collect())
+}
+
+fn with_box(look: &str) -> crate::MapExtensions {
+    let map = format!(
+        r#"{{ "game": "hl2", "map": "m", "brushes": [{{ "op": "add", "min": [32, 32, 16],
+        "max": [96, 96, 80], "material": {look} }}] }}"#
+    );
+    crate::MapExtensions::parse(&[], &[&map]).unwrap()
+}
+
+/// A look changes light as the map's compiler has it: its colour is what the face hands on, one
+/// seen through lets the sun in, one that glows shines on what is around, and gloss changes none.
+#[test]
+fn a_look_changes_the_light_around_it() {
+    let (shade, beside) = (Vec2::splat(64.), Vec2::new(24., 64.));
+    let on = |look: &str, p| under_a_box(&with_box(look), p).0;
+    let plain = on(r#""a/box""#, shade);
+    assert!(plain.max_element() < 0.6, "{plain}");
+    let glass = on(r#"{ "base": "a/box", "opacity": 0.5 }"#, shade);
+    let open = on(r#""a/box""#, Vec2::splat(-100.));
+    assert!((glass - open).abs().max_element() < 0.1, "{glass} {open}");
+    let red = on(r#"{ "base": "a/box", "tint": [255, 0, 0] }"#, beside);
+    assert!(red.x > red.y + 0.03 && red.y == red.z, "{red}");
+    let glowing = on(r#"{ "base": "a/box", "glow": 1.5 }"#, shade);
+    assert!(glowing.x > plain.x + 0.2, "{glowing} {plain}");
+    let glossy = on(r#"{ "base": "a/box", "gloss": 2 }"#, shade);
+    assert_eq!(glossy, plain);
+}
+
+/// `with_box` and a second file with `edit` for the box, as brush commands store them.
+fn painted_box(look: &str, edit: &str) -> crate::MapExtensions {
+    let map = |name: &str, brushes: &str| {
+        format!(r#"{{ "game": "hl2", "map": "m", "name": "{name}", "brushes": [{brushes}] }}"#)
+    };
+    let add = format!(
+        r#"{{ "op": "add", "min": [32, 32, 16], "max": [96, 96, 80], "material": {look} }}"#
+    );
+    let paint = format!(
+        r#"{{ "op": "paint", "brush": [[32, 32, 16], [96, 96, 80]], "side": "all", "material": {edit} }}"#
+    );
+    crate::MapExtensions::parse(&[], &[&map("a", &add), &map("edits", &paint)]).unwrap()
+}
+
+/// A lamp shade one sees through lights what is around, by as much as it covers.
+#[test]
+fn a_glowing_face_seen_through_gives_light() {
+    let shade = Vec2::splat(64.);
+    let on = |look: &str| under_a_box(&with_box(look), shade).0.x;
+    let glass = on(r#"{ "base": "a/box", "opacity": 0.8 }"#);
+    let lamp = on(r#"{ "base": "a/box", "opacity": 0.8, "glow": 1.5 }"#);
+    let faint = on(r#"{ "base": "a/box", "opacity": 0.4, "glow": 1.5 }"#);
+    assert!(
+        lamp > faint + 0.05 && faint > glass + 0.05,
+        "{glass} {faint} {lamp}"
+    );
+}
+
+/// Paint of another file changes the light of what is there already as if the brush had been
+/// made so: one that is seen through no more casts its shadow, and a glow comes and goes.
+#[test]
+fn paint_that_changes_light_is_baked() {
+    let shade = Vec2::splat(64.);
+    let made = |look: &str| under_a_box(&with_box(look), shade).0;
+    let painted = |look: &str, edit: &str| under_a_box(&painted_box(look, edit), shade).0;
+    let (plain, glass) = (r#""a/box""#, r#"{ "base": "a/box", "opacity": 0.5 }"#);
+    let lamp = r#"{ "base": "a/box", "glow": 1.5 }"#;
+    for (from, to) in [(glass, plain), (plain, lamp), (lamp, plain)] {
+        let (made, painted) = (made(to), painted(from, to));
         assert!(
-            crate::MapExtensions::parse(&[], &[&edits(bad)]).is_err(),
-            "{bad}"
+            (made - painted).abs().max_element() < 0.1,
+            "{from} {to}: {painted} not {made}"
         );
     }
+}
+
+/// The light that falls on a glowing face stays in its lightmap; its glow is in its material.
+#[test]
+fn a_glow_is_not_baked_into_its_own_face() {
+    let of = |look: &str| under_a_box(&with_box(look), Vec2::splat(64.)).1;
+    let (plain, glowing) = (of(r#""a/box""#), of(r#"{ "base": "a/box", "glow": 0.6 }"#));
+    assert_eq!((plain.len(), glowing.len()), (6, 6));
+    assert!(glowing.iter().all(|s| s.material == "a/box?glow=0.6"));
+}
+
+/// Files that differ only in gloss, in the map file or in a descriptor, are lit once; any other
+/// value of a look, and a face that moves among the others, are lit anew.
+#[test]
+fn gloss_alone_keeps_the_baked_light() {
+    let kinds = |look: &str| {
+        let part = format!(
+            r#"{{ "id": "x", "kind": "panel", "material": {look}, "thickness": 0, "repeat": 128 }}"#
+        );
+        [
+            source(&part),
+            source(&format!(r#"{{ "brushes": [{{ "material": {look} }}] }}"#)),
+        ]
+    };
+    let plain = kinds(r#""a/b""#);
+    assert_eq!(plain, kinds(r#"{ "base": "a/b", "gloss": 0.5 }"#));
+    let tinted = kinds(r#"{ "base": "a/b", "tint": [1, 2, 3] }"#);
+    assert_eq!(
+        tinted,
+        kinds(r#"{ "base": "a/b", "tint": [1, 2, 3], "gloss": 2 }"#)
+    );
+    assert_ne!(plain, tinted);
+    let mut world = open_ground(1., 1.);
+    floor(&mut world, 8., 64.);
+    let before = laid_out(&world, 1);
+    world.surfaces.swap(0, 1);
+    assert_ne!(laid_out(&world, 1), before);
 }
 
 /// Faces that brush edits add and uncover get light of their own, though the file has no

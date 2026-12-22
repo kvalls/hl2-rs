@@ -336,6 +336,12 @@ fn collect_loose_files(
     }
 }
 
+/// The file of a material, whatever its look.
+fn vmt_path(material: &str) -> String {
+    let name = modkit_core::look::base(material).trim_end_matches(".vmt");
+    format!("materials/{}.vmt", name.trim_start_matches("materials/"))
+}
+
 impl Vfs {
     /// Mounts the base Half-Life 2 search path of the installation.
     pub fn mount(root: &Path) -> Result<Self> {
@@ -565,12 +571,7 @@ impl Vfs {
         if depth > 8 {
             bail!("VMT include cycle/depth limit");
         }
-        let path = format!(
-            "materials/{}.vmt",
-            material
-                .trim_end_matches(".vmt")
-                .trim_start_matches("materials/")
-        );
+        let path = vmt_path(material);
         let Some(data) = self.read(&path)? else {
             return Ok(None);
         };
@@ -712,12 +713,7 @@ impl Vfs {
         if depth > 8 {
             bail!("VMT include cycle/depth limit");
         }
-        let path = format!(
-            "materials/{}.vmt",
-            material
-                .trim_end_matches(".vmt")
-                .trim_start_matches("materials/")
-        );
+        let path = vmt_path(material);
         let Some(data) = self.read(&path)? else {
             return Ok(None);
         };

@@ -29,7 +29,7 @@ One owner each, so that no two tasks solve the same thing:
 | 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | done |
 | 3 | The room side of an opening follows the room's wall | 2 | L | done |
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | done |
-| 5 | One look for every material a file places | none | L | open |
+| 5 | One look for every material a file places | none | L | done |
 | 6 | One window template | 2, 5 | L | open |
 | 7 | Handles on doors and windows | 1, 6 | L | open |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time; 17 changes the bake too. 5 and 15 both change where `reflections` are read.
+Tasks 6, 8, 13, 14, 15 and 19 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 8 and 17 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -60,7 +60,6 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 
 - **Done (2026-12-22):** `tv.plasma` (with its light), `clock.wall` (with its hands), `thermometer`, `bench.sauna` and `table.plain` are in `kit/interiors.json`, `passage` in its own file, and `dome.bay` is `lamp.ceiling.dome.dim` beside the normal dome.
 - **What later tasks build on:** x, y and z of a fixture go right, up and out of its surface on every wall. A part's `picture` is stretched over its front. A map file keeps only `entry.tile` and `door.square`; `ext/fixture_tests.rs` lists them with reasons and refuses others. Unknown keys are errors everywhere in a file.
-- **Left for 5:** the TV's gloss is still in the map's `reflections`.
 
 ### 2. One opening geometry for outer walls; the left window takes the right one's design
 
@@ -86,18 +85,18 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 
 ### 5. One look for every material a file places
 
-- **Do:** Wherever a file names a material (panels, glass, door pictures, fixture parts, stairs, `add`, `cut` and `paint` edits, the sides of `placed` brushes), accept a path as now or a look:
+- **Done (2026-12-22):** Wherever a file names a material it may be a look (DESIGN.md "Material looks"):
 
   ```jsonc
   { "base": "wood/wooddoor015a", "tint": [160, 60, 50], "opacity": 1, "gloss": 0.2, "glow": 0 }
   ```
 
-  A key left out means "as the material is", so glass is clear by default. The A of RGBA is `opacity`, so there is one key for it. `gloss` is the reflection strength of today's `reflections`; `glow` is the self-illumination.
-- **How:** Each different look becomes its own derived material in one core table that replaces `World.reflections` (decision D1). Two uses of one texture can then differ, which a table by material path cannot do. A derived material stands for its `base` wherever core or the bake looks something up by name: loading, `$surfaceprop` (footsteps, impacts, friction) and reflectivity (`ext/bake/scene.rs`).
-- **Replaces:** `glow` lists by side, `rendermode` and `renderamt` on glass, and the `reflections` lines of the TV and the window glass. `reflections` stays for materials the file did not place, such as the map's own slab, items and weapons; a look wins over it.
-- **First, as its own commit:** a door leaf with baked light ignores `rendercolor` and `renderamt` when drawn live (`host/rendering/brush_draws.rs:81`).
-- **Rules:** A see-through added brush lets baked light through, as the map compiler does. Opacity below 1 on the map's own walls is refused, because nothing was compiled behind them. Changing only `gloss` keeps the baked light. On frosted (refracting) glass, tint colours what is behind it and `opacity` is refused.
-- **Done when:** the bay window's glass can be tinted while the other windows and the station clock keep their look; changing each key live equals a load on a wall, a door leaf, a pane and a fixture; a tinted wall keeps its footstep sound; a glowing part keeps its glow in a turned building; draws and frame time on the map do not rise without new looks.
+  A key left out is as the material has it. Commands take `wood/wooddoor015a?tint=160,60,50&gloss=0.2`. The TV and the window glass have theirs in `kit/`; `glow` lists by side are gone, and `reflections` is for materials the file did not place.
+- **Otherwise than decision D1:** there is no table of looks. A look is written into the material's name, so equal looks are one material and each place carries its own through files, live edits, batches and baked light. `World.reflections` stays as a table of strengths, which does not reach a look of the same material.
+- **Light:** a colour is also that of the light handed on. What glows lights what is around, painted on a wall of the map too. What is seen through lets light in. `gloss` alone keeps the bake.
+- **Refused, by the name of the place:** opacity below 1 on `cut`, `paint`, `repaint` and the walls, floors and ceilings of rooms, which have nothing behind them. On frosted glass opacity and glow are refused by the name of the material, and so is any look on water and moving two-layer effects.
+- **Limits:** a colour painted live on an added brush reaches the light around it with the next load, as any other paint does. A glow on a brush spawned with `brush_spawn` lights nothing. An installed see-through material named by its path alone still stops light.
+- **What later tasks build on:** `modkit_core::look` (`base`, `of`, `carry`) reads and writes such names, and `host/assets/look.rs` puts one on any material by name, so 13 can give one to a model's materials. `Edit::relights` says whether an edit needs a new bake.
 
 ### 6. One window template
 
@@ -276,7 +275,7 @@ Tasks 5, 8, 14, 15 and 19 can start now, in any order. 15 and then 16 give the m
 
 | ID | Decision |
 |---|---|
-| D1 | Core's table of reflection strengths becomes a table of material looks. |
+| D1 | Core's table of reflection strengths becomes a table of material looks. Done without a table: the look is in the material's name (task 5). |
 | D2 | A leaf with a painted handle gets no other one by default. Everywhere else the handle sits in the middle of the edge. |
 | D3 | Lamps that can go out (in a circuit, breakable or flickering) give no bounced light, as the map compiler does it. Their rooms are darker than now. |
 | D4 | `prompt` may run every console command, other cheats included, without a setting. |

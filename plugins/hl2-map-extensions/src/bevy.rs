@@ -84,9 +84,11 @@ impl RuntimeExtension for Live {
         let (Some(success), Some(ui)) = (event.result, context.console.as_deref_mut()) else {
             return;
         };
-        for line in self.extensions.take_report() {
-            ui.source.log(line);
+        let mut lines = self.extensions.take_report();
+        if let Some((game, vfs)) = context.gameplay.as_deref().zip(self.vfs.as_deref()) {
+            lines.extend(brush::refused_looks(&game.world, vfs));
         }
+        lines.into_iter().for_each(|line| ui.source.log(line));
         let Some((map, pose)) = self.pending.take() else {
             return;
         };

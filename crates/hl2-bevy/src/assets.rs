@@ -12,6 +12,7 @@ pub(crate) mod glass_edges;
 pub(crate) mod loading;
 mod loading_auxiliary;
 mod loading_materials;
+pub(crate) mod look;
 pub(crate) mod modulate;
 pub use modulate::Modulate;
 pub(crate) mod names;
@@ -140,6 +141,8 @@ pub struct MaterialData {
     pub opacity: f32,
     pub tint: [f32; 3],
     pub unlit: bool,
+    /// Blended by its opacity alone: the alpha of its texture is a mask of something else.
+    pub solid_alpha: bool,
     pub no_fog: bool,
     pub camera: bool,
     pub camera_overlay: Option<Arc<GpuImage>>,
@@ -213,6 +216,7 @@ impl Default for MaterialData {
             opacity: 1.,
             tint: [1.; 3],
             unlit: false,
+            solid_alpha: false,
             no_fog: false,
             camera: false,
             camera_overlay: None,
@@ -342,7 +346,7 @@ pub(super) fn definition(vfs: &Vfs, name: &str, depth: usize, hdr: bool) -> Resu
     if depth > 8 {
         bail!("VMT include cycle/depth limit");
     }
-    let path = asset_path(name, ".vmt")?;
+    let path = asset_path(modkit_core::look::base(name), ".vmt")?;
     let data = vfs
         .read(&path)?
         .with_context(|| format!("VMT absent: {path}"))?;

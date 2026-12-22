@@ -246,7 +246,7 @@ fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool
                 0.001
             },
         ),
-        f32::from(matches!(alpha, AlphaMode::Opaque)),
+        f32::from(matches!(alpha, AlphaMode::Opaque) || definition.solid_alpha),
         // z: 1 additive output, 2 DecalModulate, 3 Refract, 4 Modulate 1x, 5 Modulate mod2x.
         match definition.modulate {
             Modulate::Decal => MODULATE_OUTPUT,

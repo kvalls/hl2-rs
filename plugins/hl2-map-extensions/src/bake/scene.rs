@@ -5,7 +5,7 @@ use super::props::Props;
 use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::{baked, sky};
-use modkit_core::{Brush, Entity, Surface, World};
+use modkit_core::{Brush, Entity, Surface, World, look};
 use std::collections::BTreeSet;
 
 /// Solid, opaque and moveable contents stop light (Source SDK `public/bspflags.h`, MASK_OPAQUE).
@@ -226,6 +226,8 @@ pub(super) struct Face {
     pub(super) glow: Glow,
     /// Share of the light it gives back.
     pub(super) reflects: Vec3,
+    /// Of a look, the light it shows whatever falls on it.
+    shines: Option<f32>,
     /// It stops light by itself, as terrain has no brush, and no more than that: the same face
     /// is there to hand light on.
     blocks: bool,
@@ -270,6 +272,8 @@ pub(super) struct Scene<'a> {
     solid_tree: Tree,
     faces: Vec<Face>,
     face_tree: Tree,
+    /// Faces that glow and are seen through: they stop no ray and add their light to it.
+    lamps: Vec<Face>,
     /// Reflectivity of a material the map has none for: the middle of those it has.
     usual: Vec3,
 }
@@ -317,6 +321,7 @@ impl<'a> Scene<'a> {
             solids,
             solid_tree: Tree::new(&boxes),
             faces: Vec::new(),
+            lamps: Vec::new(),
             face_tree: Tree::new(&[]),
             usual: middle(world.reflectivity.values()),
         };
@@ -342,6 +347,14 @@ impl<'a> Scene<'a> {
             return;
         }
         let reflects = self.reflects(&surface.material);
+        let shines = shines(surface);
+        let opacity = look::of(&surface.material).and_then(|l| l.opacity);
+        // How much of its light a face gives that is seen through.
+        let lamp = shines.zip(opacity.filter(|o| *o < 1.)).map(|(s, o)| s * o);
+        let to = match lamp {
+            Some(_) => &mut self.lamps,
+            None => &mut self.faces,
+        };
         for triangle in surface.indices.as_chunks::<3>().0 {
             let at = triangle.map(|i| &surface.vertices[i as usize]);
             if at[0].skin.is_some() {
@@ -354,11 +367,12 @@ impl<'a> Scene<'a> {
                     uv: at.map(|v| v.light_uv),
                 },
             };
-            self.faces.push(Face {
+            to.push(Face {
                 corners: at.map(|v| v.position),
                 normal: at[0].normal,
                 glow,
                 reflects,
+                shines: lamp.or(shines),
                 blocks,
             });
         }
@@ -366,9 +380,11 @@ impl<'a> Scene<'a> {
 
     fn reflects(&self, material: &str) -> Vec3 {
         let known = &self.world.reflectivity;
-        let found = known.get(material);
-        let found = found.or_else(|| known.get(&material.to_ascii_lowercase()));
-        found.copied().unwrap_or(self.usual)
+        let base = look::base(material);
+        let found = known.get(base);
+        let found = found.or_else(|| known.get(&base.to_ascii_lowercase()));
+        let tint = look::of(material).map_or(Vec3::ONE, |l| l.linear_tint());
+        found.copied().unwrap_or(self.usual) * tint
     }
 
     /// The nearest thing that stops the ray before `limit`: how far, and whether it is the sky.
@@ -448,15 +464,28 @@ impl<'a> Scene<'a> {
         inside
     }
 
-    pub(super) fn look(&self, from: Vec3, along: Vec3) -> Seen<'_> {
-        let Some((t, sky)) = self.stop((from, along), FAR) else {
-            return Seen::Dark;
+    /// What a look ends at, and the light of the glowing faces it goes through.
+    pub(super) fn look(&self, from: Vec3, along: Vec3) -> (Seen<'_>, Vec3) {
+        let stop = self.stop((from, along), FAR);
+        let limit = stop.map_or(FAR, |(t, _)| t);
+        let before = |lamp: &&Face| {
+            let hit = lamp
+                .hit(from, along)
+                .filter(|_| lamp.normal.dot(along) < 0.);
+            hit.is_some_and(|t| (0.01..limit).contains(&t))
         };
-        if sky {
-            return Seen::Sky;
-        }
-        self.met((from, along), t)
-            .map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
+        let lamps = self.lamps.iter().filter(before);
+        let through = lamps
+            .map(|l| l.reflects * l.shines.unwrap_or_default())
+            .sum();
+        let seen = match stop {
+            None => Seen::Dark,
+            Some((_, true)) => Seen::Sky,
+            Some((t, false)) => {
+                (self.met((from, along), t)).map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
+            }
+        };
+        (seen, through)
     }
 
     /// The map's own baked light where a look met one of its faces.
@@ -465,11 +494,24 @@ impl<'a> Scene<'a> {
             return Vec3::ZERO;
         };
         let lightmap = self.world.lightmaps.get(page);
-        lightmap.map_or(Vec3::ZERO, |l| super::page::sample(l, face.light_uv(uv, p)))
+        let light = lightmap.map_or(Vec3::ZERO, |l| super::page::sample(l, face.light_uv(uv, p)));
+        shown(light, face.shines)
     }
 }
 
-/// The space where light may pass otherwise than before: what was opened and what was filled.
+/// The light of its own a face's look has.
+pub(super) fn shines(surface: &Surface) -> Option<f32> {
+    look::of(&surface.material)?.glow
+}
+
+/// What a face shows, before its colour, of the light that falls on it: its own takes the place
+/// of that, up to all of it, as `$selfillum` does.
+pub(super) fn shown(light: Vec3, shines: Option<f32>) -> Vec3 {
+    shines.map_or(light, |own| light * (1. - own.min(1.)) + own)
+}
+
+/// The space where light may pass otherwise than before: what was opened and what was filled, and
+/// what glows otherwise.
 pub(super) struct Changed {
     pub(super) boxes: Vec<Aabb>,
     tree: Tree,
@@ -479,17 +521,29 @@ impl Changed {
     /// Rays that pass this close to a change count as meeting it.
     const NEAR: f32 = 8.;
 
-    /// Between two versions of the map's brushes (an index stays its brush's), what `entities`
+    /// Between two versions of the map's brushes (an index stays its brush's) with the materials
+    /// of their sides, what `entities`
     /// newly shade with, and the room static props left.
     pub(super) fn new(
         world: &World,
-        before: &[Brush],
+        (before, materials): (&[Brush], &[Vec<String>]),
         (entities, left): (&[Entity], impl Iterator<Item = Aabb>),
     ) -> Self {
         let opaque = |b: &&Brush| b.contents & OPAQUE != 0;
         let space = |b: &Brush| (Aabb::enclosing(b), Aabb::of_brush(b).is_some());
-        let (mut old, mut new) = (Vec::new(), Vec::new());
+        // The sides and the place of a brush of which one glows.
+        let glows = |brushes: &[Brush], materials: &[Vec<String>], i: usize| {
+            let glow = |m: &String| look::of(m).is_some_and(|l| l.glow.is_some());
+            let sides = materials.get(i).filter(|sides| sides.iter().any(glow))?;
+            Some((sides.clone(), Aabb::enclosing(brushes.get(i)?)?))
+        };
+        let (mut old, mut new, mut lit) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..world.brushes.len() {
+            let glowed = glows(before, materials, i);
+            let glows = glows(&world.brushes, &world.brush_side_materials, i);
+            if glowed != glows {
+                lit.extend([glowed, glows].into_iter().flatten().map(|(_, b)| b));
+            }
             let was = before.get(i).filter(opaque).map(space);
             let is = world.brushes.get(i).filter(opaque).map(space);
             if was != is {
@@ -512,6 +566,7 @@ impl Changed {
         let added = entities.iter().flat_map(|e| casters(world, e));
         boxes.extend(added.map(|(_, b)| b));
         boxes.extend(left);
+        boxes.extend(lit);
         let wide: Vec<_> = boxes.iter().map(|b| b.expanded(Self::NEAR)).collect();
         let tree = Tree::new(&wide);
         Self { boxes, tree }

@@ -260,8 +260,11 @@ pub struct Stairs {
     #[serde(default = "default_step_thickness")]
     pub thickness: f32,
     /// The materials of the sides, the upright faces and the ones walked on.
+    #[serde(with = "hl2_map_edit::material")]
     pub side: String,
+    #[serde(with = "hl2_map_edit::material")]
     pub riser: String,
+    #[serde(with = "hl2_map_edit::material")]
     pub tread: String,
 }
 

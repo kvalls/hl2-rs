@@ -90,7 +90,7 @@ fn the_tv_shows_the_same_picture_upright_on_every_wall() {
         for at in [[60., 45.], [131., 20.]] {
             let world = room(key, "tv.plasma", at);
             let seen = |p| seen(p, (out, corner), at);
-            let picture = "vgui/appchooser/background_hl2_widescreen";
+            let picture = "vgui/appchooser/background_hl2_widescreen?gloss=0.7&glow=0.9";
             let (min, max, corners) = faces(&world, picture, seen);
             assert!(close(min, [-52., 2., 3.5]), "{key} {at:?}: {min}");
             assert!(close(max, [52., 61., 3.5]), "{key} {at:?}: {max}");

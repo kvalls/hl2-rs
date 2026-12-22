@@ -10,12 +10,11 @@ use std::collections::BTreeMap;
 /// explicit probe positions and let brush entities use their own origins.
 /// Run after model batching, which replaces surface indices and probe entries.
 pub(crate) fn place_probes(world: &mut modkit_core::World) {
-    if world.reflections.is_empty() {
-        return;
-    }
     for (i, face) in world.surfaces.iter().enumerate() {
         if !face.vertices.is_empty()
-            && strength_of(&world.reflections, &face.material).is_some_and(|s| s > 0.)
+            && (strength_of(&world.reflections, &face.material))
+                .or_else(|| modkit_core::look::of(&face.material)?.gloss)
+                .is_some_and(|s| s > 0.)
         {
             world.surface_cubemap_probes.entry(i).or_insert_with(|| {
                 face.vertices.iter().map(|v| v.position).sum::<glam::Vec3>()

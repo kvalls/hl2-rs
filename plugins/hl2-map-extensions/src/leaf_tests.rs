@@ -8,7 +8,7 @@ use hl2_map_edit::brush::{self, Sides, Texture};
 use modkit_core::world_extension::WorldExtension;
 use modkit_core::{BrushModel, Entity, World};
 
-const CLEAR_GLASS: &str = "models/props_trainstation/trainstation_clock_glass001";
+const CLEAR_GLASS: &str = "models/props_trainstation/trainstation_clock_glass001?opacity=0.3333";
 
 /// The wall of room `a` the opening is in, the way out of the room through it, and the way to
 /// the left of someone in the room who looks at it.
@@ -312,7 +312,7 @@ fn a_sash_is_a_frame_around_glass() {
     let contents: Vec<u32> = model.brushes.iter().map(|b| b.contents).collect();
     assert_eq!(contents, [1, 1, 1, 1]);
     let (_, glass) = leaf(&world, "func_breakable");
-    assert_eq!(glass.brushes[0].contents, 2);
+    assert_eq!(glass.brushes[0].contents, 0x1000_0002);
     let area = |model: &BrushModel, material: &str| -> f32 {
         (model
             .surfaces
@@ -389,6 +389,17 @@ fn a_leaf_is_lit_with_the_rooms() {
     assert_ne!(spot(-1.), spot(1.));
     let doors = |s: &&modkit_core::Surface| s.material.contains("metaldoor");
     assert_eq!(world.surfaces.iter().filter(doors).count(), 0);
+}
+
+/// A pane is lit as a compiled one is, so that it looks the same after a load and a live change.
+#[test]
+fn a_pane_is_lit_with_the_rooms() {
+    let opening = r#"{ "opening": "door.sliding", "x": 104, "to": "b",
+        "windows": [{ "x": 16, "y": 60, "width": 12, "height": 20, "glass": "glass.window" }] }"#;
+    let world = built("wall_max_x", Vec3::X, opening);
+    let (_, pane) = leaf(&world, "func_breakable");
+    assert_eq!(pane.surfaces.len(), 2);
+    assert!(pane.surfaces.iter().all(|s| s.lightmap.is_some()));
 }
 
 #[test]

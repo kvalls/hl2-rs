@@ -514,3 +514,9 @@ missing templates and duplicate descriptor ids. A `prop` creates a fixture and
 its `<id>.model` entity. Use `model` for an entity in a multi-part fixture,
 `decor` for a non-solid prop, `lamp` for a lit prop and `panel` for a surface.
 The station reference includes examples. Reload after editing a catalog.
+
+A material anywhere in these files is its path or a look of it, for that place
+alone: `{ "base": "wood/wooddoor015a", "tint": [160, 60, 50], "opacity": 1,
+"gloss": 0.2, "glow": 0 }`. Keys left out are as the material has them. In brush
+commands write `wood/wooddoor015a?tint=160,60,50&gloss=0.2`. Opacity below 1 is
+for what is added, such as brushes, fixtures, glass and doors, not for walls.

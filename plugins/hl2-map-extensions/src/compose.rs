@@ -32,16 +32,22 @@ pub(crate) fn apply(
     ext: &MapExtension,
     catalog: &Catalog,
     world: &mut World,
-    glows: &mut Vec<crate::fixtures::Glow>,
 ) -> (usize, Vec<String>, Vec<Leaf>) {
     let (removed, mut problems) = crate::props::remove(ext, world);
     let mut cut = Vec::new();
     let mut leaves = Vec::new();
+    let first = world.brushes.len();
     let all = &ext.buildings;
     let edits = (0..all.len())
         .filter_map(|n| Some((crate::lower::building(all, n, catalog).ok()?, all[n].pose)))
-        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose, glows))
+        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose))
         .sum::<usize>();
+    // What is built around them takes every wall for a solid one.
+    for (brush, sides) in
+        std::iter::zip(&mut world.brushes, &world.brush_side_materials).skip(first)
+    {
+        brush.contents = hl2_map_edit::brush::contents(brush.contents, sides);
+    }
     let file = ext.stem();
     problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
     (removed + edits, problems, leaves)
@@ -54,7 +60,6 @@ fn apply_building(
     (world, leaves): (&mut World, &mut Vec<Leaf>),
     problems: &mut Vec<String>,
     pose: Option<[f32; 3]>,
-    glows: &mut Vec<crate::fixtures::Glow>,
 ) -> usize {
     let Some(kit) = catalog.room(&building.kit) else {
         return 0;
@@ -130,7 +135,7 @@ fn apply_building(
             placed: &facade.placed,
         })
         .collect();
-    edits += crate::building::build(building, (kit, catalog), &facades, leaves, world, glows);
+    edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
     // The rooms read the map's leaf data outside the building's first opening.
     let anchor = cuts
         .first()

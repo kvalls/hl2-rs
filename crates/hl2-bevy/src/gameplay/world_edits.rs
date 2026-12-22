@@ -42,6 +42,8 @@ impl Gameplay {
         if !change.surfaces.is_empty() {
             self.impacts.surfaces_changed(&self.world, &change.surfaces);
             self.surface_edits.extend(&change.surfaces);
+            // A face can reflect from now on, and is drawn with the sample near it.
+            crate::assets::envmap_select::place_probes(Arc::make_mut(&mut self.world));
         }
         Ok(change)
     }

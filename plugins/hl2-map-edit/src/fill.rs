@@ -8,7 +8,7 @@ use crate::brush::{self, SOLID, Texture};
 use crate::geometry::{Aabb, Facing};
 use crate::polygon::{self, Polygon};
 use glam::{Vec2, Vec3};
-use modkit_core::{Brush, Plane, Surface, Vertex, World};
+use modkit_core::{Brush, Plane, Surface, Vertex, World, look};
 
 /// How far around an uncovered region a face may lie to give it its texture.
 const TEXTURE_RANGE: f32 = 256.;
@@ -131,7 +131,11 @@ fn material(world: &World, index: usize, side: usize, fallback: &str) -> Option<
         return None;
     }
     let mut all = std::iter::once(own).chain(sides.into_iter().flatten().map(String::as_str));
-    let shown = all.find(|m| brush::is_shown(m)).unwrap_or(fallback);
+    let shown = match brush::is_shown(own) {
+        true => own,
+        // The look was given to another side.
+        false => look::base(all.find(|m| brush::is_shown(m)).unwrap_or(fallback)),
+    };
     Some(shown.to_ascii_lowercase())
 }
 
@@ -181,7 +185,7 @@ fn texture(around: &[Face], face: &Open) -> impl Fn(Vec3) -> Vec2 + use<> {
     let size = |t: &[&Vertex; 3]| polygon::area(t.map(|v| v.position));
     let own = around
         .iter()
-        .filter(|(s, _)| s.material.eq_ignore_ascii_case(&face.material))
+        .filter(|(s, _)| look::base(&s.material).eq_ignore_ascii_case(look::base(&face.material)))
         .map(|(_, t)| *t)
         .filter(|t| same_plane(&plane_of(*t), &face.plane) && size(t) > 1.)
         .max_by(|a, b| size(a).total_cmp(&size(b)))

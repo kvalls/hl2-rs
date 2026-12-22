@@ -1,5 +1,5 @@
 use crate::brush::{self, Paint, SIDES, Sides, Texture};
-use crate::edit::{self, Edit, TextureSpec};
+use crate::edit::{self, Edit, TextureSpec, apply, takes_live};
 use crate::geometry::{Aabb, Facing, Rect, rect_minus, triangle_minus_rect};
 use glam::{Vec2, Vec3};
 use modkit_core::{Vertex, World};
@@ -642,7 +642,7 @@ fn the_live_map_takes_only_paint_as_it_is() {
     };
     let mut live = one_cube();
     for edit in [Edit::Remove { brush }, reshape] {
-        assert!(edit.reshapes() && apply_live(&mut live, &edit).is_none());
+        assert!(edit.relights(&live) && apply_live(&mut live, &edit).is_none());
     }
     assert_eq!(live.brushes[0].planes.len(), 6);
 }
@@ -804,7 +804,52 @@ fn changed_ground_is_bare() {
         material: "stone/a".into(),
         sides: Default::default(),
         texture: Default::default(),
-        glow: Default::default(),
     });
     assert!(bare(&step, grass) && !bare(&step, Vec3::new(16., 16., 0.)));
+}
+
+/// A look that lets light through makes an added box a window, as the map's compiler would, and
+/// covering it solid again; what is uncovered beside it takes the material without the look.
+/// Paint that glows, or takes a glow away, lights what is around: the map is built again for it.
+#[test]
+fn a_glow_is_not_painted_live() {
+    let mut world = World::default();
+    let edit = |text: &str| serde_json::from_str::<Edit>(text).unwrap();
+    let paint = |material: &str| {
+        edit(&format!(
+            r#"{{ "op": "paint", "brush": [[0, 0, 0], [8, 8, 8]], "side": "+z", "material": "{material}" }}"#
+        ))
+    };
+    let add = r#"{ "op": "add", "min": [0, 0, 0], "max": [8, 8, 8], "material": "a/b" }"#;
+    apply(&mut world, &edit(add)).unwrap();
+    assert!(takes_live(&world, &paint("a/c?tint=1,2,3")));
+    let glowing = paint("a/c?glow=0.5");
+    assert!(!takes_live(&world, &glowing));
+    apply(&mut world, &glowing).unwrap();
+    assert!(!takes_live(&world, &paint("a/c")));
+}
+
+#[test]
+fn a_see_through_box_is_a_window_until_it_is_covered() {
+    let mut world = World::default();
+    let (min, max) = ([0., 0., 0.], [64., 64., 64.]);
+    let glass = "a/glass?opacity=0.5";
+    let add = Edit::plain_box([min, max], glass, TextureSpec::default());
+    apply(&mut world, &add).unwrap();
+    assert_eq!(world.brushes[0].contents, 2 | 0x1000_0000);
+    assert!(brush::is_seen_through(&world, 0));
+    let paint = |side: &str, material: &str| Edit::Paint {
+        brush: [min, max],
+        side: side.into(),
+        material: Some(material.into()),
+        texture: None,
+    };
+    let refused = apply(&mut world, &paint("+x", glass)).unwrap_err();
+    assert!(refused.contains("opacity"), "{refused}");
+    assert!(!takes_live(&world, &paint("+x", "a/wall")));
+    apply(&mut world, &paint("+x", "a/wall")).unwrap();
+    assert_eq!(world.brushes[0].contents, 2 | 0x1000_0000, "five are left");
+    apply(&mut world, &paint("all", "a/wall?tint=1,2,3")).unwrap();
+    assert_eq!(world.brushes[0].contents, brush::SOLID);
+    assert!(takes_live(&world, &paint("+x", "a/wall")));
 }

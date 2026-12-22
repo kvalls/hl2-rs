@@ -2,6 +2,7 @@
 //! the difference, so everything else keeps its state. A change it cannot make on a running map
 //! loads the map again where the player stands.
 
+use super::brush::refused_looks;
 use super::{Live, Pose};
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, Swapped};
@@ -44,6 +45,11 @@ impl Live {
         match outcome {
             Ok(swapped) => {
                 self.extensions.on_screen(&map);
+                let game = context.gameplay.as_deref().zip(self.vfs.as_deref());
+                lines.extend(
+                    game.into_iter()
+                        .flat_map(|(game, vfs)| refused_looks(&game.world, vfs)),
+                );
                 let page = |page: usize| match page.checked_sub(swapped.base_pages) {
                     Some(own) => swapped.pages.get(own).copied().unwrap_or(page),
                     None => page,

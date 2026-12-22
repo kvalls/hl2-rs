@@ -103,7 +103,7 @@ pub(super) fn load(
         .as_ref()
         .and_then(|m| m.base.as_ref())
         .map_or(0, |i| i.data.len());
-    let (mut loaded, errors) = load_names(
+    let (mut loaded, mut errors) = load_names(
         vfs,
         &names,
         errors,
@@ -115,6 +115,7 @@ pub(super) fn load(
         loaded.insert(super::glass_edges::ATLAS.into(), atlas);
     }
     for (name, material) in &mut loaded {
+        super::look::apply(name, material, &mut errors);
         if let Some(strength) = envmap_select::strength_of(&world.reflections, name) {
             envmap_select::set_strength(material, strength);
         }
@@ -301,6 +302,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
         Ok(material) => (material, None),
         Err(error) => (MaterialData::default(), Some(format!("{name}: {error:#}"))),
     };
+    material.crack_material = super::look::crack(name, &material);
     if def
         .properties
         .get("$basetexture")

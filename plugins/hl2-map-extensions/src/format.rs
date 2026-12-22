@@ -36,7 +36,8 @@ pub enum Descriptor {
 #[serde(deny_unknown_fields)]
 pub struct Panel {
     pub id: String,
-    /// Installed material path without `materials/` and `.vmt`.
+    /// Installed material path without `materials/` and `.vmt`, or a look of it.
+    #[serde(with = "hl2_map_edit::material")]
     pub material: String,
     /// Collision slab thickness behind the visible face, in units (0: visible face only).
     pub thickness: f32,
@@ -143,6 +144,7 @@ pub struct LeafKit {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Picture {
+    #[serde(with = "hl2_map_edit::material")]
     pub material: String,
     pub texture_px: [f32; 2],
     pub face_px: [f32; 4],
@@ -271,6 +273,7 @@ pub enum Slide {
 pub struct GlassKit {
     pub id: String,
     pub classname: String,
+    #[serde(with = "hl2_map_edit::material")]
     pub material: String,
     pub thickness: f32,
     #[serde(default)]
@@ -334,20 +337,17 @@ pub struct Fixture {
 pub struct FixturePart {
     pub min: [f32; 3],
     pub max: [f32; 3],
+    #[serde(with = "hl2_map_edit::material")]
     pub material: String,
     /// Sides of the box in its own axes, `-x` to `+z` (z out of the surface), each with another
     /// material.
-    #[serde(default)]
+    #[serde(default, with = "hl2_map_edit::material::sides")]
     pub sides: BTreeMap<String, String>,
     /// What its front (`+z`) shows, upright and stretched over it wherever the fixture hangs.
     #[serde(default)]
     pub picture: Option<Picture>,
     #[serde(default)]
     pub texture: hl2_map_edit::edit::TextureSpec,
-    /// Sides that shine by themselves: their light whatever falls on them, 1 the material as
-    /// it is.
-    #[serde(default)]
-    pub glow: BTreeMap<String, f32>,
 }
 
 impl FixturePart {
@@ -362,7 +362,6 @@ impl FixturePart {
             material: self.material.clone(),
             sides: self.sides.clone(),
             texture: self.texture,
-            glow: self.glow.clone(),
         })?;
         let Some(picture) = &self.picture else {
             return Ok(());

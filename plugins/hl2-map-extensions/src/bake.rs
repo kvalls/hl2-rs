@@ -98,7 +98,9 @@ pub(crate) fn light(
         return Vec::new();
     }
     let texels = slots.iter().map(Slot::texels).sum();
-    let light = cache.get(key, texels, || solve(world, models, &slots, before));
+    let light = cache.get(laid_out(world, key), texels, || {
+        solve(world, models, &slots, before)
+    });
     world.model_ambient.extend(
         light
             .models
@@ -117,8 +119,26 @@ pub(crate) fn light(
     moved
 }
 
-/// What a map file's light can come from: its text without comments, or the strength of its
-/// reflections, which shine on no other surface.
+/// `key` with the order of the world's faces: those of a wall are grouped by material, so a look
+/// that changes no light may still move them.
+fn laid_out(world: &World, key: u64) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write_u64(key);
+    for surface in &world.surfaces {
+        hasher.write_usize(surface.indices.len());
+        for value in surface
+            .vertices
+            .first()
+            .map_or([0.; 3], |v| v.position.to_array())
+        {
+            hasher.write_u32(value.to_bits());
+        }
+    }
+    hasher.finish()
+}
+
+/// What light can come from in a map file or a descriptor: its text without comments and without
+/// the strength of reflections, which shine on no other surface.
 pub(crate) fn source(text: &str) -> String {
     let Ok(mut file) = crate::json::parse::<serde_json::Value>(text) else {
         return text.to_owned();
@@ -126,7 +146,26 @@ pub(crate) fn source(text: &str) -> String {
     if let Some(file) = file.as_object_mut() {
         file.remove("reflections");
     }
+    without_gloss(&mut file);
     file.to_string()
+}
+
+fn without_gloss(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(without_gloss),
+        Value::Object(keys) => {
+            if keys.contains_key("base") {
+                keys.remove("gloss");
+            }
+            keys.values_mut().for_each(without_gloss);
+            // A look that only reflected is the material as it is.
+            if let (1, Some(Value::String(base))) = (keys.len(), keys.get("base")) {
+                *value = Value::String(base.clone());
+            }
+        }
+        _ => {}
+    }
 }
 
 /// What tells the map's lights apart from another version's (its HDR and plain ones differ).
@@ -163,7 +202,11 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
     let lit = in_parallel(&texels, |&(n, i, j)| {
         gather.texel(&slots[n as usize], (usize::from(i), usize::from(j)))
     });
-    let plain = settle(&lit);
+    let shines: Vec<Option<f32>> = (slots.iter())
+        .map(|slot| scene::shines(&world.surfaces[slot.surface]))
+        .collect();
+    let shines: Vec<Option<f32>> = texels.iter().map(|t| shines[t.0 as usize]).collect();
+    let plain = settle(&lit, &shines);
     let mut light: Vec<Texel> = lit
         .iter()
         .zip(&texels)
@@ -174,12 +217,8 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         let texels = &mut light[slot.first..][..slot.texels()];
         uncover(texels, slot.luxels, buried, buried);
     }
-    for slot in slots {
-        if let Some(glow) = before.glow(&world.surfaces[slot.surface]) {
-            light[slot.first..][..slot.texels()].fill([Vec3::splat(glow); 4]);
-        }
-    }
-    let plain: Vec<Vec3> = light.iter().map(|t| t[0]).collect();
+    let plain = light.iter().zip(&shines);
+    let plain: Vec<Vec3> = plain.map(|(t, own)| scene::shown(t[0], *own)).collect();
     let old = relight::changed(world, (before, &props), &gather, &plain);
     let models = world.entities[before.count.1..]
         .iter()
@@ -353,10 +392,11 @@ impl Gather<'_> {
         let mut open = Vec::new();
         let weights = self.weights(normals);
         for (n, look) in self.looks.iter().enumerate() {
-            match self.handed(&self.scene, points[0], out(normals[0], *look)) {
-                Handed::Light(light) => add(&mut settled, light, &weights, *look),
-                Handed::Open(texel, reflects) => open.push((n as u16, texel, reflects)),
+            let handed = self.handed(&self.scene, points[0], out(normals[0], *look));
+            if handed.light != Vec3::ZERO {
+                add(&mut settled, handed.light, &weights, *look);
             }
+            open.extend((handed.open).map(|(texel, reflects)| (n as u16, texel, reflects)));
         }
         Lit {
             settled,
@@ -367,16 +407,21 @@ impl Gather<'_> {
 
     /// What comes to `p` from the way it looks.
     fn handed(&self, scene: &Scene, p: Vec3, way: Vec3) -> Handed {
-        match scene.look(p, way) {
-            Seen::Sky => Handed::Light(self.sky),
-            Seen::Dark => Handed::Light(Vec3::ZERO),
+        let (seen, through) = scene.look(p, way);
+        let (light, open) = match seen {
+            Seen::Sky => (self.sky, None),
+            Seen::Dark => (Vec3::ZERO, None),
             Seen::Face(face, p) => match face.glow {
-                Glow::Map { .. } => Handed::Light(scene.baked(face, p) * face.reflects),
+                Glow::Map { .. } => (scene.baked(face, p) * face.reflects, None),
                 Glow::New { slot } => {
-                    let texel = self.slots[slot].texel_at(p);
-                    Handed::Open(texel as u32, face.reflects)
+                    let texel = self.slots[slot].texel_at(p) as u32;
+                    (Vec3::ZERO, Some((texel, face.reflects)))
                 }
             },
+        };
+        Handed {
+            light: light + through,
+            open,
         }
     }
 
@@ -413,10 +458,10 @@ impl Gather<'_> {
     }
 }
 
-enum Handed {
-    Light(Vec3),
-    /// A new face's: its texel and reflectivity.
-    Open(u32, Vec3),
+struct Handed {
+    light: Vec3,
+    /// And that of a new face: its texel and reflectivity.
+    open: Option<(u32, Vec3)>,
 }
 
 /// Light straight from one light, averaged over a texel's points.
@@ -470,15 +515,18 @@ fn into(normal: Vec3, way: Vec3) -> Vec3 {
     Vec3::new(way.dot(a), way.dot(b), way.dot(normal))
 }
 
-/// Passes light between the new faces until it no longer changes.
-fn settle(lit: &[Lit]) -> Vec<Vec3> {
-    let mut light: Vec<Vec3> = lit.iter().map(|t| t.settled[0]).collect();
+/// Passes light between the new faces until it no longer changes; `shines` is the light each
+/// texel has of its own.
+fn settle(lit: &[Lit], shines: &[Option<f32>]) -> Vec<Vec3> {
+    let all = || lit.iter().zip(shines);
+    let mut light: Vec<Vec3> = all().map(|(t, s)| scene::shown(t.settled[0], *s)).collect();
     for _ in 0..BOUNCES {
-        let pass = |t: &Lit| {
+        let pass = |(t, own): (&Lit, &Option<f32>)| {
             let handed = t.open.iter().map(|(_, from, r)| light[*from as usize] * *r);
-            t.settled[0] + handed.sum::<Vec3>() / LOOKS as f32
+            let falls = t.settled[0] + handed.sum::<Vec3>() / LOOKS as f32;
+            scene::shown(falls, *own)
         };
-        let next: Vec<Vec3> = lit.iter().map(pass).collect();
+        let next: Vec<Vec3> = all().map(pass).collect();
         let change = next
             .iter()
             .zip(&light)

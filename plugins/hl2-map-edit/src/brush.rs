@@ -7,13 +7,35 @@
 
 use crate::geometry::{Aabb, Facing, Rect, box_face, triangle_in_rect, triangle_minus_rect};
 use glam::{Vec2, Vec3};
-use modkit_core::{Brush, Surface, Vertex, World};
+use modkit_core::{Brush, Surface, Vertex, World, look};
 
 /// Source `CONTENTS_SOLID`.
 pub const SOLID: u32 = 1;
 /// Contents a player sees: solid, window (`CONTENTS_WINDOW`) and grate (`CONTENTS_GRATE`), not
 /// clip or trigger brushes.
 pub const VISIBLE: u32 = SOLID | 2 | 8;
+
+/// Of a brush with a see-through side (`CONTENTS_WINDOW`, `CONTENTS_TRANSLUCENT`): it stops what
+/// moves but not light.
+const SEEN_THROUGH: u32 = 2 | 0x1000_0000;
+
+/// The contents of a brush with these sides, `own` if none is seen through: as the map's compiler
+/// has it, one such side makes the whole brush a window.
+pub fn contents(own: u32, sides: &[String]) -> u32 {
+    match sides.iter().any(|m| look::is_see_through(m)) {
+        true => own & !SOLID | SEEN_THROUGH,
+        false => own,
+    }
+}
+
+/// Whether a brush is a window by the look of a side.
+pub fn is_seen_through(world: &World, index: usize) -> bool {
+    let window = world.brushes[index].contents & SEEN_THROUGH == SEEN_THROUGH;
+    window && {
+        let sides = world.brush_side_materials.get(index);
+        sides.is_some_and(|s| s.iter().any(|m| look::is_see_through(m)))
+    }
+}
 
 /// The six sides of a box, in [`Aabb::brush`] plane order.
 pub const SIDES: [Facing; 6] = [

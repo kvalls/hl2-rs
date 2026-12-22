@@ -107,7 +107,7 @@ impl RuntimeMaterials {
 pub(crate) fn load(vfs: &Vfs, name: &str, quality: (i32, bool, bool)) -> Loaded {
     let (mut textures, mut frames) = (BTreeMap::new(), BTreeMap::new());
     let (mut decoded, mut errors) = (0, Vec::new());
-    let material = assets::load_material(
+    let mut material = assets::load_material(
         vfs,
         name,
         &mut textures,
@@ -116,6 +116,7 @@ pub(crate) fn load(vfs: &Vfs, name: &str, quality: (i32, bool, bool)) -> Loaded 
         &mut errors,
         quality,
     );
+    assets::look::apply(name, &mut material, &mut errors);
     let surfaceprop = vfs.material_value(name, "$surfaceprop").ok().flatten();
     Loaded {
         material,

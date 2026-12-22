@@ -6,8 +6,8 @@
 use super::page::{self, Normals, Shelf, Texel};
 use super::props::Props;
 use super::scene::{Changed, FAR, Scene, Shape};
-use super::{Gather, Handed, add, out, shine};
-use crate::geometry::{Aabb, Facing};
+use super::{Gather, add, out, shine};
+use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::baked;
 use modkit_core::{Brush, Lightmap, Surface, Vertex, World};
@@ -32,24 +32,22 @@ pub(crate) struct Before {
     removed: BTreeSet<usize>,
     /// How many surfaces and entities there were: those after them are added.
     pub(super) count: (usize, usize),
-    /// The sides the file makes that shine by themselves: brush, side and light.
-    pub(crate) glows: Vec<(Aabb, Facing, f32)>,
 }
 
 impl Before {
-    /// `reshapes`: the file changes what is solid, not static props and materials alone.
-    pub(crate) fn new(world: &World, reshapes: bool) -> Self {
+    /// `relights`: the file changes what is solid or shines, not static props and other
+    /// materials alone.
+    pub(crate) fn new(world: &World, relights: bool) -> Self {
         let removed = world.removed_static_props.clone();
         let count = (world.surfaces.len(), world.entities.len());
         let surfaces = world.surfaces.clone();
-        match reshapes {
+        match relights {
             true => Self {
                 brushes: world.brushes.clone(),
                 materials: world.brush_side_materials.clone(),
                 surfaces,
                 removed,
                 count,
-                glows: Vec::new(),
             },
             false => Self {
                 surfaces,
@@ -63,21 +61,6 @@ impl Before {
     /// Whether the file can not have changed any light.
     pub(crate) fn is_same(&self, world: &World) -> bool {
         self.brushes.is_empty() && self.removed(world).is_empty()
-    }
-
-    /// The light of a face that shines by itself.
-    pub(super) fn glow(&self, face: &Surface) -> Option<f32> {
-        let on = |(brush, side, _): &&(Aabb, Facing, f32)| {
-            let edge = if side.sign > 0. { brush.max } else { brush.min };
-            face.vertices.iter().all(|v| {
-                let p = v.position;
-                v.normal.dot(side.normal()) > 0.99
-                    && (p[side.axis] - edge[side.axis]).abs() < 0.01
-                    && p.cmpge(brush.min - 0.01).all()
-                    && p.cmple(brush.max + 0.01).all()
-            })
-        };
-        self.glows.iter().find(on).map(|(.., light)| *light)
     }
 
     /// The static props taken out since.
@@ -435,7 +418,8 @@ pub(super) fn changed(
     let changed = {
         let gone = before.removed(world).into_iter();
         let left = gone.flat_map(|prop| props.boxes(prop));
-        Changed::new(world, shape.brushes, (&world.entities[entities..], left))
+        let before = (shape.brushes, shape.materials);
+        Changed::new(world, before, (&world.entities[entities..], left))
     };
     let lamps = gather.lights.iter().filter(|l| l.added);
     let lamps = lamps.map(|l| Aabb {
@@ -560,9 +544,12 @@ impl Relight<'_> {
         }
         let weights = self.gather.weights(normals);
         for (look, way) in ways().filter(|(_, way)| meets(*way)) {
-            let light = |scene: &Scene| match self.gather.handed(scene, p, way) {
-                Handed::Light(light) => light,
-                Handed::Open(texel, reflects) => self.plain[texel as usize] * reflects,
+            let light = |scene: &Scene| {
+                let handed = self.gather.handed(scene, p, way);
+                let open = handed
+                    .open
+                    .map(|(texel, reflects)| self.plain[texel as usize] * reflects);
+                handed.light + open.unwrap_or_default()
             };
             let more = light(scene) - light(&self.before);
             add(&mut change, more, &weights, look);

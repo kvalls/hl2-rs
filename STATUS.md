@@ -1,5 +1,11 @@
 # STATUS
 
+Material looks (2026-12-22). A map file may give a material its own tint,
+opacity, gloss and glow for one place (docs/DESIGN.md "Material looks"). The TV
+and the window glass have theirs in the plugin's entities/. Try
+`brush_paint look look wood/wooddoor015a?tint=255,90,60` on d1_trainstation_02.
+Limits: docs/map-extensions-backlog.md, task 5. Windows **not tested**.
+
 Openings by two lines (2026-12-22). Holes, their sides, frames and glass of
 facade openings follow a front and a back line (docs/DESIGN.md "Walls by two
 lines"). On d1_trainstation_02, `setpos -1341.34 -1323.81 0.03; setang -17.09
@@ -24,8 +30,8 @@ solids in room doorways cleared both. Recheck with
 Packaged macOS views checked. Live door operation and NPC traversal **not tested**.
 
 Material reflections (2026-12-21). The map's reflections object controls
-cubemap strength per material. The station hall TV uses 0.7, standard glass
-and the shared entrance pavement use 1. Changing these settings is live, the
+cubemap strength per material. The shared entrance pavement uses 1; the TV
+and the window glass now have looks instead. Changing these settings is live, the
 first `map_ext reload` of a fresh game included. Models match in any case of
 their material names. Removed brush doors come back live (2026-12-22), except
 those with something parented to them. Not looked at after a live change:
@@ -34,7 +40,7 @@ Assigning it after batching fixed both camera views. The first pavement capture 
 an older package. Checked the rebuilt game from both sides of x = -2944.
 
 Station bay (2026-12-21). Both rails are one unit wide. Standard panes
-use renderamt 85 in mode 2. The Station 03 glasswindow070a trial was yellow.
+have an opacity of a third in their look. The Station 03 glasswindow070a trial was yellow.
 Two map_check screenshot waits timed out despite saved images. Reviewed the
 hidden game's saved PNGs directly at eye (-1040,-1296,135), yaw 191.25.
 

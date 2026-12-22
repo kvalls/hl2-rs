@@ -75,6 +75,8 @@ Names: doors `door.plain`, `door.frosted`, `door.sliding`, `door.hinged`; window
 { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "concrete/concretefloor019a" }
 ```
 
+Colour, opacity, reflection or light of its own for one place: a material may be written as a look wherever one is named, `{ "base": "wood/wooddoor015a", "tint": [160, 60, 50], "opacity": 1, "gloss": 0.2, "glow": 0 }`, with only the keys that change. For one window among others, make a glass descriptor with that material and name it in the window. In a command: `wood/wooddoor015a?tint=160,60,50`.
+
 A new facade: `--see x,y,z,yaw,pitch --do "setpos ..." --do "setang ..." --do "map_ext wall"` in front of the wall measures it and prints a building to paste (`setpos` takes the feet, 64 under the eye).
 
 ## Reading the answer

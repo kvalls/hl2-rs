@@ -39,6 +39,7 @@ pub const CLASS: &str = "func_brush";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Side {
+    #[serde(with = "crate::material")]
     pub material: String,
     #[serde(default, skip_serializing_if = "edit::is_default")]
     pub texture: TextureSpec,
@@ -179,10 +180,11 @@ impl Placed {
             let side = self.sides.get(facing.name());
             side.map_or_else(Vec::new, |side| faces(side, facing, b, light))
         };
+        let sides: Vec<String> = self.sides.values().map(|s| s.material.clone()).collect();
         BrushModel {
             id: 0,
             surfaces: SIDES.into_iter().flat_map(faces).collect(),
-            brushes: vec![b.brush(self.contents)],
+            brushes: vec![b.brush(brush::contents(self.contents, &sides))],
             mins: b.min,
             maxs: b.max,
         }

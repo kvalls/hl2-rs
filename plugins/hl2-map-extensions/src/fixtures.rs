@@ -12,18 +12,8 @@ use glam::Vec3;
 use hl2_map_edit::brush::{self, Sides};
 use modkit_core::{Entity, World};
 
-/// A side of a box that shines by itself: where it is and how bright.
-pub type Glow = (Aabb, Facing, f32);
-
-/// Places every storey's fixtures; returns how many entities and brushes that made, its
-/// glowing sides in `glows`.
-pub fn furnish(
-    room: &str,
-    levels: &[Level],
-    catalog: &Catalog,
-    world: &mut World,
-    glows: &mut Vec<Glow>,
-) -> usize {
+/// Places every storey's fixtures; returns how many entities and brushes that made.
+pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut World) -> usize {
     let mut edits = 0;
     let placed = levels
         .iter()
@@ -44,7 +34,7 @@ pub fn furnish(
             edits += 1;
         }
         for part in &fixture.parts {
-            edits += box_of(part, &frame, world, glows);
+            edits += box_of(part, &frame, world);
         }
         if let Some(light) = &fixture.light {
             let origin = frame.point(light.offset);
@@ -55,13 +45,8 @@ pub fn furnish(
     edits
 }
 
-/// One box of a fixture as a brush, its sides' materials set, its glowing sides recorded.
-fn box_of(
-    part: &FixturePart,
-    frame: &SurfaceFrame,
-    world: &mut World,
-    glows: &mut Vec<Glow>,
-) -> usize {
+/// One box of a fixture as a brush, its sides' materials set.
+fn box_of(part: &FixturePart, frame: &SurfaceFrame, world: &mut World) -> usize {
     let a = frame.point(part.min);
     let b = frame.point(part.max);
     let bounds = Aabb {
@@ -89,11 +74,6 @@ fn box_of(
         let face = &mut world.surfaces[faces + i];
         let rect = brush::side_rect(bounds, frame.side);
         span(face, frame.side, rect, picture.shown());
-    }
-    for (side, light) in &part.glow {
-        if let Some(facing) = world_facing(side, frame) {
-            glows.push((bounds, facing, *light));
-        }
     }
     1
 }
@@ -209,10 +189,10 @@ mod tests {
 
     const FIXTURES: &[&str] = &[r#"{ "id": "gauge", "kind": "fixture", "parts": [
         { "min": [0, 0, 0], "max": [4, 8, 1], "material": "wood/a",
-          "sides": { "+z": "screen/b" }, "texture": { "repeat": 32 }, "glow": { "+z": 0.5 } } ] }"#];
+          "sides": { "+z": { "base": "screen/b", "glow": 0.5 } }, "texture": { "repeat": 32 } } ] }"#];
 
     #[test]
-    fn a_fixtures_boxes_are_brushes_in_its_frame_with_their_sides_and_glow() {
+    fn a_fixtures_boxes_are_brushes_in_its_frame_with_their_sides() {
         let catalog = Catalog::parse(FIXTURES).unwrap();
         let inner = Aabb {
             min: Vec3::new(0., 0., 0.),
@@ -228,8 +208,7 @@ mod tests {
             fixtures: &[placed],
         }];
         let mut world = World::default();
-        let mut glows = Vec::new();
-        assert_eq!(furnish("b", &levels, &catalog, &mut world, &mut glows), 1);
+        assert_eq!(furnish("b", &levels, &catalog, &mut world), 1);
         // The -x wall is at x 0, and the box reaches 1 out of it.
         let brush = &world.brushes[0];
         let boxed = Aabb::of_brush(brush).unwrap();
@@ -246,7 +225,7 @@ mod tests {
         let front = sides
             .iter()
             .zip(hl2_map_edit::brush::SIDES)
-            .filter(|(m, _)| m.as_str() == "screen/b")
+            .filter(|(m, _)| m.as_str() == "screen/b?glow=0.5")
             .map(|(_, side)| side)
             .collect::<Vec<_>>();
         assert_eq!(
@@ -258,10 +237,5 @@ mod tests {
         for surface in &world.surfaces {
             assert!(surface.vertices.iter().all(|v| v.uv.is_finite()));
         }
-        assert_eq!(glows.len(), 1);
-        let (bounds, facing, light) = glows[0];
-        assert_eq!(facing, hl2_map_edit::geometry::Facing { axis: 0, sign: 1. });
-        assert!((light - 0.5).abs() < 1e-6);
-        assert!((bounds.max - boxed.max).length() < 1e-4);
     }
 }

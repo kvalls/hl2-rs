@@ -108,32 +108,32 @@ pub(crate) fn place_opening(
             let on = (frame.facing, &slot.middle);
             let cells = crate::arch::build(world, on, slot.hole().rect, arch, panel);
             for (n, cell) in cells.iter().enumerate() {
-                add_cell(
+                leaves.extend(add_cell(
                     glass,
                     (&format!("{name}_glass_{n}"), origin, cell),
                     (&slot.middle, frame),
                     world,
-                );
+                ));
                 placed += 1;
             }
         } else if !slot.middle.is_flat() {
             let (min, max) = (-size / 2., size / 2.);
             let cell = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
-            add_cell(
+            leaves.extend(add_cell(
                 glass,
                 (&format!("{name}_glass"), origin, &cell),
                 (&slot.middle, frame),
                 world,
-            );
+            ));
             placed += 1;
         } else {
-            add_pane(
+            leaves.push(add_pane(
                 glass,
                 (&format!("{name}_glass"), origin, size, 0.),
                 None,
                 frame,
                 world,
-            );
+            ));
             placed += 1;
         }
     }
@@ -167,7 +167,7 @@ pub(crate) fn add_pane(
     parent: Option<&str>,
     frame: &Frame,
     world: &mut World,
-) {
+) -> Leaf {
     let (a, b) = frame.facing.tangents();
     let mut half = Vec3::ZERO;
     (half[a], half[b], half[frame.facing.axis]) = (size.x / 2., size.y / 2., kit.thickness / 2.);
@@ -204,7 +204,7 @@ pub(crate) fn add_pane(
         (&kit.classname, name, origin),
         (surfaces, vec![pane.brush(WINDOW)], pane),
         &keyvalues,
-    );
+    )
 }
 
 /// A pane of a convex outline `cell` (in the opening's plane, from `origin`) as a brush model
@@ -214,14 +214,11 @@ fn add_cell(
     (name, origin, cell): (&str, Vec3, &[Vec2]),
     (middle, frame): (&Line, &Frame),
     world: &mut World,
-) {
+) -> Option<Leaf> {
     let (a, b) = frame.facing.tangents();
     let half = kit.thickness / 2.;
-    let Some(mut brush) =
-        crate::geometry::polygon_brush(cell, (-half, half), frame.facing, Vec3::ZERO, WINDOW)
-    else {
-        return;
-    };
+    let mut brush =
+        crate::geometry::polygon_brush(cell, (-half, half), frame.facing, Vec3::ZERO, WINDOW)?;
     let at = Vec2::new(origin[a], origin[b]);
     let inside = cell.iter().sum::<Vec2>() / cell.len() as f32;
     let slope = middle.slope(at + inside).about(at, frame.depth_mid);
@@ -263,12 +260,12 @@ fn add_cell(
         (min.min(v.position), max.max(v.position))
     });
     let bounds = Aabb { min, max };
-    spawn_model(
+    Some(spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, vec![brush], bounds),
         &kit.keyvalues,
-    );
+    ))
 }
 
 /// A flat face of a convex outline `corners`, `normal` its way, in `material`.
@@ -330,14 +327,20 @@ pub(crate) fn span(face: &mut Surface, facing: Facing, rect: Rect, [from, to]: [
 }
 
 /// Appends a brush model of its own (faces and brushes local to `origin`, within `bounds`) and
-/// the entity that shows it; returns the model's index.
+/// the entity that shows it; returns it for its light.
 pub(crate) fn spawn_model(
     world: &mut World,
     (classname, name, origin): (&str, &str, Vec3),
     (surfaces, brushes, bounds): (Vec<Surface>, Vec<Brush>, Aabb),
     keyvalues: &BTreeMap<String, String>,
-) -> usize {
+) -> Leaf {
     let id = world.brush_models.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    let shown: Vec<String> = surfaces.iter().map(|s| s.material.clone()).collect();
+    let brushes = brushes.into_iter().map(|b| Brush {
+        contents: hl2_map_edit::brush::contents(b.contents, &shown),
+        ..b
+    });
+    let brushes = brushes.collect();
     world.brush_models.push(BrushModel {
         id,
         surfaces,
@@ -356,5 +359,6 @@ pub(crate) fn spawn_model(
     ];
     properties.extend(keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
     world.entities.push(Entity { properties });
-    world.brush_models.len() - 1
+    let model = world.brush_models.len() - 1;
+    Leaf { model, origin }
 }

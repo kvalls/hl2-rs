@@ -204,9 +204,13 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32>
 // Self-illumination (Source SDK vertexlit_and_unlit_generic_*ps2x.fxc, skin_ps20b.fxc):
 // diffuse = lerp(diffuse, tint * albedo, mask), the mask from self_illum.w: 1 base alpha, 2 the
 // $selfillummask RGB, both times the Fresnel ramp of the vertex normal facing the eye when
-// aux_params.w (its brightness) is set; 3 the envmap mask alpha x 8, which keeps glowing past 1.
+// aux_params.w (its brightness) is set; 3 the envmap mask alpha x 8, which keeps glowing past 1;
+// 4 the whole surface, as much as its tint up to 1.
 fn self_illumination(mesh: VertexOutput, rgb: vec3<f32>, glow: vec3<f32>, base_alpha: f32) -> vec3<f32> {
     let mode = material.self_illum.w;
+    if mode > 3.5 {
+        return max(0.0, 1.0 - material.self_illum.x) * rgb + glow;
+    }
     if mode > 2.5 {
         let a = 8.0 * textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).a;
         return max(0.0, 1.0 - a) * rgb + a * glow;

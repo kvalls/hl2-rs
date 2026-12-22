@@ -84,7 +84,9 @@ const LOD_FADE_SECONDS: f32 = 0.8;
 /// `SURF_NOSHADOWS` (the engine's surface flags for these keep shadows off them).
 pub fn receivers(world: &World, materials: &BTreeMap<String, MaterialData>) -> Receivers {
     Receivers::new(&world.surfaces, |name| {
-        !world.no_shadow_materials.contains(name)
+        !world
+            .no_shadow_materials
+            .contains(modkit_core::look::base(name))
             && materials.get(name).is_none_or(|m| {
                 !(m.translucent || m.additive || m.opacity < 1. || m.alpha_cutoff.is_some())
             })

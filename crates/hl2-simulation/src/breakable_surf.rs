@@ -87,8 +87,8 @@ fn brush_model<'a>(world: &'a World, e: &Entity) -> Option<&'a modkit_core::Brus
     world.brush_models.iter().find(|m| m.id == model)
 }
 
-/// The drawn materials of the window's brush model (tool faces aside): Spawn rejects a model
-/// with more than one.
+/// The drawn materials of the window's brush model (tool faces aside), one for all looks of the
+/// same: Spawn rejects a model with more than one.
 fn materials(model: &modkit_core::BrushModel) -> Vec<&str> {
     let mut names: Vec<&str> = model
         .surfaces
@@ -97,7 +97,8 @@ fn materials(model: &modkit_core::BrushModel) -> Vec<&str> {
         .filter(|m| !m.to_ascii_lowercase().starts_with("tools/"))
         .collect();
     names.sort_unstable();
-    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let base = modkit_core::look::base;
+    names.dedup_by(|a, b| base(a).eq_ignore_ascii_case(base(b)));
     names
 }
 

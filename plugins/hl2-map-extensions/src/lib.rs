@@ -33,6 +33,8 @@ mod links;
 mod live;
 #[cfg(test)]
 mod live_tests;
+#[cfg(test)]
+mod look_tests;
 mod lower;
 #[cfg(test)]
 mod lower_tests;
@@ -161,7 +163,7 @@ impl Catalog {
                 .try_for_each(panel),
             Descriptor::Room(r) => [&r.floor, &r.ceiling, &r.walls, &r.reveal]
                 .into_iter()
-                .try_for_each(panel),
+                .try_for_each(|id| panel(id).and_then(|()| self.finishes(id))),
             Descriptor::Leaf(l) => {
                 panel(&l.edge)?;
                 l.picture.iter().try_for_each(|p| p.check())?;
@@ -173,6 +175,12 @@ impl Catalog {
             }
             Descriptor::Panel(_) | Descriptor::Entity(_) | Descriptor::Glass(_) => Ok(()),
         }
+    }
+    /// Refuses a panel whose look is see-through where it covers a wall of the map or a room,
+    /// which has nothing behind it.
+    pub(crate) fn finishes(&self, id: &str) -> Result<(), String> {
+        let shown = self.panel(id).map_or("", |p| &p.material);
+        hl2_map_edit::edit::covers(shown).map_err(|e| format!("panel {id}: {e}"))
     }
     pub fn panel(&self, id: &str) -> Option<&Panel> {
         match self.descriptors.get(id)? {
@@ -399,7 +407,10 @@ impl Library {
         let mut applied = Applied::default();
         // All that the light of a file's changes comes from.
         let mut made = DefaultHasher::new();
-        (game, map, &self.sources.descriptors).hash(&mut made);
+        (game, map).hash(&mut made);
+        for text in &self.sources.descriptors {
+            bake::source(text).hash(&mut made);
+        }
         bake::hash_lights(world, &mut made);
         for file in files {
             self.source_of(file)
@@ -409,15 +420,11 @@ impl Library {
                 world.reflections.insert(key.clone(), *value);
                 applied.edits += 1;
             }
-            let reshapes = !file.buildings.is_empty() || file.brushes.iter().any(Edit::reshapes);
-            let mut before = bake::Before::new(world, reshapes);
-            before.glows = file.brushes.iter().flat_map(Edit::glows).collect();
-            let (edits, uncut, leaves) = compose::apply(
-                file,
-                file.local.as_deref().unwrap_or(&self.catalog),
-                world,
-                &mut before.glows,
-            );
+            let relights =
+                !file.buildings.is_empty() || file.brushes.iter().any(|edit| edit.relights(world));
+            let before = bake::Before::new(world, relights);
+            let (edits, uncut, leaves) =
+                compose::apply(file, file.local.as_deref().unwrap_or(&self.catalog), world);
             applied.edits += edits;
             applied.problems.extend(uncut);
             let sides = applied.edit_brushes(file, world);

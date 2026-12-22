@@ -181,7 +181,6 @@ pub(crate) fn build(
     facades: &[FacadeCut],
     leaves: &mut Vec<Leaf>,
     world: &mut World,
-    glows: &mut Vec<fixtures::Glow>,
 ) -> usize {
     let Some(reveal) = catalog.panel(&kit.reveal) else {
         return 0;
@@ -243,7 +242,7 @@ pub(crate) fn build(
             fixtures: r.fixtures,
         })
         .collect();
-    edits + fixtures::furnish(&building.id, &levels, catalog, world, glows)
+    edits + fixtures::furnish(&building.id, &levels, catalog, world)
 }
 
 fn holds(inner: Aabb, p: Vec2) -> bool {

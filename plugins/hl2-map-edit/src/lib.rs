@@ -21,6 +21,7 @@ pub mod geometry;
 pub mod lift;
 #[cfg(test)]
 mod lift_tests;
+pub mod material;
 pub mod polygon;
 pub mod sky;
 #[cfg(test)]

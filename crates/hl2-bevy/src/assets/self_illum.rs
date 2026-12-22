@@ -16,6 +16,8 @@ pub enum Mode {
     Mask = 2,
     /// The envmap mask's alpha × 8 (`$selfillum_envmapmask_alpha`).
     EnvmapMaskAlpha = 3,
+    /// All of it, up to the tint of 1 (a look's `glow`).
+    Whole = 4,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

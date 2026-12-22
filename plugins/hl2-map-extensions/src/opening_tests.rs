@@ -252,7 +252,7 @@ fn an_opening_in_no_wall_is_reported() {
         crate::json::parse(&file(&[[0., 0.], [128., 3.]], r#""opening": "hole""#)).unwrap();
     let catalog = crate::Catalog::parse(DESCRIPTORS).unwrap();
     let mut empty = World::default();
-    let (_, problems, _) = crate::compose::apply(&file, &catalog, &mut empty, &mut Vec::new());
+    let (_, problems, _) = crate::compose::apply(&file, &catalog, &mut empty);
     let missing = "b/facades/f/openings/0: no wall of the map is there";
     assert!(
         problems.iter().any(|p| p.ends_with(missing)),

@@ -8,7 +8,7 @@ use crate::entity::{Placed, Side};
 use crate::geometry::{Aabb, Facing};
 use crate::polygon;
 use glam::Vec3;
-use modkit_core::{Surface, Vertex, World};
+use modkit_core::{Surface, Vertex, World, look};
 
 /// A map brush as a placed one, standing where it stands: its record and its light.
 pub fn lift(world: &World, bounds: Bounds) -> Result<(Placed, Vec<Lit>), String> {
@@ -35,7 +35,7 @@ pub fn lift(world: &World, bounds: Bounds) -> Result<(Placed, Vec<Lit>), String>
         let shown = if brush::is_shown(material) {
             material
         } else {
-            most
+            look::base(most)
         };
         let side = Side {
             material: shown.to_ascii_lowercase(),

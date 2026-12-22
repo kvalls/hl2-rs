@@ -1,5 +1,42 @@
 # MODLOG
 
+## 2026-12-22 — A look of its own for every material a map file places
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code subagents (model not recorded) for reviewing the code.
+- Changed — Wherever a map file, a descriptor or a brush command names a material
+  it may change its tint, opacity, gloss and glow for that place alone (DESIGN.md
+  "Material looks"). The TV and the window glass use it; lists of glowing sides are
+  gone. Baked light follows: a colour tints the light handed on, what glows lights
+  what is around, and what is seen through lets light in.
+- Fixed — Panes of glass had no baked light, so a load drew them brighter than a
+  live change did. They are baked like door leaves now. A glow painted on a wall
+  bakes the light around it.
+- Why — A material could be changed only for every place that shows it, by a
+  separate key for each property.
+- Tested how — macOS. The full local validation, and the ignored tests of the
+  extension on the owned installation. A text dump of the built station before and
+  after. A hidden packaged game: a red wall, a blue glowing door, one red pane and a
+  glowing fixture put in by a live change, then a load; the same for a paint on an
+  added brush; the station's own panes and entrance door against the build from
+  before. Three runs in turns of 900 frames at (-2850, -900, 120), yaw 180, 1280 by
+  720, and the processor time of 1,200 frames, Apple M1 Pro.
+- Result — 3,013 tests pass, and the 8 on the owned installation. Live and loaded
+  pictures differ by at most 0.14 of 255 on average. The dump differs in the glass's
+  and the TV's names and contents and in the light of the panes. Without new looks
+  the materials (1,065), triangles and draws are the same, and so are the frame times
+  but for one run (19.8 ms; 20.7 in one of the later three). These runs wait for part of
+  each frame, so they do not show a small cost. Processor time per frame was 11.6 to
+  12.3 ms before and 11.7 to 14.4 after, too noisy to tell apart.
+- Rejected — A table of looks beside the map: a surface has only a name for its
+  material, so the look went into the name.
+- Still broken or not tested — A colour painted live on an added brush reaches the
+  light around it with the next load. A glow on a spawned brush lights nothing.
+  Footsteps on a tinted wall were tested by the surface's kind, not by ear. Glow in a
+  turned building was tested without the game. Windows and an ordinary playthrough
+  are **not tested**.
+- Next — docs/map-extensions-backlog.md: 6, 8, 13, 14, 15 or 19.
+
 ## 2026-12-22 — Colour and opacity of doors and panes that come live
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6).

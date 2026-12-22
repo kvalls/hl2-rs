@@ -143,6 +143,7 @@ fn facade(
             return Err(error(format!("repaint y {} is not on it", r.y)));
         }
         Some(r) => {
+            catalog.finishes(&r.panel).map_err(error)?;
             let size = Vec2::new(f.width, f.height - r.y);
             Some((r.panel.clone(), seen.rect([0., r.y], size)))
         }
@@ -591,6 +592,7 @@ fn lower_room(
 /// Floor, ceiling and wall panels through the cascade, each wall with its slab thickness.
 fn panels(room: &layout::Room, style: &Style, catalog: &Catalog) -> Result<Panels, String> {
     let known = |id: &str| {
+        catalog.finishes(id)?;
         catalog
             .panel(id)
             .map(|p| (id.to_owned(), p.thickness))

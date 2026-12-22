@@ -213,6 +213,30 @@ Keep the change only for a repeatable improvement in main-thread work.
 
 Result (2026-12-19): kept. [Timings](performance.md#lightmap-upload-packing-2026-12-19).
 
+## Material looks (2026-12-22)
+
+A file that places a material may change its tint, opacity, gloss and glow for
+that place alone. The changes are written into the name, after the material they
+start from: `a/b?tint=160,60,50&gloss=0.2` (`modkit_core::look`). A surface has
+nothing but a name for its material, so files, live edits, map swaps, batches and
+placed brushes carry looks with no code of their own, and equal looks are one
+material and one draw. Values are written in one order and form.
+
+- `look::base` gives the material behind a name, for whatever is known by name:
+  the `.vmt` and its `$surfaceprop`, reflectivity, shadows, breakable surfaces.
+- The host reads the base and changes the material once (`assets/look.rs`), when a
+  map loads and for one that comes later. Nothing runs per frame.
+- `tint` and `opacity` are times the material's own, `gloss` times its reflection.
+  Of a solid material the texture's alpha is not taken for opacity: it may be a mask.
+- `glow` is a self-illumination over the whole surface: up to 1 it takes the place
+  of the light that falls there, above 1 it adds. A material that is never lit
+  becomes one that is, so that it can be dimmed.
+- Baked light: a face hands on light in its colour, and one that glows its own. A
+  brush with a side seen through has the contents of glass, as compiled ones do, so
+  light passes; if it glows as well, looks that pass add its light. Panes are baked as
+  door leaves are, as a compiled `func_breakable` is. The key of a
+  kept bake leaves out `gloss`.
+
 ## Studio normals and reflections (2026-12-18)
 
 Keep the authored VVD tangent and handedness through VTX indexing, batch

@@ -7,7 +7,9 @@ use hl2_bevy::gameplay::{Gameplay, WorldChange};
 use hl2_bevy::simulation::Simulation;
 use hl2_map_edit::command::{Outcome, View};
 use hl2_map_edit::edit::Edit;
+use modkit_core::{World, look};
 use source_assets::vpk::Vfs;
+use std::collections::BTreeSet;
 
 /// Most materials `brush_materials` lists.
 const MATERIALS_LIMIT: usize = 40;
@@ -83,7 +85,8 @@ impl Live {
             Some(vfs) if !installed(vfs, material) => Err(format!(
                 "brush: no material {material}; brush_materials <part of a name> lists them"
             )),
-            _ => Ok(()),
+            Some(vfs) => check_look(vfs, material).map_err(|e| format!("brush: {e}")),
+            None => Ok(()),
         }
     }
 
@@ -126,35 +129,71 @@ impl Live {
 }
 
 fn installed(vfs: &Vfs, material: &str) -> bool {
-    let path = format!("materials/{}.vmt", material.to_ascii_lowercase());
+    let path = format!(
+        "materials/{}.vmt",
+        look::base(material).to_ascii_lowercase()
+    );
     matches!(vfs.read_prefix(&path, 1), Ok(Some(_)))
 }
 
 /// Whether the host draws a material only through what it builds with the map: water surfaces
 /// and `UnlitTwoTexture`. A map face painted with one shows after a load.
 fn built_at_load(vfs: &Vfs, material: &str) -> bool {
+    shader_of(vfs, material).is_some_and(|s| s.starts_with("water") || s == "unlittwotexture")
+}
+
+/// Refuses a look whose material cannot show it.
+fn check_look(vfs: &Vfs, material: &str) -> Result<(), String> {
+    let Some(own) = look::of(material) else {
+        return Ok(());
+    };
+    if built_at_load(vfs, material) {
+        return Err(format!(
+            "{material}: water and moving two-layer effects take no look"
+        ));
+    }
+    let refused = [("opacity", own.opacity), ("glow", own.glow)];
+    let refused = refused.iter().find(|(_, value)| value.is_some());
+    match refused {
+        Some((key, _)) if shader_of(vfs, material).as_deref() == Some("refract") => Err(format!(
+            "{material}: this glass bends what is behind it and takes no {key}, only tint and gloss"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// What the looks of the map's files ask of materials that cannot show it.
+pub(super) fn refused_looks(world: &World, vfs: &Vfs) -> Vec<String> {
+    let models = world.brush_models.iter().flat_map(|m| &m.surfaces);
+    let shown = world.surfaces.iter().chain(models).map(|s| &s.material);
+    let looks: BTreeSet<&String> = shown.filter(|m| look::of(m).is_some()).collect();
+    let refused = looks.into_iter().filter_map(|m| check_look(vfs, m).err());
+    refused.map(|e| format!("map_ext: {e}")).collect()
+}
+
+/// The shader of a material, in lower case.
+fn shader_of(vfs: &Vfs, material: &str) -> Option<String> {
     let shader = |path: &str| {
         let data = vfs.read(path).ok()??;
         let text = String::from_utf8_lossy(&data).into_owned();
         let definition = source_assets::keyvalues::parse(&text).ok()?;
         Some((definition.first()?.key.to_ascii_lowercase(), text))
     };
-    let mut path = format!("materials/{}.vmt", material.to_ascii_lowercase());
+    let mut path = format!(
+        "materials/{}.vmt",
+        look::base(material).to_ascii_lowercase()
+    );
     // A map's own variant of a material patches another, which may be one too.
     for _ in 0..8 {
-        let Some((name, text)) = shader(&path) else {
-            return false;
-        };
+        let (name, text) = shader(&path)?;
         if name != "patch" {
-            return name.starts_with("water") || name == "unlittwotexture";
+            return Some(name);
         }
         let include = source_assets::keyvalues::value(&text, "include");
-        let Some(include) = include.ok().flatten() else {
-            return false;
-        };
+        let include = include.ok().flatten()?;
         path = include.to_ascii_lowercase().replace('\\', "/");
     }
-    false
+    None
 }
 
 /// The gameplay map brush commands read and edit, or why there is none now.

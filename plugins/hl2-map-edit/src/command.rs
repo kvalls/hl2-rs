@@ -3,7 +3,8 @@
 //! player's crosshair; `look` as a side is the side the crosshair is on. A box is six numbers or
 //! `@look <sx sy sz>`: a box of that size (world axes) centred on the crosshair point, standing
 //! out of the surface for `add` and `reshape`, sunk into it for `cut`; the point snaps to the
-//! grid along the surface.
+//! grid along the surface. A material is its path, or a look of it:
+//! `wood/wooddoor015a?tint=160,60,50&opacity=0.5&gloss=0.2&glow=0`, of which each may be left out.
 //!
 //! ```text
 //! find <x y z> [radius]                   brushes near a point
@@ -175,7 +176,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         }
         "add" => Command::Add {
             bounds: args.place()?,
-            material: args.word()?,
+            material: args.material()?,
             texture: TextureSpec {
                 repeat: args.optional_number()?.unwrap_or(128.),
                 offset: [0.; 2],
@@ -185,7 +186,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         "remove" => Command::Remove(args.target()?),
         "spawn" => Command::Spawn {
             bounds: args.place()?,
-            material: args.word()?,
+            material: args.material()?,
             texture: TextureSpec {
                 repeat: args.optional_number()?.unwrap_or(128.),
                 offset: [0.; 2],
@@ -222,7 +223,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         "cut" => Command::Cut {
             brush: args.target()?,
             hole: args.place()?,
-            material: args.word()?,
+            material: args.material()?,
         },
         "paint" => args.paint()?,
         _ => return Err(format!("no brush command {op}")),
@@ -546,6 +547,10 @@ impl Args<'_> {
         self.words = rest;
         Ok(first.clone())
     }
+    /// A path, or one with a look: `a/b?tint=160,60,50&opacity=1&gloss=0.2&glow=0`.
+    fn material(&mut self) -> Result<String, String> {
+        crate::material::named(&self.word()?)
+    }
     fn entity(&mut self) -> Result<usize, String> {
         let id = self.word()?;
         id.parse().map_err(|_| format!("{id}: not an entity id"))
@@ -579,8 +584,9 @@ impl Args<'_> {
             Some(_) => None,
         };
         let side = self.word()?;
-        let material = self.word()?;
-        let material = (material != "-").then_some(material);
+        let kept = self.words.first().is_some_and(|w| w == "-");
+        let material = self.material()?;
+        let material = (!kept).then_some(material);
         let texture = match self.optional_number()? {
             None => None,
             Some(repeat) => Some(TextureSpec {

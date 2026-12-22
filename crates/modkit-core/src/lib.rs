@@ -7,6 +7,7 @@ mod brush_set;
 pub use brush_set::BrushSet;
 pub mod decals;
 pub mod lighting;
+pub mod look;
 pub mod movement;
 mod opened;
 pub use opened::OpenedRegion;

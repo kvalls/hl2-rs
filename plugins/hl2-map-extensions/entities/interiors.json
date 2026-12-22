@@ -62,8 +62,8 @@
     {"id": "tv.model", "use": "model", "model": "models/props_c17/tv_monitor01.mdl", "offset": [0, 30, 14], "keyvalues": {"solid": "0"}},
     {"id": "tv.plasma", "kind": "fixture", "parts": [
       {"min": [-54, 0, 0], "max": [54, 63, 3], "material": "tools/toolsblack"},
-      {"min": [-52, 2, 3], "max": [52, 61, 3.5], "material": "tools/toolsblack", "glow": {"+z": 0.9},
-       "picture": {"material": "vgui/appchooser/background_hl2_widescreen", "texture_px": [1024, 1024], "face_px": [0, 256, 1024, 837]}}
+      {"min": [-52, 2, 3], "max": [52, 61, 3.5], "material": "tools/toolsblack",
+       "picture": {"material": {"base": "vgui/appchooser/background_hl2_widescreen", "gloss": 0.7, "glow": 0.9}, "texture_px": [1024, 1024], "face_px": [0, 256, 1024, 837]}}
     ], "light": {"color": [165, 200, 255], "brightness": 70, "fifty_percent": 110, "zero_percent": 340, "offset": [0, 31, 30]}},
     {"id": "wall.indoor.plaster.faded", "use": "plaster", "material": "plaster/plasterwall040a"},
     {"id": "wall.indoor.plaster.twotone", "use": "plaster", "material": "plaster/plasterwall024b"},

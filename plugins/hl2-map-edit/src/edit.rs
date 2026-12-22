@@ -7,7 +7,7 @@ use crate::fill;
 use crate::geometry::{Aabb, Facing};
 use crate::sky;
 use glam::Vec2;
-use modkit_core::World;
+use modkit_core::{World, look};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -22,15 +22,16 @@ pub enum Edit {
     Add {
         min: [f32; 3],
         max: [f32; 3],
+        #[serde(with = "crate::material")]
         material: String,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(
+            default,
+            with = "crate::material::sides",
+            skip_serializing_if = "BTreeMap::is_empty"
+        )]
         sides: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "is_default")]
         texture: TextureSpec,
-        /// Sides that shine by themselves, as a screen does: their light whatever falls on
-        /// them, 1 the material as it is.
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        glow: BTreeMap<String, f32>,
     },
     Remove {
         brush: Bounds,
@@ -48,6 +49,7 @@ pub enum Edit {
     Cut {
         brush: Bounds,
         hole: Bounds,
+        #[serde(with = "crate::material")]
         material: String,
         #[serde(default, skip_serializing_if = "is_default")]
         texture: TextureSpec,
@@ -56,7 +58,11 @@ pub enum Edit {
     Paint {
         brush: Bounds,
         side: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            with = "crate::material::optional",
+            skip_serializing_if = "Option::is_none"
+        )]
         material: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         texture: Option<TextureSpec>,
@@ -143,6 +149,16 @@ pub fn check_paint(material: Option<&str>, spec: Option<&TextureSpec>) -> Result
     spec.map_or(Ok(()), texture)
 }
 
+/// Refuses a look a wall of the map cannot take: nothing was made to be seen through it.
+pub fn covers(material: &str) -> Result<(), String> {
+    match look::is_see_through(material) {
+        true => Err(format!(
+            "{material}: opacity below 1 is for added brushes, not for a wall that is there"
+        )),
+        false => Ok(()),
+    }
+}
+
 /// Checks an edit on its own (boxes, sides, texture), before any world is at hand.
 pub fn check(edit: &Edit) -> Result<(), String> {
     match edit {
@@ -151,15 +167,11 @@ pub fn check(edit: &Edit) -> Result<(), String> {
             max,
             sides,
             texture: spec,
-            glow,
             ..
         } => {
             aabb([*min, *max])?;
-            for side in sides.keys().chain(glow.keys()) {
+            for side in sides.keys() {
                 facing(side)?;
-            }
-            if let Some((side, light)) = glow.iter().find(|(_, l)| !(l.is_finite() && **l >= 0.)) {
-                return Err(format!("glow {side} {light}: must be 0 or more"));
             }
             texture(spec)
         }
@@ -177,9 +189,10 @@ pub fn check(edit: &Edit) -> Result<(), String> {
         Edit::Cut {
             brush,
             hole,
+            material,
             texture: spec,
-            ..
         } => {
+            covers(material)?;
             aabb(*brush)?;
             aabb(*hole)?;
             texture(spec)
@@ -192,6 +205,7 @@ pub fn check(edit: &Edit) -> Result<(), String> {
         } => {
             aabb(*brush)?;
             facings(side)?;
+            material.as_deref().map_or(Ok(()), covers)?;
             check_paint(material.as_deref(), spec.as_ref())
         }
     }
@@ -206,15 +220,15 @@ pub struct Change {
     pub surfaces: Vec<usize>,
 }
 
-/// Whether the live map takes `edit` as it is (`apply_live`). One that changes what is solid
-/// changes the light around it too, for which the map is built again.
+/// Whether the live map takes `edit` as it is (`apply_live`). For one that changes the light
+/// around it ([`Edit::relights`]) the map is built again.
 pub fn takes_live(world: &World, edit: &Edit) -> bool {
     match edit {
         Edit::Paint { brush, side, .. } => {
             let sides = facings(side).unwrap_or_default();
-            named(world, *brush).map_or(true, |index| {
-                (sides.into_iter()).all(|facing| brush::paints_live(world, index, facing))
-            })
+            let live =
+                |index| (sides.into_iter()).all(|facing| brush::paints_live(world, index, facing));
+            !edit.relights(world) && named(world, *brush).map_or(true, live)
         }
         _ => false,
     }
@@ -264,7 +278,7 @@ fn uncover(world: &mut World, region: Aabb, fallback: &str) -> usize {
 fn most_shown(world: &World, index: usize) -> String {
     let sides = world.brush_side_materials.get(index);
     let shown = sides.and_then(|m| m.iter().find(|m| brush::is_shown(m)));
-    shown.cloned().unwrap_or_default()
+    shown.map_or_else(String::new, |m| look::base(m).to_owned())
 }
 
 /// The brush with bounds `b`.
@@ -285,7 +299,6 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
             material,
             sides,
             texture,
-            glow: _,
         } => {
             let mut all = Sides::all(material, (*texture).into());
             for (side, material) in sides {
@@ -293,7 +306,8 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 let i = SIDES.iter().position(|f| *f == facing).unwrap_or_default();
                 all.materials[i] = material.to_ascii_lowercase();
             }
-            brush::add(world, aabb([*min, *max])?, &all, brush::SOLID);
+            let contents = brush::contents(brush::SOLID, &all.materials);
+            brush::add(world, aabb([*min, *max])?, &all, contents);
             Ok(1)
         }
         Edit::Remove { brush } => {
@@ -328,7 +342,7 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 min: b.min.max(hole.min),
                 max: b.max.min(hole.max),
             };
-            Ok(changed + uncover(world, open, material))
+            Ok(changed + uncover(world, open, look::base(material)))
         }
         Edit::Paint {
             brush,
@@ -341,10 +355,15 @@ pub fn apply(world: &mut World, edit: &Edit) -> Result<usize, String> {
                 material: material.clone(),
                 texture: texture.map(Into::into),
             };
+            let seen_through = brush::is_seen_through(world, index);
             let sides = facings(side)?.into_iter();
-            sides
+            let changed: usize = sides
                 .map(|side| brush::paint(world, index, side, &paint))
-                .sum()
+                .sum::<Result<_, _>>()?;
+            if seen_through && !brush::is_seen_through(world, index) {
+                world.brushes[index].contents = brush::SOLID;
+            }
+            Ok(changed)
         }
     }
 }
@@ -358,25 +377,26 @@ impl Edit {
             material: material.to_owned(),
             sides: BTreeMap::new(),
             texture,
-            glow: BTreeMap::new(),
         }
     }
 
-    /// The sides it makes that shine by themselves: the brush, the side and its light.
-    pub fn glows(&self) -> Vec<(Aabb, Facing, f32)> {
-        let Edit::Add { min, max, glow, .. } = self else {
-            return Vec::new();
+    /// Whether it changes the light around: what is solid, or what shines. Paint does only for a
+    /// brush that is seen through, which may stop light from then on, and for one that glows or
+    /// is to.
+    pub fn relights(&self, world: &World) -> bool {
+        let Edit::Paint {
+            brush, material, ..
+        } = self
+        else {
+            return true;
         };
-        let brush = Aabb::from_bounds([*min, *max]);
-        let sides = glow.iter();
-        sides
-            .filter_map(|(side, light)| Some((brush, Facing::parse(side)?, *light)))
-            .collect()
-    }
-
-    /// Whether it changes what is solid, and with it the light around.
-    pub fn reshapes(&self) -> bool {
-        !matches!(self, Edit::Paint { .. })
+        let glows = |m: &str| look::of(m).is_some_and(|l| l.glow.is_some());
+        let was = |index: usize| {
+            let sides = world.brush_side_materials.get(index);
+            brush::is_seen_through(world, index)
+                || sides.is_some_and(|s| s.iter().any(|m| glows(m)))
+        };
+        material.as_deref().is_some_and(glows) || named(world, *brush).is_ok_and(was)
     }
 
     /// The materials it puts on faces.
