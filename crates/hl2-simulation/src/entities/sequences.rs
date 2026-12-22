@@ -19,7 +19,7 @@ impl Scene {
     /// actor of a running playback or through its body animation) or a scene move.
     /// The AI yields to it (NPC_STATE_SCRIPT / SCHED_AISCRIPT semantics).
     pub fn ai_scripted(&self, id: usize) -> bool {
-        self.script_holds(id) || self.scene_events_hold(id)
+        self.script_holds(id) || self.scene_locked(id)
     }
     /// A scripted_sequence, a scene animation or a scene or script move owns the actor
     /// (an unknown actor counts as held).
@@ -33,26 +33,12 @@ impl Scene {
                 .movement_animation
                 .as_ref()
                 .is_some_and(|m| m.key.scene != crate::npc::AI_SCENE)
-            || self
-                .movement_ready
-                .keys()
-                .any(|k| k.actor == id && k.scene != crate::npc::AI_SCENE)
-    }
-    /// A scene holds an NPC's AI only when it has events that enter SCHED_SCENE_GENERIC
-    /// for it; speech-only scenes (the can cop's nags and "carry on" lines) leave the AI
-    /// running, like native.
-    pub fn scene_events_hold(&self, id: usize) -> bool {
-        self.choreography.values().any(|c| {
-            c.playback.as_ref().is_some_and(|p| {
-                p.actors.iter().enumerate().any(|(slot, a)| {
-                    *a == Some(id)
-                        && c.data
-                            .events
-                            .iter()
-                            .any(|e| e.actor == Some(slot) && e.active() && e.takes_npc_ai())
-                })
+            || self.movement_ready.iter().any(|(k, arrived)| {
+                // Once its actor is there, a scene's move only holds it by the scene lock.
+                k.actor == id
+                    && k.scene != crate::npc::AI_SCENE
+                    && !(*arrived && self.choreography.contains_key(&k.scene))
             })
-        })
     }
 
     /// Play an activity or sequence on an actor for the AI (CAI_BaseNPC::SetActivity:

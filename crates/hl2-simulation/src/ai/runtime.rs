@@ -877,9 +877,7 @@ impl AiRuntime {
                 continue;
             }
             // NPC_STATE_SCRIPT: scripts own the actor; the AI yields.
-            if scene.ai_scripted(id) && !self.refuses_scene(id, scene) {
-                self.yield_to_script(id, world, scene, controller);
-                self.diagnostics.scripted_skips += 1;
+            if self.yields_to_script(id, world, scene, controller) {
                 continue;
             }
             let think_at = self.actors[&id].next_think;
@@ -1341,7 +1339,15 @@ impl AiRuntime {
             .get(my_class, classify("player", precriminal))
             .1;
         let actor = self.actors.get_mut(&id).expect("actor");
+        // The gather leaves a provocation from between two thinks (a forced busy, an assault
+        // cue) for a new schedule to clear.
+        let assault = actor.class.assault_mut().as_mut();
+        let cued = assault.is_some_and(|a| std::mem::take(&mut a.provoke));
+        let provoked = cued || actor.npc.conditions.has(COND_PROVOKED);
         actor.npc.conditions = Conditions::default();
+        if provoked {
+            actor.npc.conditions.set(COND_PROVOKED);
+        }
         // CheckAmmo: an empty clip (NPCs have unlimited reserve ammunition), and
         // CAI_BaseHumanoid::CheckAmmo's low clip (below a quarter of the clip plus one).
         if gun.is_some_and(|(_, clip, _, _)| clip == 0) {

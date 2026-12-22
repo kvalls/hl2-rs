@@ -124,8 +124,9 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
     assert!(scene.captions.is_empty(), "beyond scene_maxcaptionradius");
     assert_eq!(scene.diagnostics.attenuated_captions, 1);
 }
-#[test]
-fn face_turns_standing_npc_toward_target_at_max_yaw_speed() {
+/// A started scene of `events` (kind, end, flags; all from 0 s) with a citizen facing +X and a mark
+/// 90 degrees to its left; it runs for 10 s.
+fn facing_scene(events: &[(EventType, f32, u8)]) -> (World, Scene) {
     let world = World {
         entities: vec![
             entity("logic_choreographed_scene", "scene", &[]),
@@ -134,37 +135,103 @@ fn face_turns_standing_npc_toward_target_at_max_yaw_speed() {
         ],
         ..Default::default()
     };
-    let mut data = Arc::unwrap_or_clone(choreography(&[(EventType::Face, 0., "mark")]));
+    let mut all: Vec<_> = events.iter().map(|e| (e.0, 0., "mark")).collect();
+    all.push((EventType::FireTrigger, 10., "1"));
+    let mut data = Arc::unwrap_or_clone(choreography(&all));
     data.actors.push(source_assets::scenes::Actor {
         name: "actor".into(),
         active: true,
         channels: Vec::new(),
     });
-    data.events[0].actor = Some(0);
-    data.events[0].end = Some(2.);
+    for (event, (_, end, flags)) in data.events.iter_mut().zip(events) {
+        event.actor = Some(0);
+        event.end = Some(*end);
+        event.flags |= flags;
+    }
     let mut scene = Scene::new(&world);
     scene.install_choreography(0, Arc::new(data));
-    let yaw = |scene: &Scene| {
-        let f = scene.states[1].rotation * Vec3::X;
-        f.y.atan2(f.x).to_degrees()
-    };
-    assert!(yaw(&scene).abs() < 1e-3);
     scene.send(0, "Start", "");
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    scene.tick(&world, Vec3::ZERO, 0.1);
-    // 450 degrees per second: 45 degrees in this 0.1 sec step toward the 90 degree goal.
-    let partial = yaw(&scene);
-    assert!(partial > 40. && partial < 90., "{partial}");
-    for _ in 0..5 {
-        scene.tick(&world, Vec3::ZERO, 0.1);
+    scene.tick(&world, Vec3::ZERO, 0.);
+    (world, scene)
+}
+/// Runs a scene for `seconds` in 10 ms steps and returns the actor's yaw.
+fn face_for(world: &World, scene: &mut Scene, seconds: f32) -> f32 {
+    for _ in 0..(seconds * 100.).round() as usize {
+        scene.tick(world, Vec3::ZERO, 0.01);
     }
-    assert!((yaw(&scene) - 90.).abs() < 1e-3, "{}", yaw(&scene));
+    let f = scene.states[1].rotation * Vec3::X;
+    f.y.atan2(f.x).to_degrees()
+}
+const LOCK_BODY: u8 = 2;
+#[test]
+fn a_face_leads_with_the_torso_and_then_turns_the_feet() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    // Half way up its half second ramp: 45 of 90 degrees, all in the spine and torso.
+    let yaw = face_for(&world, &mut scene, 0.25);
+    assert!(yaw.abs() < 1., "{yaw}");
+    let twist = scene.scene_actors.twists[&1];
+    assert!(twist.spine > 5. && twist.body > 0., "{twist:?}");
+    // Then the feet take over, at up to 45 degrees per 0.1 s, and the torso straightens.
+    let yaw = face_for(&world, &mut scene, 0.75);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    assert!(scene
+        .scene_actors
+        .twists
+        .get(&1)
+        .is_none_or(|t| t.spine.abs() < 1.));
+    face_for(&world, &mut scene, 3.);
+    assert!(scene.scene_actors.twists.is_empty());
     assert!(!scene
         .diagnostics
         .unsupported
         .contains_key("logic_choreographed_scene.actor-event:Face"));
     assert_eq!(angle_diff(10., 350.), 20.);
     assert_eq!(clamp_yaw(5., 358., 10.), 3.);
+}
+#[test]
+fn a_face_that_locks_the_body_or_meets_a_busy_npc_only_twists_it() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., LOCK_BODY)]);
+    assert!(face_for(&world, &mut scene, 1.).abs() < 1e-3);
+    let twist = scene.scene_actors.twists[&1];
+    assert!(
+        (twist.spine - 30.).abs() < 0.1 && (twist.body - 30.).abs() < 0.1,
+        "{twist:?}"
+    );
+    assert!(!scene.ai_scripted(1), "the NPC keeps its own AI");
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 0.01);
+    assert!(scene.ai_scripted(1));
+    scene.refuse_scene(1, true);
+    assert!(!scene.scene_locked(1));
+    assert!(face_for(&world, &mut scene, 1.).abs() < 1e-3);
+    assert!(scene.scene_actors.twists[&1].spine > 29.);
+}
+#[test]
+fn a_scene_holds_an_npc_only_while_its_turns_moves_and_sequences_last() {
+    // Looking, gesturing and speaking go over whatever the NPC's AI does.
+    let quiet = [EventType::LookAt, EventType::Gesture, EventType::Speak];
+    let (world, mut scene) = facing_scene(&quiet.map(|kind| (kind, 5., 0)));
+    face_for(&world, &mut scene, 1.);
+    assert!(!scene.ai_scripted(1));
+    // A turn holds it to two seconds past its end, and all through a pause.
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 1.);
+    scene.send(0, "Pause", "");
+    face_for(&world, &mut scene, 5.);
+    assert!(scene.ai_scripted(1));
+    scene.send(0, "Resume", "");
+    face_for(&world, &mut scene, 2.9);
+    assert!(scene.ai_scripted(1));
+    face_for(&world, &mut scene, 0.2);
+    assert!(!scene.ai_scripted(1));
+    // A canceled scene lets go of it at once.
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 1.);
+    scene.send(0, "Cancel", "");
+    face_for(&world, &mut scene, 0.1);
+    assert!(scene.ai_scripted(1));
+    face_for(&world, &mut scene, 0.2);
+    assert!(!scene.ai_scripted(1));
 }
 #[test]
 fn lookat_binds_target_alias_once_and_reports_missing_target_for_npcs_and_cyclers() {

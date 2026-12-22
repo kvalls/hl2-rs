@@ -266,21 +266,20 @@ impl Event {
     pub fn lock_body_facing(&self) -> bool {
         self.flags & 2 != 0
     }
-    /// Events whose start puts an NPC actor in SCHED_SCENE_GENERIC
-    /// (CBaseFlex::EnterSceneSequence: sequences, moves, faces, look-ats that do not lock
-    /// body facing, and the generic AI events); speech, expressions, flex animation and
-    /// triggers leave its AI running. Gestures are counted too (conservative: ours play
-    /// them on the scene's animation path).
+    /// Whether it keeps its NPC in SCHED_SCENE_GENERIC (CBaseFlex::EnterSceneSequence): a
+    /// sequence, a move, a face that turns the whole body and the AI_DISABLEAI event. Look
+    /// targets, gestures, speech, expressions and triggers leave its AI running.
     pub fn takes_npc_ai(&self) -> bool {
         match self.kind {
-            EventType::Sequence
-            | EventType::MoveTo
-            | EventType::Face
-            | EventType::Gesture
-            | EventType::Generic => true,
-            EventType::LookAt => !self.lock_body_facing(),
+            EventType::Sequence | EventType::MoveTo => true,
+            EventType::Face => !self.lock_body_facing(),
+            EventType::Generic => self.parameters[0].eq_ignore_ascii_case("AI_DISABLEAI"),
             _ => false,
         }
+    }
+    /// Between its start and its end (an event without an end lasts an instant).
+    pub fn covers(&self, time: f64) -> bool {
+        time >= f64::from(self.start) && time <= f64::from(self.end.unwrap_or(self.start))
     }
     /// Compiled BVCD ramps restore the default normalized-X Catmull-Rom curve.
     /// Text VCD edge/curve overrides are not represented by this binary format.

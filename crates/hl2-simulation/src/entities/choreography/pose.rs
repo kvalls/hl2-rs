@@ -112,18 +112,19 @@ impl Scene {
     /// and the server-side body/head flex controllers (CAI_BaseActor UpdateHeadControl adds
     /// head_rightleft/updown/tilt to the look correction; UpdateBodyControl drives
     /// body_yaw, spine_yaw and neck_trans from body_rightleft, chest_rightleft and
-    /// head_forwardback).
+    /// head_forwardback, and adds the twist of FACE events).
     pub fn actor_pose_values(&self, rig: &modkit_core::animation::Rig, id: usize) -> Vec<f32> {
         let mut params = rig.default_pose_values();
         let flexes = self.flex_controllers.get(&id);
         let flex = |name: &str| flexes.and_then(|v| v.get(name)).copied();
         let head = self.heads.get(&id).map(|h| h.goal);
+        let twist = self.scene_actors.twists.get(&id);
         for (param, goal, controller) in [
             ("head_pitch", head.map(|g| g.x), "head_updown"),
             ("head_yaw", head.map(|g| g.y), "head_rightleft"),
             ("head_roll", head.map(|g| g.z), "head_tilt"),
-            ("body_yaw", None, "body_rightleft"),
-            ("spine_yaw", None, "chest_rightleft"),
+            ("body_yaw", twist.map(|t| t.body), "body_rightleft"),
+            ("spine_yaw", twist.map(|t| t.spine), "chest_rightleft"),
             ("neck_trans", None, "head_forwardback"),
             // MaintainLookTargets: gesture blend position from the gesture flexes.
             ("gesture_height", None, "gesture_updown"),
@@ -179,6 +180,9 @@ impl Scene {
             for v in head.goal.to_array() {
                 hash = mix(hash, v);
             }
+        }
+        if let Some(twist) = self.scene_actors.twists.get(&id) {
+            hash = mix(mix(hash, twist.spine), twist.body);
         }
         if let Some(pose) = self.scanner_poses.get(&id) {
             hash = pose.values().into_iter().fold(hash, mix);

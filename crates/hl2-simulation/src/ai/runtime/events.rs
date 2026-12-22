@@ -27,6 +27,23 @@ impl AiRuntime {
                 mask.0 == 0
             })
     }
+    /// Whether a script or a scene has the NPC this tick; its AI then stands back.
+    pub(super) fn yields_to_script(
+        &mut self,
+        id: usize,
+        world: &World,
+        scene: &mut Scene,
+        controller: &mut Controller,
+    ) -> bool {
+        let taken = scene.ai_scripted(id);
+        let refused = taken && self.refuses_scene(id, scene);
+        scene.refuse_scene(id, refused);
+        if taken && !refused {
+            self.yield_to_script(id, world, scene, controller);
+            self.diagnostics.scripted_skips += 1;
+        }
+        taken && !refused
+    }
     /// NPC_STATE_SCRIPT: scripts own the actor; its goal stops and its activity is the script's.
     pub(super) fn yield_to_script(
         &mut self,

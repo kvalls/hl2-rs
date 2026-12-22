@@ -141,8 +141,8 @@
   "crates/hl2-bevy/src/rendering.rs": 1365,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2368,
-  "crates/hl2-simulation/src/entities/choreography.rs": 1221,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2334,
+  "crates/hl2-simulation/src/entities/choreography.rs": 1148,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1093,
   "crates/hl2-simulation/src/physics.rs": 3170,
@@ -211,19 +211,19 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   133
+   126
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1156
+   1122
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
-   246
+   244
   ],
   "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::assault_goal_input": [
    167
   ],
   "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::scripted_schedule_input": [
-   119
+   118
   ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
    268
@@ -238,7 +238,7 @@
    107
   ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   366
+   340
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
    150

@@ -100,6 +100,25 @@ fn ai_is_off_by_default_and_shoves_a_close_player_when_enabled() {
 }
 
 #[test]
+fn a_provocation_between_thinks_waits_for_a_schedule_that_answers_it() {
+    let mut r = rig();
+    r.ai.enabled = true;
+    let provoked = |r: &Rig| r.ai.actors[&0].npc.conditions.has(COND_PROVOKED);
+    let start = |r: &mut Rig, schedule: &str| {
+        let npc = &mut r.ai.actors.get_mut(&0).unwrap().npc;
+        npc.force_schedule(schedule);
+        npc.conditions.set(COND_PROVOKED);
+    };
+    // SCHED_FAIL waits a second and does not mind being provoked.
+    start(&mut r, "SCHED_FAIL");
+    run(&mut r, 30, player_at(3000.));
+    assert!(provoked(&r));
+    start(&mut r, "SCHED_IDLE_STAND");
+    run(&mut r, 30, player_at(3000.));
+    assert!(!provoked(&r));
+}
+
+#[test]
 fn an_assaulting_npc_looks_for_an_enemy_on_its_way() {
     let mut r = rig();
     let schedules = std::mem::take(&mut r.ai.schedules);

@@ -116,9 +116,9 @@ struct Playback {
     pause: Option<ScenePause>,
     actors: Vec<Option<usize>>,
     look_targets: BTreeMap<usize, crate::attention::Target>,
-    /// FACE event targets and (initial yaw, actor was moving) latched on first process.
+    /// FACE events by index: their targets, and their turns once processed.
     face_targets: BTreeMap<usize, crate::attention::Target>,
-    face_initial: BTreeMap<usize, (f32, bool)>,
+    faces: BTreeMap<usize, choreography::facing::Facing>,
 }
 struct Choreography {
     data: Arc<ChoreoScene>,
@@ -407,6 +407,7 @@ pub struct Scene {
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
     movement_ready: BTreeMap<crate::npc::GoalKey, bool>,
+    scene_actors: choreography::scene_lock::SceneActors,
     pub look_targets: crate::attention::LookTargets,
     pub gestures: crate::gestures::GestureLayers,
     /// CAI_BaseActor head control per actor, driven by look interests.
@@ -716,6 +717,7 @@ impl Scene {
             choreography: BTreeMap::new(),
             movement_commands: Vec::new(),
             movement_ready: BTreeMap::new(),
+            scene_actors: Default::default(),
             ai_inputs: Vec::new(),
             maker_inputs: Vec::new(),
             io_trace: None,

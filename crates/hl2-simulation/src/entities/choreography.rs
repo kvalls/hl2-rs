@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(super) mod control;
+pub(super) mod facing;
 mod pose;
+pub(super) mod scene_lock;
 
 impl Scene {
     /// Preload map choreography before simulation; no blocking asset reads in tick.
@@ -532,6 +534,9 @@ impl Scene {
     }
 
     fn clear_scene_animations(&mut self, owner: usize, canceled: bool) {
+        if canceled {
+            self.cancel_scene_locks(owner);
+        }
         self.gestures.release(owner, None, canceled);
         self.movement_commands
             .push(SceneMoveCommand::CancelScene(owner));
@@ -702,7 +707,7 @@ impl Scene {
                 actors,
                 look_targets: BTreeMap::new(),
                 face_targets: BTreeMap::new(),
-                face_initial: BTreeMap::new(),
+                faces: BTreeMap::new(),
             });
             self.fire(id, "OnStart", id);
         }
@@ -749,58 +754,6 @@ impl Scene {
                 priority: event.channel.unwrap_or(0),
                 moving: self.states[actor].movement_animation.is_some(),
             });
-        }
-    }
-
-    /// ProcessFacingSceneEvent for a standing NPC: ideal yaw blends from the yaw latched at
-    /// the first process toward the target by event intensity, and the motor turns at most
-    /// MaxYawSpeed (45 per 0.1 s) toward it. Facing while moving (AddFacingTarget) is not
-    /// implemented; a moving actor only re-latches its initial yaw.
-    fn process_faces(&mut self, _id: usize, scene: &Choreography, play: &mut Playback, dt: f32) {
-        for &index in scene.order.iter().take(play.next) {
-            let event = &scene.data.events[index];
-            if event.kind != EventType::Face
-                || !event.active()
-                || play.elapsed < event.start as f64
-                || play.elapsed > event.end.unwrap_or(event.start) as f64
-            {
-                continue;
-            }
-            let (Some(target), Some(actor)) = (
-                play.face_targets.get(&index).copied(),
-                event.actor.and_then(|a| play.actors[a]),
-            ) else {
-                continue;
-            };
-            if self.states[actor].killed {
-                continue;
-            }
-            let target_position = match target {
-                crate::attention::Target::Player => self.player_feet,
-                crate::attention::Target::Entity(t) if t == actor => continue,
-                crate::attention::Target::Entity(t) => self.states[t].origin,
-                crate::attention::Target::Position(p) => p,
-            };
-            let forward = self.states[actor].rotation * Vec3::X;
-            let current = forward.y.atan2(forward.x).to_degrees();
-            let moving = self.states[actor].movement_animation.is_some();
-            let latched = play.face_initial.entry(index).or_insert((current, moving));
-            if latched.1 != moving {
-                *latched = (current, moving);
-            }
-            if moving {
-                continue;
-            }
-            let delta = target_position - self.states[actor].origin;
-            if delta.truncate().length_squared() < 1e-6 {
-                continue;
-            }
-            let goal = delta.y.atan2(delta.x).to_degrees();
-            let initial = latched.0;
-            let intensity = event.intensity(&scene.data, play.elapsed as f32);
-            let ideal = initial + angle_diff(goal, initial) * intensity;
-            let yaw = clamp_yaw(450. * dt.min(0.2), current, ideal);
-            self.states[actor].rotation = physics::angles(Vec3::new(0., yaw, 0.));
         }
     }
 
@@ -853,6 +806,7 @@ impl Scene {
     }
 
     pub(super) fn tick_choreography(&mut self, world: &World, dt: f32) {
+        self.relax_twists(dt);
         let ids: Vec<_> = self.choreography.keys().copied().collect();
         for id in ids {
             let mut scene = self.choreography.remove(&id).unwrap();
@@ -1151,38 +1105,11 @@ impl Scene {
                         }
                         play.elapsed = control::advance(&mut play, end);
                     }
-                    // Preserve start-dispatch order for overlapping events. Pause freezes scene
-                    // elapsed time while the global actor interest lifetime continues to refresh.
-                    for &index in scene.order.iter().take(play.next) {
-                        let event = &scene.data.events[index];
-                        if event.kind != EventType::LookAt
-                            || !event.active()
-                            || play.elapsed < event.start as f64
-                            || play.elapsed > event.end.unwrap_or(event.start) as f64
-                        {
-                            continue;
-                        }
-                        let Some(target) = play.look_targets.get(&index).copied() else {
-                            continue;
-                        };
-                        let Some(actor) = event.actor.and_then(|a| play.actors[a]) else {
-                            continue;
-                        };
-                        if self.states[actor].killed
-                            || matches!(target, crate::attention::Target::Entity(t) if self.states[t].killed)
-                        {
-                            continue;
-                        }
-                        let importance = crate::attention::scene_importance(
-                            event.intensity(&scene.data, play.elapsed as f32),
-                            play.elapsed as f32 - event.start,
-                        );
-                        self.look_targets
-                            .refresh(actor, target, importance, self.time, id, index);
-                    }
+                    self.process_looks(id, &scene, &play);
+                    self.lock_scene_actors(id, &scene, &play);
                     if play.pause.is_none() {
                         self.process_gestures(id, &scene, &play);
-                        self.process_faces(id, &scene, &mut play, dt);
+                        self.process_faces(world, &scene, &mut play, dt);
                         self.process_flex_animation(&scene, &play);
                     }
                     if play.pause.is_none()
