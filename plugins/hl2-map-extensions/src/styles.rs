@@ -4,6 +4,7 @@
 
 use crate::format::{MapExtension, check_reflection};
 use crate::live::Check;
+use crate::outdoors::{self, Outdoors};
 use crate::{Catalog, Library, check_overlaps};
 use modkit_core::{Surface, World, look};
 use serde::Deserialize;
@@ -23,6 +24,8 @@ pub(crate) struct Style {
     name: String,
     text: String,
     values: Values,
+    /// Its sky, sun and fog.
+    outdoors: outdoors::Keys,
     /// What it adds to its map, as a map file of its own.
     added: Option<MapExtension>,
 }
@@ -59,6 +62,9 @@ impl Style {
         let values = serde_json::from_value(own.into()).map_err(|e| named(e.to_string()))?;
         let mut values: Values = values;
         values.check().map_err(named)?;
+        let outdoors = outdoors::KEYS.iter();
+        let outdoors = outdoors.filter_map(|key| rest.remove_entry(*key)).collect();
+        Outdoors::read(&outdoors).map_err(named)?;
         let added = match rest.is_empty() {
             true => None,
             false => {
@@ -72,6 +78,7 @@ impl Style {
             name,
             text: Value::from(listed.clone()).to_string(),
             values,
+            outdoors,
             added,
         })
     }
@@ -82,6 +89,7 @@ impl MapExtension {
     /// place of what and a key they cannot have.
     pub(crate) fn read_styles(&mut self) -> Result<(), String> {
         check_materials(&mut self.materials)?;
+        Outdoors::read(&self.outdoors())?;
         let styles = self.styles.iter().map(|listed| Style::read(listed, self));
         let styles = styles.collect::<Result<Vec<_>, _>>();
         let styles = styles.map_err(|e| format!("style {e}"))?;
@@ -118,7 +126,11 @@ impl MapExtension {
         fn both<V>(a: &BTreeMap<String, V>, b: &BTreeMap<String, V>) -> Option<String> {
             a.keys().find(|key| b.contains_key(*key)).cloned()
         }
+        let twice = |a: &outdoors::Keys, b: &outdoors::Keys| {
+            a.keys().find(|key| b.contains_key(*key)).cloned()
+        };
         let material = both(&self.materials, &other.materials).map(|key| format!("material {key}"));
+        let material = material.or_else(|| twice(&self.outdoors(), &other.outdoors()));
         let styles = self.looks.iter().flat_map(|a| {
             let same = other.looks.iter().filter(|b| b.name == a.name);
             same.map(move |b| (a, b))
@@ -127,7 +139,8 @@ impl MapExtension {
             let material = both(&a.values.materials, &b.values.materials);
             let reflection = || both(&a.values.reflections, &b.values.reflections);
             let what = material.map(|key| format!("material {key}"));
-            let what = what.or_else(|| Some(format!("reflection {}", reflection()?)))?;
+            let what = what.or_else(|| Some(format!("reflection {}", reflection()?)));
+            let what = what.or_else(|| twice(&a.outdoors, &b.outdoors))?;
             Some(format!("{what} of style {}", a.name))
         });
         material.or_else(|| styles.next())
@@ -152,6 +165,15 @@ impl MapExtension {
                     check(name).map_err(|e| format!("{}: {style}materials: {e}", self.stem()))?;
                 }
             }
+        }
+        let own = self.outdoors();
+        let styles = self
+            .looks
+            .iter()
+            .map(|s| (format!("style {}: ", s.name), &s.outdoors));
+        for (style, keys) in [(String::new(), &own)].into_iter().chain(styles) {
+            let read = Outdoors::read(keys).and_then(|read| read.check_materials(check));
+            read.map_err(|e| format!("{}: {style}{e}", self.stem()))?;
         }
         Ok(())
     }
@@ -277,6 +299,19 @@ impl Library {
             map: map.to_ascii_lowercase(),
             shown: shown.collect(),
         }
+    }
+
+    /// The sky, sun and fog of a map: what its files say, with the style over it.
+    pub(crate) fn outdoors(&self, game: &str, map: &str) -> Outdoors {
+        let mut keys = outdoors::Keys::new();
+        for file in self.maps.iter().filter(|file| file.is_for(game, map)) {
+            outdoors::lay(&mut keys, &file.outdoors());
+        }
+        for style in self.in_use_on(game, map) {
+            outdoors::lay(&mut keys, &style.outdoors);
+        }
+        // Each part was read before.
+        Outdoors::read(&keys).unwrap_or_default()
     }
 
     /// Sets the strength the style has reflections at on a map; counts the names. `installed` has

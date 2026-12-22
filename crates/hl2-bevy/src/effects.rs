@@ -11,6 +11,7 @@ mod shells;
 mod shots;
 mod sprite_modes;
 pub(crate) mod sun_depth;
+mod sun_sprites;
 pub(crate) mod warmup;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
 use bevy::{
@@ -29,6 +30,7 @@ pub use quads::install_quad_buffer;
 pub use shells::{PresentShellsSet, ShellDraw, present_shells};
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
+pub(crate) use sun_sprites::SunSprites;
 
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
 

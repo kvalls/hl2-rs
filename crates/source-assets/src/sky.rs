@@ -431,17 +431,20 @@ fn load_using(
     if !(1..=2048).contains(&max_dimension) {
         bail!("sky texture dimension limit must be 1..2048");
     }
-    let Some(name) = entities
-        .iter()
-        .find(|e| e.class().eq_ignore_ascii_case("worldspawn"))
-        .and_then(|e| e.get("skyname"))
-    else {
+    let mut worlds = entities.iter();
+    let world = worlds.find(|e| e.class().eq_ignore_ascii_case("worldspawn"));
+    // One material for all six sides, for a map extension; no retail map has it.
+    let single = world.and_then(|e| e.get("skymaterial"));
+    let Some(name) = single.or_else(|| world?.get("skyname")) else {
         return Ok(None);
     };
     let name = asset_name(name)?;
     let mut faces = Vec::with_capacity(6);
     for suffix in SUFFIXES {
-        let material = format!("skybox/{name}{suffix}");
+        let material = match single {
+            Some(_) => name.clone(),
+            None => format!("skybox/{name}{suffix}"),
+        };
         let props = material_properties(read, &material, 0)
             .with_context(|| format!("sky {name} face {suffix}"))?;
         let texture = props
@@ -544,6 +547,23 @@ mod tests {
             data.insert(format!("materials/textures/face{i}.vtf"), image);
         }
         data
+    }
+    #[test]
+    fn a_sky_material_makes_all_six_sides() {
+        let mut data = fixture();
+        let one = data["materials/skybox/demo_hdrrt.vmt"].clone();
+        data.insert("materials/clouds/one.vmt".into(), one);
+        let mut entities = world("demo_hdr");
+        let sky = |entities: &[Entity]| {
+            let read = |path: &str| Ok(data.get(path).cloned());
+            load_using(entities, 64, false, &read).unwrap().unwrap()
+        };
+        assert_eq!(sky(&entities).faces[5].texture, "textures/face5");
+        let own = ("skymaterial".to_owned(), "clouds/one".to_owned());
+        entities[0].properties.push(own);
+        let one = sky(&entities);
+        assert!(one.faces.iter().all(|f| f.texture == "textures/face0"));
+        assert_eq!(one.faces.each_ref().map(|f| f.suffix), SUFFIXES);
     }
     fn close(a: Vec2, b: Vec2) {
         assert!((a - b).length() < 0.00001, "{a:?} != {b:?}");

@@ -153,9 +153,12 @@ impl MapShadows {
         materials: &BTreeMap<String, MaterialData>,
     ) {
         self.receivers = Arc::new(receivers(world, materials));
-        self.casters
-            .iter_mut()
-            .for_each(|caster| caster.moved = true);
+        self.casters.iter_mut().for_each(Caster::invalidate);
+    }
+    /// Every shadow falls the way of `control` from the next frame on.
+    pub(crate) fn turn(&mut self, control: ShadowControl) {
+        self.control = control;
+        self.casters.iter_mut().for_each(Caster::invalidate);
     }
     pub fn new(loaded: &LoadedMap) -> Self {
         let control = ShadowControl::from_world(&loaded.world);
@@ -692,5 +695,26 @@ mod tests {
         game.scene.time += 0.2;
         let game = app.world().resource::<Gameplay>();
         assert_eq!(rank(&mut shadows, (game, None), &mut images, None), 1);
+
+        // One at rest is laid again when the ground or the way shadows fall changes, once.
+        let control = |shadows: &MapShadows| ShadowControl {
+            direction: shadows.control.direction,
+            ..ShadowControl::from_world(&game.world)
+        };
+        let lies = |shadows: &mut MapShadows| {
+            let control = control(shadows);
+            let drawn = (game, &sim, None);
+            shadows.casters[0].place(drawn, &control, false).unwrap()
+        };
+        assert!(!lies(&mut shadows));
+        shadows.surfaces_changed(&game.world, &BTreeMap::new());
+        assert!(lies(&mut shadows) && !lies(&mut shadows));
+        let direction = glam::Vec3::new(0.6, 0., -0.8);
+        shadows.turn(ShadowControl {
+            direction,
+            ..control(&shadows)
+        });
+        assert!(lies(&mut shadows) && !lies(&mut shadows));
+        assert_eq!(shadows.control.direction, direction);
     }
 }

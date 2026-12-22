@@ -3630,3 +3630,17 @@ Apple M1 Pro, macOS Metal, release build, d1_trainstation_02 with the built-in m
   switches of that one lamp, at 1280x720 in a muted background window with `--profile`. Composing
   364 faces at once took 0.56 ms in a test. The GPU's part of the upload was **not measured**.
 - **Without a switch** the stage does not run: a run of 2,879 frames recorded none.
+
+## Sky, sun and fog of a map extension (2026-12-22)
+
+Apple M1 Pro, macOS Metal, release build, d1_trainstation_02 at `-2585 -994 160`, yaw 345,
+1280x720 uncapped in a muted background window, 1,385 frames after 120 to warm up. The evening
+file sets another sky, a larger sun with its own glare and thicker fog.
+
+| | Frame, two runs each |
+| --- | --- |
+| A map file without these keys | 4.64, 4.53 ms |
+| The evening file | 4.70, 4.63 ms |
+
+The difference is within that between runs. Nothing runs on a frame for these keys: a change
+takes 130 to 155 ms beside the game and 0.9 to 2.2 ms in it.

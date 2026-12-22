@@ -212,7 +212,10 @@ fn what_a_style_cannot_have_is_an_error_that_names_it() {
     let see_through = json!({ "a/b": { "base": "c/d", "opacity": 0.5 } });
     let unknown = json!({ "a/b": { "base": "c/d", "shine": 1 } });
     for (style, says) in [
-        (style("skybox", "x".into()), "night: unknown field `skybox`"),
+        (
+            style("weather", "x".into()),
+            "night: unknown field `weather`",
+        ),
         (
             style("material", json!({})),
             "night: unknown field `material`",
@@ -323,8 +326,8 @@ fn a_style_is_shown_by_name_until_another_is() {
         ),
         (
             "\"materials\"",
-            "\"skybox\"",
-            "style night: unknown field `skybox`",
+            "\"weather\"",
+            "style night: unknown field `weather`",
         ),
         ("\"a/wall\":", "\"A/wall\":", "lower case"),
     ] {

@@ -1,5 +1,14 @@
 # STATUS
 
+Sky, sun and fog of a map file (2026-12-22, map extension task 16). In the
+packaged macOS game on `d1_trainstation_02` load a file with
+`"skybox": "sky_day03_06_hdr"` or a `sun` or `fog`, then `map_ext reload`;
+`map_ext style` prints the map's own as keys. Run
+`cargo test --locked -p hl2-map-extensions outdoors` and
+`cargo test --locked --release -p hl2-bevy the_outdoors_change -- --ignored`
+(the live change equals a load). Windows, monitors, interactive play and
+saved games **not tested**.
+
 Light that follows doors (2026-12-22). Opaque brush and model doors added
 by a map extension block lamp, sun, sky and steady bounced light when closed.
 Opening them lights the room and its fixed props. In the packaged macOS

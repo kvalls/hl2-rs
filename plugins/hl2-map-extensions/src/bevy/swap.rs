@@ -128,6 +128,10 @@ fn summary(swapped: &Swapped) -> String {
         (swapped.surfaces, "surfaces changed"),
         (swapped.brushes, "brushes changed"),
         (swapped.repainted, "brush entities repainted"),
+        (
+            swapped.outdoors,
+            "of the map's sky, sun, fog and shadows changed",
+        ),
         (came, "entities added"),
         (went, "entities removed"),
         (taken, "static props removed"),

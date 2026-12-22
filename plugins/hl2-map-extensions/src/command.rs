@@ -33,6 +33,8 @@ pub enum Op {
     Props(Option<String>),
     /// The wall under the crosshair, the space behind it and a building to start from.
     Wall,
+    /// Print the running map's sky, sun and fog as keys of a map file.
+    Style,
 }
 
 /// The console effect: an object only this plugin's adapter reads.
@@ -72,6 +74,10 @@ const OPS: &[(&str, &str)] = &[
         "props [radius]: list the map's static props around you (256 units), as a map file's remove_static_props names them",
     ),
     (
+        "style",
+        "print the sky, sun and fog of the running map as the keys of a map file or of a style, to start from",
+    ),
+    (
         "wall",
         "measure the wall under the crosshair and the free space behind it, and print a building for a map file",
     ),
@@ -80,7 +86,7 @@ const OPS: &[(&str, &str)] = &[
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <enabled|load|clear|push|reload|builtin|status|props|wall> [0|1|file|folder|json|style|radius]: load map extensions and edit them live",
+        help: "map_ext <enabled|load|clear|push|reload|builtin|status|props|wall|style> [0|1|file|folder|json|style|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -122,6 +128,7 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("builtin", []) => Op::Builtin,
         ("status", []) => Op::Status,
         ("wall", []) => Op::Wall,
+        ("style", []) => Op::Style,
         ("props", []) => Op::Props(None),
         ("props", [radius]) if radius.parse::<f32>().is_ok() => Op::Props(Some(radius.clone())),
         _ => return None,

@@ -175,7 +175,7 @@ impl Live {
     fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
         let reads = matches!(
             op,
-            Op::Enabled(None) | Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall
+            Op::Enabled(None) | Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall | Op::Style
         );
         // A map on its way in takes a changed set afterwards; brushes need it there.
         let edits = matches!(op, Op::Brush(_) | Op::Undo);
@@ -216,6 +216,10 @@ impl Live {
                     crate::measure::report(&game.world, ray).map(Done::Report)
                 }
                 None => Err("map_ext wall: no map is loaded".to_owned()),
+            },
+            Op::Style => match context.gameplay.as_deref() {
+                Some(game) => Ok(Done::Report(self.extensions.outdoors_report(&game.world))),
+                None => Err("map_ext style: no map is loaded".to_owned()),
             },
             Op::Props(radius) => match context.gameplay.as_deref() {
                 Some(game) => {

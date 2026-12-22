@@ -72,10 +72,22 @@ impl Sky {
         sky: Option<&Skybox>,
         volume_fog: Vec<Option<crate::assets::water::Water>>,
     ) -> Self {
-        Self { volume_fog,bsp, background, faces: sky.map_or(serde_json::Value::Null, |s| serde_json::json!({
-            "name":s.name,"faces":s.faces.iter().map(|f|serde_json::json!({"suffix":f.suffix,"texture":f.texture,
-            "width":f.image.width,"height":f.image.height,"uv_transform":f.transform.rows()})).collect::<Vec<_>>()
-        })), visible: SkyVisibility::default(), frames_2d:0, frames_3d:0, error:None, opened: Vec::new(), sees_opened: None }
+        Self {
+            volume_fog,
+            bsp,
+            background,
+            faces: sky.map_or(serde_json::Value::Null, faces_report),
+            visible: SkyVisibility::default(),
+            frames_2d: 0,
+            frames_3d: 0,
+            error: None,
+            opened: Vec::new(),
+            sees_opened: None,
+        }
+    }
+    /// Reports these faces from now on; their draws are `spawn_skybox_faces`'s.
+    pub(crate) fn show(&mut self, sky: &Skybox) {
+        self.faces = faces_report(sky);
     }
     pub fn with_opened(mut self, opened: Vec<modkit_core::OpenedRegion>) -> Self {
         self.opened = opened;
@@ -138,6 +150,13 @@ impl Sky {
             "limitations":"LDR only; leaf eligibility and world-depth occlusion, not Source sky polygon masks/HDR"})
     }
 }
+fn faces_report(sky: &Skybox) -> serde_json::Value {
+    let faces = sky.faces.iter().map(|f| {
+        serde_json::json!({"suffix":f.suffix,"texture":f.texture,"width":f.image.width,
+            "height":f.image.height,"uv_transform":f.transform.rows()})
+    });
+    serde_json::json!({"name":sky.name,"faces":faces.collect::<Vec<_>>()})
+}
 pub fn install(
     loaded: &LoadedMap,
     commands: &mut Commands,
@@ -185,7 +204,7 @@ pub fn install(
     ));
 }
 
-fn spawn_skybox_faces(
+pub(crate) fn spawn_skybox_faces(
     sky: &Skybox,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,

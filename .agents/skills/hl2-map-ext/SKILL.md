@@ -60,7 +60,8 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | a door that keeps light out | Use `door.plain` or a brush door without `windows`. Glazed doors such as `door.frosted` leave the bake unchanged. Compare both states with `--do "ent_fire <door> Open"` |
 | a lamp that breaks | `"health": 5` on it; `map_ext reload` mends it |
 | a material all over the map, how strongly materials reflect | `materials`, `reflections` beside `buildings` |
-| another look of the map | `"styles": [{ "style": "night", "materials": {}, "reflections": {} }]` beside `buildings`; it may add buildings too; check it with `--style night` |
+| the sky, sun disc and fog | `skybox`, `sun`, `fog` beside `buildings` or in a style; `--do "map_ext style"` prints the map's as keys to start from. No new light |
+| another look of the map | `"styles": [{ "style": "night", "skybox": "...", "materials": {} }]` beside `buildings`; it may add buildings too; check it with `--style night` |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | the map's own walls and ground | `brushes`; `--do "brush_find <x y z> 32"` gives their bounds |
 | a window's panes, bars, shape or motion | its descriptor in `entities/windows.json`; its size and glass where it is placed |

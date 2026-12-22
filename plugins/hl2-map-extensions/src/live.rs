@@ -247,6 +247,14 @@ impl MapExtensions {
         shown.map(of).unwrap_or_default()
     }
 
+    /// The lines of `map_ext style` for the running map.
+    #[cfg(feature = "bevy")]
+    pub(crate) fn outdoors_report(&self, world: &World) -> Vec<String> {
+        let shown = self.state().shown.clone();
+        let own = shown.map(|s| s.library.outdoors(&s.name.0, &s.name.1));
+        crate::outdoors::report(world, own.and_then(|own| own.position()))
+    }
+
     /// Whether the style in use added or changed brush `index` of the running map.
     #[cfg(feature = "bevy")]
     pub(crate) fn is_of_style(&self, index: usize) -> bool {

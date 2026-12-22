@@ -140,6 +140,11 @@ impl Depth {
         Self(surfaces, moving, Arc::new(modes))
     }
 
+    /// Whether the map was read for what hides a sun or a glow.
+    pub(crate) fn is_ready(&self) -> bool {
+        !self.0.is_empty()
+    }
+
     /// Notes how a material loaded after the map blocks the sun; `material` still has its
     /// decoded textures.
     pub(crate) fn material_loaded(&mut self, name: &str, material: &MaterialData) {

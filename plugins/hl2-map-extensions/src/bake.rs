@@ -168,7 +168,8 @@ pub(crate) fn source(text: &str) -> String {
     if let Some(file) = file.as_object_mut() {
         // Nor do the materials shown in place of others, which are put on when all is lit, and the
         // styles that are not in use; what the one in use adds counts by itself.
-        for key in ["reflections", "style", "materials", "styles"] {
+        let own = ["reflections", "style", "materials", "styles"];
+        for key in own.into_iter().chain(crate::outdoors::KEYS) {
             file.remove(key);
         }
         // Whether a circuit starts lit changes none of its light.

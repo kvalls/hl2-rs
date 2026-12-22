@@ -201,6 +201,12 @@ fn impact_effect(
 }
 
 impl Impacts {
+    /// Whether the 3D skybox of `world`, if it has one, can be searched for what hides the sun:
+    /// that of a map loaded without a sun is not.
+    pub fn finds_sky(&self, world: &World) -> bool {
+        world.background_camera.is_none() || self.sky_index.is_some()
+    }
+
     pub fn new(vfs: &Vfs, world: &World) -> Self {
         let mut properties = BTreeMap::new();
         if let Ok(Some(manifest)) = vfs.read("scripts/surfaceproperties_manifest.txt") {

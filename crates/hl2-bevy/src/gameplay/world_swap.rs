@@ -39,6 +39,8 @@ pub struct Swapped {
     pub brushes: usize,
     /// The map's own brush entities that show other materials.
     pub repainted: usize,
+    /// The map's own entities for its sky, sun, fog and shadows that say otherwise.
+    pub outdoors: usize,
     /// Entities that came, went and stayed as they were.
     pub entities: [usize; 3],
     /// Static props that came and went.

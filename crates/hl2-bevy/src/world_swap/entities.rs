@@ -6,6 +6,8 @@ use std::collections::HashMap;
 /// What the live map can make of an entity without a load, as `start_logic` and the host's
 /// install make more of other classes (sounds, sprites, ropes, NPC templates).
 const LIVE: &[&str] = &[
+    "env_fog_controller",
+    "env_sun",
     "func_breakable",
     "func_brush",
     "func_door",

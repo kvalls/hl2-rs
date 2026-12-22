@@ -217,7 +217,7 @@ fn models(own: &Entity, placed: &RoomFixture, name: &str) -> Vec<Entity> {
     models
 }
 
-fn set(entity: &mut Entity, key: &str, value: &str) {
+pub(crate) fn set(entity: &mut Entity, key: &str, value: &str) {
     let own = &mut entity.properties;
     own.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
     own.push((key.to_owned(), value.to_owned()));

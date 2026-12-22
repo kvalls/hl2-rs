@@ -38,14 +38,14 @@ One owner each, so that no two tasks solve the same thing:
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
-| 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sky and sun |
-| 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | open |
+| 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
+| 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | none | L | open |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
-Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 13, 14, 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -171,7 +171,7 @@ Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for t
 - **Do:** Add a small test file with convex, hollow, S-shaped and flat walls and one that curves with height, each with a window and a door, a curved floor with a stairwell and a curved ceiling with a hatch. The station has no such room.
 - **Done when:** that file shows no gaps from inside or outside, the player can walk its floors, and every opening in it uses the geometry of 2.
 
-### 15. Map styles and `map_ext reload [style]` (waits for 16 and 17)
+### 15. Map styles and `map_ext reload [style]` (waits for 17)
 
 - A map file lists other looks of its map. What it has at its top level is the look without a style, called `default` in commands:
 
@@ -184,7 +184,7 @@ Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for t
         "reflections": { "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 0 } } ] }
   ```
 
-- **Still to do:** a style sets `skybox`, `sun` and `fog` once 16 and 17 have made them keys of a map file. Until then they are unknown keys. Everything below is done (2026-12-22).
+- **Still to do:** the light of a style's sun, with 17. Everything below, and its sky, sun disc and fog (16), is done (2026-12-22).
 - **Which value wins:** a style says only what differs; its keys go over those at the top level, one by one. `null` takes a value back to the installed map's. Several files for one map may each have a part of a style, not the same key.
 - **Decorate:** a style may hold what a map file holds; it is added after the files' own and uses the descriptors of its file.
 - **Commands:** `map_ext reload [style]` and `map_ext load <file|folder> [style]` show that style, or none. A map change, a push and a brush edit keep the one in use. A name that no file has, or a material that is not installed, is an error and the running map stays. `map_ext status` names the style and the files that have it.
@@ -195,25 +195,24 @@ Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for t
 
 ### 16. The sky of a map file: 2D sky, sun disc, fog
 
-- **Do:** Keys at the top level of a map file, and in its styles, for what is drawn outside, all of it live and without a new light bake:
+Done 2026-12-22. Keys at the top level of a map file and in its styles; all of them change live, without a new light bake:
 
   ```jsonc
   "skybox": "sky_day01_09_hdr",
-  "sun": { "position": [165, 35],                                   // direction and height, degrees
-           "disc": { "material": "sprites/light_glow02_add_noz", "color": [237, 218, 143], "size": 8,
+  "sun": { "position": [165, 35],                                   // way the light goes and height, degrees
+           "disc": { "material": "sprites/light_glow02_add_noz", "color": [237, 218, 143], "size": 8, "brightness": 0.7,
                      "glare": { "material": "...", "color": [255, 230, 180], "size": 24 } } },
-  "fog": { "color": [223, 216, 173], "start": 512, "end": 20000, "density": 1 }
+  "fog": { "color": [223, 216, 173], "start": 512, "end": 20000, "density": 1, "sky": { "end": 20000 } }
   ```
 
-- **2D sky:** The name of an installed sky (six materials, `skybox/<name>rt` and so on) or one material for all six sides. It replaces the map's `skyname`.
-- **Sun disc:** `disc` is the map's `env_sun`, with its second sprite as `glare`; `false` takes it out, and a map without one gets one. `position` moves the disc and, from 17 on, the light. `disc.position` moves the disc alone, because maps set the two apart: the station's disc stands 25 degrees high and its light comes from 35. Its colour is scaled to full strength when drawn (`sim/env_sun.rs`), so a dark colour does not dim it; `disc.brightness`, 1 by default, does (`HDRColorScale`).
-- **Fog:** the world's and, as `fog.sky`, the 3D skybox's. Without it the horizon of a new sky does not match.
-- **Shadows:** the shadows under moving things follow `position` (`shadow_control`).
-- **How:** `Suns`, fog and shadow settings are read from the entities only at map start (`sim/entities/startup.rs`, `sim/fog.rs`, `sim/shadows.rs`), and the six sky faces and sprites are loaded only then (`host/sky.rs`, `load_map_sprites`). A live swap has to carry changed values of the map's own entities, load the new textures beside the game and put them in with the rest. Core gets that as a general feature, without the word style.
-- **Command:** `map_ext style` prints the map's present sky, sun and fog to start from, as `map_ext wall` does for a building.
-- **Rules:** The state that map logic gave these entities in play (`TurnOff`, a fog change) survives a reload that does not change them.
-- **Limit, until 17:** the light in the map stays as it was compiled, so a night sky over a sunlit street is possible. The console says so when `position` is more than 15 degrees from the light. Reflections keep showing the old sky, since the map's cubemaps are pictures made for it.
-- **Done when:** each key changes live and equals a load; the sun hides behind roofs at its new place; water and monitors show the new sky; taking the style off brings back the map's; the menu's background map is never touched; the cost of a frame does not rise.
+- **2D sky:** the name of an installed sky (six materials, `skybox/<name>rt` and so on), or the path of one material for all six sides.
+- **Sun disc:** `disc` is the map's `env_sun`, with its second sprite as `glare`; `false` takes either out, and a map without a sun gets one from `disc`. `position` moves the disc and, from 17 on, the light. `disc.position` moves the disc alone, because maps set the two apart: the station's disc stands 25 degrees high and its light comes from 35. Its colour is scaled to full strength when drawn, so a dark colour does not dim it; `brightness` does.
+- **Fog:** the world's and, as `fog.sky`, the 3D skybox's. `color2` is what it is looking the other way, as many maps have it; `color` alone is that all round. `false` takes it out.
+- **Shadows** under moving things fall away from `position`. A map that has them steeper than its light keeps that slant, so they stay beside what casts them; none is flatter than 15 degrees. A map without `shadow_control` keeps shadows straight down, and the console says so.
+- **Layers:** the installed map, then its files, then the style, key by key inside `{ }` too; `null` takes a key back to the map's.
+- **Command:** `map_ext style` prints the running map's sky, sun and fog as these keys. Loaded as printed they change nothing.
+- **How:** `ext/outdoors.rs` rewrites the map's own entities, so a load needs nothing more. A live swap carries changed `env_sun`, `env_fog_controller`, `sky_camera`, `shadow_control` and sky name (`host/world_swap/outdoors.rs`); what inputs made of them in play (`TurnOff`, a colour, a fog change) stays where the map says the same as before.
+- **Limits:** the light in the map stays as it was compiled until 17; the console says so when `position` is more than 15 degrees from it. Reflections keep showing the old sky, since the map's cubemaps are pictures made for it. The first sun of a map that had none loads the map again in place, since what hides it is built at load. The far clip distance of a map with fog (`farz`) stays.
 
 ### 17. Sunlight of a map file: the whole map relit
 
@@ -296,7 +295,7 @@ The ultimate goal of styles is time travel: one map at any time of day, in any w
 - **Commands:** `map_ext reload summer cloudy night_moon`, `map_ext reload winter clear morning`.
 - **What fits already:** a style says only what differs from the top level (15), so several can be laid over each other.
 - **Proposed, not decided:** a `kind` on each style, so that `map_ext reload winter` changes the season alone; an entry for a combination such as `cloudy night_moon`, since weather and time both choose the sky; an order for whatever else two kinds both set.
-- **Needs first:** 16 (sky, sun disc, fog) and 17 (the light). Also missing: models swapped by style, for bare or snowy trees, and rain and snow (`func_precipitation`), which the game does not have yet.
+- **Needs first:** 17 (the light); the sky, sun disc and fog are there (16). Also missing: models swapped by style, for bare or snowy trees, and rain and snow (`func_precipitation`), which the game does not have yet.
 - **Cost:** a light bake for each pair of weather and time that is used, kept on disk (D5). A season adds one only where its materials hand on other light.
 
 ## Decisions (owner, 2026-12-22)

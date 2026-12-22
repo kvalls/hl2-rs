@@ -8,6 +8,7 @@ use crate::{
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+#[derive(Debug)]
 struct Sun {
     id: usize,
     on: bool,
@@ -18,7 +19,7 @@ struct Sun {
     outer: f32,
     materials: [String; 2],
 }
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Suns(Vec<Sun>);
 
 fn direction(world: &World, e: &Entity) -> Vec3 {
@@ -70,33 +71,60 @@ pub struct View<'a> {
     pub refresh: bool,
 }
 
+impl Sun {
+    fn new(world: &World, id: usize, e: &Entity) -> Self {
+        let size = number(e, "size", 16.).clamp(0., 255.);
+        let outer = number(e, "overlaysize", -1.);
+        Self {
+            id,
+            on: true,
+            direction: direction(world, e),
+            disc: normalize(e.get("rendercolor").and_then(color).unwrap_or_default()),
+            glare: e
+                .get("overlaycolor")
+                .and_then(color)
+                .filter(|c| *c != Vec3::ZERO),
+            size,
+            outer: if outer < 0. { size } else { outer.min(255.) },
+            materials: materials(e).map(|name| variant(e).material_key(&name)),
+        }
+    }
+}
+
 impl Suns {
     pub fn new(world: &World) -> Self {
-        Self(
-            world
-                .entities
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.class() == "env_sun")
-                .map(|(id, e)| {
-                    let size = number(e, "size", 16.).clamp(0., 255.);
-                    let outer = number(e, "overlaysize", -1.);
-                    Sun {
-                        id,
-                        on: true,
-                        direction: direction(world, e),
-                        disc: normalize(e.get("rendercolor").and_then(color).unwrap_or_default()),
-                        glare: e
-                            .get("overlaycolor")
-                            .and_then(color)
-                            .filter(|c| *c != Vec3::ZERO),
-                        size,
-                        outer: if outer < 0. { size } else { outer.min(255.) },
-                        materials: materials(e).map(|name| variant(e).material_key(&name)),
-                    }
-                })
-                .collect(),
-        )
+        let mut suns = Self::default();
+        (0..world.entities.len()).for_each(|id| suns.spawn_one(world, id));
+        suns
+    }
+    /// Takes in entity `id` if it is a sun.
+    pub fn spawn_one(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        if e.class() == "env_sun" {
+            self.0.push(Sun::new(world, id, e));
+        }
+    }
+    pub fn remove(&mut self, id: usize) {
+        self.0.retain(|sun| sun.id != id);
+    }
+    /// Takes over what entity `id`, a sun, says otherwise than `before`. It stays on or off, and
+    /// the colour an input gave it, if its own is the same.
+    pub fn follow(&mut self, world: &World, id: usize, before: &Entity) {
+        let Some(sun) = self.0.iter_mut().find(|sun| sun.id == id) else {
+            return;
+        };
+        let (old, new) = (
+            Sun::new(world, id, before),
+            Sun::new(world, id, &world.entities[id]),
+        );
+        *sun = Sun {
+            on: sun.on,
+            disc: match old.disc == new.disc {
+                true => sun.disc,
+                false => new.disc,
+            },
+            ..new
+        };
     }
     pub fn input(&mut self, id: usize, input: &str, param: &str) -> bool {
         let Some(s) = self.0.iter_mut().find(|s| s.id == id) else {
@@ -244,4 +272,42 @@ fn disc_and_glare_follow_sky_facing_and_inputs() {
     scene.suns.input(0, "turnon", "");
     scene.suns.input(0, "setcolor", "0 60 0");
     assert_eq!(draw(&scene, Vec3::X, true)[1].color, [0, 191, 0, 255]);
+}
+
+#[test]
+fn a_changed_sun_keeps_what_inputs_made_of_it() {
+    let sun = |pairs: &[(&str, &str)]| Entity {
+        properties: [("classname", "env_sun"), ("use_angles", "1")]
+            .iter()
+            .chain(pairs)
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect(),
+    };
+    let mut world = World {
+        entities: vec![
+            sun(&[("angles", "0 180 0"), ("rendercolor", "9 0 0")]),
+            Entity {
+                properties: vec![("classname".into(), "info_target".into())],
+            },
+        ],
+        ..Default::default()
+    };
+    let mut suns = Suns::new(&world);
+    suns.input(0, "turnoff", "");
+    suns.input(0, "setcolor", "0 9 0");
+    let moved = sun(&[("angles", "-90 180 0"), ("rendercolor", "9 0 0")]);
+    let before = std::mem::replace(&mut world.entities[0], moved);
+    suns.follow(&world, 0, &before);
+    assert!(suns.0[0].direction.abs_diff_eq(Vec3::Z, 1e-5));
+    assert!(!suns.0[0].on && suns.0[0].disc == Vec3::Y);
+    let blue = sun(&[("angles", "-90 180 0"), ("rendercolor", "0 0 9")]);
+    let before = std::mem::replace(&mut world.entities[0], blue);
+    suns.follow(&world, 0, &before);
+    assert!(!suns.0[0].on && suns.0[0].disc == Vec3::Z);
+    world.entities.push(sun(&[]));
+    suns.spawn_one(&world, 1);
+    suns.spawn_one(&world, 2);
+    suns.remove(0);
+    let left: Vec<usize> = suns.0.iter().map(|sun| sun.id).collect();
+    assert_eq!(left, [2]);
 }

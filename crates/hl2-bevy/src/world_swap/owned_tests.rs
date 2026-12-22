@@ -26,6 +26,8 @@ const WITHOUT_DOOR: usize = 3;
 /// that takes that entity out.
 const PAINTED: usize = 4;
 const WITHOUT_BRUSH: usize = 5;
+/// The version with another sky, sun and fog, and shadows that fall elsewhere.
+const OUTDOORS: usize = 6;
 const PAINT: &str = "brick/brickwall031b";
 
 /// An extension with a little of everything, in one of its versions.
@@ -116,6 +118,24 @@ impl WorldExtension for Fake {
         if version == WITHOUT_BRUSH {
             let (own, _) = shown_brush(world);
             world.entities[own].properties = vec![("classname".into(), "info_null".into())];
+            return 1;
+        }
+        if version == OUTDOORS {
+            for (class, key, value) in [
+                ("worldspawn", "skyname", "sky_day03_06"),
+                ("env_sun", "pitch", "-60"),
+                ("env_sun", "size", "20"),
+                ("env_fog_controller", "fogend", "3000"),
+                ("sky_camera", "fogcolor", "10 20 30"),
+                ("shadow_control", "angles", "80 20 0"),
+            ] {
+                let own = world.entities.iter_mut().find(|e| e.class() == class);
+                let own = &mut own.unwrap().properties;
+                own.iter_mut().find(|(k, _)| k == key).unwrap().1 = value.into();
+            }
+            let sun = [("classname", "env_sun"), ("use_angles", "1")];
+            Self::entity(world, &sun, 0.);
+            Self::entity(world, &[("classname", "env_fog_controller")], 0.);
             return 1;
         }
         // Both versions make the first change, each its own second one.
@@ -227,6 +247,7 @@ impl Live {
             lost: self.game.scene.killed().collect(),
             root_lod: video.root_lod(),
             quality: (video.picmip(), video.hdr.is_hdr(), true),
+            sun: true,
             known: self.known.keys().cloned().collect(),
             waves: Default::default(),
             audio: Default::default(),
@@ -238,6 +259,7 @@ impl Live {
         let started = std::time::Instant::now();
         let swap = (self.game).install_swap(&mut new, &mut self.extended, &mut self.physics);
         let (swapped, _) = swap.unwrap();
+        new.outdoors.tell(&mut self.game);
         let retuned = new.retuned.keys().map(|name| (name.clone(), true));
         self.game.follow_reflections(retuned.collect());
         self.known.append(&mut new.retuned);
@@ -477,4 +499,49 @@ fn water_is_told_when_its_material_is_read_late() {
     let late = |name| crate::runtime_materials::load(&vfs, name, (0, false, false)).material;
     assert!(late("nature/water_canals03").water.is_some());
     assert!(late("brick/brickwall031b").water.is_none());
+}
+
+/// The sky, sun, fog and shadows of a changed map are what a load gives, and go again.
+#[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn the_outdoors_change_without_a_load() {
+    let root = source_assets::install::discover().unwrap();
+    let [mut live, other, whole] = std::thread::scope(|scope| {
+        let loads = [0, OUTDOORS, 0].map(|v| {
+            let root = &root;
+            scope.spawn(move || Live::new(loaded(root, v), v))
+        });
+        loads.map(|l| l.join().unwrap())
+    });
+    let base = live.game.world.lightmaps.len();
+    // Entities that came with the map have other places than those that come late.
+    let suns = |l: &Live| {
+        let suns = format!("{:?}", l.game.scene.suns);
+        let own = suns
+            .split("Sun { ")
+            .map(|s| s.split_once(',').map(|(_, own)| own.to_owned()));
+        own.collect::<Vec<_>>()
+    };
+    let fog = |l: &Live| {
+        let fog = &l.game.scene.fog;
+        let samples = (fog.world_sample(Vec3::X, 0.), fog.sky_sample(Vec3::X));
+        (fog.controllers.len(), samples)
+    };
+    let shadows = |l: &Live| hl2_simulation::shadows::ShadowControl::from_world(&l.game.world);
+    let same = |a: &Live, b: &Live| {
+        a.check(b, base);
+        assert_eq!((suns(a), fog(a), shadows(a)), (suns(b), fog(b), shadows(b)));
+    };
+    assert_ne!(
+        (suns(&whole), shadows(&whole)),
+        (suns(&other), shadows(&other))
+    );
+    assert_ne!(fog(&whole), fog(&other));
+    for _ in 0..2 {
+        assert_eq!(live.swap(OUTDOORS).entities, [2, 0, 0]);
+        same(&live, &other);
+        assert_eq!(live.swap(OUTDOORS).entities, [0, 0, 2]);
+        assert_eq!(live.swap(0).entities, [0, 2, 0]);
+        same(&live, &whole);
+    }
 }

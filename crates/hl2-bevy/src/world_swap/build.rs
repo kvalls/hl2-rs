@@ -1,6 +1,7 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
 use super::entities::{Added, Lineup, line_up, live_class, refused};
+use super::outdoors::{self, Outdoors};
 use super::triangles::Triangles;
 use crate::assets::{
     DecalLayer,
@@ -43,6 +44,8 @@ pub(super) struct Input {
     pub(super) lost: BTreeSet<usize>,
     pub(super) root_lod: usize,
     pub(super) quality: (i32, bool, bool),
+    /// Whether the map was loaded with a sun: what hides one is only read then.
+    pub(super) sun: bool,
     /// Materials already in.
     pub(super) known: BTreeSet<String>,
     pub(super) waves: BTreeSet<String>,
@@ -84,6 +87,8 @@ pub(crate) struct Prepared {
     pub(crate) returning: Vec<(usize, Added)>,
     /// The map's own brush models that show other materials, with those of their surfaces.
     pub(crate) repainted: Repainted,
+    /// The map's own sky, sun, fog and shadows.
+    pub(crate) outdoors: Outdoors,
     /// How the materials reflect whose strength changed.
     pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
@@ -205,6 +210,8 @@ pub(crate) type Repainted = BTreeMap<usize, Vec<String>>;
 struct OwnChanges {
     emptied: Vec<usize>,
     returning: Vec<usize>,
+    /// Those that say otherwise and stay (`outdoors`).
+    changed: Vec<usize>,
     repainted: Repainted,
 }
 
@@ -225,6 +232,10 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
         .filter(|(_, (a, b))| a.properties != b.properties && !(loaded(a) && loaded(b)));
     let mut own = OwnChanges::default();
     for (id, (before, after)) in changed {
+        if outdoors::follows(before, after) {
+            own.changed.push(id);
+            continue;
+        }
         // It removes itself as it spawns (Source SDK `game/server/subs.cpp`, `CNullEntity`).
         let whole = match (before.class(), after.class()) {
             (_, "info_null") => {
@@ -412,6 +423,9 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     if let Some(why) = refused(&new.entities, &lineup) {
         bail!("{why}");
     }
+    let come = std::iter::zip(&new.entities, &lineup.kept);
+    let come = come.filter(|(_, kept)| kept.is_none()).map(|(e, _)| e);
+    let outdoors = Outdoors::read(input, &new.world, &own.changed, come)?;
     let before = old.entities.iter().map(|e| e.entity.class().to_owned());
     let before = before.collect();
     // Only its faces are compared from here on.
@@ -450,6 +464,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         emptied: own.emptied,
         returning,
         repainted: own.repainted,
+        outdoors,
         retuned,
         props,
         materials,

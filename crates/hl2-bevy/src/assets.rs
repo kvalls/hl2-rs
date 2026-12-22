@@ -312,7 +312,7 @@ pub(super) struct Definition {
 }
 
 /// The 2D sky; an LDR frame (below `mat_hdr_level` 2) keeps only the plain faces.
-fn load_sky(
+pub(crate) fn load_sky(
     vfs: &Vfs,
     world: &World,
     hdr: bool,

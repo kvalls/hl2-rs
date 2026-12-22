@@ -1,7 +1,7 @@
 //! Entities that come and go after the map loaded because the map's own content changed (an
 //! editor's new version of it), as opposed to ones the game creates.
 use super::Scene;
-use modkit_core::World;
+use modkit_core::{Entity, World};
 
 impl Scene {
     /// Removes entity `id` and its children now, as their `Kill` input would on the next tick.
@@ -42,11 +42,24 @@ impl Scene {
         self.follow_parent(world, id);
     }
 
+    /// Has the sun or fog of entity `id` take over what the map says of it now and did not
+    /// `before`; what inputs made of the rest stays.
+    pub fn follow_outdoors(&mut self, world: &World, id: usize, before: &Entity) {
+        self.suns.follow(world, id, before);
+        self.fog.follow(world, id, before);
+    }
+
     /// After `removed` entities went and `added` ones were spawned (`spawn_entity`), gives the
     /// new ones what the map's start gives its own: parents, lights and ladders. A
     /// child of a parent that stayed takes its place on it as it stands now (an open window).
     pub fn follow_map_entities(&mut self, world: &World, removed: &[usize], added: &[usize]) {
+        for &id in removed {
+            self.suns.remove(id);
+            self.fog.remove(id);
+        }
         for &id in added {
+            self.suns.spawn_one(world, id);
+            self.fog.spawn_one(world, id);
             self.setup_parent_for(world, id);
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);

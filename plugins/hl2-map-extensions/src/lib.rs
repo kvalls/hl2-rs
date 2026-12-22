@@ -50,6 +50,9 @@ mod lower_tests;
 mod measure;
 #[cfg(test)]
 mod opening_tests;
+mod outdoors;
+#[cfg(test)]
+mod outdoors_tests;
 mod overlays;
 mod partitions;
 mod placed;
@@ -519,6 +522,9 @@ impl Library {
         let on = (game, map);
         applied.edits += self.reflect(on, world, &installed);
         applied.edits += self.materials(game, map).dress(world);
+        let (outdoors, notes) = self.outdoors(game, map).apply(world);
+        applied.edits += outdoors;
+        applied.problems.extend(notes);
         applied
     }
 }

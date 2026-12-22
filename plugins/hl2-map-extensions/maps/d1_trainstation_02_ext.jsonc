@@ -648,10 +648,18 @@
                             The new one may have a look, { "base": "b/material", "tint": [255, 220, 180] }; one without keeps
                             the look of the old. The variants a map has of a material for reflections go with it, unless
                             they are named themselves (maps/<map>/...). Baked light stays that of the old material
+    "skybox"                the map's; "sky_day01_09_hdr", an installed 2D sky, or "a/material" for all six sides
+    "sun"                   the map's; false inside takes a part out. "map_ext style" prints this and the two beside it
+      "position"            [yaw the light goes to, height], degrees: moves the disc and the shadows of moving things. The
+                            light in the map stays as it is
+      "disc"                false or { "material": "a/sprite", "color": [r, g, b], "size", "brightness": 1, "position":
+                            that of the sun, "glare": false or { "material", "color", "size" } }
+    "fog"                   the map's; false or { "color": [r, g, b], "color2": none, seen looking the other way, "start",
+                            "end", "density": 0 to 1, "sky": the same keys for the 3D skybox }
     "styles"                [{ "style": "night", ... }]: other looks of the map. "map_ext reload night" shows one,
                             "map_ext reload" the file as it is without one. Each has
       "style"               required; its name
-      "materials", "reflections"
+      "materials", "reflections", "skybox", "sun", "fog"
                             as above; only what differs, and null takes a key back to the installed map
       "buildings", "descriptors", "circuits", "brushes", "remove_static_props"
                             as in the file: added after its own, and gone with the style

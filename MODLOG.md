@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-22 — Sky, sun disc and fog of a map file
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6.
+- Changed — Map files and their styles take `skybox`, `sun` and `fog`
+  (map extension task 16); `map_ext style` prints the running map's. Core:
+  a live swap carries changed `env_sun`, `env_fog_controller`,
+  `sky_camera`, `shadow_control` and sky name of a map, keeping what inputs
+  made of them, and a `skymaterial` key of `worldspawn` puts one material on
+  all six sides of the sky. Fixed: shadows of things at rest are laid again
+  when the surfaces under them change live; before, they waited for the
+  thing to move.
+- Why — Owner request: other times of day and weather for a map.
+- Tested how — macOS, Apple M1 Pro. Unit tests in source-assets,
+  hl2-simulation, hl2-bevy and the plugin; on the owned d1_trainstation_02
+  a live change and its return compared with loads; pictures from the
+  packaged game of an evening, a moved sun, no disc, one black material,
+  the way back, a barrel's shadow, and fog and sky on d2_coast_03; frame
+  time with and without (docs/performance.md). A review by separate agents
+  found five things, all fixed: two-colour fog and shadows were not printed
+  as they are, a low sun cast shadows upward, a map without shadow settings
+  got no word of it, and the one-material sky changed the retail lookup.
+- Result — All pass. Full validation passed before the commit.
+- Still broken or not tested — The light in the map does not follow the sun
+  (task 17). Windows, monitors, interactive play and saved games
+  **not tested**.
+- Next — Brush and model buttons (docs/retail-differences.md).
+
 ## 2026-12-22 — Persistent `map_ext enabled [0|1]` setting
 
 - Agent/model — Codex (GPT-6 family, exact model id not recorded) drafted the

@@ -5,6 +5,7 @@
 
 mod build;
 mod entities;
+mod outdoors;
 mod triangles;
 
 pub(crate) use build::{NewFaces, Prepared};
@@ -73,7 +74,7 @@ pub(crate) struct Host<'w> {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct Drawing<'w> {
+pub(crate) struct Drawing<'w, 's> {
     cache: Option<ResMut<'w, ModelCache>>,
     textures: Option<ResMut<'w, WorldMaterials>>,
     pages: Option<ResMut<'w, LightmapPages>>,
@@ -82,6 +83,7 @@ pub(crate) struct Drawing<'w> {
     images: ResMut<'w, Assets<Image>>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<SourceMaterial>>,
+    outdoors: outdoors::Drawn<'w, 's>,
 }
 
 /// Starts the swap asked for and installs the one that is ready.
@@ -147,6 +149,7 @@ fn start(
             false => Default::default(),
         },
         root_lod: video.root_lod(),
+        sun: drawing.effects.sun_depth.is_ready() && host.game.impacts.finds_sky(&host.game.world),
         quality: (video.picmip(), video.hdr.is_hdr(), compressed),
         known: cache.definitions.keys().cloned().collect(),
         waves: host
@@ -178,6 +181,7 @@ fn install(
         images,
         meshes,
         materials,
+        outdoors,
     } = drawing
     else {
         return Err("the map is not drawn yet".into());
@@ -202,6 +206,8 @@ fn install(
     let retuned = retune(cache, &new.retuned);
     swapped.reflections = retuned.len();
     game.follow_reflections(retuned);
+    let assets = (&mut **images, &mut **meshes, &mut **materials);
+    swapped.outdoors = std::mem::take(&mut new.outdoors).install(game, effects, outdoors, assets);
     pages.append(&game.world.lightmaps[first_page..], images);
     pages.forget(&follow.unused_pages);
     for (index, layer) in follow.layers {
