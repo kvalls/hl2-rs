@@ -8,10 +8,17 @@
 //! (int)(time x 10) modulo the string's length, worth (letter - 'a') x 22 of 264 ('m' is 1,
 //! 'z' 25/12); a style without a string is worth 256. Only styles a face uses animate here, so
 //! the generation (the host's cue to recompose lightmaps) moves only for light that is seen.
+//!
+//! The engine's limit is only that of the map format: content added to a map may number its styles
+//! from 64 up, as many as it needs, each switched by its named lights like any other.
 use std::collections::BTreeMap;
 
-/// Styles the engine keeps (MAX_LIGHTSTYLES).
+/// Styles the engine keeps (MAX_LIGHTSTYLES); there are more once something uses them.
 const STYLES: usize = 64;
+/// The first style a named light can switch.
+const SWITCHABLE: usize = 32;
+/// What a style without a string is worth.
+const UNSET: f32 = 256. / 264.;
 /// SF_LIGHT_START_OFF.
 const START_OFF: u32 = 1;
 /// CLight::FadeThink's interval.
@@ -45,10 +52,16 @@ fn default_string(style: usize) -> &'static str {
 fn string_value(string: &str, frame: i64) -> f32 {
     let letters = string.as_bytes();
     if letters.is_empty() {
-        return 256. / 264.;
+        return UNSET;
     }
     let letter = letters[frame.rem_euclid(letters.len() as i64) as usize];
     ((f32::from(letter) - f32::from(b'a')) * 22. / 264.).max(0.)
+}
+
+/// The number of a style that a named light switches, if it is one.
+fn switchable(style: i32) -> Option<usize> {
+    let style = usize::from(u16::try_from(style).ok()?);
+    (style >= SWITCHABLE).then_some(style)
 }
 
 /// CLight::InputFadeToPattern's think: the letter shown and the one it walks to.
@@ -71,9 +84,9 @@ struct Light {
 #[derive(Clone, Debug)]
 pub struct LightStyles {
     strings: Vec<String>,
-    values: [f32; STYLES],
+    values: Vec<f32>,
     /// Styles a lightmap face uses: only these animate.
-    used: [bool; STYLES],
+    used: Vec<bool>,
     /// The animation frame the values were taken at.
     frame: i64,
     /// Bumped whenever a used style's value changes, for the host's lightmap recomposition.
@@ -91,14 +104,11 @@ impl Default for LightStyles {
             })
             .map(str::to_owned)
             .collect();
-        let mut values = [0.; STYLES];
-        for (value, string) in values.iter_mut().zip(&strings) {
-            *value = string_value(string, 0);
-        }
+        let values = strings.iter().map(|s| string_value(s, 0)).collect();
         Self {
             strings,
             values,
-            used: [false; STYLES],
+            used: vec![false; STYLES],
             frame: 0,
             generation: 0,
             lights: BTreeMap::new(),
@@ -108,21 +118,42 @@ impl Default for LightStyles {
 
 impl LightStyles {
     /// The current scale of `style`.
-    pub fn value(&self, style: u8) -> f32 {
-        self.values.get(usize::from(style)).copied().unwrap_or(1.)
+    pub fn value(&self, style: u16) -> f32 {
+        let known = self.values.get(usize::from(style));
+        known.copied().unwrap_or(UNSET)
+    }
+
+    /// The current scale of every style known, by number.
+    pub fn values(&self) -> &[f32] {
+        &self.values
     }
 
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Marks the styles lightmap faces use.
-    pub fn use_styles(&mut self, styles: impl IntoIterator<Item = u8>) {
-        for style in styles {
-            if let Some(used) = self.used.get_mut(usize::from(style)) {
-                *used = true;
+    /// Takes `styles` for the ones lightmap faces use, in place of those before.
+    pub fn use_styles(&mut self, styles: impl IntoIterator<Item = u16>) {
+        let before = std::mem::take(&mut self.used);
+        self.used = vec![false; before.len()];
+        for style in styles.into_iter().map(usize::from) {
+            self.know(style);
+            self.used[style] = true;
+        }
+        for style in 0..self.used.len() {
+            // It did not animate until now.
+            if self.used[style] && before.get(style) != Some(&true) {
+                self.refresh(style);
             }
         }
+    }
+
+    /// Makes room for `style`, without a string if it is new.
+    fn know(&mut self, style: usize) {
+        let count = self.strings.len().max(style + 1);
+        self.strings.resize(count, String::new());
+        self.values.resize(count, UNSET);
+        self.used.resize(count, false);
     }
 
     fn refresh(&mut self, style: usize) {
@@ -149,7 +180,7 @@ impl LightStyles {
             return;
         }
         self.frame = frame;
-        for style in 0..STYLES {
+        for style in 0..self.used.len() {
             if self.used[style] && self.strings[style].len() > 1 {
                 self.refresh(style);
             }
@@ -186,12 +217,10 @@ impl LightStyles {
     /// CLight::Spawn of entity `id` with its `style`, `pattern`, `defaultstyle` and spawnflags;
     /// lights below style 32 have no switchable style.
     pub fn spawn(&mut self, id: usize, style: i32, pattern: &str, preset: i32, spawnflags: u32) {
-        let Some(style) = usize::try_from(style)
-            .ok()
-            .filter(|s| (32..STYLES).contains(s))
-        else {
+        let Some(style) = switchable(style) else {
             return;
         };
+        self.know(style);
         let pattern = match usize::try_from(preset) {
             Ok(preset) if pattern.is_empty() && preset > 0 => default_string(preset),
             _ => pattern,
@@ -213,6 +242,22 @@ impl LightStyles {
             },
         );
         self.set(style, &string);
+    }
+
+    /// Whether another light has `style` already; `id` then follows it as it is now, on or off.
+    pub(crate) fn join(&mut self, id: usize, style: i32) -> bool {
+        let style = switchable(style);
+        let other = self.lights.values().find(|l| Some(l.style) == style);
+        let Some(other) = other.cloned() else {
+            return false;
+        };
+        self.lights.insert(id, other);
+        true
+    }
+
+    /// Forgets a light that is gone; its style stays as it was left.
+    pub(crate) fn remove(&mut self, id: usize) {
+        self.lights.remove(&id);
     }
 
     /// TurnOn (`Some(true)`), TurnOff (`Some(false)`) or Toggle (`None`).
@@ -286,6 +331,41 @@ mod tests {
         let unchanged = styles.generation();
         styles.switch(9, Some(false));
         assert_eq!(styles.generation(), unchanged);
+    }
+
+    #[test]
+    fn styles_past_the_engines_are_switched_as_the_others() {
+        let mut styles = LightStyles::default();
+        styles.use_styles([64, 700]);
+        styles.spawn(1, 700, "", 0, START_OFF);
+        styles.spawn(2, 64, "", 0, 0);
+        assert_eq!((styles.value(64), styles.value(700)), (1., 0.));
+        let before = styles.generation();
+        styles.switch(1, Some(true));
+        assert_eq!(styles.value(700), 1.);
+        assert!(styles.generation() > before);
+        assert_eq!(styles.values().len(), 701);
+        // A light that joins a style is on or off as that is.
+        styles.switch(2, Some(false));
+        assert!(styles.join(3, 64));
+        assert!(!styles.join(4, 65));
+        styles.switch(3, None);
+        assert_eq!(styles.value(64), 1.);
+        // Other faces than before: an unused style no longer counts.
+        styles.use_styles([700]);
+        let before = styles.generation();
+        styles.switch(3, Some(false));
+        assert_eq!((styles.value(64), styles.generation()), (0., before));
+    }
+
+    #[test]
+    fn a_style_that_comes_into_use_shows_its_present_letter() {
+        let mut styles = LightStyles::default();
+        styles.spawn(1, 40, "ma", 0, 0);
+        styles.animate(0.1);
+        assert_eq!(styles.value(40), 1.);
+        styles.use_styles([40]);
+        assert_eq!(styles.value(40), 0.);
     }
 
     #[test]

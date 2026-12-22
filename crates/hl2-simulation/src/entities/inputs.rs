@@ -152,7 +152,7 @@ fn motion(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-pub(super) use lights::spawn_lights;
+pub(super) use lights::{follow_lights, spawn_lights};
 
 /// The handler of `class`'s own inputs, if it has any.
 pub(super) fn handler(class: &str) -> Option<Handler> {

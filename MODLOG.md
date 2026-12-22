@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-22 — Live map swaps carry switchable light layers
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`).
+- Changed — A swap of the running map's content takes over
+  `World::lightmap_styles`, renumbers their pages, counts a page whose
+  layers alone differ as changed and composes new pages at the present
+  style values in the same frame. A named `light` that a swap brings is
+  switched with its style and starts as the light it replaces or joins.
+  `logic_relay` can come and go with a swap. A light style is a `u16`,
+  and `LightStyles` grows with the highest one in use; styles 0 to 63
+  behave as before. `Scene::deliver_now` gives an entity an input at
+  once, for changes of the map made while play is paused.
+- Why — A map extension's switchable lamps (next entry) need layers of
+  their own that survive live edits. More than the file format's 32
+  switchable styles is the owner's decision.
+- Tested how — Unit tests for late lights, growing styles, page
+  renumbering and the composition of new pages; the three installed-map
+  checks of swaps; strict Clippy. macOS, Apple M1 Pro.
+- Result — Passed. Nothing runs while no style changes.
+- Still broken or not tested — Windows **not tested**.
+- Next — Lamp circuits in the map extensions plugin.
+
 ## 2026-12-22 — Handles on map extension doors and windows
 
 - Agent/model — Codex, GPT-6 family (exact id not recorded).

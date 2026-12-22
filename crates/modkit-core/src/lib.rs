@@ -552,7 +552,9 @@ pub struct Lightmap {
     #[serde(default)]
     pub bump: Option<Box<[Vec<u16>; 3]>>,
 }
-pub type StyleSamples = Vec<(u8, Vec<[f32; 3]>)>;
+/// Light samples by the style that scales them. A compiled map numbers its styles below 64 and has at most four on a face. What an extension
+/// adds may use any number, and as many on a face as it needs.
+pub type StyleSamples = Vec<(u16, Vec<[f32; 3]>)>;
 /// A face's atlas rectangle lit by more than style 0: each style's linear samples (row-major,
 /// width x height), summed times the style's value.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

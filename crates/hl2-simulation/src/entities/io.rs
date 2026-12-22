@@ -81,6 +81,22 @@ impl Scene {
         });
     }
 
+    /// Has an entity take an input at once, before any that wait in the queue: what a change of
+    /// the map itself brings about, which is there while play is paused too.
+    pub fn deliver_now(&mut self, world: &World, id: usize, input: &str) {
+        let pending = Pending {
+            due: self.time,
+            sequence: self.sequence,
+            target: format!("#{id}"),
+            input: input.into(),
+            parameter: String::new(),
+            caller: id,
+            activator: usize::MAX,
+            opener: None,
+        };
+        self.deliver(world, id, &pending, Vec3::ZERO);
+    }
+
     /// Console input uses the normal deferred I/O queue and target-name matching.
     pub fn send_named(&mut self, target: &str, input: &str, parameter: &str, delay: f64) -> bool {
         if target.is_empty()

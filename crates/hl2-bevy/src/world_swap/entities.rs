@@ -14,6 +14,7 @@ const LIVE: &[&str] = &[
     "info_ladder_dismount",
     "light",
     "light_dynamic",
+    "logic_relay",
     "prop_door_rotating",
     "prop_dynamic",
     "prop_dynamic_override",

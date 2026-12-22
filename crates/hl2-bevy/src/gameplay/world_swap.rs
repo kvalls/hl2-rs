@@ -345,6 +345,7 @@ fn take_world_data(world: &mut World, new: &mut World) {
     world.provenance = std::mem::take(&mut new.provenance);
     world.opened = std::mem::take(&mut new.opened);
     world.bare = std::mem::take(&mut new.bare);
+    world.lightmap_styles = std::mem::take(&mut new.lightmap_styles);
     world.reflections = std::mem::take(&mut new.reflections);
     let props = std::mem::take(&mut new.material_surfaceprops);
     world.material_surfaceprops.extend(props);

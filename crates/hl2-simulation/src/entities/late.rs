@@ -43,7 +43,7 @@ impl Scene {
     }
 
     /// After `removed` entities went and `added` ones were spawned (`spawn_entity`), gives the
-    /// new ones what the map's start gives its own: parents, dynamic lights and ladders. A
+    /// new ones what the map's start gives its own: parents, lights and ladders. A
     /// child of a parent that stayed takes its place on it as it stands now (an open window).
     pub fn follow_map_entities(&mut self, world: &World, removed: &[usize], added: &[usize]) {
         for &id in added {
@@ -51,6 +51,7 @@ impl Scene {
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
         }
+        super::inputs::follow_lights(self, world, (removed, added));
         let ladder = |id: &usize| {
             matches!(
                 world.entities[*id].class(),
@@ -140,5 +141,64 @@ mod tests {
         assert!(scene.dynamic_lights.input(added[2], "turnoff"));
         let ladders = &mut scene.trains.player_ladders;
         assert_eq!(ladders.lines(), [(3, false), (added[3], true)]);
+    }
+
+    /// A relay and the lights of one style: a light that joins others is as they are, and one
+    /// alone starts as its map says.
+    #[test]
+    fn a_light_that_comes_late_is_switched_with_its_style() {
+        use modkit_core::StyledLightmap;
+        let light = |style: &str, flags: &str| {
+            entity(&[
+                ("classname", "light"),
+                ("targetname", "lamp"),
+                ("style", style),
+                ("spawnflags", flags),
+            ])
+        };
+        let lit = |styles: &[u16]| StyledLightmap {
+            styles: styles.iter().map(|s| (*s, Vec::new())).collect(),
+            ..Default::default()
+        };
+        let mut world = World {
+            entities: vec![light("64", "0")],
+            lightmap_styles: vec![lit(&[64])],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        scene.lightstyles.switch(0, Some(false));
+        let relay = entity(&[
+            ("classname", "logic_relay"),
+            ("targetname", "all_on"),
+            ("OnTrigger", "lamp,TurnOn,,0,-1"),
+        ]);
+        world.lightmap_styles = vec![lit(&[64, 65])];
+        let added = [light("64", "0"), light("65", "0"), light("66", "1"), relay];
+        let added = added.map(|e| scene.spawn_entity(&mut world, e));
+        scene.remove_now(0);
+        scene.follow_map_entities(&world, &[0], &added[1..]);
+        assert!(scene.lightstyles.join(99, 65) && !scene.lightstyles.join(99, 64));
+        let values = |scene: &Scene| [64, 65, 66].map(|s| scene.lightstyles.value(s));
+        assert_eq!(values(&scene), [0., 1., 0.]);
+        scene.follow_map_entities(&world, &[], &added[..1]);
+        assert_eq!(values(&scene), [1., 1., 0.], "alone on its style now");
+        scene.lightstyles.switch(added[0], Some(false));
+        let more = scene.spawn_entity(&mut world, light("64", "0"));
+        scene.follow_map_entities(&world, &[], &[more]);
+        assert_eq!(values(&scene), [0., 1., 0.], "as the other one");
+        let next = scene.spawn_entity(&mut world, light("64", "0"));
+        scene.follow_map_entities(&world, &[added[0], more], &[next]);
+        assert_eq!(values(&scene), [0., 1., 0.], "as those it replaces");
+        let generation = scene.lightstyles.generation();
+        scene.send_named("all_on", "Trigger", "", 0.);
+        for _ in 0..3 {
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+        assert_eq!(values(&scene), [1.; 3]);
+        assert!(scene.lightstyles.generation() > generation);
+        // Not in the queue, which waits while play is paused.
+        scene.send_named("lamp", "TurnOn", "", 0.);
+        scene.deliver_now(&world, next, "TurnOff");
+        assert_eq!(values(&scene), [0., 1., 1.]);
     }
 }

@@ -220,14 +220,14 @@ pub fn styled_faces(
             let base = offset + k * block;
             let samples = bytes(data, base, texels * 4)?;
             layers.push((
-                style,
+                u16::from(style),
                 samples.as_chunks::<4>().0.iter().map(decode).collect(),
             ));
             if bumped {
                 for (b, bump) in bump_layers.iter_mut().enumerate() {
                     let b_samples = bytes(data, base + (b + 1) * texels * 4, texels * 4)?;
                     bump.push((
-                        style,
+                        u16::from(style),
                         b_samples.as_chunks::<4>().0.iter().map(decode).collect(),
                     ));
                 }
@@ -252,7 +252,7 @@ pub fn compose_styles(
     lightmap: &mut Lightmap,
     page: usize,
     faces: &[StyledLightmap],
-    value: impl Fn(u8) -> f32,
+    value: impl Fn(u16) -> f32,
 ) {
     let size = usize::from(lightmap.width);
     for face in faces.iter().filter(|f| f.page == page) {
@@ -273,8 +273,8 @@ pub fn compose_styles(
 fn compose_rect(
     width: usize,
     height: usize,
-    styles: &[(u8, Vec<[f32; 3]>)],
-    value: &impl Fn(u8) -> f32,
+    styles: &[(u16, Vec<[f32; 3]>)],
+    value: &impl Fn(u16) -> f32,
 ) -> Vec<u16> {
     let size = width + 2;
     let mut rgba = vec![ONE; size * (height + 2) * 4];
@@ -285,7 +285,7 @@ fn compose_rect(
 
 /// One styled face composed as [`compose_styles`] would, with its one-texel border: rows of
 /// `width + 2` RGBA16F texels that belong at (`x - 1`, `y - 1`) of its page.
-pub fn compose_face(face: &StyledLightmap, value: impl Fn(u8) -> f32) -> Vec<u16> {
+pub fn compose_face(face: &StyledLightmap, value: impl Fn(u16) -> f32) -> Vec<u16> {
     compose_rect(face.width, face.height, &face.styles, &value)
 }
 
@@ -293,7 +293,7 @@ pub fn compose_face(face: &StyledLightmap, value: impl Fn(u8) -> f32) -> Vec<u16
 pub fn compose_face_bump(
     face: &StyledLightmap,
     layer: usize,
-    value: impl Fn(u8) -> f32,
+    value: impl Fn(u16) -> f32,
 ) -> Option<Vec<u16>> {
     let styles = face.bump_styles.as_ref()?.get(layer)?;
     Some(compose_rect(face.width, face.height, styles, &value))
@@ -304,8 +304,8 @@ fn write_styles(
     rgba: &mut [u16],
     size: usize,
     (x, y, width, height): (usize, usize, usize, usize),
-    styles: &[(u8, Vec<[f32; 3]>)],
-    value: &impl Fn(u8) -> f32,
+    styles: &[(u16, Vec<[f32; 3]>)],
+    value: &impl Fn(u16) -> f32,
 ) {
     let values: Vec<f32> = styles.iter().map(|(s, _)| value(*s)).collect();
     for dy in 0..height {
@@ -351,7 +351,7 @@ mod tests {
             rgba: vec![ONE; 8 * 8 * 4],
             bump: None,
         };
-        let value = |s: u8| if s == 33 { 0.5 } else { 1. };
+        let value = |s: u16| if s == 33 { 0.5 } else { 1. };
         compose_styles(&mut page, 0, std::slice::from_ref(&face), value);
         let rect = compose_face(&face, value);
         assert_eq!(rect.len(), 4 * 4 * 4);
@@ -477,7 +477,7 @@ mod tests {
         let styled = styled_faces(&lumps, true, &refs).unwrap();
         assert_eq!(styled.len(), 1);
         assert!(styled[0].bump_styles.is_some());
-        let value = |s: u8| if s == 33 { 0.5 } else { 1. };
+        let value = |s: u16| if s == 33 { 0.5 } else { 1. };
         compose_styles(&mut pages[r1.page], r1.page, &styled, value);
         let rect0 = compose_face_bump(&styled[0], 0, value).unwrap();
         let bumped_g = half::f16::from_bits(rect0[(3 + 1) * 4 + 1]).to_f32();
