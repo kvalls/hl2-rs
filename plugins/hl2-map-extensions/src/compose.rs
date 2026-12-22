@@ -80,7 +80,7 @@ fn apply_building(
             .storeys
             .iter()
             .flat_map(|s| &s.rooms)
-            .any(|r| !r.outline.is_empty()))
+            .any(|r| !r.outline.is_empty() || !r.lining.is_flat()))
     .then(|| crate::angled::Pose::new(pose.unwrap_or([0.; 3])));
     let start = if let Some(pose) = &transform {
         edits += carve_building(building, pose, world, problems);
@@ -182,7 +182,7 @@ fn carve_building(
         {
             room.min.z = lower.ceiling;
         }
-        if let Some(volume) = crate::building::outline::volume(room, outline) {
+        for volume in crate::building::outline::volumes(room, outline) {
             edits += pose.carve(world, &volume).len();
         }
     }

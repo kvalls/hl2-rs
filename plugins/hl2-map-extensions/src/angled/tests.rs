@@ -35,14 +35,14 @@ fn octagonal_cut_has_one_joint_per_corner_and_keeps_the_floor() {
     let points: Vec<_> = (0..8)
         .map(|i| glam::Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * 64.)
         .collect();
-    let volume = crate::building::outline::volume(
+    let volume = crate::building::outline::volumes(
         Aabb {
             min: Vec3::splat(-64.),
             max: Vec3::splat(64.),
         },
         &points,
     )
-    .unwrap();
+    .remove(0);
     assert_eq!(pose.carve(&mut world, &volume), [0]);
     assert_eq!(world.brushes.len(), 10);
     let centre = pose.point(Vec3::ZERO);

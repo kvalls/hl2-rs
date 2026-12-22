@@ -75,7 +75,7 @@ fn open(shells: &mut [Shell], (at, facing): (usize, Facing), to: usize, door: &I
     if !wall.is_flat() {
         // Its slab is made for a wall of one thickness, and this one has several.
         let there = &shells[to];
-        let keep_out = outline::volume(there.inner, there.outline);
+        let keep_out = outline::volumes(there.inner, there.outline);
         shells[at].keep_out.extend(keep_out);
         if !shells[at].outline.is_empty() {
             // Its own slabs may be thicker than the wall.
@@ -118,7 +118,7 @@ pub(super) fn close(
         let new = world.brushes.len();
         for solid in around.iter().flat_map(|o| door.placed.wall.solids(o)) {
             let rooms = shells.iter();
-            let rooms = rooms.filter_map(|s| outline::volume(s.inner, s.outline));
+            let rooms = rooms.flat_map(|s| outline::volumes(s.inner, s.outline));
             let left = less(vec![solid], &rooms.collect::<Vec<_>>());
             for piece in left_of(less(left, holes), &world.brushes[own..]) {
                 push(world, piece, reveal);

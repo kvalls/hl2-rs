@@ -54,6 +54,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | a door or window onto the street | the facade's `openings`, with `to` the room behind |
 | a door between two rooms | the wall of one of them, once; either room may have a curved `outline` |
 | what a room's walls, floor, ceiling are made of | `style` of the room, storey or building, or `panel` of one surface |
+| a floor, ceiling or wall that curves | `profile` of that surface; a bending footprint is `outline`; example `game-tests/curved/` |
 | stairs outside | `stairs` of the facade's opening; they follow the door |
 | stairs or a ladder inside | `links` of the lower room |
 | a lamp | `fixtures` of a wall or ceiling |

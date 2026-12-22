@@ -287,7 +287,9 @@ fn leads_to(
     if rect.min.cmplt(low).any() || rect.max.cmpgt(high).any() {
         return Err(format!("it reaches out of the wall of {to}"));
     }
-    Ok((plane, rounds::behind(room, facing, rect)?))
+    let lining = crate::profile::lining(room, storey.z)?;
+    lining.clear(rect, (facing.axis, plane))?;
+    Ok((plane, rounds::behind(room, facing, rect, storey.z)?))
 }
 
 /// The room of that id, in whichever storey it is.
@@ -433,22 +435,21 @@ fn lower_room(
     }
     let style = room.style.over(style);
     let panels = panels(room, &style, catalog).map_err(|e| format!("{path}: {e}"))?;
+    let z = site.storey.z;
+    let lining = crate::profile::lining(room, z).map_err(|e| format!("{path}/{e}"))?;
     let mut fixtures = Vec::new();
     for (surface, s) in [("ceiling", &room.ceiling), ("floor", &room.floor)] {
         let listed = s.iter().flat_map(|s| &s.fixtures);
         let at = format!("{path}/{surface}");
-        fixtures.extend(lower_fixtures(listed, (surface, None), &at, catalog)?);
+        let on = (surface, None, (room, &lining, z));
+        fixtures.extend(lower_fixtures(listed, on, &at, catalog)?);
     }
     for (side, key, wall) in room.walls() {
         let at = format!("{path}/{key}");
         let seen = wall_seen(room, side, site.storey.z[0]);
         let listed = wall.fixtures.iter();
-        fixtures.extend(lower_fixtures(
-            listed,
-            (side, Some((seen, room))),
-            &at,
-            catalog,
-        )?);
+        let on = (side, Some(seen), (room, &lining, z));
+        fixtures.extend(lower_fixtures(listed, on, &at, catalog)?);
         for (n, opening) in wall.openings.iter().enumerate() {
             let at = format!("{at}/openings/{n}");
             let wall = WallSite { room, side, site };
@@ -469,13 +470,14 @@ fn lower_room(
         .map_err(|e| format!("{path}/partitions/{i}: {e}"))?;
     }
     Ok(plan::Room {
-        outline: crate::building::outline::checked(room).map_err(|e| format!("{path}: {e}"))?,
+        outline: crate::building::footprint::checked(room).map_err(|e| format!("{path}: {e}"))?,
         partitions: room.partitions.clone(),
         id: room.id.clone(),
         min: room.min,
         max: room.max,
         panels,
         fixtures,
+        lining,
     })
 }
 
@@ -519,9 +521,59 @@ fn panels(room: &layout::Room, style: &Style, catalog: &Catalog) -> Result<Panel
     })
 }
 
+/// A room with its curved surfaces and storey heights.
+type Within<'a> = (&'a layout::Room, &'a crate::profile::Lining, [f32; 2]);
+
+/// How far into the room `surface` stands off its box where a fixture is, `at` from its min
+/// corner or in its middle.
+fn inset((room, lining, z): Within, surface: &str, at: Option<[f32; 2]>) -> f32 {
+    let (min, max) = (
+        glam::Vec3::new(room.min[0], room.min[1], z[0]),
+        glam::Vec3::new(room.max[0], room.max[1], z[1]),
+    );
+    let facing = match surface {
+        "floor" => Facing { axis: 2, sign: 1. },
+        "ceiling" => Facing { axis: 2, sign: -1. },
+        side => {
+            let out = Facing::parse(side).expect("a wall side");
+            Facing {
+                axis: out.axis,
+                sign: -out.sign,
+            }
+        }
+    };
+    let (a, b) = facing.tangents();
+    let at = at.unwrap_or([(max - min)[a] / 2., (max - min)[b] / 2.]);
+    let place = Vec2::new(min[a] + at[0], min[b] + at[1]);
+    let plane = if facing.sign > 0. {
+        min[facing.axis]
+    } else {
+        max[facing.axis]
+    };
+    let side = facing.axis * 2 + usize::from(facing.sign < 0.);
+    let line = match surface {
+        "floor" => lining.floor.clone(),
+        "ceiling" => lining.ceiling.clone(),
+        _ => lining.walls[side].clone(),
+    };
+    if let Some(line) = line {
+        return (line.at(place) - plane) * facing.sign;
+    }
+    if facing.axis == 2 || room.outline.is_empty() {
+        return 0.;
+    }
+    let out = Facing {
+        axis: facing.axis,
+        sign: -facing.sign,
+    };
+    let along = Some((place.x, place.x));
+    rounds::wall(&rounds::corners(room), out, along)
+        .map_or(0., |(line, _)| (line.at(place) - plane) * facing.sign)
+}
+
 fn lower_fixtures<'a>(
     listed: impl Iterator<Item = &'a layout::Fixture>,
-    (surface, wall): (&str, Option<(Front, &layout::Room)>),
+    (surface, wall, within): (&str, Option<Front>, Within),
     path: &str,
     catalog: &Catalog,
 ) -> Result<Vec<RoomFixture>, String> {
@@ -550,9 +602,9 @@ fn lower_fixtures<'a>(
             };
             // The builders measure from the room's min corner.
             let at = at.map(|[x, y]| match wall {
-                Some((seen, room)) if seen.facing.right() < 0. => {
+                Some(seen) if seen.facing.right() < 0. => {
                     let along = 1 - seen.facing.axis;
-                    [room.max[along] - room.min[along] - x, y]
+                    [within.0.max[along] - within.0.min[along] - x, y]
                 }
                 _ => [x, y],
             });
@@ -560,6 +612,7 @@ fn lower_fixtures<'a>(
                 fixture: f.fixture.clone(),
                 surface: surface.to_owned(),
                 at,
+                inset: inset(within, surface, at),
                 circuit: circuit.cloned(),
                 off: off.cloned(),
                 health,
@@ -607,9 +660,20 @@ fn lower_opening(
     }
     let outward = wall.facing();
     let [wall, whole] = joins(wall, other, rect)?;
-    let near = wall
-        .front
-        .furthest((rect.min.x, rect.max.x), wall.facing.sign);
+    for own in [room, other] {
+        let plane = match (own.id == room.id) == (outward.sign > 0.) {
+            true => own.max[outward.axis],
+            false => own.min[outward.axis],
+        };
+        let lining = crate::profile::lining(own, storey.z)?;
+        lining.clear(rect, (outward.axis, plane))?;
+    }
+    // A wall that curves with height bends along the height.
+    let over = match wall.front.run() {
+        1 if !wall.front.is_flat() => (rect.min.y, rect.max.y),
+        _ => (rect.min.x, rect.max.x),
+    };
+    let near = wall.front.furthest(over, wall.facing.sign);
     let placed = slot((kit, rect), opening, (wall, near))?;
     slides_inside(&placed, &whole)?;
     out.doors.push(InteriorDoor {
@@ -634,8 +698,9 @@ fn joins(wall: WallSite, other: &layout::Room, rect: Rect) -> Result<[Wall; 2], 
     if rect.min.x < other.min[along] || rect.max.x > other.max[along] {
         return Err(apart());
     }
-    let [front, front_all] = rounds::behind(wall.room, out, rect)?;
-    let [back, back_all] = rounds::behind(other, facing, rect)?;
+    let z = wall.site.storey.z;
+    let [front, front_all] = rounds::behind(wall.room, out, rect, z)?;
+    let [back, back_all] = rounds::behind(other, facing, rect, z)?;
     let walls = [(front, back), (front_all, back_all)].map(|(front, back)| Wall {
         facing,
         front,
@@ -693,6 +758,7 @@ fn lower_link(
     }
     Ok(PlacedLink {
         path: String::new(),
+        ladder: catalog.ladder(&link.link).is_some(),
         link: link.link.clone(),
         origin: [foot[0], foot[1], site.storey.z[0]],
         yaw: link.yaw,

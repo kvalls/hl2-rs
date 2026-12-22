@@ -635,12 +635,17 @@
       "style"       the building's
       "rooms"       none
         "room_id", "min", "max"   required
-        "outline"                 optional convex list of [x,y] corners counterclockwise, spanning min to max
-                                  in building coordinates. Each named side is all of the outline that looks that way.
+        "outline"                 optional list of up to 64 [x,y] corners counterclockwise, spanning min to max in
+                                  building coordinates; it may bend both ways. A named side is what of it looks that
+                                  way. min and max are the outermost the room goes.
         "style"                   the storey's
-        "floor", "ceiling"        { "panel": the style's, "fixtures": none }
+        "floor", "ceiling"        { "panel": the style's, "fixtures": none, "profile": none, "along": "x" or "y" }
+                                  "profile": [distance along from min, distance into the room] pairs, straight
+                                  between and flat past the ends; a floor no steeper than 45 degrees
         "wall_min_x", "wall_max_x", "wall_min_y", "wall_max_y"
-                                  { "panel": the style's, "thickness": the style's, "openings": none, "fixtures": none }
+                                  { "panel": the style's, "thickness": the style's, "openings": none, "fixtures": none,
+                                    "profile": none }; a wall's "profile" is [height over the floor, distance into
+                                  the room] pairs, only in a room without an outline
         "partitions"              none: [{ "from": [x, y], "to": [x, y], "panel" }], walls inside the room from
                                   one point of its footprint to another, at any angle, floor to ceiling
         "links"                   none

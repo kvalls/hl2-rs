@@ -128,6 +128,13 @@ Flat, bent and slanted walls and any mix are one case.
   facade are filled from their outer side to its front; each side stays one face.
 - A sliding leaf is checked where it stands open, against the whole wall.
 
+Curved rooms (2026-12-23). A room's box is the outermost it goes; outlines and
+`profile` lines curve into it. A footprint that bends both ways is split into
+convex parts for cuts, floors and slabs, and `outline::walls` builds all its
+sides. A curved floor, ceiling or wall is a `Wall` from its line to the box's
+plane (`building/lining.rs`), cut by the same opening volumes; the slabs outside
+the box stay as they were.
+
 Window templates (2026-12-22). A `window` descriptor (`window.rs`) describes the
 shape, frame, panes, glass, casing, picture and motion of a window. A map file
 places it by id and can override its size, glass, texture angle and direction

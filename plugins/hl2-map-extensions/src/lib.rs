@@ -29,6 +29,8 @@ mod json;
 pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
+#[cfg(test)]
+mod curve_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod door_light;
 #[cfg(test)]
@@ -58,6 +60,7 @@ mod overlays;
 mod partitions;
 mod placed;
 mod plan;
+mod profile;
 mod props;
 #[cfg(test)]
 mod reference_tests;

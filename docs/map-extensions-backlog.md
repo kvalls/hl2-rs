@@ -37,7 +37,7 @@ One owner each, so that no two tasks solve the same thing:
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | done (2026-12-22) |
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | done |
-| 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
+| 14 | Wavy rooms, curved floors and ceilings | 4 | L | done (2026-12-23) |
 | 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
-Tasks 14, 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -176,9 +176,8 @@ Tasks 14, 17, 18 and 19 can start now, in any order. Number 10 was the retail bu
 
 ### 14. Wavy rooms, curved floors and ceilings
 
-- **Do:** Allow a room outline that bends both ways, by splitting its footprint into convex strips for the cut, floor, ceiling and slabs. Allow a `profile` on a floor or ceiling, and one that runs up a wall. Walls, partitions, ceiling fixtures and stair or ladder holes follow it.
-- **Do:** Add a small test file with convex, hollow, S-shaped and flat walls and one that curves with height, each with a window and a door, a curved floor with a stairwell and a curved ceiling with a hatch. The station has no such room.
-- **Done when:** that file shows no gaps from inside or outside, the player can walk its floors, and every opening in it uses the geometry of 2.
+- **Done (2026-12-23):** An `outline` may bend both ways (split into convex parts, `ext/building/footprint.rs`). Floors, ceilings and walls take a `profile` (`ext/profile.rs`, `ext/building/lining.rs`), which stands into the room off its box. Test file `plugins/hl2-map-extensions/game-tests/curved/`.
+- **Limits:** a wall with an outline does not curve with height. Stairs need their floors level where they start and end; this is not checked. As before, the gap between storeys behind a stairwell or hatch side has a face but no solid.
 
 ### 15. Map styles and `map_ext reload [style]` (waits for 17)
 

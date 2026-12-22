@@ -122,7 +122,7 @@ pub struct Room {
     pub id: String,
     #[serde(default)]
     pub partitions: Vec<crate::partitions::Partition>,
-    /// Counterclockwise convex footprint in the same coordinates as min and max.
+    /// Counterclockwise footprint, which may bend both ways, in the same coordinates as min and max.
     #[serde(default)]
     pub outline: Vec<[f32; 2]>,
     pub min: [f32; 2],
@@ -146,6 +146,12 @@ pub struct Room {
 #[serde(deny_unknown_fields)]
 pub struct Surface {
     pub panel: Option<String>,
+    /// Where it stands off the room's box if it curves: [distance from min `along`, distance into
+    /// the room] pairs.
+    #[serde(default)]
+    pub profile: Vec<[f32; 2]>,
+    /// The axis its profile goes along, `x` (the default) or `y`.
+    pub along: Option<String>,
     #[serde(default)]
     pub fixtures: Vec<Fixture>,
 }
@@ -179,6 +185,9 @@ impl Room {
 #[serde(deny_unknown_fields)]
 pub struct Wall {
     pub panel: Option<String>,
+    /// Of a wall that curves with height: [height over the floor, distance into the room] pairs.
+    #[serde(default)]
+    pub profile: Vec<[f32; 2]>,
     pub thickness: Option<f32>,
     #[serde(default)]
     pub openings: Vec<WallOpening>,

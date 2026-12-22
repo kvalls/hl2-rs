@@ -74,6 +74,11 @@ impl Line {
         self.points.len() == 1
     }
 
+    /// The tangent of the wall it bends along.
+    pub(crate) fn run(&self) -> usize {
+        self.run
+    }
+
     /// The straight piece it has at `place`.
     pub(crate) fn slope(&self, place: Vec2) -> Slope {
         let last = self.points.len() - 1;

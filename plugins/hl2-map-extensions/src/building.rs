@@ -3,6 +3,8 @@
 //! then the rooms' fixtures.
 
 mod doors;
+pub(crate) mod footprint;
+mod lining;
 pub(crate) mod outline;
 use crate::Catalog;
 use crate::fixtures;
@@ -10,7 +12,7 @@ use crate::format::{Panel, RoomKit};
 use crate::geometry::{Aabb, Facing, Rect, rect_minus};
 use crate::leaf::Leaf;
 use crate::links;
-use crate::plan::{Building, Panels, PlacedOpening, RoomFixture};
+use crate::plan::{Building, Panels, PlacedLink, PlacedOpening, RoomFixture};
 use crate::wall::{Front, sides::Hole, sides::Wall};
 use glam::{Vec2, Vec3};
 use modkit_core::{Brush, World};
@@ -111,6 +113,7 @@ pub struct Cutout {
 /// A room being built: its storey, box and fixtures, and the holes through its faces (each
 /// face named by its inward facing).
 struct Shell<'a> {
+    lining: &'a crate::profile::Lining,
     outline: &'a [Vec2],
     id: &'a str,
     /// `building/storey/room`.
@@ -144,6 +147,7 @@ fn shells(building: &Building) -> Vec<Shell<'_>> {
     for (s, storey) in building.storeys.iter().enumerate() {
         for room in &storey.rooms {
             shells.push(Shell {
+                lining: &room.lining,
                 outline: &room.outline,
                 id: &room.id,
                 path: format!("{}/{}", storey.path, room.id),
@@ -203,6 +207,7 @@ pub(crate) fn build(
                 name: format!("{}_{}_{s}_{n}", building.id, link.link),
                 span: (pair[0].ceiling, pair[1].floor),
                 bounds: room.inner,
+                levels: levels_of(&shells, (room, link), pair[1].floor),
             };
             edits += links::place(link, &site, catalog, world, &mut cutouts);
             let from_corner = measure(room.inner.min, [0, 1]);
@@ -230,6 +235,7 @@ pub(crate) fn build(
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
             edits += build_shell(shell, (kit.slab, catalog), facades, world);
+            edits += lining::build(shell, &holes, catalog, world);
             edits += outline::walls(shell, facades, catalog, world);
             edits += crate::partitions::build(shell.partitions, shell.inner, catalog, world);
         }
@@ -246,7 +252,36 @@ pub(crate) fn build(
 }
 
 fn holds(inner: Aabb, p: Vec2) -> bool {
-    p.cmpge(inner.min.truncate()).all() && p.cmple(inner.max.truncate()).all()
+    lining::over(inner, p)
+}
+
+/// Where the foot and the top of a link from `room` stand, and the lowest its ceiling comes.
+fn levels_of(shells: &[Shell], (room, link): (&Shell, &PlacedLink), top: f32) -> links::Levels {
+    let origin = Vec2::new(link.origin[0], link.origin[1]);
+    let forward = Vec2::from_angle(link.yaw.to_radians());
+    let ceiling = room.lining.ceiling.as_ref();
+    let span = footprint(room.inner);
+    let lowest = ceiling.map_or(room.inner.max.z, |line| {
+        let run = line.run();
+        line.furthest((span.min[run], span.max[run]), -1.)
+    });
+    let mut upper = shells.iter().filter(|r| r.storey == room.storey + 1);
+    let upper = upper.find(|r| holds(r.inner, origin));
+    let foot = room.lining.floor_at(origin, room.inner.min.z);
+    // Stairs arrive where they end: about twice as far along as they climb.
+    let end = origin + forward * ((top - foot) * 1.5);
+    let arrive = upper.map_or(top, |r| {
+        let at = match link.ladder {
+            true => origin,
+            false => end.clamp(r.inner.min.truncate(), r.inner.max.truncate()),
+        };
+        r.lining.floor_at(at, top)
+    });
+    links::Levels {
+        foot,
+        arrive,
+        under: lowest,
+    }
 }
 
 fn clip(rect: Rect, to: Rect) -> Option<Rect> {
@@ -276,10 +311,14 @@ fn open_cutouts(
 ) -> usize {
     let mut edits = 0;
     for cut in cutouts {
+        let middle = (cut.rect.min + cut.rect.max) / 2.;
         let Some(s) = floors.iter().position(|f| (f.0 - cut.floor).abs() < 0.5) else {
             continue;
         };
         let under = s.checked_sub(1).map_or(cut.floor, |b| floors[b].1);
+        let mut below = shells.iter().filter(|r| r.storey + 1 == s);
+        let below = below.find(|r| holds(r.inner, middle));
+        let below = below.and_then(|r| r.lining.ceiling.clone());
         for shell in shells.iter_mut() {
             let room = footprint(shell.inner);
             let Some(hole) = clip(cut.rect, room) else {
@@ -297,7 +336,8 @@ fn open_cutouts(
             let floor = Facing { axis: 2, sign: 1. };
             let hole = Hole::plain(hole.min, hole.max);
             shell.holes.push((floor, hole, 0.));
-            let slab = Wall::flat(floor, cut.floor, under);
+            let above = shell.lining.floor.as_ref();
+            let slab = lining::slab(cut.floor, under, above, below.as_ref());
             let sides = slab.sides(hole, |n| {
                 // Along one of the room's walls the hole's side is that wall's panel.
                 let axis = n.abs().max_position();
@@ -347,6 +387,11 @@ fn build_shell(
             };
             let facing = Facing { axis, sign };
             let (x, y) = facing.tangents();
+            // A footprint that bends both ways has all its sides built by `outline::walls`.
+            if axis != 2 && !footprint::convex(shell.outline) {
+                continue;
+            }
+            let lined = lined(shell, Facing { axis, sign });
             let mut outer = Rect {
                 min: Vec2::new(inner.min[x], inner.min[y]),
                 max: Vec2::new(inner.max[x], inner.max[y]),
@@ -361,34 +406,26 @@ fn build_shell(
                 .filter(|f| f.facing.axis == axis && f.facing.sign == -sign)
                 .filter(|f| (f.inner - at).abs() < 0.5)
                 .collect();
-            let own = shell
-                .holes
-                .iter()
-                .filter(|(f, ..)| *f == facing)
-                .map(|&(_, hole, depth)| (hole, depth));
-            // Each with how thick the wall may be there.
-            let deep = |hole: &Hole| {
-                let holds = against.iter().map(|f| f.holds(hole.rect));
-                (*hole, holds.fold(f32::INFINITY, f32::min))
-            };
-            let all: Vec<(Hole, f32)> = against
-                .iter()
-                .flat_map(|f| f.holes.iter().map(deep))
-                .chain(own)
-                .collect();
+            let all = openings(shell, facing, &against);
             let holes = all.iter().filter_map(|&(h, deep)| {
                 clip(h.rect, outer).map(|rect| (Hole { rect, ..h }, deep))
             });
             let holes: Vec<(Hole, f32)> = holes.collect();
             let rects: Vec<Rect> = holes.iter().map(|(h, _)| h.rect).collect();
-            for rect in rect_minus(outer, &rects) {
+            let shown = if lined {
+                Vec::new()
+            } else {
+                rect_minus(outer, &rects)
+            };
+            for rect in shown {
                 if let Some(surface) = outline::face(shell.outline, facing, at, rect, panel) {
                     world.surfaces.push(surface);
                     edits += 1;
                 }
             }
             for (hole, deep) in holes {
-                edits += arch_caps(hole, (facing, at, panel), thickness.min(deep), world);
+                let caps = (facing, at, panel, !lined);
+                edits += arch_caps(hole, caps, thickness.min(deep), world);
             }
             if thickness <= 0. {
                 continue;
@@ -415,6 +452,35 @@ fn build_shell(
     edits
 }
 
+/// Whether that side of the shell curves, and `lining` builds its face.
+fn lined(shell: &Shell, facing: Facing) -> bool {
+    let low = facing.sign > 0.;
+    match facing.axis {
+        2 if low => shell.lining.floor.is_some(),
+        2 => shell.lining.ceiling.is_some(),
+        axis => shell.lining.walls[axis * 2 + usize::from(!low)].is_some(),
+    }
+}
+
+/// The holes in a side of a shell, those of the facades it is behind too, each with how thick
+/// the wall may be there.
+fn openings(shell: &Shell, facing: Facing, against: &[&FacadeCut]) -> Vec<(Hole, f32)> {
+    let own = shell
+        .holes
+        .iter()
+        .filter(|(f, ..)| *f == facing)
+        .map(|&(_, hole, depth)| (hole, depth));
+    let deep = |hole: &Hole| {
+        let holds = against.iter().map(|f| f.holds(hole.rect));
+        (*hole, holds.fold(f32::INFINITY, f32::min))
+    };
+    against
+        .iter()
+        .flat_map(|f| f.holes.iter().map(deep))
+        .chain(own)
+        .collect()
+}
+
 fn add_slabs(
     pieces: Vec<Aabb>,
     (footprint, keep_out): (&[Vec2], &[Brush]),
@@ -422,7 +488,7 @@ fn add_slabs(
     world: &mut World,
 ) {
     let pieces = pieces.into_iter();
-    let pieces = pieces.filter_map(|piece| outline::volume(piece, footprint));
+    let pieces = pieces.flat_map(|piece| outline::volumes(piece, footprint));
     for brush in doors::less(pieces.collect(), keep_out) {
         world.brush_side_materials.push(vec![
             panel.material.to_ascii_lowercase();
@@ -436,7 +502,7 @@ fn add_slabs(
 /// slab when it has one: the face keeps the wall's own texture layout.
 fn arch_caps(
     hole: Hole,
-    (facing, at, panel): (Facing, f32, &Panel),
+    (facing, at, panel, shown): (Facing, f32, &Panel, bool),
     thickness: f32,
     world: &mut World,
 ) -> usize {
@@ -471,7 +537,8 @@ fn arch_caps(
             .iter()
             .map(|p| origin + Vec3::AXES[a] * p.x + Vec3::Z * p.y)
             .collect();
-        if let Some(surface) = panel.face(&corners, facing.normal(), Vec3::AXES[a]) {
+        let face = panel.face(&corners, facing.normal(), Vec3::AXES[a]);
+        if let Some(surface) = face.filter(|_| shown) {
             world.surfaces.push(surface);
             edits += 1;
         }

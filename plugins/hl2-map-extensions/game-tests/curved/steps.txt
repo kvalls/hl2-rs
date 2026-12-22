@@ -1,0 +1,21 @@
+# Curving rooms: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load curved_ext.jsonc
+
+# The wavy room from two corners, the wall that curves with height, the loft and the hatch.
+look -3660,-960,1264,25,8
+wait 2
+shot wavy-sw
+look -3345,-800,1264,210,8
+wait 1
+shot wavy-ne
+look -3200,-900,1264,0,0
+wait 1
+shot height-wall
+look -3860,-960,1400,45,15
+wait 1
+shot loft
+look -3050,-940,1264,45,-35
+wait 1
+shot hatch
+
+# Floors are stood on in the plugin's curve tests.

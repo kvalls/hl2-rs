@@ -155,6 +155,7 @@ impl SurfaceFrame {
         origin[a] += at[0];
         origin[b] += at[1];
         origin[axis] = if at_min { min[axis] } else { max[axis] };
+        origin[axis] += side.sign * placed.inset;
         let inward = side.normal();
         Some(Self {
             origin,
@@ -292,6 +293,7 @@ mod tests {
             fixture: "gauge".into(),
             surface: "-x".into(),
             at: Some([10., 20.]),
+            inset: 0.,
             circuit: None,
             off: None,
             health: None,

@@ -1,7 +1,9 @@
 //! A convex footprint uses the same edges for carving, slabs and the inside wall faces.
 use super::doors::less;
+use super::footprint::{convex, parts};
 use super::{Catalog, FacadeCut, Panel, SOLID, Shell, clip};
 use crate::geometry::{Aabb, Facing, Rect, polygon_brush, triangle_minus_planes};
+use crate::wall::sides::join;
 use crate::wall::sides::{Line, Wall};
 use glam::{Vec2, Vec3};
 use modkit_core::{Brush, Surface, World};
@@ -10,32 +12,6 @@ const UP: Facing = Facing { axis: 2, sign: 1. };
 
 fn edges(p: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
     p.iter().copied().zip(p.iter().copied().cycle().skip(1))
-}
-
-pub(crate) fn checked(room: &crate::layout::Room) -> Result<Vec<Vec2>, String> {
-    let p: Vec<_> = room.outline.iter().copied().map(Vec2::from).collect();
-    if p.is_empty() {
-        return Ok(p);
-    }
-    if !(3..=32).contains(&p.len())
-        || p.iter().copied().reduce(Vec2::min) != Some(room.min.into())
-        || p.iter().copied().reduce(Vec2::max) != Some(room.max.into())
-    {
-        return Err("outline needs 3 to 32 points spanning min and max".into());
-    }
-    for (a, b) in edges(&p) {
-        let d = b - a;
-        if d.length() < 1.
-            || p.iter()
-                .any(|&v| v != a && v != b && d.perp_dot(v - a) <= 0.)
-            || p.iter().filter(|&&v| v == a).count() != 1
-        {
-            return Err(
-                "outline must be strictly convex and counterclockwise with distinct corners".into(),
-            );
-        }
-    }
-    Ok(p)
 }
 
 fn clipped(p: &[Vec2], rect: Rect, z: f32) -> Vec<Vec3> {
@@ -47,19 +23,21 @@ fn clipped(p: &[Vec2], rect: Rect, z: f32) -> Vec<Vec3> {
     hl2_map_edit::polygon::inside(&points, &slab.brush(SOLID).planes)
 }
 
-pub(crate) fn volume(b: Aabb, p: &[Vec2]) -> Option<Brush> {
+/// A box within a footprint: a solid for each convex part of it.
+pub(crate) fn volumes(b: Aabb, p: &[Vec2]) -> Vec<Brush> {
     if p.is_empty() {
-        return Some(b.brush(SOLID));
+        return vec![b.brush(SOLID)];
     }
     let rect = Rect {
         min: b.min.truncate(),
         max: b.max.truncate(),
     };
-    let poly: Vec<_> = clipped(p, rect, 0.)
-        .into_iter()
-        .map(Vec3::truncate)
-        .collect();
-    polygon_brush(&poly, (b.min.z, b.max.z), UP, Vec3::ZERO, SOLID)
+    let solid = |part: Vec<Vec2>| {
+        let points = clipped(&part, rect, 0.).into_iter();
+        let poly: Vec<_> = points.map(Vec3::truncate).collect();
+        polygon_brush(&poly, (b.min.z, b.max.z), UP, Vec3::ZERO, SOLID)
+    };
+    parts(p).into_iter().filter_map(solid).collect()
 }
 
 pub(super) fn face(
@@ -72,8 +50,13 @@ pub(super) fn face(
     if p.is_empty() || facing.axis != 2 {
         return Some(panel.quad(facing, at, rect));
     }
-    let points = clipped(p, rect, at);
-    panel.face(&points, facing.normal(), Vec3::X)
+    let made = parts(p)
+        .into_iter()
+        .filter_map(|part| panel.face(&clipped(&part, rect, at), facing.normal(), Vec3::X));
+    made.reduce(|mut face, part| {
+        join(&mut face, part);
+        face
+    })
 }
 
 pub(crate) fn span(p: &[Vec2], facing: Facing, at: f32, rect: &mut Rect) -> bool {
@@ -95,7 +78,7 @@ pub(super) fn joined(shell: &Shell, facing: Facing, part: Rect, facades: &[Facad
     if shell.outline.is_empty() {
         return false;
     }
-    if shell.bent.iter().any(|(f, _)| *f == facing) {
+    if !convex(shell.outline) || shell.bent.iter().any(|(f, _)| *f == facing) {
         return true;
     }
     let mut ahead = facades
@@ -243,7 +226,7 @@ impl Side {
 }
 
 /// Takes the inside of a convex volume out of a face.
-fn cut_face(face: &mut Surface, volume: &Brush) {
+pub(super) fn cut_face(face: &mut Surface, volume: &Brush) {
     let whole = std::mem::take(&mut face.indices);
     let vertices = std::mem::take(&mut face.vertices);
     for t in whole.as_chunks::<3>().0 {
@@ -305,21 +288,36 @@ pub(super) fn walls(
         let after = outward(b, p[(i + 2) % p.len()]);
         let behind: Vec<&FacadeCut> = side.behind(shell, facades).collect();
         for ([from, to], t) in side.slabs(*t, z, &behind) {
-            // It meets the next sides at the bisectors.
-            let joint = |end: bool, other: Vec2| match end {
+            // It meets the next sides at the bisectors; where the footprint turns in, the slabs
+            // cross outside the room and end square.
+            let turns_in = |from: Vec2, on: Vec2| from.perp_dot(on) < 0.;
+            let joint = |end: bool, other: Vec2, reflex: bool| match end && !reflex {
                 true => (n + other) * (t / (1. + n.dot(other))),
                 false => n * t,
             };
             let (start, end) = (a.lerp(b, from), a.lerp(b, to));
             let foot = [
                 start,
-                Side::corner(start, joint(from == 0., before), &behind),
-                Side::corner(end, joint(to == 1., after), &behind),
+                Side::corner(
+                    start,
+                    joint(from == 0., before, turns_in(before.perp(), n.perp())),
+                    &behind,
+                ),
+                Side::corner(
+                    end,
+                    joint(to == 1., after, turns_in(n.perp(), after.perp())),
+                    &behind,
+                ),
                 end,
             ];
             let whole = polygon_brush(&foot, z, UP, Vec3::ZERO, SOLID);
             let pieces = less(whole.into_iter().collect(), &cut);
-            for brush in less(pieces, &shell.keep_out) {
+            // Nor into another part of a room that bends back on itself.
+            let own = match convex(p) {
+                true => Vec::new(),
+                false => volumes(shell.inner, p),
+            };
+            for brush in less(less(pieces, &own), &shell.keep_out) {
                 let sides = brush.planes.len();
                 let material = panel.material.to_ascii_lowercase();
                 world.brush_side_materials.push(vec![material; sides]);

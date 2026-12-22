@@ -1,0 +1,413 @@
+// Rooms whose walls, floors and ceilings curve, high over the station, for steps.txt beside it.
+{
+ "game": "hl2",
+ "map": "d1_trainstation_02",
+ "buildings": [
+  {
+   "building_id": "curved",
+   "kit": "room.basic",
+   "storeys": [
+    {
+     "storey_id": "ground",
+     "z": [
+      1200,
+      1328
+     ],
+     "rooms": [
+      {
+       "room_id": "wavy",
+       "min": [
+        -3700,
+        -1000
+       ],
+       "max": [
+        -3304,
+        -760
+       ],
+       "outline": [
+        [
+         -3700,
+         -984
+        ],
+        [
+         -3604,
+         -996
+        ],
+        [
+         -3508,
+         -1000
+        ],
+        [
+         -3412,
+         -996
+        ],
+        [
+         -3316,
+         -984
+        ],
+        [
+         -3304,
+         -928
+        ],
+        [
+         -3316,
+         -872
+        ],
+        [
+         -3328,
+         -816
+        ],
+        [
+         -3316,
+         -760
+        ],
+        [
+         -3412,
+         -772
+        ],
+        [
+         -3508,
+         -776
+        ],
+        [
+         -3604,
+         -772
+        ],
+        [
+         -3700,
+         -760
+        ]
+       ],
+       "floor": {
+        "profile": [
+         [
+          140,
+          0
+         ],
+         [
+          198,
+          16
+         ],
+         [
+          256,
+          0
+         ]
+        ]
+       },
+       "ceiling": {
+        "profile": [
+         [
+          140,
+          0
+         ],
+         [
+          198,
+          28
+         ],
+         [
+          256,
+          0
+         ]
+        ],
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       },
+       "wall_min_y": {
+        "openings": [
+         {
+          "opening": "door.hinged",
+          "x": 24,
+          "y": 0,
+          "to": "south"
+         },
+         {
+          "opening": "glass.window",
+          "x": 300,
+          "y": 40,
+          "width": 40,
+          "height": 48,
+          "to": "south"
+         }
+        ]
+       },
+       "wall_max_y": {
+        "openings": [
+         {
+          "opening": "door.hinged",
+          "x": 24,
+          "y": 0,
+          "to": "north"
+         },
+         {
+          "opening": "glass.window",
+          "x": 300,
+          "y": 40,
+          "width": 40,
+          "height": 48,
+          "to": "north"
+         }
+        ]
+       },
+       "wall_min_x": {
+        "openings": [
+         {
+          "opening": "door.hinged",
+          "x": 24,
+          "y": 0,
+          "to": "west"
+         },
+         {
+          "opening": "glass.window",
+          "x": 140,
+          "y": 40,
+          "width": 40,
+          "height": 48,
+          "to": "west"
+         }
+        ]
+       },
+       "wall_max_x": {
+        "openings": [
+         {
+          "opening": "door.hinged",
+          "x": 24,
+          "y": 0,
+          "to": "east"
+         },
+         {
+          "opening": "glass.window",
+          "x": 140,
+          "y": 40,
+          "width": 40,
+          "height": 48,
+          "to": "east"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "south",
+       "min": [
+        -3700,
+        -1200
+       ],
+       "max": [
+        -3316,
+        -1008
+       ],
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "north",
+       "min": [
+        -3700,
+        -752
+       ],
+       "max": [
+        -3316,
+        -560
+       ],
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "west",
+       "min": [
+        -3908,
+        -984
+       ],
+       "max": [
+        -3708,
+        -760
+       ],
+       "links": [
+        {
+         "link": "stairs.wood",
+         "x": 28,
+         "y": 8,
+         "yaw": 90
+        }
+       ],
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "east",
+       "min": [
+        -3300,
+        -984
+       ],
+       "max": [
+        -3100,
+        -760
+       ],
+       "wall_max_x": {
+        "profile": [
+         [
+          0,
+          0
+         ],
+         [
+          64,
+          0
+         ],
+         [
+          96,
+          24
+         ],
+         [
+          128,
+          4
+         ]
+        ],
+        "openings": [
+         {
+          "opening": "door.hinged",
+          "x": 24,
+          "y": 0,
+          "to": "far"
+         },
+         {
+          "opening": "glass.window",
+          "x": 140,
+          "y": 24,
+          "width": 40,
+          "height": 48,
+          "to": "far"
+         }
+        ]
+       },
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "far",
+       "min": [
+        -3092,
+        -984
+       ],
+       "max": [
+        -2900,
+        -760
+       ],
+       "ceiling": {
+        "profile": [
+         [
+          0,
+          0
+         ],
+         [
+          96,
+          30
+         ],
+         [
+          192,
+          0
+         ]
+        ],
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       },
+       "links": [
+        {
+         "link": "ladder.metal",
+         "x": 96,
+         "y": 224,
+         "yaw": 270
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "storey_id": "upper",
+     "z": [
+      1336,
+      1464
+     ],
+     "rooms": [
+      {
+       "room_id": "loft",
+       "min": [
+        -3908,
+        -984
+       ],
+       "max": [
+        -3708,
+        -760
+       ],
+       "floor": {
+        "profile": [
+         [
+          60,
+          0
+         ],
+         [
+          110,
+          24
+         ],
+         [
+          160,
+          0
+         ]
+        ]
+       },
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      },
+      {
+       "room_id": "attic",
+       "min": [
+        -3092,
+        -984
+       ],
+       "max": [
+        -2900,
+        -760
+       ],
+       "ceiling": {
+        "fixtures": [
+         {
+          "fixture": "lamp.ceiling.dome"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

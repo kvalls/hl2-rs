@@ -27,15 +27,14 @@ pub(super) fn corners(room: &Room) -> Vec<Vec2> {
 }
 
 /// The wall on the side `out` of a convex footprint, as far as it is not turned away from it.
-pub(super) fn wall(corners: &[Vec2], out: Facing) -> Result<(Line, Reach), String> {
+pub(super) fn wall(
+    corners: &[Vec2],
+    out: Facing,
+    over: Option<(f32, f32)>,
+) -> Result<(Line, Reach), String> {
     let along = 1 - out.axis;
-    let edges = corners.iter().zip(corners.iter().cycle().skip(1));
-    let facing = edges.filter(|&(&a, &b)| {
-        let outward = -(b - a).normalize_or_zero().perp();
-        outward[out.axis] * out.sign > FACES
-    });
-    let mut points: Vec<Vec2> = facing
-        .flat_map(|(&a, &b)| [a, b])
+    let mut points: Vec<Vec2> = chain(corners, out, over)
+        .into_iter()
         .map(|p| Vec2::new(p[along], p[out.axis]))
         .collect();
     points.sort_by(|a, b| a.x.total_cmp(&b.x));
@@ -50,18 +49,77 @@ pub(super) fn wall(corners: &[Vec2], out: Facing) -> Result<(Line, Reach), Strin
     Ok((Line::through(0, points)?, reach))
 }
 
+/// The corners of the side that looks `out`. A footprint that bends both ways may have several
+/// stretches that do: the outermost that spans `over` along it, or the longest.
+fn chain(corners: &[Vec2], out: Facing, over: Option<(f32, f32)>) -> Vec<Vec2> {
+    let n = corners.len();
+    let faces = |i: usize| {
+        let outward = -(corners[(i + 1) % n] - corners[i])
+            .normalize_or_zero()
+            .perp();
+        outward[out.axis] * out.sign > FACES
+    };
+    let start = (0..n).find(|&i| !faces(i)).unwrap_or(0);
+    let mut chains: Vec<Vec<Vec2>> = Vec::new();
+    let mut going = false;
+    for i in (start..start + n).map(|i| i % n) {
+        if !faces(i) {
+            going = false;
+            continue;
+        }
+        if !going {
+            chains.push(vec![corners[i]]);
+            going = true;
+        }
+        if let Some(chain) = chains.last_mut() {
+            chain.push(corners[(i + 1) % n]);
+        }
+    }
+    let along = 1 - out.axis;
+    let span = |c: &Vec<Vec2>| {
+        let places = c.iter().map(|p| p[along]);
+        let none = (f32::INFINITY, f32::NEG_INFINITY);
+        places.fold(none, |(lo, hi), x| (lo.min(x), hi.max(x)))
+    };
+    let far = |c: &Vec<Vec2>| {
+        let places = c.iter().map(|p| p[out.axis] * out.sign);
+        places.fold(f32::NEG_INFINITY, f32::max)
+    };
+    let spans = |c: &&Vec<Vec2>| {
+        over.is_some_and(|(lo, hi)| span(c).0 <= lo + NEAR && hi - NEAR <= span(c).1)
+    };
+    let found = chains.iter().filter(spans);
+    let found = found.max_by(|a, b| far(a).total_cmp(&far(b)));
+    let long = |c: &&Vec<Vec2>| span(c).1 - span(c).0;
+    let longest = chains.iter().max_by(|a, b| long(a).total_cmp(&long(b)));
+    found.or(longest).cloned().unwrap_or_default()
+}
+
 /// The line of a room's wall on the side `out` for an opening over `rect` of it, a plane if the
 /// opening keeps to the straight side in the room's furthest plane; and all of that wall's.
-pub(super) fn behind(room: &Room, out: Facing, rect: Rect) -> Result<[Line; 2], String> {
+pub(super) fn behind(
+    room: &Room,
+    out: Facing,
+    rect: Rect,
+    z: [f32; 2],
+) -> Result<[Line; 2], String> {
+    let side = out.axis * 2 + usize::from(out.sign > 0.);
+    if let Some(line) = crate::profile::wall(room, side, z)? {
+        return Ok([line.clone(), line]);
+    }
     let plane = match out.sign > 0. {
         true => room.max[out.axis],
         false => room.min[out.axis],
     };
     let outline: Vec<Vec2> = room.outline.iter().copied().map(Vec2::from).collect();
-    let mut flat = rect;
-    let straight = crate::building::outline::span(&outline, out, plane, &mut flat);
-    let (all, reach) = wall(&corners(room), out)?;
-    if straight && flat.min.x <= rect.min.x && rect.max.x <= flat.max.x {
+    let straight = outline.is_empty() || {
+        let edges = outline.iter().zip(outline.iter().cycle().skip(1));
+        let mut there = edges.filter(|(a, b)| a[out.axis] == plane && b[out.axis] == plane);
+        let along = 1 - out.axis;
+        there.any(|(a, b)| a.min(*b)[along] <= rect.min.x && rect.max.x <= a.max(*b)[along])
+    };
+    let (all, reach) = wall(&corners(room), out, Some((rect.min.x, rect.max.x)))?;
+    if straight {
         return Ok([Line::flat(plane), all]);
     }
     within(rect, reach, &room.id)?;
@@ -126,7 +184,7 @@ pub(super) fn seen_from(
         axis: facing.axis,
         sign: -facing.sign,
     };
-    let (line, mut reach) = wall(&here.collect::<Vec<_>>(), out)?;
+    let (line, mut reach) = wall(&here.collect::<Vec<_>>(), out, None)?;
     (reach.min.y, reach.max.y) = (storey.z[0], storey.z[1]);
     Ok((line, reach))
 }

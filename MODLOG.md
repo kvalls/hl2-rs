@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-23 — Wavy rooms, curved floors and ceilings
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — Map extension task 14: outlines that bend both ways, and `profile`
+  on floors, ceilings and walls.
+- Why — Owner request.
+- Tested how — macOS, Apple M1 Pro. Plugin unit tests, among them rays from
+  inside every room and the player's hull over the curved floors; the station
+  file builds the same digest as before. Hidden-game run of
+  `game-tests/curved/steps.txt`.
+- Result — Rooms load live and look closed; the hull stands on the curved
+  floors. Curved faces are one face per straight piece: a joined one came out
+  black on an overhang.
+- Still broken or not tested — Full validation and replays deferred to after the
+  last map extension task; Windows **not tested**. Walls with an outline do not
+  curve with height.
+- Next — Map extension task 18.
+
 ## 2026-12-22 — Looks on models and static props of map files
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

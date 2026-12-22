@@ -23,6 +23,15 @@ pub struct Site {
     pub name: String,
     pub span: (f32, f32),
     pub bounds: Aabb,
+    pub levels: Levels,
+}
+
+/// The heights of the floors at a link's foot and top, and of the lowest ceiling over it.
+#[derive(Clone, Copy)]
+pub struct Levels {
+    pub foot: f32,
+    pub arrive: f32,
+    pub under: f32,
 }
 
 /// A link's frame: its foot, the horizontal direction it climbs or faces, and that turned left.
@@ -34,12 +43,12 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(link: &PlacedLink) -> Self {
+    fn new(link: &PlacedLink, foot: f32) -> Self {
         let yaw = link.yaw.rem_euclid(360.);
         let (s, c) = yaw.to_radians().sin_cos();
         let forward = Vec3::new(c.round(), s.round(), 0.);
         Self {
-            origin: Vec3::from(link.origin),
+            origin: Vec3::new(link.origin[0], link.origin[1], foot),
             forward,
             left: Vec3::new(-forward.y, forward.x, 0.),
             yaw,
@@ -66,7 +75,7 @@ pub fn place(
     world: &mut World,
     cutouts: &mut Vec<Cutout>,
 ) -> usize {
-    let frame = Frame::new(link);
+    let frame = Frame::new(link, site.levels.foot);
     let span = site.span;
     if let Some(kit) = catalog.stairs(&link.link) {
         return stairs(
@@ -100,7 +109,8 @@ fn stairs(
     let (Some(treads), Some(risers), Some(sides)) = panels else {
         return 0;
     };
-    let height = top - frame.origin.z;
+    let height = site.levels.arrive - frame.origin.z;
+    let under = under.min(site.levels.under);
     let steps = (height / kit.max_rise).ceil().max(1.) as usize;
     let rise = height / steps as f32;
     let half = kit.width / 2.;
@@ -194,7 +204,7 @@ fn ladder(
     world: &mut World,
     cutouts: &mut Vec<Cutout>,
 ) -> usize {
-    let height = top - frame.origin.z;
+    let height = site.levels.arrive - frame.origin.z;
     let segments = (height / kit.segment).ceil().max(1.) as usize;
     let name = &site.name;
     let mut edits = 0;

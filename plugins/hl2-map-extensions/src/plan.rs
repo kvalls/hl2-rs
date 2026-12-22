@@ -48,6 +48,7 @@ pub struct Storey {
 
 /// A room's footprint `[x, y]`, panels and fixtures.
 pub struct Room {
+    pub lining: crate::profile::Lining,
     pub outline: Vec<glam::Vec2>,
     pub partitions: Vec<crate::partitions::Partition>,
     pub id: String,
@@ -146,6 +147,7 @@ pub struct Choices {
 /// A stairs or ladder descriptor: its foot (world coordinates, at floor height; a ladder's
 /// against the wall) and the yaw it climbs toward or faces.
 pub struct PlacedLink {
+    pub ladder: bool,
     /// Its path in the layout tree, for the brushes it makes.
     pub path: String,
     pub link: String,
@@ -164,6 +166,8 @@ pub struct RoomFixture {
     pub fixture: String,
     pub surface: String,
     pub at: Option<[f32; 2]>,
+    /// How far into the room its surface stands there, off the room's box.
+    pub inset: f32,
     /// The circuit it is in and the model it shows when it is off or broken.
     pub circuit: Option<String>,
     pub off: Option<String>,
