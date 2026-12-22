@@ -16,7 +16,8 @@
 - Result — The button fires no output. `func_button` has no collision shape,
   so the use ray cannot reach it. The installed campaign has 74 in 21 maps.
 - Still **not tested** — Everything else in the list comes from reading.
-- Next — Task 1, or task 10 for the buttons alone.
+- Next — Task 1. The buttons are retail work and are tracked only in
+  docs/retail-differences.md (owner, 2026-12-22).
 
 ## 2026-12-22 — A removed brush door comes back live
 

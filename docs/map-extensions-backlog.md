@@ -1,6 +1,6 @@
 # Map extension backlog
 
-Tasks for `plugins/hl2-map-extensions` from the owner's request of 2026-12-22: shared fixtures, openings in curved walls, lamps with switches, one material and window vocabulary, handles. They are listed in the recommended order. Causes come from reading the code at `391c7064`. Nothing was tried in the game except the button check in task 10.
+Tasks for `plugins/hl2-map-extensions` from the owner's request of 2026-12-22: shared fixtures, openings in curved walls, lamps with switches, one material and window vocabulary, handles. They are listed in the recommended order. Causes come from reading the code at `391c7064`. Nothing was tried in the game.
 
 Short paths: `ext/` is `plugins/hl2-map-extensions/src/`, `kit/` is `plugins/hl2-map-extensions/entities/`, `edit/` is `plugins/hl2-map-edit/src/`, `host/` is `crates/hl2-bevy/src/`, `sim/` is `crates/hl2-simulation/src/`. "The map file" is `plugins/hl2-map-extensions/maps/d1_trainstation_02_ext.jsonc`.
 
@@ -13,7 +13,7 @@ One owner each, so that no two tasks solve the same thing:
 - **Looks** (5, 13) say how a material appears: tint, opacity, gloss, glow.
 - **Handles** (7) add only the handle.
 - **Lamps** (8, 9, 11, 12) own light that changes: circuits, breaking, switches, effects.
-- **Buttons** (10) are a retail feature of the core. Lamps only use them.
+- **Buttons** are a retail feature of the core: "Brush buttons" in [retail-differences.md](retail-differences.md). Lamps only use them.
 
 ## Tasks
 
@@ -28,13 +28,12 @@ One owner each, so that no two tasks solve the same thing:
 | 7 | Handles on doors and windows | 1, 6 | L | open |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | open |
 | 9 | Lamps that break | 8 | M | open |
-| 10 | Map buttons work as in retail | none | M | open |
-| 11 | Wall switches and buttons for circuits | 9, 10 | M | open |
+| 11 | Wall switches and buttons for circuits | 9, brush buttons | M | open |
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
 
-Tasks 1, 2, 5 and 10 can start in any order. 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
+Tasks 1, 2 and 5 can start in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
 
 ### Every task
 
@@ -143,17 +142,10 @@ Tasks 1, 2, 5 and 10 can start in any order. 5 and 8 both change the light bake 
 - **Broken look:** An entity of its own that starts hidden and that no relay switches. Breaking kills the lit and the unlit model and shows it. A reload brings back only killed entities (`host/world_swap/entities.rs`), so it kills the broken look first, which then comes back hidden.
 - **Done when:** damage below `health` changes nothing; at `health` the light, the light on props and the lit model go out together; a broken lamp keeps its look and stays dark when its circuit is switched; two lamps of one circuit break separately; a reload brings a broken lamp back whole and in step with its circuit.
 
-### 10. Map buttons work as in retail
-
-- **Do in core:** Make `func_button` work as in the SDK (`game/server/buttons.cpp`): press with Use, touch or damage, delay, sounds, lock, movement, stay pushed or toggle. Let a live swap add and remove one (`LIVE`).
-- **Cause:** It has no collision shape (`solid`, `sim/brush_solidity.rs`), so the player's use ray never reaches it. One hidden by its render mode (`d1_canals_12`) also needs collision while it is not drawn (`State::collides`, `sim/entities.rs`).
-- **Checked in the game (2026-12-22):** Use, aimed at the suit case button of `d1_trainstation_05` from four sides, fires no output. The installed campaign has 74 such buttons in 21 maps. This is a retail gap by itself, listed in [retail-differences.md](retail-differences.md), and does not wait for the lamps.
-- **Done when:** the suit case button opens the case and lights the suit; a locked button plays its locked output; a test over the installed maps lists the buttons that now stop the player's hull, and each is solid in the SDK too.
-
 ### 11. Wall switches and buttons for circuits
 
 - **Do:** Shared `switch.wall` (plate and rocker made of boxes, the installed light switch click) and `button.wall`, placed like any fixture with `"controls": ["hall"]`. One switch may control several circuits, and a circuit may have several switches.
-- **Do:** Any fixture or model becomes a switch with a `switch` key, which takes `mode` (`toggle` or `push`), `delay`, `sound` and `locked`. The part to press is a `func_button` from 10 around it, without drawn faces. A toggle press triggers both relays of the circuit, and only the enabled one fires.
+- **Do:** Any fixture or model becomes a switch with a `switch` key, which takes `mode` (`toggle` or `push`), `delay`, `sound` and `locked`. The part to press is a `func_button` around it, without drawn faces, which a live swap must be able to add and remove (`LIVE`, `host/world_swap/entities.rs:8`). A toggle press triggers both relays of the circuit, and only the enabled one fires.
 - **Meaning:** "wired" means linked to its lamps. No cable is drawn.
 - **Done when:** two switches of one circuit stay in step; a broken lamp stays dark; a circuit that starts off is lit by its first press; an installed prop with a `switch` key works as a button; each setting changes live.
 
@@ -202,7 +194,7 @@ Tasks 1, 2, 5 and 10 can start in any order. 5 and 8 both change the light bake 
 | Left window takes the right one's design, on a flat wall | 2 |
 | Lamp health | 9 |
 | Lamp effects | 12 |
-| Switches and buttons | 8 (light that switches), 10, 11 |
+| Switches and buttons | 8 (light that switches), 11; retail buttons in [retail-differences.md](retail-differences.md) |
 | Tint, gloss, opacity and self-illumination on materials | 5; models 13 |
 | Reusable window templates | 6 |
 | Handles and knobs | 7 |
