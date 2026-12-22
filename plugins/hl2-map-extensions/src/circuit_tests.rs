@@ -162,6 +162,14 @@ fn a_circuit_that_cannot_be_is_refused_where_it_stands() {
             json!({ "fixture": "thermometer", "off": "a.mdl" }),
             "no prop_dynamic",
         ),
+        (
+            json!({ "fixture": "table.plain", "health": 5 }),
+            "health 5: fixture table.plain has no light",
+        ),
+        (
+            json!({ "fixture": "tv.plasma", "health": 5 }),
+            "no prop_dynamic",
+        ),
     ] {
         let said = refused(&[file(json!([fixture]), hall())]);
         assert!(said.contains(at) && said.contains(error), "{said}");
@@ -237,6 +245,168 @@ fn a_circuit_switches_no_lamp_of_another_file() {
     assert_eq!((names.len(), single.len()), (12, 12), "{names:?}");
 }
 
+/// The damage of a lamp's glass turns off and removes what is lit, whatever its circuit, and
+/// leaves the broken look alone, which no relay switches.
+#[test]
+fn a_lamp_that_breaks_goes_dark_for_good() {
+    let lamp = |circuit: bool, off: bool| {
+        let mut lamp =
+            json!({ "fixture": if off { "lamp.ceiling.dome" } else { "lamp.floor" }, "health": 5 });
+        if circuit {
+            lamp["circuit"] = "hall".into();
+        }
+        let world = built(&[file(json!([lamp]), json!({ "hall": {} }))]);
+        let glass = world
+            .entities
+            .iter()
+            .find(|e| e.class() == "func_breakable");
+        let glass = glass.expect("the glass").clone();
+        (world, glass)
+    };
+    let broken = |glass: &Entity| -> Vec<String> {
+        let own = glass.properties.iter().filter(|(k, _)| k == "OnBreak");
+        own.map(|(_, v)| v.trim_end_matches(",,0,-1").to_owned())
+            .collect()
+    };
+    let (world, glass) = lamp(true, true);
+    assert_eq!(
+        glass.get("targetname"),
+        Some("hall.b_lamp.ceiling.dome_0_glass")
+    );
+    assert_eq!(
+        (glass.get("health"), glass.get("material")),
+        (Some("5"), Some("0"))
+    );
+    assert_eq!(
+        broken(&glass),
+        [
+            "_lit,TurnOff",
+            "_lit,Kill",
+            "_unlit,Kill",
+            "_broken,TurnOn",
+            "_light,TurnOff",
+            "_light,Kill",
+            "_dynamic,TurnOff",
+            "_dynamic,Kill",
+        ]
+        .map(|output| format!("{SWITCHED}{output}"))
+    );
+    let look = named(&world, &format!("{SWITCHED}_broken"));
+    assert_eq!(look.get("StartDisabled"), Some("1"));
+    assert!(look.get("model").unwrap().ends_with("_off.mdl"));
+    assert_eq!(outputs(named(&world, "hall_off")).len(), 6);
+    let model = glass.get("model").unwrap()[1..].parse::<usize>().unwrap();
+    let model = world.brush_models.iter().find(|m| m.id == model).unwrap();
+    assert!(model.surfaces.is_empty() && model.brushes.len() == 1);
+    // One that is in no circuit, and one without an unlit model.
+    let (_, glass) = lamp(false, true);
+    assert_eq!(
+        broken(&glass)[..3],
+        ["_lit,TurnOff", "_lit,Kill", "_broken,TurnOn"].map(|o| format!("{LAMP}{o}"))
+    );
+    let (world, glass) = lamp(false, false);
+    assert_eq!(broken(&glass)[0], "b_lamp.floor_0_model,Kill");
+    assert_eq!(broken(&glass).len(), 5);
+    let light = named(&world, "b_lamp.floor_0_light");
+    assert_eq!(
+        (light.get("style"), light.get("spawnflags")),
+        (Some("65"), Some("0"))
+    );
+}
+
+#[test]
+fn a_lamp_that_breaks_has_a_layer_of_its_own() {
+    let lamp = |x: f32, health: u32| json!({ "fixture": "lamp.ceiling.dome", "circuit": "hall", "x": x, "y": 40, "health": health });
+    let lamps = json!([lamp(40., 5), lamp(80., 5), lamp(120., 0), lamp(160., 0)]);
+    let world = built(&[file(lamps, json!({ "hall": {}, "stairs": {} }))]);
+    let styles: Vec<u16> = world.entities.iter().filter_map(circuits::style).collect();
+    assert_eq!(styles, [66, 67, 64, 64], "after both circuits");
+    let glass = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "func_breakable");
+    assert_eq!(glass.count(), 2, "none with a health of 0");
+}
+
+/// All of a lamp is new when any of it is, so that it does not come back in part.
+#[test]
+fn a_lamp_that_breaks_changes_as_a_whole() {
+    let whole = |health: u32| -> std::collections::BTreeSet<String> {
+        let lamp = json!([{ "fixture": "lamp.ceiling.dome", "health": health }]);
+        let world = built(&[file(lamp, json!({}))]);
+        let own = world.entities.iter().filter_map(|e| e.get("_whole"));
+        let own: Vec<_> = own.map(str::to_owned).collect();
+        assert_eq!(own.len(), 5);
+        own.into_iter().collect()
+    };
+    let (a, b) = (whole(5), whole(6));
+    assert!(a.len() == 1 && b.len() == 1 && a != b && a == whole(5));
+}
+
+#[test]
+fn a_change_of_the_map_leaves_a_broken_lamp_broken_and_makes_a_new_one_whole() {
+    let lamp = json!([{ "fixture": "lamp.ceiling.dome", "circuit": "hall", "health": 5 }]);
+    let mut world = built(&[file(lamp, json!({ "hall": {} }))]);
+    // A live map keeps the place of what is gone: here the glass of the lamp before.
+    let mut glass = world.entities.iter();
+    let glass = glass
+        .find(|e| e.class() == "func_breakable")
+        .unwrap()
+        .clone();
+    let old = world.entities.len();
+    world.entities.push(glass);
+    let settle = |glass: bool, on: bool| {
+        let left = |id: usize| {
+            let own = world.entities[id].class() == "func_breakable";
+            let gone = id == old || !glass && own;
+            (!gone).then_some(true)
+        };
+        let before = States::from([("hall".into(), on)]);
+        let inputs = circuits::settle(&world, &before, left).into_iter();
+        let name = |id: usize| world.entities[id].get("targetname").unwrap();
+        let inputs = inputs.map(|(id, input)| format!("{} {input}", name(id)));
+        inputs
+            .filter_map(|i| i.strip_prefix(SWITCHED).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        settle(true, false),
+        [
+            "_lit TurnOff",
+            "_unlit TurnOn",
+            "_broken TurnOff",
+            "_light TurnOff",
+            "_dynamic TurnOff"
+        ]
+    );
+    assert_eq!(
+        settle(false, true),
+        [
+            "_lit TurnOff",
+            "_lit Kill",
+            "_unlit Kill",
+            "_broken TurnOn",
+            "_light TurnOff",
+            "_light Kill",
+            "_dynamic TurnOff",
+            "_dynamic Kill",
+        ]
+    );
+}
+
+#[test]
+fn lamps_that_would_break_together_are_reported() {
+    let lamp = json!([{ "fixture": "lamp.ceiling.dome", "health": 5 }]);
+    let mut other = file(lamp.clone(), json!({}));
+    other["name"] = "more".into();
+    let world = built(&[file(lamp, json!({})), other]);
+    let glass = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == "func_breakable");
+    assert_eq!(glass.count(), 1);
+}
+
 #[test]
 fn a_circuit_named_as_a_relay_of_the_map_is_reported() {
     let mut world = World::default();
@@ -247,4 +417,65 @@ fn a_circuit_named_as_a_relay_of_the_map_is_reported() {
     let text: crate::MapExtension = serde_json::from_value(text).unwrap();
     let said = circuits::wire(&text.circuits, &mut world, 1);
     assert_eq!(said, ["circuit hall: the map has a hall_on already"]);
+}
+
+#[test]
+fn a_lamp_that_only_has_the_name_of_one_that_breaks_is_reported_in_either_order() {
+    let breaks = file(
+        json!([{ "fixture": "lamp.ceiling.dome", "health": 5 }]),
+        json!({}),
+    );
+    let mut plain = file(json!([{ "fixture": "lamp.ceiling.dome" }]), json!({}));
+    plain["name"] = "more".into();
+    for files in [[&breaks, &plain], [&plain, &breaks]] {
+        let set = parse(&files.map(Clone::clone)).unwrap();
+        set.extend("hl2", "m", &mut World::default(), &crate::NO_MODELS);
+        let said = set.take_report().join("\n");
+        assert_eq!(said.matches("darkens another").count(), 1, "{said}");
+    }
+}
+
+/// A light's style is a running number: another lamp or circuit must not mend a broken one.
+#[test]
+fn the_number_of_its_layer_does_not_make_a_lamp_another() {
+    let whole = |circuits: Value| {
+        let lamp = json!([{ "fixture": "lamp.ceiling.dome", "health": 5 }]);
+        let world = built(&[file(lamp, circuits)]);
+        let glass = world.entities.iter().find(|e| e.get("_whole").is_some());
+        let style = world.entities.iter().find_map(circuits::style);
+        (glass.unwrap().get("_whole").unwrap().to_owned(), style)
+    };
+    let (one, two) = (whole(json!({})), whole(json!({ "hall": {} })));
+    assert_eq!(one.0, two.0);
+    assert_ne!(one.1, two.1);
+}
+
+#[test]
+fn a_lamp_with_no_health_needs_no_model() {
+    let catalog = crate::Catalog::parse(crate::DESCRIPTORS).unwrap();
+    let tv = catalog.fixture("tv.plasma").unwrap();
+    assert!(tv.check_lamp((None, None, Some(0)), &catalog).is_ok());
+    assert!(tv.check_lamp((None, None, Some(5)), &catalog).is_err());
+}
+
+#[test]
+fn the_glass_of_a_scaled_lamp_has_its_size() {
+    let piece = modkit_core::ConvexPiece {
+        vertices: vec![glam::Vec3::splat(-8.), glam::Vec3::splat(8.)],
+        indices: Vec::new(),
+    };
+    let cube = std::collections::BTreeMap::from([("a.mdl".to_owned(), vec![piece])]);
+    let size = |scale: Option<&str>| {
+        let keys = [
+            ("classname", "prop_dynamic"),
+            ("model", "a.mdl"),
+            ("targetname", "a_lit"),
+        ];
+        let keys = keys.into_iter().chain(scale.map(|s| ("modelscale", s)));
+        let properties = keys.map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+        let entity = Entity { properties };
+        let bounds = crate::breaks::bounds(&entity, &cube).unwrap();
+        bounds.max.x - bounds.min.x
+    };
+    assert_eq!((size(None), size(Some("0.25"))), (16., 4.));
 }

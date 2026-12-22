@@ -315,9 +315,13 @@ pub struct Fixture {
     /// The circuit of the map file that switches its light, unless the placed one names another.
     #[serde(default)]
     pub circuit: Option<String>,
-    /// What the first `prop_dynamic` of its entities shows instead while its circuit is off.
+    /// What the first `prop_dynamic` of its entities shows instead while its circuit is off, and
+    /// when it is broken.
     #[serde(default)]
     pub off: Option<String>,
+    /// The damage that breaks this lamp; without it, or with 0, none does.
+    #[serde(default)]
+    pub health: Option<u32>,
 }
 
 impl Fixture {
@@ -334,21 +338,26 @@ impl Fixture {
         })
     }
 
-    /// Refuses a `circuit` and an `off` model that it has nothing for.
+    /// Refuses a `circuit`, an `off` model and a `health` that it has nothing for.
     pub(crate) fn check_lamp(
         &self,
-        (circuit, off): (Option<&String>, Option<&String>),
+        (circuit, off, health): (Option<&String>, Option<&String>, Option<u32>),
         catalog: &crate::Catalog,
     ) -> Result<(), String> {
+        let health = health.filter(|health| *health > 0);
         if let Some(circuit) = circuit.filter(|_| self.light.is_none()) {
             return Err(format!(
                 "circuit {circuit}: fixture {} has no light",
                 self.id
             ));
         }
-        match off {
-            Some(off) if self.lamp(catalog).is_none() => Err(format!(
-                "off {off}: fixture {} has no prop_dynamic among its entities",
+        if let Some(health) = health.filter(|_| self.light.is_none()) {
+            return Err(format!("health {health}: fixture {} has no light", self.id));
+        }
+        let health = health.map(|health| format!("health {health}"));
+        match off.map(|off| format!("off {off}")).or(health) {
+            Some(key) if self.lamp(catalog).is_none() => Err(format!(
+                "{key}: fixture {} has no prop_dynamic among its entities",
                 self.id
             )),
             _ => Ok(()),

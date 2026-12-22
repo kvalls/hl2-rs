@@ -129,7 +129,7 @@ fn parts(mut entry: Value, id: &str) -> Result<Vec<Value>, String> {
     if prop {
         let entity = format!("{id}.model");
         let mut fixture = serde_json::json!({"kind":"fixture", "id":id, "entities":[entity]});
-        for key in ["light", "circuit", "off"] {
+        for key in ["light", "circuit", "off", "health"] {
             if let Some(value) = entry.as_object_mut().unwrap().remove(key) {
                 fixture[key] = value;
             }

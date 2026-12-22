@@ -13,6 +13,7 @@ mod bars;
 mod beam;
 #[cfg(feature = "bevy")]
 pub mod bevy;
+mod breaks;
 pub mod brush_commands;
 mod building;
 #[cfg(test)]
@@ -171,7 +172,7 @@ impl Catalog {
                 for (n, part) in f.parts.iter().enumerate() {
                     part.check().map_err(|e| format!("part {n}: {e}"))?;
                 }
-                f.check_lamp((f.circuit.as_ref(), f.off.as_ref()), self)
+                f.check_lamp((f.circuit.as_ref(), f.off.as_ref(), f.health), self)
             }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
                 .into_iter()
@@ -453,6 +454,8 @@ impl Library {
             applied.problems.extend(uncut);
             let clashes = circuits::wire(&file.circuits, world, before.entities());
             applied.problems.extend(clashes);
+            let unguarded = breaks::guard(world, before.entities(), models);
+            applied.problems.extend(unguarded);
             let sides = applied.edit_brushes(file, world);
             let lent = leaf::lend(world, &leaves);
             let moved = bake::light(world, models, (&before, bakes, made.finish()));

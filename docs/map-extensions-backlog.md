@@ -33,7 +33,7 @@ One owner each, so that no two tasks solve the same thing:
 | 6 | One window template | 2, 5 | L | done |
 | 7 | Handles on doors and windows | 1, 6 | L | done |
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | done |
-| 9 | Lamps that break | 8 | M | open |
+| 9 | Lamps that break | 8 | M | done |
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | open |
 | 12 | Lamp effects | 9, 11 | L | open |
 | 13 | Looks on props, model doors and static props | 5 | L | open |
@@ -45,7 +45,7 @@ One owner each, so that no two tasks solve the same thing:
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open |
 
-Tasks 9, 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -136,12 +136,14 @@ Tasks 9, 13, 14, 15, 19 and 20 can start now, in any order. 15 and then 16 give 
 - **What later tasks build on:** 9 gives a lamp a style of its own; 11 triggers both relays, of which only the enabled one fires; 20 multiplies `LightStyles::value`, the one number per layer.
 - Numbers are in [performance.md](performance.md), "Lamp circuits".
 
-### 9. Lamps that break
+### 9. Lamps that break (done 2026-12-22)
 
-- **Do:** `"health": 5` on a lamp makes it breakable; without it the lamp cannot break, as now. A broken lamp shows its `off` model, or nothing if it has none.
-- **How:** An invisible breakable box around the lamp takes the damage. It is a brush model without drawn faces, because core gives an entity hidden by its render mode no collision. When it breaks, it plays glass, turns the lamp's lit parts off and then kills them; a killed `light` alone leaves its layer lit. Each breakable lamp has its own layer from 8, so one broken lamp does not darken its circuit.
-- **Broken look:** An entity of its own that starts hidden and that no relay switches. Breaking kills the lit and the unlit model and shows it. A reload brings back only killed entities (`host/world_swap/entities.rs`), so it kills the broken look first, which then comes back hidden.
-- **Done when:** damage below `health` changes nothing; at `health` the light, the light on props and the lit model go out together; a broken lamp keeps its look and stays dark when its circuit is switched; two lamps of one circuit break separately; a reload brings a broken lamp back whole and in step with its circuit.
+- `"health": 5` on a lamp, placed or in its descriptor, makes it breakable; without it, or with 0, it cannot break. A broken lamp stays dark, whatever its circuit does, and shows its `off` model, or nothing if it has none. Bullets count half, as on any `func_breakable`: 5 is two pistol shots. It needs a `prop_dynamic` model and a light; it may be in a circuit or in none.
+- `ext/breaks.rs` puts an unseen `func_breakable` of glass around the model (its shape and one unit). `OnBreak` turns the lit parts off and kills them, kills the unlit model and shows the broken look (`Part::breaking`, `ext/circuits.rs`). `<lamp>_glass` is its name.
+- Each such lamp has a style of its own, after those of the file's circuits, and gives no bounced light (decision D3).
+- `map_ext reload` brings the glass and the killed parts back, and `circuits::settle` hides the broken look and puts the lamp in step with its circuit. A change that restores nothing (`push`, a brush edit) leaves a broken lamp broken.
+- **Limit:** two buildings of one map with the same `building_id` and such a lamp in the same place are reported, and the second lamp does not break.
+- **What later tasks build on:** `sparks` of 12 is one more output of the glass; a lamp with a `pattern` can take its own style the same way (`_lamp`).
 
 ### 11. Wall switches and buttons for circuits
 

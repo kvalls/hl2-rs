@@ -534,7 +534,8 @@ fn lower_fixtures<'a>(
                 .ok_or(format!("{path}: unknown fixture {}", f.fixture))?;
             let circuit = f.circuit.as_ref().or(kit.circuit.as_ref());
             let off = f.off.as_ref().or(kit.off.as_ref());
-            kit.check_lamp((circuit, off), catalog)
+            let health = f.health.or(kit.health).filter(|health| *health > 0);
+            kit.check_lamp((circuit, off, health), catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
             let at = match (f.x, f.y) {
                 (Some(x), Some(y)) => Some([x, y]),
@@ -555,6 +556,7 @@ fn lower_fixtures<'a>(
                 at,
                 circuit: circuit.cloned(),
                 off: off.cloned(),
+                health,
                 path,
             })
         })

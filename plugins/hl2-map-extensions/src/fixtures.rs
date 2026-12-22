@@ -3,6 +3,7 @@
 //! `light_dynamic` (which lights models).
 
 use crate::Catalog;
+use crate::breaks;
 use crate::building::Level;
 use crate::circuits::{self, Part};
 use crate::format::{FixturePart, LampLight};
@@ -27,9 +28,9 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
             continue;
         };
         let name = format!("{room}_{}_{n}", fixture.id);
-        // Only the model of a lamp that is switched has another to change with.
-        let off = placed.off.as_ref().filter(|_| placed.circuit.is_some());
-        let lamp = off.zip(fixture.lamp(catalog));
+        // Only the model of a lamp that goes out has another to change with.
+        let goes_out = placed.circuit.is_some() || placed.health.is_some();
+        let lamp = fixture.lamp(catalog).filter(|_| goes_out);
         let first = world.entities.len();
         for (i, kit) in fixture.entities.iter().enumerate() {
             let Some(kit) = catalog.entity(kit) else {
@@ -37,9 +38,9 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
             };
             let origin = frame.point(kit.offset);
             let own = entity(kit, &name, origin, frame.yaw + kit.yaw);
-            match lamp.filter(|(_, lamp)| *lamp == i) {
-                Some((off, _)) => world.entities.extend(lit_and_not(own, off, &name)),
-                None => world.entities.push(own),
+            match lamp == Some(i) {
+                true => world.entities.extend(models(&own, placed, &name)),
+                false => world.entities.push(own),
             }
         }
         for part in &fixture.parts {
@@ -49,8 +50,8 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
             let origin = frame.point(light.offset);
             world.entities.extend(light_entities(light, &name, origin));
         }
-        if let Some(circuit) = &placed.circuit {
-            join(&mut world.entities[first..], circuit);
+        if goes_out {
+            join(&mut world.entities[first..], placed, &name);
         }
         edits += world.entities.len() - first;
     }
@@ -189,15 +190,31 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
     ]
 }
 
-/// A lamp's model and the one that stands there while it is off.
-fn lit_and_not(lit: Entity, off: &str, name: &str) -> [Entity; 2] {
-    let mut unlit = lit.clone();
-    set(&mut unlit, "model", off);
-    let mut parts = [lit, unlit];
-    for (entity, part) in parts.iter_mut().zip([circuits::LIT, circuits::UNLIT]) {
-        set(entity, "targetname", &part.name(name));
+/// The models of a lamp that goes out: the one it shows while lit, or always if it has no other,
+/// the one for while it is off, and the one for when it is broken.
+fn models(own: &Entity, placed: &RoomFixture, name: &str) -> Vec<Entity> {
+    let shown = |part: Option<Part>, model: Option<&String>| {
+        let mut entity = own.clone();
+        if let Some(part) = part {
+            set(&mut entity, "targetname", &part.name(name));
+        }
+        if let Some(model) = model {
+            set(&mut entity, "model", model);
+        }
+        entity
+    };
+    let (switched, breaks) = (placed.circuit.is_some(), placed.health.is_some());
+    let Some(off) = placed.off.as_ref() else {
+        return vec![shown(breaks.then_some(circuits::MODEL), None)];
+    };
+    let mut models = vec![shown(Some(circuits::LIT), None)];
+    models.extend(switched.then(|| shown(Some(circuits::UNLIT), Some(off))));
+    if breaks {
+        let mut broken = shown(Some(circuits::BROKEN), Some(off));
+        set(&mut broken, "StartDisabled", "1");
+        models.push(broken);
     }
-    parts
+    models
 }
 
 fn set(entity: &mut Entity, key: &str, value: &str) {
@@ -206,23 +223,32 @@ fn set(entity: &mut Entity, key: &str, value: &str) {
     own.push((key.to_owned(), value.to_owned()));
 }
 
-/// Puts a lamp's entities in a circuit. The baked light of models has none of its light, so its
-/// `light_dynamic` lights them all, and no walls. What is switched has the circuit's name before
-/// its own: a building of another file may have the same id.
-fn join(entities: &mut [Entity], circuit: &str) {
+/// Marks the entities of a lamp that goes out by its circuit and, if it breaks, by the lamp. The
+/// baked light of models has none of its light, so its `light_dynamic` lights them all, and no
+/// walls. What is switched has the circuit's name before its own: a building of another file may
+/// have the same id.
+fn join(entities: &mut [Entity], placed: &RoomFixture, name: &str) {
+    let circuit = placed.circuit.as_ref();
+    let full = |name: &str| circuit.map_or(name.to_owned(), |circuit| format!("{circuit}.{name}"));
     for entity in entities {
         if entity.class() == "light_dynamic" {
             entity.properties.retain(|(k, _)| k != "_baked");
             set(entity, "spawnflags", "1");
         }
-        if let Some(name) = entity
+        if let Some(own) = entity
             .get("targetname")
             .filter(|_| Part::of(entity).is_some())
         {
-            let name = format!("{circuit}.{name}");
-            set(entity, "targetname", &name);
+            let own = full(own);
+            set(entity, "targetname", &own);
         }
-        set(entity, circuits::KEY, circuit);
+        if let Some(circuit) = circuit {
+            set(entity, circuits::KEY, circuit);
+        }
+        if let Some(health) = placed.health {
+            set(entity, circuits::LAMP, &full(name));
+            set(entity, breaks::HEALTH, &health.to_string());
+        }
     }
 }
 
@@ -253,6 +279,7 @@ mod tests {
             at: Some([10., 20.]),
             circuit: None,
             off: None,
+            health: None,
             path: String::new(),
         };
         let levels = [Level {

@@ -8,8 +8,11 @@ macOS game run `map_ext reload`, then `ent_fire hall_off Trigger` and
 leaves a circuit as it was switched, also with the console open. No
 shipped file uses a circuit yet. Direct light still passes closed doors
 (task 20). Run `cargo test --locked -p hl2-map-extensions` for the
-checks. Windows and interactive play **not tested**. Lamps that break
-(task 9) are next in numerical order.
+checks. Windows and interactive play **not tested**.
+
+Lamps that break (2026-12-22): `"health": 5` on a lamp of a map file. Two
+pistol shots break it (bullets count half on a `func_breakable`), `map_ext reload` mends it. Explosions and thrown
+props **not tested**.
 
 Door and window handles (2026-12-22, based on `250c808b`). In custom map
 descriptors rename `picture.handle` to `picture.painted_handle`. Use

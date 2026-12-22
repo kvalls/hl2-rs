@@ -1,5 +1,40 @@
 # MODLOG
 
+## 2026-12-22 — Lamps of map extensions that break
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);
+  reviewed by two subagents of the same model, checked by a third.
+- Changed — `health` on a lamp of a map file makes it breakable. An
+  unseen glass brush around its model takes the damage. When it breaks,
+  the lamp's light on walls and props and its lit model go out together,
+  and its `off` model stays. Each such lamp has a light layer of its own.
+  `map_ext reload` mends it.
+- Why — Task 9 of the map extension backlog.
+- Tested how — macOS, Apple M1 Pro. Unit tests for the parts, outputs,
+  layers, errors and the state after a change. In the packaged game, two
+  dim domes of one circuit in room `side2` of d1_trainstation_02, from
+  eye (-3412, -1168, 272), yaw 29, pitch 8: 4 of 5 points of damage
+  changed nothing and the fifth broke one lamp; the circuit off and on
+  left it dark; a reload while off brought it back dark and whole, and it
+  lit with the circuit; then the other broke alone. From
+  (-3390, -1140, 270), yaw 55.7, pitch 21, one pistol shot left the
+  first whole and a second broke it, with all its outputs in the same
+  tick: `func_breakable` halves the damage of bullets.
+- Result — As described. Files without `health` give the same brushes,
+  entities and lightmaps as before.
+- Rejected — Reading a lamp as broken from any dead glass of its name: a
+  live map keeps the place of what a reload replaced, so a mended lamp
+  went dark again. A live glass now counts first.
+- Found in review and fixed — A change that renumbered the light layers
+  mended a broken lamp. `"health": 0` in a descriptor without a model was
+  an error. The glass of a scaled lamp had the wrong size. A lamp that
+  cannot break but has the name of one that does went dark without a
+  word; it is now reported.
+- Still broken or not tested — Console names with a wildcard match all
+  that begins as they do, a lamp's other parts too. Explosions, thrown
+  props and Windows **not tested**.
+- Next — The next open task of the backlog.
+
 ## 2026-12-22 — Lamp circuits for map extensions
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);

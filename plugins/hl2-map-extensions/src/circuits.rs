@@ -6,38 +6,71 @@
 use crate::format::Circuit;
 use modkit_core::{Entity, World};
 use std::collections::BTreeMap;
+#[cfg(any(test, feature = "bevy"))]
+use std::collections::BTreeSet;
 
 /// Styles from here on are layers of extensions; the map's compiler numbers its own below.
 pub(crate) const FIRST_STYLE: u16 = 64;
 /// The circuit an entity belongs to.
 pub(crate) const KEY: &str = "_circuit";
 
-/// What a lamp in a circuit is made of: what follows its name in that of the part's entity, and
-/// whether the part shows while the lamp is lit.
-pub(crate) const LIGHT: Part = Part("_light", true);
-pub(crate) const DYNAMIC: Part = Part("_dynamic", true);
-pub(crate) const LIT: Part = Part("_lit", true);
-pub(crate) const UNLIT: Part = Part("_unlit", false);
-const PARTS: [Part; 4] = [LIGHT, DYNAMIC, LIT, UNLIT];
+/// The lamp an entity belongs to, of one that breaks. Such a lamp has a layer of its own, so that
+/// the others of its circuit stay lit without it.
+pub(crate) const LAMP: &str = "_lamp";
 
-#[derive(Clone, Copy)]
-pub(crate) struct Part(&'static str, bool);
+/// What a lamp that goes out is made of: what follows its name in that of the part's entity, and
+/// when the part shows.
+pub(crate) const LIGHT: Part = Part("_light", Shows::Lit);
+pub(crate) const DYNAMIC: Part = Part("_dynamic", Shows::Lit);
+pub(crate) const LIT: Part = Part("_lit", Shows::Lit);
+pub(crate) const UNLIT: Part = Part("_unlit", Shows::Unlit);
+/// The model of one without an unlit one.
+pub(crate) const MODEL: Part = Part("_model", Shows::Whole);
+pub(crate) const BROKEN: Part = Part("_broken", Shows::Broken);
+const PARTS: [Part; 6] = [LIGHT, DYNAMIC, LIT, UNLIT, MODEL, BROKEN];
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Part(&'static str, Shows);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+    Lit,
+    Unlit,
+    /// Lit or not.
+    Whole,
+    Broken,
+}
 
 impl Part {
     pub(crate) fn name(self, lamp: &str) -> String {
         format!("{lamp}{}", self.0)
     }
-    /// The input that gives it the state it has while the lamp is lit, or while it is not.
-    fn input(self, lit: bool) -> &'static str {
-        match lit == self.1 {
-            true => "TurnOn",
-            false => "TurnOff",
+    /// The input that gives it the state it has while the lamp is lit, or while it is not, if
+    /// that makes a difference.
+    fn input(self, lit: bool) -> Option<&'static str> {
+        match self.1 {
+            Shows::Lit => Some(turn(lit)),
+            Shows::Unlit => Some(turn(!lit)),
+            Shows::Whole | Shows::Broken => None,
+        }
+    }
+    /// The inputs that it takes when the lamp breaks. A light that is only killed leaves its
+    /// layer as it was.
+    pub(crate) fn breaking(self) -> &'static [&'static str] {
+        match self.1 {
+            Shows::Lit => &["TurnOff", "Kill"],
+            Shows::Unlit | Shows::Whole => &["Kill"],
+            Shows::Broken => &["TurnOn"],
         }
     }
     pub(crate) fn of(entity: &Entity) -> Option<Self> {
         let name = entity.get("targetname")?;
         PARTS.into_iter().find(|part| name.ends_with(part.0))
     }
+}
+
+fn turn(on: bool) -> &'static str {
+    if on { "TurnOn" } else { "TurnOff" }
 }
 
 /// A circuit's name begins those of its relays, which outputs and the console name.
@@ -51,20 +84,25 @@ pub(crate) fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// Numbers the circuits of a file after all before it, has the lamps added from entity `from` on
-/// start as the file says, and adds the relays. Returns what is wrong: relays named as something
-/// the map has, which both would then answer to.
+/// Numbers the circuits of a file and its lamps that break, after all those before it. The lamps
+/// added from entity `from` on start as the file says, and the relays are added. Returns what is
+/// wrong: relays named as something the map has, which both would then answer to.
 pub(crate) fn wire(
     circuits: &BTreeMap<String, Circuit>,
     world: &mut World,
     from: usize,
 ) -> Vec<String> {
     let mut clashes = Vec::new();
-    if circuits.is_empty() {
-        return clashes;
-    }
     let taken = world.entities[..from].iter().filter_map(style);
     let first = taken.max().map_or(FIRST_STYLE, |last| last + 1);
+    let mut next = first + circuits.len() as u16;
+    let mut layer = |entity: &Entity, shared: u16| match entity.get(LAMP) {
+        Some(_) if entity.class() == "light" => {
+            next += 1;
+            next - 1
+        }
+        _ => shared,
+    };
     for (style, (name, circuit)) in (first..).zip(circuits) {
         for relay in [true, false].map(|on| relay_name(name, on)) {
             let named = |e: &Entity| {
@@ -82,10 +120,11 @@ pub(crate) fn wire(
             let Some(part) = Part::of(entity) else {
                 continue;
             };
-            start(entity, (part, style), circuit.on);
+            start(entity, (part, layer(entity, style)), circuit.on);
             let target = entity.get("targetname").unwrap_or_default();
             for (lit, outputs) in [true, false].into_iter().zip(&mut outputs) {
-                outputs.push(format!("{target},{},,0,-1", part.input(lit)));
+                let input = part.input(lit).into_iter();
+                outputs.extend(input.map(|input| format!("{target},{input},,0,-1")));
             }
             origin = origin.or_else(|| entity.get("origin").map(str::to_owned));
         }
@@ -93,6 +132,12 @@ pub(crate) fn wire(
         let relays = [true, false].into_iter().zip(outputs);
         let relays = relays.map(|(on, outputs)| relay((name, &origin), (on, circuit.on), outputs));
         world.entities.extend(relays);
+    }
+    let alone = |e: &&mut Entity| e.get(LAMP).is_some() && e.get(KEY).is_none();
+    for entity in world.entities[from..].iter_mut().filter(alone) {
+        if let Some(part) = Part::of(entity) {
+            start(entity, (part, layer(entity, 0)), true);
+        }
     }
     clashes
 }
@@ -105,7 +150,10 @@ pub(crate) fn style(entity: &Entity) -> Option<u16> {
 
 /// Gives a part the state its circuit starts in. A `light_dynamic` has none: it starts lit.
 fn start(entity: &mut Entity, (part, style): (Part, u16), on: bool) {
-    let shown = on == part.1;
+    let Some(input) = part.input(on) else {
+        return;
+    };
+    let shown = input == turn(true);
     let mut set = |key: &str, value: String| entity.properties.push((key.to_owned(), value));
     match part.0 {
         "_light" => {
@@ -181,8 +229,9 @@ pub(crate) fn states(world: &World, enabled: impl Fn(usize) -> Option<bool>) -> 
     states.collect()
 }
 
-/// The inputs that give the relays and every part of every circuit the state that the circuit had
-/// `before`, or the one its file starts it in: entities, and what each takes.
+/// The inputs that give the relays and every part of every lamp the state that its circuit had
+/// `before`, or the one its file starts it in: entities, and what each takes. A lamp that broke
+/// stays so, and one that is whole again does not look broken.
 #[cfg(any(test, feature = "bevy"))]
 pub(crate) fn settle(
     world: &World,
@@ -197,20 +246,35 @@ pub(crate) fn settle(
             (name.to_owned(), before.get(name).copied().unwrap_or(starts))
         })
         .collect();
-    let input = |(id, e): (usize, &Entity)| {
-        let circuit = e.get(KEY)?;
-        let on = *now.get(circuit).filter(|_| present(&id))?;
-        let input = match e.class() {
-            "logic_relay" => match e.get("targetname") == Some(&relay_name(circuit, on)) {
-                true => "Disable",
-                false => "Enable",
-            },
-            _ => Part::of(e)?.input(on),
+    // The glass of a lamp that was made anew is still there, dead, beside the new one.
+    let glass = |whole: bool| -> BTreeSet<&str> {
+        let all = world.entities.iter().enumerate();
+        let own = all.filter(|(id, e)| e.class() == crate::breaks::CLASS && present(id) == whole);
+        own.filter_map(|(_, e)| e.get(LAMP)).collect()
+    };
+    let broken = &glass(false) - &glass(true);
+    let inputs = |(id, e): (usize, &Entity)| -> Vec<(usize, &'static str)> {
+        let circuit = e.get(KEY);
+        let on = circuit.map_or(e.get(LAMP).map(|_| true), |name| now.get(name).copied());
+        let Some(on) = on.filter(|_| present(&id)) else {
+            return Vec::new();
         };
-        Some((id, input))
+        if e.class() == "logic_relay" {
+            let done = circuit.map(|name| relay_name(name, on)).as_deref() == e.get("targetname");
+            return vec![(id, if done { "Disable" } else { "Enable" })];
+        }
+        let Some(part) = Part::of(e) else {
+            return Vec::new();
+        };
+        if e.get(LAMP).is_some_and(|lamp| broken.contains(lamp)) {
+            return part.breaking().iter().map(|input| (id, *input)).collect();
+        }
+        let whole = (part == BROKEN).then_some(turn(false));
+        let input = part.input(on).or(whole);
+        input.map(|input| (id, input)).into_iter().collect()
     };
     let entities = world.entities.iter().enumerate();
-    entities.filter_map(input).collect()
+    entities.flat_map(inputs).collect()
 }
 
 /// The relays that switch a circuit on: the circuit and their entity.

@@ -551,7 +551,12 @@
                  and does not bounce. Without one a lamp stays on
       "off"      of a lamp in a circuit: its model when switched off. The domes and cages have one; without it
                  the lamp keeps its model
-                 "circuit" and "off" may also be in the descriptor of a lamp
+      "health"   none; of a lamp with a model: the damage that breaks it. Bullets count half: 5 is two pistol
+                 shots. It then stays dark and
+                 shows its "off" model, or nothing without one. "ent_fire <circuit>.<building_id>_<fixture>_<n>_glass
+                 Break" does it from the console, without "<circuit>." for a lamp in none; <n> counts the fixtures
+                 of the building from 0. "map_ext reload" mends it. A lamp that breaks does not bounce its light
+                 "circuit", "off" and "health" may also be in the descriptor of a lamp; 0 there or here is none
 
   STAIRS AND LADDERS ("links" of a room; they climb to the storey above, which needs a room there)
     stairs.wood    48 wide, 8 up and 12 deep per step; "x", "y" are the middle of the foot

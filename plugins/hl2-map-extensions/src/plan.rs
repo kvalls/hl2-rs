@@ -164,9 +164,11 @@ pub struct RoomFixture {
     pub fixture: String,
     pub surface: String,
     pub at: Option<[f32; 2]>,
-    /// The circuit it is in and the model it shows there when it is off.
+    /// The circuit it is in and the model it shows when it is off or broken.
     pub circuit: Option<String>,
     pub off: Option<String>,
+    /// The damage that breaks it, if it can.
+    pub health: Option<u32>,
     /// Of its entry in the map file, for errors.
     pub path: String,
 }

@@ -300,6 +300,9 @@ pub struct Fixture {
     /// Its unlit model, in place of its descriptor's.
     #[serde(default)]
     pub off: Option<String>,
+    /// The damage that breaks it, in place of its descriptor's; 0 for a lamp that cannot.
+    #[serde(default)]
+    pub health: Option<u32>,
 }
 
 /// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner

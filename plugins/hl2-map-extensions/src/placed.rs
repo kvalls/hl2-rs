@@ -13,7 +13,7 @@ use glam::{Vec2, Vec3};
 use modkit_core::{Brush, BrushModel, Entity, Surface, Vertex, World};
 use std::collections::BTreeMap;
 
-const WINDOW: u32 = 2;
+pub(crate) const WINDOW: u32 = 2;
 
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
