@@ -1,0 +1,6 @@
+{
+  "id": "lamp.wall.cage.model",
+  "kind": "entity",
+  "classname": "prop_dynamic",
+  "keyvalues": { "model": "models/props_c17/light_cagelight02_on.mdl", "solid": "0", "disableshadows": "1" }
+}

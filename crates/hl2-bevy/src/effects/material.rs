@@ -11,8 +11,14 @@ use bevy::{
     shader::ShaderRef,
 };
 impl Material for EffectMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/effects.wesl".into()
+    }
     fn fragment_shader() -> ShaderRef {
         "shaders/effects.wesl".into()
+    }
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/effects_depth.wesl".into()
     }
     fn prepass_fragment_shader() -> ShaderRef {
         "shaders/effects_depth.wesl".into()
@@ -37,6 +43,13 @@ impl Material for EffectMaterial {
             depth.depth_compare = Some(CompareFunction::Always);
             depth.depth_write_enabled = Some(false);
         }
+        if matches!(
+            key.bind_group_data.kind,
+            ADDITIVE | hl2_simulation::projectile_visuals::KIND_ALPHA_ADD
+        ) && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push("EFFECT_ADDITIVE".into());
+        }
         if let Some(blend) = effect_blend(key.bind_group_data.kind) {
             for target in descriptor
                 .fragment
@@ -51,9 +64,11 @@ impl Material for EffectMaterial {
         Ok(())
     }
 }
+/// The sprite kind that blends by pure addition (source alpha, one): its quads commute.
+pub(super) const ADDITIVE: usize = 3;
 fn effect_blend(kind: usize) -> Option<BlendState> {
     match kind {
-        3 => Some(BlendState {
+        ADDITIVE => Some(BlendState {
             color: BlendComponent {
                 src_factor: BlendFactor::SrcAlpha,
                 dst_factor: BlendFactor::One,

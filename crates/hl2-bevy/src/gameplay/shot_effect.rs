@@ -6,6 +6,8 @@ use hl2_simulation::muzzle_effects::{FlashLight, MuzzleKind};
 #[derive(Clone, Debug)]
 pub enum ShotEffect {
     NpcFlash(MuzzleKind, glam::Mat4),
+    /// An NPC weapon's `CL_EVENT_EJECTBRASS1` event with attachment 2's world frame.
+    NpcShell(hl2_simulation::shells::ShellKind, glam::Mat4),
     /// A muzzle elight (operator id, origin, MuzzleFlash_Combine_NPC blue).
     MuzzleLight(usize, glam::Vec3, bool),
     /// Start, end, AR2Tracer.

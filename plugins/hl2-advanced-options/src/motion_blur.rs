@@ -6,24 +6,18 @@ pub enum MotionBlurMode {
     Disabled,
     Enabled,
     Advanced,
-    Ultra,
 }
 impl MotionBlurMode {
     pub fn viewmodel(self) -> bool {
-        matches!(self, Self::Advanced | Self::Ultra)
-    }
-    pub fn world(self) -> bool {
-        self == Self::Ultra
+        self == Self::Advanced
     }
     pub fn retail_camera(self) -> bool {
         matches!(self, Self::Enabled | Self::Advanced)
     }
 }
-pub fn mode(enabled: bool, viewmodel: bool, world: bool) -> MotionBlurMode {
+pub fn mode(enabled: bool, viewmodel: bool) -> MotionBlurMode {
     if !enabled {
         MotionBlurMode::Disabled
-    } else if world {
-        MotionBlurMode::Ultra
     } else if viewmodel {
         MotionBlurMode::Advanced
     } else {
@@ -33,7 +27,6 @@ pub fn mode(enabled: bool, viewmodel: bool, world: bool) -> MotionBlurMode {
 pub fn selected(video: &AdvancedVideoSettings) -> MotionBlurMode {
     mode(
         video.motion_blur,
-        crate::settings::blur_viewmodel(video),
-        crate::settings::blur_world(video),
+        crate::settings::blur_viewmodel(video) || crate::settings::legacy_blur_world(video),
     )
 }

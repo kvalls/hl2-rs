@@ -5,8 +5,8 @@ use super::super::host::ActivityRules;
 use super::super::manhack::{self, Manhack};
 use super::super::scanner::{self, Scanner};
 use super::{
-    assault, headcrab, humanoid, zombie, Behavior, CopRequest, Headcrab, Humanoid, Metropolice,
-    Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
+    assault, headcrab, humanoid, zombie, AiActor, Behavior, CopRequest, Headcrab, Humanoid,
+    Metropolice, Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
 };
 use glam::Vec3;
 use serde::Serialize;
@@ -21,6 +21,48 @@ pub enum AiClass {
     Bird(Box<Bird>),
     Scanner(Box<Scanner>),
     Manhack(Box<Manhack>),
+}
+
+impl AiActor {
+    pub(super) fn stop_navigation(
+        &mut self,
+        scene: &mut crate::entities::Scene,
+        controller: &mut crate::npc::Controller,
+    ) -> bool {
+        let Some(key) = self.goal.take() else {
+            return false;
+        };
+        controller.cancel(key);
+        controller.forget(key);
+        scene.ai_forget_move(key);
+        true
+    }
+
+    pub(super) fn movement_target(
+        &self,
+        scene: &crate::entities::Scene,
+        player: super::PlayerState,
+    ) -> Option<glam::Vec3> {
+        let player_target = self.class.cop().is_some() || self.follows_player();
+        let command_goal = match &self.class {
+            AiClass::Humanoid(h) => h.follow.as_ref().and_then(|f| f.destination()),
+            _ => None,
+        };
+        let cop_target = self.class.cop().and_then(|c| c.target_entity);
+        match cop_target {
+            Some(t) if t != super::PLAYER => scene.states.get(t).map(|s| s.origin),
+            _ => command_goal.or((player_target && !player.noclip).then_some(player.feet)),
+        }
+    }
+
+    /// Following the player: a player-squad member or an `SF_CITIZEN_FOLLOW`
+    /// citizen (the follow behavior's target is then supplied).
+    pub fn follows_player(&self) -> bool {
+        if self.squad.as_deref() == Some("player_squad") {
+            return true;
+        }
+        matches!(&self.class, AiClass::Humanoid(h) if h.follow.as_ref().is_some_and(|f| f.sf_follow))
+    }
 }
 
 impl AiClass {

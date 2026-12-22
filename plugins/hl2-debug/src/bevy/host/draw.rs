@@ -8,6 +8,8 @@ impl State {
         hud: &mut hl2_bevy::canvas_renderer::Hud,
         status: &hl2_bevy::Status,
     ) {
+        self.adopt_finished_usable();
+        self.adopt_finished_props();
         let (Some(game), Some(ui)) = (
             context.gameplay.as_deref_mut(),
             context.console.as_deref_mut(),
@@ -20,9 +22,12 @@ impl State {
             self.font = hud.bitmap_font().map(crate::spawn_panel::PanelFont);
         }
         self.lines.clear();
+        self.profiling_lines.clear();
         if self.dev_overlay {
+            self.profiling_lines = profiling_rows(hud.profiling());
             let (triangles, materials, textures) = status.geometry_statistics();
-            let eye = sim.eye();
+            let feet = sim.player.feet;
+            let (yaw, pitch) = sim.view_angles();
             self.lines = crate::overlay::developer_lines(crate::overlay::DeveloperFrame {
                 map: &game.world.name,
                 triangles,
@@ -31,7 +36,8 @@ impl State {
                 flying: sim.flying(),
                 fps: hud.frame_statistics().0,
                 friendly_fire: game.scene.player_hurts_friendlies,
-                eye: eye.to_array(),
+                feet: feet.to_array(),
+                angles: [-pitch.to_degrees(), yaw.to_degrees()],
                 frame_ms: hud.frame_statistics().1,
                 materials,
                 colliders: sim.physics.colliders.len(),
@@ -40,18 +46,17 @@ impl State {
         }
         // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
         {
-            let stack_top = draw_debug_overlays(self, ui, sim, &self.lines, width, height);
+            let stack_top = draw_debug_overlays(self, ui, sim, width, height);
+            self.overlay_bottom = stack_top;
             // F4 NPC spawn panel (ours, outside the hl2-ui menus).
             self.panel_switches = Some((game.ai.enabled, game.ai.ignore_player));
+            refresh_loading_status(&mut self.loading_status, game.spawn_log.len());
             let panel = self
                 .overlay
                 .open
                 .then(|| self.overlay.panel(game.ai.enabled, game.ai.ignore_player));
             let hits = if let (Some(font), Some(panel)) = (&self.font, &panel) {
-                let message = game
-                    .spawn_log
-                    .last()
-                    .and_then(|entry| entry["message"].as_str());
+                let message = footer_message(&mut self.loading_status, &game.spawn_log);
                 font.draw(&hud.source.canvas, panel, message, stack_top)
             } else {
                 vec![]
@@ -60,15 +65,97 @@ impl State {
             self.rows = self
                 .font
                 .as_ref()
-                .map_or(0, |font| font.rows_fit(stack_top, height));
+                .map_or(0, |font| font.rows_fit(stack_top, self.geometry_top));
         }
     }
+    /// `debug_geometry`: outlines and their panel, under the menus and the console.
+    pub(super) fn draw_geometry(
+        &mut self,
+        context: &mut Context<'_>,
+        hud: &hl2_bevy::canvas_renderer::Hud,
+    ) {
+        let (Some(game), Some(ui)) = (context.gameplay.as_deref(), context.console.as_deref_mut())
+        else {
+            return;
+        };
+        let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
+        let view = hud.world_view();
+        let details = self.geometry.draw(game, &ui.source, view, [width, height]);
+        self.geometry_top = details.map_or(height, |d| draw_details(self, ui, &d, height));
+    }
+}
+pub(super) fn refresh_loading_status(
+    loading_status: &mut Option<(usize, String)>,
+    spawn_log_len: usize,
+) {
+    if loading_status
+        .as_ref()
+        .is_some_and(|(len, _)| *len != spawn_log_len)
+    {
+        *loading_status = None;
+    }
+}
+pub(super) fn footer_message<'a>(
+    loading_status: &'a mut Option<(usize, String)>,
+    spawn_log: &'a [serde_json::Value],
+) -> Option<&'a str> {
+    refresh_loading_status(loading_status, spawn_log.len());
+    loading_status
+        .as_ref()
+        .map(|(_, msg)| msg.as_str())
+        .or_else(|| spawn_log.last().and_then(|entry| entry["message"].as_str()))
+}
+/// F1 header rows from the host's profiler status; none when no profiler runs.
+fn profiling_rows(
+    snapshot: Option<hl2_bevy::performance::status::ProfilingSnapshot>,
+) -> Vec<String> {
+    use crate::overlay::{ProfilerState, StageProfiler, TraceProfiler};
+    use hl2_bevy::performance::status::RecorderState;
+    let Some(snapshot) = snapshot else {
+        return vec![];
+    };
+    let state = |state| match state {
+        RecorderState::Idle => ProfilerState::Idle,
+        RecorderState::Recording => ProfilerState::Profiling,
+        RecorderState::Finished => ProfilerState::Finished,
+    };
+    crate::overlay::profiling_lines(
+        snapshot.stages.map(|s| StageProfiler {
+            state: state(s.state),
+            elapsed: s.elapsed,
+            frames: s.frames,
+        }),
+        snapshot.trace.map(|t| TraceProfiler {
+            state: state(t.state),
+            elapsed: t.elapsed,
+            bytes: t.bytes,
+        }),
+    )
+}
+/// The geometry panel stacks up from the bottom edge, above the F1 footer when the last frame
+/// showed that (it is drawn later, over the menus).
+/// Returns where it starts.
+fn draw_details(
+    state: &State,
+    ui: &hl2_bevy::ui_host::Console,
+    details: &crate::geometry::Details,
+    height: f32,
+) -> f32 {
+    let painter = crate::overlay::OverlayPainter {
+        canvas: &ui.source.canvas,
+        font: ui.source.overlay_font(),
+    };
+    let bottom = match crate::overlay::footer_height(&state.lines) {
+        0. => height,
+        footer => height - footer - OVERLAY_GAP,
+    };
+    painter.draw_details(details, bottom)
 }
 fn draw_debug_overlays(
     state: &State,
     ui: &hl2_bevy::ui_host::Console,
     _sim: &hl2_bevy::simulation::Simulation,
-    debug_lines: &[String],
+
     width: f32,
     height: f32,
 ) -> f32 {
@@ -77,8 +164,8 @@ fn draw_debug_overlays(
         font: ui.source.overlay_font(),
     };
     let mut stack_top = 0.;
-    if !debug_lines.is_empty() {
-        stack_top = painter.draw_debug(debug_lines) + OVERLAY_GAP;
+    if !state.lines.is_empty() {
+        stack_top = painter.draw_debug(&state.lines, &state.profiling_lines) + OVERLAY_GAP;
     }
     if state.viewmodel_debug.enabled
         && let Some(profile) = state.viewmodel_debug.profile
@@ -100,10 +187,10 @@ fn draw_debug_overlays(
         let lines = state.background_debug.lines(
             hl2_bevy::camera::background_fov(
                 aspect,
-                ui.source.config.video.background_force_default_blur,
+                crate::standard_background::forced(&ui.source.config.video),
             )
             .to_degrees(),
-            ui.source.config.video.background_force_default_blur,
+            crate::standard_background::forced(&ui.source.config.video),
         );
         stack_top = painter.draw_background_debug(&lines, stack_top) + OVERLAY_GAP;
     }

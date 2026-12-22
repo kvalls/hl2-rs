@@ -91,6 +91,10 @@ pub trait Host {
     fn escape_blocked(&self) -> bool;
     /// Escape closes the app's window `window` on top (on release, after showing its button).
     fn escape_closes(&self, window: Self::Window) -> bool;
+    /// The application can route Escape from its console to the base.
+    fn console_escape_to_base(&self) -> bool {
+        false
+    }
     /// Escape is held over `top`: the app shows the button Escape will press.
     fn hold_escape(&mut self, top: Option<Self::Window>);
     /// Escape was let go, or a window closed: the app's held looks end.
@@ -151,6 +155,20 @@ fn layer_input<H: Host>(host: &mut H, input: &Input) -> Vec<H::Effect> {
 /// click. Every layer sees every frame, with only its share of it.
 fn windows_input<H: Host>(host: &mut H, input: &Input) -> Vec<H::Effect> {
     let (modal, frame) = host.prepare_windows();
+    let edit_target = input.right_click
+        && input
+            .pointer
+            .is_some_and(|p| host.shell().panel.clipboard_menu_target(host.canvas(), p));
+    if (input.click || input.right_click && !edit_target)
+        && host
+            .shell()
+            .panel
+            .clipboard_menu_bounds(host.canvas())
+            .is_some_and(|menu| !input.pointer.is_some_and(|p| menu.contains(p)))
+    {
+        host.shell_mut().panel.dismiss_clipboard_menu();
+        return Vec::new();
+    }
     let completion = host.console_popup_bounds();
     let bounds: Vec<(H::Window, Rect)> = host
         .shell()
@@ -160,7 +178,7 @@ fn windows_input<H: Host>(host: &mut H, input: &Input) -> Vec<H::Effect> {
         .collect();
     let pointer = Pointer {
         at: input.pointer,
-        click: input.click,
+        click: input.click || edit_target,
         held: input.held,
         released: input.released,
     };
@@ -175,6 +193,9 @@ fn windows_input<H: Host>(host: &mut H, input: &Input) -> Vec<H::Effect> {
     host.focus_changed();
     let activating_click = host.shell().windows.activating_click();
     let focus = host.shell().windows.focus();
+    if focus != Layer::Window(H::Window::CONSOLE) {
+        host.shell_mut().panel.dismiss_clipboard_menu();
+    }
     let mut effects = Vec::new();
     let windows: Vec<H::Window> = host.shell().windows.order().collect();
     for window in windows {
@@ -240,7 +261,10 @@ fn escape_closes_dialog<H: Host>(host: &H) -> bool {
     match host.shell().windows.top() {
         Some(window) if window == H::Window::CONSOLE => {
             let panel = &host.shell().panel;
-            !panel.placement.active() && !panel.editor.can_dismiss()
+            !host.console_escape_to_base()
+                && !panel.placement.active()
+                && !panel.clipboard_menu_open()
+                && !panel.editor.can_dismiss()
         }
         Some(window) => host.escape_closes(window),
         None => false,
@@ -256,15 +280,21 @@ pub fn escape<H: Host>(host: &mut H) {
     if host.cancel_drag() || (console_on_top && host.shell_mut().panel.placement.cancel()) {
         return;
     }
-    // In the console Escape first ends a history search, then hides the completion list.
-    if console_on_top && host.shell_mut().panel.editor.dismiss() {
+    // Close a popup or history search before closing the console.
+    if console_on_top && {
+        let panel = &mut host.shell_mut().panel;
+        panel.dismiss_clipboard_menu() || panel.editor.dismiss()
+    } {
         return;
     }
     if host.escape_modal() {
         return;
     }
-    // Escape closes the top window first, whichever layer has the focus.
+    // A console can leave Escape to the surface underneath it.
     match host.shell().windows.top() {
+        Some(window) if window == H::Window::CONSOLE && host.console_escape_to_base() => {
+            host.escape_base();
+        }
         Some(window) if window == H::Window::CONSOLE => {
             close_window(host, window);
             host.console_closed();
@@ -298,7 +328,9 @@ pub fn toggle<H: Host>(host: &mut H) {
 /// fades out.
 pub fn close_window<H: Host>(host: &mut H, window: H::Window) {
     if window == H::Window::CONSOLE {
-        host.shell_mut().panel.placement.end();
+        let panel = &mut host.shell_mut().panel;
+        panel.placement.end();
+        panel.dismiss_clipboard_menu();
     }
     host.shell_mut().escape_held = false;
     host.release_escape();

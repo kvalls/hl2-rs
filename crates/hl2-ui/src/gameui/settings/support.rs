@@ -79,7 +79,6 @@ pub fn development(binding: Binding) -> Option<&'static str> {
             text::STATUS_GAMEPAD
         }
         Binding::Choice(Choice::Advanced(AdvancedChoice::ShaderDetail)) => text::STATUS_SHADERS,
-        Binding::Choice(Choice::Advanced(AdvancedChoice::WaterDetail)) => text::STATUS_WATER,
         Binding::Choice(Choice::Advanced(AdvancedChoice::Multicore)) => text::STATUS_MULTICORE,
         Binding::Choice(Choice::Advanced(AdvancedChoice::ClassicEffects)) => {
             text::STATUS_CLASSIC_EFFECTS

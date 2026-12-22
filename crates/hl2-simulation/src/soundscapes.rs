@@ -438,6 +438,9 @@ pub struct Playback {
     commands: Vec<Command>,
     positions: [Option<Vec3>; 8],
     view: (Vec3, Vec3, Vec3),
+    soundmixer: Option<String>,
+    dsp: Option<u16>,
+    dsp_volume: Option<f32>,
     pub started: u64,
     pub unknown: BTreeSet<String>,
 }
@@ -454,12 +457,27 @@ impl Default for Playback {
             commands: Vec::new(),
             positions: [None; 8],
             view: (Vec3::ZERO, Vec3::X, Vec3::NEG_Y),
+            soundmixer: None,
+            dsp: None,
+            dsp_volume: None,
             started: 0,
             unknown: BTreeSet::new(),
         }
     }
 }
 impl Playback {
+    /// Active sound mixer requested by the current soundscape (`soundmixer`), if any.
+    pub fn soundmixer(&self) -> Option<&str> {
+        self.soundmixer.as_deref()
+    }
+    /// Active room DSP preset index requested by soundscape `dsp` (0 = off / unset).
+    pub fn dsp(&self) -> u16 {
+        self.dsp.unwrap_or(0)
+    }
+    /// Soundscape `dsp_volume` override (`0..=1`), if set on the active soundscape.
+    pub fn dsp_volume(&self) -> Option<f32> {
+        self.dsp_volume
+    }
     /// Names and target volumes of the loops now playing.
     pub fn loops(&self) -> Vec<(String, f32, f32)> {
         self.loops
@@ -520,6 +538,8 @@ impl Playback {
         self.randoms.clear();
         self.next_random = now;
         self.started += 1;
+        self.soundmixer = None;
+        self.dsp_volume = None;
         self.sub(
             definitions,
             section,
@@ -567,7 +587,21 @@ impl Playback {
                         self.sub(definitions, inner_section, inner, now);
                     }
                 }
-                // DSP, dsp_volume and the sound mixer are not modeled.
+                "soundmixer" => {
+                    if let Some(m) = command.text().filter(|s| !s.is_empty()) {
+                        self.soundmixer = Some(m.to_owned());
+                    }
+                }
+                "dsp" => {
+                    if let Some(v) = command.text().and_then(|s| s.trim().parse::<i32>().ok()) {
+                        self.dsp = Some(v.max(0) as u16);
+                    }
+                }
+                "dsp_volume" => {
+                    if let Some(v) = command.text().and_then(|s| s.trim().parse::<f32>().ok()) {
+                        self.dsp_volume = Some(v.clamp(0., 1.));
+                    }
+                }
                 _ => {}
             }
         }
@@ -1102,6 +1136,45 @@ mod tests {
         );
         assert_eq!(s.update(&world, Vec3::new(10., 0., 0.), |_| false), None);
         assert_eq!(s.params.as_ref().unwrap().soundscape, "hall");
+    }
+
+    #[test]
+    fn soundscape_records_soundmixer_directive() {
+        let defs = Definitions::parse(&[(
+            "t".into(),
+            r#""mixtest" { "dsp" "6" "dsp_volume" "0.75" "soundmixer" "Citadel_Dialog_Only" "playlooping" { "volume" "0.2" "wave" "*a/r.wav" } }
+               "nodsp" { "playlooping" { "volume" "0.2" "wave" "*a/r.wav" } }"#
+                .into(),
+        )]);
+        let mut pb = Playback::default();
+        pb.update(
+            &defs,
+            Some(&Params {
+                entity: 0,
+                soundscape: "mixtest".into(),
+                positions: [None; 8],
+            }),
+            0.,
+            0.015,
+            (Vec3::ZERO, Vec3::X, Vec3::NEG_Y),
+        );
+        assert_eq!(pb.soundmixer(), Some("Citadel_Dialog_Only"));
+        assert_eq!(pb.dsp(), 6);
+        assert_eq!(pb.dsp_volume(), Some(0.75));
+        // Sticky dsp survives a soundscape without "dsp"; dsp_volume clears.
+        pb.update(
+            &defs,
+            Some(&Params {
+                entity: 1,
+                soundscape: "nodsp".into(),
+                positions: [None; 8],
+            }),
+            1.,
+            0.015,
+            (Vec3::ZERO, Vec3::X, Vec3::NEG_Y),
+        );
+        assert_eq!(pb.dsp(), 6);
+        assert_eq!(pb.dsp_volume(), None);
     }
 
     #[test]

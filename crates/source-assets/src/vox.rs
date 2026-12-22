@@ -170,6 +170,25 @@ pub fn sentences(text: &str) -> BTreeMap<String, String> {
         })
         .collect()
 }
+/// A sentence's caption from its "{...}" block: the `closecaption` token and the `Len`
+/// seconds, read as the retail sentence parser does (keywords case-insensitive, the token
+/// up to whitespace or '}'). The engine captions that token for `Len` when the sentence
+/// plays; a sentence without the keyword (or with no token after it) shows none.
+pub fn caption(text: &str) -> Option<(String, Option<f32>)> {
+    let block = &text[text.find('{')? + 1..];
+    let block = &block[..block.find('}').unwrap_or(block.len())];
+    let mut words = block.split_whitespace();
+    let (mut token, mut length) = (None, None);
+    while let Some(word) = words.next() {
+        if word.eq_ignore_ascii_case("closecaption") {
+            token = words.next().map(str::to_owned);
+        } else if word.eq_ignore_ascii_case("len") {
+            length = words.next().and_then(|v| v.parse::<f32>().ok());
+        }
+    }
+    Some((token?, length))
+}
+
 /// A sentence's group: its name without trailing digits (HEV_DEAD0 -> HEV_DEAD).
 pub fn group(name: &str) -> &str {
     name.trim_end_matches(|c: char| c.is_ascii_digit())
@@ -216,6 +235,21 @@ mod tests {
         assert_eq!(dead[3].0, "hl1/fvox/flatline.wav");
         // A trailing period at the end of the line inserts nothing.
         assert_eq!(summary("vox/hello world.").len(), 2);
+    }
+
+    #[test]
+    fn captions_come_from_the_brace_block() {
+        assert_eq!(
+            caption("hl1/fvox/blip ammo_depleted {Len 2.16 closecaption HEV.ammo_depleted}"),
+            Some(("HEV.ammo_depleted".into(), Some(2.16)))
+        );
+        assert_eq!(
+            caption("npc/metropolice/vo/on1 off4 {CLOSECAPTION NPC_Combine.RadioChatter}"),
+            Some(("NPC_Combine.RadioChatter".into(), None))
+        );
+        assert_eq!(caption("hl1/fvox/bell"), None);
+        assert_eq!(caption("hl1/fvox/bell {Len 1.0}"), None);
+        assert_eq!(caption("hl1/fvox/bell {closecaption}"), None);
     }
 
     #[test]

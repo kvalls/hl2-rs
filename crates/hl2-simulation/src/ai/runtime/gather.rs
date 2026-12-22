@@ -8,8 +8,8 @@ use super::super::schedule::{Context, Schedules};
 use super::super::senses::{self, SightWorld, Viewer};
 use super::super::state::NpcState;
 use super::{
-    swat_candidates, vec_check_throw, vec_check_toss, zombie, AiActor, AiClass, Diagnostics,
-    PlayerState, PLAYER,
+    vec_check_throw, vec_check_toss, zombie, zombies::swat_candidates, AiActor, AiClass,
+    Diagnostics, PlayerState, PLAYER,
 };
 use crate::entities::Scene;
 use crate::npc_weapons::{self, FireSpec, NpcWeaponDef};

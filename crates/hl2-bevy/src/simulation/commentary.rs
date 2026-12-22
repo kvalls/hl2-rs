@@ -18,6 +18,12 @@ pub(super) fn before_gameplay_tick(
     game: &mut Gameplay,
     ui: Option<&mut Console>,
 ) {
+    if let Some(ui) = ui.as_deref() {
+        game.scene.trains.player_ladders.use_only = ui.source.ladder_use_only;
+        game.scene
+            .flashlight
+            .set_infinite_aux_power(ui.source.cheats && ui.source.infinite_aux_power);
+    }
     if !game.scene.commentary.enabled {
         return;
     }
@@ -52,13 +58,13 @@ pub(super) fn before_gameplay_tick(
         sim.pitch = -look_angles[0].to_radians().clamp(-1.53, 1.53);
         sim.yaw = look_angles[1].to_radians();
     }
-    if !game.scene.commentary.pending_commands.is_empty() {
-        let commands = std::mem::take(&mut game.scene.commentary.pending_commands);
-        if let Some(ui) = ui {
-            for cmd in commands {
-                let effects = ui.source.submit(&cmd);
-                sim.console_effects(ui, game, effects);
-            }
+    let mut commands = std::mem::take(&mut game.scene.commentary.pending_commands);
+    // point_clientcommand lines run as the player's own console input.
+    commands.append(&mut game.scene.player_mods.client_commands);
+    if let Some(ui) = ui {
+        for cmd in commands {
+            let effects = ui.source.submit(&cmd);
+            sim.console_effects(ui, game, effects);
         }
     }
 }

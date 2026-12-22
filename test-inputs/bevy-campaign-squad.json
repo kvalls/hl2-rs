@@ -1,0 +1,11 @@
+[
+ {"tick":1,"fly":false,"eye":[-4352,6896,64],"yaw":0,"actions":[{"action":"loadout"}]},
+ {"tick":35,"ui":[{"action":"command","command":"sv_cheats 1; notarget; ent_fire citizen1 sethealth 19; ent_fire barney sethealth 29"}]},
+ {"tick":52,"label":"squad"},
+ {"tick":54,"eye":[-4192,6788,65],"fly":false,"label":"to09"},
+ {"tick":55,"label":"in09"},
+ {"tick":82,"eye":[9232,7108,65],"fly":false,"label":"to10a"},
+ {"tick":83,"label":"in10a"},
+ {"tick":86,"eye":[-4380,6870,64],"fly":true,"yaw":165},
+ {"tick":140,"label":"returned"}
+]

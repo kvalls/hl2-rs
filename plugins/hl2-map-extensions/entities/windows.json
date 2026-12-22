@@ -1,0 +1,37 @@
+{
+  "templates": {
+    "tilting": {
+      "kind": "window",
+      "glass": "glass.window",
+      "frame": { "panel": "trim.wood", "width": 4, "depth": 2 },
+      "casing": { "panel": "trim.painted", "width": 4, "depth": 8, "stop": 1 },
+      "motion": { "turn": { "hinge": "bottom", "degrees": 15 } },
+      "keyvalues": { "speed": "40", "wait": "-1", "spawnflags": "304" }
+    }
+  },
+  "descriptors": [
+    { "id": "window.tilting", "use": "tilting", "width": 56, "height": 64 },
+    { "id": "window.tilting.narrow", "use": "tilting", "frame": { "width": 3 }, "casing": { "width": 2 } },
+    { "id": "window.tilting.station", "use": "tilting", "width": 40, "height": 103.5,
+      "picture": {
+        "material": "building_template/building_trainstation_template002b",
+        "texture_px": [128, 128],
+        "face_px": [45, 18, 83, 119.5]
+      },
+      "frame": { "width": 2 },
+      "casing": { "panel": "trim.station", "width": 1 },
+      "panes": [
+        { "x": 2, "y": 2, "width": 15.4, "height": 60.4 },
+        { "x": 20.4, "y": 2, "width": 15.6, "height": 60.4 },
+        { "x": 2, "y": 64.9, "width": 15.4, "height": 34.6 },
+        { "x": 20.4, "y": 64.9, "width": 15.6, "height": 34.6 }
+      ]
+    },
+    { "id": "window.arched", "kind": "window", "width": 64, "height": 80,
+      "shape": { "arch": { "rise": 12 } },
+      "glass": "glass.window",
+      "frame": { "panel": "trim.painted", "width": 1.5, "depth": 2 },
+      "grid": { "columns": 3, "rows": 3, "rail": 1, "row_height": 31.6 }
+    }
+  ]
+}

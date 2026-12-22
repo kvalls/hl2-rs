@@ -40,18 +40,14 @@ pub(crate) fn load_ui_fonts(vfs: &Vfs, canvas: &Canvas) -> LoadedUiFonts {
     };
     // Retail CFontManager forces the families resource/FontInfo.kv maps to "freetype2"
     // (every GorDIN face in the installed game) onto CLinuxFont, also on Windows.
-    let freetype_families = freetype_families(&reader);
-    let is_freetype = |bytes: &[u8]| {
-        FontFileInfo::read(bytes)
-            .is_some_and(|info| freetype_families.iter().any(|family| info.matches(family)))
-    };
+    let freetype = freetype_families(&reader);
     let ui_face = |bytes: &[u8]| {
-        let baseline = if is_freetype(bytes) {
-            CellBaseline::FreeType
-        } else {
-            CellBaseline::CapCentered
-        };
-        FontFace::load_with(bytes, canvas.clone(), baseline).ok()
+        FontFace::load_with(
+            bytes,
+            canvas.clone(),
+            baseline_for(bytes, &freetype, CellBaseline::CapCentered),
+        )
+        .ok()
     };
     let menu_bytes = resolve(
         "MenuLarge",
@@ -67,7 +63,7 @@ pub(crate) fn load_ui_fonts(vfs: &Vfs, canvas: &Canvas) -> LoadedUiFonts {
     let menu_metrics = menu_bytes
         .as_deref()
         .and_then(|bytes| {
-            if is_freetype(bytes) {
+            if is_freetype_face(bytes, &freetype) {
                 CellMetrics::freetype(bytes)
             } else {
                 CellMetrics::from_bytes(bytes)
@@ -179,7 +175,23 @@ pub(crate) fn load_title_fonts(console: &mut super::Console, vfs: &Vfs, canvas: 
     }
 }
 
-fn freetype_families(reader: &crate::gameui::resources::Reader<'_>) -> Vec<String> {
+pub(crate) fn is_freetype_face(bytes: &[u8], freetype: &[String]) -> bool {
+    FontFileInfo::read(bytes).is_some_and(|info| freetype.iter().any(|family| info.matches(family)))
+}
+
+pub(crate) fn baseline_for(
+    bytes: &[u8],
+    freetype: &[String],
+    fallback: CellBaseline,
+) -> CellBaseline {
+    if is_freetype_face(bytes, freetype) {
+        CellBaseline::FreeType
+    } else {
+        fallback
+    }
+}
+
+pub(crate) fn freetype_families(reader: &crate::gameui::resources::Reader<'_>) -> Vec<String> {
     reader
         .read("resource/FontInfo.kv")
         .and_then(|bytes| keyvalues::parse_resource(&bytes).ok())

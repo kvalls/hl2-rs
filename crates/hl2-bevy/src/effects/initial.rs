@@ -6,19 +6,24 @@ use std::collections::BTreeMap;
 impl Effects {
     /// Nothing drawn yet: the map's sprite and decal materials and its grenade meshes.
     pub(super) fn new(
-        materials: BTreeMap<String, Handle<EffectMaterial>>,
+        (materials, additive): (
+            BTreeMap<String, Handle<EffectMaterial>>,
+            std::collections::BTreeSet<String>,
+        ),
         grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
         model_errors: Vec<String>,
     ) -> Self {
         Self {
             source: ProjectileVisuals::empty(),
             materials,
-            quads: Vec::new(),
+            additive,
+            quads: Default::default(),
             marks: BTreeMap::new(),
             grenade_meshes,
             grenades: BTreeMap::new(),
             stuck: BTreeMap::new(),
-            viewmodel_quads: Vec::new(),
+            viewmodel_quads: Default::default(),
+            quad_gpu: Default::default(),
             viewmodel_draws: 0,
             rng: 0x2545_f491_4f6c_dd1d,
             viewmodel_sway: Default::default(),
@@ -29,8 +34,19 @@ impl Effects {
             player_flash: f64::NEG_INFINITY,
             player_muzzle_lights: 0,
             elight_time: 0.,
+            jets: Default::default(),
+            splashes: Default::default(),
             model_errors,
             draws: 0,
+            sun_quads: 0,
+            sun_visibility: Default::default(),
+            light_visibility: Default::default(),
+            sun_blocked_samples: 0,
+            sun_time: 0.,
+            sun_depth: Default::default(),
+            sky_blocked_samples: 0,
+            dust_quads: 0..0,
+            dust_materials: Vec::new(),
             grenade_draws: 0,
             mark_draws: 0,
             pose_mismatches: 0,
@@ -39,6 +55,12 @@ impl Effects {
             gibs: BTreeMap::new(),
             gib_state: BTreeMap::new(),
             gib_draws: 0,
+            shell_tracker: Default::default(),
+            shells: Vec::new(),
+            shell_time: 0.,
+            shell_shot_serial: 0,
+            shells_ejected: 0,
+            shell_draws: 0,
         }
     }
 }

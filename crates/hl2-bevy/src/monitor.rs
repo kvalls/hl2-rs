@@ -55,12 +55,25 @@ type DiagnosticQueries<'w, 's> = (
             &'static MeshMaterial3d<rendering::SourceMaterial>,
         ),
     >,
+    Query<
+        'w,
+        's,
+        (
+            &'static Name,
+            &'static material_proxies::FlipbookDraw,
+            &'static MeshMaterial3d<rendering::SourceMaterial>,
+        ),
+    >,
 );
 type RenderResources<'w> = (
     Option<Res<'w, RenderAdapterInfo>>,
     Res<'w, visibility::SourceVisibility>,
     Res<'w, tonemap::Tonemap>,
     Res<'w, Assets<rendering::SourceMaterial>>,
+    Res<'w, crate::material_slots::MaterialSlots>,
+    crate::tick_blend::Blend<'w>,
+    Option<Res<'w, rendering::water::WaterReflection>>,
+    Option<Res<'w, rendering::switches::RenderSwitches>>,
 );
 /// Exit writer and optional diagnostics read by `monitor`.
 type ExitResources<'w> = (
@@ -89,8 +102,8 @@ pub(super) fn monitor(
     ): HostResources,
     mut control: ResMut<CaptureControl>,
     status: Res<Status>,
-    (adapter, pvs, tonemap, source_materials): RenderResources,
-    (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures): DiagnosticQueries,
+    (adapter, pvs, tonemap, source_materials, material_slots, blend, water, switches): RenderResources,
+    (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures, flipbooks): DiagnosticQueries,
     (mut exit, performance, render_diagnostics, studio, frame): ExitResources,
 ) {
     let _timing = performance::scope(performance.as_deref(), "diagnostics");
@@ -100,23 +113,38 @@ pub(super) fn monitor(
     control.frames += 1;
     let mut report = status.0.lock().expect("status lock");
     report.frames = control.frames;
-    // Full diagnostic serialization is sampled for play; captures and exits always get a fresh snapshot.
+    // The full diagnostic report (milliseconds of serialization) is built only when something
+    // reads it: the first frame, captures and exits. F1 reads the map's metadata, refreshed on a
+    // map change.
     let snapshot = control.frames == 1
-        || control.frames.is_multiple_of(60)
         || control.requested
         || simulation.finished
         || options.frames.is_some_and(|limit| control.frames >= limit)
         || console.quit_requested;
-    if snapshot {
+    if snapshot || report.map_metadata.get("map") != campaign.metadata.get("map") {
         report.map_metadata = campaign.metadata.clone();
+    }
+    if snapshot {
         report.simulation = simulation.report();
         report.simulation["gameplay"] = simulation.gameplay_report(&game);
-        let (mismatches, owned_meshes, doors) = draw_consistency(&draws, &simulation, &game);
-        report.presentation = serde_json::json!({"source_visibility":pvs.report(),"owned_meshes":owned_meshes,"pose_or_visibility_mismatches":mismatches,"station_entrance_draws":doors,"hud":simulation.hud_report(&hud),"audio":audio.report(),"sky":sky.report(),"monitors":monitors.report(&game),"eyes":eyes.report(),"effects":effects.report(),"studio_decals":studio.report(),"console":console.report(),"campaign":campaign.report(),"tonemap":tonemap.report(),"shadows":shadows.as_deref().map(shadows::MapShadows::report),"flashlight":flashlight.report(game.scene.flashlight.state()),
-        "lifecycle":{"map_entities":map_entities.iter().count(),"cameras":all_cameras.iter().count(),"live_mesh_assets":meshes.len(),"live_image_assets":images.len()}});
-        report.presentation["two_texture_materials"] =
-            material_proxies::report(two_textures.iter(), &source_materials, game.scene.time);
+        let (mismatches, owned_meshes, doors) =
+            draw_consistency(&draws, &simulation, &game, blend.as_deref());
+        report.presentation = serde_json::json!({"source_visibility":pvs.report(),"owned_meshes":owned_meshes,"pose_or_visibility_mismatches":mismatches,"station_entrance_draws":doors,"hud":simulation.hud_report(&hud),"audio":audio.report(),"sky":sky.report(),"monitors":monitors.report(&game),"eyes":eyes.report(),"effects":effects.report(),"studio_decals":studio.report(),"console":console.report(),"campaign":campaign.report(),"tonemap":tonemap.report(),"shadows":shadows.as_deref().map(shadows::MapShadows::report),"flashlight":flashlight.report(game.scene.flashlight.state()),"water_reflection":water.as_deref().map(rendering::water::WaterReflection::report),
+        "lifecycle":{"map_entities":map_entities.iter().count(),"cameras":all_cameras.iter().count(),"live_mesh_assets":meshes.len(),"live_image_assets":images.len(),"material_slots":material_slots.len()}});
+        report.presentation["two_texture_materials"] = material_proxies::report(
+            two_textures.iter(),
+            (&source_materials, &material_slots),
+            game.scene.time,
+        );
+        report.presentation["flipbook_materials"] =
+            material_proxies::flipbook_report(flipbooks.iter(), &source_materials, game.scene.time);
+        report.presentation["env_fires"] = env_fire_report(&game.scene.env_fires);
+        report.presentation["breakable_surfs"] =
+            serde_json::json!(game.scene.breakable_surfs.summaries());
         report.presentation["render_candidates"] = performance::render_candidates(geometry.iter());
+        if let Some(switches) = switches {
+            report.presentation["render_switches"] = switches.report();
+        }
         if let Some(performance) = performance.as_deref() {
             performance.write_report(&mut report.presentation, render_diagnostics.as_deref());
         }
@@ -145,11 +173,13 @@ pub(super) fn monitor(
     );
 }
 
-/// Whether each owned draw matches its simulated pose and visibility, and the checked doors.
+/// Whether each owned draw matches its pose as drawn this frame (the tick pose blended across
+/// the tick, as `place_entities` draws it) and its visibility, and the checked doors.
 fn draw_consistency(
     draws: &EntityDrawQuery,
     simulation: &simulation::Simulation,
     game: &gameplay::Gameplay,
+    blend: Option<&crate::tick_blend::TickBlend>,
 ) -> (usize, usize, Vec<serde_json::Value>) {
     let mut mismatches = 0;
     let mut owned_meshes = 0;
@@ -157,9 +187,7 @@ fn draw_consistency(
     for (owner, transform, visibility, pvs, weapon) in draws {
         owned_meshes += 1;
         let state = &game.scene.states[owner.0];
-        let (origin, rotation) = simulation
-            .physics
-            .entity_pose(owner.0)
+        let (origin, rotation) = crate::tick_blend::drawn_pose(game, simulation, blend, owner.0)
             .unwrap_or((state.origin, state.rotation));
         let expected = rendering::entity_transform(origin, rotation);
         let hidden =
@@ -255,7 +283,7 @@ fn advance_capture(
                 info!("capture burst {index} scene_time {:.4}", game.scene.time);
                 commands
                     .spawn(capture_source())
-                    .observe(bevy::render::view::screenshot::save_to_disk(burst));
+                    .observe(crate::capture::save_to(burst));
             }
         }
         if control.completed_frame.is_some_and(|frame| {
@@ -272,4 +300,13 @@ fn advance_capture(
             exit.write(AppExit::error());
         }
     }
+}
+
+/// Burning env_fires and the system each draws.
+fn env_fire_report(fires: &hl2_simulation::env_fire::EnvFires) -> serde_json::Value {
+    let effects: Vec<_> = fires
+        .effects()
+        .map(|e| serde_json::json!({"id": e.id, "ignition": e.ignition, "system": e.system, "position": e.position.to_array()}))
+        .collect();
+    serde_json::json!({"burning": fires.burning(), "effects": effects})
 }

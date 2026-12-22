@@ -24,6 +24,7 @@ pub(crate) struct MapDrawContext<'a> {
     pub loaded: &'a LoadedMap,
     pub two_textures: &'a TwoTextures,
     pub weapon_skins: &'a BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>,
+    pub portal_windows: &'a super::portal_windows::PortalWindows,
 }
 
 fn insert_entity_draw(
@@ -32,9 +33,18 @@ fn insert_entity_draw(
     id: usize,
     handle: &Handle<Mesh>,
     animation: Option<&AnimatedMesh>,
-    meshes: &mut Assets<Mesh>,
+    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
 ) {
     draw.insert(SourceEntity(id));
+    if cx.portal_windows.contains(id) {
+        draw.insert(super::portal_windows::PortalWindowDraw(id));
+    }
+    if cx.loaded.gameplay.scene.render_fx.contains(id) {
+        draw.insert(super::render_fx::RenderFxDraw {
+            entity: id,
+            base_opacity: cx.definition.opacity,
+        });
+    }
     let eye = cx
         .world
         .model_instances
@@ -74,20 +84,60 @@ fn insert_entity_draw(
     }
 }
 
-pub(crate) fn insert_map_draw_components(
-    draw: &mut EntityCommands,
-    cx: &MapDrawContext,
-    handle: &Handle<Mesh>,
-    animation: Option<&AnimatedMesh>,
-    meshes: &mut Assets<Mesh>,
-) {
+/// Monitor screens draw on layer 5, which the monitor camera skips; world brushes also on the
+/// layer a Reflect world water reflection draws.
+fn insert_layers(draw: &mut EntityCommands, cx: &MaterialDraw) {
+    use bevy::camera::visibility::RenderLayers;
+    let base = if cx.definition.camera { 5 } else { 0 };
+    if matches!(cx.owner, Owner::World) {
+        draw.insert(RenderLayers::from_layers(&[
+            base,
+            super::water::REFLECT_WORLD_LAYER,
+        ]));
+    } else if cx.definition.camera {
+        draw.insert(RenderLayers::layer(5));
+    }
+}
+
+/// What a draw's layers, ordering and material-driven components follow from.
+pub(crate) struct MaterialDraw<'a> {
+    pub owner: &'a Owner,
+    pub name: &'a str,
+    pub triangles: usize,
+    pub definition: &'a MaterialData,
+    pub world: &'a modkit_core::World,
+    pub two_textures: &'a TwoTextures,
+}
+
+/// Where a draw of a material comes among those that refract or let through what is behind them.
+pub(crate) fn insert_order(draw: &mut EntityCommands, name: &str, definition: &MaterialData) {
+    use super::main_pass::RefractionOrder;
+    if definition.refract.is_some() {
+        draw.insert(RefractionOrder::Glass);
+    } else if name.starts_with("decals/") || definition.modulate.is_decal() {
+        draw.insert(RefractionOrder::SurfaceOverlay);
+    } else if definition.translucent && !definition.additive && !definition.unlit {
+        // Instances of this material can fall on opposite sides of the transmission copy.
+        draw.insert((
+            RefractionOrder::BlendedSurface,
+            bevy::render::batching::NoAutomaticBatching,
+        ));
+    }
+}
+
+/// The components of any map draw that follow from its owner and material.
+pub(crate) fn insert_material_components(draw: &mut EntityCommands, cx: &MaterialDraw) {
+    insert_order(draw, cx.name, cx.definition);
     if matches!(cx.owner, Owner::SkyWorld)
         || cx
             .owner
             .entity()
             .is_some_and(|id| cx.world.background_entities.contains(&id))
     {
-        draw.insert(bevy::camera::visibility::RenderLayers::layer(4));
+        draw.insert((
+            bevy::camera::visibility::RenderLayers::layer(4),
+            crate::sky::SkyDraw,
+        ));
     }
     if matches!(
         cx.owner,
@@ -109,8 +159,8 @@ pub(crate) fn insert_map_draw_components(
             color: cx.definition.tint,
             color2: cx.definition.camera_color2,
         });
-        draw.insert(bevy::camera::visibility::RenderLayers::layer(5));
     }
+    insert_layers(draw, cx);
     let two_texture = cx
         .definition
         .two_texture
@@ -134,6 +184,24 @@ pub(crate) fn insert_map_draw_components(
             second: second.clone(),
         });
     }
+}
+
+pub(crate) fn insert_map_draw_components(
+    draw: &mut EntityCommands,
+    cx: &MapDrawContext,
+    handle: &Handle<Mesh>,
+    animation: Option<&AnimatedMesh>,
+    meshes: (&mut Assets<Mesh>, &mut lod::SharedLevels),
+) {
+    let material = MaterialDraw {
+        owner: cx.owner,
+        name: cx.name,
+        triangles: cx.triangles,
+        definition: cx.definition,
+        world: cx.world,
+        two_textures: cx.two_textures,
+    };
+    insert_material_components(draw, &material);
     if let Owner::NpcWeapon(_, key) = cx.owner {
         draw.insert(NpcWeaponDraw(key.clone()));
     }
@@ -153,5 +221,30 @@ pub(crate) fn insert_map_draw_components(
                 draw.insert(WeaponSkin(0));
             }
         }
+    }
+}
+
+/// Where a lit model draw takes its light state: its entity (an NPC weapon is lit at its owner,
+/// bone-merged entities sharing the light state) or the viewmodel, with the model asset and
+/// scale.
+pub(crate) fn lit_target(cx: &MapDrawContext) -> (Option<usize>, String, f32) {
+    match cx.owner {
+        Owner::Entity(id) | Owner::NpcWeapon(id, _) => {
+            let instance = (cx.world.model_instances.iter()).find(|i| i.entity == Some(*id));
+            (
+                Some(*id),
+                instance.map(|i| i.asset_key()).unwrap_or_default(),
+                instance.map_or(1., |i| i.scale),
+            )
+        }
+        Owner::Weapon(weapon) => (
+            None,
+            format!(
+                "{}#0",
+                cx.loaded.gameplay.weapons[weapon].viewmodel.to_lowercase()
+            ),
+            1.,
+        ),
+        Owner::World | Owner::SkyWorld => unreachable!("lit draws are model owned"),
     }
 }

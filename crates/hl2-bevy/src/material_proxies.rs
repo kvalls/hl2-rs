@@ -14,19 +14,26 @@ pub struct TwoTextureDraw {
 pub fn present(
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    draws: Query<(&TwoTextureDraw, &MeshMaterial3d<SourceMaterial>)>,
+    draws: Query<(
+        &TwoTextureDraw,
+        &MeshMaterial3d<SourceMaterial>,
+        &bevy::camera::visibility::ViewVisibility,
+    )>,
     mut materials: ResMut<Assets<SourceMaterial>>,
+    mut slots: ResMut<crate::material_slots::MaterialSlots>,
 ) {
+    slots.set_clock(game.scene.time);
     let eye = glam::Vec3::from_array(sim.eye().to_array());
     let player_center = eye - glam::Vec3::Z * sim.player.eye_height
         + glam::Vec3::Z * if sim.player.crouched { 18. } else { 36. };
-    for (draw, handle) in &draws {
+    for (draw, handle, visibility) in &draws {
         let center = draw
             .entity
             .and_then(|id| game.scene.states.get(id))
             .map_or(draw.center, |s| s.origin + s.rotation * draw.center);
         let frames = draw.frames.sample(
             center.distance(player_center),
+            game.scene.time as f32,
             [draw.base.len(), draw.second.len()],
         );
         let (_, uv) = draw.scroll.sample([1.; 3], game.scene.time as f32);
@@ -35,16 +42,24 @@ pub fn present(
             Vec3::new(uv[0][1], uv[1][1], 0.),
             Vec3::new(uv[0][2], uv[1][2], 1.),
         );
-        if materials.get(&handle.0).is_some_and(|m| {
-            m.base != draw.base[frames[0]]
-                || m.iris != draw.second[frames[1]]
-                || m.secondary_uv != secondary_uv
-        }) && let Some(mut m) = materials.get_mut(&handle.0)
+        // Texture frames are bind-group resources and change the material; the scroll runs
+        // every frame and goes through the material's slot.
+        // A frame change rebuilds the material's bind group: only for a draw seen last frame
+        // (one frame late when it comes into view).
+        if visibility.get()
+            && materials
+                .get(&handle.0)
+                .is_some_and(|m| m.base != draw.base[frames[0]] || m.iris != draw.second[frames[1]])
+            && let Some(mut m) = materials.get_mut(&handle.0)
         {
             m.base = draw.base[frames[0]].clone();
             m.iris = draw.second[frames[1]].clone();
-            m.secondary_uv = secondary_uv;
         }
+        slots.write(
+            &mut materials,
+            &handle.0,
+            crate::material_slots::Animated::Transform(secondary_uv),
+        );
     }
 }
 
@@ -57,20 +72,173 @@ pub fn report<'a>(
             &'a bevy::pbr::MeshMaterial3d<crate::rendering::SourceMaterial>,
         ),
     >,
-    materials: &bevy::asset::Assets<crate::rendering::SourceMaterial>,
+    (materials, slots): (
+        &bevy::asset::Assets<crate::rendering::SourceMaterial>,
+        &crate::material_slots::MaterialSlots,
+    ),
     time: f64,
 ) -> serde_json::Value {
     let entries: Vec<_> = draws
         .filter_map(|(name, draw, handle)| {
             let material = materials.get(&handle.0)?;
+            let (_, secondary_uv) = slots.values(material, handle.0.id());
             Some(
                 serde_json::json!({"name":name.as_str(),"entity":draw.entity,
                 "base_frames":draw.base.len(),"second_frames":draw.second.len(),
                 "base_frame":draw.base.iter().position(|h|h==&material.base),
                 "second_frame":draw.second.iter().position(|h|h==&material.iris),
-                "secondary_uv":material.secondary_uv.to_cols_array(),"time":time}),
+                "secondary_uv":secondary_uv.to_cols_array(),"time":time}),
             )
         })
         .collect();
     serde_json::json!(entries)
+}
+
+/// A draw whose generic material steps through its `$basetexture` flipbook
+/// ([`crate::assets::flipbook`]): every frame's texture, frame 0 first.
+#[derive(Component)]
+pub struct FlipbookDraw {
+    pub rate: f32,
+    pub frames: Vec<Handle<Image>>,
+    /// The envmap mask is the base itself (Refract's normal map) and steps with it.
+    pub mask: bool,
+}
+
+/// Tags new draws of flipbook materials. Every draw is named after its material, so one system
+/// covers map, late-loaded and template draws alike.
+pub fn tag_flipbooks(
+    mut commands: Commands,
+    cache: Option<Res<crate::rendering::model_cache::ModelCache>>,
+    draws: Query<(Entity, &Name), Added<MeshMaterial3d<SourceMaterial>>>,
+) {
+    let Some(cache) = cache else { return };
+    for (entity, name) in &draws {
+        let Some(definition) = cache.definitions.get(name.as_str()) else {
+            continue;
+        };
+        let (Some(flipbook), Some(path)) = (
+            definition.flipbook.as_ref().filter(|f| f.count > 1),
+            definition.base_path.as_deref(),
+        ) else {
+            continue;
+        };
+        let frames = (0..flipbook.count)
+            .map(|i| match i {
+                0 => cache.textures.get(path).cloned(),
+                i => cache
+                    .textures
+                    .get(&crate::assets::flipbook::Flipbook::key(path, i))
+                    .cloned(),
+            })
+            .collect::<Option<Vec<_>>>();
+        if let Some(frames) = frames {
+            commands.entity(entity).insert(FlipbookDraw {
+                rate: flipbook.rate,
+                frames,
+                mask: definition.envmap_mask_path.as_deref() == Some(path),
+            });
+        }
+    }
+}
+
+/// Shows each visible flipbook draw's frame trunc(rate · time) mod frames on the scene clock. A
+/// frame change rebuilds the material's bind group, so draws out of view keep their frame (one
+/// frame late when they come into view).
+pub fn present_flipbooks(
+    game: Res<Gameplay>,
+    draws: Query<(
+        &FlipbookDraw,
+        &MeshMaterial3d<SourceMaterial>,
+        &bevy::camera::visibility::ViewVisibility,
+    )>,
+    mut materials: ResMut<Assets<SourceMaterial>>,
+) {
+    let time = game.scene.time as f32;
+    for (draw, handle, visibility) in &draws {
+        let frame = source_assets::animated_texture::AnimatedTexture::frame(
+            draw.rate,
+            time,
+            draw.frames.len(),
+        );
+        if visibility.get()
+            && materials
+                .get(&handle.0)
+                .is_some_and(|m| draw.changes(m, frame))
+            && let Some(mut m) = materials.get_mut(&handle.0)
+        {
+            draw.show(&mut m, frame);
+        }
+    }
+}
+
+impl FlipbookDraw {
+    /// Whether showing `frame` changes `material` (only a change rebuilds its bind group).
+    fn changes(&self, material: &SourceMaterial, frame: usize) -> bool {
+        material.base != self.frames[frame]
+    }
+    /// Binds `frame` as the base, and as the envmap mask when that is the base.
+    fn show(&self, material: &mut SourceMaterial, frame: usize) {
+        material.base = self.frames[frame].clone();
+        if self.mask {
+            material.envmap_mask = self.frames[frame].clone();
+        }
+    }
+}
+
+/// Each flipbook draw's frame (run reports).
+pub fn flipbook_report<'a>(
+    draws: impl Iterator<
+        Item = (
+            &'a bevy::ecs::name::Name,
+            &'a FlipbookDraw,
+            &'a MeshMaterial3d<SourceMaterial>,
+        ),
+    >,
+    materials: &Assets<SourceMaterial>,
+    time: f64,
+) -> serde_json::Value {
+    let entries: Vec<_> = draws
+        .filter_map(|(name, draw, handle)| {
+            let material = materials.get(&handle.0)?;
+            Some(serde_json::json!({"name":name.as_str(),"rate":draw.rate,
+                "frames":draw.frames.len(),
+                "frame":draw.frames.iter().position(|h|h==&material.base),"time":time}))
+        })
+        .collect();
+    serde_json::json!(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refract_flipbook_steps_its_envmap_mask_with_the_normal_map() {
+        let mut images = Assets::<Image>::default();
+        let frames: Vec<_> = (0..3).map(|_| images.add(Image::default())).collect();
+        let mut material = SourceMaterial {
+            base: frames[0].clone(),
+            envmap_mask: frames[0].clone(),
+            ..Default::default()
+        };
+        let mut draw = FlipbookDraw {
+            rate: 29.,
+            frames: frames.clone(),
+            mask: true,
+        };
+        assert!(!draw.changes(&material, 0));
+        assert!(draw.changes(&material, 2));
+        draw.show(&mut material, 2);
+        assert_eq!(
+            (&material.base, &material.envmap_mask),
+            (&frames[2], &frames[2])
+        );
+        draw.mask = false;
+        let plain_mask = material.envmap_mask.clone();
+        draw.show(&mut material, 1);
+        assert_eq!(
+            (&material.base, &material.envmap_mask),
+            (&frames[1], &plain_mask)
+        );
+    }
 }

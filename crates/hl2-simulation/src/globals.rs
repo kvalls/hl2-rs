@@ -72,6 +72,15 @@ impl Globals {
             self.table.insert(name.clone(), *value);
         }
     }
+    /// `global_set <globalname> <state>` (Source SDK `logicentities.cpp`): creates the
+    /// global if absent, otherwise updates its state without disturbing its counter.
+    pub fn set_state(&mut self, name: &str, state: GlobalState) {
+        if name.is_empty() {
+            return;
+        }
+        let key = name.to_ascii_lowercase();
+        self.table.entry(key).or_insert((state, 0)).0 = state;
+    }
     /// CEnvGlobal inputs. Returns Some(counter) for GetCounter (the Counter output) and
     /// None otherwise; false when the input is not an env_global input.
     pub fn input(&mut self, e: &Entity, input: &str, parameter: &str) -> (bool, Option<i32>) {
@@ -173,5 +182,19 @@ mod tests {
             (true, Some(3))
         );
         assert_eq!(globals.input(&map.entities[0], "use", ""), (false, None));
+    }
+
+    #[test]
+    fn set_state_creates_or_updates_while_preserving_counter() {
+        let map = world(vec![global("gordon_invulnerable", "1", "1")]);
+        let mut globals = Globals::spawn(&map);
+        globals.input(&map.entities[0], "addtocounter", "5");
+        globals.set_state("GORDON_INVULNERABLE", GlobalState::Off);
+        assert_eq!(globals.state("gordon_invulnerable"), GlobalState::Off);
+        assert_eq!(globals.counter("gordon_invulnerable"), 5);
+
+        globals.set_state("custom_global", GlobalState::Dead);
+        assert_eq!(globals.state("CUSTOM_GLOBAL"), GlobalState::Dead);
+        assert_eq!(globals.counter("custom_global"), 0);
     }
 }

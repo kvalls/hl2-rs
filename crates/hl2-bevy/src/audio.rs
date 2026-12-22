@@ -1,8 +1,8 @@
 //! Preload owned cue alternatives before App::run; systems use only memory/assets.
 use anyhow::Result;
 use bevy::{audio::AudioSinkPlayback, prelude::*};
-use hl2_simulation::sounds::{AmbientControl, Library, SoundRequest};
-use hl2_simulation::soundscapes::{Command as SoundscapeCommand, Definitions, Playback};
+use hl2_simulation::sounds::{Library, SoundRequest};
+use hl2_simulation::soundscapes::{Definitions, Playback};
 #[cfg(test)]
 use source_assets::vpk::Vfs;
 #[cfg(test)]
@@ -10,12 +10,19 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 const MAX_PRELOADED_BYTES: usize = 512 * 1024 * 1024;
-const MAX_PLAYERS: usize = 256;
-
+mod channels;
 mod cues;
+pub(crate) mod mixer;
+mod playback;
+mod room;
+mod speaker;
 mod wav;
+use playback::{PlayerUpdateCtx, update_player};
+#[cfg(test)]
+use wav::backend_wav;
 use wav::{
-    BACKEND_RATE, backend_wav, distance_variant_key, distance_variant_mixes, resample, wav_bytes,
+    BACKEND_RATE, backend_wav_from_pcm, distance_variant_key, distance_variant_mixes_from_pcm,
+    resample, wav_bytes,
 };
 mod vox;
 use vox::Vox;
@@ -36,15 +43,21 @@ struct Ambient {
     request: SoundRequest,
     /// SDK m_fLooping (spawnflags 32 clear).
     looped: bool,
+    /// Non-zero fade-in rate so volstart=0 ambients still emit when triggered.
+    fadein: bool,
     /// Active from spawn (looping and not start silent).
     at_spawn: bool,
     volume: f32,
     pitch: f32,
     /// Source origin and soundlevel; soundlevel 0 plays everywhere.
     spatial: (glam::Vec3, f32),
+    /// Entity index resolved from `SourceEntityName`, if present.
+    source_entity: Option<usize>,
 }
 pub struct PreparedAudio {
     library: Library,
+    mixers: hl2_simulation::sounds::mixers::SoundMixers,
+    dsp: hl2_simulation::sounds::dsp::DspPresets,
     waves: Vec<(String, std::sync::Arc<[u8]>)>,
     /// Every ambient_generic with a message, by entity index.
     ambient: HashMap<usize, Ambient>,
@@ -60,24 +73,35 @@ pub struct PreparedAudio {
 pub(crate) mod deferred;
 #[cfg(test)]
 mod deferred_tests;
-mod preparation;
+pub(crate) mod late;
+pub(crate) mod preparation;
 pub(crate) mod reuse;
-
 #[derive(Resource)]
 pub struct Audio {
     ready: bool,
     preparation_ms: f64,
     library: Library,
-    handles: HashMap<String, Handle<AudioSource>>,
+    mixers: hl2_simulation::sounds::mixers::SoundMixers,
+    dsp: hl2_simulation::sounds::dsp::DspPresets,
+    /// Preloaded backend waves by path, played in place by the mixer.
+    waves: HashMap<String, mixer::Pcm>,
+    /// The one source every sound plays through (DESIGN I).
+    mixer: mixer::Mixer,
+    /// The global volume of the latest frame, given to new voices.
+    global_volume: f32,
     bytes: usize,
     cues: usize,
     requested: u64,
+    speaker_plays: std::collections::BTreeMap<u16, u64>,
     started: u64,
     failed: u64,
     capacity_rejections: u64,
     frame: u64,
     pending_sinks: usize,
     active_sinks: usize,
+    /// The most sinks alive in one frame, and the most of them with nothing left to play.
+    peak_sinks: usize,
+    peak_empty_sinks: usize,
     paused_sinks: usize,
     paused: bool,
     pause_changes: u64,
@@ -94,6 +118,11 @@ pub struct Audio {
     vox: Vox,
     /// Audio page music volume (`snd_musicvolume`) applied to music channels.
     music_volume: f32,
+    /// `dsp_volume` and `dsp_off` cvars + active cached room preset synced to mixer.
+    dsp_volume: f32,
+    dsp_off: bool,
+    active_room: hl2_simulation::sounds::dsp::DspPreset,
+    last_room: (u16, u32),
     /// `--mute`, or `snd_mute_losefocus` with the window unfocused ([`output_muted`]).
     muted: bool,
     /// The loudest linear volume given to any sink (0 for a silent `--mute` run).
@@ -102,9 +131,19 @@ pub struct Audio {
     patches: HashMap<(u64, String), hl2_simulation::sounds::PatchEnvelope>,
     /// Captions of sounds started outside `queue` (ambient_generic spawns).
     captions: Vec<hl2_ui::closecaption::Request>,
-    /// The listener (player eye) of the latest frame.
+    /// Active `ambient_generic` `(volume, pitch)` overrides updated by inputs/RampThink.
+    ambient_overrides: HashMap<usize, (f32, f32)>,
+    /// The listener (player eye) and orthonormal basis (forward, right, up) of the latest frame.
     listener: glam::Vec3,
+    listener_basis: (glam::Vec3, glam::Vec3, glam::Vec3),
+    /// Retail's 64 dynamic and 64 static sound channels.
+    channels: channels::Channels,
 }
+/// The soundscape handle of random (one-shot) soundscape sounds, which no loop owns.
+const SOUNDSCAPE_RANDOM: u64 = u64::MAX;
+/// The entity playing the mixer stream.
+#[derive(Component)]
+pub struct MixerOutput;
 /// `soundpatch_captionlength`: looping sound patches caption for this long.
 const SOUND_PATCH_CAPTION_LENGTH: f32 = 2.;
 impl Audio {
@@ -204,14 +243,20 @@ pub struct SoundPlayer {
     path: String,
     queued_frame: u64,
     observed: bool,
-    /// Volume before distance gain and the global volume.
+    /// Volume before distance gain, mixer gain, and the global volume.
     volume: f32,
     /// Source origin and soundlevel for distance gain (SDK GetDistGainFromSoundLevel).
     spatial: Option<(glam::Vec3, f32)>,
     /// The ambient_generic entity this sound belongs to.
     ambient: Option<usize>,
+    /// Moving `SourceEntityName` entity index for `ambient_generic` voices.
+    source_entity: Option<usize>,
     /// The soundscape loop handle this sound belongs to.
     soundscape: Option<u64>,
+    /// Mixer classname (`"Player"`, `"NPC"`, or `""`), script channel, and resolved soundlevel.
+    mix_class: &'static str,
+    channel: i32,
+    soundlevel: f32,
     /// A music channel, scaled by the music volume (see [`hl2_simulation::sounds::is_music`]).
     music: bool,
     /// UI sounds bypass simulation pausing so menu events play while paused.
@@ -219,186 +264,55 @@ pub struct SoundPlayer {
     /// The emitting entity/handle and cue, for StopSound and sound patches.
     emitter: Option<(u64, String)>,
 }
-impl Audio {
-    /// The volume a new player starts with: spatial sounds already carry their distance
-    /// gain, because Source mixes a channel's first samples at its spatialized volume
-    /// (a one-frame silent start swallowed the 25 ms far layer of NPC gunfire); `queue`
-    /// keeps it current afterwards.
-    fn start_volume(&self, volume: f32, spatial: Option<(glam::Vec3, f32)>) -> f32 {
-        let gain = spatial.map_or(1., |(origin, soundlevel)| {
-            hl2_simulation::sounds::dist_gain(soundlevel, self.listener.distance(origin))
-        });
-        (volume * gain).clamp(0., 1.)
-    }
-    fn emit(
-        &mut self,
-        commands: &mut Commands,
-        request: &SoundRequest,
-        looped: bool,
-        (volume, pitch, spatial): (f32, f32, Option<(glam::Vec3, f32)>),
-        (paused, ambient, soundscape): (bool, Option<usize>, Option<u64>),
-    ) -> Option<String> {
-        let wave = match self.library.resolve_wave(request) {
-            Ok(wave) => wave,
-            Err(error) => {
-                warn!("sound request failed: {error:#}");
-                self.library
-                    .errors
-                    .insert(request.name.clone(), format!("{error:#}"));
-                self.failed += 1;
-                return None;
-            }
-        };
-        let path = wave.path;
-        // A distance-variant wave plays the premix for the listener's distance at the start
-        // (unpositioned requests are at the listener: the near channel).
-        let variant = self.library.distance_variant(&path).then(|| {
-            let distance = spatial.map_or(0., |(origin, _)| self.listener.distance(origin));
-            distance_variant_key(&path, distance)
-        });
-        let variant = variant.filter(|key| self.handles.contains_key(key));
-        let Some(handle) = variant
-            .as_ref()
-            .and_then(|key| self.handles.get(key))
-            .or_else(|| self.handles.get(&path))
-        else {
-            self.library.errors.entry(path).or_insert_with(|| {
-                "cue variant was not preloaded; no file reads are allowed in playback systems"
-                    .into()
-            });
-            self.failed += 1;
-            return None;
-        };
-        // Positioned channels use their own soundlevel; others the script's.
-        let soundlevel =
-            spatial.map_or_else(|| self.library.params(&request.name).soundlevel, |s| s.1);
-        let music = hl2_simulation::sounds::is_music(wave.dry_mix, soundlevel);
-        let settings = if looped {
-            PlaybackSettings::LOOP
-        } else {
-            PlaybackSettings::DESPAWN
-        };
-        commands.spawn((
-            crate::campaign::MapOwned,
-            SoundPlayer {
-                // The premix key for distance variants (traces show the mix chosen).
-                path: variant.unwrap_or_else(|| path.clone()),
-                queued_frame: self.frame,
-                observed: false,
-                volume,
-                spatial,
-                ambient,
-                soundscape,
-                music,
-                ui: request.ui,
-                emitter: request.emitter.map(|e| (e, request.name.clone())),
-            },
-            AudioPlayer::new(handle.clone()),
-            PlaybackSettings {
-                volume: self.output(self.start_volume(volume, spatial) * self.mix(music)),
-                speed: pitch / 100.,
-                paused,
-                ..settings
-            },
-        ));
-        self.requested += 1;
-        Some(path)
-    }
-    /// A VOX sentence request ("!NAME" or "#GROUP"), rendered from preloaded words.
-    fn emit_sentence(
-        &mut self,
-        commands: &mut Commands,
-        sources: &mut Assets<AudioSource>,
-        request: &SoundRequest,
-        paused: bool,
-    ) -> Option<String> {
-        let Some((path, pcm)) = self.vox.render(&request.name) else {
-            self.library
-                .errors
-                .insert(request.name.clone(), "unknown VOX sentence".into());
-            self.failed += 1;
-            return None;
-        };
-        let wav = match wav_bytes(&pcm, 1) {
-            Ok(wav) => wav,
-            Err(error) => {
-                self.library.errors.insert(path, format!("{error:#}"));
-                self.failed += 1;
-                return None;
-            }
-        };
-        // NPC sentences (CAI_Sentence) use the class's SentenceParameters script entry
-        // for volume and soundlevel and play at the speaker; the suit's are unspatialized.
-        let parameters = hl2_simulation::ai::runtime::sentence_parameters(&request.name)
-            .map(|cue| self.library.draw_params(cue));
-        let volume = request.volume.or(parameters.map(|p| p.0)).unwrap_or(1.);
-        let spatial = request
-            .origin
-            .zip(parameters)
-            .map(|(origin, (_, _, soundlevel))| (origin, soundlevel));
-        commands.spawn((
-            crate::campaign::MapOwned,
-            SoundPlayer {
-                path: path.clone(),
-                queued_frame: self.frame,
-                observed: false,
-                volume,
-                spatial,
-                ambient: None,
-                soundscape: None,
-                music: false,
-                ui: request.ui,
-                emitter: None,
-            },
-            AudioPlayer::new(sources.add(AudioSource { bytes: wav.into() })),
-            PlaybackSettings {
-                volume: self.output(self.start_volume(volume, spatial) * self.mix(false)),
-                paused,
-                ..PlaybackSettings::DESPAWN
-            },
-        ));
-        self.requested += 1;
-        Some(path)
-    }
-    pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"ready":self.ready,"preparation_ms":self.preparation_ms,"preloaded_waves":self.handles.len(),"preloaded_bytes":self.bytes,"referenced_cues":self.cues,
-            "requested":self.requested,"started_sinks":self.started,"failed_requests":self.failed,"capacity_rejections":self.capacity_rejections,
-            "pending_sinks":self.pending_sinks,"active_sinks":self.active_sinks,"paused_sinks":self.paused_sinks,
-            "pause_changes":self.pause_changes,"resume_changes":self.resume_changes,"spatial":self.spatial,
-            "muted":self.muted,"peak_output":self.peak_output,
-            "variants":self.library.variants_played,"decoded":self.library.decoded,"errors":self.library.errors,
-            "soundscape":{"definitions":self.soundscapes.len(),"active":self.soundscape.active(),"started":self.soundscape.started,
-                "loops":self.soundscape.loops(),"random_plays":self.soundscape_plays,"unknown":self.soundscape.unknown},
-            "vox":{"sentences":self.vox.sentences.len(),"words":self.vox.words.len(),"played":self.vox.played,"errors":self.vox.errors},
-            "mixing":"ambient_generic loops and positional soundscape sounds use Source distance gain; distance-variant (^) waves play the near/far premix for the start distance; stereo panning and DSP are not implemented"})
-    }
-}
 /// `mute` (`--mute`) silences the map-start sounds spawned here; the mixer keeps it after.
 pub fn install(
     commands: &mut Commands,
-    sources: &mut Assets<AudioSource>,
-    prepared: PreparedAudio,
+    streams: &mut Assets<mixer::MixerStream>,
+    mut prepared: PreparedAudio,
     mute: bool,
 ) {
-    let handles = prepared
-        .waves
-        .into_iter()
-        .map(|(path, bytes)| (path, sources.add(AudioSource { bytes })))
-        .collect();
+    // Backend waves are 16-bit PCM at the mixer's rate; the mixer reads them in place.
+    let mut waves = HashMap::new();
+    for (path, bytes) in prepared.waves {
+        match mixer::Pcm::parse(bytes) {
+            Some(pcm) => drop(waves.insert(path, pcm)),
+            None => drop(
+                prepared
+                    .library
+                    .errors
+                    .insert(path, "not 16-bit backend PCM".into()),
+            ),
+        }
+    }
+    // One stream plays the mixer for the whole map; sounds are its voices.
+    let mixer = mixer::Mixer::default();
+    commands.spawn((
+        crate::campaign::MapOwned,
+        MixerOutput,
+        AudioPlayer(streams.add(mixer::MixerStream(mixer.clone()))),
+        PlaybackSettings::ONCE,
+    ));
     let mut audio = Audio {
         ready: prepared.ready,
         preparation_ms: prepared.preparation_ms,
         library: prepared.library,
-        handles,
+        mixers: prepared.mixers,
+        dsp: prepared.dsp,
+        waves,
+        mixer,
+        global_volume: 1.,
         bytes: prepared.bytes,
         cues: prepared.cues,
         requested: 0,
+        speaker_plays: Default::default(),
         started: 0,
         failed: 0,
         capacity_rejections: 0,
         frame: 0,
         pending_sinks: 0,
         active_sinks: 0,
+        peak_sinks: 0,
+        peak_empty_sinks: 0,
         paused_sinks: 0,
         paused: false,
         pause_changes: 0,
@@ -412,11 +326,18 @@ pub fn install(
         soundscape_plays: 0,
         vox: prepared.vox,
         music_volume: 1.,
+        dsp_volume: 1.,
+        dsp_off: false,
+        active_room: hl2_simulation::sounds::dsp::DspPreset::off(),
+        last_room: (0, 0),
         muted: mute,
         peak_output: 0.,
         patches: HashMap::new(),
         captions: Vec::new(),
+        ambient_overrides: HashMap::new(),
         listener: glam::Vec3::ZERO,
+        listener_basis: (glam::Vec3::X, glam::Vec3::NEG_Y, glam::Vec3::Z),
+        channels: Default::default(),
     };
     let mute = MUTE_AMBIENT.load(std::sync::atomic::Ordering::Relaxed);
     let mut spawn: Vec<(usize, Ambient)> = audio
@@ -427,10 +348,6 @@ pub fn install(
         .collect();
     spawn.sort_by_key(|(id, _)| *id);
     for (id, ambient) in spawn {
-        if audio.requested >= MAX_PLAYERS as u64 {
-            audio.capacity_rejections += 1;
-            continue;
-        }
         if let Some(path) = audio.emit(
             commands,
             &ambient.request,
@@ -453,102 +370,27 @@ type MixInputs<'w, 's> = (
     Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
     Option<Res<'w, OutputMute>>,
 );
-struct PlayerUpdateCtx<'a, 'w, 's> {
-    scene_time: f64,
-    /// Entity states: a patch follows its entity's origin.
-    states: &'a [hl2_simulation::entities::State],
-    listener: glam::Vec3,
-    mix_scale: f32,
-    paused: bool,
-    commands: &'a mut Commands<'w, 's>,
-}
-
-fn update_player(
-    entity: Entity,
-    player: &SoundPlayer,
-    mut sink: Option<&mut AudioSink>,
-    audio: &mut Audio,
-    ctx: &mut PlayerUpdateCtx<'_, '_, '_>,
-) {
-    // CSoundPatch: the envelope drives volume and pitch (scene time, so pause holds).
-    let mut patched = false;
-    if let Some(envelope) = player
-        .emitter
-        .as_ref()
-        .and_then(|key| audio.patches.get_mut(key))
-    {
-        let (volume, pitch) = envelope.sample(ctx.scene_time);
-        if envelope.stopped {
-            if let Some(key) = &player.emitter {
-                audio.patches.remove(key);
-            }
-            ctx.commands.entity(entity).try_despawn();
-            return;
-        }
-        // An entity's patch moves with it (CSoundPatch follows its entity's origin).
-        let spatial = player.spatial.map(|(origin, soundlevel)| {
-            let followed = player
-                .emitter
-                .as_ref()
-                .filter(|(emitter, _)| *emitter < 1 << 40)
-                .and_then(|(emitter, _)| ctx.states.get(*emitter as usize))
-                .filter(|s| !s.killed)
-                .map_or(origin, |s| {
-                    glam::Vec3::from_array(s.origin.to_array()) + glam::Vec3::Z * 64.
-                });
-            (followed, soundlevel)
-        });
-        if let Some(sink) = sink.as_deref_mut() {
-            let gain = spatial.map_or(1., |(origin, soundlevel)| {
-                hl2_simulation::sounds::dist_gain(soundlevel, ctx.listener.distance(origin))
-            });
-            let linear = (volume * gain).clamp(0., 1.) * audio.mix(player.music) * ctx.mix_scale;
-            sink.set_volume(audio.output(linear));
-            sink.set_speed(pitch.max(1.) / 100.);
-        }
-        patched = true;
-    }
-    let base = player
-        .soundscape
-        .and_then(|h| audio.soundscape_volumes.get(&h).copied())
-        .unwrap_or(player.volume);
-    let mix = audio.mix(player.music) * ctx.mix_scale;
-    if let (false, None, Some(sink)) = (patched, player.spatial, sink.as_deref_mut()) {
-        sink.set_volume(audio.output(base.clamp(0., 1.) * mix));
-    }
-    if let (false, Some((origin, soundlevel)), Some(sink)) =
-        (patched, player.spatial, sink.as_deref_mut())
-    {
-        let gain = hl2_simulation::sounds::dist_gain(soundlevel, ctx.listener.distance(origin));
-        let volume = (base * gain).clamp(0., 1.);
-        sink.set_volume(audio.output(volume * mix));
-        let distance = ctx.listener.distance(origin);
-        audio.spatial.push((player.path.clone(), distance, volume));
-    }
-    if let Some(sink) = sink {
-        if !player.ui && ctx.paused && !sink.is_paused() {
-            sink.pause();
-        } else if !player.ui && !ctx.paused && sink.is_paused() {
-            sink.play();
-        }
-    }
-}
-
 fn apply_output_settings(
     audio: &mut Audio,
     ui: Option<&crate::ui_host::Console>,
     forced: bool,
     unfocused: bool,
 ) {
-    let (music_vol, mute_losefocus, video_playing) = ui.map_or((0., false, false), |u| {
-        (
-            u.source.config.audio.music_volume.clamp(0., 1.),
-            u.source.config.audio.mute_losefocus,
-            u.source.is_video_playing(),
-        )
-    });
+    let (music_vol, mute_losefocus, video_playing, dsp_vol, dsp_off) =
+        ui.map_or((0., false, false, 1., false), |u| {
+            (
+                u.source.config.audio.music_volume.clamp(0., 1.),
+                u.source.config.audio.mute_losefocus,
+                u.source.is_video_playing(),
+                u.source.dsp_volume.clamp(0., 1.),
+                u.source.dsp_off,
+            )
+        });
     audio.music_volume = music_vol;
     audio.muted = output_muted(forced, mute_losefocus, unfocused) || video_playing;
+    audio.dsp_volume = dsp_vol;
+    audio.dsp_off = dsp_off;
+    audio.sync_room();
 }
 
 fn update_pause_state(audio: &mut Audio, paused: bool) {
@@ -587,15 +429,17 @@ pub fn queue(
         Option<ResMut<AudioTrace>>,
         Option<ResMut<deferred::PendingAudio>>,
     ),
-    mut players: Query<(
-        Entity,
-        &SoundPlayer,
-        &mut PlaybackSettings,
-        Option<&mut AudioSink>,
-    )>,
-    mut sources: ResMut<Assets<AudioSource>>,
+    players: Query<(Entity, &SoundPlayer, Option<&mixer::Voice>)>,
+    mut stream: Query<&mut AudioSink, With<MixerOutput>>,
     (global, ui, windows, forced_mute): MixInputs,
 ) {
+    // Every voice carries the global volume itself: the stream plays at unity.
+    for mut sink in &mut stream {
+        if sink.volume().to_linear() != 1. {
+            sink.set_volume(bevy::audio::Volume::Linear(1.));
+        }
+    }
+    audio.global_volume = global.volume.to_linear();
     if let Some(pending) = pending.as_deref_mut().filter(|p| p.waiting()) {
         pending.defer(&mut game);
         return;
@@ -608,33 +452,35 @@ pub fn queue(
     );
     let listener = glam::Vec3::from_array(simulation.view_origin().to_array());
     audio.listener = listener;
+    let (yaw, pitch) = simulation.view_angles();
+    let forward = glam::Vec3::from_array(crate::source_direction(yaw, pitch).to_array());
+    let right = glam::Vec3::new(yaw.sin(), -yaw.cos(), 0.);
+    audio.listener_basis = (forward, right, right.cross(forward).normalize_or_zero());
     // Caption radius checks measure from the player (its eye stands in for its origin).
     let player = glam::Vec3::from_array(simulation.eye().to_array());
     let paused = !simulation.world_running();
     update_pause_state(&mut audio, paused);
-    let mut count = 0;
     audio.spatial.clear();
+    let mut live = std::collections::HashSet::new();
     let mut owned = Vec::new();
     let mut emitted: Vec<(Entity, (u64, String))> = Vec::new();
     let mut ctx = PlayerUpdateCtx {
         scene_time: game.scene.time,
         states: &game.scene.states,
         listener,
-        mix_scale: global.volume.to_linear(),
         paused,
         commands: &mut commands,
     };
-    for (entity, player, mut settings, mut sink) in &mut players {
+    for (entity, player, voice) in &players {
         owned.push((entity, player.ambient, player.soundscape));
         if let Some(key) = &player.emitter {
             emitted.push((entity, key.clone()));
         }
-        count += 1;
-        if !player.ui {
-            settings.paused = paused;
-        }
-        update_player(entity, player, sink.as_deref_mut(), &mut audio, &mut ctx);
+        live.insert(entity);
+        update_player(entity, player, voice, &mut audio, &mut ctx);
     }
+    // Channels whose sound ended are free again.
+    audio.channels.retain(|entity| live.contains(&entity));
     trace_requests(trace.as_deref_mut(), &audio, &game, paused);
     // CloseCaption messages: spawn-time ambient sounds, then scene speech.
     let mut captions = std::mem::take(&mut audio.captions);
@@ -670,16 +516,13 @@ pub fn queue(
                         let spatial = request.origin.map(|o| (o, soundlevel));
                         // The patch loops (SoundCreate on a looping wave; cue points
                         // are not read, so the wave is assumed to loop).
-                        if count < MAX_PLAYERS
-                            && let Some(path) = audio.emit(
-                                &mut commands,
-                                &request,
-                                true,
-                                (volume, pitch.max(1.), spatial),
-                                (paused, None, None),
-                            )
-                        {
-                            count += 1;
+                        if let Some(path) = audio.emit(
+                            &mut commands,
+                            &request,
+                            true,
+                            (volume, pitch.max(1.), spatial),
+                            (paused, None, None),
+                        ) {
                             // CSoundPatch::StartSound captions the script name.
                             captions.extend(audio.caption(
                                 &request,
@@ -702,59 +545,28 @@ pub fn queue(
                 continue;
             }
         }
-        // ambient_generic inputs replace or stop that entity's own sound (SDK SendSound).
+        // ambient_generic inputs replace, update, or stop that entity's own sound (SDK SendSound).
         if let Some(control) = request.ambient {
-            let (AmbientControl::Play(id) | AmbientControl::Stop(id)) = control;
-            for (entity, player, _) in &owned {
-                if player == &Some(id) {
-                    commands.entity(*entity).try_despawn();
-                }
-            }
-            if let (AmbientControl::Play(_), Some(ambient)) =
-                (control, audio.ambient.get(&id).cloned())
-                && ambient.volume > 0.
-                && !MUTE_AMBIENT.load(std::sync::atomic::Ordering::Relaxed)
-                && let Some(path) = audio.emit(
-                    &mut commands,
-                    &ambient.request,
-                    ambient.looped,
-                    (ambient.volume, ambient.pitch, Some(ambient.spatial)),
-                    (paused, Some(id), None),
-                )
-            {
-                // EmitAmbientSound captions the start of the sound, at any distance.
-                captions.extend(audio.caption(&ambient.request, &path, None, (None, player)));
-            }
+            audio.handle_ambient_control(
+                &mut commands,
+                control,
+                &players,
+                &game.scene.states,
+                &mut captions,
+                (paused, player),
+            );
             continue;
         }
-        if count < MAX_PLAYERS && (request.name.starts_with('!') || request.name.starts_with('#')) {
+        if request.name.starts_with('!') || request.name.starts_with('#') {
             if audio
-                .emit_sentence(&mut commands, &mut sources, &request, paused)
-                .is_some()
+                .emit_sentence(&mut commands, &request, paused, &mut captions)
+                .is_none()
             {
-                count += 1;
-            } else {
                 game.unplayed_sounds += 1;
             }
             continue;
         }
-        if count >= MAX_PLAYERS {
-            audio.capacity_rejections += 1;
-            game.unplayed_sounds += 1;
-        } else if let Some(path) = {
-            // EmitSound: script volume/pitch drawn per emission unless the caller set the
-            // volume; positioned requests use the script soundlevel for distance gain.
-            let (volume, pitch, soundlevel) = audio.library.draw_params(&request.name);
-            let spatial = request.origin.map(|o| (o, soundlevel));
-            audio.emit(
-                &mut commands,
-                &request,
-                false,
-                (request.volume.unwrap_or(volume), pitch, spatial),
-                (if request.ui { false } else { paused }, None, None),
-            )
-        } {
-            count += 1;
+        if let Some(path) = audio.emit_world(&mut commands, &request, &mut game, paused) {
             captions.extend(audio.caption(&request, &path, None, (request.origin, player)));
             // Actor speech drives lip sync from the chosen wave's phonemes.
             if let Some(actor) = request.actor.as_ref().and_then(|a| a.entity) {
@@ -769,92 +581,20 @@ pub fn queue(
     // Client soundscape frame: scene time drives fades and random sounds, so pause freezes
     // them (dt 0). The server-side selection ran in the fixed tick.
     let now = game.scene.time;
-    let dt = audio
-        .soundscape_time
-        .map_or(0., |t| (now - t).max(0.) as f32);
-    audio.soundscape_time = Some(now);
-    let (yaw, pitch) = simulation.view_angles();
-    let forward = glam::Vec3::from_array(crate::source_direction(yaw, pitch).to_array());
-    let right = glam::Vec3::new(yaw.sin(), -yaw.cos(), 0.);
     let params = game.scene.soundscape.params.clone();
-    let audio = &mut *audio;
-    let operations = audio.soundscape.update(
-        &audio.soundscapes,
+    audio.tick_soundscape(
+        &mut commands,
+        trace.as_deref_mut(),
         params.as_ref(),
-        now,
-        dt,
+        (now, paused),
         (listener, forward, right),
+        &owned,
     );
-    let mute = MUTE_AMBIENT.load(std::sync::atomic::Ordering::Relaxed);
-    for operation in operations {
-        if let Some(trace) = trace.as_deref_mut() {
-            trace.write(
-                serde_json::json!({"event":"soundscape","operation":format!("{operation:?}"),
-                "frame":audio.frame,"scene_time":now}),
-            );
-        }
-        match operation {
-            SoundscapeCommand::StartLoop {
-                handle,
-                wave,
-                volume,
-                pitch,
-                spatial,
-            } => {
-                audio.soundscape_volumes.insert(handle, volume);
-                if !mute {
-                    audio.emit(
-                        &mut commands,
-                        &wave.into(),
-                        true,
-                        (volume, pitch, spatial),
-                        (paused, None, Some(handle)),
-                    );
-                }
-            }
-            SoundscapeCommand::LoopVolume { handle, volume } => {
-                audio.soundscape_volumes.insert(handle, volume);
-            }
-            SoundscapeCommand::StopLoop { handle } => {
-                audio.soundscape_volumes.remove(&handle);
-                for (entity, _, owner) in &owned {
-                    if owner == &Some(handle) {
-                        commands.entity(*entity).try_despawn();
-                    }
-                }
-            }
-            SoundscapeCommand::Play {
-                wave,
-                volume,
-                pitch,
-                spatial,
-            } => {
-                audio.soundscape_plays += 1;
-                if mute {
-                    continue;
-                }
-                if count >= MAX_PLAYERS {
-                    audio.capacity_rejections += 1;
-                } else if audio
-                    .emit(
-                        &mut commands,
-                        &wave.into(),
-                        false,
-                        (volume, pitch.max(1.), spatial),
-                        (paused, None, None),
-                    )
-                    .is_some()
-                {
-                    count += 1;
-                }
-            }
-        }
-    }
 }
 pub fn observe(
     mut commands: Commands,
     mut audio: ResMut<Audio>,
-    mut players: Query<(Entity, &mut SoundPlayer, Option<&AudioSink>)>,
+    mut players: Query<(Entity, &mut SoundPlayer, Option<&mixer::Voice>)>,
     (mut trace, mut removed): (Option<ResMut<AudioTrace>>, RemovedComponents<SoundPlayer>),
 ) {
     if let Some(trace) = trace.as_deref_mut() {
@@ -879,7 +619,7 @@ pub fn observe(
                     .live
                     .insert(entity, (player.path.clone(), seconds, position));
                 trace.write(serde_json::json!({"event":"started","path":player.path,"frame":audio.frame,
-                    "queued_frame":player.queued_frame,"position":position,"duration":seconds,"volume":sink.volume().to_linear(),"paused":sink.is_paused()}));
+                    "queued_frame":player.queued_frame,"position":position,"duration":seconds,"volume":sink.gain(),"paused":sink.is_paused()}));
             }
         }
     }
@@ -887,9 +627,15 @@ pub fn observe(
     audio.pending_sinks = 0;
     audio.active_sinks = 0;
     audio.paused_sinks = 0;
+    let mut empty = 0;
     for (entity, mut player, sink) in &mut players {
         if let Some(sink) = sink {
             audio.active_sinks += 1;
+            empty += usize::from(sink.finished());
+            // A finished one-shot leaves (looping voices never finish).
+            if sink.finished() {
+                commands.entity(entity).try_despawn();
+            }
             audio.paused_sinks += usize::from(sink.is_paused());
             if !player.observed {
                 player.observed = true;
@@ -910,6 +656,8 @@ pub fn observe(
             }
         }
     }
+    audio.peak_sinks = audio.peak_sinks.max(audio.active_sinks);
+    audio.peak_empty_sinks = audio.peak_empty_sinks.max(empty);
 }
 
 #[cfg(test)]
@@ -1002,6 +750,35 @@ mod tests {
         }
         None
     }
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn installed_sentences_caption_their_closecaption_tokens() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let vox = Vox::load(&vfs, &Default::default(), &Default::default()).unwrap();
+        assert_eq!(
+            vox.caption("!HEV_AMO0", 0.),
+            Some(("hev.ammo_depleted".into(), 2.16))
+        );
+        assert_eq!(
+            vox.caption("!METROPOLICE_IDLE0", 0.),
+            Some(("npc_combine.radiochatter".into(), 1.5))
+        );
+        // HEV_AAx (the bell) has no caption block.
+        assert_eq!(vox.caption("!HEV_AAx", 0.), None);
+        // The loaded caption tokens and the installed dictionary.
+        let dictionary = source_assets::captions::Captions::load(&vfs, "english").unwrap();
+        let missing: Vec<_> = (vox.captions.values())
+            .filter(|(token, _)| dictionary.get(&token.to_ascii_lowercase()).is_none())
+            .collect();
+        assert!(vox.captions.len() >= 300, "{}", vox.captions.len());
+        // One installed sentence names a token the dictionary lacks: it shows nothing.
+        assert_eq!(
+            missing,
+            [&("NPC_MetroPolice.MoveAlong".to_owned(), Some(1.5))]
+        );
+    }
+
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn installed_hev_sentences_match_their_authored_lengths() {

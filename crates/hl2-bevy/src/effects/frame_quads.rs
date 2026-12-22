@@ -1,6 +1,15 @@
 //! Quads added every frame from the scene: env_beam segments and active stunsticks' halos.
 use super::Effects;
 use crate::gameplay::Gameplay;
+use bevy::prelude::Res;
+
+pub(super) type Frame<'w> = (
+    Option<Res<'w, crate::sky::Sky>>,
+    Option<Res<'w, crate::video::GameFrame>>,
+    Option<Res<'w, crate::performance::Performance>>,
+    crate::tick_blend::Blend<'w>,
+    Option<Res<'w, crate::rendering::actor_poses::ActorPoses>>,
+);
 
 /// A uniform 0..1 from the effects' xorshift state.
 pub(super) fn xorshift(rng: &mut u64) -> f32 {
@@ -28,35 +37,217 @@ fn effect_view(
         })
 }
 
+fn env_suns(
+    game: &Gameplay,
+    effects: &mut Effects,
+    physics: &hl2_simulation::physics::Physics,
+    (eye, forward, right, up): (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3),
+    (elapsed, refresh): (f32, bool),
+    sky: Option<&crate::sky::Sky>,
+) {
+    let states = &game.scene.states;
+    let before_sun = effects.source.quads.len();
+    if refresh {
+        effects.sun_blocked_samples = 0;
+        effects.sky_blocked_samples = 0;
+    }
+    game.scene.suns.quads(
+        hl2_simulation::env_sun::View {
+            states,
+            eye,
+            forward,
+            elapsed,
+            refresh,
+        },
+        &mut effects.sun_visibility,
+        |dir| {
+            let Some((true, sky_eye)) = sky.map(|s| s.sun_layers(eye)) else {
+                return 0.;
+            };
+            super::sun_depth::Probe {
+                game,
+                physics,
+                eye,
+                sky_eye,
+                axes: (forward, right, up),
+                depth: &effects.sun_depth,
+            }
+            .coverage(
+                dir,
+                &mut effects.sun_blocked_samples,
+                &mut effects.sky_blocked_samples,
+            )
+        },
+        &mut effects.source.quads,
+    );
+    effects.sun_quads = effects.source.quads.len() - before_sun;
+}
+
 /// env_sprite quads this frame; glows are hidden where the world blocks the line to them.
 pub(super) fn env_sprites(
     game: &Gameplay,
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
     view: ([f32; 3], glam::Vec3),
+    (elapsed, refresh): (f32, bool),
+    sky: Option<&crate::sky::Sky>,
 ) {
     let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
     let up = right.cross(forward).normalize_or(glam::Vec3::Z);
     let states = &game.scene.states;
+    env_suns(
+        game,
+        effects,
+        physics,
+        (eye, forward, right, up),
+        (elapsed, refresh),
+        sky,
+    );
     let source = &mut effects.source;
+    effects.dust_quads.start = source.quads.len();
+    game.scene.dust.quads(
+        eye,
+        right,
+        up,
+        &mut source.quads,
+        &mut effects.dust_materials,
+    );
+    effects.dust_quads.end = source.quads.len();
     let sprites = &source.sprites;
     let size = |m: &str| {
-        let image = &sprites.get(m)?.image;
-        Some((f32::from(image.width), f32::from(image.height)))
+        sprites.get(m).map(|s| {
+            (
+                f32::from(s.image.width),
+                f32::from(s.image.height),
+                s.orientation,
+            )
+        })
     };
-    let position = |id: usize| states.get(id).filter(|s| !s.killed).map(|s| s.origin);
-    let visible = |p: glam::Vec3| {
-        physics
-            .brush_ray(eye, p)
-            .is_none_or(|hit| hit.distance(p) < 8.)
+    let position = |id: usize| {
+        let s = states.get(id)?;
+        (!s.killed).then_some((s.origin, s.rotation))
     };
-    game.scene
-        .sprites
-        .quads((eye, right, up), position, size, visible, &mut source.quads);
+    let visible = |p, r, a| {
+        proxy_fraction::<true, _>(eye, right, up, p, r, a, |target| {
+            physics.brush_occluder(eye, target)
+        })
+    };
+    game.scene.sprites.quads(
+        (eye, right, up),
+        (&game.scene.render_fx, game.scene.time),
+        position,
+        size,
+        visible,
+        &mut source.quads,
+    );
+    let pose = |id| position(id).map(|(p, q)| (p, q * glam::Vec3::X));
+    game.scene.lightglows.quads(
+        eye,
+        &mut effects.light_visibility,
+        (elapsed, refresh),
+        pose,
+        |p, r, a| {
+            proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
+                let delta = target - eye;
+                let dir = delta.try_normalize()?;
+                effects
+                    .sun_depth
+                    .obstructed(game, physics, eye, dir, delta.length())
+                    .then_some(())
+            })
+        },
+        &mut effects.source.quads,
+    );
+}
+
+/// env_steam and env_smokestack puffs this frame. A jet counts as seen when its bounds are
+/// within 70 degrees of the view direction (the client's WasDrawnPrevFrame, without PVS).
+pub(super) fn steam_jets(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+    let scene = &game.scene;
+    if scene.steam_jets.jets.is_empty() {
+        return;
+    }
+    let (eye, direction) = effect_view(game, view);
+    let states = &scene.states;
+    let pose = |id: usize| {
+        let s = states.get(id).filter(|s| !s.killed)?;
+        Some((s.origin, s.rotation))
+    };
+    let visible = |center: glam::Vec3, radius: f32| {
+        let to = center - eye;
+        let distance = to.length();
+        distance <= radius || to.dot(direction) >= distance * 0.34 - radius
+    };
+    let light = |point: glam::Vec3| point_light(game, point);
+    let frame = hl2_simulation::steam_jets::particles::View {
+        time: scene.time,
+        eye,
+        direction,
+        pose: &pose,
+        visible: &visible,
+        light: &light,
+    };
+    let Effects { source, jets, .. } = effects;
+    jets.frame(&scene.steam_jets, &frame, &mut source.quads);
+}
+
+/// WorldGetLightForPoint: the map's ambient light at `point` plus its lights reaching it
+/// (white without baked lighting).
+fn point_light(game: &Gameplay, point: glam::Vec3) -> glam::Vec3 {
+    game.world
+        .lighting
+        .as_deref()
+        .map_or(glam::Vec3::ONE, |data| {
+            let state = data.state_at(point);
+            let ambient = state.ambient.iter().sum::<glam::Vec3>() / 6.;
+            state.lights.iter().fold(ambient, |sum, light| {
+                sum + light.color * light.attenuation_at(point)
+            })
+        })
+}
+
+/// Water splashes (env_splash's `watersplash`) this frame.
+pub(super) fn water_splashes(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+    let splashes = &game.scene.env_splashes.splashes;
+    if splashes.is_empty() && effects.splashes.live() == 0 {
+        return;
+    }
+    let (eye, direction) = effect_view(game, view);
+    let light = |point: glam::Vec3| point_light(game, point);
+    let frame = hl2_simulation::water_splash::particles::View {
+        time: game.scene.time,
+        eye,
+        direction,
+        light: &light,
+    };
+    let Effects {
+        source,
+        splashes: particles,
+        ..
+    } = effects;
+    for slime in particles.frame(splashes, &frame, &mut source.quads) {
+        let system = hl2_simulation::water_splash::slime_system(slime.scale);
+        source.dispatch(system, slime.position);
+    }
 }
 
 /// env_beam segments this frame, facing [`effect_view`].
+/// Env-headcrabcanister flight trails and landed smoke, after the
+/// projectile frame (their puffs join the next frame's rocket-puff draw).
+pub(super) fn canister_visuals(
+    game: &Gameplay,
+    effects: &mut Effects,
+    eye: glam::Vec3,
+    paused: bool,
+) {
+    let flights = game.scene.canisters.flight_points(&game.world, &game.scene);
+    let smokes = game.scene.canisters.smoke_sources(&game.world, &game.scene);
+    effects
+        .source
+        .frame_canisters(&flights, &smokes, eye, game.scene.time, paused);
+}
+
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
     let states = &scene.states;
@@ -65,6 +256,7 @@ pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3],
     let position = |id: usize| states.get(id).filter(|s| !s.killed).map(|s| s.origin);
     scene.beams.quads(
         scene.time,
+        &scene.render_fx,
         view,
         position,
         &mut || xorshift(rng),
@@ -94,4 +286,100 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
                 ));
         }
     }
+}
+
+// SDK c_pixel_visibility.cpp places a view-parallel rectangle one radius
+// toward the eye. Integrate equal-area cells with the existing collision query.
+fn proxy_fraction<const CONVEX: bool, T: Eq>(
+    eye: glam::Vec3,
+    right: glam::Vec3,
+    up: glam::Vec3,
+    center: glam::Vec3,
+    radius: f32,
+    aspect: f32,
+    occluder: impl Fn(glam::Vec3) -> Option<T>,
+) -> f32 {
+    let delta = center - eye;
+    if delta.dot(up.cross(right)) <= 0. {
+        return 0.;
+    }
+    if radius <= 0. {
+        return u8::from(occluder(center).is_none()) as f32;
+    }
+    if delta.length_squared() <= radius * radius {
+        return 1.;
+    }
+    let base = center - delta.normalize() * radius;
+    let span = radius * std::f32::consts::FRAC_1_SQRT_2;
+    let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
+    sample_grid(sample, CONVEX)
+}
+
+pub(super) fn sample_grid<T: Eq>(
+    mut sample: impl FnMut(f32, f32) -> Option<T>,
+    convex: bool,
+) -> f32 {
+    // A single convex brush covering the four outer cell centers also
+    // covers every interior sample. Different brushes can leave a gap.
+    let corners = [
+        sample(-0.75, -0.75),
+        sample(-0.75, 0.75),
+        sample(0.75, -0.75),
+        sample(0.75, 0.75),
+    ];
+    if convex && corners[0].is_some() && corners[1..].iter().all(|c| *c == corners[0]) {
+        return 0.;
+    }
+    let mut count = corners.iter().filter(|c| c.is_none()).count();
+    for x in [-0.25, 0.25] {
+        for y in [-0.75, -0.25, 0.25, 0.75] {
+            count += usize::from(sample(x, y).is_none());
+        }
+        for y in [-0.75, 0.75] {
+            count += usize::from(sample(y, x).is_none());
+        }
+    }
+    count as f32 / 16.
+}
+
+#[test]
+fn proxy_area_crosses_an_occluding_edge() {
+    use glam::Vec3;
+    let coverage = |radius, edge| {
+        proxy_fraction::<true, _>(
+            Vec3::ZERO,
+            -Vec3::Y,
+            Vec3::Z,
+            Vec3::X * 100.,
+            radius,
+            1.,
+            |p| (p.y >= edge).then_some(()),
+        )
+    };
+    assert_eq!(coverage(8., 0.), 0.5);
+    assert_eq!(coverage(8., 2.), 0.75);
+    assert_eq!(coverage(2., 2.), 1.);
+    assert_eq!(coverage(2., -2.), 0.);
+    let gap =
+        proxy_fraction::<true, _>(Vec3::ZERO, -Vec3::Y, Vec3::Z, Vec3::X * 100., 8., 1., |p| {
+            (p.y.abs() > 2.).then_some(p.y.is_sign_negative())
+        });
+    assert_eq!(gap, 0.5);
+    let calls = std::cell::Cell::new(0);
+    assert_eq!(
+        proxy_fraction::<true, _>(
+            Vec3::ZERO,
+            -Vec3::Y,
+            Vec3::Z,
+            Vec3::X * 100.,
+            8.,
+            1.,
+            |_| {
+                calls.set(calls.get() + 1);
+                Some(0)
+            }
+        ),
+        0.
+    );
+    assert_eq!(calls.get(), 4);
 }

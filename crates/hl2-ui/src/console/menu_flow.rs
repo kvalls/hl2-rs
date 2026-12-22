@@ -101,10 +101,7 @@ impl Console {
 
     /// Current dim overlay alpha at `time`.
     pub fn dim_overlay_alpha(&self, time: f64) -> f32 {
-        let menu_open = matches!(
-            self.mode,
-            Mode::MainMenu | Mode::Pause | Mode::Options | Mode::NewGame | Mode::Console
-        );
+        let menu_open = self.paused();
         let is_mid_gameplay =
             !self.background_level && matches!(self.base, Mode::Pause | Mode::Gameplay);
         let base_focus = self.shell.windows.base_focus_amount(time);
@@ -186,6 +183,7 @@ impl Console {
         } else {
             self.set_mode(Mode::Gameplay);
         }
+        self.run_startup_commands();
     }
 
     /// Completes loading `game`'s `map`. Ignores stale background completions.
@@ -314,6 +312,19 @@ impl Console {
 
     /// The background to show when leaving a map for the main menu: the running map's chapter
     /// background (already saved when the map loaded), else the saved one.
+    /// Leaves the game for the main menu over the background map (the accepted "return to
+    /// main menu" box, and `startupmenu`).
+    pub(super) fn return_to_main_menu(&mut self) -> Option<Effect> {
+        self.set_mode(Mode::MainMenu);
+        self.clear_menu_hover();
+        let background = self.menu_background_after_game();
+        if background.is_none() {
+            self.log("No main-menu background map is installed; keeping the current map frozen behind the menu.");
+            self.level_loaded(true);
+        }
+        background.map(Effect::MainMenuMap)
+    }
+
     fn menu_background_after_game(&mut self) -> Option<GameMap> {
         self.remember_chapter_background()
             .or_else(|| self.background())
@@ -422,15 +433,7 @@ impl Console {
                             return effects;
                         }
                         ConfirmKind::ReturnToMainMenu => {
-                            self.set_mode(Mode::MainMenu);
-                            self.clear_menu_hover();
-                            match self.menu_background_after_game() {
-                                Some(background) => effects.push(Effect::MainMenuMap(background)),
-                                None => {
-                                    self.log("No main-menu background map is installed; keeping the current map frozen behind the menu.");
-                                    self.level_loaded(true);
-                                }
-                            }
+                            effects.extend(self.return_to_main_menu());
                             return effects;
                         }
                     }
@@ -574,6 +577,27 @@ impl Console {
             Mode::Pause => self.pause_menu.activate(index, loc),
             _ => MenuOutcome::None,
         };
+        self.apply_menu_outcome(outcome)
+    }
+
+    /// `gamemenucommand <command>`: runs a game menu command (`OpenOptionsDialog`,
+    /// `ResumeGame`, `OpenNewGameDialog`, ...) from the main menu, or the pause menu in a game.
+    pub fn game_menu_command(&mut self, text: &str) -> Vec<Effect> {
+        let gameui = self.gameui.clone();
+        let loc = &gameui.localization;
+        let command = crate::gameui::menu::MenuCommand::parse(text);
+        let menu = if self.base == Mode::MainMenu {
+            &mut self.main_menu
+        } else {
+            &mut self.pause_menu
+        };
+        let outcome = menu.run(command, text.to_owned(), loc);
+        self.apply_menu_outcome(outcome)
+    }
+
+    fn apply_menu_outcome(&mut self, outcome: MenuOutcome) -> Vec<Effect> {
+        let gameui = self.gameui.clone();
+        let loc = &gameui.localization;
         match outcome {
             MenuOutcome::None => {}
             // Resuming hides the UI: its windows close (Options without applying).

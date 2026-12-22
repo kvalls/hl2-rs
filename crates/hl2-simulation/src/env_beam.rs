@@ -38,7 +38,8 @@ struct Spec {
     taper: bool,
     amplitude: f32,
     speed: f32,
-    color: [u8; 3],
+    rgb: [f32; 3],
+    alpha: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -59,7 +60,7 @@ pub struct EnvBeams {
 
 fn spec(world: &World, e: &Entity) -> Spec {
     let flags = number(e, "spawnflags", 0.) as u32;
-    let renderamt = number(e, "renderamt", 255.).clamp(0., 255.) / 255.;
+    let alpha = number(e, "renderamt", 255.).round().clamp(0., 255.) as u8;
     let rgb = modkit_core::parse_vec3(e.get("rendercolor").unwrap_or("255 255 255"))
         .unwrap_or(Vec3::splat(255.));
     let texture = e.get("texture").unwrap_or("");
@@ -77,9 +78,8 @@ fn spec(world: &World, e: &Entity) -> Spec {
         taper: flags & TAPEROUT != 0,
         amplitude: number(e, "NoiseAmplitude", 0.).min(64.),
         speed: number(e, "TextureScroll", 35.).clamp(0., 100.),
-        color: (rgb * renderamt)
-            .to_array()
-            .map(|c| c.round().clamp(0., 255.) as u8),
+        rgb: rgb.clamp(Vec3::ZERO, Vec3::splat(255.)).to_array(),
+        alpha,
     }
 }
 
@@ -171,15 +171,20 @@ impl EnvBeams {
     pub fn quads(
         &self,
         time: f64,
+        render_fx: &crate::render_fx::RenderFxTable,
         (eye, forward): (Vec3, Vec3),
         position: impl Fn(usize) -> Option<Vec3>,
         random: &mut impl FnMut() -> f32,
         out: &mut Vec<Quad>,
     ) {
         let mut values = [0f32; NOISE_DIVISIONS + 1];
-        for beam in self.beams.values() {
+        for (&id, beam) in &self.beams {
             let s = &beam.spec;
             if !(beam.active || time < beam.strike_until) {
+                continue;
+            }
+            let fx_alpha = render_fx.blend(id, time, None).unwrap_or(s.alpha);
+            if fx_alpha == 0 {
                 continue;
             }
             let (Some(a), Some(b)) = (s.start.and_then(&position), s.end.and_then(&position))
@@ -190,7 +195,10 @@ impl EnvBeams {
             if s.amplitude != 0. {
                 noise(&mut values, 1., random);
             }
-            segments(s, (a, b), (eye, forward), time, &values, out);
+            let color = s
+                .rgb
+                .map(|c| (c * (f32::from(fx_alpha) / 255.)).round().clamp(0., 255.) as u8);
+            segments(s, color, (a, b), (eye, forward), time, &values, out);
         }
     }
 }
@@ -198,6 +206,7 @@ impl EnvBeams {
 /// DrawSegs: the beam from `a` to `b` as quads between its noisy segment points.
 fn segments(
     s: &Spec,
+    rgb: [u8; 3],
     (a, b): (Vec3, Vec3),
     (eye, forward): (Vec3, Vec3),
     time: f64,
@@ -239,7 +248,7 @@ fn segments(
         let tangent = points[(i + 1).min(count - 1)].0 - points[i.saturating_sub(1)].0;
         tangent.cross(p - eye).normalize_or_zero() * width * 0.5
     };
-    let color = [s.color[0], s.color[1], s.color[2], 255];
+    let color = [rgb[0], rgb[1], rgb[2], 255];
     for i in 0..count - 1 {
         let (p0, _, v0) = points[i];
         let (p1, _, v1) = points[i + 1];
@@ -270,7 +279,8 @@ mod tests {
                 taper: false,
                 amplitude: 8.,
                 speed: 10.,
-                color: [255, 255, 255],
+                rgb: [255., 255., 255.],
+                alpha: 255,
             },
             active: flags & STARTON != 0 && life == 0.,
             strike_until: f64::NEG_INFINITY,
@@ -289,11 +299,12 @@ mod tests {
             (seed >> 8) as f32 / (1u32 << 24) as f32
         };
         let view = (Vec3::new(300., 0., -200.), Vec3::NEG_X);
+        let fx = crate::render_fx::RenderFxTable::default();
         let mut out = Vec::new();
-        beams.quads(0., view, at, &mut random, &mut out);
+        beams.quads(0., &fx, view, at, &mut random, &mut out);
         assert!(out.is_empty());
         assert!(beams.input(5, "turnon", 0.));
-        beams.quads(0., view, at, &mut random, &mut out);
+        beams.quads(0., &fx, view, at, &mut random, &mut out);
         // 0.25 a unit + 3 segments, fewer where a segment would be shorter than 1.414 x the
         // half width (3): 95 points, 94 quads 6 units wide.
         assert_eq!(out.len(), 94);
@@ -318,5 +329,69 @@ mod tests {
         assert!(!lit(&beams, 14.6));
         beams.think(16.);
         assert!(lit(&beams, 16.5));
+    }
+
+    #[test]
+    fn beam_quads_modulate_with_render_fx() {
+        let world = World {
+            entities: vec![
+                Entity {
+                    properties: [
+                        ("classname", "info_target"),
+                        ("targetname", "a"),
+                        ("origin", "0 0 0"),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v.into()))
+                    .collect(),
+                },
+                Entity {
+                    properties: [
+                        ("classname", "info_target"),
+                        ("targetname", "b"),
+                        ("origin", "0 0 -100"),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v.into()))
+                    .collect(),
+                },
+                Entity {
+                    properties: [
+                        ("classname", "env_beam"),
+                        ("texture", "sprites/laserbeam.spr"),
+                        ("LightningStart", "a"),
+                        ("LightningEnd", "b"),
+                        ("renderamt", "200"),
+                        ("renderfx", "12"),
+                        ("spawnflags", "1"),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v.into()))
+                    .collect(),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut beams = EnvBeams::default();
+        beams.spawn(&world, 0.);
+        let mut fx = crate::render_fx::RenderFxTable::default();
+        fx.spawn(&world);
+        let at = |id: usize| Some(world.entities[id].origin());
+        let view = (Vec3::new(200., 0., -50.), Vec3::NEG_X);
+        let mut random = || 0.5;
+        let mut on_out = Vec::new();
+        let mut off_out = Vec::new();
+        for step in 0..40 {
+            let t = f64::from(step) * 0.05;
+            let mut tmp = Vec::new();
+            beams.quads(t, &fx, view, at, &mut random, &mut tmp);
+            if tmp.is_empty() {
+                off_out.push(step);
+            } else {
+                on_out.push(tmp[0].color);
+            }
+        }
+        assert!(!off_out.is_empty());
+        assert!(on_out.iter().all(|c| *c == [200, 200, 200, 255]));
     }
 }

@@ -4,10 +4,71 @@ use crate::projectiles::Damage;
 use glam::Vec3;
 use modkit_core::{Entity, PropData};
 
-/// A prop_physics' prop_data, from its model.
+/// BloodColor() of an NPC class (SDK SetBloodColor): red, any other color (drawn with
+/// the YellowBlood decal by UTIL_BloodDecalTrace), or None for DONT_BLEED /
+/// BLOOD_COLOR_MECH.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BloodColor {
+    Red,
+    Yellow,
+}
+
+pub fn blood_color(class: &str) -> Option<BloodColor> {
+    match class {
+        "npc_cscanner"
+        | "npc_clawscanner"
+        | "npc_manhack"
+        | "npc_rollermine"
+        | "npc_turret_floor"
+        | "npc_turret_ceiling"
+        | "npc_turret_ground"
+        | "npc_combine_camera"
+        | "npc_strider"
+        | "npc_helicopter"
+        | "npc_combinegunship"
+        | "npc_combinedropship"
+        | "npc_dog"
+        | "npc_bullseye"
+        | "npc_enemyfinder"
+        | "npc_apcdriver" => None,
+        "npc_antlion"
+        | "npc_antlionguard"
+        | "npc_headcrab"
+        | "npc_headcrab_fast"
+        | "npc_headcrab_black"
+        | "npc_headcrab_poison"
+        | "npc_zombie"
+        | "npc_zombie_torso"
+        | "npc_fastzombie"
+        | "npc_fastzombie_torso"
+        | "npc_poisonzombie"
+        | "npc_zombine"
+        | "npc_barnacle"
+        | "npc_houndeye"
+        | "npc_vortigaunt" => Some(BloodColor::Yellow),
+        _ => Some(BloodColor::Red),
+    }
+}
+
+/// CAmmoDef DamageForce of the player's bullet ammo (hl2_gamerules.cpp BULLET_IMPULSE:
+/// ft/s x 12 x the grains' mass in kg x 3.5), kg in/s.
+pub fn bullet_impulse(ammo_type: &str) -> f32 {
+    let impulse = |grains: f32, feet_per_second: f32| {
+        let pounds = 0.002285 * grains / 16.;
+        feet_per_second * 12. * pounds * 0.453_592 * 3.5
+    };
+    match ammo_type.to_ascii_lowercase().as_str() {
+        "357" => impulse(800., 5000.),
+        "buckshot" => impulse(400., 1200.),
+        // Pistol, SMG1, AR2.
+        _ => impulse(200., 1225.),
+    }
+}
+
+/// A prop's prop_data, from its model.
 pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
     let entity = world.entities.get(id)?;
-    if !entity.class().starts_with("prop_physics") {
+    if !source_assets::models::has_prop_data(entity.class()) {
         return None;
     }
     world
@@ -18,10 +79,14 @@ pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
 }
 
 /// CPropData::ParsePropData: prop_data's health overrides the keyvalue (not on *_override props);
-/// 0 or none is no health.
-pub(super) fn spawn_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
+/// 0 or none is no health, and
+/// a plain prop_dynamic does not read the key (CBaseProp::KeyValue).
+pub(crate) fn spawn_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
     prop_health(world, entity, id)
-        .or_else(|| entity.get("health").and_then(|s| s.parse::<f32>().ok()))
+        .or_else(|| {
+            let key = entity.get("health")?;
+            (entity.class() != "prop_dynamic").then(|| key.trim().parse().ok())?
+        })
         .filter(|v| *v > 0.)
 }
 
@@ -31,18 +96,18 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
         .map(|d| d.health)
 }
 
-/// Whether damage can break this non-NPC: a breakable brush, or a prop_physics with health.
+/// Whether damage can break this prop: a prop_physics with health.
 /// Health 0 or none is DAMAGE_EVENTS_ONLY (prop_data 0, or a prop_physics with neither prop_data
 /// health nor a health keyvalue).
-pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
+pub(crate) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     let class = entity.class();
-    let prop = class.starts_with("prop_physics");
+    let prop = class.starts_with("prop_physics") || class == "item_item_crate";
     if prop_health(world, entity, id) == Some(0.)
         || (prop && spawn_health(world, entity, id).is_none())
     {
         return false;
     }
-    prop || matches!(class, "func_breakable" | "func_physbox")
+    prop
 }
 
 /// The health a breakable has left: what damage has not taken yet, from its spawn health (40
@@ -50,6 +115,9 @@ pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
 pub fn breakable_health(world: &World, scene: &Scene, id: usize) -> Option<f32> {
     let entity = world.entities.get(id)?;
     let state = scene.states.get(id).filter(|s| !s.killed)?;
+    if crate::breakables::is_breakable_brush(entity.class()) {
+        return crate::breakables::damageable_health(world, scene, id);
+    }
     if entity.class().starts_with("npc_") || !breaks(world, entity, id) {
         return None;
     }
@@ -164,7 +232,7 @@ pub(super) fn npc_death_force(scene: &mut Scene, id: usize, damage: &Damage) {
 }
 
 /// CBreakableProp::Break's explosion. `attacker` is the damage's.
-pub(super) fn prop_explosion(
+pub(crate) fn prop_explosion(
     scene: &mut Scene,
     physics: &Physics,
     entity: &Entity,
@@ -244,26 +312,79 @@ pub(super) fn prop_explosion(
     }
 }
 
-/// The pose and motion a broken prop's gibs start from.
-pub(super) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
-    // PropBreakableCreateAll takes the prop's pose and motion.
+fn break_motion(
+    scene: &Scene,
+    physics: &Physics,
+    id: usize,
+) -> (Vec3, glam::Quat, Vec3, Vec3, Vec3) {
     let body = physics.entity_body(id);
-    if let (Some(body), Some(instance), Some(state)) = (
-        body,
-        world.model_instances.iter().find(|i| i.entity == Some(id)),
-        body.and_then(|b| physics.body_state(b)),
-    ) {
+    if let (Some(body), Some(state)) = (body, body.and_then(|b| physics.body_state(b))) {
         let angular = state.rotation * (state.local_angular_degrees * std::f32::consts::PI / 180.);
         let center_of_mass = physics.center_of_mass(body).unwrap_or(state.position);
+        (
+            state.position,
+            state.rotation,
+            state.velocity,
+            angular,
+            center_of_mass,
+        )
+    } else {
+        let state = &scene.states[id];
+        (
+            state.origin,
+            state.rotation,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            state.origin,
+        )
+    }
+}
+
+fn brush_bounds_of(world: &World, entity: &Entity) -> Option<(Vec3, Vec3)> {
+    entity
+        .get("model")
+        .and_then(|m| m.strip_prefix('*'))
+        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|n| world.brush_models.iter().find(|b| b.id == n))
+        .map(|b| (b.mins, b.maxs))
+}
+
+/// The pose and motion a broken prop's gibs start from.
+pub(crate) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
+    // PropBreakableCreateAll takes the prop's pose and motion.
+    if let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) {
+        let (origin, rotation, velocity, angular_velocity, center_of_mass) =
+            break_motion(scene, physics, id);
         scene.prop_breaks.push(crate::gibs::PropBreak {
             entity: id,
             model_key: instance.asset_key(),
-            origin: state.position,
-            rotation: state.rotation,
-            velocity: state.velocity,
-            angular_velocity: angular,
+            origin,
+            rotation,
+            velocity,
+            angular_velocity,
             center_of_mass,
             skin: instance.skin as i32,
+            brush_chunks: None,
+        });
+    } else if let Some((mins, maxs, chunk_set)) = world.entities.get(id).and_then(|entity| {
+        Some((
+            brush_bounds_of(world, entity)?,
+            source_assets::models::brush_chunk_set(entity)?,
+        ))
+        .map(|((mins, maxs), set)| (mins, maxs, set))
+    }) {
+        let (origin, rotation, velocity, angular_velocity, _) = break_motion(scene, physics, id);
+        let center_of_mass = origin + rotation * ((mins + maxs) * 0.5);
+        scene.prop_breaks.push(crate::gibs::PropBreak {
+            entity: id,
+            model_key: String::new(),
+            origin,
+            rotation,
+            velocity,
+            angular_velocity,
+            center_of_mass,
+            skin: 0,
+            brush_chunks: Some((mins, maxs, chunk_set)),
         });
     }
 }
@@ -309,12 +430,11 @@ pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
     if matches!(e.class(), "npc_barnacle" | "npc_cscanner" | "npc_manhack") {
         scene.states[id].corpse = true;
     } else {
-        scene.states[id].killed = true;
-        scene.states[id].visible = false;
+        scene.remove_entity(id);
     }
 }
 /// A killed entity's flame ends; an NPC's passes to its corpse.
-pub(super) fn flame_out(scene: &mut Scene, id: usize, origin: Vec3, npc: bool) {
+pub(crate) fn flame_out(scene: &mut Scene, id: usize, origin: Vec3, npc: bool) {
     if npc {
         let now = scene.time;
         scene.fires.burn_corpse(id, origin, now);
@@ -418,9 +538,209 @@ pub(super) fn entity_damage(
     }
 }
 
+/// The player's side of `damage_refused` (bullets and clubs: no impact for a friend).
+pub fn player_damage_refused(world: &World, scene: &Scene, id: usize) -> bool {
+    damage_refused(world, scene, id, Attacker::Player)
+}
+
+/// MyCombatCharacterPointer: the player and live NPCs.
+pub(crate) fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
+    match attacker {
+        Attacker::Player => true,
+        Attacker::Entity(id) => {
+            world
+                .entities
+                .get(id)
+                .is_some_and(|e| e.class().starts_with("npc_"))
+                && scene.states.get(id).is_some_and(|s| !s.killed)
+        }
+        Attacker::None => false,
+    }
+}
+
+/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
+/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. True when refused.
+pub fn refuse_damage(world: &World, scene: &mut Scene, id: usize, attacker: Attacker) -> bool {
+    if !damage_refused(world, scene, id, attacker) {
+        return false;
+    }
+    if attacker == Attacker::Player {
+        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
+        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+    }
+    true
+}
+
+/// CAI_BaseNPC::PassesDamageFilter's friendly rule: NPCs with bits_CAP_FRIENDLY_DMG_IMMUNE
+/// refuse damage from another character that likes them.
+pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacker) -> bool {
+    use crate::ai::relationships::{classify, Class, Disposition, Relationships};
+    let Some(entity) = world.entities.get(id) else {
+        return false;
+    };
+    let immune = matches!(
+        entity.class(),
+        "npc_citizen"
+            | "npc_alyx"
+            | "npc_barney"
+            | "npc_vortigaunt"
+            | "npc_fisherman"
+            | "npc_kleiner"
+            | "npc_eli"
+            | "npc_mossman"
+            | "npc_monk"
+            | "npc_breen"
+            | "npc_gman"
+            | "npc_dog"
+            | "npc_magnusson"
+    );
+    if !immune || !is_character(world, scene, attacker) {
+        return false;
+    }
+    let precriminal =
+        scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
+    let subject = match attacker {
+        Attacker::Player if scene.player_hurts_friendlies => return false,
+        Attacker::Entity(a) if a == id => return false,
+        Attacker::Entity(a) => classify(world.entities[a].class(), precriminal),
+        _ => Class::Player,
+    };
+    let class = classify(entity.class(), precriminal);
+    subject != Class::None && Relationships::default().get(subject, class).0 == Disposition::LI
+}
+
+/// TakeDamage -> PassesDamageFilter: friendly immunity refusal or entity `damagefilter`.
+pub(super) fn refuse_filtered_damage(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    attacker: Attacker,
+    damage_kind: u32,
+) -> bool {
+    refuse_damage(world, scene, id, attacker)
+        || !scene.passes_damage_filter(world, id, attacker, damage_kind)
+}
+
 /// An NPC hit before its health was set starts from the spawn health.
 pub(super) fn ensure_health(scene: &mut Scene, e: &Entity, id: usize) {
     if scene.states[id].value <= 0. {
         scene.states[id].value = npc_spawn_health(scene, e);
     }
+}
+
+/// CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break cue from the world at the
+/// prop (it is about to be removed).
+pub(crate) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, id: usize) {
+    let instance_surfaceprop = || {
+        world
+            .model_instances
+            .iter()
+            .find(|i| i.entity == Some(id))
+            .and_then(|i| world.model_physics.get(&i.asset_key()))
+            .map(|solid| solid.surfaceprop.as_str())
+    };
+    let material_sound = physics
+        .prop_materials
+        .get(&id)
+        .map(String::as_str)
+        .or_else(instance_surfaceprop)
+        .and_then(|prop| world.surface_materials.get(&prop.to_ascii_lowercase()))
+        .and_then(|m| m.break_sound.as_deref());
+    let Some(name) = material_sound.or_else(|| {
+        world
+            .entities
+            .get(id)
+            .and_then(source_assets::models::brush_break_sound)
+    }) else {
+        return;
+    };
+    let origin = physics.entity_pose(id).map(|(p, _)| p).unwrap_or_else(|| {
+        let state = &scene.states[id];
+        world
+            .entities
+            .get(id)
+            .and_then(|e| brush_bounds_of(world, e))
+            .map_or(state.origin, |(mins, maxs)| {
+                state.origin + state.rotation * ((mins + maxs) * 0.5)
+            })
+    });
+    scene.sounds.push(crate::sounds::SoundRequest {
+        origin: Some(origin),
+        ..name.into()
+    });
+}
+
+/// Wakes a `damagetoenablemotion` entity when a hit meets its threshold, firing `OnMotionEnabled`.
+pub(super) fn wake_on_damage(
+    scene: &mut Scene,
+    physics: &mut Physics,
+    id: usize,
+    amount: f32,
+    attacker: Attacker,
+) {
+    if amount > 0. && physics.enable_motion_on_damage(id, amount) {
+        scene.fire(id, "OnMotionEnabled", attacker.activator());
+    }
+}
+
+/// Applies `CNPC_BaseZombie::OnTakeDamage_Alive` fire cap/ignition and scorch darkening.
+/// Returns `false` if the hit was ignored (already burning from another flame).
+pub(super) fn apply_zombie_fire_damage(
+    scene: &mut Scene,
+    entity: &Entity,
+    id: usize,
+    amount: f32,
+    kind: u32,
+    max: f32,
+) -> bool {
+    match scene.fires.zombie_damage(id, amount, kind, max, scene.time) {
+        None => return false,
+        Some(true) => {
+            let center = scene.states[id].origin + Vec3::Z * 36.;
+            let roll = crate::fire::roll_public(id, scene.time);
+            if scene.fires.ignite(
+                id,
+                crate::fire::Interactions {
+                    flammable: true,
+                    ..Default::default()
+                },
+                100.,
+                16.,
+                center,
+                scene.time,
+            ) {
+                scene.states[id].value = scene.states[id].value.min(5. * (10. + 4. * roll - 2.));
+            }
+        }
+        Some(false) => {}
+    }
+    if kind & crate::player_damage::DMG_BURN != 0 {
+        crate::entities::scorch(&mut scene.render_colors, entity, id, 8, 50);
+    }
+    true
+}
+
+/// Completes an NPC hit death (death output/log, death impulse, crab release, body disable).
+pub(super) fn finish_npc_hit_death(
+    scene: &mut Scene,
+    physics: &mut Physics,
+    entity: &Entity,
+    id: usize,
+    attacker: Attacker,
+    (damage, push, hit_position): (f32, Vec3, Vec3),
+    (melee, headshot): (bool, bool),
+) {
+    scene.fire(id, "OnDeath", usize::MAX);
+    scene.record_npc_death(id, attacker);
+    scene
+        .npc_death_forces
+        .insert(id, (push, Some(hit_position)));
+    bullet_crab_release(scene, entity, id, (damage, push), (melee, headshot));
+    remove_killed(scene, entity, id);
+    physics.set_entity(
+        id,
+        scene.states[id].origin,
+        scene.states[id].rotation,
+        false,
+    );
 }

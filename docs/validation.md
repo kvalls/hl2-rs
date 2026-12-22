@@ -1,5 +1,920 @@
 # Local validation — 2026-10-05
 
+## Studio tangents and reflections (2026-12-18)
+
+`cargo test --locked -p hl2-bevy --lib -- station_studio_lighting_references studio_tangent weapon_draw_positions level_switches_and_template static_prop_cubemaps owned_station_static_props_bind_nearest_cubemap --include-ignored --test-threads=1`
+
+Seven tests passed on macOS. The two installed doors exercise mesh-local VVD
+indices and the absence of tangents on the plain control. A rotated bone test
+checks handedness after a triangle reorder. The other checks cover draw-space
+rotation, LOD data and static cubemap selection.
+
+Repeat [both Canals angles](#canals-studio-normals-2026-12-14) and the
+[Station doors](#station-02-studio-lighting-references-2026-12-14). Also use
+the first 40 ticks of `test-inputs/bevy-studio-decal-cop.json` on
+`d1_trainstation_02` and hold until tick 75. A separate diagnostic shader
+marked nonzero interpolated tangent signs by material variant. It confirmed
+the diffuse path on the drum and gloves and the reflective path on the
+double door and pistol. The officer's uniform did not exercise this path.
+Merged static props retain the derivative fallback.
+
+A second diagnostic rendered the normalized cubemap direction as RGB.
+With the same loadout, turn from yaw 90 to 180 at tick 60 and capture at
+tick 125. The pistol's direction colors changed with the view. These two
+endpoints check the direction change only. Weapon pose and exposure vary.
+
+The green Station sprite `sprite_lights` at (-5248, -4265, 117) sits by
+a similarly tinted BSP spot. Views from (-5028, -4265, 95) and
+(-5248, -4500, 88) expose interior geometry. Reject these as evidence for
+the exterior plaza door. The light's identity remains open.
+Continuous native seam, brightness and cubemap comparisons are **not tested**.
+
+## Companion goals (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release from `0424e8dd` plus this change.
+Use the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation runtime::tests::escort -- --include-ignored
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='escort campaign_squad campaign_transfer campaign coverage' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,675 Rust tests (213 ignored), 169 Python
+tests, all four plugin selections, strict Clippy, formatting and architecture.
+Windows cross-target Clippy and all five packaged checks passed.
+Seven focused checks passed, including a ground sweep on `d3_c17_10b`.
+The isolated test uses the installed self-targeting `barney_lead_exit` and
+relay with a synthetic actor placed at the route end. One arrival and four
+relay connections fire, including the Deactivate that clears movement.
+The initial assertion counted only two outputs and missed three relay branches.
+
+The `escort` replay on `d3_c17_09` cancels the opening sequence and places
+Barney once at (7904, 7168, 1). Compare the idle control at tick 87 to the
+follow run at 140 and stop at 240 near x=8082, about 158 units from the
+player. Cancellation returns him to idle at 260. After lead activation he
+moves back toward (7808, 7232.46, 36) and stands within 64 horizontal units
+by 540. Manual success and explicit follow activation restore follow at 575.
+The replay moves the player in steps and suppresses enemy targeting.
+
+Rejected setups left Barney scripted, put the player outside at x=8360,
+started the gate scene at x=7840 or blocked the NPC hull near (7920, 7232).
+A ground sweep gave a clear start at y=7168. Ordinary play, native retail
+timing, full formation slots, speech, line-of-sight recovery and Windows
+runtime are **not tested**. No speech is queued, so OnArrivalDone fires with OnArrival.
+The packaged log still reports unrelated `point_hurt.Hurt`,
+`prop_dynamic.animation:idle_open` and `npc_sniper.EnableSniper` gaps
+and Bevy resource and audio probe warnings.
+
+## Campaign entity transfer (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release build from `c3382375` plus this change.
+Reproduce with the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation campaign::
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='campaign_squad campaign_transfer campaign console_map coverage spawn_at' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,669 Rust tests (212 ignored), 169 Python tests,
+all four plugin selections, strict Clippy, formatting and architecture. Windows
+cross-target Clippy passed. The six campaign unit tests include matching brush
+union, unavailable visibility, missing landmarks, exclusion of dead actors,
+global matching, separate template children and a same-name prop round trip
+with damage, rotation, velocity, spin and disabled motion.
+
+All six selected checks passed. Read `render.presentation.campaign.history`
+for the installed entities and the labelled samples for subsequent AI state.
+
+- Station 01 to 02 at tick 100 moved the player and entities by (-1152, 0, 0).
+  The ordinary scripted route carried 38 authored props. None followed through
+  the distant station 03 exit. Direct console loads had no arrivals.
+  The controlled run added a citizen at (-3156, 4, -55) and a crate at
+  (-3080, 12, -40). They settled and arrived near (-4308, 4, -64) and
+  (-4232, 12, -44). The citizen retained 17 health and 45 SMG rounds through
+  tick 160. Both outside controls spawned and stayed behind. The final image
+  shows the armed citizen and crate.
+- City 17 used the map's own new-game template. At tick 54 the player entered
+  the exit at eye (-4192, 6788, 65) on `d3_c17_10a`. The squad moved from slots
+  258–260 to 1280–1282 on `d3_c17_09`. Barney moved from 849 to 74.
+  Crossing back at (9232, 7108, 65) on tick 82 restored the original slots.
+  At tick 140 the squad still had three members. Citizen 1 retained 19 health
+  and Barney 29. The image shows the three-member follow panel.
+
+Rejected evidence included a blurred station capture, two invalid spawn
+coordinates and an unsupported squad option that prevented the citizen spawn.
+The first City exit at tick 12 preceded the map's 0.2 s startup logic. Delaying
+it revealed all four actors stayed dormant on return until template release was
+fixed. The final fixtures allow startup and camera settling. Existing startup
+resource and unsupported animation and `point_hurt.Hurt` warnings remain.
+
+These were muted, scripted Rust runs. Native retail, interactive campaign play,
+Windows runtime, audible continuity and O49 performance measures **not tested**.
+The installed macOS retail launcher is 32-bit. Static server evidence and Source
+SDK `game/server/triggers.cpp` informed selection. Special outside-volume
+companion routing, parent graphs, arbitrary AI schedules and persistent changes
+to entities left behind are outside this implementation.
+
+## NPC scripting and review follow-up (2026-12-17)
+
+On Apple M1 Pro CPU/GPU, macOS Metal, release package from `f01198b5`
+with the follow-up changes. Reproduce with
+
+```sh
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+cargo test --locked -p hl2-simulation --lib -- runtime::tests::scripting squad_recall launchers::tests physics::tests::hitboxes
+cargo test --locked -p hl2-ui squad -- --include-ignored
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,664 Rust tests (212 ignored), 169 Python
+tests including 17 replay evidence controls, all four plugin selections,
+strict Clippy, formatting and architecture. The first sandboxed Python run
+could not bind loopback sockets. All five affected tests passed with local
+sockets available. Windows cross-target Clippy, 27 focused simulation tests,
+three squad HUD tests including the owned layout, five owned Bevy checks
+and eight packaged checks passed. Windows runtime **not tested**.
+
+Repeat the two [scripts below](#squad-recall-and-launcher-impacts-2026-12-17)
+with `--profile --io-trace <path>`. For a third run on `d1_eli_02`, use
+only labels at ticks 1, 45 and 400, without camera or console actions.
+The player remained at feet (-534.88, 1110.28, -2688) for six seconds.
+Both lab traces show the map firing at 0.21 s and delivering
+`alyx.StartScripting` at 0.42 s. The launcher replay went from one
+unsupported input on `6e084555` to zero. It still showed one missile at
+tick 95 and one detonation by tick 480 through 1050. The flight camera
+looks outside the playable space. The normal spawn faces a closed door.
+Neither image demonstrates ally speech or a completed encounter.
+
+At tick 620 of the squad replay the leader remained at (-4271.4, 6896,
+0.09). At tick 1470 the three distances were 153.4, 158.7 and 158.6 units
+in both packages. The final image shows the lower-right follow panel
+with three members including one medic. The missing LOOKAT target persists.
+
+All three new scripting tests failed before implementation. They exercise
+sleep, wake and the response-rule gate with synthetic actors. A blocked
+walk initially failed a test expecting the order to survive. Squad review
+extends grace first, then `Follow::note_failure` releases the failed order
+on the same tick. The test checks both outcomes. A commanded walk is
+synthetic because current selection prefers running for command goals.
+An earlier draft fired a capacity failure output. The integrated template
+test verifies a silent rejection per Source SDK `game/server/env_entity_maker.cpp`.
+Live combat, audible speech and native runtime comparison **not tested**.
+
+## Squad recall and launcher impacts (2026-12-17)
+
+On macOS, Apple M1 Pro CPU/GPU, Metal, from `e0306f8e` with the follow-up fixes
+
+```sh
+cargo test --locked -p hl2-simulation --lib -- launchers::tests squad_recall
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='supply_physics spawn_at campaign hud' python3 -u scripts/checks/replays.py
+```
+
+All 15 focused tests and four shared replays passed. Four recall tests
+initially failed, as did the new high-speed contact and firing cadence
+tests. The thin-wall test measured x=136 for a sphere sweep and x=140
+for a point ray through the generated convex hull. A direct trace against
+the original brush planes reached the entrance at x=130 within 0.1 unit.
+The player behind it received no damage.
+
+Two additional muted background runs used `bin/hl2-bevy --no-setup
+--background --mute --width 1024 --height 768` with `--map`,
+`--movement-script`, `--capture` and `--report`. Inputs and reports are
+local artifacts. For reproduction use these script steps.
+
+- `d3_c17_10a` starts at eye (-4352, 6896, 64), yaw 0 and pitch -35 with
+  `loadout` at tick 1. Toggle the console at ticks 60 and 62 and issue
+  `impulse 50` at 61. At tick 1230 move the eye to (-4560, 6896, 64).
+  At tick 1470 the three distances to the player changed from
+  288.6 / 157.2 / 157.1 to 153.4 / 158.7 / 158.6 units, all inside the
+  168-unit follow tolerance. Actor 258 was still at the command point
+  near (-4271, 6896, 0) at tick 620 in both runs.
+- `d1_eli_02` starts in flight at eye (-1500, 0, -800), yaw -62 and
+  pitch -13. Open and close the console at ticks 30 and 32. At tick 31
+  issue `sv_cheats 1; ent_fire rocketlauncher_A_1 FireOnce`. The report
+  shows one path missile in flight at tick 95 near (-697, -2091, -1200),
+  one detonation by tick 480 and no duplicate through tick 1050.
+
+These are scripted checks. Direct hits on a standing player, crouching,
+noclip, target selection and combat recall were checked in simulation.
+Retail timing comparisons, ordinary gameplay and Windows are **not tested**.
+
+## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
+
+Run `bash scripts/checks/validate.sh` for the architecture, placement,
+Python and plugin checks, locked workspace tests, strict Clippy and formatting.
+The 12 replay evidence tests include ten negative controls. They reject
+absent terminal fields and inventory, two absent player snapshots and
+a rejected load that moves the player. The console script grants the
+loadout one tick before changing maps so inventory reset is observable.
+
+Additional checks for an owned installation on macOS (Apple M1 Pro, Metal)
+
+```sh
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+cargo test --locked -p hl2-ui squad -- --include-ignored
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 python3 scripts/checks/check_cutout_alpha.py
+NO_BUILD=1 python3 scripts/checks/check_weapon_edges.py
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+The workspace run passed 2,644 Rust and 164 Python tests, with 212 Rust
+tests ignored by default. All eight selected packaged replays passed.
+The five Bevy tests and two squad HUD tests (one owned) passed.
+The cutout control produced 7,201 partial-alpha pixels. The corrected
+tree views (no AA and 4x) and fence (4x) had zero. The old divisor lost
+coverage at 6,195 pixels. All eight SMG and shotgun fire/reload cases
+(no AA and 4x) exercised the edge diagnostic with zero lost coverage.
+These counts test a shader invariant. They do not establish a visible
+difference in ordinary play.
+
+For the squad check, launch the muted background package at 1280×720
+on `d3_c17_10a` with a movement script granting `loadout` at tick 1 and
+ending at tick 60. At the default start near (-3936, 6801, 0), the capture
+showed three icons including a medic and localized following text at
+lower right. This checks installed layout and rendering only. Native
+comparison, ordinary playthrough and Windows are **not tested**.
+
+## Running the checks
+
+- `scripts/checks/all.sh` runs every local check.
+- `scripts/checks/validate.sh`: architecture check, tests, strict Clippy, fmt.
+- `scripts/checks/check_windows.sh`: strict Clippy for the Windows target from macOS/Linux.
+- `scripts/checks/replays.py`: packaged checks (muted, each check from its own settings; `ONLY=`, `JOBS=`, `WINDOWED=1`).
+- Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
+- New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
+
+## Canister skybox flight phase (2026-12-16)
+
+Expected retail behavior: a canister whose flight doesn't fit inside
+`FlightTime` first streaks through the 3D skybox in miniature
+(`InitInSkybox`), converts to the world course at the entry point, and
+impacts at `FlightTime`; canisters authored inside the skybox fly the
+whole miniature parabola and refire on a count.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Synthetic tests: phase engages only when the entry trace stops near
+  (SDK gate), miniature pose + skybox model swap at launch, conversion +
+  world model swap at the enter time, landing at `FlightTime`; skybox-only
+  refire count and stop.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `cannister_shanty_1` reports `skybox_launches=1`,
+  `skybox_conversions=1` and still lands, opens and releases crabs; the
+  skybox model rig/surfaces are precached.
+- Packaged: muted release run on `d1_canals_05` firing
+  `cannister_shanty_1` from a sky vantage shows the miniature canister
+  streaking in the clouds during the segment
+  (`artifacts/canister_skybox4.png`; report diagnostics
+  `launched=1, skybox_launches=1, skybox_conversions=0` at capture).
+
+Remaining unknowns: smoke trails/landed smoke, player impulse, parented
+crawl-out, detonation effects, parabola orientation basis; Windows
+**not tested**.
+
+## Canister broken-model swap and hatch animation (2026-12-16)
+
+Expected retail behavior: `Landed()` swaps the canister to
+`headcrabcannister01b` (SDK `SetLanded`), then `OpenCanister` plays that
+model's `open` sequence to `idle_open`. The unbroken `01a` model has only
+an `idle` sequence, so the swap is required for the hatch to move.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`): the
+  precached 01b rig carries `open` and `idle_open` clips; both the
+  pre-landed `cannister_shanty_3` and the flown `cannister_shanty_1`
+  queue the model swap to 01b.
+- Packaged: muted release run on `d1_canals_05` (`ent_fire
+  cannister_shanty_3 SpawnHeadcrabs`) shows the opened hatch fins on the
+  broken model in the shanty (`artifacts/canister_swap2.png`).
+- Canister darkness check (owner report): fin pixels in the shanty
+  measure (5,5,3); the base texture's mean albedo is 26/255 sRGB and the
+  ambient cube at `cannister_shanty_3` averages 0.058, so faces turned
+  from every light are near-black in the same math retail uses. The same
+  canister in direct sun measures (66–133) with panel detail visible, so
+  the lighting/material path is intact; no code change followed from this
+  check.
+
+Remaining unknowns: skybox phase/refires, trails and landed smoke,
+landed static collision, player impulse, parented crawl-out, detonation
+effects; Windows **not tested**.
+
+## Flashlight specular on $phong materials (2026-12-16)
+
+Expected retail behavior: the skin shader's flashlight pass
+(`DoSpecularFlashlight`, Source SDK `common_flashlight_fxc.h`) adds
+`diffuseLighting · pow(saturate(R·L), exponent)` to the specular term,
+scaled by the same spec mask, fresnel ranges and boost as the direct
+lights, so `$phong` surfaces sheen in the HEV beam.
+
+Evidence on Apple M1 Pro (Metal): matched muted release captures on
+`d1_trainstation_02` (eye `[-3104,-2018,128]`, yaw 180, pitch −8, SMG1
+raised, `impulse 100`, 150 ticks) before/after by shader stash cycle. The
+amplified diff localizes the new specular to the viewmodel (rail, sight
+and receiver highlights); the remaining frame diff is flashlight shadow
+jitter between runs. `frame_total` mean 44.78 → 44.45 ms, p95 50.33 →
+50.68 ms (32–33 samples), unchanged within noise. Workspace validation
+passes. Native side-by-side comparison and Windows **not tested**;
+`$phongwarptexture`, `$rimlight` and `$lightwarptexture` remain
+unimplemented (no installed base material sets them).
+
+## env_headcrabcanister flights, landings and crab release (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/hl2/
+env_headcrabcanister.cpp` + shared flight): FireCanister places the
+canister at the world-entry point and flies the parametric course to the
+traced impact in FlightTime (spin 90°/s, incoming whistle inside one
+second, swept entity strikes), detonates (`OnImpacted`, blast damage with
+the 0.25 inner-radius falloff, physics force, shake), lands (broken
+model, static, smoke), plays `open` to `idle_open` (`OnOpened`), and
+releases headcrabs from the `headcrab` attachment after 3 s, then every
+1–2 s. START_IMPACTED canisters are already landed; WAIT_FOR_INPUT flags
+gate opening and crab release behind map inputs.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`headcrab_canisters`, 2/2): FlightTime-1 s flight from z 800
+  lands on the traced ground impact with OnImpacted counted, opens after
+  the sequence-length fallback, and releases both crabs (class
+  npc_headcrab); the START_IMPACTED | WAIT_FOR_INPUT_TO_SPAWN test holds
+  its crab until the input.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `d1_canals_05` loads 14 canisters, all with the world model instance;
+  pre-landed `cannister_shanty_3` is visible and releases a crab on
+  SpawnHeadcrabs; `cannister_shanty_1` completes
+  FireCanister→land→Open→SpawnHeadcrabs with launched/detonated counted.
+- Packaged: muted release runs on `d1_canals_05` from eye
+  `[5068,900,-200]`, yaw 90, pitch −20, with and without
+  `sv_cheats 1; ent_fire cannister_shanty_3 SpawnHeadcrabs` (220 ticks):
+  the ent_fire run queues and creates both crabs (diagnostics crabs=2,
+  runtime ids allocated) and the landed canister is visible in the shanty;
+  `frame_total` mean 20.61 → 20.57 ms, p95 25.50 → 25.17 ms on 17–19
+  samples (inconclusive beyond no large regression).
+
+Remaining unknowns: the skybox flight phase and skybox-only refires are
+not implemented (canisters pop in at the entry point); smoke trails and
+landed smoke, the broken-model swap (the `open` sequences live on
+`headcrabcannister01b.mdl`, so the hatch animation is not yet shown —
+opening still runs on the timing fallback), landed static collision, the
+player velocity impulse, the parented CrawlFromCanister (crabs spawn at
+the attachment instead), and detonation effects; native side-by-side and
+Windows **not tested**.
+
+## env_entity_maker template spawns (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/env_entity_maker.cpp`):
+`ForceSpawn` creates the named `point_template`'s entities at the maker's
+pose (template `CreateInstance` transform), gated by CHECK_FOR_SPACE
+(0x8, hull trace with the first instance's relative bounds; an unmoved
+current instance blocks) and CHECK_PLAYER_LOOKING (0x10), firing
+`OnEntitySpawned`/`OnEntityFailedSpawn`; `ForceSpawnAtEntityOrigin` spawns
+at a named entity's pose ungated; AUTOSPAWN (0x1) additionally respawns
+every 0.5 s when the instance is gone or moved and the player is not
+looking (IGNORE_FACING 0x4 overrides); a maker with no `EntityTemplate`
+removes itself at Activate.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`entities::entity_maker`, 6/6): two-child transform (offsets
+  and yaw sums), looking gate with the failed output counted at a
+  `math_counter`, at-entity-origin ignoring the gate, post-spawn velocity
+  (100 u/s along +X bare, +Y with inherit-angles at maker yaw 90),
+  autospace respawn after killing the adopted instance while the unmoved
+  instance blocks, and template-less removal.
+- Owned (`owned_canals06_crate_maker_spawns_its_template`, `--ignored`):
+  the real `eem_crate` maker in `d1_canals_06` queues the `pt_crate` copy
+  at the independently recomputed transform.
+- Packaged: muted release runs on `d1_canals_06` from eye
+  `[-235,3592,231]`, yaw 0, pitch −32, with and without
+  `sv_cheats 1; ent_fire eem_crate ForceSpawn` at tick 1 (150 ticks). The
+  ent_fire run creates 16 runtime entities against the control's 15 (both
+  camera pairs), and the spawned supply crate rests on the steel frame
+  below the maker in the final capture (`artifacts/maker_after2.png`).
+  `frame_total` mean 8.62 → 8.62 ms, p95 9.74 → 9.56 ms (113/118 samples).
+- The `d1_trainstation_05` physgun maker's template exists only in
+  `d3_breen_01`, so it is inert in retail and here (diagnosed, not a gap).
+
+Remaining unknowns: CHECK_FOR_SPACE's trace-negative path is not staged
+(the blocker shortcut and the trace reuse are unit-covered; the five
+installed check-space makers are Citadel elevator soldiers); template
+internal I/O between copies is not remapped (copy targetnames are cleared
+unless the template preserves names, where retail assigns unique names);
+the VScript spawn functions have no campaign user; Windows **not tested**.
+
+## Phong specular on lit models (2026-12-16)
+
+Expected retail behavior: a VertexLitGeneric material with `$phong 1` adds
+per-light specular (Source SDK `skin_ps20b.fxc` via
+`vertexlitgeneric_dx9_helper.cpp`): `pow(saturate(R·L), exponent) ·
+saturate(N·L) · lightColor · atten` summed over the local lights, scaled by
+the spec mask (bump alpha, or base alpha with `$basemapalphaphongmask` or no
+bump map), the `$phongfresnelranges` ramp, `$phongboost` and the resolved
+`$phongtint` (albedo-tinted through the exponent texture's green channel when
+`$phongalbedotint` is set). The exponent comes from `$phongexponent`, else
+`1 + 149·r` (or `1 + factor·r`) of `$phongexponenttexture`, and the texture is
+ignored on the no-bump fast path.
+
+Evidence on Apple M1 Pro (Metal), muted release captures on
+`d1_trainstation_02` from eye `[-3104,-2018,128]` with the dev loadout's SMG1
+raised (`v_smg1_sheet`: exponent 45, boost 2; `v_hand_sheet`: exponent 25):
+
+- Sun-facing door view (yaw 200, pitch −5): before/after amplified diff
+  (256,690 of 6,836,928 pixels differ by more than 2, the rest temporal noise)
+  concentrates the change on the SMG viewmodel — rail, sight, receiver edges
+  and the hand gain the specular highlight; the door and walls are unchanged
+  apart from grain.
+- Plaza view (yaw 12, pitch 10): the same viewmodel edges change, but the
+  frame diff is dominated by the sky's scroll between the two runs, so it is
+  not used as pixel evidence.
+- Owned census (`owned_trainstation_phong_materials_parse`, `--ignored`):
+  Station 02 loads exactly four `$phong` materials with the constants above;
+  `striderdecalsheet` (exponent −1, boost 5) decodes its exponent texture.
+- Unit tests: `assets::phong` 3/3 (helper sentinels and defaults),
+  `phong_uniforms_and_exponent_binding_follow_the_definition` 1/1; workspace
+  validation, isolation and `bg_compare` + `hud` replays pass.
+
+Remaining unknowns: native side-by-side comparison **not tested** (no native
+macOS build); flashlight specular, `$phongwarptexture`, `$rimlight` and
+`$lightwarptexture` are unimplemented (no base-war materials set the last
+three); exponent-textured character sheets in motion have no capture.
+
+## HEV suit pickup lighting in darkness (2026-12-15)
+
+Owner report (card 17, `god`): the suit at the `d1_canals_01` spawn looks
+bright in a dark corridor, unlike other props, and `give item_suit` looks
+non-idempotent. Investigation on Apple M1 Pro (Metal), muted packaged
+captures from fly eye `(1050,-8382,170)`, yaw 117, pitch -45
+(`artifacts/suit_final.png`, `artifacts/battery_view2.png`):
+
+- `give item_suit` is idempotent in HL2-RS as in retail. Retail special-cases
+  it to `EquipSuit(false)` (Source SDK `game/server/client.cpp`); HL2-RS only
+  sets the suit flag through `Inventory::take_item`, which returns
+  `Some(false)` when already suited (`take_item_follows_the_touch_rules`
+  covers the second call). No entity is spawned. The plan now keeps only its
+  plan-level give; the 17 per-card repeats are removed (the plan-level line
+  reruns on respawn/reload, and `trigger_weapon_strip` preserves the suit).
+  The visible suit is the map-authored pickup: with the suit equipped at
+  spawn, touch refuses it, exactly like retail `CItemSuit::MyTouch`.
+- The suit's diffuse lighting is dark where it should be: the illumination
+  point `(1003,-8291,41)` has up-facing vertex light ≈0.00005, and the new
+  owned test `owned_canals_item_suit_draw_gets_dark_lighting` asserts the
+  presented ambient mean <0.05 (measured 0.0007) through the real
+  `present_lighting` path. Both map and `ent_create` suits present dark.
+- Remaining visibility is retail self-illumination: `hevsuit_sheet` is
+  VertexLitGeneric with `$selfillum 1` and no mask texture, so the SDK mask
+  is the base alpha (`vertexlit_and_unlit_generic_ps2x.fxc`:
+  `lerp(diffuse, tint*albedo, baseAlpha)`). Installed alpha over 512x512:
+  buckets `[0-63, 64-127, 128-191, 192-255]` = `[228189, 15816, 6940, 11199]`,
+  mean 25/255 — a faint lift overall, full albedo only on sparse armor
+  highlights. A temporary mask-debug capture confirmed the sampled mask
+  follows that alpha. An `item_battery` control in the same corridor renders
+  dim (no self-illum), as expected.
+- The recompiled retail build's textureless dark suit is broken-materials
+  evidence and was not used as a reference. Native side-by-side comparison
+  and Windows **not tested**.
+
+## Baked static-prop vertex lighting (2026-12-15)
+
+Reference: Source SDK `utils/vrad/vradstaticprops.cpp` writes one VHV record
+per VTX strip group, in body part -> submodel -> LOD -> mesh -> strip group
+order, with colours indexed by the strip-group vertex. The geometry reader
+now records that ordinal and index for every emitted vertex; the loader reads
+`sp_<n>.vhv` from the pak and applies its gamma-space RGB bytes.
+
+Association was checked before rendering: `owned_vhv_ordinals_match_installed_vhv_records`
+walks every VTX strip group of six `ep1_background01` props and asserts the
+computed ordinal equals the file order and that the VHV record count matches.
+`owned_background_static_prop_baked_colors_reach_batch_vertices` recomputes
+each emitted vertex's expected colour from the VHV and asserts the batch
+vertices carry exactly those colours. All three owned VHV tests pass (3/3).
+
+Packaged evidence on Apple M1 Pro Metal, `ep1_background01` menu background,
+1024x768, FOV 75, 307 frames, muted, one build per side with matched settings:
+`ONLY="bg_compare" python3 scripts/checks/replays.py` passed before and after.
+Captures are in `artifacts/baked_prop_before.png` and `artifacts/baked_prop_after.png`.
+`pixel_changes(threshold=8)` reports 90,439 of 786,432 pixels changed
+(78,620 darker, 11,820 brighter, maximum channel delta 100), spread over the
+Citadel prop and sky geometry; the menu text and HUD stayed legible. The
+change is a visible, mostly darkening shift on the static-prop surfaces, which
+is the expected effect of baked vertex lighting on this map.
+
+Map-load timing from the same two reports: `model_props` 14.30 -> 10.91 ms,
+`install_draws` 61.95 -> 63.31 ms, `world` 7.01 -> 6.20 ms, `total`
+154.62 -> 212.56 ms. The increase is a +50.48 ms `materials` outlier in the
+after run, which VHV does not touch; the VHV-bearing stage did not regress.
+There is no per-frame VHV work: reads, parsing and colour lookup happen at
+map load. One run per build, so repeated-load variance is **not measured**.
+Native side-by-side comparison and Windows **not tested**.
+
+## Canals studio normals (2026-12-14)
+
+Fidelity pilot 1 of 3. The sunlit yard drum in `d1_canals_01` uses
+`models/props_c17/Oil_Drum001c` with a normal map and no envmap or Phong.
+With native specular disabled, switching mat_bumpmap from 1 to 0 changed
+the shading of dents and the light across the cylinder. This isolates a
+diffuse contribution better than the dim Station 02 monitor housing or
+the obscured drum near (120, -3528, 265). The switch affects the whole scene.
+
+Use the [Station 02 settings](#station-02-door-comparison-2026-12-14).
+Run `bash scripts/build-bevy.sh --no-clean`, then the packaged executable
+with `--map d1_canals_01 --background --mute --no-setup --profile --width 1280 --height 720`,
+a separate settings file, `--movement-script`, `--report` and `--capture`.
+Set fly, eye, yaw and pitch at tick 1 and label tick 240. For the Natif
+OpenGL reference use noclip, setpos 64 below each eye and verify getpos.
+
+| View | Eye | Yaw | Replay pitch | Native pitch |
+|---|---|---|---|---|
+| Front | 704, -5876, 540 | 270 | -5 | 5 |
+| Offset | 748, -5892, 540 | 225 | -5 | 5 |
+
+Rejected the first replay pitch (+5) because the framing pointed up.
+Rejected the initial shared tangent frame because the highlight across
+the lower dent faced the wrong way. The final shader derives increasing
+U and checks V orientation. At both angles the new shading follows the
+surface relief. The offset face is still brighter than native. Object
+placement, shadows and viewmodel visibility differ. The plain Station 02
+skin 7 control retained its appearance. No global lighting adjustment.
+See [timing limits](performance.md#canals-studio-normals-2026-12-14).
+
+On macOS, `cargo test --locked -p hl2-bevy --lib -- assets::blend::tests rendering::material::tests rendering::mesh_build::envmap_tests rendering::model_cache::tests --include-ignored`
+passed 27/27. `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`,
+`cargo fmt --all -- --check` and `python3 scripts/checks/architecture.py` passed.
+Animated seams, mirrored UV fixtures, continuous motion, full replays and
+Windows **not tested**. Derivatives approximate authored tangent frames.
+
+## Station 02 hardware and glow (2026-12-14)
+
+Rebuild with `bash scripts/build-bevy.sh --no-clean`. On macOS, M1 Pro, Metal,
+release SHA-256 prefix `2636e5ca635b` (98fe4f17 with the loader change),
+repeat the [four views](#station-02-door-comparison-2026-12-14) at tick 100.
+All four reported eyes matched. Both entrance leaves now show outward levers
+as in the Natif reference. The skin 7 control stays handle-free.
+
+Repeat both lamp views with a tick 30 UI command
+`sv_cheats 1; ent_fire env_sprite HideSprite`. Each report went from 15 sprite
+draws to zero. The white core and halo disappeared, revealing the cage.
+The bright patch on the door persisted. Hiding all sprites is a diagnostic
+only. It also removes their contribution to bloom.
+
+The BSP places a mode 9 light_glow03 sprite at (-4557, -124, 54) with scale
+0.55, render amount 180, proxy size 2 and HDRColorScale 0.7. Source SDK
+game/client/c_sprite.cpp forwards the scale when the material supports it.
+Our env_sprite path ignores it. Check the actual material and native
+modulation, then isolate scale and proxy visibility independently before
+changing exposure. Study the door's model lighting separately.
+
+- `cargo test --locked -p source-assets --lib bodygroups -- --include-ignored` passed 3/3, including the installed model with hardware 1, 0 and out of range.
+- `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored` passed 7/7.
+- `cargo clippy --locked -p source-assets --all-targets -- -D warnings` and `cargo fmt --all -- --check` passed.
+- Door motion, ordinary play, other maps and Windows **not tested**.
+
+## Station 02 door comparison (2026-12-14)
+
+Release `5bb1a95f` (SHA-256 prefix `a60f2edad688`, Metal) against owned
+retail content running through Natif (OpenGL) on macOS, Apple M1 Pro.
+Use [the original two eyes](#station-02-studio-lighting-references-2026-12-14)
+and two additional settled views, entrance (-3125, -2024, 128) yaw 198° and
+lamp (-4497, -52, 38) yaw 259°. All pitch 0°. Use 1280×720, FOV 75°, full
+HDR, gamma 2.2, color correction, 4× MSAA, 16× anisotropic filtering and
+picmip -1. These are requested settings. Driver sampling equivalence is unknown.
+
+Build with `bash scripts/build-bevy.sh --no-clean`. Use a separate settings
+profile and a muted background capture per eye. Set fly, eye, yaw and pitch
+at tick 1 and sample at tick 100. Check the report's map, unpaused state and
+feet plus eye height. On the reference side, wait for the map to load, enable
+noclip, place the player 64 units below each eye and verify with `getpos`.
+The initial startup script captured loading blur and was rejected. The first
+rewrite run used different filtering and AA defaults and was superseded.
+Native JPEG quality 100 with HUD hidden and rewrite PNG with crosshair are
+suitable for visual review. Ignore the crosshair. Compare each camera to its
+counterpart, since the two skins have different lighting.
+
+- The two entrance leaves show metal lever handles in the reference at both
+  angles. Only the backing plates appear in the rewrite. The owned BSP has
+  `hardware 1` on both leaves at x -3199 and `hardware 0` at the lamp door.
+- The reference keeps the cage visible over the lamp. The rewrite has a much
+  brighter white center that obscures the cage. The control door also appears
+  brighter even though it lacks a normal map. Exposure, glow and lighting
+  contributions have not been separated.
+- On the entrance, compare native defaults to `mat_specular 0`, then compare
+  that result to `mat_specular 0` with `mat_bumpmap 0`. Both settings were
+  queried after the change. The wood differences are subtle at normal size.
+  These global switches do not establish an isolated studio diffuse effect.
+  Use a more strongly side-lit material before judging that feature.
+
+Two fixed viewpoints per door establish spatial differences. Continuous motion,
+Windows retail, exact shader equivalence and frame cost **not tested**.
+
+## Station 02 studio lighting references (2026-12-14)
+
+Run `cargo test --locked -p hl2-bevy --lib station_studio_lighting_references -- --ignored`.
+The owned map test binds each hinge to a nonempty mesh on the same model,
+checks the installed VertexLitGeneric definitions and decodes the positive
+case's normal map. The test now also checks emitted tangent attributes.
+
+Muted package framing check on macOS Metal, Apple M1 Pro, 1280×720, release
+metadata `394ebe92`, executable SHA-256 prefix `4892b1d735e0`. On
+`d1_trainstation_02` set fly mode, eye and yaw at tick 1 with pitch 0, then
+sample at tick 100. Both reports confirmed the requested eye positions.
+
+| Case | Eye | Yaw | Visible reference |
+|---|---|---|---|
+| Normal map | (-3125, -2048, 128) | 180° | Paired entrance doors, door01a_skin3 |
+| Control | (-4513, -52, 38) | 270° | Single door by the lamp, door01a_skin8 |
+
+Rejected (-4465, -212, 38), yaw 90°. The courtyard view obscures the control.
+Compare each view to itself across builds. Lighting and detail textures differ
+between skins. The entrance normal alpha also masks reflections, so moving
+highlights alone cannot establish diffuse relief. Check diffuse shading during
+a lateral camera move with matched retail settings and verify the control
+stays unchanged. Current-build rendering, native comparison, motion and Windows
+**not tested**. These stills establish framing only.
+
+## Canals 01 swimming contacts (2026-12-13)
+
+Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture` with installed HL2. The fixed-step test settles the scene for 109 ticks, then checks the named moving colliders below the grounded player. Each approach must get at least five supported ticks. The macOS run counted 60 on wood_pallet001a, 25 on wood_crate001a and 9 on boat001b. A separate deep-water section sinks from eye (610, 90, −178), leaves the bottom at feet Z −256, moves under an obstruction and sinks again on release.
+
+Muted 1280×800 release, d1_canals_01. Fly at (650, 0, −50) from tick 1, then place the walking player at each eye with pitch zero. Hold Forward from the start for the indicated ticks and hold Jump on relative ticks 55–109. Read at relative tick 145.
+
+| Start tick | Eye | Yaw | Forward ticks | Original feet Z | Updated feet Z |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 110 | 870, −272, −85 | 180 | 100 | −75 airborne | −89 grounded |
+| 260 | 608, −436, −85 | 0 | 125 | −149 submerged | −58 grounded |
+| 410 | 655, 200, −85 | 0 | 100 | −84 grounded | −67 grounded |
+| 560 | 608, −436, −80 | 180 | 0 | −150 ungrounded | −150 grounded |
+
+The fourth placement holds Jump on relative ticks 55–104. None of 61 updated samples reported a stuck player. The original boat approach already landed. These are controlled approaches, not a guarantee for arbitrary approach angles or prolonged riding. Initial placements at (440, −864, −85) and (788, −700, −178) started inside solids and were rejected. Unit tests cover a submerged step, a wall overlap and blocked headroom.
+
+A separate script placed the eye at (608, −436, −80) on tick 110 with pitch −75°. Feet settled at Z −150. Holding Forward and Jump from tick 155 yielded vertical speed 95 and feet Z −128 by tick 170. Unit tests check the downward-input stroke in both water and slime.
+
+## Water and moving depth (2026-12-13)
+
+On macOS run `cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core -p source-assets --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area water_jump water_volume underwater_fog drowning breather --include-ignored` with the installed game. All 28 passed. The synthetic mesh test translates a weighted triangle out of the ray. The mask test combines scrolling, frame changes and backface rejection. Also run `cargo test --locked -q -p source-assets -p modkit-core -p hl2-bevy -p hl2-simulation` for boundary cues, stroke timing and ordinary regressions. The four crates passed 1,727 tests with 159 ignored. Formatting and strict all-target Clippy passed.
+
+Muted release checks used 1280×800 with a tick 1 eye placement and tick 115 capture. In d1_canals_03 at (−946, −800, −1176), yaw 0°, pitch 0°, the far grate fades into brown fog while the close floor stays visible. Without flight or a suit, a separate 1,600 tick script recorded ten damage per hit, 100 drowning damage and zero health. The first air deadline was 7.015 seconds. At (−768, 2961, −580), pitch 89°, one glow was visible through the grate. Station 02 at yaw −15°, pitch 25° recorded 7/16 samples blocked at (−3100, −2500, 100) and 16/16 miniature samples blocked at (−1175, −900, 100). The miniature diagnostic viewpoint shows disconnected scenery and is unsuitable for judging normal play.
+
+The initial architecture check flagged oversized movement, presentation and install functions. Shared hull bounds and smaller helpers resolved these. Initial compile checks caught a private scene type and a missing fog test field. Windows, native visual matching, audible transitions, live moving actor crossings, powered swimming in a packaged campaign and held-object ledge exclusion were **not tested**.
+
+## Sun mesh visibility and light glow response (2026-12-13)
+
+Use the macOS release with `--map d1_trainstation_02 --no-setup --no-hud --background --mute --width 1280 --height 800 --uncapped --profile`. Fly at tick 1 with yaw −15° and pitch 25°. End at tick 115. All scripts finished. Counts refer to 16 samples per layer.
+
+| Eye | Expected report and interpretation |
+| --- | --- |
+| −2133.5334 −2874.5076 769.28046 | A non-solid rooftop antenna blocks 4 samples. Visibility 0.75 → 0.50 from 205683a0. An initial eye at −2233 −2860 727 missed the antenna. |
+| −3100 −2500 100 | Tree foliage blocks 7. Visibility 1 → 0.5625. The installed test also checks a transparent leaf texel at y = −2575. |
+| −2473 −1256 218 | Solid pole blocks all 16, zero sun quads. |
+| −1175 −900 100 | World blockers 0, miniature blockers 16. The old path credited all 16 to collisions. Outside the playable plaza, diagnostic only. |
+| −3100 −2850 550 | Neither sky flag is set. Rejected the first implementation which drew two sun quads in this diagnostic view. The final package submits zero. |
+
+For `d1_canals_03` use eye (−768, 2961, −580), yaw 0°, pitch 89°. The first light glow reaches visibility 1 and its entity sets HDR scale 0.5. Unit tests check a 2.5 multiplier and partial fade between ticks. Native brightness **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expected 22 focused passes including the installed checks, 1,562 regular tests, clean lint, formatting and architecture checks, and five passing replays.
+
+## Sun obstruction and linear HDR (2026-12-13)
+
+Release `d1_trainstation_02`, macOS Metal, 1280×800, `--background --no-setup --mute --no-hud --uncapped --profile`. Fly with yaw −15°, pitch 25°. Start at the plaza eye (−2900, −2050, 660) at tick 1 and move to the listed eye at tick 65. Inspect the report at tick 95. All movement scripts finished.
+
+| Eye | Blocked sight samples after sky test | Visibility | Sun quads |
+| --- | ---: | ---: | ---: |
+| −2473 −1256 218 | 16 | 0 | 0 |
+| −2473 −1250 218 | 10 | 0.375 | 2 |
+| −2473 −1226 218 | 4 | 0.75 | 2 |
+| −4304 −224 1 | 0 (roof rejects sky) | 0 | 0 |
+
+The crossarm still partly covers the third eye. At −2473 −1292 218 all 16 are clear. From there move behind the pole at tick 65, then back at tick 97. Separate captures ending at ticks 67 and 99 reported 0.271 and 0.764 respectively. These intermediate values depend on render timing. Check the direction of the change, with the exact 0.0625 s ramp covered by the unit test.
+
+The installed sun uses `sprites/light_glow02_add_noz` (UnlitGeneric), with scale 0.7 on Station 02 and 0.5 on Coast 01. Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp` uses a linear scale for this material family. Tests cover zero through 3.5 including a shared non-sun material. Native radiometric comparison **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_lightglow sprite_modes lighting proxy_area sun_sight --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expect 45 focused passes including installed checks, 1,559 regular passes, clean lint and formatting checks and five packaged passes.
+
+## Sun, sprite axes and terrain overlays (2026-12-13)
+
+Use a muted macOS release with `--no-setup --no-hud --background --width 1280 --height 800 --uncapped --profile`. Fly at tick 1. Coordinates are eye position, yaw and pitch.
+
+| Map | Eye | Angles | Expected |
+| --- | --- | --- | --- |
+| d1_trainstation_02 | -2900 -2050 660 | -15 25 | Disc and glare submitted against bright clouds at tick 125 |
+| d1_trainstation_02 | -4304 -224 1 | -15 25 | Roof blocks both layers |
+| d2_coast_01 | -7440 520 1185 | 0 -40 | Dirt tracks follow the slope at tick 130. The merged baseline shows bare dirt. |
+
+Run the focused checks with installed content. The first three commands passed 39, 1 and 12 tests respectively. The last two suites exercise the merged telemetry and trace helpers (19 and 23 passed).
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_sprite env_lightglow owned_map_sprites lighting --include-ignored
+cargo test --locked -q -p hl2-bevy --lib owned_sprite_orientations -- --ignored
+cargo test --locked -q -p source-assets --lib -- overlay displacement --include-ignored
+python3 -m unittest discover -s scripts/checks -p 'test_bench*.py'
+python3 -m unittest discover -s scripts/checks -p 'test_hl2_performance_trace.py'
+```
+
+The synthetic slope checks projected height and baked UV separately. Installed Coast 01 checks valid atlas pages, finite UVs and over 32 units of height variation in the track geometry. Bright clouds limit visual assessment of glare intensity. Native comparisons and Windows **not tested**.
+
+## Dust, loudspeakers, glow proxies and terrain (2026-12-13)
+
+Use the installed game on macOS and a release package at 1280×800 with `--mute --background --no-setup --uncapped --profile`. Fly to each eye at tick 1. Angles below give yaw then pitch in degrees.
+
+| Map | Eye and angles | Check |
+| --- | --- | --- |
+| d3_c17_08 | -1150 -1580 20, 0 0 | At tick 245 the effects report counts visible dust quads. |
+| d2_prison_08 | 1064 520 1048, 90 0 | Run `ent_fire teleport_assault_door_L_smoke TurnOn` with cheats at tick 1. Check the cloud at tick 245. |
+| d1_trainstation_02 | -3753 -2290 469, -90 0 | Run `ent_fire lcs_tv_breencast Start` with cheats. At tick 275 check two speaker plays under preset 50 and three distances for the same speech wave. |
+| d1_trainstation_05 | -6350 -1606 50, 180 -5 | Inspect the suit sprite at tick 150. Unit tests cover the partial edge fractions. |
+| ep2_outland_06 | 2112 2982 -191, 90 -46 | Use `--no-hud` and `sv_cheats 1; impulse 101; impulse 100`. Inspect the sand and seaweed transition at tick 135. |
+
+Run `cargo test --locked -p hl2-bevy -p hl2-simulation --lib -- --include-ignored owned_terrain_normal_pairs owned_outland_terrain owned_canal_displacement owned_speaker_chains`. Expect active texture pairs to resolve, the Canal and Outland map workers to load both bumps, preset 50 to pass through, 56 to filter and 57 to include delay.
+
+## Message and Use sounds (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation -p hl2-bevy` passed 1,054 and 379 tests. `cargo test --locked -p hl2-bevy message_wave_is_prepared -- --ignored` verified an installed wave in a synthetic env_message plan. Simulation tests cover default volume, attenuation levels 50/66/75/0, once removal, output delivery, held Use and death.
+
+After a release build, `NO_BUILD=1 ONLY='coverage use-deny use-carry glass crossbow door-swing door-inputs player-hurt pistol-level movement' python3 scripts/checks/replays.py` passed all ten checks. At Station 04 spawn looking up, the cumulative denial counts at ticks 10, 22, 32 and 46 were 0, 1, 1, 2. The carry and door-swing controls requested no denial. Muted runs verify requests and loading. Listening, multiplayer and Windows are **not tested**.
+
+## Glass edges and falling panes (2026-12-12)
+
+Use the four camera setups below. In Canals, substitute `give weapon_crossbow` for the .357, then fire at tick 100. At tick 125 the muted report recorded BoltFly, Glass.Break, two Breakable.MatGlass requests and BoltHitWorld. The window lost 2/70 panes. The .357 control lost 3/70. Ravenholm showed jagged remnants along the cleared attic frame. City 17 lost 150 panes across 15 windows.
+
+On macOS `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 18 checks. `cargo test --locked -p hl2-simulation bolt_opens_glass` checked continuation with a simulated collider refresh. `cargo test --locked -p hl2-bevy glass_edges -- --include-ignored` verified all twelve installed alpha masks. Floor impact is a synthetic sweep test. Audible sound and Windows are **not tested**.
+
+## Progressive glass (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation` passed 1,050 tests with 47 ignored. `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 16 including grid checks on 32 installed windows. Strict Clippy passed for hl2-simulation and hl2-bevy with all targets. After a release build, `NO_BUILD=1 ONLY='glass coverage crossbow player-hurt pistol-level' python3 scripts/checks/replays.py` passed all five checks. The first glass run failed on missing preload of glass_cup_break1/2. The fix prepares both damage and Break sounds at load.
+
+Muted 1280×800 captures used fixed flying eyes, pitch 0, notarget, an action at tick 100 and a final label at tick 125. Shatter values are normalized centre (0.5, 0.5) and radius.
+
+| Map | Eye and yaw | Action | Result |
+|---|---|---|---|
+| d1_trainstation_04 | −3584 −3820 670, −90° | scanner_window Shatter 14 | 4/32 panes gone, intact control 0 |
+| d1_canals_01 | 327 −2641 447, 0° | .357 shot | 3/70 gone |
+| d1_town_01a | −2 −316 −3210, 180° | attic_window Shatter 12 | 10/10 gone |
+| d3_c17_10a | −2496 6688 580, 0° | firstmortar1_window_glass Shatter 1000 | 15 of 21 windows cracked |
+
+The City 17 control and changed build both reported unrelated Alyx shotgun and vehicle sound errors. No glass cue errors remained. Player walk-through and grenade damage were covered only by simulation touch and blast tests. Crossbow replay checks existing behavior only. Audible playback, native visual comparison, Windows and ordinary campaign play are **not tested**.
+
+Pending UI, input, timing, plugin, tooling, and Rust/Bevy inspection items are tracked in [qa-backlog.md](qa-backlog.md).
+
+## Replay positions in bounds (2026-11-28)
+
+Replay fixtures place the player (a step's `eye`, a `setpos` command) where the test needs it, and those positions must be playable: the eye inside the sealed map (BSP cluster ≥ 0), the 32×32×72 player hull clear of brushes and displacements (within 1 unit), and ground within 64 units below a walking player. A flying camera keeps its 1-unit near-plane box clear. `scripts/checks/replay_coords.py` checks this outside the game. It reads each map with the game's own `source-assets` BSP and visibility code, through the owned-install test `crates/source-assets/tests/replay_coords.rs`; no game code changed. Positions already judged are listed in `scripts/checks/replay-coords.json`, so the maps are read only for new or changed coordinates. Without coordinate changes the check needs no installation (CI). `RECHECK=1` judges every position again. A failure prints the nearest valid standing eye when one is within 64 units. Placements that leave the playable space on purpose go into its `OUT_OF_BOUNDS` with the reason. For now that is the fatal falls in `bevy-player-death` and `bevy-flashlight-availability`, the bench drop in `bevy-movement` and the drop onto an NPC in `bevy-player-on-npc-hull`. Fixtures run by UI checks need their start map in `UI_MAPS`, and trigger-driven level changes need an entry in `MAP_CHANGES`. Static props are not judged.
+
+The first full run flagged 15 fixtures (125 positions). They were moved by the smallest amount that clears the geometry while keeping each fixture's intent:
+
+- The gravity-gun and use fixtures stood 16 units inside a wall at (-3490, -2110). They moved to -3506 and were re-aimed at the same prop: `use-carry` yaw 247 / pitch -43, `physcannon-props` and `physcannon-npc-impact` yaw 245 / pitch -37.
+- `crate-on-box-stack` now watches the stack from the north (-3356, -2520, yaw 270) instead of from inside the wall.
+- The campaign's station 01 exit is now (-3104, -130, 1), still inside its changelevel trigger.
+- The others were small lifts or slides out of floors and walls, or flying cameras moved from outside the map to the nearest open space: `spawn_at`, `debug_objectives` and its smoke plan's marker, `activity-idle`, `crate-drop-rest`, `studio-decal-bugbait-cop`, `trace-bleed-cop-wall`, `player-hurt`.
+
+Before the move, players inside walls stayed stuck there (`grounded: false`). The affected fixtures with expected reports now record standing players. Their other outcomes are unchanged, apart from the first-tick aim ray of the two gravity-gun pickups, which still grab entity 700. The affected replays passed: 14 checks, 0 failed.
+
+## Runtime collider registration and synchronized wakes (2026-11-25)
+
+Use the everyday release package with `advanced-options,debug-tools`.
+`cargo test --release --locked -p hl2-simulation physics::tests::` checks
+new runtime pickup pieces and NPC studio-slot reuse before and after query
+publication. Run `NO_BUILD=1 ONLY='spawn_at supply_physics campaign
+physcannon-props pallet-on-npc-hull coverage' python3 scripts/checks/replays.py`
+for positioned spawns, carry and collection, contacts, and map lifecycle.
+
+For the O45 sweep, obtain the O44 reference first with
+`python3 scripts/checks/prop_scaling.py --rounds 1 --out artifacts/o45/reference`.
+Then run `python3 scripts/checks/prop_scaling.py --wake-reference
+artifacts/o45/reference --out artifacts/o45/run`. For an A/B comparison,
+use the same reference for both builds and alternate the two packages with
+`--package` and `--case` across the seven populations. A run verifies body
+count, identity, wake height and rest, and reports contacts and phase timings.
+See [O45 results](performance.md#o45--publish-runtime-collider-handles-on-insertion-2026-11-25).
+
+## Station 02 placed spawns and workload locality (2026-11-25)
+
+Build the packaged release with `advanced-options,debug-tools` enabled. Run
+`NO_BUILD=1 ONLY='spawn_at supply_physics coverage' python3 scripts/checks/replays.py`.
+The `spawn_at` replay checks cheats, exact spawn positions for a rebel, a battery and
+a physics crate, NPC equipment and both loose rigid bodies. The helper tests run with
+`python3 -m unittest discover -s scripts/checks -p test_sector_locality.py`.
+
+Run `python3 scripts/checks/sector_locality.py --out artifacts/sector-locality/run`
+for two rounds of all four cases. Each run verifies all coordinates and records the
+same six observation windows. Add `--require-local` to check that each isolated
+crowd makes fewer decisions per actor-second in the room window than when visited.
+The fight fixture also verifies engagements in all three sectors. Body rest is
+recorded separately. Use `--package` for an alternate packaged repository root.
+The `hl2-simulation` runtime tests exercise idle cadence, promotion on approach
+and damage, authored PVS sleep and wake, auto-PVS after first sight, wake radius,
+and the `Wake` input.
+See [O47 measurements](performance.md#o47--separated-workloads-in-station-02-2026-11-25).
+
+## GPU shadow silhouette experiment (2026-11-15)
+
+Run the adapter test with
+`cargo test --locked -p hl2-bevy --lib gpu_shadow_atlas_matches_cpu_on_motion_alpha_and_cell_reuse -- --ignored --nocapture`.
+It reads back a real R8 attachment after four partial updates. It compares opaque and
+texture-alpha triangles in both windings, negative and repeating UVs, changed positions,
+and byte-exact preservation of the neighbouring cell. For the active cell the test allows
+one R8 rounding step in the interior. A larger difference must lie within 1/128 texel of
+the triangle outline. It also reports what sixteen overlapping sub-LSB alpha layers produce.
+
+The packaged camera fixture is `test-inputs/performance-research/shadow-plaza.json`.
+Use `--background --no-setup --mute --map d1_trainstation_02 --width 1280 --height 720
+--tonemap-scale 1.0 --frames 2400` with `--movement-script`, `--capture` and `--report`.
+Compare High shadows from the CPU path (`HL2RS_GPU_SILHOUETTES=0`) and the default GPU path, a second CPU High
+capture and a CPU Low (blob) control. Repeat with the actor's Y changed from -2180 to -2132.
+Require a paused, completed script at tick 440 and GPU cell submissions in the candidate.
+See [the performance research report](performance-research.md#gpu-shadow-silhouettes-on-station02)
+for the pixel counts and paired timings. Fixed camera and scripted gameplay on Metal were tested.
+Windows rendering, other graphics backends and an ordinary campaign playthrough are **not tested**.
+Workspace tests, strict Clippy, formatting, architecture, repository isolation, all plugin
+selections and the Windows cross-target strict Clippy check passed.
+With the GPU path enabled, all 107 shared packaged checks passed on macOS in 1,436 seconds,
+including flashlight shadows, the viewmodel and the campaign gameplay fixtures. Reproduce
+with `NO_BUILD=1 JOBS=2 python3 scripts/checks/replays.py` (GPU silhouettes are the default) after
+building the package. The final build resolves the same embedded shader relative to the
+crate root. Its machine instructions and shader bytes match the timed and replayed package.
+Of the Mach-O sections only the constant data differed, at three source line numbers.
+
+## Exact brush candidate rejection (2026-11-11)
+
+`cargo test --locked -p modkit-core brush_set` passes six synthetic exactness tests.
+`cargo test --locked -p source-assets owned_campaign_brush_set_matches_ordered_full_scan -- --ignored --nocapture`
+passes 18,000 installed-map comparisons across station02, canals01 and coast01. Fraction and
+normal compare by floating-point bits; both solid flags compare exactly. See
+[performance-research.md](performance-research.md) for candidate counts and fallback coverage.
+The owned-file test belongs to the asset crate, keeping core independent of file-system access.
+
+Full validation passes on both the fresh upstream merge and the candidate: architecture,
+55 Python helper tests, all four plugin selections, workspace tests, strict Clippy, formatting
+and repository isolation. Candidate Windows cross-target strict Clippy passes. Windows runtime
+and matched native performance are **not tested**. Packaged benchmark and replay results follow
+in the performance report.
+
+## Effect geometry/glow implementation validation (2026-11-11)
+
+Four effect-pool tests verify exact positions/UV/color/index/normal/UV1 output, storage reuse,
+invalid-storage fallback, material-handle remapping and pool bounds/layers/show-hide behavior.
+Three glow tests compare ordered current attachment output with the old first-model lookup,
+including duplicates, missing records/rigs/attachments, scaled animated poses and hidden/killed/
+corpse/stunned/AI-disabled cases. The 24-case isolated glow timing asserts equivalent output;
+small-case overhead remains reported. `scripts/checks/validate.sh` passes architecture, existing
+Python checks, plugin combinations, crate tests, strict Clippy and fmt.
+`scripts/checks/check_windows.sh` passes cross-target strict Clippy; Windows runtime is not tested.
+
+All 30 paired packaged launches finish host 600 with intended workloads and no GPU/texture/sprite/
+model/pose/missing-particle/capacity errors. All 15 paired full inventory/AI/projectile digests and
+reduced outcomes match. Quiet/frozen/active/crowd/retina cases check actual frames and completed
+scripts. All 6 original particle replays pass assertions, as do 3 baseline-repeat controls and 6
+fixed-exposure controls. Ordinary HDR images are not byte-stable (including same-baseline
+repeats) and report different exposure; failures are retained. Fixed `--tonemap-scale 1.0`
+with 400 host-tick prewarm yields identical fire/smoke images; ball differs 61 pixels / max 1 RGB in
+[1257,841,1286,854]. Exact ball pixel parity and full-campaign/all-camera equivalence remain
+unproven; no tolerance/extra flags promote the failure. Original timing settings are unchanged.
+
+The source-only measurement driver and 11 authored tests cover workload rejection, actual internal
+resolution, weighted complete windows, config restoration/path confinement, config symlink
+rejection and full paired gameplay-state mismatch. Fixture whitelist admits only five JSON
+sources. Root-level final helper/document checks are recorded with the checkpoint; runtime
+binaries/assets and generated reports remain ignored, not distributed.
+
+Separate current-only 1800-tick diagnostic runs finish (crowd 30 Combat, frozen 142 sprites); built-in
+sampled stacks and conservation parser are attribution evidence, not a throughput comparison.
+An overlapping keyword union is not a frame budget; waits/unresolved states are explicit.
+No new third-party patch or runtime prerequisite is introduced. Rejected initial authored test
+setups, invalid-Low config, empty-grenade pilot and failed NPC placement are retained in
+`artifacts/performance-implementation-2026-11-11/rejections.md` and original logs.
+
+Methods/source/package identity/trials/tails/visual limits and reproduction:
+[performance-research.md](performance-research.md). Candidate release SHA256
+51002f989e04e2f8d72dc96bfa0fc55d1ce1c38ce17b7f776b7939f310cd07ab; a22f6a0 plus pinned runtime
+source edits, not an unchanged a22f6a0 build. No end-to-end FPS gain is established.
+
+
 ## Integrated current-count observer (2026-11-03 HH)
 
 Caps1/12/36:debugger26872/54416/29420 andhosts50100/51096/54980 exit0.49samples/196count reads/686nested reads/196parent-side reads/588model reads/49caller-FP pairs and23new controls pass. Full36 covers local1/virtual2/virtual24 routes. Same stopped identity, model-wrapper prefix, code/file/path/two-generation/cap/cleanup checks pass. Independent review finds no material issue. HH is checked separately from the frozen HF35-root inventory. Native nested/current count/getter history andRust parity **not tested**; no additional native launch orgameplay rebuild.
@@ -276,7 +1191,7 @@ selections, windowed checks, Windows at runtime and frame time before and after.
 `python3 scripts/checks/check_retail_blur.py` captures at a frame count while the camera sweeps around one
 heading, because a finished script's capture lands after the camera stops, when retail blur is zero by design.
 It expects blurred Enabled and Advanced at no AA and 4x, and a plain-read control that must not count as blurred.
-`check_cutout_alpha.py` compares a still fence with Ultra off and on, and `check_weapon_blur.py` compares Ultra's
+`check_cutout_alpha.py` checks accepted fragments on trees and a fence. `check_weapon_blur.py` compares Ultra's
 weapon blur with Advanced's. `BLUR_SCENES=door python3 scripts/checks/check_blur_performance.py` keeps the station
 doors swinging in view. Windows GPU runtime **not tested**.
 
@@ -288,6 +1203,8 @@ packaging is rebuilt. No dependencies added. The architecture baseline shrinks t
 110 long functions/19 large files, with no growth accepted.
 
 ```sh
+scripts/checks/all.sh   # every local check: package build, then validation and the Windows check beside the replays
+
 scripts/checks/validate.sh
 scripts/checks/check_windows.sh
 scripts/build-bevy.sh
@@ -802,6 +1719,15 @@ positive GPU diagnostic execution, zero borrowed-motion pixels and zero covered 
 with no gathered coverage. The positive control prevents a missing/failed pass from passing
 only because it drew no error color. Generated variations reuse the registered viewmodel
 fixture and standard isolated/muted/background runner; no chapter runner/UI files changed.
+
+O24 recheck (2026-11-24, M1 Pro / Metal): the default 4x replay speed reached the pistol
+fire label with zero pose mismatches but all nine screenshots contained zero reconstructed
+pixels. Running these bursts at normal speed restored the positive control at both AA settings.
+The separate Advanced/Ultra swing at tick 107 had bloom values 0.778 and 0.664, and 39,065
+pixels exceeded the RGB threshold. Delaying the attack by 400 fixed ticks at normal speed
+gave bloom 0.400 in both runs and zero pixels above the original threshold of 16 in the
+comparison region. Windows runtime and interactive comparisons are **not tested**.
+
 Run this check separately from replays.py because both stage their own test package.
 
 `NO_BUILD=1 ONLY='viewmodel_motion_blur coverage' python3 -u scripts/checks/replays.py`
@@ -1566,15 +2492,24 @@ The packaged checks are one cross-platform Python script, `scripts/checks/replay
 It builds once (`scripts/build-bevy.sh`, `scripts/build-bevy.ps1` on Windows), copies the packaged
 game to `artifacts/replays/game/`, runs each check as bounded launches of that copy with their own
 `--report`, and asserts on what the reports record. One ok/FAIL line per check; logs, reports and
-captures in `artifacts/replays/`. The copy keeps its own settings next to it, so every check starts
-from default settings and `bin/hl2-config.json` (and a game running from `bin/`) is never touched.
+captures in `artifacts/replays/` (unfiltered, uncompressed RGB PNGs from `source_assets::png`, which the
+suite reads row by row). Each check gets its own settings file (`HL2RS_SETTINGS`, started from `profiles/test.json`), so
+UI and gameplay checks run side by side and `bin/hl2-config.json` (and a game running from `bin/`)
+is never touched. `JOBS` checks run at once, longest first by the previous run's durations
+(`artifacts/replays/durations.json`); checks that edit the staged game's shaders each run their own copy of it. Gameplay replays run
+with `--timescale` (`TIMESCALE`, default 8): the same 15 ms ticks, eight times faster than real time.
+Other launches run `--uncapped --max-fps 240 --timescale 4` (`UI_TIMESCALE`, default 4): frames about
+four times as fast, each covering the game time of a 60 fps frame, capped so a fast game never
+starves the one beside it. Checks marked `real_time` (countdowns, frame-timed blur, sway and HUD
+sampling) never fast-forward; mark a new check that measures real time the same way.
 Environment instead of arguments: `ONLY="console movement"` runs those checks, `GROUP=ui` or
-`GROUP=gameplay` one group, `JOBS=4` up to four gameplay replays at once (never more games than fit in
-physical memory: `GAME_MEMORY_GB` per game, default 6, plus 4 GB for the system; a packaged game
-measured 4.9-5.8 GB on the station maps on 2026-10-23, so a 16 GB machine runs two; the
-`parallel_jobs` check covers the rule), `WINDOWED=1` adds the
-windowed ones of this platform, `NO_BUILD=1` keeps `bin/` as it is, `UPDATE_EXPECTED=1` records the
-gameplay outcomes (below).
+`GROUP=gameplay` one group, `JOBS=4` four checks at once (without `JOBS`: one game per 3 CPU cores
+and per 4 GB of memory beyond 4 GB for the system, three on a 10-core 16 GB Mac, where all checks
+took 444 s with three games and 491 s with four on one build (2026-11-20; two games took 696 s on
+an earlier one; letting only one game load a map at a time queued every launch); the
+`parallel_jobs` check covers the rule),
+`WINDOWED=1` adds the windowed ones of this platform, `NO_BUILD=1` keeps `bin/` as it is,
+`UPDATE_EXPECTED=1` records the gameplay outcomes (below).
 
 UI group: the labelled UI states (console mode and output, the Options dialog's tab / focused
 control / pending changes / sub-dialog), loaded maps, saved settings and captures.
@@ -1598,9 +2533,13 @@ three layers:
    cancel and tail).
 3. Expected outcomes: each labelled sample's I/O counters, inventory, active scenes, gesture and
    look targets, projectile, gib and impact counters, the player's feet (within 1 unit), state and
-   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. Two
-   fields that vary between runs of the same build are left out for two pallet fixtures, and
-   `occluded_blast_targets` everywhere. A difference is either a regression or an intended change;
+   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. Fields
+   that vary between runs of the same build are left out for three pallet fixtures, and
+   `occluded_blast_targets` everywhere; `field.counter` leaves out one counter (`gibs.removed` in
+   `pallet-gibs-fade` and `monitors-kleiner-scene`: tick-exact gib removal shifts with frame
+   timing under load). Gib rules hold instead: in every replay gib counters only grow and never
+   more gibs go than came; `pallet-gibs-fade` checks the debris design (one stable set of 7 gibs,
+   none vanishes while in view or before its fade delay, all gone by the end). A difference is either a regression or an intended change;
    after reviewing it, `UPDATE_EXPECTED=1` records the new outcomes (review the diff of the expected
    files). The outcomes were recorded on macOS; physics on another platform may differ slightly.
 
@@ -1641,9 +2580,10 @@ Writing replays: Escape clears the main menu selection, so Down then selects row
 skips spacers; scripted `pointer` positions are UI canvas pixels of the render resolution (pin
 `--width 1024 --height 768`: Keyboard tab (389, 215), Advanced... (464, 537)); script ticks keep
 running while Options is open; end a replay with a settle step so the capture follows a presented
-frame. `bevy-console.json` has one step more than upstream's (tick 17 Escape, `resumed-from-pause`,
-because closing the console returns to the pause menu here); its `menu-resume` step presses Enter
-with no pause-menu row selected, which no longer resumes, so its assertions are left out.
+frame. `bevy-console.json` checks that tilde closes the console and resumes the
+scene and that Escape hides the menu with the console, then restores the
+console when the menu reopens. The scene clock confirms that gameplay
+advances after each shortcut.
 
 Shared checks run in the background (`--background`: no window, nothing takes focus, captures
 read the game frame); windowed ones open a window and take focus. On macOS a windowed run becomes
@@ -2244,7 +3184,7 @@ The walking preview package is SHA256 `3167DB5CAA551628CC0CF07CC9588F5425907BCD8
 
 The collision adapter, private convex implementation and NPC probes moved unchanged into `hl2-simulation`; both hosts import the same modules. Their 25 tests are preserved. The workspace suite passed 243 tests; a final Bevy rerun passed 11, including an additional input-capture regression (244 unique normal tests across the final source). Strict all-target workspace Clippy passes. The Bevy adapter uses an explicit 15 ms fixed timestep, samples look/input before the fixed loop and publishes the eye position afterward. Capture/resume discards transition-frame pointer motion and suppresses held jump until release.
 
-The packaged station02 movement fixture completed all 280 host ticks and passed 26 report assertions. It settled on the bench at feet Z 36.17742157; ordinary and airborne-crouched jumps retain the same eye height and velocity while crouching raises feet by 36 once. Clear air uncrouching restores the matching trajectory. Paused samples preserve the complete player state and tick count; held jump cannot jump again on landing until released. The final 1280Ã—720 capture was visually inspected. This is a controlled shared-player/collision replay, not an original-engine differential replay or campaign proof. Two named dynamic monitor materials remain unsupported; there are no model-load, texture-budget or capture-write failures.
+The packaged station02 movement fixture completed all 280 host ticks and passed 26 report assertions. It settled on the bench at feet Z 36.17742157; ordinary and airborne-crouched jumps retain the same eye height and velocity while crouching raises feet by 36 once. Clear air uncrouching restores the matching trajectory. Paused samples preserve the complete player state and tick count; held jump cannot jump again on landing until released. The final 1280×720 capture was visually inspected. This is a controlled shared-player/collision replay, not an original-engine differential replay or campaign proof. Two named dynamic monitor materials remain unsupported; there are no model-load, texture-budget or capture-write failures.
 
 Evidence stays local: `artifacts/bevy-movement.{json,png}`, `bevy-movement.assertions.json`, `bevy-movement-tests.log`, `bevy-movement-final-bevy-tests.log` and `bevy-movement-final-clippy.log`. Rendering still uses initial entity poses/bind poses. Rigid-body dynamics remain frozen to avoid moving colliders without their visible meshes. Weapons/HUD, interactive pause UI/console, NPC animation/AI, scene/entity I/O, audio and campaign progression have not migrated. See [migration instructions](bevy-migration.md).
 
@@ -2258,8 +3198,8 @@ Both final packaged runs used `launch-bevy.cmd`, completed GPU capture at 188 fr
 
 | Map and capture | Result |
 | --- | --- |
-| `d1_trainstation_01`, borderless 1920Ã—1080, Source camera (-4690, -1186, 32.03125), yaw 165 | 314 shared base textures, 273,979,396 decoded bytes (about 261 MiB). Model clock front restored after correcting the different BSP/model winding. Seven named unsupported texture cases remain: three dynamic monitors and four Vortigaunt eye materials. |
-| `d1_trainstation_02`, 1280Ã—720, Source camera (-4304, -224, 1) | 233 shared base textures, 201,117,696 decoded bytes (about 192 MiB). Stairs, fences, props and walls render; two named dynamic monitor textures remain unsupported. |
+| `d1_trainstation_01`, borderless 1920×1080, Source camera (-4690, -1186, 32.03125), yaw 165 | 314 shared base textures, 273,979,396 decoded bytes (about 261 MiB). Model clock front restored after correcting the different BSP/model winding. Seven named unsupported texture cases remain: three dynamic monitors and four Vortigaunt eye materials. |
+| `d1_trainstation_02`, 1280×720, Source camera (-4304, -224, 1) | 233 shared base textures, 201,117,696 decoded bytes (about 192 MiB). Stairs, fences, props and walls render; two named dynamic monitor textures remain unsupported. |
 
 Neither final report has texture-budget failures, model-load failures or capture-write failures. The 512 MiB cap is the adapter's decoded-base-texture budget, not a Bevy limit or a total memory measurement. An earlier preview failed that budget by decoding aliases separately and loading unused textures; it is retained as rejected evidence. A subsequent preview exposed wrongly culled model fronts and is also superseded. Bevy currently selects texture mips up to 2048 pixels versus the retained viewer's 512, so these are not equivalent performance comparisons.
 
@@ -2316,7 +3256,7 @@ Installed MP3 playback now decodes the trainstation cue to stereo44.1kHz, 3,997,
 
 Current package evidence is under ignored artifacts/iteration13-*; iteration12-* retains the preceding HUD/native-comparison controls. Private native comparisons, cache census and validators stay in ../../work/hl2-decompiled and ../../work/publishing. No installed game data, native code or research database is a build dependency.
 
-## Historical validation â€” 2026-10-03
+## Historical validation — 2026-10-03
 
 This validates a partial Rust reconstruction, not a completed Source translation or playable campaign. The current packaged executable was tested through launch.cmd. Its SHA256 is B8B94759463E387362E6935174DE7CE07608E8218AAAB1956F243E2373622F31, built at 2026-10-03T09:26:51.6771832Z. bin/build-info.json is authoritative after a later rebuild.
 
@@ -2468,3 +3408,15 @@ Audio package SHA-256 `389E440B8D3AB58FB22070682EE30E5F4C8BCD1DA295FA8E0725A2506
 The packaged release executable SHA256 is973558A4A9E0D3C2C8B2AEEC28B01A737DE68F67D65719181E4A1F1D6999CF43. The retained executable remains6E379B5184F1D1F41A2D091F4C3D9BC33D7CDEC2C37FDCB8E45A19F794BD820C. All23 affected Bevy tests and strict all-target Bevy Clippy pass; workspace formatting and diff checks pass. Shared code is unchanged from the preceding291 normal/18 owned-install test milestone; those full suites were not repeated for this adapter-only change.
 
 Packaged movement26, weapon/door17 and material/monitor15 assertions pass. Inspected captures retain Barney's player-interest body/eyes and both live camera feeds. Spawn and Breen feed comparisons are pixel-identical; Barney's matching actor crop is exact and his per-actor eye diagnostics agree. An initial comparison against the monitor-interest fixture used a different tick/attention target and was rejected, then replaced with the matching player-interest fixture. Kleiner's feed still shows the unstaged lab wall; broadcast/choreography completion is not inferred from it. Evidence remains in ignored artifacts/material-cache-*, with performance-material-cache.json and material-cache-validation.assertions.json. See performance.md for measured scope and limits.
+
+
+## Loose supply and world-weapon physics (2026-11-25)
+
+`NO_BUILD=1 ONLY="supply_physics coverage" python3 scripts/checks/replays.py` runs
+the station plaza pickup fixture in the packaged game. It checks four classes
+(battery, healthkit, AR2 ammo and AR2), verifies positive body masses and a
+downward displacement after spawn, carries and releases the healthkit with E,
+then collects the battery. The battery gives 15 suit power, is hidden and has
+its collision body disabled. The release replay suite passed 110/110 on Apple
+Silicon / Metal. Windows-target Clippy passed. Native and Windows runtime
+comparisons are **not tested**. See docs/performance.md for the 21 prop scale runs.

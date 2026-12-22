@@ -11,7 +11,9 @@ pub struct Camera {
     pub resolution: f32,
     pub use_screen_aspect: bool,
     pub fog_enabled: bool,
+    pub fog_start: f32,
     pub fog_end: f32,
+    pub fog_color: [u8; 3],
     change: Option<FovChange>,
 }
 #[derive(Clone, Serialize)]
@@ -63,7 +65,12 @@ impl Cameras {
                         resolution: number(e, "resolution"),
                         use_screen_aspect: number(e, "UseScreenAspectRatio") != 0.,
                         fog_enabled: number(e, "fogEnable") != 0.,
+                        fog_start: number(e, "fogStart"),
                         fog_end: number(e, "fogEnd"),
+                        fog_color: crate::fog::parse_color_bytes(
+                            e.get("fogColor").unwrap_or("0 0 0"),
+                            [0; 3],
+                        ),
                         change: None,
                     },
                 );

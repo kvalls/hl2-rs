@@ -96,6 +96,9 @@ impl FovRamp {
         self.target = target;
         self.rate = rate;
     }
+    pub(crate) fn rebase_clock(&mut self, delta: f64) {
+        self.time += delta;
+    }
 }
 
 /// CWeaponCrossbow::ChargerState_t.
@@ -130,6 +133,19 @@ pub struct CrossbowState {
     /// Viewmodel event cursor (animation, start, elapsed).
     cursor: Option<(String, f64, f32)>,
 }
+impl CrossbowState {
+    /// Shift idle/charger/cursor clocks on changelevel and clear old-map load effects.
+    pub(crate) fn rebase_clock(&mut self, delta: f64) {
+        self.idle_at += delta;
+        self.charger_brightness.rebase(delta);
+        self.charger_scale.rebase(delta);
+        self.load_effects.clear();
+        if let Some((_, at, _)) = &mut self.cursor {
+            *at += delta;
+        }
+        self.secondary_held = false;
+    }
+}
 
 /// CSprite::SetBrightness/SetScale(value, duration) with ClientThink: a new value ramps linearly
 /// from the last one asked for, and asking for the same value again restarts nothing.
@@ -157,6 +173,9 @@ impl SpriteRamp {
         }
         self.duration = duration;
     }
+    pub(crate) fn rebase(&mut self, delta: f64) {
+        self.at += delta;
+    }
 }
 
 impl Inventory {
@@ -183,11 +202,11 @@ impl Inventory {
         self.crossbow.secondary_held = false;
         self.crossbow.cursor = None;
     }
-    fn toggle_zoom(&mut self, time: f64) {
+    pub(crate) fn toggle_zoom(&mut self, time: f64) {
         if self.crossbow.in_zoom {
             self.fov.set(0, ZOOM_OUT_RATE, time);
             self.crossbow.in_zoom = false;
-        } else {
+        } else if !self.suit_zoom.active {
             self.fov.set(ZOOM_FOV, ZOOM_IN_RATE, time);
             self.crossbow.in_zoom = true;
         }
@@ -306,35 +325,34 @@ impl Inventory {
     ) {
         let time = scene.time;
         let aim = direction.normalize_or_zero();
-        if let Some(clip) = self.owned.get_mut("weapon_crossbow") {
-            *clip -= 1;
-        }
+        self.spend_clip_rounds(weapon, 1);
         self.shots += 1;
         self.last_shot = time;
-        // Weapon_ShootPosition is the eye; the player is never at water level 3 here
-        // (water movement is not implemented), so the air speed applies.
-        self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::CrossbowBolt,
-            position: eye,
-            velocity: aim * BOLT_AIR_VELOCITY,
-            angular_velocity: Vec3::ZERO,
-            at: time,
-            damage: weapon.damage,
-            radius: 0.,
-            mass: 0.,
-            lifetime: 0.,
-        });
+        // Weapon_ShootPosition is the eye; underwater bolts launch at BOLT_WATER_VELOCITY.
+        let speed = if self.water_level == 3 {
+            BOLT_WATER_VELOCITY
+        } else {
+            BOLT_AIR_VELOCITY
+        };
+        self.projectile_spawns.push(ProjectileSpawn::basic(
+            ProjectileKind::CrossbowBolt,
+            eye,
+            aim * speed,
+            time,
+            crate::projectiles::Ballistics {
+                damage: weapon.damage,
+                radius: 0.,
+                mass: 0.,
+                lifetime: 0.,
+            },
+        ));
         play_sound(scene, weapon, "single_shot", world, "");
         // FireBolt: ViewPunch(-2, 0, 0).
         self.punch.punch(Vec3::new(-2., 0., 0.));
         play_sound(scene, weapon, "special2", world, "");
         let animation = activity_sequence(world, weapon, "ACT_VM_PRIMARYATTACK");
         self.animate(&animation, time);
-        if self.owned.get("weapon_crossbow") == Some(&0) && self.ammo(&weapon.ammo_type) <= 0 {
-            // SetSuitUpdate("!HEV_AMO0", FALSE, 0): out of ammo.
-            self.suit_updates.push(("HEV_AMO0".into(), 0.));
-        }
+
         self.next_attack = time + FIRE_INTERVAL;
         self.next_secondary
             .insert("weapon_crossbow".into(), time + FIRE_INTERVAL);
@@ -367,8 +385,8 @@ fn takes_damage(world: &World, physics: &Physics, id: usize) -> bool {
     physics.dynamic.contains_key(&id)
         || world.entities.get(id).is_some_and(|e| {
             e.class().starts_with("npc_")
-                || e.class().starts_with("prop_physics")
-                || matches!(e.class(), "func_breakable" | "func_physbox")
+                || crate::brush_solidity::is_breakable_prop(e.class())
+                || crate::brush_solidity::takes_damage(e)
         })
 }
 
@@ -387,6 +405,19 @@ fn blocklos_filter(world: &World, entity: usize) -> bool {
                 && e.get("rendermode")
                     .is_none_or(|m| m.trim().parse() == Ok(0))
         })
+}
+
+fn flying(bolt: &mut Projectile, scene: &Scene, gravity: f32, dt: f32) -> BoltOutcome {
+    bolt.velocity.z -= 0.5 * gravity * dt;
+    // BubbleThink every 0.1 s: angles follow the velocity.
+    if scene.time + 1e-6 >= bolt.next_think {
+        bolt.next_think = scene.time + 0.1;
+        bolt.angles = velocity_angles(bolt.velocity);
+    }
+    BoltOutcome {
+        alive: true,
+        ..Default::default()
+    }
 }
 
 /// One tick of MOVETYPE_FLYGRAVITY (half gravity before and after the move) with
@@ -409,16 +440,7 @@ pub(crate) fn bolt_tick(
         &[],
     ) else {
         bolt.position = end;
-        bolt.velocity.z -= 0.5 * gravity * dt;
-        // BubbleThink every 0.1 s: angles follow the velocity.
-        if scene.time + 1e-6 >= bolt.next_think {
-            bolt.next_think = scene.time + 0.1;
-            bolt.angles = velocity_angles(bolt.velocity);
-        }
-        return BoltOutcome {
-            alive: true,
-            ..Default::default()
-        };
+        return flying(bolt, scene, gravity, dt);
     };
     let normal = hit.normal.normalize_or_zero();
     bolt.position = hit.position + normal * 0.03125;
@@ -449,6 +471,11 @@ pub(crate) fn bolt_tick(
             origin: bolt.position,
             attacker: bolt.owner,
         });
+        // BoltTouch returns after damage for breakable glass. Resume from contact
+        // once the cracked brush leaves the collision query on the next tick.
+        if scene.breakable_surfs.get(hit.entity).is_some() {
+            return flying(bolt, scene, gravity, dt);
+        }
         // CalculateMeleeDamageForce(0.7): damage x ImpulseScale(75, 4) x 0.7 kg in/s, also
         // the death force of an NPC the bolt kills (on the struck solid).
         physics.impulse(hit.entity, direction, bolt.damage * 300. * 0.7 / 39.37);
@@ -731,12 +758,7 @@ mod tests {
         (world, scene, physics)
     }
 
-    fn fly(
-        world: &World,
-        scene: &mut Scene,
-        physics: &mut Physics,
-        velocity: Vec3,
-    ) -> (Projectiles, Vec<Damage>) {
+    fn launch_bolt(scene: &mut Scene, velocity: Vec3) -> Projectiles {
         let mut projectiles = Projectiles::default();
         projectiles.spawn(
             ProjectileSpawn {
@@ -750,9 +772,26 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             scene,
         );
+        projectiles
+    }
+
+    fn fly(
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+        velocity: Vec3,
+    ) -> (Projectiles, Vec<Damage>) {
+        let mut projectiles = launch_bolt(scene, velocity);
         let mut damage = vec![];
         for t in 1..40 {
             scene.time = f64::from(t) * 0.015;
@@ -769,24 +808,53 @@ mod tests {
     }
 
     #[test]
+    fn bolt_opens_glass_then_stops_at_the_wall() {
+        let (mut world, _, mut physics) = bolt_world(Some((0, "func_breakable_surf")));
+        for (key, value) in [
+            ("lowerleft", "199 -24 -24"),
+            ("lowerright", "199 24 -24"),
+            ("upperleft", "199 -24 24"),
+            ("upperright", "199 24 24"),
+        ] {
+            world.entities[0]
+                .properties
+                .push((key.into(), value.into()));
+        }
+        let mut scene = Scene::new(&world);
+        let mut shots = launch_bolt(&mut scene, Vec3::X * 2500.);
+        for t in 1..15 {
+            scene.time = f64::from(t) * 0.015;
+            let mut damage = shots.tick(
+                &world,
+                &mut scene,
+                &mut physics,
+                Vec3::splat(9999.),
+                false,
+                0.015,
+            );
+            if !damage.is_empty() {
+                assert_eq!(t, 6);
+                assert_eq!(shots.active.len(), 1);
+                scene.breakable_surf_damage(&mut damage);
+                assert!(scene.states[0].not_solid);
+                assert!(damage.is_empty());
+                // The test wall is an explicit collider, so simulate the host's brush removal.
+                physics = bolt_world(None).2;
+            }
+        }
+        assert!(scene.breakable_surfs.summaries()[0].broken > 0);
+        assert_eq!(shots.stuck_bolts.len(), 1);
+        assert!(shots.stuck_bolts[0].position.x > 380.);
+        assert!(!scene
+            .sounds
+            .iter()
+            .any(|s| s.name == "Weapon_Crossbow.BoltHitBody"));
+    }
+
+    #[test]
     fn bolt_flies_at_2500_with_five_percent_gravity_and_sticks_in_the_world() {
         let (world, mut scene, mut physics) = bolt_world(None);
-        let mut projectiles = Projectiles::default();
-        projectiles.spawn(
-            ProjectileSpawn {
-                angles: None,
-                kind: ProjectileKind::CrossbowBolt,
-                position: Vec3::ZERO,
-                velocity: Vec3::X * 2500.,
-                angular_velocity: Vec3::ZERO,
-                at: 0.,
-                damage: 100.,
-                radius: 0.,
-                mass: 0.,
-                lifetime: 0.,
-            },
-            &mut scene,
-        );
+        let mut projectiles = launch_bolt(&mut scene, Vec3::X * 2500.);
         scene.time = 0.015;
         projectiles.tick(
             &world,
@@ -834,6 +902,13 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -864,6 +939,13 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1004,6 +1086,28 @@ mod tests {
             assert!(all.is_some_and(|h| class(&h) == "prop_door_rotating"));
             assert!(behind.is_none_or(|h| h.entity != usize::MAX));
         }
+    }
+
+    #[test]
+    fn crossbow_rebase_clock_shifts_ramps_and_clears_load_effects() {
+        let mut state = CrossbowState {
+            idle_at: 41.5,
+            secondary_held: true,
+            cursor: Some(("reload".into(), 39.5, 0.2)),
+            load_effects: vec![39.8],
+            ..Default::default()
+        };
+        state.charger_brightness.set(80., 1., 39.5);
+        state.charger_scale.set(0.05, 1., 39.5);
+
+        state.rebase_clock(-40.);
+
+        assert!((state.idle_at - 1.5).abs() < 1e-9);
+        assert!(!state.secondary_held);
+        assert!(state.load_effects.is_empty());
+        assert!((state.cursor.as_ref().unwrap().1 - (-0.5)).abs() < 1e-9);
+        assert!((state.charger_brightness.value(0.0) - 40.).abs() < 1e-4);
+        assert!((state.charger_scale.value(0.0) - 0.025).abs() < 1e-5);
     }
 
     /// Local validation: the installed script, skill.cfg, viewmodel activities/events,

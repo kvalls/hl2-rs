@@ -106,6 +106,7 @@ pub(super) enum NumericPanel {
     Flashlight,
     PoisonDamageIndicator,
     HintKeyDisplay,
+    SquadStatus,
 }
 impl NumericPanel {
     pub(super) fn read(name: &str) -> Option<Self> {
@@ -119,6 +120,7 @@ impl NumericPanel {
             "hudflashlight" => Some(Self::Flashlight),
             "hudpoisondamageindicator" => Some(Self::PoisonDamageIndicator),
             "hudhintkeydisplay" => Some(Self::HintKeyDisplay),
+            "hudsquadstatus" => Some(Self::SquadStatus),
             _ => None,
         }
     }
@@ -139,6 +141,8 @@ pub(super) enum NumericProperty {
     DmgHighColorRight,
     DmgFullscreenColor,
     AuxPowerColor,
+    LastMemberColor,
+    SquadTextColor,
 }
 impl NumericProperty {
     pub(super) fn read(name: &str) -> Option<Self> {
@@ -157,6 +161,8 @@ impl NumericProperty {
             "dmghighcolorright" => Some(Self::DmgHighColorRight),
             "dmgfullscreencolor" => Some(Self::DmgFullscreenColor),
             "auxpowercolor" => Some(Self::AuxPowerColor),
+            "lastmembercolor" => Some(Self::LastMemberColor),
+            "squadtextcolor" => Some(Self::SquadTextColor),
             _ => None,
         }
     }
@@ -173,6 +179,8 @@ impl NumericProperty {
                 | Self::DmgHighColorRight
                 | Self::DmgFullscreenColor
                 | Self::AuxPowerColor
+                | Self::LastMemberColor
+                | Self::SquadTextColor
         )
     }
     pub(super) fn geometry(self) -> bool {
@@ -218,7 +226,7 @@ impl NumericProperty {
 }
 #[derive(Clone, Copy)]
 pub(super) struct PanelEffects {
-    pub(super) values: [[f32; 4]; 14],
+    pub(super) values: [[f32; 4]; 16],
 }
 impl PanelEffects {
     pub(super) fn new(settings: &Entry) -> Self {
@@ -242,6 +250,8 @@ impl PanelEffects {
                 [255., 0., 0., 0.],
                 [255., 0., 0., 0.],
                 [255., 0., 0., 255.],
+                [255., 220., 0., 0.],
+                [255., 220., 0., 160.],
             ],
         }
     }
@@ -297,7 +307,7 @@ pub(super) struct PostedEvent {
     pub(super) property: Option<String>,
 }
 pub(super) struct NumericHudEffects {
-    pub(super) panels: [PanelEffects; 9],
+    pub(super) panels: [PanelEffects; 10],
     /// The local player's m_bPoisoned as last reported, and as the indicator shows it
     /// (CHudPoisonDamageIndicator::m_bDamageIndicatorVisible).
     pub(super) poisoned: bool,
@@ -319,7 +329,7 @@ pub(super) struct NumericHudEffects {
 }
 impl NumericHudEffects {
     pub(super) fn new(settings: &Entry) -> Self {
-        let mut panels = [PanelEffects::new(settings); 9];
+        let mut panels = [PanelEffects::new(settings); 10];
         // CHudHintKeyDisplay starts invisible (SetAlpha(0)).
         panels[NumericPanel::HintKeyDisplay as usize].values[NumericProperty::Alpha as usize][0] =
             0.;

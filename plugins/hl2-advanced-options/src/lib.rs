@@ -18,7 +18,6 @@ pub const BLUR_TOKENS: &[&str] = &[
     "#gameui_disabled",
     "#gameui_enabled",
     "#GameUI_SettingAdvanced",
-    "#HL2RS_MotionBlurUltra",
 ];
 pub mod video_confirm;
 

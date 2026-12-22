@@ -5,7 +5,10 @@ use hl2_simulation::{
     selection::Selection,
 };
 use modkit_core::World;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 impl Gameplay {
     pub(crate) fn synthetic(world: World) -> Self {
         let scene = Scene::new(&world);
@@ -14,6 +17,7 @@ impl Gameplay {
             PreparedGameplay {
                 scene,
                 weapons: BTreeMap::new(),
+                precached_weapons: BTreeSet::new(),
                 npcs: Controller::new(None, Default::default()),
                 impacts: Default::default(),
                 player_damage: Default::default(),
@@ -23,11 +27,12 @@ impl Gameplay {
         )
     }
     pub(super) fn from_prepared(world: World, prepared: PreparedGameplay) -> Self {
-        Self {
+        let mut game = Self {
             scene: prepared.scene,
             world: Arc::new(world),
             inventory: Inventory::default(),
             weapons: prepared.weapons,
+            precached_weapons: prepared.precached_weapons,
             selection: Selection::new(),
             npcs: prepared.npcs,
             projectiles: Projectiles::default(),
@@ -37,6 +42,10 @@ impl Gameplay {
             impacts: prepared.impacts,
             primary: false,
             secondary: false,
+            use_held: false,
+            zoom_held: false,
+            god_mode: false,
+            buddha_mode: false,
             actions: vec![],
             queued_primary: false,
             queued_secondary: false,
@@ -56,6 +65,7 @@ impl Gameplay {
             skill: 2,
             skill_config: prepared.skill_config,
             ai: prepared.ai,
+            commander_presses: 0,
             player_impulse: glam::Vec3::ZERO,
             spawn_console: Default::default(),
             spawn_log: Vec::new(),
@@ -74,18 +84,30 @@ impl Gameplay {
             runtime_entities: Vec::new(),
             despawned_draws: Default::default(),
             world_copies: 0,
-            drawn_bodies: Default::default(),
+            pending_swaps: Default::default(),
+            drawn_looks: Default::default(),
+            drawn_models: Default::default(),
             body_swaps: 0,
             body_swap_failures: Vec::new(),
             launch_impacts: Vec::new(),
             prop_requests: Vec::new(),
+            pickup_requests: Vec::new(),
+            npc_requests: Vec::new(),
+            weapon_requests: Vec::new(),
+            weapon_load_failed: BTreeSet::new(),
             model_draws: Vec::new(),
-        }
+            surface_edits: Vec::new(),
+            brush_reshapes: Vec::new(),
+            exchange: Default::default(),
+        };
+        game.sync_pickup_blocked();
+        game
     }
 }
 pub(super) struct PreparedGameplay {
     pub scene: Scene,
     pub weapons: BTreeMap<String, hl2_simulation::gameplay::Weapon>,
+    pub precached_weapons: BTreeSet<String>,
     pub npcs: Controller,
     pub impacts: hl2_simulation::impacts::Impacts,
     pub player_damage: hl2_simulation::player_damage::PlayerDamage,

@@ -1,0 +1,10 @@
+{
+  "id": "ladder.metal",
+  "kind": "ladder",
+  "entities": ["ladder.metal.model"],
+  "segment": 128,
+  "standoff": 26,
+  "hatch": [52, 52],
+  "bottom_dismounts": [[56, 0, 0]],
+  "top_dismounts": [[26, 50, 0], [26, -50, 0], [76, 0, 0]]
+}

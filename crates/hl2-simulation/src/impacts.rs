@@ -1,4 +1,5 @@
 //! Shared owned impact selection and triangle-clipped marks. No GPU or file I/O in add.
+mod physics_sounds;
 use crate::{
     entities::Scene,
     physics::{Physics, RayHit},
@@ -27,46 +28,10 @@ fn receiver_gap(hit: &RayHit, world: &World, physics: &Physics, scale: f32) -> f
         0.
     }
 }
-fn receiver(
-    surfaces: &[Surface],
-    center: GVec3,
-    normal: GVec3,
-    gap: f32,
-) -> Option<(&Surface, GVec3)> {
-    if let Some(surface) = surfaces
-        .iter()
-        .find(|s| decals::touches(s, center, normal, 0.15))
-    {
-        return Some((surface, center));
-    }
-    if gap <= 0. {
-        return None;
-    }
-    let mut nearest = None;
-    let mut distance = gap;
-    for surface in surfaces.iter().filter(|s| !s.background) {
-        for triangle in surface.indices.as_chunks::<3>().0 {
-            let p = triangle.map(|i| surface.vertices[i as usize].position);
-            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
-            let facing = normal.dot(n);
-            if facing.abs() < 0.85 {
-                continue;
-            }
-            let offset = (p[0] - center).dot(n) / facing;
-            if offset.abs() >= distance {
-                continue;
-            }
-            let projected = center + normal * offset;
-            if decals::touches(surface, projected, normal, 0.15) {
-                nearest = Some((surface, projected));
-                distance = offset.abs();
-            }
-        }
-    }
-    nearest
-}
 struct Located<'a> {
     surfaces: std::borrow::Cow<'a, [Surface]>,
+    /// The surfaces are the static world's, which `Impacts::world_index` covers.
+    indexed: bool,
     center: GVec3,
     normal: GVec3,
     scale: f32,
@@ -104,6 +69,7 @@ pub struct StudioDecal {
     pub angle: f32,
 }
 mod npc;
+mod surface_index;
 pub use npc::RICOCHET_SOUND;
 /// The surface of a model that names none; most HL2 humans and Combine name this one.
 const FLESH: &str = "flesh";
@@ -148,8 +114,41 @@ pub struct Impacts {
     pub studio_requests: Vec<StudioDecal>,
     pub studio_created: usize,
     /// World decal -> its `$modelmaterial` (drawn on models instead).
-    model_materials: HashMap<String, String>,
+    pub(crate) model_materials: HashMap<String, String>,
+    /// The static world's triangles by box, so a mark tests only those it can reach.
+    world_index: Option<surface_index::SurfaceIndex>,
+    sky_index: Option<surface_index::SurfaceIndex>,
 }
+fn decal_materials() -> Vec<String> {
+    ["metal", "wood", "glass", "sand", "concrete"]
+        .into_iter()
+        .flat_map(|family| (1..=5).map(move |i| format!("decals/{family}/shot{i}")))
+        .chain([crate::weapon_bugbait::SPLAT_DECAL.to_string()])
+        .chain(crate::ai::manhack::body::CUT_DECALS.map(String::from))
+        .chain(
+            BLOOD_DECALS
+                .iter()
+                .chain(&YELLOW_BLOOD_DECALS)
+                .chain(&crate::projectiles::detonation::SCORCH_DECALS)
+                .chain(&crate::projectiles::detonation::SMALL_SCORCH_DECALS)
+                .chain(&FLESH_DECALS)
+                .copied()
+                .chain(
+                    [
+                        npc::METAL_DECALS,
+                        npc::CONCRETE_DECALS,
+                        npc::ALIEN_DECALS,
+                        npc::ANTLION_DECALS,
+                        npc::BLOODY_DECALS,
+                    ]
+                    .into_iter()
+                    .flatten(),
+                )
+                .map(String::from),
+        )
+        .collect()
+}
+
 /// The display brightness of the baked light at `point` (1 on a map without light data): the
 /// lighting half of GetColorForSurface.
 fn surface_light(world: &World, point: GVec3) -> f32 {
@@ -202,6 +201,12 @@ fn impact_effect(
 }
 
 impl Impacts {
+    /// Whether the 3D skybox of `world`, if it has one, can be searched for what hides the sun:
+    /// that of a map loaded without a sun is not.
+    pub fn finds_sky(&self, world: &World) -> bool {
+        world.background_camera.is_none() || self.sky_index.is_some()
+    }
+
     pub fn new(vfs: &Vfs, world: &World) -> Self {
         let mut properties = BTreeMap::new();
         if let Ok(Some(manifest)) = vfs.read("scripts/surfaceproperties_manifest.txt") {
@@ -232,6 +237,10 @@ impl Impacts {
                 .map(|s| s.surfaceprop.clone())
                 .chain(world.model_surfaceprops.values().cloned())
                 .collect(),
+            world_index: Some(surface_index::SurfaceIndex::new(&world.surfaces)),
+            sky_index: (world.background_camera.is_some()
+                && world.entities.iter().any(|e| e.class() == "env_sun"))
+            .then(|| surface_index::SurfaceIndex::layer(&world.surfaces, true)),
             ..Default::default()
         };
         for surface in world
@@ -250,31 +259,7 @@ impl Impacts {
                         .unwrap_or("default".into())
                 });
         }
-        let materials = ["metal", "wood", "glass", "sand", "concrete"]
-            .into_iter()
-            .flat_map(|family| (1..=5).map(move |i| format!("decals/{family}/shot{i}")))
-            .chain([crate::weapon_bugbait::SPLAT_DECAL.to_string()])
-            .chain(crate::ai::manhack::body::CUT_DECALS.map(String::from))
-            .chain(
-                BLOOD_DECALS
-                    .iter()
-                    .chain(&YELLOW_BLOOD_DECALS)
-                    .map(|m| m.to_string()),
-            )
-            .chain(FLESH_DECALS.map(String::from))
-            .chain(
-                [
-                    npc::METAL_DECALS,
-                    npc::CONCRETE_DECALS,
-                    npc::ALIEN_DECALS,
-                    npc::ANTLION_DECALS,
-                    npc::BLOODY_DECALS,
-                ]
-                .into_iter()
-                .flatten()
-                .map(String::from),
-            );
-        let mut materials: Vec<String> = materials.collect();
+        let mut materials = decal_materials();
         for material in materials.clone() {
             if let Some(model) = vfs
                 .material_value(&material, "$modelmaterial")
@@ -304,23 +289,30 @@ impl Impacts {
         self.surfaceprops
             .values()
             .map(String::as_str)
-            .chain([FLESH])
-            .chain(npc::SURFACES)
             .flat_map(|p| {
                 ["bulletimpact", "stepleft", "stepright"].map(|key| self.property(p, key))
             })
-            // PrecachePhysicsSounds covers every surface's step sounds: the player stands on
-            // props too.
-            .chain(self.vphysics_props.iter().flat_map(|p| {
-                [
-                    "impacthard",
-                    "impactsoft",
-                    "bulletimpact",
-                    "stepleft",
-                    "stepright",
-                ]
-                .map(|key| self.property(p, key))
-            }))
+            // PrecachePhysicsSounds covers every surface's step sounds (the player stands on
+            // props too) plus flesh/NPC hard and soft physics impacts.
+            .chain(
+                self.vphysics_props
+                    .iter()
+                    .map(String::as_str)
+                    .chain([FLESH])
+                    .chain(npc::SURFACES)
+                    .flat_map(|p| {
+                        [
+                            "impacthard",
+                            "impactsoft",
+                            "scraperough",
+                            "scrapesmooth",
+                            "bulletimpact",
+                            "stepleft",
+                            "stepright",
+                        ]
+                        .map(|key| self.property(p, key))
+                    }),
+            )
             .flatten()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
@@ -417,7 +409,11 @@ impl Impacts {
         let center = rotation.inverse() * (hit.position - origin) / scale;
         let normal = rotation.inverse() * hit.normal;
         let gap = receiver_gap(hit, world, physics, scale);
-        let Some((receiver, center)) = receiver(surfaces_ref, center, normal, gap) else {
+        let index = (self.world_index.as_ref()).filter(|index| {
+            posed.is_none() && std::ptr::eq(surfaces, &world.surfaces[..]) && index.covers(surfaces)
+        });
+        let located = surface_index::receiver(surfaces_ref, index, center, normal, gap);
+        let Some((receiver, center)) = located else {
             return Err(true);
         };
         let prop = self.hit_prop(hit, physics, &receiver.material);
@@ -427,6 +423,7 @@ impl Impacts {
         };
         Ok(Located {
             surfaces,
+            indexed: index.is_some(),
             center,
             normal,
             scale,
@@ -469,6 +466,39 @@ impl Impacts {
                 .unwrap_or('C'),
         }
     }
+    /// The surfaceprop of one side of a contact: authored body's own, else the face
+    /// under the contact point, or an NPC's model.
+    fn contact_surface(
+        &self,
+        surfaceprop: Option<&str>,
+        entity: Option<usize>,
+        outward: GVec3,
+        position: GVec3,
+        (world, physics, scene): (&World, &Physics, &Scene),
+    ) -> String {
+        if let Some(prop) = surfaceprop {
+            return prop.to_owned();
+        }
+        if entity
+            .and_then(|id| world.entities.get(id))
+            .is_some_and(|e| e.class().starts_with("npc_"))
+        {
+            let id = entity.unwrap_or(usize::MAX);
+            return npc::model_surface(id, world, physics)
+                .unwrap_or(FLESH)
+                .into();
+        }
+        let hit = RayHit {
+            entity: entity.unwrap_or(usize::MAX),
+            position,
+            normal: outward,
+            hitgroup: 0,
+            bone: None,
+        };
+        self.locate(&hit, world, physics, scene)
+            .map(|l| l.prop)
+            .unwrap_or_else(|_| "default".into())
+    }
     /// The surfaceprop of one side of a collision: the authored body's own, else the
     /// face under the contact (world, brush entities, unauthored props), or an NPC's model.
     fn collision_surface(
@@ -479,35 +509,18 @@ impl Impacts {
         physics: &Physics,
         scene: &Scene,
     ) -> String {
-        if let Some(prop) = &collision.surfaceprops[side] {
-            return prop.clone();
-        }
-        let entity = collision.entities[side];
-        if entity
-            .and_then(|id| world.entities.get(id))
-            .is_some_and(|e| e.class().starts_with("npc_"))
-        {
-            let id = entity.unwrap_or(usize::MAX);
-            return npc::model_surface(id, world, physics)
-                .unwrap_or(FLESH)
-                .into();
-        }
-        // The normal points from side 0 into side 1; step back out of this side.
         let outward = if side == 0 {
             collision.normal
         } else {
             -collision.normal
         };
-        let hit = RayHit {
-            entity: entity.unwrap_or(usize::MAX),
-            position: collision.position,
-            normal: outward,
-            hitgroup: 0,
-            bone: None,
-        };
-        self.locate(&hit, world, physics, scene)
-            .map(|l| l.prop)
-            .unwrap_or_else(|_| "default".into())
+        self.contact_surface(
+            collision.surfaceprops[side].as_deref(),
+            collision.entities[side],
+            outward,
+            collision.position,
+            (world, physics, scene),
+        )
     }
     /// The game material (surfacedata game.material) of one side of a collision.
     pub fn collision_game_material(
@@ -522,94 +535,6 @@ impl Impacts {
         self.property(&prop, "gamematerial")
             .and_then(|m| m.chars().next())
             .unwrap_or('C')
-    }
-    /// CBaseEntity::VPhysicsCollision -> PhysCollisionSound -> AddImpactSound ->
-    /// PlayImpactSounds for this step's collision events. CWorld's VPhysicsCollision is
-    /// empty, so only non-world sides sound; 'X' (nodraw/sky) materials are silent;
-    /// at least 70 u/s and 0.05 s since the pair last touched; volume (speed/320)^2;
-    /// one list slot per surfaceprop (all merged past four), loudest origin kept.
-    pub fn physics_collision_sounds(&self, physics: &Physics, world: &World, scene: &mut Scene) {
-        struct Slot {
-            prop: String,
-            hit: String,
-            volume: f32,
-            speed: f32,
-            origin: GVec3,
-        }
-        let mut list: Vec<Slot> = Vec::new();
-        for collision in &physics.collisions {
-            if collision.delta_time < 0.05 || collision.speed < 70. {
-                continue;
-            }
-            let sides = [0, 1].map(|side| {
-                (collision.entities[side].is_some() || collision.surfaceprops[side].is_some())
-                    .then(|| self.collision_surface(collision, side, world, physics, scene))
-            });
-            let surface = |side: usize| {
-                sides[side].clone().unwrap_or_else(|| {
-                    self.collision_surface(collision, side, world, physics, scene)
-                })
-            };
-            for (side, prop) in sides.iter().enumerate() {
-                let Some(prop) = prop else {
-                    continue;
-                };
-                let hit = surface(1 - side);
-                let silent = |name: &str| {
-                    world
-                        .surface_materials
-                        .get(name)
-                        .is_some_and(|m| m.game_material == Some('X'))
-                };
-                if silent(prop) || silent(&hit) {
-                    continue;
-                }
-                let volume = (collision.speed / 320.).powi(2).min(1.);
-                let speed = collision.speed + 1e-4;
-                let origin = collision.origins[side];
-                if let Some(slot) = list.iter_mut().rev().find(|s| s.prop == *prop) {
-                    if volume > slot.volume {
-                        slot.origin = origin;
-                        slot.hit = hit;
-                    }
-                    slot.volume += volume;
-                    slot.speed = slot.speed.max(speed);
-                } else if list.len() > 4 {
-                    let slot = list.last_mut().expect("non-empty");
-                    if volume > slot.volume {
-                        slot.origin = origin;
-                        slot.hit = hit;
-                    }
-                    slot.volume += volume;
-                    slot.speed = slot.speed.max(speed);
-                } else {
-                    list.push(Slot {
-                        prop: prop.clone(),
-                        hit,
-                        volume,
-                        speed,
-                        origin,
-                    });
-                }
-            }
-        }
-        for slot in list.into_iter().rev() {
-            let Some(surface) = world.surface_materials.get(&slot.prop) else {
-                continue;
-            };
-            let Some(name) = source_assets::surfaceprops::impact_sound(
-                surface,
-                world.surface_materials.get(&slot.hit),
-                slot.speed,
-            ) else {
-                continue;
-            };
-            scene.sounds.push(crate::sounds::SoundRequest {
-                origin: Some(slot.origin),
-                volume: Some(slot.volume.min(1.)),
-                ..name.into()
-            });
-        }
     }
     pub fn add(&mut self, hit: RayHit, world: &World, physics: &Physics, scene: &mut Scene) {
         self.add_along(hit, None, world, physics, scene);
@@ -642,7 +567,9 @@ impl Impacts {
             self.add_on_npc(&hit, direction, world, physics, scene);
             return;
         }
-        let Some(prop) = self.hit_surfaceprop(&hit, world, physics, scene) else {
+        // One surface search per shot: it names the surfaceprop and places the decal.
+        let located = self.locate(&hit, world, physics, scene);
+        let Some(prop) = self.located_prop(&located, &hit, physics) else {
             return;
         };
         // Bullets and the player's crowbar alike (SDK PlayImpactSound).
@@ -670,10 +597,13 @@ impl Impacts {
         };
         let material = format!("decals/{family}/shot{}", self.created % 5 + 1);
         // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
-        let hit = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
-            .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d))
-            .unwrap_or(hit);
-        self.add_decal(hit, &material, world, physics, scene);
+        let moved = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
+            .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d));
+        match (moved, located) {
+            (Some(moved), _) => self.add_decal(moved, &material, world, physics, scene),
+            (None, Ok(located)) => self.place_decal(&hit, &material, world, located),
+            (None, Err(unclippable)) => self.unclippable += usize::from(unclippable),
+        }
     }
     /// A trace reports its collision model's surfaceprop: a VPhysics prop's .phy solid (the gas
     /// can's "metal") or a static prop's hull, else the receiving texture's.
@@ -687,23 +617,22 @@ impl Impacts {
             .unwrap_or("default")
             .to_owned()
     }
-    /// Surfaceprop of the surface a trace hit, None (counted) when it cannot be located.
-    fn hit_surfaceprop(
+    /// The surfaceprop of a located hit; None (counted) when it could not be located.
+    fn located_prop(
         &mut self,
+        located: &Result<Located, bool>,
         hit: &RayHit,
-        world: &World,
         physics: &Physics,
-        scene: &Scene,
     ) -> Option<String> {
-        match self.locate(hit, world, physics, scene) {
-            Ok(located) => Some(located.prop),
+        match located {
+            Ok(located) => Some(located.prop.clone()),
             // A static prop's hull names its surface even where its drawn mesh is out of
             // reach: the sound and particles play, and add_decal counts the decal it cannot
             // place.
             Err(unclippable) => match physics.static_surfaceprop(hit) {
                 Some(prop) => Some(prop.to_owned()),
                 None => {
-                    self.unclippable += usize::from(unclippable);
+                    self.unclippable += usize::from(*unclippable);
                     None
                 }
             },
@@ -766,29 +695,47 @@ impl Impacts {
         physics: &Physics,
         scene: &Scene,
     ) {
+        self.add_decal_along(hit, -hit.normal, material, (world, physics, scene));
+    }
+    /// Variant of [`Self::add_decal`] preserving the trace `direction` for static-prop
+    /// mesh snapping and studio-style projection across curved/sloped facets.
+    pub fn add_decal_along(
+        &mut self,
+        hit: RayHit,
+        direction: GVec3,
+        material: &str,
+        (world, physics, scene): (&World, &Physics, &Scene),
+    ) {
         if world
             .entities
             .get(hit.entity)
             .is_some_and(|e| e.class().starts_with("npc_"))
         {
-            self.add_studio_decal(&hit, material, None);
+            self.add_studio_decal(&hit, material, Some(direction));
             return;
         }
-        let located = match self.locate(&hit, world, physics, scene) {
-            Ok(located) => located,
-            Err(unclippable) => {
-                self.unclippable += usize::from(unclippable);
+        if let Some(prop_index) = physics.static_prop_index(&hit) {
+            if self.add_static_prop_decal(prop_index, &hit, direction, material, world) {
                 return;
             }
-        };
+        }
+        match self.locate(&hit, world, physics, scene) {
+            Ok(located) => self.place_decal(&hit, material, world, located),
+            Err(unclippable) => self.unclippable += usize::from(unclippable),
+        }
+    }
+    /// A decal of `material` on the surfaces [`Self::locate`] found for `hit`.
+    fn place_decal(&mut self, hit: &RayHit, material: &str, world: &World, located: Located) {
         let Located {
             surfaces,
+            indexed,
             center,
             normal,
             scale,
             ..
         } = located;
         let surfaces = &surfaces[..];
+        let index = self.world_index.as_ref().filter(|_| indexed);
         let Some(texture) = self.textures.get(material) else {
             return;
         };
@@ -797,7 +744,7 @@ impl Impacts {
         // (DecalBaseTimesLightmapAlphaBlend): sample it at the hit; the leaf ambient
         // cube stands in where the surface has no lightmap (models).
         let tint = if texture.translucent {
-            lightmap_light(world, surfaces, center, normal)
+            surface_index::lightmap_light(world, surfaces, index, center, normal)
                 .or_else(|| {
                     world.lighting.as_ref().map(|lighting| {
                         let n = normal.normalize_or_zero();
@@ -810,10 +757,10 @@ impl Impacts {
         } else {
             [1.; 3]
         };
-        let vertices = decals::project(
+        let vertices = surface_index::project(
             surfaces,
-            center,
-            normal,
+            index,
+            (center, normal),
             f32::from(texture.image.width) * factor * 0.5 / scale,
             (self.created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU),
         );
@@ -842,17 +789,18 @@ impl Impacts {
 fn load_decal(vfs: &Vfs, material: &str) -> anyhow::Result<Texture> {
     use anyhow::Context;
     let value = |m: &str, key: &str| vfs.material_value(m, key).ok().flatten();
-    let scale = value(material, "$decalscale")
-        .and_then(|s| s.trim().parse::<f32>().ok())
-        .unwrap_or(0.1);
+    let decal_scale = |m: &str| value(m, "$decalscale").and_then(|s| s.trim().parse::<f32>().ok());
     let Some(atlas) = value(material, "$Material") else {
         let sprite = crate::projectile_visuals::load_sprite(vfs, material)?;
         return Ok(Texture {
             image: sprite.image,
-            scale,
+            scale: decal_scale(material).unwrap_or(1.),
             translucent: alpha_blended(vfs, material),
         });
     };
+    let scale = decal_scale(material)
+        .or_else(|| decal_scale(&atlas))
+        .unwrap_or(1.);
     let pair = |key: &str| -> anyhow::Result<[usize; 2]> {
         let text = value(material, key).with_context(|| format!("subrect {key} missing"))?;
         let v: Vec<usize> = text
@@ -936,65 +884,6 @@ fn material_shader(vfs: &Vfs, material: &str) -> Option<String> {
         material = root.get("include")?.text()?.to_owned();
     }
     None
-}
-/// Baked light (linear) at `point` on the lightmapped face of `surfaces` it lies on.
-fn lightmap_light(
-    world: &World,
-    surfaces: &[Surface],
-    point: GVec3,
-    normal: GVec3,
-) -> Option<GVec3> {
-    let normal = normal.normalize_or_zero();
-    for surface in surfaces.iter().filter(|s| !s.background) {
-        let Some(lightmap) = surface.lightmap.and_then(|i| world.lightmaps.get(i)) else {
-            continue;
-        };
-        for tri in surface.indices.as_chunks::<3>().0 {
-            let v = [0, 1, 2].map(|k| &surface.vertices[tri[k] as usize]);
-            let (a, b, c) = (v[0].position, v[1].position, v[2].position);
-            let n = (b - a).cross(c - a);
-            if n.length_squared() < 1e-8
-                || n.normalize().dot(normal).abs() < 0.85
-                || (point - a).dot(n.normalize()).abs() > 1.
-            {
-                continue;
-            }
-            // Barycentric coordinates of the point projected onto the triangle.
-            let (e0, e1, e2) = (b - a, c - a, point - a);
-            let (d00, d01, d11) = (e0.dot(e0), e0.dot(e1), e1.dot(e1));
-            let (d20, d21) = (e2.dot(e0), e2.dot(e1));
-            let denom = d00 * d11 - d01 * d01;
-            if denom.abs() < 1e-8 {
-                continue;
-            }
-            let w1 = (d11 * d20 - d01 * d21) / denom;
-            let w2 = (d00 * d21 - d01 * d20) / denom;
-            let w0 = 1. - w1 - w2;
-            if w0 < -0.01 || w1 < -0.01 || w2 < -0.01 {
-                continue;
-            }
-            let uv = v[0].light_uv * w0 + v[1].light_uv * w1 + v[2].light_uv * w2;
-            let x =
-                ((uv.x * f32::from(lightmap.width)) as usize).min(usize::from(lightmap.width) - 1);
-            let y = ((uv.y * f32::from(lightmap.height)) as usize)
-                .min(usize::from(lightmap.height) - 1);
-            let texel = (y * usize::from(lightmap.width) + x) * 4;
-            let rgb = lightmap.rgba.get(texel..texel + 3)?;
-            return Some(GVec3::new(half(rgb[0]), half(rgb[1]), half(rgb[2])));
-        }
-    }
-    None
-}
-/// IEEE half-float bits to f32.
-fn half(bits: u16) -> f32 {
-    let sign = if bits & 0x8000 != 0 { -1. } else { 1. };
-    let exponent = i32::from((bits >> 10) & 0x1f);
-    let mantissa = f32::from(bits & 0x3ff);
-    sign * match exponent {
-        0 => mantissa * 2f32.powi(-24),
-        31 => f32::INFINITY,
-        e => (1. + mantissa / 1024.) * 2f32.powi(e - 15),
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -1139,10 +1028,9 @@ mod tests {
         assert_eq!(physics.static_surfaceprop(&hit), Some("wood_crate"));
         let scene = Scene::new(&world);
         let mut impacts = Impacts::default();
+        let located = impacts.locate(&hit, &world, &physics, &scene);
         assert_eq!(
-            impacts
-                .hit_surfaceprop(&hit, &world, &physics, &scene)
-                .as_deref(),
+            impacts.located_prop(&located, &hit, &physics).as_deref(),
             Some("wood_crate")
         );
         assert_eq!(impacts.unclippable, 0);
@@ -1166,12 +1054,22 @@ mod tests {
             v.position.z = -1.;
         }
         world.surfaces.insert(0, far);
-        let (surface, center) = receiver(&world.surfaces, GVec3::Z, GVec3::Z, 1.5).unwrap();
+        let (surface, center) =
+            surface_index::receiver(&world.surfaces, None, GVec3::Z, GVec3::Z, 1.5).unwrap();
         assert_eq!(surface.vertices[0].position.z, 0.);
         assert_eq!(center, GVec3::ZERO);
-        assert!(receiver(&world.surfaces, GVec3::Z * 2., GVec3::Z, 1.5).is_none());
-        assert!(receiver(&world.surfaces, GVec3::new(100., 0., 1.), GVec3::Z, 1.5).is_none());
-        assert!(receiver(&world.surfaces, GVec3::Z, GVec3::Z, 0.).is_none());
+        assert!(
+            surface_index::receiver(&world.surfaces, None, GVec3::Z * 2., GVec3::Z, 1.5).is_none()
+        );
+        assert!(surface_index::receiver(
+            &world.surfaces,
+            None,
+            GVec3::new(100., 0., 1.),
+            GVec3::Z,
+            1.5
+        )
+        .is_none());
+        assert!(surface_index::receiver(&world.surfaces, None, GVec3::Z, GVec3::Z, 0.).is_none());
     }
     #[test]
     #[ignore = "requires owned installed HL2"]
@@ -1183,13 +1081,15 @@ mod tests {
             .world("d1_trainstation_02")
             .unwrap();
         let mut impacts = Impacts::new(&vfs, &world);
-        // 20 bullet decals (no sand set) and the translucent bug bait splash.
-        // 21 world decals + Impact.Flesh's 5 subrects and their 5 $modelmaterials +
-        // decals/beersplashmodel (studio decals) + the Blood/YellowBlood groups' 12
-        // subrects and their 12 $modelmaterials (TraceBleed).
-        // Counted on the owned install (session 52): the list above came to 96 by then, and the
-        // ManhackCut group adds its 3 subrects and their 3 $modelmaterials.
-        assert_eq!(impacts.textures.len(), 102, "{:?}", impacts.errors);
+        // 20 bullet decals, bug bait splash, Flesh(5+5), beersplashmodel, Blood/YellowBlood(12+12),
+        // ManhackCut(3+3), Scorch(2+2), SmallScorch(3+3) = 112 decals.
+        assert_eq!(impacts.textures.len(), 112, "{:?}", impacts.errors);
+        let scorch = &impacts.textures["decals/scorch1_subrect"];
+        assert!((f32::from(scorch.image.width) * scorch.scale - 128.0).abs() < 1e-3);
+        assert!(scorch.translucent);
+        let smscorch = &impacts.textures["decals/smscorch1_subrect"];
+        assert!((f32::from(smscorch.image.width) * smscorch.scale - 32.0).abs() < 1e-3);
+        assert!(smscorch.translucent);
         assert!(impacts.textures.contains_key("decals/manhackcut3_subrect"));
         assert!(impacts.textures.contains_key("decals/blood1_subrect"));
         assert!(impacts.textures.contains_key("decals/yblood6_subrect"));
@@ -1264,5 +1164,191 @@ mod tests {
         impacts.add(hit, &world, &physics, &mut scene);
         assert_eq!(impacts.created, 1);
         assert_eq!(impacts.marks[0].entity, hit.entity);
+    }
+
+    #[test]
+    fn static_prop_scorch_uses_modelmaterial_and_tags_collider() {
+        let mut world = flat_world();
+        world.model_assets.insert(
+            "slide.mdl#0".into(),
+            vec![Surface {
+                background: false,
+                material: "metal".into(),
+                vertices: [
+                    GVec3::new(0., -32., 0.),
+                    GVec3::new(0., -32., 64.),
+                    GVec3::new(32., 32., 64.),
+                    GVec3::new(32., 32., 0.),
+                ]
+                .into_iter()
+                .map(|position| modkit_core::Vertex {
+                    position,
+                    uv: Default::default(),
+                    color: [255; 4],
+                    light_uv: Default::default(),
+                    skin: None,
+                    normal: GVec3::new(-0.8944, 0.4472, 0.),
+                })
+                .collect(),
+                indices: vec![0, 1, 2, 0, 2, 3],
+                lightmap: None,
+                flex_source: None,
+            }],
+        );
+        world.model_instances.push(modkit_core::ModelInstance {
+            background: false,
+            model: "slide.mdl".into(),
+            origin: GVec3::ZERO,
+            angles: GVec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "static_prop".into(),
+            solid: true,
+            solid_mode: Some(0),
+            entity: None,
+        });
+        let physics = Physics::new(&world);
+        let hit = physics
+            .impact_ray(GVec3::new(-20., 0., 32.), GVec3::X, 60.)
+            .expect("static prop collider hit");
+        assert_eq!(physics.static_prop_index(&hit), Some(0));
+
+        let mut impacts = Impacts::default();
+        impacts.textures.insert(
+            "decals/scorch1_subrect".into(),
+            Texture {
+                image: Arc::new(source_assets::vtf::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: vec![255; 64 * 64 * 4],
+                    format: 0,
+                    translucent: false,
+                }),
+                scale: 1.,
+                translucent: false,
+            },
+        );
+        impacts.textures.insert(
+            "decals/scorch1model".into(),
+            Texture {
+                image: Arc::new(source_assets::vtf::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: vec![255; 64 * 64 * 4],
+                    format: 0,
+                    translucent: false,
+                }),
+                scale: 1.,
+                translucent: false,
+            },
+        );
+        impacts.model_materials.insert(
+            "decals/scorch1_subrect".into(),
+            "decals/scorch1model".into(),
+        );
+
+        let scene = Scene::new(&world);
+        impacts.add_decal_along(
+            hit,
+            GVec3::X,
+            "decals/scorch1_subrect",
+            (&world, &physics, &scene),
+        );
+        assert_eq!(impacts.created, 1);
+        assert_eq!(impacts.marks[0].entity, usize::MAX);
+        assert_eq!(impacts.marks[0].material, "decals/scorch1model");
+        assert!(!impacts.marks[0].vertices.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires owned installed HL2"]
+    fn owned_trainstation_02_slide_receives_explosion_scorch() {
+        let mut vfs = Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
+        let data = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
+        let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+        vfs.mount_pak(bsp.lump(40)).unwrap();
+        let mut world = bsp.world("d1_trainstation_02").unwrap();
+        source_assets::models::append_models(&mut world, &vfs);
+        let slide = world
+            .model_instances
+            .iter()
+            .position(|i| {
+                i.kind == "static_prop" && i.model.to_lowercase().contains("playgroundslide")
+            })
+            .expect("playgroundslide static prop");
+        let inst = &world.model_instances[slide];
+        let rot = crate::physics::angles(inst.angles);
+        let to_world = |p: GVec3| inst.origin + rot * (p * inst.scale);
+        let surface = &world.model_assets[&inst.asset_key()][0];
+        let (face_center, face_normal) = surface
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|tri| {
+                let [a, b, c] =
+                    [0, 1, 2].map(|i| to_world(surface.vertices[tri[i] as usize].position));
+                let vn = rot * surface.vertices[tri[0] as usize].normal;
+                (vn.z > 0.3 && (a - b).length_squared() > 4.)
+                    .then(|| ((a + b + c) / 3., vn.normalize()))
+            })
+            .max_by(|a, b| a.0.z.total_cmp(&b.0.z))
+            .expect("upper sloped triangle on slide");
+        let physics = Physics::new(&world);
+        let dir = -face_normal;
+        let start = face_center + face_normal * 40.;
+        let hit = physics.impact_ray(start, dir, 120.).unwrap_or_else(|| {
+            panic!(
+                "hit playground slide: start={start:?} dir={dir:?} has_phy={}",
+                world.model_physics.contains_key(&inst.asset_key())
+            )
+        });
+        assert_eq!(physics.static_prop_index(&hit), Some(slide));
+        let mut impacts = Impacts::new(&vfs, &world);
+        let scene = Scene::new(&world);
+        impacts.add_decal_along(
+            hit,
+            dir,
+            "decals/scorch1_subrect",
+            (&world, &physics, &scene),
+        );
+        assert_eq!(impacts.created, 1);
+        assert!(!impacts.marks.is_empty());
+        assert!(!impacts.marks[0].vertices.is_empty());
+        if let Some(carousel) = world.model_instances.iter().position(|i| {
+            i.kind == "static_prop" && i.model.to_lowercase().contains("merry")
+                || i.kind == "static_prop" && i.model.to_lowercase().contains("carousel")
+        }) {
+            let cinst = &world.model_instances[carousel];
+            let crot = crate::physics::angles(cinst.angles);
+            let cworld = |p: GVec3| cinst.origin + crot * (p * cinst.scale);
+            let csurf = &world.model_assets[&cinst.asset_key()][0];
+            let (cc, cn) = csurf
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter_map(|tri| {
+                    let [a, b, c] =
+                        [0, 1, 2].map(|i| cworld(csurf.vertices[tri[i] as usize].position));
+                    let vn = (crot * csurf.vertices[tri[0] as usize].normal).normalize_or_zero();
+                    (vn.length_squared() > 0.5 && (a - b).length_squared() > 4.)
+                        .then(|| ((a + b + c) / 3., vn))
+                })
+                .max_by(|a, b| a.0.z.total_cmp(&b.0.z))
+                .expect("triangle on carousel");
+            if let Some(chit) = physics.impact_ray(cc + cn * 40., -cn, 120.) {
+                if physics.static_prop_index(&chit) == Some(carousel) {
+                    impacts.add_decal_along(
+                        chit,
+                        -cn,
+                        "decals/scorch1_subrect",
+                        (&world, &physics, &scene),
+                    );
+                    assert_eq!(impacts.created, 2);
+                }
+            }
+        }
     }
 }

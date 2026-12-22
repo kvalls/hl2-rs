@@ -85,41 +85,47 @@ struct Node {
     speed: f32,
 }
 
-/// A cancelled moving goal leaves its speed on the actor: the AI cancels and re-requests in
-/// the same tick when it re-paths, and the motor's velocity outlives the path (only MoveStop,
-/// at arrival or a failure, zeroes it).
+#[derive(Clone, Copy, Default)]
+pub(super) struct MotorState {
+    pub speed: f32,
+    /// Heading of the last successful ground step, independent of the actor's aim.
+    pub heading: Vec2,
+}
+
+/// The motor's velocity outlives an immediate replan.
 pub(super) fn carry(actor: Option<&mut Actor>, goal: &Goal, clock: f64) {
     if let Some(actor) = actor.filter(|_| goal.state == super::GoalState::Moving) {
-        actor.carried = Some((goal.speed, clock));
+        actor.carried = Some((goal.motor, clock));
     }
 }
 
-/// A new goal's starting speed: the one it replaces if that is moving, else a speed carried
-/// from a goal cancelled on this clock, else at rest.
-pub(super) fn starting_speed(
+/// Resume an active or immediately cancelled move. New moves start at rest.
+pub(super) fn starting_motion(
     previous: Option<&Goal>,
     actor: Option<&mut Actor>,
     clock: f64,
-) -> f32 {
+) -> MotorState {
     if let Some(goal) = previous.filter(|g| g.state == super::GoalState::Moving) {
-        return goal.speed;
+        return goal.motor;
     }
     actor
         .and_then(|a| a.carried.take())
         .filter(|&(_, at)| at == clock)
-        .map_or(0., |(speed, _)| speed)
+        .map(|(motion, _)| motion)
+        .unwrap_or_default()
 }
 
 /// The share of this tick's full-speed root-motion travel the motor allows; updates the goal's
-/// speed. 1 for an actor without the blended motor.
+/// speed. Full speed is the directional ground speed (`tracks::ground_ratio`).
 pub(super) fn throttle(
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
     dt: f32,
 ) -> Result<f32, GoalBlockReason> {
+    let ratio = super::tracks::ground_ratio(actor, goal, track);
     let Some(rule) = actor.accel else {
-        return Ok(1.);
+        return Ok(ratio);
     };
     let duration = track
         .duration()
@@ -129,23 +135,32 @@ pub(super) fn throttle(
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?
         .position
         .x;
-    let ideal = cycle * actor.scale * actor.playback_rate / duration;
+    let forward = cycle * actor.scale * actor.playback_rate / duration;
+    let ideal = forward * ratio;
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
         return Ok(1.);
     }
-    let yaw = goal.yaw.to_radians();
+    // While steering around another actor (`steer`), keep velocity aligned with the path leg so
+    // a 90-degree sidestep does not zero `nodes[0].speed` every tick.
+    let heading = if goal.steer.is_some() {
+        goal.route.feet.get(goal.next).map_or(Vec2::ZERO, |&w| {
+            (w - goal.feet).truncate().normalize_or_zero()
+        })
+    } else {
+        goal.motor.heading
+    };
     let plan = Plan {
         feet: goal.feet,
-        heading: Vec2::new(yaw.cos(), yaw.sin()) * if goal.speed > 0. { 1. } else { 0. },
-        speed: goal.speed,
+        heading: heading * if goal.motor.speed > 0. { 1. } else { 0. },
+        speed: goal.motor.speed,
         waypoints: goal.route.feet.get(goal.next..).unwrap_or(&[]),
         ideal,
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
     };
     let (distance, speed) = step(&plan, dt);
-    goal.speed = speed;
-    Ok((distance / (ideal * dt)).clamp(0., 1.))
+    goal.motor.speed = speed;
+    Ok((distance / (forward * dt)).clamp(0., ratio.max(1.)))
 }
 
 /// This tick's distance along the path and the speed at its end.

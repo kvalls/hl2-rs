@@ -18,11 +18,21 @@ pub struct SoundActor {
     pub entity: Option<usize>,
 }
 
-/// ambient_generic sound control (SDK CAmbientGeneric InputPlaySound/InputStopSound).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// ambient_generic sound control (SDK CAmbientGeneric inputs and RampThink).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AmbientControl {
-    /// Stop the entity's current sound and start it again.
-    Play(usize),
+    /// Stop the entity's current sound and start it again with initial volume (0..=1) and pitch.
+    Play {
+        id: usize,
+        volume: f32,
+        pitch: f32,
+    },
+    /// Update a playing ambient_generic sound's live volume (0..=1) and pitch.
+    Change {
+        id: usize,
+        volume: f32,
+        pitch: f32,
+    },
     Stop(usize),
 }
 
@@ -34,7 +44,10 @@ pub struct SoundRequest {
     pub ambient: Option<AmbientControl>,
     /// Emit volume (EmitSound_t m_flVolume); None uses the script volume.
     pub volume: Option<f32>,
-    /// World position for distance gain with the script soundlevel; None is unspatialized.
+    /// Explicit EmitSound channel and sound level override the script defaults.
+    pub channel: Option<i32>,
+    pub soundlevel: Option<f32>,
+    /// World position for distance gain. None is unspatialized.
     pub origin: Option<glam::Vec3>,
     /// UI sounds bypass simulation pausing so menu events play while paused.
     pub ui: bool,
@@ -189,6 +202,16 @@ pub fn weapon_emitter(class: &str) -> u64 {
     (2 << 40) | (hash & 0xff_ffff_ffff)
 }
 
+pub fn message_cue(entity: &modkit_core::Entity) -> Option<&str> {
+    if entity.class() != "env_message" {
+        return None;
+    }
+    entity
+        .get("messagesound")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 impl SoundRequest {
     /// A UI cue (menus, dialogs): plays while the simulation is paused.
     pub fn ui(name: impl Into<String>) -> Self {
@@ -222,6 +245,8 @@ impl From<String> for SoundRequest {
             actor: None,
             ambient: None,
             volume: None,
+            channel: None,
+            soundlevel: None,
             origin: None,
             ui: false,
             emitter: None,
@@ -328,6 +353,8 @@ pub struct ScriptParams {
     /// Interval bounds (low, high) that each emission draws from.
     pub volume_range: (f32, f32),
     pub pitch_range: (f32, f32),
+    /// The script's `channel` (SDK soundflags.h `CHAN_*`; `CHAN_AUTO` 0 when unset).
+    pub channel: i32,
 }
 impl Default for ScriptParams {
     fn default() -> Self {
@@ -337,8 +364,26 @@ impl Default for ScriptParams {
             soundlevel: 75.,
             volume_range: (1., 1.),
             pitch_range: (100., 100.),
+            channel: 0,
         }
     }
+}
+/// A script `channel`: an SDK soundflags.h name (`CHAN_WEAPON`) or a number.
+fn channel_value(text: &str) -> Option<i32> {
+    const NAMES: [&str; 8] = [
+        "CHAN_AUTO",
+        "CHAN_WEAPON",
+        "CHAN_VOICE",
+        "CHAN_ITEM",
+        "CHAN_BODY",
+        "CHAN_STREAM",
+        "CHAN_STATIC",
+        "CHAN_VOICE2",
+    ];
+    let text = text.trim();
+    (NAMES.iter().position(|n| n.eq_ignore_ascii_case(text)))
+        .map(|i| i as i32)
+        .or_else(|| text.parse().ok())
 }
 fn interval_bounds(text: &str) -> Option<(f32, f32)> {
     let values = text
@@ -388,11 +433,7 @@ fn attenuation_soundlevel(text: &str) -> Option<f32> {
         "ATTN_GUNFIRE" => 0.27,
         other => interval(other)?,
     };
-    Some(if attenuation == 0. {
-        0.
-    } else {
-        (50. + 20. / attenuation).trunc()
-    })
+    Some(spatial::level_from_attenuation(attenuation))
 }
 fn script_params(entry: &source_assets::keyvalues::Entry) -> ScriptParams {
     let mut params = ScriptParams::default();
@@ -425,15 +466,20 @@ fn script_params(entry: &source_assets::keyvalues::Entry) -> ScriptParams {
             "attenuation" => {
                 params.soundlevel = attenuation_soundlevel(text).unwrap_or(params.soundlevel)
             }
+            "channel" => params.channel = channel_value(text).unwrap_or(params.channel),
             _ => {}
         }
     }
     params
 }
 
+pub mod dsp;
 mod library_state;
+pub mod mixers;
+pub mod spatial;
 mod wav;
 pub use library_state::Library;
+pub use wav::decode_pcm;
 use wav::playback_bytes;
 pub use wav::AudioSummary;
 #[cfg(test)]
@@ -732,6 +778,7 @@ pub fn wav_samples(data: &[u8]) -> Result<(u16, u32, Vec<f32>)> {
 
 /// Decode bounded owned audio into backend-independent WAV bytes and metadata.
 pub fn decode(path: &str, encoded: Vec<u8>) -> Result<(Vec<u8>, AudioSummary)> {
+    let loops = wav::loop_marker(&encoded);
     let (data, codec) = playback_bytes(path, encoded)?;
     let wav = hound::WavReader::new(Cursor::new(&data))?;
     let spec = wav.spec();
@@ -741,23 +788,25 @@ pub fn decode(path: &str, encoded: Vec<u8>) -> Result<(Vec<u8>, AudioSummary)> {
         sample_rate: spec.sample_rate,
         frames: wav.duration(),
         seconds: f64::from(wav.duration()) / f64::from(spec.sample_rate),
+        loops,
     };
     Ok((data, summary))
 }
 
-/// The retained viewmodel event cursor, independent of rendering frame rate.
+/// Retained cursor advancing over the active viewmodel clip without duplicating frame events.
 #[derive(Default)]
-pub struct WeaponAnimationSounds {
+pub struct ViewmodelEventCursor {
     previous: Option<(String, String, f64, f32)>,
 }
-impl WeaponAnimationSounds {
-    pub fn events(
+impl ViewmodelEventCursor {
+    pub fn collect<T>(
         &mut self,
         world: &modkit_core::World,
         inventory: &crate::gameplay::Inventory,
         weapons: &BTreeMap<String, crate::gameplay::Weapon>,
         time: f64,
-    ) -> Vec<modkit_core::animation::ClipEvent> {
+        mut map: impl FnMut(&modkit_core::animation::ClipEvent) -> Option<T>,
+    ) -> Vec<T> {
         let Some(weapon) = weapons.get(&inventory.active) else {
             return vec![];
         };
@@ -781,10 +830,7 @@ impl WeaponAnimationSounds {
         let events = clip
             .events_between(previous, elapsed)
             .into_iter()
-            .filter(|event| {
-                (event.id == 5004 || event.name == "AE_CL_PLAYSOUND") && !event.options.is_empty()
-            })
-            .cloned()
+            .filter_map(&mut map)
             .collect();
         self.previous = Some((
             inventory.active.clone(),
@@ -793,6 +839,27 @@ impl WeaponAnimationSounds {
             elapsed,
         ));
         events
+    }
+}
+
+/// The retained viewmodel event cursor, independent of rendering frame rate.
+#[derive(Default)]
+pub struct WeaponAnimationSounds {
+    cursor: ViewmodelEventCursor,
+}
+impl WeaponAnimationSounds {
+    pub fn events(
+        &mut self,
+        world: &modkit_core::World,
+        inventory: &crate::gameplay::Inventory,
+        weapons: &BTreeMap<String, crate::gameplay::Weapon>,
+        time: f64,
+    ) -> Vec<modkit_core::animation::ClipEvent> {
+        self.cursor
+            .collect(world, inventory, weapons, time, |event| {
+                ((event.id == 5004 || event.name == "AE_CL_PLAYSOUND") && !event.options.is_empty())
+                    .then(|| event.clone())
+            })
     }
 }
 
@@ -1442,8 +1509,8 @@ mod tests {
     #[test]
     fn script_params_read_names_intervals_and_attenuation() {
         let entries = source_assets::keyvalues::parse(
-            r#"a { volume VOL_NORM pitch "95,105" soundlevel SNDLVL_75dB wave x.wav }
-               b { volume 0.32 pitch PITCH_HIGH attenuation ATTN_STATIC wave y.wav }
+            r#"a { volume VOL_NORM pitch "95,105" soundlevel SNDLVL_75dB channel CHAN_WEAPON wave x.wav }
+               b { volume 0.32 pitch PITCH_HIGH attenuation ATTN_STATIC channel 6 wave y.wav }
                c { soundlevel SNDLVL_NONE wave z.wav }"#,
         )
         .unwrap();
@@ -1456,6 +1523,7 @@ mod tests {
                 soundlevel: 75.,
                 volume_range: (1., 1.),
                 pitch_range: (95., 105.),
+                channel: 1,
             }
         );
         assert_eq!(
@@ -1466,9 +1534,11 @@ mod tests {
                 soundlevel: 66.,
                 volume_range: (0.32, 0.32),
                 pitch_range: (120., 120.),
+                channel: 6,
             }
         );
         assert_eq!(p[2].soundlevel, 0.);
+        assert_eq!(p[2].channel, 0);
         assert_eq!(soundlevel_value("SNDLVL_TALKING"), Some(80.));
     }
     #[test]

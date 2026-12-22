@@ -570,12 +570,15 @@ impl Metropolice {
                 assault.on_schedule_change(npc);
             }
         }
+        let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let schedule = self.select_inner(npc, ctx);
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
                 assault.end_selection();
             }
         }
+        self.actbusy
+            .end_selection(was_actbusy, self.running_actbusy, ctx);
         schedule
     }
     /// The baton turned on or off, unless that is what `current` already does.
@@ -589,7 +592,6 @@ impl Metropolice {
     }
     fn select_inner(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_behavior = false;
-        self.running_actbusy = false;
         if npc.conditions.has(COND_METROPOLICE_ON_FIRE) {
             self.requests
                 .push(CopRequest::Sentence("METROPOLICE_ON_FIRE"));

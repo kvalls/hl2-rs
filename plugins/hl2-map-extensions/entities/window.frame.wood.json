@@ -1,0 +1,12 @@
+{
+  "id": "window.frame.wood",
+  "kind": "entity",
+  "classname": "prop_dynamic",
+  "keyvalues": {
+    "model": "models/props_wasteland/woodwall030b_window02a.mdl",
+    "solid": "6",
+    "disableshadows": "1"
+  },
+  "offset": [28, 32, 0],
+  "yaw": 90
+}

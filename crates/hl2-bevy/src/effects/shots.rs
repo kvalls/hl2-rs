@@ -48,6 +48,7 @@ pub(super) fn shot_effects(
             ShotEffect::NpcFlash(kind, frame) => {
                 source.muzzle.flash(*kind, false, *frame, *at, &mut random)
             }
+            ShotEffect::NpcShell(..) => {}
             ShotEffect::MuzzleLight(npc, origin, combine) => {
                 source
                     .muzzle

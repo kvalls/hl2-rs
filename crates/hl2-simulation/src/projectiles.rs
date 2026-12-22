@@ -6,8 +6,9 @@ use crate::{
 };
 use glam::Vec3;
 
-mod detonation;
+pub mod detonation;
 mod effects;
+mod launcher;
 pub use effects::{Effect, EffectKind};
 use modkit_core::World;
 use serde::Serialize;
@@ -47,6 +48,29 @@ pub enum ProjectileKind {
     RpgMissile,
     /// npc_grenade_bugbait (weapon_bugbait.rs).
     BugBait,
+    /// CGrenadePathfollower (grenade_pathfollower.cpp): follows a path_corner
+    /// chain at a constant fly speed, then falls and explodes on touch.
+    PathMissile,
+    /// CGrenadeHomer (grenade_homer.cpp): steers toward its target through
+    /// the delay/ramp envelope, with spin impulse and gravity scale.
+    Homer,
+}
+
+/// CGrenadeHomer steering parameters (SDK SetHoming/SetSpin values).
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Homing {
+    /// 0..1 blend strength at sustain (0.01 × HomingStrength keyvalue).
+    pub strength: f32,
+    pub delay: f32,
+    pub ramp_up: f32,
+    pub duration: f32,
+    pub ramp_down: f32,
+    /// Sustain flight speed (HomingSpeed keyvalue).
+    pub speed: f32,
+    pub launched_at: f64,
+    pub spin_magnitude: f32,
+    pub spin_speed: f32,
+    pub spin_offset: f32,
 }
 /// npc_grenade_frag timer state (CGrenadeFrag::SetTimer / DelayThink).
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -59,7 +83,7 @@ pub struct Fuse {
     pub next_think: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ProjectileSpawn {
     /// Spawn orientation (Source angles); None faces the launch direction.
     pub angles: Option<Vec3>,
@@ -74,6 +98,61 @@ pub struct ProjectileSpawn {
     pub radius: f32,
     pub mass: f32,
     pub lifetime: f32,
+    /// Model path override (path missiles: the launcher's MissileModel).
+    pub model: Option<String>,
+    /// Path-corner waypoints for PathMissile, in flight order.
+    pub path: Vec<Vec3>,
+    /// Constant fly speed for PathMissile.
+    pub speed: f32,
+    /// Looping fly sound name (path missiles), re-emitted each second.
+    pub fly_sound: Option<String>,
+    /// Steering parameters (Homer only).
+    pub homing: Option<Homing>,
+    /// Homing target entity (usize::MAX = the player); Homer only.
+    pub target: Option<usize>,
+    /// Gravity scale for Homer (the launcher's Gravity keyvalue).
+    pub gravity_scale: f32,
+}
+
+/// The damage-side spawn parameters grouped (damage, blast/physical radius,
+/// mass, lifetime/grace period).
+#[derive(Clone, Copy, Debug)]
+pub struct Ballistics {
+    pub damage: f32,
+    pub radius: f32,
+    pub mass: f32,
+    pub lifetime: f32,
+}
+
+impl ProjectileSpawn {
+    /// A plain spawn with no path, model override or fly sound.
+    pub fn basic(
+        kind: ProjectileKind,
+        position: Vec3,
+        velocity: Vec3,
+        at: f64,
+        ballistics: Ballistics,
+    ) -> Self {
+        Self {
+            angles: None,
+            kind,
+            position,
+            velocity,
+            angular_velocity: Vec3::ZERO,
+            at,
+            damage: ballistics.damage,
+            radius: ballistics.radius,
+            mass: ballistics.mass,
+            lifetime: ballistics.lifetime,
+            model: None,
+            path: Vec::new(),
+            speed: 0.,
+            fly_sound: None,
+            homing: None,
+            target: None,
+            gravity_scale: 1.,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -113,6 +192,18 @@ pub struct Projectile {
     pub owner: Attacker,
     /// That NPC's guiding laser dot (TASK_CIT_RPG_AUGER), set by the host each tick.
     pub npc_dot: Option<crate::weapon_rpg::LaserDot>,
+    /// Model path override (path missiles).
+    pub model_path: Option<String>,
+    /// Remaining path corners (path missiles).
+    pub path: Vec<Vec3>,
+    /// Constant fly speed (path missiles).
+    pub fly_speed: f32,
+    /// Looping fly sound (path missiles).
+    pub fly_sound: Option<String>,
+    /// Steering parameters (Homer only).
+    pub homing: Option<Homing>,
+    /// Homing target entity (usize::MAX = the player).
+    pub target: Option<usize>,
 }
 impl Projectile {
     /// The NPC that launched this projectile, if not the player.
@@ -122,7 +213,10 @@ impl Projectile {
             _ => None,
         }
     }
-    pub fn model(&self) -> &'static str {
+    pub fn model(&self) -> &str {
+        if let Some(model) = &self.model_path {
+            return model;
+        }
         match self.kind {
             ProjectileKind::SmgGrenade => GRENADE_MODEL,
             ProjectileKind::CombineBall => BALL_MODEL,
@@ -131,6 +225,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => crate::weapon_rpg::MISSILE_MODEL,
             ProjectileKind::RpgMissile => crate::weapon_rpg::MISSILE_LAUNCH_MODEL,
             ProjectileKind::BugBait => crate::weapon_bugbait::BAIT_MODEL,
+            ProjectileKind::PathMissile | ProjectileKind::Homer => "models/Weapons/W_missile.mdl",
         }
     }
     pub fn physical_radius(&self) -> f32 {
@@ -143,6 +238,7 @@ impl Projectile {
             ProjectileKind::RpgMissile if self.ignited => 0.,
             ProjectileKind::RpgMissile => 4.,
             ProjectileKind::BugBait => 2.,
+            ProjectileKind::PathMissile | ProjectileKind::Homer => 0.,
         }
     }
 }
@@ -163,6 +259,15 @@ pub enum Attacker {
     None,
     Player,
     Entity(usize),
+}
+impl Attacker {
+    /// The activator of an output it causes; the player's id stands for nobody too.
+    pub fn activator(self) -> usize {
+        match self {
+            Self::Entity(id) => id,
+            Self::None | Self::Player => usize::MAX,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Damage {
@@ -194,6 +299,8 @@ pub struct Diagnostics {
     pub out_of_world: u64,
     pub collision_budget_exhaustions: u64,
 }
+pub use detonation::ProjectileDecal;
+
 #[derive(Default)]
 pub struct Projectiles {
     pub active: Vec<Projectile>,
@@ -204,8 +311,8 @@ pub struct Projectiles {
     /// UTIL_ImpactTrace requests from projectiles (decal and surface impact sound);
     /// the host drains them into its impact system.
     pub impacts: Vec<crate::physics::RayHit>,
-    /// UTIL_DecalTrace requests: (trace hit, decal material).
-    pub decals: Vec<(crate::physics::RayHit, &'static str)>,
+    /// UTIL_DecalTrace requests: trace hit, shot/probe direction, decal material.
+    pub decals: Vec<ProjectileDecal>,
     /// The player's RPG laser dot, copied from the weapon each tick by the host.
     pub laser_dot: Option<crate::weapon_rpg::LaserDot>,
     /// Missile deaths/removals this tick; the host notifies the RPG.
@@ -270,82 +377,8 @@ impl Projectiles {
                 .."Grenade.Blip".into()
             });
         }
-        // CMissile::Create keeps the aim angles while the launch velocity is
-        // forward x 300 + 128 up; recover forward from that.
-        let direction = if launch.kind == ProjectileKind::RpgMissile {
-            ((launch.velocity - Vec3::Z * 128.) / 300.).normalize_or_zero()
-        } else {
-            launch.velocity.normalize_or_zero()
-        };
-        self.active.push(Projectile {
-            id: self.next_id,
-            kind: launch.kind,
-            position: launch.position,
-            previous_position: launch.position,
-            velocity: launch.velocity,
-            angles: if let Some(angles) = launch.angles {
-                angles
-            } else {
-                Vec3::new(
-                    (-direction.z)
-                        .atan2(direction.truncate().length())
-                        .to_degrees(),
-                    direction.y.atan2(direction.x).to_degrees(),
-                    0.,
-                )
-            },
-            angular_velocity: launch.angular_velocity,
-            spawned_at: launch.at,
-            radius: if ball {
-                launch.radius.clamp(1., 12.)
-            } else {
-                launch.radius.max(0.)
-            },
-            mass: launch.mass,
-            expires_at: ball.then_some(launch.at + launch.lifetime.max(0.) as f64),
-            damage: launch.damage.max(0.),
-            last_bounce: -1.,
-            struck_entity: false,
-            next_whiz: launch.at + 0.03,
-            hit_entities: Vec::new(),
-            fuse: frag.then(|| {
-                let detonate = launch.at + f64::from(launch.lifetime.max(0.));
-                Fuse {
-                    detonate,
-                    warn: detonate - FRAG_WARN,
-                    next_blip: launch.at + FRAG_BLIP,
-                    warned: false,
-                    next_think: launch.at,
-                }
-            }),
-            gravity: if bolt {
-                crate::weapon_crossbow::INITIAL_GRAVITY
-            } else {
-                1.
-            },
-            // CCrossbowBolt::Spawn: BubbleThink 0.1 s after spawn; CMissile::Spawn:
-            // IgniteThink after 0.3 s.
-            next_think: launch.at
-                + if launch.kind == ProjectileKind::RpgMissile {
-                    0.3
-                } else {
-                    0.1
-                },
-            ignited: false,
-            // The missile's grace period travels in `lifetime`.
-            solid_at: if matches!(
-                launch.kind,
-                ProjectileKind::RpgMissile | ProjectileKind::BugBait
-            ) {
-                launch.at + f64::from(launch.lifetime.max(0.))
-            } else {
-                launch.at
-            },
-            body: None,
-            grounded: false,
-            owner: Attacker::Player,
-            npc_dot: None,
-        });
+        self.active
+            .push(detonation::projectile_from(launch, self.next_id));
     }
     /// A projectile an NPC launched (Fraggrenade_Create's thrower, CMissile::Create's
     /// owner). Returns the projectile id.
@@ -398,19 +431,16 @@ impl Projectiles {
             std::mem::take(&mut scene.prop_explosions)
         {
             let sounds = scene.sounds.len();
+            let args = (center, magnitude, radius, Vec3::Z, attacker);
             self.grenade_explosion(
-                center,
-                magnitude,
-                radius,
-                Vec3::Z,
-                attacker,
+                args,
                 world,
                 scene,
                 physics,
-                player_feet,
-                player_ducked,
+                (player_feet, player_ducked),
                 &mut damage,
             );
+            detonation::explosion_entity_scorch(center, world, physics, &mut self.decals);
             if burst {
                 scene.sounds.truncate(sounds);
                 scene.sounds.push(crate::sounds::SoundRequest {
@@ -474,76 +504,10 @@ impl Projectiles {
                     }
                 }
                 ProjectileKind::FragGrenade => {
-                    let mut fuse = projectile.fuse.expect("frag fuse");
-                    // Think times are whole ticks (TIME_TO_TICKS); compare without float drift.
-                    let think = scene.time + 1e-6 >= fuse.next_think;
-                    if think {
-                        fuse.next_think = scene.time + 0.1;
-                    }
-                    if think && scene.time > fuse.detonate {
-                        detonated = Some(Vec3::Z);
-                    } else {
-                        fuse.warned |= think && scene.time >= fuse.warn;
-                        if think && scene.time > fuse.next_blip {
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(projectile.position),
-                                .."Grenade.Blip".into()
-                            });
-                            fuse.next_blip = scene.time
-                                + if fuse.warned {
-                                    FRAG_BLIP_FAST
-                                } else {
-                                    FRAG_BLIP
-                                };
-                        }
-                        projectile.fuse = Some(fuse);
-                        let npc = |id: usize| {
-                            world
-                                .entities
-                                .get(id)
-                                .is_some_and(|e| e.class().starts_with("npc_"))
-                        };
-                        if world.model_physics.contains_key(&frag_key()) {
-                            // VPhysics body: contacts, sounds (physics collision events)
-                            // and rotation come from the rigid-body step.
-                            let body = *projectile.body.get_or_insert_with(|| {
-                                let body = physics.add_projectile_body(
-                                    world,
-                                    &frag_key(),
-                                    Vec3::splat(4.),
-                                    projectile.position,
-                                    crate::physics::angles(projectile.angles),
-                                    projectile.velocity,
-                                    projectile.angular_velocity,
-                                );
-                                // CBaseGrenade: FCAP_IMPULSE_USE | FCAP_USE_IN_RADIUS, and
-                                // Use(USE_TOGGLE) -> PickupObject; gravity guns hold it too.
-                                physics.bind_projectile_entity(
-                                    body,
-                                    crate::physics::projectile_entity(projectile.id),
-                                );
-                                body
-                            });
-                            frag_vphysics_update(&mut projectile, body, physics, dt, &npc);
-                            projectile.fuse = Some(fuse);
-                            if alive {
-                                survivors.push(projectile);
-                            }
-                            continue;
-                        }
-                        let impact = frag_motion(&mut projectile, physics, dt, &npc);
-                        // PhysCollisionSound: >= 70 u/s and 0.05 s since the last collision,
-                        // volume (speed / 320)^2; the grenade surfaceprop always picks its
-                        // ImpactHard sound (hardness 1.0, no hard thresholds).
-                        if impact >= 70. && scene.time - projectile.last_bounce >= 0.05 {
-                            projectile.last_bounce = scene.time;
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(projectile.position),
-                                volume: Some((impact / 320.).powi(2).min(1.)),
-                                .."Grenade.ImpactHard".into()
-                            });
-                        }
-                    }
+                    let (frag_alive, frag_detonated) =
+                        detonation::frag_tick(&mut projectile, world, scene, physics, dt);
+                    alive = frag_alive;
+                    detonated = frag_detonated;
                 }
                 ProjectileKind::CrossbowBolt => {
                     let outcome = crate::weapon_crossbow::bolt_tick(
@@ -601,32 +565,14 @@ impl Projectiles {
                             dt,
                         )
                     {
-                        // Explode: StopSound("Missile.Ignite"), DoExplosion
-                        // (ExplosionCreate 200/200) through the shared blast, then
-                        // NotifyRocketDied.
-                        scene.sounds.push(crate::sounds::SoundRequest::stop(
-                            "Missile.Ignite",
-                            crate::sounds::projectile_emitter(projectile.id),
-                        ));
-                        self.grenade_explosion(
-                            projectile.position,
-                            projectile.damage,
-                            projectile.radius,
-                            Vec3::Z,
-                            projectile.owner,
+                        self.detonate_missile(
+                            &projectile,
                             world,
                             scene,
                             physics,
-                            player_feet,
-                            player_ducked,
+                            (player_feet, player_ducked),
                             &mut damage,
                         );
-                        if let Some(owner) = projectile.npc_owner() {
-                            self.npc_missiles_died.push(owner);
-                        } else {
-                            self.missile_events
-                                .push(crate::weapon_rpg::MissileEvent::Died);
-                        }
                         alive = false;
                     }
                 }
@@ -634,167 +580,49 @@ impl Projectiles {
                     if let Some(at) =
                         crate::weapon_bugbait::bait_tick(&mut projectile, physics, scene.time, dt)
                     {
-                        // BugBaitTouch: SporeExplosion facing back along the flight, a
-                        // BeerSplash decal where a 64-unit MASK_SHOT trace along the
-                        // velocity hits, the splat sound, sensors/antlion call, removal.
-                        let direction = projectile.velocity.normalize_or_zero();
-                        self.effect(Effect {
-                            id: 0,
-                            magnitude: 0.,
-                            kind: EffectKind::SporeExplosion,
-                            position: at,
-                            normal: -direction,
-                            at: scene.time,
-                            radius: 32.,
-                        });
-                        if let Some(hit) = physics.projectile_ray(at, at + direction * 64., &[]) {
-                            self.decals.push((hit, crate::weapon_bugbait::SPLAT_DECAL));
-                        }
-                        scene.sounds.push(crate::sounds::SoundRequest {
-                            origin: Some(at),
-                            .."GrenadeBugBait.Splat".into()
-                        });
-                        let (suppress, combine) = crate::weapon_bugbait::activate_targets(
+                        self.detonate_bugbait(
+                            at,
+                            projectile.velocity.normalize_or_zero(),
                             world,
                             scene,
-                            Some(physics),
-                            at,
-                            false,
+                            physics,
                         );
-                        self.bugbait_events
-                            .push(crate::weapon_bugbait::BugBaitEvent {
-                                position: at,
-                                squeezed: false,
-                                call: !suppress,
-                                combine,
-                            });
                         alive = false;
                     }
                 }
+                ProjectileKind::PathMissile | ProjectileKind::Homer => {
+                    detonated = launcher::tick(
+                        &mut projectile,
+                        world,
+                        scene,
+                        physics,
+                        (player_feet, player_ducked),
+                        dt,
+                    );
+                }
                 ProjectileKind::CombineBall => {
-                    let mut remaining = dt;
-                    let mut excluded = projectile.hit_entities.clone();
-                    for attempt in 0..8 {
-                        let end = projectile.position + projectile.velocity * remaining;
-                        let Some(hit) = physics.projectile_sweep(
-                            projectile.position,
-                            end,
-                            ProjectileHull::Sphere(projectile.radius),
-                            &excluded,
-                        ) else {
-                            projectile.position = end;
-                            break;
-                        };
-                        projectile.position = hit.position;
-                        let entity = world.entities.get(hit.entity);
-                        let npc = entity.is_some_and(|entity| entity.class().starts_with("npc_"));
-                        if npc && !projectile.hit_entities.contains(&hit.entity) {
-                            let entity = entity.unwrap();
-                            // Avoid repeating this contact in the same tick;
-                            // protected/filtered actors stay solid on later ticks.
-                            excluded.push(hit.entity);
-                            if entity.class() == "npc_strider" {
-                                self.ball_explosion(&projectile, scene, false);
-                                alive = false;
-                                break;
-                            }
-                            if entity
-                                .get("damagefilter")
-                                .is_some_and(|name| !name.is_empty())
-                            {
-                                self.diagnostics.unsupported_damage_filters += 1;
-                            } else if ball_dissolves(
-                                world,
-                                entity.class(),
-                                projectile.owner,
-                                scene.globals.is_on("gordon_precriminal")
-                                    || scene.globals.is_on("citizens_passive"),
-                            ) {
-                                projectile.hit_entities.push(hit.entity);
-                                damage.push(Damage {
-                                    target: DamageTarget::Entity(hit.entity),
-                                    amount: 0.,
-                                    kind: crate::player_damage::DMG_DISSOLVE,
-                                    dissolve: true,
-                                    direction: projectile.velocity.normalize_or_zero(),
-                                    origin: projectile.position,
-                                    attacker: projectile.owner,
-                                });
-                                projectile.struck_entity = true;
-                                scene.sounds.push("NPC_CombineBall.KillImpact".into());
-                            }
-                        }
-                        physics.impulse(
-                            hit.entity,
-                            projectile.velocity.normalize_or_zero(),
-                            projectile.mass * projectile.velocity.length() / 39.37,
-                        );
-                        // Elastic reflection preserves the reviewed desired speed.
-                        // Full VPhysics post-collision velocity/materials are absent.
-                        let normal = hit.normal.normalize_or_zero();
-                        let reflected =
-                            projectile.velocity - 2. * projectile.velocity.dot(normal) * normal;
-                        if reflected.length_squared() < 1e-6 {
-                            self.ball_explosion(&projectile, scene, false);
-                            alive = false;
-                            break;
-                        }
-                        projectile.velocity = reflected.normalize() * projectile.velocity.length();
-                        projectile.position += normal * 0.03125;
-                        remaining *= 1. - hit.fraction.clamp(0., 1.);
-                        // Movable props/characters return after OnHitEntity;
-                        // world and non-damageable push brushes dispatch effects.
-                        if !entity.is_some_and(ball_hittable_entity) {
-                            self.effect(Effect {
-                                id: 0,
-                                magnitude: 0.,
-                                kind: EffectKind::BallImpact,
-                                position: projectile.position,
-                                normal,
-                                at: scene.time,
-                                radius: 16.,
-                            });
-                            scene.sounds.push("NPC_CombineBall.Impact".into());
-                            if scene.time - projectile.last_bounce >= 0.25 {
-                                projectile.last_bounce = scene.time;
-                                self.diagnostics.ball_bounces += 1;
-                                guide_ball(&mut projectile, world, scene, physics);
-                            }
-                        }
-                        if remaining <= 1e-6 {
-                            break;
-                        }
-                        if attempt == 7 {
-                            self.diagnostics.collision_budget_exhaustions += 1;
-                        }
-                    }
-                    // Whiz audio is not emitted every frame; one nearby pass has
-                    // the native half-second sound throttle. Mixing is still 2D.
-                    if alive && scene.time >= projectile.next_whiz {
-                        if whiz_near_player(projectile.position, projectile.velocity, player_feet) {
-                            scene.sounds.push("NPC_CombineBall.WhizFlyby".into());
-                            projectile.next_whiz = scene.time + 0.5;
-                        } else {
-                            projectile.next_whiz = scene.time + 0.03;
-                        }
-                    }
+                    alive = self.ball_tick(
+                        &mut projectile,
+                        scene,
+                        detonation::BallTick {
+                            world,
+                            physics,
+                            player_feet,
+                            dt,
+                        },
+                        &mut damage,
+                    );
                 }
             }
             if let Some(normal) = detonated {
-                self.grenade_explosion(
-                    projectile.position,
-                    projectile.damage,
-                    projectile.radius,
-                    normal,
-                    projectile.owner,
+                self.detonate_grenade(
+                    (&projectile, normal),
                     world,
                     scene,
                     physics,
-                    player_feet,
-                    player_ducked,
+                    (player_feet, player_ducked),
                     &mut damage,
                 );
-                detonation::grenade_shake(scene, projectile.position, player_feet);
             } else if alive {
                 survivors.push(projectile);
             }
@@ -808,6 +636,43 @@ impl Projectiles {
         self.active = survivors;
         self.diagnostics.damage_events += damage.len() as u64;
         damage
+    }
+    fn ball_hit_npc(
+        &mut self,
+        projectile: &mut Projectile,
+        entity: &modkit_core::Entity,
+        id: usize,
+        world: &World,
+        scene: &mut Scene,
+        damage: &mut Vec<Damage>,
+    ) -> bool {
+        if entity.class() == "npc_strider" {
+            self.ball_explosion(projectile, scene, false);
+            return true;
+        }
+        let filtered = scene.passes_damage_filter(
+            world,
+            id,
+            projectile.owner,
+            crate::player_damage::DMG_DISSOLVE,
+        );
+        let passive =
+            scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
+        if filtered && ball_dissolves(world, entity.class(), projectile.owner, passive) {
+            projectile.hit_entities.push(id);
+            damage.push(Damage {
+                target: DamageTarget::Entity(id),
+                amount: 0.,
+                kind: crate::player_damage::DMG_DISSOLVE,
+                dissolve: true,
+                direction: projectile.velocity.normalize_or_zero(),
+                origin: projectile.position,
+                attacker: projectile.owner,
+            });
+            projectile.struck_entity = true;
+            scene.sounds.push("NPC_CombineBall.KillImpact".into());
+        }
+        false
     }
     fn ball_explosion(&mut self, projectile: &Projectile, scene: &mut Scene, expired: bool) {
         if expired {
@@ -826,150 +691,6 @@ impl Projectiles {
         });
         // Weapon balls expire with effects, not radial blast damage.
         scene.sounds.push("NPC_CombineBall.Explosion".into());
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn grenade_explosion(
-        &mut self,
-        position: Vec3,
-        magnitude: f32,
-        radius: f32,
-        normal: Vec3,
-        attacker: Attacker,
-        world: &World,
-        scene: &mut Scene,
-        physics: &mut Physics,
-        player_feet: Vec3,
-        player_ducked: bool,
-        damage: &mut Vec<Damage>,
-    ) {
-        self.diagnostics.grenade_detonations += 1;
-        self.effect(Effect {
-            id: 0,
-            magnitude,
-            kind: EffectKind::GrenadeExplosion,
-            position,
-            normal,
-            at: scene.time,
-            radius,
-        });
-        scene.sounds.push("BaseExplosionEffect.Sound".into());
-        // The explosion temp entity pushes client ragdolls (C_TEExplosion::AffectRagdolls).
-        scene.ragdoll_impacts.push(crate::ragdolls::Impact::Blast {
-            origin: position,
-            magnitude,
-            radius,
-        });
-        let origin = position + Vec3::Z;
-        if radius <= 0. {
-            return;
-        }
-        for (id, entity) in world.entities.iter().enumerate() {
-            let state = &scene.states[id];
-            if state.killed || !state.enabled {
-                continue;
-            }
-            // prop_physics health comes from prop_data or the health keyvalue; the
-            // entity damage dispatch resolves both and skips unbreakable props.
-            let damageable = entity.class().starts_with("npc_")
-                || matches!(entity.class(), "func_breakable" | "func_physbox")
-                || entity.class().starts_with("prop_physics");
-            // BodyTarget, damage filters, water partition and blocked fraction
-            // differ among native classes; supported collision shapes supply a
-            // real closest point rather than an arbitrary origin-only radius.
-            let target = physics.entity_closest_point(id, origin).unwrap_or(
-                state.origin
-                    + if entity.class().starts_with("npc_") {
-                        Vec3::Z * 36.
-                    } else {
-                        Vec3::ZERO
-                    },
-            );
-            let delta = target - origin;
-            let mut amount = magnitude * (1. - delta.length() / radius);
-            if amount <= 0. {
-                continue;
-            }
-            match blast_blocked_fraction(world, physics, origin, target, id) {
-                Some(blocked) => amount -= amount * blocked,
-                None => {
-                    self.diagnostics.occluded_blast_targets += 1;
-                    continue;
-                }
-            }
-            physics.impulse(id, delta.normalize_or_zero(), amount);
-            if damageable {
-                if entity
-                    .get("damagefilter")
-                    .is_some_and(|name| !name.is_empty())
-                {
-                    self.diagnostics.unsupported_damage_filters += 1;
-                } else {
-                    damage.push(Damage {
-                        target: DamageTarget::Entity(id),
-                        amount,
-                        kind: crate::player_damage::DMG_BLAST,
-                        dissolve: false,
-                        direction: delta.normalize_or_zero(),
-                        origin,
-                        attacker,
-                    });
-                }
-            }
-        }
-        let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });
-        let mins = player_feet - Vec3::new(16., 16., 0.);
-        let target = origin.clamp(mins, maxs);
-        let amount = magnitude * (1. - origin.distance(target) / radius);
-        if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
-            damage.push(Damage {
-                target: DamageTarget::Player,
-                amount,
-                kind: crate::player_damage::DMG_BLAST,
-                dissolve: false,
-                direction: (target - origin).normalize_or_zero(),
-                origin,
-                attacker,
-            });
-        }
-    }
-}
-/// CGameRules::RadiusDamage line of sight (MASK_RADIUS_DAMAGE, then the CONTENTS_SOLID
-/// re-trace): `None` when the world or a brush entity blocks the blast, else the
-/// fraction of the damage an interposing entity absorbs. The re-trace's
-/// StandardFilterRules skips every non-brush model (props, NPCs) without
-/// CONTENTS_MONSTER, so a prop in the way never shields fully: a physics object absorbs
-/// mass / 350 (all from 350 kg), anything else 25%. Not modeled: the robust NPC edge
-/// spill (sv_robust_explosions) and door classes beyond brush models; the target point
-/// is the closest collision point rather than BodyTarget.
-fn blast_blocked_fraction(
-    world: &World,
-    physics: &Physics,
-    origin: Vec3,
-    target: Vec3,
-    id: usize,
-) -> Option<f32> {
-    let Some(hit) = physics.projectile_ray(origin, target, &[id]) else {
-        return Some(0.);
-    };
-    let brush = |entity: usize| {
-        world
-            .entities
-            .get(entity)
-            .map_or(entity == usize::MAX, |e| {
-                e.get("model").is_some_and(|m| m.starts_with('*'))
-            })
-    };
-    if brush(hit.entity)
-        || physics
-            .filtered_ray(origin, target, &|entity| entity != id && brush(entity))
-            .is_some()
-    {
-        return None;
-    }
-    match physics.entity_mass(hit.entity) {
-        Some(mass) if mass >= 350. => None,
-        Some(mass) => Some(mass / 350.),
-        None => Some(0.25),
     }
 }
 /// Frag grenade motion. Native uses a VPhysics object (w_grenade.phy, surfaceprop
@@ -1308,16 +1029,17 @@ mod tests {
         add(2, 1., 100., 0.);
         physics.refresh_queries();
         let target = Vec3::new(96., 0., 0.);
-        let light = blast_blocked_fraction(&world, &physics, Vec3::ZERO, target, 2).unwrap();
+        let light =
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, target, 2).unwrap();
         assert!((light - 5. / 350.).abs() < 1e-3, "{light}");
         let heavy = Vec3::new(96., 80., 0.);
         assert_eq!(
-            blast_blocked_fraction(&world, &physics, Vec3::ZERO, heavy, 2),
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, heavy, 2),
             None
         );
         let clear = Vec3::new(0., -96., 0.);
         assert_eq!(
-            blast_blocked_fraction(&world, &physics, Vec3::ZERO, clear, 2),
+            detonation::blast_blocked_fraction(&world, &physics, Vec3::ZERO, clear, 2),
             Some(0.)
         );
     }
@@ -1339,6 +1061,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1418,6 +1147,12 @@ mod tests {
             grounded: false,
             owner: Attacker::Player,
             npc_dot: None,
+            model_path: None,
+            path: Vec::new(),
+            fly_speed: 0.,
+            fly_sound: None,
+            homing: None,
+            target: None,
         };
         let physics = Physics::new(&World::default());
         let mut t = 0.045;
@@ -1452,6 +1187,13 @@ mod tests {
             },
             mass: 150.,
             lifetime: 2.,
+            model: None,
+            path: Vec::new(),
+            speed: 0.,
+            fly_sound: None,
+            homing: None,
+            target: None,
+            gravity_scale: 1.,
         }
     }
     fn cube(physics: &mut Physics, center: Vec3, half: Vec3, entity: Option<usize>) {
@@ -1505,6 +1247,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1555,6 +1304,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -1644,6 +1400,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -2084,6 +1847,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );

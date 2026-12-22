@@ -55,6 +55,18 @@ pub struct BugBaitState {
     idle_at: f64,
     cursor: Option<(String, f64, f32)>,
 }
+impl BugBaitState {
+    /// Retain remaining bugbait cooldowns across changelevel while clearing pending throws.
+    pub(crate) fn rebase_clock(&mut self, delta: f64) {
+        self.next_primary += delta;
+        self.next_secondary += delta;
+        self.idle_at += delta;
+        if let Some((_, at, _)) = &mut self.cursor {
+            *at += delta;
+        }
+        self.pending_throw = false;
+    }
+}
 
 /// CGrenadeBugBait::ActivateBugbaitTargets: combine soldiers (thrown only) and
 /// point_bugbait sensors (OnBaited). Returns (suppress call, combine soldiers).
@@ -252,17 +264,20 @@ impl Inventory {
         };
         let spin = (self.random() * 1200.).round();
         self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::BugBait,
-            position: eye + forward * 18. + right * 12.,
-            velocity: velocity + forward * 1000.,
             angular_velocity: Vec3::new(600., spin, 0.),
-            at: time,
-            damage: 0.,
-            radius: 0.,
-            mass: 0.,
-            // The grace period travels in `lifetime` (as for missiles).
-            lifetime: grace,
+            ..ProjectileSpawn::basic(
+                ProjectileKind::BugBait,
+                eye + forward * 18. + right * 12.,
+                velocity + forward * 1000.,
+                time,
+                crate::projectiles::Ballistics {
+                    damage: 0.,
+                    radius: 0.,
+                    mass: 0.,
+                    // The grace period travels in `lifetime` (as for missiles).
+                    lifetime: grace,
+                },
+            )
         });
     }
 }
@@ -419,6 +434,13 @@ mod tests {
                 radius: 0.,
                 mass: 0.,
                 lifetime: 0.1,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -455,8 +477,8 @@ mod tests {
         assert_eq!(spores.len(), 1);
         assert!(spores[0].normal.x < -0.8, "{}", spores[0].normal);
         assert_eq!(projectiles.decals.len(), 1);
-        assert_eq!(projectiles.decals[0].1, SPLAT_DECAL);
-        assert!(projectiles.decals[0].0.normal.x < -0.9);
+        assert_eq!(projectiles.decals[0].material, SPLAT_DECAL);
+        assert!(projectiles.decals[0].hit.normal.x < -0.9);
         // 8 events per second for 5 s: four spores and one puff each, scheduled.
         let mut particles = crate::explosion_particles::Particles::default();
         let at = spores[0].at;
@@ -470,6 +492,26 @@ mod tests {
         assert!(early > 0 && early <= 5 && later > early, "{early} {later}");
         particles.sync(&projectiles.effects, at + 7.5, &physics);
         assert!(particles.draw(eye, Vec3::X, at + 7.5, &physics).is_empty());
+    }
+
+    #[test]
+    fn bugbait_rebase_clock_shifts_timers_and_clears_pending_throw() {
+        let mut state = BugBaitState {
+            pending_throw: true,
+            next_primary: 40.6,
+            next_secondary: 40.3,
+            idle_at: 41.0,
+            cursor: Some(("throw".into(), 39.9, 0.1)),
+            ..Default::default()
+        };
+
+        state.rebase_clock(-40.);
+
+        assert!(!state.pending_throw);
+        assert!((state.next_primary - 0.6).abs() < 1e-9);
+        assert!((state.next_secondary - 0.3).abs() < 1e-9);
+        assert!((state.idle_at - 1.0).abs() < 1e-9);
+        assert!((state.cursor.as_ref().unwrap().1 - (-0.1)).abs() < 1e-9);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! The last steps of a scene's construction at map start.
-use super::{number, output, parse_vec3, Diagnostics, Scene, State};
+use super::{number, output, parse_vec3, Diagnostics, Scene, State, TickFlags};
 use crate::physics;
 use crate::player_damage::{ScreenFade, FFADE_IN, FFADE_OUT, FFADE_PURGE, FFADE_STAYOUT};
 use glam::{Quat, Vec3};
@@ -7,6 +7,16 @@ use modkit_core::{Entity, World};
 
 /// CLogicAuto::Activate's SetNextThink(curtime + 0.2) (Source SDK game/server/logicauto.cpp).
 const LOGIC_AUTO_THINK: f64 = 0.2;
+
+fn initial_animation(e: &Entity) -> String {
+    e.get("DefaultAnim")
+        .unwrap_or_else(|| match e.class() {
+            "npc_metropolice" => "idle_baton",
+            "npc_citizen" | "npc_barney" => "idle_subtle",
+            _ => "idle",
+        })
+        .to_lowercase()
+}
 
 /// How a door or other mover travels, from its keyvalues.
 struct Motion {
@@ -87,7 +97,8 @@ impl Motion {
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
-        if k.starts_with("On") || k == "OutValue" {
+        let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
+        if k.starts_with("On") || k.starts_with("Out") || position {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -104,7 +115,10 @@ impl Scene {
         // as do other weapon users given a weapon (a citizen's SMG1: ACT_IDLE_SMG1).
         for id in 0..world.entities.len() {
             let e = &world.entities[id];
-            if e.get("DefaultAnim").is_some() || !crate::npc_weapons::uses_weapons(e.class()) {
+            if e.get(crate::ai::spawn::POOL_KEY).is_some()
+                || e.get("DefaultAnim").is_some()
+                || !crate::npc_weapons::uses_weapons(e.class())
+            {
                 continue;
             }
             let weapon = e.get("additionalequipment").unwrap_or("");
@@ -126,9 +140,33 @@ impl Scene {
         self.hold_template_children(world);
         // MapEntity_ParseAllEntities removes SF_NPC_TEMPLATE NPCs (npc_template_maker).
         self.makers = crate::npc_makers::NpcMakers::new(world, &mut self.states);
+        for id in 0..world.entities.len() {
+            if !self.states[id].killed {
+                self.spawn_set_piece(world, id);
+            }
+        }
         self.spotlights = crate::point_spotlight::Spotlights::new(world);
+        self.ambient = crate::ambient::AmbientManager::spawn(world, self.time);
+        self.spawn_chargers(world);
+        self.spawn_crates(world);
         self.setup_spawn_parents(world);
         self.start_logic(world, new_game);
+    }
+
+    /// Point-template children are dormant until released or copied. Give the
+    /// live instance its own think state and start relative timers at creation.
+    pub(super) fn spawn_set_piece(&mut self, world: &World, id: usize) {
+        let at = (id, self.time);
+        self.buttons.spawn_one(world, &mut self.states, at);
+        match world.entities[id].class() {
+            "env_entity_maker" => self.entity_makers.spawn_one(world, &mut self.states, id),
+            "env_headcrabcanister" => {
+                self.canisters
+                    .spawn_one(world, &mut self.states, id, self.time)
+            }
+            "npc_launcher" => self.launchers.spawn_one(world, id),
+            _ => {}
+        }
     }
 
     /// Timers' first delays and logic_auto's outputs.
@@ -142,7 +180,20 @@ impl Scene {
         self.start_scripts_on_spawn(world);
         super::inputs::spawn_lights(self, world);
         self.beams.spawn(world, self.time);
+        self.env_sparks.spawn(world, self.time);
+        self.env_splashes.spawn(world);
+        self.env_shooters.spawn(world);
+        self.lightglows.spawn(world);
+        self.suns = crate::env_sun::Suns::new(world);
+        self.steam_jets.spawn(world);
+        self.load_microphones(world);
+        self.dust = crate::dust::Dust::new(world);
+        self.env_fires.spawn(world);
+        self.spawn_breakable_surfs(world);
         self.sprites.spawn(world);
+        self.render_fx.spawn(world);
+        self.trains.player_ladders.spawn(world);
+        self.trains.water = modkit_core::BrushSet::new(world.water_brushes.clone());
         self.dynamic_lights.spawn(world, self.time);
         for (id, origin) in self.func_trains.spawn(world, self.time) {
             self.states[id].origin = origin;
@@ -197,13 +248,27 @@ impl Scene {
         self.think_logic_autos(world);
     }
     /// An enabled logic_timer whose time has come fires OnTimer and draws its next time.
-    pub(super) fn think_timer(&mut self, world: &World, id: usize) {
+    pub(super) fn think_timer(&mut self, world: &World, id: usize, logic_timer: bool) {
+        if !logic_timer {
+            return;
+        }
         let e = &world.entities[id];
         let state = &self.states[id];
-        if e.class() == "logic_timer" && state.enabled && state.timer_at <= self.time {
+        if state.enabled && state.timer_at <= self.time {
             self.states[id].timer_at = self.time + self.timer_interval(e);
             self.fire(id, "OnTimer", usize::MAX);
         }
+    }
+    /// Whether Source skips drawing `e` from its static render mode and alpha
+    /// (`kRenderNone` = 10, `kRenderEnvironmental` = 6, or any non-normal mode with
+    /// `renderamt <= 0` and no `renderfx` animating it; Source SDK `public/const.h`,
+    /// `game/client/c_baseentity.cpp` `ComputeFxBlend`, `clientleafsystem.cpp`).
+    pub(super) fn hidden_by_render_mode(e: &Entity) -> bool {
+        let mode = number(e, "rendermode", 0.) as i32;
+        if matches!(mode, 6 | 10) {
+            return true;
+        }
+        mode != 0 && number(e, "renderfx", 0.) as i32 == 0 && number(e, "renderamt", 255.) <= 0.
     }
     /// The spawn state of one entity (map load and runtime spawns share this).
     pub(super) fn initial_state(world: &World, e: &Entity, diagnostics: &mut Diagnostics) -> State {
@@ -225,7 +290,7 @@ impl Scene {
             origin: e.origin(),
             rotation: base_rotation,
             // CDynamicProp::Spawn adds EF_NODRAW for StartDisabled.
-            visible: e.get("rendermode") != Some("10")
+            visible: !Self::hidden_by_render_mode(e)
                 && e.get(crate::ai::spawn::POOL_KEY).is_none()
                 && (!matches!(
                     e.class(),
@@ -233,24 +298,21 @@ impl Scene {
                 ) || enabled),
             enabled,
             killed: false,
-            animation: e
-                .get("DefaultAnim")
-                .unwrap_or(if e.class() == "npc_metropolice" {
-                    "idle_baton"
-                } else if matches!(e.class(), "npc_citizen" | "npc_barney") {
-                    "idle_subtle"
-                } else {
-                    "idle"
-                })
-                .to_lowercase(),
+            animation: initial_animation(e),
             animation_started: 0.,
+            animation_time_override: None,
             default_animation: e.get("DefaultAnim").unwrap_or("").into(),
             animation_done: None,
             scene_animation: None,
             movement_animation: None,
             ai_move_facing: None,
+            ai_turn: None,
+            gun_aim: None,
+            ai_sleeping: false,
             script_actor: None,
             scripted_by: None,
+            in_script: false,
+            speak_while_scripting: false,
             script_post_idle: None,
             script_finish: None,
             script_move: None,
@@ -294,6 +356,9 @@ impl Scene {
             outputs,
             parent: None,
             corpse: false,
+            not_solid: false,
+            solid_unseen: false,
+            tick_flags: TickFlags::of(e.class()),
         };
         s.origin = s.base_origin + s.translation * s.fraction;
         s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
@@ -322,6 +387,37 @@ impl Scene {
             }
         }
     }
+    /// A returning actor may occupy a slot normally released by OnNewGame. Do
+    /// not trigger the maker or spawn its other children during changelevel.
+    pub(crate) fn release_arrival(&mut self, world: &World, id: usize) {
+        let mut held = None;
+        for children in self.templates.values_mut() {
+            if let Some(index) = children.iter().position(|&(child, ..)| child == id) {
+                held.get_or_insert(children.remove(index));
+            }
+        }
+        if let Some(child) = held {
+            self.release_template_children(world, &[child]);
+        }
+    }
+
+    pub(super) fn release_template_children(
+        &mut self,
+        world: &World,
+        children: &[(usize, bool, bool)],
+    ) {
+        for &(child, visible, enabled) in children {
+            let state = &mut self.states[child];
+            state.killed = false;
+            state.visible = visible;
+            state.enabled = enabled;
+        }
+        for &(child, ..) in children {
+            self.spawn_set_piece(world, child);
+            self.setup_parent_for(world, child);
+        }
+    }
+
     /// CPointTemplate removes its Template01..16 entities at map spawn unless spawnflag 1
     /// ("don't remove template entities") is set; they are created by ForceSpawn.
     pub(super) fn hold_template_children(&mut self, world: &World) {
@@ -330,26 +426,12 @@ impl Scene {
                 continue;
             }
             let mut children: Vec<(usize, bool, bool)> = Vec::new();
-            for slot in 1..=16 {
-                let Some(name) = e
-                    .get(&format!("Template{slot:02}"))
-                    .filter(|n| !n.is_empty())
-                else {
-                    continue;
-                };
-                for (child, c) in world.entities.iter().enumerate() {
-                    if child != id
-                        && c.get("targetname")
-                            .is_some_and(|t| t.eq_ignore_ascii_case(name))
-                        && !children.iter().any(|(existing, ..)| *existing == child)
-                    {
-                        let state = &mut self.states[child];
-                        children.push((child, state.visible, state.enabled));
-                        state.killed = true;
-                        state.visible = false;
-                        state.enabled = false;
-                    }
-                }
+            for child in super::entity_maker::template_children(world, id) {
+                let state = &mut self.states[child];
+                children.push((child, state.visible, state.enabled));
+                state.killed = true;
+                state.visible = false;
+                state.enabled = false;
             }
             if !children.is_empty() {
                 self.templates.insert(id, children);
@@ -395,5 +477,65 @@ mod tests {
         let flags: Vec<_> = background.screen_fades.iter().map(|f| f.flags).collect();
         assert_eq!(flags.len(), 2);
         assert_ne!(flags[1] & FFADE_PURGE, 0);
+    }
+
+    #[test]
+    fn pooled_npcs_do_not_consume_scene_rng_at_startup() {
+        use modkit_core::{
+            animation::{Clip, Rig, Sequence},
+            Entity, ModelInstance,
+        };
+        let rig = Rig {
+            sequences: vec![
+                Sequence::new("idle_a", "ACT_IDLE_MELEE", 1, 0),
+                Sequence::new("idle_b", "ACT_IDLE_MELEE", 1, 1),
+            ],
+            clips: ["idle_a", "idle_b"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        Clip {
+                            events: Vec::new(),
+                            fps: 30.,
+                            looping: true,
+                            frames: Vec::new(),
+                            layer: Default::default(),
+                        },
+                    )
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let base_world = World::default();
+        let base_scene = Scene::new(&base_world);
+
+        let mut pooled_world = World {
+            entities: vec![Entity {
+                properties: vec![
+                    ("classname".into(), "npc_metropolice".into()),
+                    ("model".into(), "models/police.mdl".into()),
+                    (crate::ai::spawn::POOL_KEY.into(), "npc_metropolice".into()),
+                ],
+            }],
+            model_instances: vec![ModelInstance {
+                background: false,
+                entity: Some(0),
+                model: "models/police.mdl".into(),
+                skin: 0,
+                body: 0,
+                origin: Vec3::ZERO,
+                angles: Vec3::ZERO,
+                scale: 1.,
+                kind: "npc_metropolice".into(),
+                solid: false,
+                solid_mode: None,
+            }],
+            ..Default::default()
+        };
+        pooled_world.rigs.insert("models/police.mdl#0".into(), rig);
+        let pooled_scene = Scene::new(&pooled_world);
+
+        assert_eq!(pooled_scene.random, base_scene.random);
     }
 }

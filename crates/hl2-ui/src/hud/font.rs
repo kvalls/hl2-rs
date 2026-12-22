@@ -6,13 +6,16 @@ use source_assets::{
     keyvalues::{self, Entry},
     vpk::Vfs,
 };
-use source_ui::{canvas::Color, font::FontFace};
+use source_ui::{
+    canvas::{Canvas, Color},
+    font::{CellBaseline, FontFace},
+};
 
 /// Quick-info uses the Windows character-cell raster contract on every host.
 /// Select its desktop font definition locally; leave all other resource conditions native.
-pub(super) fn schemes(vfs: &Vfs) -> Result<(Vec<Entry>, Entry)> {
-    let bytes = vfs
-        .read("resource/ClientScheme.res")?
+pub(crate) fn schemes(vfs: &Vfs) -> Result<(Vec<Entry>, Entry)> {
+    let bytes = crate::gameui::resources::Reader::new(vfs)
+        .read("resource/ClientScheme.res")
         .context("ClientScheme.res missing")?;
     let scheme = keyvalues::parse_resource(&bytes)?;
     let desktop = keyvalues::parse_resource_with_condition(&bytes, |condition| match condition {
@@ -25,6 +28,42 @@ pub(super) fn schemes(vfs: &Vfs) -> Result<(Vec<Entry>, Entry)> {
         .context("HUD font scheme missing")?
         .clone();
     Ok((scheme, fonts))
+}
+
+pub(super) fn resolve_face(
+    vfs: &Vfs,
+    scheme: &Entry,
+    name: &str,
+    fallbacks: &[&str],
+    canvas: &Canvas,
+) -> Option<FontFace> {
+    let reader = crate::gameui::resources::Reader::new(vfs);
+    let freetype = crate::console::fonts::freetype_families(&reader);
+    let bytes = source_ui::scheme_fonts::resolve(scheme, name, |path| reader.read(path))
+        .or_else(|| fallbacks.iter().find_map(|path| reader.read(path)))?;
+    let baseline = crate::console::fonts::baseline_for(&bytes, &freetype, CellBaseline::Gdi);
+    FontFace::load_with(&bytes, canvas.clone(), baseline).ok()
+}
+
+pub(super) fn load_hud_faces(
+    vfs: &Vfs,
+    scheme: &Entry,
+    canvas: &Canvas,
+) -> Result<(FontFace, FontFace)> {
+    let bold = resolve_face(
+        vfs,
+        scheme,
+        "HudSelectionNumbers",
+        &[
+            "resource/linux_fonts/liberationsans-bold.ttf",
+            "resource/linux_fonts/DejaVuSans-Bold.ttf",
+            "resource/gordin-bold.ttf",
+        ],
+        canvas,
+    )
+    .context("Owned game installation font missing")?;
+    let labels = resolve_face(vfs, scheme, "Default", &[], canvas).unwrap_or_else(|| bold.clone());
+    Ok((bold, labels))
 }
 
 pub(super) struct FontRange {
@@ -195,5 +234,39 @@ impl PreparedText {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schemes_prefers_hl2_complete_clientscheme_over_base_hl2() {
+        let dir =
+            std::env::temp_dir().join(format!("hl2rs_hud_font_scheme_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("hl2/resource")).unwrap();
+        std::fs::create_dir_all(dir.join("hl2_complete/resource")).unwrap();
+        std::fs::write(
+            dir.join("hl2/resource/clientscheme.res"),
+            b"Scheme { Fonts { Default { 1 { name Tahoma tall 12 } } } }",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("hl2_complete/resource/clientscheme.res"),
+            b"Scheme { Fonts { Default { 1 { name GorDIN tall 12 } } } }",
+        )
+        .unwrap();
+        let vfs = Vfs::mount(&dir).unwrap();
+        let (scheme, _) = schemes(&vfs).unwrap();
+        let face = find(&scheme, "Scheme")
+            .and_then(|s| s.get("Fonts"))
+            .and_then(|f| f.get("Default"))
+            .and_then(|d| d.children().first())
+            .and_then(|e| e.get("name"))
+            .and_then(Entry::text);
+        assert_eq!(face, Some("GorDIN"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

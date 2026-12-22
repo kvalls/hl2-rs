@@ -2,6 +2,7 @@
 use anyhow::{bail, Context, Result};
 use std::io::{Cursor, ErrorKind};
 use symphonia::core::{
+    audio::conv::ConvertibleSample,
     codecs::audio::AudioDecoderOptions,
     errors::Error as DecodeError,
     formats::{probe::Hint, FormatOptions, TrackType},
@@ -166,6 +167,9 @@ pub struct AudioSummary {
     pub sample_rate: u32,
     pub frames: u32,
     pub seconds: f64,
+    /// A `cue ` point or `smpl` loop marks a looping wave; the engine plays any other wave once,
+    /// even on a looping channel. Unreadable containers (MP3) count as looping.
+    pub loops: bool,
 }
 impl AudioSummary {
     pub fn seconds(&self) -> f64 {
@@ -195,11 +199,14 @@ pub(super) fn validate_wav(data: &[u8]) -> Result<()> {
 
 // The playback backend accepts PCM WAV bytes. Decode compressed audio in memory,
 // retaining channel order/rate; no converted game files are written.
-fn compressed_to_wav(
+fn decode_compressed_samples<S>(
     data: Vec<u8>,
     extension: &str,
     expected: Option<MsAdpcmHeader>,
-) -> Result<Vec<u8>> {
+) -> Result<(u16, u32, Vec<S>)>
+where
+    S: ConvertibleSample,
+{
     let stream = MediaSourceStream::new(Box::new(Cursor::new(data)), Default::default());
     let mut hint = Hint::new();
     hint.with_extension(extension);
@@ -223,7 +230,7 @@ fn compressed_to_wav(
         .make_audio_decoder(params, &AudioDecoderOptions::default().gapless(true))?;
     let mut spec = None;
     let mut pcm = Vec::new();
-    let mut samples = Vec::<i16>::new();
+    let mut samples = Vec::<S>::new();
     loop {
         let packet = match format.next_packet() {
             Ok(Some(packet)) => packet,
@@ -261,7 +268,7 @@ fn compressed_to_wav(
         if total > MAX_PCM_AUDIO / 2 {
             bail!("decoded audio exceeds 128 MiB limit");
         }
-        samples.clear();
+        // The scratch vector is resized to the packet's samples and reused across packets.
         decoded.copy_to_vec_interleaved(&mut samples);
         pcm.extend_from_slice(&samples);
     }
@@ -279,12 +286,21 @@ fn compressed_to_wav(
         pcm.truncate(samples);
     }
     let spec = spec.context("compressed audio has no decoded audio")?;
+    Ok((spec.channels().count() as u16, spec.rate(), pcm))
+}
+
+fn compressed_to_wav(
+    data: Vec<u8>,
+    extension: &str,
+    expected: Option<MsAdpcmHeader>,
+) -> Result<Vec<u8>> {
+    let (channels, sample_rate, pcm) = decode_compressed_samples::<i16>(data, extension, expected)?;
     let mut cursor = Cursor::new(Vec::new());
     let mut writer = hound::WavWriter::new(
         &mut cursor,
         hound::WavSpec {
-            channels: spec.channels().count() as u16,
-            sample_rate: spec.rate(),
+            channels,
+            sample_rate,
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         },
@@ -296,7 +312,72 @@ fn compressed_to_wav(
     Ok(cursor.into_inner())
 }
 
-pub(super) fn playback_bytes(path: &str, data: Vec<u8>) -> Result<(Vec<u8>, &'static str)> {
+fn decode_wav_pcm(data: &[u8]) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
+    let mut wav = hound::WavReader::new(Cursor::new(data))?;
+    let spec = wav.spec();
+    if !(1..=2).contains(&spec.channels) || spec.sample_rate == 0 {
+        bail!("unsupported audio channel count or sample rate");
+    }
+    let frames = wav.duration();
+    let cap = (wav.len() as usize).min(data.len());
+    let mut samples = Vec::with_capacity(cap);
+    match (spec.sample_format, spec.bits_per_sample) {
+        (hound::SampleFormat::Float, 32) => {
+            for sample in wav.samples::<f32>() {
+                let sample = sample?;
+                if !sample.is_finite() {
+                    bail!("nonfinite audio sample");
+                }
+                samples.push(sample);
+            }
+        }
+        (hound::SampleFormat::Int, bits @ 1..=32) => {
+            let scale = 1. / (1u64 << (bits - 1)) as f32;
+            for sample in wav.samples::<i32>() {
+                samples.push(sample? as f32 * scale);
+            }
+        }
+        _ => bail!("unsupported WAV sample format"),
+    }
+    let summary = AudioSummary {
+        codec: "wav".to_owned(),
+        channels: spec.channels,
+        sample_rate: spec.sample_rate,
+        frames,
+        seconds: f64::from(frames) / f64::from(spec.sample_rate),
+        loops: true,
+    };
+    Ok((spec.channels, spec.sample_rate, samples, summary))
+}
+
+fn decode_compressed_pcm(
+    data: Vec<u8>,
+    extension: &str,
+    expected: Option<MsAdpcmHeader>,
+    codec: &str,
+) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
+    let (channels, sample_rate, samples) =
+        decode_compressed_samples::<f32>(data, extension, expected)?;
+    let frames = u32::try_from(samples.len() / usize::from(channels))
+        .context("audio frame count overflow")?;
+    let summary = AudioSummary {
+        codec: codec.to_owned(),
+        channels,
+        sample_rate,
+        frames,
+        seconds: f64::from(frames) / f64::from(sample_rate),
+        loops: true,
+    };
+    Ok((channels, sample_rate, samples, summary))
+}
+
+enum AudioKind {
+    PcmWav,
+    MsAdpcm(MsAdpcmHeader),
+    Mp3,
+}
+
+fn classify_audio(path: &str, data: &[u8]) -> Result<AudioKind> {
     if data.len() > MAX_ENCODED_AUDIO {
         bail!("encoded audio exceeds 32 MiB limit");
     }
@@ -307,15 +388,220 @@ pub(super) fn playback_bytes(path: &str, data: Vec<u8>) -> Result<(Vec<u8>, &'st
         .to_ascii_lowercase()
         .as_str()
     {
-        "wav" => {
-            if let Some(header) = ms_adpcm_header(&data)? {
-                Ok((compressed_to_wav(data, "wav", Some(header))?, "ms-adpcm"))
-            } else {
-                validate_wav(&data)?;
-                Ok((data, "wav"))
+        "wav" => Ok(match ms_adpcm_header(data)? {
+            Some(header) => AudioKind::MsAdpcm(header),
+            None => AudioKind::PcmWav,
+        }),
+        "mp3" => Ok(AudioKind::Mp3),
+        _ => bail!("only WAV and MP3 audio are supported currently"),
+    }
+}
+
+/// Decode bounded owned audio directly into interleaved normalized f32 samples and metadata:
+/// `(channels, sample_rate, samples, summary)`.
+pub fn decode_pcm(path: &str, data: Vec<u8>) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
+    let loops = loop_marker(&data);
+    let decoded = match classify_audio(path, &data)? {
+        AudioKind::PcmWav => decode_wav_pcm(&data),
+        AudioKind::MsAdpcm(header) => decode_compressed_pcm(data, "wav", Some(header), "ms-adpcm"),
+        AudioKind::Mp3 => decode_compressed_pcm(data, "mp3", None, "mp3"),
+    };
+    decoded.map(|(channels, rate, samples, summary)| {
+        (channels, rate, samples, AudioSummary { loops, ..summary })
+    })
+}
+
+/// Whether a RIFF wave carries a `cue ` point or an `smpl` loop; true for other containers.
+pub(super) fn loop_marker(data: &[u8]) -> bool {
+    if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return true;
+    }
+    let mut at = 12;
+    while let Some(header) = data.get(at..at + 8) {
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        let body = data.get(at + 8..).unwrap_or_default();
+        let count = |offset: usize| {
+            body.get(offset..offset + 4)
+                .is_some_and(|n| u32::from_le_bytes([n[0], n[1], n[2], n[3]]) > 0)
+        };
+        match &header[..4] {
+            b"cue " if count(0) => return true,
+            b"smpl" if count(28) => return true,
+            _ => {}
+        }
+        at = at
+            .saturating_add(8)
+            .saturating_add(size)
+            .saturating_add(size & 1);
+    }
+    false
+}
+
+pub(super) fn playback_bytes(path: &str, data: Vec<u8>) -> Result<(Vec<u8>, &'static str)> {
+    match classify_audio(path, &data)? {
+        AudioKind::PcmWav => {
+            validate_wav(&data)?;
+            Ok((data, "wav"))
+        }
+        AudioKind::MsAdpcm(header) => {
+            Ok((compressed_to_wav(data, "wav", Some(header))?, "ms-adpcm"))
+        }
+        AudioKind::Mp3 => Ok((compressed_to_wav(data, "mp3", None)?, "mp3")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{decode, wav_samples};
+    use super::{decode_pcm, MAX_ENCODED_AUDIO, MS_ADPCM_COEFFICIENTS};
+    use std::io::Cursor;
+
+    fn assert_matches_decode(path: &str, encoded: Vec<u8>) {
+        let (wav_bytes, expected_summary) = decode(path, encoded.clone()).unwrap();
+        let (expected_ch, expected_rate, expected_samples) = wav_samples(&wav_bytes).unwrap();
+        let (ch, rate, samples, summary) = decode_pcm(path, encoded).unwrap();
+        assert_eq!((ch, rate), (expected_ch, expected_rate));
+        assert_eq!(samples, expected_samples);
+        assert_eq!(summary.codec, expected_summary.codec);
+        assert_eq!(summary.channels, expected_summary.channels);
+        assert_eq!(summary.sample_rate, expected_summary.sample_rate);
+        assert_eq!(summary.frames, expected_summary.frames);
+        assert_eq!(summary.seconds, expected_summary.seconds);
+    }
+
+    fn build_adpcm(channels: u16, block: &[u8], frames: u32) -> Vec<u8> {
+        let block_size = block.len() as u16;
+        let per_block = (block_size - 7 * channels) * 2 / channels + 2;
+        let mut fmt = Vec::new();
+        fmt.extend(2u16.to_le_bytes());
+        fmt.extend(channels.to_le_bytes());
+        fmt.extend(22050u32.to_le_bytes());
+        fmt.extend((22050u32 * u32::from(block_size) / u32::from(per_block)).to_le_bytes());
+        fmt.extend(block_size.to_le_bytes());
+        fmt.extend(4u16.to_le_bytes());
+        fmt.extend(32u16.to_le_bytes());
+        fmt.extend(per_block.to_le_bytes());
+        fmt.extend(7u16.to_le_bytes());
+        for (a, b) in MS_ADPCM_COEFFICIENTS {
+            fmt.extend(a.to_le_bytes());
+            fmt.extend(b.to_le_bytes());
+        }
+        let mut wav = b"RIFF\0\0\0\0WAVE".to_vec();
+        for (id, chunk) in [
+            (b"fmt ", fmt),
+            (b"fact", frames.to_le_bytes().to_vec()),
+            (b"data", block.to_vec()),
+        ] {
+            wav.extend(id);
+            wav.extend((chunk.len() as u32).to_le_bytes());
+            wav.extend(&chunk);
+            if chunk.len() & 1 != 0 {
+                wav.push(0);
             }
         }
-        "mp3" => Ok((compressed_to_wav(data, "mp3", None)?, "mp3")),
-        _ => bail!("only WAV and MP3 audio are supported currently"),
+        let len = wav.len() as u32 - 8;
+        wav[4..8].copy_from_slice(&len.to_le_bytes());
+        wav
+    }
+
+    #[test]
+    fn decode_pcm_matches_decode_and_wav_samples_for_pcm_formats() {
+        for (bits, format, values) in [
+            (8u16, hound::SampleFormat::Int, vec![-128i32, -1, 0, 127]),
+            (16, hound::SampleFormat::Int, vec![-32768, -123, 0, 32767]),
+            (
+                24,
+                hound::SampleFormat::Int,
+                vec![-8_388_608, -123_456, 0, 8_388_607],
+            ),
+        ] {
+            let mut cursor = Cursor::new(Vec::new());
+            let mut writer = hound::WavWriter::new(
+                &mut cursor,
+                hound::WavSpec {
+                    channels: 2,
+                    sample_rate: 44100,
+                    bits_per_sample: bits,
+                    sample_format: format,
+                },
+            )
+            .unwrap();
+            for s in values {
+                writer.write_sample(s).unwrap();
+            }
+            writer.finalize().unwrap();
+            assert_matches_decode("pcm.wav", cursor.into_inner());
+        }
+
+        let mut cursor = Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(
+            &mut cursor,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for s in [-1.0f32, -0.25, 0.0, 0.75, 1.0] {
+            writer.write_sample(s).unwrap();
+        }
+        writer.finalize().unwrap();
+        assert_matches_decode("float32.wav", cursor.into_inner());
+    }
+
+    #[test]
+    fn decode_pcm_matches_decode_and_wav_samples_for_ms_adpcm() {
+        let mono = build_adpcm(1, &[0, 16, 0, 232, 3, 132, 3, 0x12, 0xf8, 0x00], 6);
+        assert_matches_decode("voice.wav", mono);
+        let stereo = build_adpcm(
+            2,
+            &[
+                0, 0, 16, 0, 16, 0, 232, 3, 24, 252, 132, 3, 124, 252, 0x1f, 0x28,
+            ],
+            4,
+        );
+        assert_matches_decode("stereo.wav", stereo);
+    }
+
+    #[test]
+    fn decode_pcm_enforces_limits_and_rejects_invalid_inputs() {
+        assert!(decode_pcm("large.wav", vec![0; MAX_ENCODED_AUDIO + 1]).is_err());
+        assert!(decode_pcm("unsupported.ogg", vec![]).is_err());
+        assert!(decode_pcm("invalid.mp3", vec![0; 128]).is_err());
+
+        let mut cursor = Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(
+            &mut cursor,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        writer.write_sample(f32::NAN).unwrap();
+        writer.finalize().unwrap();
+        assert!(decode_pcm("nan.wav", cursor.into_inner()).is_err());
+    }
+
+    #[test]
+    fn only_cue_points_and_sample_loops_mark_a_looping_wave() {
+        let riff = |tag: &[u8], body: Vec<u8>| {
+            let mut data = b"RIFF\0\0\0\0WAVE".to_vec();
+            data.extend_from_slice(tag);
+            data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            data.extend(body);
+            data
+        };
+        let mut smpl = vec![0; 36];
+        smpl[28] = 1;
+        assert!(super::loop_marker(&riff(b"smpl", smpl)));
+        assert!(super::loop_marker(&riff(b"cue ", vec![1, 0, 0, 0])));
+        assert!(!super::loop_marker(&riff(b"cue ", vec![0; 4])));
+        assert!(!super::loop_marker(&riff(b"LIST", vec![0; 8])));
+        assert!(super::loop_marker(b"ID3 mp3 frames"));
     }
 }

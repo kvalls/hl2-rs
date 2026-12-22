@@ -10,7 +10,9 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+mod accel;
 mod brushes;
+pub use accel::LightingIndex;
 
 /// Retail cvar defaults (r_worldlights, r_worldlightmin, r_ambientmin,
 /// r_ambientfraction) and the literal boost clamp.
@@ -118,10 +120,15 @@ pub struct LightingData {
     /// The opaque world brushes leaves list ([`LightLeaf::brushes`]).
     #[serde(default)]
     pub brushes: Vec<crate::Brush>,
+    /// Pre-filtered light ranges and brush bounds preserving exact `state_at` output.
+    #[serde(skip)]
+    pub index: Option<LightingIndex>,
 }
 /// One visibility trace's segment, its last open leaf and its node budget.
 struct Walk {
     segment: (Vec3, Vec3),
+    seg_min: Vec3,
+    seg_max: Vec3,
     last: Option<usize>,
     budget: usize,
     /// Whether the walk has reached an open leaf: until then it is in the solid it started in.
@@ -294,6 +301,10 @@ pub fn cache_cell(point: Vec3) -> [i32; 3] {
 }
 
 impl LightingData {
+    /// Builds conservative spatial/range lookup tables preserving exact `state_at` results.
+    pub fn build_index(&mut self) {
+        self.index = Some(LightingIndex::build(&self.lights, &self.brushes));
+    }
     /// Where the light cache reads the world for `point` (r_lightcachecenter, on by default): the
     /// middle of its cell, then that at the point's own height, whichever the point can reach
     /// past opaque leaves, else the point itself.
@@ -328,6 +339,8 @@ impl LightingData {
     pub fn trace(&self, start: Vec3, end: Vec3) -> Option<(f32, Option<usize>)> {
         let mut walk = Walk {
             segment: (start, end),
+            seg_min: start.min(end),
+            seg_max: start.max(end),
             last: None,
             budget: 4 * self.nodes.len() + 64,
             opened: false,
@@ -351,7 +364,8 @@ impl LightingData {
             let Some(record) = self.leaves.get(leaf) else {
                 return Some(f1);
             };
-            let hit = self.leaf_brush_hit(record, walk.segment, (f1, f2));
+            let hit =
+                self.leaf_brush_hit(record, walk.segment, (walk.seg_min, walk.seg_max), (f1, f2));
             if record.contents & MASK_OPAQUE != 0 {
                 // Entered from open space, a solid leaf stops it even where no brush is listed;
                 // without brushes to say where the solid ends, one it starts in stops it too.
@@ -380,6 +394,78 @@ impl LightingData {
         let fm = f1 + (f2 - f1) * frac;
         self.trace_node(node.children[side], (f1, fm), (p1, mid), walk)
             .or_else(|| self.trace_node(node.children[1 - side], (fm, f2), (mid, p2), walk))
+    }
+    /// True when `leaf` is non-opaque and carries valid ambient samples (or, in synthetic
+    /// data without any ambient cube samples, is simply non-opaque).
+    fn leaf_usable(&self, leaf: usize) -> bool {
+        let Some(mut record) = self.leaves.get(leaf) else {
+            return false;
+        };
+        if record.contents & MASK_OPAQUE != 0 {
+            return false;
+        }
+        if self.ambient.is_empty() {
+            return true;
+        }
+        if record.ambient_count == 0 && record.ambient_first != 0 {
+            let Some(shared) = self.leaves.get(usize::from(record.ambient_first)) else {
+                return false;
+            };
+            record = shared;
+        }
+        let first = usize::from(record.ambient_first);
+        let count = usize::from(record.ambient_count);
+        count > 0 && self.ambient.get(first..first + count).is_some()
+    }
+    /// Nearest usable open leaf position when `point` lands in a solid or unsampled BSP leaf
+    /// (such as a door's illumination origin resting inside a doorframe brush).
+    pub fn open_sample(&self, point: Vec3) -> Vec3 {
+        const DIRS: [Vec3; 14] = [
+            Vec3::X,
+            Vec3::NEG_X,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::Z,
+            Vec3::NEG_Z,
+            Vec3::new(0.577_350_26, 0.577_350_26, 0.577_350_26),
+            Vec3::new(-0.577_350_26, 0.577_350_26, 0.577_350_26),
+            Vec3::new(0.577_350_26, -0.577_350_26, 0.577_350_26),
+            Vec3::new(-0.577_350_26, -0.577_350_26, 0.577_350_26),
+            Vec3::new(0.577_350_26, 0.577_350_26, -0.577_350_26),
+            Vec3::new(-0.577_350_26, 0.577_350_26, -0.577_350_26),
+            Vec3::new(0.577_350_26, -0.577_350_26, -0.577_350_26),
+            Vec3::new(-0.577_350_26, -0.577_350_26, -0.577_350_26),
+        ];
+        if self.leaf_at(point).is_some_and(|l| self.leaf_usable(l)) {
+            return point;
+        }
+        for r in [4., 12., 24., 48.] {
+            for dir in DIRS {
+                let candidate = point + dir * r;
+                if self.leaf_at(candidate).is_some_and(|l| self.leaf_usable(l)) {
+                    return candidate;
+                }
+            }
+        }
+        let mut best: Option<(f32, Vec3)> = None;
+        for (i, leaf) in self.leaves.iter().enumerate() {
+            if !self.leaf_usable(i) {
+                continue;
+            }
+            let clamped = point.clamp(leaf.mins, leaf.maxs);
+            let d2 = point.distance_squared(clamped);
+            if d2 <= 256. * 256. && best.is_none_or(|(b, _)| d2 < b) {
+                let center = (leaf.mins + leaf.maxs) * 0.5;
+                let nudged = clamped + (center - clamped).clamp_length_max(1.);
+                let p = if self.leaf_at(nudged).is_some_and(|l| self.leaf_usable(l)) {
+                    nudged
+                } else {
+                    center
+                };
+                best = Some((d2, p));
+            }
+        }
+        best.map_or(point, |(_, p)| p)
     }
     /// Mod_LeafAmbientColorAtPos: inverse-square-plus-one weighted leaf samples.
     pub fn leaf_ambient(&self, leaf: usize, point: Vec3) -> [Vec3; 6] {
@@ -417,15 +503,27 @@ impl LightingData {
         }
         out
     }
+    /// True only if the first solid BSP boundary along this unit direction
+    /// belongs to a sky face in the last open leaf.
+    pub fn sees_sky(&self, point: Vec3, direction: Vec3) -> bool {
+        self.sky_distance(point, direction).is_some()
+    }
+    /// Distance along a unit ray to the first sky boundary. Model tests must
+    /// stop here so geometry beyond the sky brush cannot hide a sky overlay.
+    pub fn sky_distance(&self, point: Vec3, direction: Vec3) -> Option<f32> {
+        let ray = direction * SKY_TRACE;
+        let (fraction, last) = self.trace(point, point + ray)?;
+        let hit = point + ray * fraction;
+        last.and_then(|leaf| self.leaves.get(leaf))
+            .is_some_and(|leaf| leaf.sky_faces.iter().any(|face| point_on_face(face, hit)))
+            .then_some(fraction * SKY_TRACE)
+    }
     /// LightIntensityAndDirectionAtPoint: (ratio, unit direction toward light).
     fn intensity_at(&self, light: &WorldLight, point: Vec3) -> Option<(f32, Vec3)> {
         if light.kind == EmitType::Sky {
-            let (fraction, last) = self.trace(point, point - light.normal * SKY_TRACE)?;
-            let hit = point - light.normal * SKY_TRACE * fraction;
-            let sees_sky = last
-                .and_then(|leaf| self.leaves.get(leaf))
-                .is_some_and(|leaf| leaf.sky_faces.iter().any(|f| point_on_face(f, hit)));
-            return sees_sky.then_some((1., -light.normal));
+            return self
+                .sees_sky(point, -light.normal)
+                .then_some((1., -light.normal));
         }
         if light.kind == EmitType::SkyAmbient {
             return None;
@@ -470,66 +568,117 @@ impl LightingData {
     }
     /// Retail ComputeStaticLightingState for one illumination origin.
     pub fn state_at(&self, point: Vec3) -> LightState {
+        let point = self.open_sample(point);
         let mut state = LightState::default();
         let leaf = self.leaf_at(point);
         let leaf_ambient = leaf.is_some();
         if let Some(leaf) = leaf {
             state.ambient = self.leaf_ambient(leaf, point);
         }
-        let mut kept: Vec<(usize, f32)> = Vec::new();
+        let mut kept = [(0usize, 0f32); MAX_LOCAL_LIGHTS];
+        let mut kept_len = 0usize;
         let mut sky_seen = false;
-        for (index, light) in self.lights.iter().enumerate() {
-            if leaf_ambient && light.flags & DWL_FLAGS_INAMBIENTCUBE != 0 {
-                continue;
-            }
-            if light.kind == EmitType::Sky && sky_seen {
-                continue;
-            }
-            let Some((ratio, direction)) = self.intensity_at(light, point) else {
-                continue;
+        if let Some(idx) = &self.index {
+            let candidates = if leaf_ambient {
+                &idx.active_lights
+            } else {
+                &idx.all_lights
             };
-            if light.kind == EmitType::Sky {
-                sky_seen = true;
-            }
-            let lum = luminance(light.intensity) * ratio;
-            let mut ambient = Some((index, ratio, direction));
-            if light.kind == EmitType::Surface || lum >= WORLD_LIGHT_MIN {
-                if kept.len() < MAX_LOCAL_LIGHTS {
-                    kept.push((index, lum));
-                    ambient = None;
-                } else if let Some(weakest) = kept
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (_, l))| *l < lum)
-                    .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
-                    .map(|(i, _)| i)
-                {
-                    let (evicted, evicted_lum) =
-                        std::mem::replace(&mut kept[weakest], (index, lum));
-                    let old = &self.lights[evicted];
-                    let ratio = evicted_lum / luminance(old.intensity);
-                    let direction = if old.kind == EmitType::Sky {
-                        -old.normal
-                    } else {
-                        (old.origin - point).normalize_or_zero()
-                    };
-                    ambient = Some((evicted, ratio, direction));
+            for cand in candidates {
+                if cand.is_sky {
+                    if sky_seen {
+                        continue;
+                    }
+                } else if (cand.origin - point).length_squared() > cand.max_dist_sq {
+                    continue;
                 }
+                self.accumulate_light(
+                    point,
+                    cand.index,
+                    &mut state,
+                    &mut kept,
+                    &mut kept_len,
+                    &mut sky_seen,
+                );
             }
-            if let Some((index, ratio, direction)) = ambient {
-                let light = &self.lights[index];
-                let scale = angular(light, direction) * ratio;
-                add_to_cube(&mut state.ambient, light.intensity, direction, scale);
+        } else {
+            for (index, light) in self.lights.iter().enumerate() {
+                if leaf_ambient && light.flags & DWL_FLAGS_INAMBIENTCUBE != 0 {
+                    continue;
+                }
+                if light.kind == EmitType::Sky && sky_seen {
+                    continue;
+                }
+                self.accumulate_light(
+                    point,
+                    index,
+                    &mut state,
+                    &mut kept,
+                    &mut kept_len,
+                    &mut sky_seen,
+                );
             }
         }
-        for (index, lum) in kept {
-            if let Some(shader) = shader_light(&self.lights[index]) {
-                state.lights.push(shader);
-                state.sources.push(index);
-                state.importance.push(lum);
+        if kept_len > 0 {
+            state.lights.reserve_exact(kept_len);
+            state.sources.reserve_exact(kept_len);
+            state.importance.reserve_exact(kept_len);
+            for &(index, lum) in &kept[..kept_len] {
+                if let Some(shader) = shader_light(&self.lights[index]) {
+                    state.lights.push(shader);
+                    state.sources.push(index);
+                    state.importance.push(lum);
+                }
             }
         }
         state
+    }
+    fn accumulate_light(
+        &self,
+        point: Vec3,
+        index: usize,
+        state: &mut LightState,
+        kept: &mut [(usize, f32); MAX_LOCAL_LIGHTS],
+        kept_len: &mut usize,
+        sky_seen: &mut bool,
+    ) {
+        let light = &self.lights[index];
+        let Some((ratio, direction)) = self.intensity_at(light, point) else {
+            return;
+        };
+        if light.kind == EmitType::Sky {
+            *sky_seen = true;
+        }
+        let lum = luminance(light.intensity) * ratio;
+        let mut ambient = Some((index, ratio, direction));
+        if light.kind == EmitType::Surface || lum >= WORLD_LIGHT_MIN {
+            if *kept_len < MAX_LOCAL_LIGHTS {
+                kept[*kept_len] = (index, lum);
+                *kept_len += 1;
+                ambient = None;
+            } else if let Some(weakest) = kept[..*kept_len]
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, l))| *l < lum)
+                .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+                .map(|(i, _)| i)
+            {
+                let (evicted, evicted_lum) = std::mem::replace(&mut kept[weakest], (index, lum));
+                let old = &self.lights[evicted];
+                let ratio = evicted_lum / luminance(old.intensity);
+                let direction = if old.kind == EmitType::Sky {
+                    -old.normal
+                } else {
+                    (old.origin - point).normalize_or_zero()
+                };
+                ambient = Some((evicted, ratio, direction));
+            }
+        }
+        if let Some((index, ratio, direction)) = ambient {
+            let light = &self.lights[index];
+            let scale = angular(light, direction) * ratio;
+            add_to_cube(&mut state.ambient, light.intensity, direction, scale);
+        }
     }
     /// Retail ComputeDynamicLighting for one entity light (engine.dll 0x101d54a0 ->
     /// 0x101d5cf0 with the dynamic flags): skipped when the light is farther than its
@@ -822,6 +971,7 @@ mod tests {
             lights: Vec::new(),
             dynamic_minlight: 1.,
             brushes: Vec::new(),
+            index: None,
         }
     }
     pub(super) fn point_light(origin: Vec3, intensity: f32) -> WorldLight {
@@ -891,6 +1041,21 @@ mod tests {
         // A point inside solid reaches nothing.
         let inside = Vec3::new(-40., 3., 10.);
         assert_eq!(split_world().cache_point(inside), inside);
+    }
+
+    #[test]
+    fn sun_distance_requires_a_sky_face_at_the_first_boundary() {
+        let mut data = split_world();
+        let eye = Vec3::X * 80.;
+        assert_eq!(data.sky_distance(eye, -Vec3::X), None);
+        data.leaves[0].sky_faces.push(vec![
+            Vec3::new(0., -5., -5.),
+            Vec3::new(0., 5., -5.),
+            Vec3::new(0., 5., 5.),
+            Vec3::new(0., -5., 5.),
+        ]);
+        assert!((data.sky_distance(eye, -Vec3::X).unwrap() - 80.).abs() < 0.01);
+        assert!(!data.sees_sky(eye + Vec3::Y * 20., -Vec3::X));
     }
 
     #[test]
@@ -1093,5 +1258,82 @@ mod tests {
         let mut quake = point_light(Vec3::ZERO, 1.);
         quake.kind = EmitType::Quake;
         assert!(shader_light(&quake).is_none());
+    }
+    #[test]
+    fn open_sample_escapes_solid_leaf_into_adjacent_lit_open_leaf() {
+        let solid_leaf = LightLeaf {
+            contents: MASK_OPAQUE,
+            flags: 0,
+            mins: Vec3::new(-64., -64., -64.),
+            maxs: Vec3::new(0., 64., 64.),
+            ambient_count: 0,
+            ambient_first: 0,
+            sky_faces: Vec::new(),
+            brushes: Vec::new(),
+        };
+        let open_leaf = LightLeaf {
+            contents: 0,
+            flags: 0,
+            mins: Vec3::new(0., -64., -64.),
+            maxs: Vec3::new(128., 64., 64.),
+            ambient_count: 1,
+            ambient_first: 0,
+            sky_faces: vec![vec![
+                Vec3::new(0., -64., 64.),
+                Vec3::new(128., -64., 64.),
+                Vec3::new(128., 64., 64.),
+                Vec3::new(0., 64., 64.),
+            ]],
+            brushes: Vec::new(),
+        };
+        let mut data = LightingData {
+            root: 0,
+            nodes: vec![
+                LightNode {
+                    normal: Vec3::Z,
+                    distance: 64.,
+                    children: [-1, 1],
+                },
+                LightNode {
+                    normal: Vec3::X,
+                    distance: 0.,
+                    children: [-2, -1],
+                },
+            ],
+            leaves: vec![solid_leaf, open_leaf],
+            ambient: vec![AmbientSample {
+                cube: [Vec3::splat(0.4); 6],
+                position: [128, 128, 128],
+            }],
+            lights: vec![WorldLight {
+                origin: Vec3::ZERO,
+                intensity: Vec3::splat(2.),
+                normal: Vec3::NEG_Z,
+                kind: EmitType::Sky,
+                style: 0,
+                stopdot: 0.,
+                stopdot2: 0.,
+                exponent: 0.,
+                radius: 0.,
+                attenuation: [1., 0., 0.],
+                flags: 0,
+            }],
+            dynamic_minlight: 1.,
+            brushes: Vec::new(),
+            index: None,
+        };
+        data.build_index();
+
+        // Point embedded 2 units inside the solid leaf escapes into the open leaf.
+        let inside_solid = Vec3::new(-2., 0., 16.);
+        let escaped = data.open_sample(inside_solid);
+        assert!(escaped.x > 0., "expected open leaf sample, got {escaped:?}");
+        let state = data.state_at(inside_solid);
+        assert!((state.ambient[0].x - 0.4).abs() < 1e-5);
+        assert_eq!(state.lights.len(), 1);
+
+        // Point already inside the sampled open leaf stays untouched.
+        let inside_open = Vec3::new(32., 0., 16.);
+        assert_eq!(data.open_sample(inside_open), inside_open);
     }
 }

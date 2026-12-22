@@ -89,7 +89,7 @@ pub(super) fn credits(scene: &mut Scene, d: &Delivery) -> bool {
 }
 
 /// CMessage::InputShowMessage: the HUD shows the `message` from titles.txt (UTIL_ShowMessage);
-/// SF_MESSAGE_ONCE (1) removes the entity. The `messagesound` is not played yet.
+/// SF_MESSAGE_ONCE (1) removes the entity.
 pub(super) fn message(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "showmessage" {
         return false;
@@ -97,10 +97,29 @@ pub(super) fn message(scene: &mut Scene, d: &Delivery) -> bool {
     let name = d.entity.get("message").unwrap_or("").to_owned();
     let title = crate::script_intro::HudText::Title(name);
     scene.intro.messages.push((title, scene.time));
+    if let Some(cue) = crate::sounds::message_cue(d.entity) {
+        let volume = number(d.entity, "messagevolume", 0.) * 0.1;
+        let attenuation = match number(d.entity, "messageattenuation", 0.) as i32 {
+            1 => 1.25,
+            2 => 0.8,
+            3 => 0.,
+            // CMessage::Spawn uses SNDLVL_IDLE (60) as an attenuation.
+            _ => 60.,
+        };
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(scene.states[d.id].origin),
+            emitter: Some(crate::sounds::entity_emitter(d.id)),
+            channel: Some(4), // CHAN_BODY
+            volume: Some(if volume > 0. { volume } else { 1. }),
+            soundlevel: Some(crate::sounds::spatial::level_from_attenuation(attenuation)),
+            ..cue.into()
+        });
+    }
     if number(d.entity, "spawnflags", 0.) as u32 & 1 != 0 {
         let state = &mut scene.states[d.id];
         (state.killed, state.visible, state.enabled) = (true, false, false);
     }
+    scene.fire(d.id, "OnShowMessage", d.pending.activator);
     true
 }
 
@@ -204,6 +223,13 @@ pub(super) fn fade(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// CFogController: world fog state, colors, range and transitions (`fogcontroller.cpp`).
+pub(super) fn fog_controller(scene: &mut Scene, d: &Delivery) -> bool {
+    scene
+        .fog
+        .input(d.id, d.input, &d.pending.parameter, d.value, scene.time)
+}
+
 /// CEnvTonemapController: custom auto-exposure limits and the manual tonemap rate.
 pub(super) fn tonemap_controller(scene: &mut Scene, d: &Delivery) -> bool {
     let value = d.value;
@@ -249,45 +275,12 @@ pub(super) fn physimpact(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// PlaySound, StopSound, ToggleSound.
+/// PlaySound, StopSound, ToggleSound, Volume, Pitch, FadeIn, FadeOut.
 pub(super) fn ambient_generic(scene: &mut Scene, d: &Delivery) -> bool {
-    let (input, id, e) = (d.input, d.id, d.entity);
-    if !matches!(input, "playsound" | "stopsound" | "togglesound") {
-        return false;
-    }
-    // SDK CAmbientGeneric: looping sounds are active from spawn unless they start
-    // silent; PlaySound restarts an inactive sound, StopSound stops an active one,
-    // and only looping sounds stay active.
-    let flags = e
-        .get("spawnflags")
-        .and_then(|v| v.trim().parse::<u32>().ok())
-        .unwrap_or(0);
-    let looping = flags & 32 == 0;
-    let active = *scene
-        .ambient_active
-        .get(&id)
-        .unwrap_or(&(looping && flags & 16 == 0));
-    let play = match input {
-        "playsound" => !active,
-        "stopsound" => false,
-        _ => !active,
-    };
-    if let Some(sound) = e.get("message").filter(|m| !m.is_empty()) {
-        if play {
-            scene.ambient_active.insert(id, looping);
-            scene.sounds.push(crate::sounds::SoundRequest {
-                ambient: Some(crate::sounds::AmbientControl::Play(id)),
-                ..sound.into()
-            });
-        } else if active && input != "playsound" {
-            scene.ambient_active.insert(id, false);
-            scene.sounds.push(crate::sounds::SoundRequest {
-                ambient: Some(crate::sounds::AmbientControl::Stop(id)),
-                ..sound.into()
-            });
-        }
-    }
-    true
+    let time = scene.time;
+    scene
+        .ambient
+        .input(d.world, d.id, d.input, d.value, time, &mut scene.sounds)
 }
 
 /// CNPC_CombineCamera Enable / Disable / Toggle drive its open/closed activity.

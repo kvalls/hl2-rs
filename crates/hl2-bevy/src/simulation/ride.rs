@@ -10,15 +10,60 @@ use glam::Vec3;
 
 pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
+    sim.player.base_velocity = Vec3::ZERO;
+    if let Some(g) = game.scene.trains.player_gravity.take() {
+        sim.player.gravity_scale = g;
+    }
+    for bt in game.scene.trains.body_teleports.drain(..) {
+        sim.physics.teleport_body(
+            bt.id,
+            bt.origin,
+            bt.angles.map(hl2_simulation::physics::angles),
+        );
+    }
+    for bp in game.scene.trains.body_impulses.drain(..) {
+        let dv = if bp.impulse {
+            bp.velocity
+        } else {
+            let mass = sim.physics.entity_mass(bp.id).unwrap_or(100.).max(1.);
+            bp.velocity * (100. * modkit_core::movement::TICK / mass)
+        };
+        sim.physics.add_entity_velocity(bp.id, dv, Vec3::ZERO);
+    }
     if let Some(teleport) = game.scene.trains.teleport.take() {
+        game.scene.trains.player_ladders.cancel();
+        sim.player.grounded = false;
         // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();
-        sim.pitch = (-teleport.angles.x).to_radians().clamp(-1.53, 1.53);
-        sim.yaw = teleport.angles.y.to_radians();
+        if let Some(angles) = teleport.angles {
+            sim.pitch = (-angles.x).to_radians().clamp(-1.53, 1.53);
+            sim.yaw = angles.y.to_radians();
+        }
     }
     if sim.player.dead {
         return;
+    }
+    let push_impulse = game.scene.trains.player_push_impulse;
+    if push_impulse != Vec3::ZERO {
+        sim.player.velocity += push_impulse;
+        if push_impulse.z > 0. {
+            sim.player.grounded = false;
+        }
+    }
+    let push_base = game.scene.trains.player_push_base;
+    if push_base != Vec3::ZERO {
+        let on_ladder = game.scene.trains.player_ladders.climbing();
+        if !on_ladder || game.scene.trains.player_push_ladder {
+            if on_ladder {
+                game.scene.trains.player_ladders.cancel();
+            }
+            if push_base.z > 0. && sim.player.grounded {
+                sim.player.grounded = false;
+                sim.player.feet.z += 1.;
+            }
+            sim.player.base_velocity = push_base;
+        }
     }
     let time = game.scene.time;
     let pushes = game.scene.trains.pushes.iter().filter(|p| p.time == time);

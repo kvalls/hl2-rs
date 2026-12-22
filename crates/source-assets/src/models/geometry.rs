@@ -26,10 +26,15 @@ fn view_lods(switch_points: &[f32]) -> usize {
 }
 
 /// A model's levels of detail from the root LOD down: the root's surfaces and each coarser
-/// level with its switch point.
+/// level with its switch point, plus MDL header metadata extracted during the same read.
 pub struct ModelLevels {
     pub root: Vec<Surface>,
     pub lower: Vec<ModelLod>,
+    pub(super) mass: Option<f32>,
+    pub(super) keyvalues: Option<String>,
+    pub(super) illumination: modkit_core::lighting::ModelIllumination,
+    /// studiohdr_t.checksum, used to match the prop's baked VHV file.
+    pub(super) checksum: u32,
 }
 
 /// A world's root surfaces and coarser levels per model asset key.
@@ -87,7 +92,47 @@ pub fn read_model_levels(
             surfaces: model.surfaces(vfs, skin, level, &mut materials)?,
         });
     }
-    Ok(ModelLevels { root, lower })
+    Ok(ModelLevels {
+        root,
+        lower,
+        mass: model.mass,
+        keyvalues: model.keyvalues,
+        illumination: model.illumination,
+        checksum: model.checksum,
+    })
+}
+
+/// Flat VHV record ordinal of one VTX strip group. VRAD appends a record per
+/// strip group in body part -> submodel -> LOD -> mesh -> strip group order
+/// (Source SDK `utils/vrad/vradstaticprops.cpp`, `ApplyLightingToStaticProp`).
+fn vhv_ordinal(vtx: &vmdl::Vtx, target: (usize, usize, usize, usize, usize)) -> Option<u32> {
+    let mut ordinal = 0u32;
+    for (body, part) in vtx.body_parts.iter().enumerate() {
+        for (submodel, model) in part.models.iter().enumerate() {
+            for (lod, level) in model.lods.iter().enumerate() {
+                for (mesh, topology) in level.meshes.iter().enumerate() {
+                    for (group, _) in topology.strip_groups.iter().enumerate() {
+                        if (body, submodel, lod, mesh, group) == target {
+                            return Some(ordinal);
+                        }
+                        ordinal = ordinal.checked_add(1)?;
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// studiohdr_t illumposition (offset 92) and flags (offset 152).
+pub(super) fn studio_illumination(mdl: &[u8]) -> Result<modkit_core::lighting::ModelIllumination> {
+    if mdl.get(..4) != Some(b"IDST") {
+        bail!("not a studio model");
+    }
+    Ok(modkit_core::lighting::ModelIllumination {
+        position: crate::vec3(mdl, 92)?,
+        flags: u32le(mdl, 152)?,
+    })
 }
 
 /// The coarsest root level of a model with a face: Model Detail Low. Coarser levels are authored for
@@ -99,9 +144,13 @@ struct Parsed {
     mdl: vmdl::Mdl,
     vvd: vmdl::Vvd,
     vtx: vmdl::Vtx,
+    checksum: u32,
     selection: Vec<usize>,
     submodels: Vec<Vec<super::StudioSubmodel>>,
     skin_reference_count: usize,
+    mass: Option<f32>,
+    keyvalues: Option<String>,
+    illumination: modkit_core::lighting::ModelIllumination,
 }
 
 impl Parsed {
@@ -143,6 +192,9 @@ impl Parsed {
         if checksum != u32le(&vvd_bytes, 8)? || checksum != u32le(&vtx_bytes, 16)? {
             bail!("model companion checksum mismatch");
         }
+        let mass = super::studio_mass(&mdl_bytes).ok();
+        let keyvalues = super::studio_keyvalues(&mdl_bytes).ok().flatten();
+        let illumination = studio_illumination(&mdl_bytes).unwrap_or_default();
         // Geometry loading must not enter vmdl's unimplemented external animation-block path.
         let mut geometry_bytes = mdl_bytes.clone();
         bytes(&geometry_bytes, 180, 4)?;
@@ -152,12 +204,16 @@ impl Parsed {
             skin_reference_count: usize::try_from(i32le(&mdl_bytes, 220)?)?,
             vvd: vmdl::Vvd::read(&vvd_bytes)?,
             vtx: vmdl::Vtx::read(&vtx_bytes)?,
+            checksum,
             selection: if body == 0 {
                 Vec::new()
             } else {
                 body_selection(&body_parts(&mdl_bytes)?, body)
             },
             submodels: studio_submodels(&mdl_bytes)?,
+            mass,
+            keyvalues,
+            illumination,
         })
     }
 
@@ -242,15 +298,17 @@ impl Parsed {
             let Some(model) = part.get(model_index) else {
                 continue;
             };
-            let lod = topology
+            let vtx_model = topology
                 .models
                 .get(model_index)
-                .and_then(|m| {
-                    let switch_points: Vec<f32> = m.lods.iter().map(|l| l.switch_point).collect();
-                    m.lods
-                        .get(root_lod_index(&switch_points, level))
-                        .or_else(|| m.lods.first())
-                })
+                .context("missing VTX model")?;
+            let switch_points: Vec<f32> = vtx_model.lods.iter().map(|l| l.switch_point).collect();
+            let chosen = root_lod_index(&switch_points, level);
+            let (lod_index, lod) = vtx_model
+                .lods
+                .get(chosen)
+                .map(|lod| (chosen, lod))
+                .or_else(|| vtx_model.lods.first().map(|lod| (0, lod)))
                 .context("missing model LOD")?;
             for (mesh_index, (&(mesh_material, mesh_vertex_offset), topology)) in
                 model.meshes.iter().zip(&lod.meshes).enumerate()
@@ -264,7 +322,7 @@ impl Parsed {
                     material,
                     base,
                     topology,
-                    (body_index, model_index, mesh_index),
+                    (body_index, model_index, lod_index, mesh_index),
                 )?;
                 if !surface.indices.is_empty() {
                     surfaces.push(surface);
@@ -277,13 +335,13 @@ impl Parsed {
         Ok(surfaces)
     }
 
-    /// One mesh's triangles at one LOD; `source` is (body part, submodel, mesh) for facial flexes.
+    /// One mesh's triangles at one LOD; `source` is (body part, submodel, LOD, mesh).
     fn mesh(
         &self,
         material: String,
         base: usize,
         topology: &vmdl::vtx::Mesh,
-        (bodypart, model, mesh): (usize, usize, usize),
+        (bodypart, model, lod, mesh): (usize, usize, usize, usize),
     ) -> Result<Surface> {
         let mut surface = Surface {
             background: false,
@@ -294,7 +352,13 @@ impl Parsed {
             flex_source: None,
         };
         let mut vertex_ids = Vec::new();
-        for group in &topology.strip_groups {
+        let mut baked_vertices = Vec::new();
+        for (group_in_mesh, group) in topology.strip_groups.iter().enumerate() {
+            // VRAD writes one VHV record per strip group, walking every body
+            // part, submodel, LOD and mesh in file order
+            // (vradstaticprops.cpp ApplyLightingToStaticProp).
+            let ordinal = vhv_ordinal(&self.vtx, (bodypart, model, lod, mesh, group_in_mesh))
+                .unwrap_or(u32::MAX);
             for strip in &group.strips {
                 let mut indices: Vec<_> = strip.indices().collect();
                 // vmdl 0.2 expands two extra triangles for a triangle strip.
@@ -322,6 +386,11 @@ impl Parsed {
                         surface.indices.push(surface.vertices.len() as u32);
                         vertex_ids
                             .push(u16::try_from(vertex_id).context("mesh vertex id exceeds u16")?);
+                        baked_vertices.push((
+                            ordinal,
+                            u16::try_from(group_index)
+                                .context("strip group vertex id exceeds u16")?,
+                        ));
                         surface.vertices.push(Vertex {
                             normal: Vec3::new(vertex.normal.x, vertex.normal.y, vertex.normal.z),
                             position: Vec3::new(
@@ -348,12 +417,90 @@ impl Parsed {
         }
         if !surface.indices.is_empty() {
             surface.flex_source = Some(modkit_core::FlexSource {
+                tangents: self
+                    .vvd
+                    .tangents
+                    .get(base..)
+                    .and_then(|t| t.get(..=usize::from(*vertex_ids.iter().max()?)))
+                    .unwrap_or_default()
+                    .to_vec(),
                 bodypart,
                 model,
                 mesh,
                 vertex_ids,
+                baked_vertices,
             });
         }
         Ok(surface)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn studio_illumination_reads_position_and_flags() {
+        let mut mdl = vec![0u8; 200];
+        mdl[..4].copy_from_slice(b"IDST");
+        mdl[92..96].copy_from_slice(&1.5f32.to_le_bytes());
+        mdl[96..100].copy_from_slice(&(-2.25f32).to_le_bytes());
+        mdl[100..104].copy_from_slice(&3.0f32.to_le_bytes());
+        mdl[152..156].copy_from_slice(
+            &modkit_core::lighting::ModelIllumination::AMBIENT_BOOST.to_le_bytes(),
+        );
+
+        let illum = studio_illumination(&mdl).unwrap();
+        assert_eq!(illum.position, Vec3::new(1.5, -2.25, 3.0));
+        assert!(illum.ambient_boost());
+
+        mdl[..4].copy_from_slice(b"BAD!");
+        assert!(studio_illumination(&mdl).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires owned Half-Life 2 installation"]
+    fn owned_vhv_ordinals_match_installed_vhv_records() {
+        use crate::{bsp::Bsp, install, vpk::Vfs};
+
+        let install = install::discover().unwrap();
+        let mut vfs = Vfs::mount_game(&install, "episodic").unwrap();
+        let map = vfs.read("maps/ep1_background01.bsp").unwrap().unwrap();
+        let bsp = Bsp::parse(&map).unwrap();
+        vfs.mount_pak(bsp.lump(40)).unwrap();
+
+        let mut checked = 0usize;
+        for (index, prop) in bsp.static_props.iter().enumerate().take(6) {
+            let stem = prop.model.trim_end_matches(".mdl");
+            let vtx_bytes = vfs.read(&format!("{stem}.dx90.vtx")).unwrap().unwrap();
+            let vtx = vmdl::Vtx::read(&vtx_bytes).unwrap();
+            let data = vfs.read(&format!("sp_{index}.vhv")).unwrap().unwrap();
+            let lighting = crate::vhv::parse(&data).unwrap();
+
+            let mut expected = 0u32;
+            for (body, part) in vtx.body_parts.iter().enumerate() {
+                for (model, vtx_model) in part.models.iter().enumerate() {
+                    for (lod, level) in vtx_model.lods.iter().enumerate() {
+                        for (mesh, topology) in level.meshes.iter().enumerate() {
+                            for (group, _) in topology.strip_groups.iter().enumerate() {
+                                assert_eq!(
+                                    vhv_ordinal(&vtx, (body, model, lod, mesh, group)),
+                                    Some(expected),
+                                    "sp_{index} group {body}/{model}/{lod}/{mesh}/{group}",
+                                );
+                                expected += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                lighting.meshes.len(),
+                expected as usize,
+                "sp_{index} VHV record count",
+            );
+            checked += 1;
+        }
+        assert!(checked > 0);
     }
 }

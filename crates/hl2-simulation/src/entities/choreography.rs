@@ -3,9 +3,9 @@
 //! scene playback.
 
 use super::{
-    angle_diff, clamp_yaw, glob, number, resolve_target_slot, scene_actor_class, Choreography,
-    ChoreographyState, MovementAnimation, Playback, Scene, SceneAnimation, SceneAnimationState,
-    SceneMoveCommand, ScenePause,
+    angle_diff, clamp_yaw, glob, resolve_target_slot, scene_actor_class, Choreography,
+    ChoreographyState, Playback, Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand,
+    ScenePause,
 };
 use crate::physics;
 use glam::Vec3;
@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(super) mod control;
-mod pose;
+mod movement;
+pub(super) mod pose;
 
 impl Scene {
     /// Preload map choreography before simulation; no blocking asset reads in tick.
@@ -133,8 +134,8 @@ impl Scene {
         target: &str,
         origin: Vec3,
         yaw: f32,
-    ) -> bool {
-        let Some(id) = world
+    ) -> Option<usize> {
+        let id = world
             .entities
             .iter()
             .enumerate()
@@ -144,13 +145,10 @@ impl Scene {
                     && e.get("targetname")
                         .is_some_and(|n| n.eq_ignore_ascii_case(target))
             })
-            .map(|(id, _)| id)
-        else {
-            return false;
-        };
+            .map(|(id, _)| id)?;
         self.states[id].origin = origin;
         self.states[id].rotation = physics::angles(Vec3::new(0., yaw, 0.));
-        true
+        Some(id)
     }
 
     fn scene_look_target(
@@ -205,6 +203,7 @@ impl Scene {
         cue: &str,
     ) -> crate::sounds::SoundRequest {
         crate::sounds::SoundRequest {
+            origin: Some(self.states[actor].origin),
             actor: Some(crate::sounds::SoundActor {
                 name: self
                     .ent(world, actor)
@@ -230,7 +229,6 @@ impl Scene {
     /// that hear it), unless the event suppresses that check.
     fn scene_caption(
         &mut self,
-        world: &World,
         scene: &source_assets::scenes::ChoreoScene,
         index: usize,
         actor: usize,
@@ -241,7 +239,7 @@ impl Scene {
         };
         if !crate::captions::suppresses_attenuation(scene, index) {
             let origins =
-                crate::captions::sound_origins(self.states[actor].origin, &self.microphones(world));
+                crate::captions::sound_origins(self.states[actor].origin, &self.caption_mics());
             let view = self
                 .view_control
                 .active()
@@ -260,47 +258,6 @@ impl Scene {
             from_player: false,
             actor: speaker,
         });
-    }
-
-    /// Enabled env_microphones with a speaker, for caption sound origins.
-    fn microphones(&self, world: &World) -> Vec<crate::captions::Microphone> {
-        let named = |name: &str| {
-            if name.eq_ignore_ascii_case("!player") {
-                return Some(self.player_feet);
-            }
-            world
-                .entities
-                .iter()
-                .position(|e| {
-                    e.get("targetname")
-                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                })
-                .filter(|&id| !self.states[id].killed)
-                .map(|id| self.states[id].origin)
-        };
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(id, e)| {
-                e.class() == "env_microphone"
-                    && self.states[*id].enabled
-                    && !self.states[*id].killed
-            })
-            .filter_map(|(id, e)| {
-                let speaker = named(e.get("SpeakerName").filter(|s| !s.is_empty())?)?;
-                let measure = e
-                    .get("target")
-                    .filter(|t| !t.is_empty())
-                    .and_then(named)
-                    .unwrap_or(self.states[id].origin);
-                Some(crate::captions::Microphone {
-                    measure,
-                    max_range: number(e, "MaxRange", 0.),
-                    speaker,
-                })
-            })
-            .collect()
     }
 
     /// Precache SPEAK cues from every loaded scene without advancing playback.
@@ -386,75 +343,6 @@ impl Scene {
                 }
             }
         }
-    }
-
-    /// MaintainLookTargets: blend this tick's interests into each NPC's head control.
-    pub(super) fn update_heads(&mut self, world: &World, dt: f32) {
-        let mut actors: BTreeSet<usize> = self.look_targets.actors().collect();
-        actors.extend(self.heads.keys().copied());
-        for actor in actors {
-            let state = &self.states[actor];
-            if state.killed || !crate::attention::is_flex_actor(self.ent(world, actor).class()) {
-                self.heads.remove(&actor);
-                continue;
-            }
-            // Outside the player's PVS the head control keeps its last values.
-            if !self.look_targets.in_pvs(actor) {
-                continue;
-            }
-            // CAI_BaseActor: eye position from the animated "eyes" attachment; self-interest
-            // and the head frame follow the animated "forward" attachment.
-            let frames = self.attachment_frames(world, actor, &["eyes", "forward"]);
-            let state = &self.states[actor];
-            let eye = frames[0].map_or(state.origin + Vec3::Z * 64., |m| m.w_axis.truncate());
-            let frame = frames[1].map_or(glam::Mat3::from_quat(state.rotation), |m| {
-                glam::Mat3::from_mat4(m)
-            });
-            let forward = frame.x_axis;
-            // Active interests (random, then explicit) at their ramped Interest(), scaled by
-            // HeadTargetValidity; targets are eye positions (CAI_InterestTarget_t::
-            // GetPosition -> EyePosition).
-            let now = self.time;
-            let targets = self
-                .look_targets
-                .active(actor)
-                .filter_map(|interest| {
-                    let value = interest.interest(now);
-                    let position = match interest.target {
-                        crate::attention::Target::Entity(t) if t == actor => {
-                            return Some((forward, value));
-                        }
-                        target => self.look_position(world, target)?,
-                    };
-                    let validity = crate::attention::head_target_validity(eye, forward, position);
-                    Some((position - eye, value * validity))
-                })
-                .collect::<Vec<_>>();
-            let head = self.heads.entry(actor).or_default();
-            head.update(&targets, frame, dt);
-            if targets.is_empty() && head.influence == 0. && head.goal.length() < 0.01 {
-                self.heads.remove(&actor);
-            }
-        }
-    }
-
-    /// Sequence sampling uses the paused choreography clock, not wall/game time.
-    pub fn animation_time(&self, id: usize) -> f32 {
-        let Some(state) = self.states.get(id) else {
-            return 0.;
-        };
-        if let Some(movement) = &state.movement_animation {
-            return movement.elapsed;
-        }
-        let event = state.scene_animation.as_ref().and_then(|a| {
-            let scene = self.choreography.get(&a.owner)?;
-            let elapsed = scene.playback.as_ref()?.elapsed;
-            Some((elapsed, scene.data.events[a.event].start))
-        });
-        if let Some((elapsed, start)) = event {
-            return (elapsed - start as f64).max(0.) as f32;
-        }
-        (self.time - state.animation_started).max(0.) as f32
     }
 
     /// Read-only capture metadata; this neither advances nor resolves scene readiness.
@@ -566,97 +454,6 @@ impl Scene {
                 state.animation_started = previous.previous_started;
                 state.animation_done = previous.previous_done;
             }
-        }
-    }
-
-    pub fn apply_movement(
-        &mut self,
-        key: crate::npc::GoalKey,
-        feet: Vec3,
-        yaw_degrees: f32,
-        animation: Option<(&str, f32)>,
-        arrived: bool,
-    ) {
-        let Some(ready) = self.movement_ready.get_mut(&key) else {
-            return;
-        };
-        let state = &self.states[key.actor];
-        if state
-            .movement_animation
-            .as_ref()
-            .is_some_and(|m| m.key != key)
-        {
-            *ready = arrived;
-            return;
-        }
-        if state.killed
-            || state.scripted_by.is_some()
-            || state.scene_animation.is_some()
-            || !feet.is_finite()
-            || !yaw_degrees.is_finite()
-        {
-            *ready = false;
-            self.restore_movement_animation(key.actor);
-            return;
-        }
-        *ready = arrived;
-        // CAI_Motor::MoveFacing/UpdateYaw: the body turns toward the path direction at
-        // MaxYawSpeed x 10 degrees per second; move_yaw keeps the legs on the path.
-        // AI goals belong to npc_metropolice (CNPC_MetroPolice::MaxYawSpeed: ACT_RUN 15,
-        // ACT_WALK 25); scene moves keep the CAI_BaseNPC default 45.
-        let yaw_speed = match animation.map(|(sequence, _)| sequence) {
-            Some("run_all") if key.scene == crate::npc::AI_SCENE => 150.,
-            Some("walk_all") if key.scene == crate::npc::AI_SCENE => 250.,
-            _ => 450.,
-        };
-        let forward = self.states[key.actor].rotation * Vec3::X;
-        let current = forward.y.atan2(forward.x).to_degrees();
-        // CAI_BaseNPC::OverrideMoveFacing: an active facing target (move and shoot) turns
-        // the body toward it instead of the path.
-        let facing = self.states[key.actor]
-            .ai_move_facing
-            .filter(|(_, until)| self.time < *until && key.scene == crate::npc::AI_SCENE)
-            .map(|(point, _)| {
-                let d = point - feet;
-                d.y.atan2(d.x).to_degrees()
-            });
-        let body = if animation.is_some() {
-            clamp_yaw(
-                yaw_speed * self.tick_dt,
-                current,
-                facing.unwrap_or(yaw_degrees),
-            )
-        } else {
-            yaw_degrees
-        };
-        let move_yaw = angle_diff(yaw_degrees, body);
-        self.states[key.actor].origin = feet;
-        self.states[key.actor].rotation = physics::angles(Vec3::new(0., body, 0.));
-        if let Some((sequence, elapsed)) = animation {
-            if self.states[key.actor]
-                .movement_animation
-                .as_ref()
-                .is_none_or(|m| m.key != key || m.sequence != sequence)
-            {
-                self.restore_movement_animation(key.actor);
-                let state = &mut self.states[key.actor];
-                state.movement_animation = Some(MovementAnimation {
-                    key,
-                    sequence: sequence.into(),
-                    elapsed,
-                    move_yaw,
-                    previous: state.animation.clone(),
-                    previous_started: state.animation_started,
-                    previous_done: state.animation_done,
-                });
-                state.animation = sequence.into();
-                state.animation_done = None;
-            } else if let Some(m) = &mut self.states[key.actor].movement_animation {
-                m.elapsed = elapsed;
-                m.move_yaw = move_yaw;
-            }
-        } else {
-            self.restore_movement_animation(key.actor);
         }
     }
 
@@ -941,7 +738,6 @@ impl Scene {
                                             // (CSceneEntity::DispatchStartSpeak).
                                             request.caption = false;
                                             self.scene_caption(
-                                                world,
                                                 &scene.data,
                                                 index,
                                                 actor,

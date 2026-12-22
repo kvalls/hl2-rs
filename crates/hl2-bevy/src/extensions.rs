@@ -41,12 +41,26 @@ pub struct UiInput<'a> {
 /// Implementations own their state. The application supplies instances before startup.
 /// Empty defaults let a contributor implement only the lifecycle hooks it needs.
 pub trait RuntimeExtension: Send + Sync + 'static {
+    /// Finish external resources before the host exits its process.
+    fn shutdown(&mut self) {}
     fn input(&mut self, _context: &mut Context<'_>, _input: &Input<'_>) {}
+    /// Authenticated remote chat for presentation while the console is closed.
+    fn remote_console_chat(&mut self, _line: &str) {}
+    /// Submit runtime dialogue before the shared caption panel is painted.
+    fn gameplay_captions(&mut self, _captions: &hl2_ui::closecaption::CaptionHud) {}
     fn effect(&mut self, _context: &mut Context<'_>, _event: &serde_json::Value) -> bool {
         false
     }
     fn ui_before(&mut self, _context: &mut Context<'_>, _input: &UiInput<'_>) {}
     fn ui_after(&mut self, _context: &mut Context<'_>, _input: &UiInput<'_>) {}
+    /// Draw over the game view and its HUD but under the menus and the console.
+    fn present_under_ui(
+        &mut self,
+        _context: &mut Context<'_>,
+        _hud: &mut crate::canvas_renderer::Hud,
+    ) {
+    }
+    /// Draw over everything, menus and console included.
     fn present(
         &mut self,
         _context: &mut Context<'_>,
@@ -55,6 +69,8 @@ pub trait RuntimeExtension: Send + Sync + 'static {
     ) {
     }
     fn loading(&mut self, _context: &mut Context<'_>, _event: &MapLoad<'_>) {}
+    /// The `screenshot` command is capturing this frame (for metadata written beside it).
+    fn screenshot(&mut self, _context: &mut Context<'_>, _shot: &Shot<'_>) {}
     fn map_changed(&mut self, _simulation: &mut Simulation) {}
     fn map_installed(
         &mut self,
@@ -95,6 +111,50 @@ pub trait RuntimeExtension: Send + Sync + 'static {
     }
 }
 
+/// A screenshot the `screenshot` command is taking: where the image will be written (on a
+/// thread, shortly after) and its size in pixels.
+pub struct Shot<'a> {
+    pub path: &'a std::path::Path,
+    pub size: [u32; 2],
+    /// The world camera that drew it, if there is one.
+    pub camera: Option<WorldView>,
+}
+
+/// The world camera as rendered, in Source axes (z up): position, unit view axes and the vertical
+/// field of view (radians); the horizontal one follows from the image's aspect. Screenshots
+/// carry the one that drew them; the HUD (`Hud::world_view`) the one of the current frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldView {
+    pub origin: glam::Vec3,
+    pub forward: glam::Vec3,
+    pub right: glam::Vec3,
+    pub up: glam::Vec3,
+    pub vertical_fov: f32,
+}
+
+impl WorldView {
+    /// A perspective camera's view; `None` for any other projection.
+    pub fn of(
+        at: &bevy::prelude::GlobalTransform,
+        projection: &bevy::prelude::Projection,
+    ) -> Option<Self> {
+        let bevy::prelude::Projection::Perspective(perspective) = projection else {
+            return None;
+        };
+        let source = |v: bevy::math::Vec3| {
+            let v = crate::coords::bevy_to_source(v);
+            glam::Vec3::new(v.x, v.y, v.z)
+        };
+        Some(Self {
+            origin: source(at.translation()),
+            forward: source(*at.forward()),
+            right: source(*at.right()),
+            up: source(*at.up()),
+            vertical_fov: perspective.fov,
+        })
+    }
+}
+
 pub struct Context<'a> {
     pub simulation: &'a mut Simulation,
     pub gameplay: Option<&'a mut Gameplay>,
@@ -104,9 +164,13 @@ pub struct Context<'a> {
 /// The executable supplies selected implementations and Bevy plugin registration.
 #[derive(Default)]
 pub struct Application {
+    /// Map extensions applied to each decoded map before it is used (`WorldExtension`).
+    pub world: Vec<std::sync::Arc<dyn modkit_core::world_extension::WorldExtension>>,
     pub ui: hl2_ui::extensions::Extensions,
     pub runtime: Vec<Box<dyn RuntimeExtension>>,
     pub install: Vec<fn(&mut App)>,
+    /// Set when this build records a trace for the whole run.
+    pub trace: Option<crate::performance::status::TraceRecording>,
 }
 
 #[derive(bevy::prelude::Resource)]
@@ -152,6 +216,24 @@ impl Simulation {
                     console: Some(console),
                 },
                 &event,
+            )
+        });
+    }
+
+    pub(crate) fn notify_screenshot(
+        &mut self,
+        mut gameplay: Option<&mut Gameplay>,
+        mut console: Option<&mut Console>,
+        shot: &Shot<'_>,
+    ) {
+        self.with_extensions(|extension, simulation| {
+            extension.screenshot(
+                &mut Context {
+                    simulation,
+                    gameplay: gameplay.as_deref_mut(),
+                    console: console.as_deref_mut(),
+                },
+                shot,
             )
         });
     }

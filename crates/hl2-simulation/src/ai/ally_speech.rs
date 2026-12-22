@@ -39,7 +39,37 @@ pub struct Speaker<'a> {
     /// "male" / "female" ($gender in scene paths).
     pub gender: &'a str,
     pub gagged: bool,
+    pub script_blocks_speech: bool,
     pub now: f64,
+}
+
+impl Speaker<'_> {
+    fn criteria(&self, concept: &str, roll: f32) -> CriteriaSet {
+        let mut set = CriteriaSet::default();
+        set.append("concept", concept, CONCEPT_WEIGHT);
+        set.append("randomnum", format!("{}", (roll * 101.) as i32), 1.);
+        set.append("map", self.map, 1.);
+        set.append("classname", self.classname, 1.);
+        set.append("name", self.name, 1.);
+        set.append("health", format!("{}", self.health as i32), 1.);
+        set.append(
+            "healthfrac",
+            format!("{:.3}", self.health / self.max_health.max(1.)),
+            1.,
+        );
+        set.append("npcstate", format!("[NPCState::{}]", self.npc_state), 1.);
+        if let Some(enemy) = self.enemy {
+            set.append("enemy", enemy, 1.);
+            set.append("timesincecombat", "-1", 1.);
+        }
+        set.append("weapon", self.weapon.unwrap_or("none"), 1.);
+        set.append(
+            "distancetoplayer",
+            format!("{:.6}", self.distance_to_player),
+            1.,
+        );
+        set
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -164,6 +194,8 @@ impl AllySpeech {
         // IsOkToSpeak / IsAllowedToSpeak.
         let refusal = if speaker.health <= 0. || speaker.gagged {
             Some("dead_or_gagged")
+        } else if speaker.script_blocks_speech {
+            Some("scripting")
         } else if !priority
             && self
                 .semaphore
@@ -190,29 +222,7 @@ impl AllySpeech {
             self.refused += 1;
             return Err(reason);
         }
-        let mut set = CriteriaSet::default();
-        set.append("concept", concept, CONCEPT_WEIGHT);
-        set.append("randomnum", format!("{}", (random() * 101.) as i32), 1.);
-        set.append("map", speaker.map, 1.);
-        set.append("classname", speaker.classname, 1.);
-        set.append("name", speaker.name, 1.);
-        set.append("health", format!("{}", speaker.health as i32), 1.);
-        set.append(
-            "healthfrac",
-            format!("{:.3}", speaker.health / speaker.max_health.max(1.)),
-            1.,
-        );
-        set.append("npcstate", format!("[NPCState::{}]", speaker.npc_state), 1.);
-        if let Some(enemy) = speaker.enemy {
-            set.append("enemy", enemy, 1.);
-            set.append("timesincecombat", "-1", 1.);
-        }
-        set.append("weapon", speaker.weapon.unwrap_or("none"), 1.);
-        set.append(
-            "distancetoplayer",
-            format!("{:.6}", speaker.distance_to_player),
-            1.,
-        );
+        let set = speaker.criteria(concept, random());
         let chosen = self
             .talker
             .as_mut()
@@ -322,6 +332,7 @@ rule CitizenStartCombat
             map: "d1_trainstation_02",
             gender: "female",
             gagged: false,
+            script_blocks_speech: false,
             now,
         }
     }

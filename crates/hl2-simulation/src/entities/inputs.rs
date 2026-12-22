@@ -2,17 +2,21 @@
 //! class's handler first; an input the handler does not take falls back to the inputs every
 //! entity takes (Kill, Enable, SetParent, ...), then is reported as unsupported.
 
-use super::{Pending, Scene};
+use super::{buttons::Press, Pending, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
 mod beams;
+mod client;
+#[cfg(test)]
+mod door_tests;
 mod doors;
 mod env;
 mod lights;
 mod logic;
 mod player;
 mod scenes;
+mod spawners;
 mod trains;
 mod triggers;
 
@@ -37,10 +41,24 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 /// Class name -> the handler of the inputs only that class takes.
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
+    ("env_fire", beams::fire),
+    ("env_firesource", beams::fire),
+    ("env_firesensor", beams::fire),
+    ("func_breakable", breakable),
+    ("func_breakable_surf", |scene, d| {
+        let (parameter, activator) = (&d.pending.parameter, d.pending.activator);
+        scene.breakable_surf_input(d.id, d.input, parameter, activator)
+    }),
+    ("player_weaponstrip", player::weaponstrip),
+    ("player_speedmod", client::speedmod),
+    ("point_clientcommand", client::client_command),
     ("func_door", doors::door),
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
     ("func_movelinear", doors::movelinear),
+    ("func_button", button),
+    ("func_rot_button", button),
+    ("momentary_rot_button", button),
     ("func_tracktrain", trains::tracktrain),
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
@@ -54,9 +72,14 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
     ("point_template", scenes::template),
+    ("env_entity_maker", spawners::entity_maker),
+    ("env_headcrabcanister", spawners::canister),
+    ("npc_launcher", spawners::launcher),
+    ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
+    ("env_fog_controller", env::fog_controller),
     ("env_tonemap_controller", env::tonemap_controller),
     ("color_correction", env::color_correction),
     ("color_correction_volume", env::color_correction),
@@ -77,11 +100,82 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_spot", lights::light),
     ("light_glspot", lights::light),
     ("light_dynamic", lights::dynamic),
+    ("func_dustcloud", beams::dust),
+    ("func_dustmotes", beams::dust),
+    ("env_microphone", super::microphones::input),
     ("env_beam", beams::beam),
+    ("env_spark", beams::spark),
+    ("env_splash", beams::splash),
+    ("env_shooter", |scene, d| {
+        d.input == "shoot" && scene.env_shooters.shoot(d.id, scene.time)
+    }),
     ("env_sprite", beams::sprite),
+    ("env_steam", beams::steam_jet),
+    ("env_steamjet", beams::steam_jet),
+    ("env_smokestack", beams::steam_jet),
+    ("env_sun", |scene, d| {
+        scene.suns.input(d.id, d.input, &d.pending.parameter)
+    }),
+    ("env_lightglow", |scene, d| {
+        scene.lightglows.input(d.id, d.input, &d.pending.parameter)
+    }),
+    ("func_useableladder", |scene, d| {
+        scene.trains.player_ladders.input(d.id, d.input)
+    }),
+    ("item_suitcharger", |scene, d| {
+        scene.charger_input(d.world, d.id, d.input, d.value)
+    }),
+    ("item_dynamic_resupply", |scene, d| {
+        scene.resupply_input(d.id, d.input)
+    }),
+    ("prop_physics", moving_breakable),
+    ("prop_physics_override", moving_breakable),
+    ("prop_physics_multiplayer", moving_breakable),
+    ("item_item_crate", moving_breakable),
+    ("prop_dynamic", breakable),
+    ("prop_dynamic_override", breakable),
+    ("func_physbox", moving_breakable),
+    ("func_physbox_multiplayer", motion),
 ];
 
-pub(super) use lights::spawn_lights;
+fn button(scene: &mut Scene, d: &Delivery) -> bool {
+    let activator = d.pending.activator;
+    let press = match d.input {
+        "press" => Press::Either,
+        "pressin" => Press::In,
+        "pressout" => Press::Out,
+        "use" => {
+            scene.button_use_input(d.world, d.id, activator);
+            return true;
+        }
+        "lock" | "unlock" => {
+            scene.lock_button(d.id, d.input == "lock");
+            return true;
+        }
+        _ => return scene.valve_input(d),
+    };
+    scene.press_button(d.world, d.id, press, activator);
+    true
+}
+
+fn breakable(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.breakable_input(d.world, d.id, (d.input, d.value), d.pending.activator)
+}
+
+fn moving_breakable(scene: &mut Scene, d: &Delivery) -> bool {
+    motion(scene, d) || breakable(scene, d)
+}
+
+fn motion(scene: &mut Scene, d: &Delivery) -> bool {
+    match d.input {
+        "enablemotion" => scene.trains.motion_changes.push((d.id, true)),
+        "disablemotion" => scene.trains.motion_changes.push((d.id, false)),
+        _ => return false,
+    }
+    true
+}
+
+pub(super) use lights::{follow_lights, spawn_lights};
 
 /// The handler of `class`'s own inputs, if it has any.
 pub(super) fn handler(class: &str) -> Option<Handler> {
@@ -89,6 +183,13 @@ pub(super) fn handler(class: &str) -> Option<Handler> {
         .iter()
         .find(|(name, _)| *name == class)
         .map(|&(_, handler)| handler)
+}
+
+/// Derived NPCs also inherit the base inputs, including classes with their own handler.
+pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
+    handler(d.class).is_some_and(|handle| handle(scene, d))
+        || (crate::npc_makers::is_npc_class(d.class)
+            && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

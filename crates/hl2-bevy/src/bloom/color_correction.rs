@@ -137,9 +137,12 @@ impl Lookups {
         };
         let slot: Arc<Mutex<Option<Files>>> = Arc::default();
         let (out, vfs, files) = (slot.clone(), vfs.clone(), files.to_vec());
-        std::thread::spawn(move || {
+        if let Err(error) = crate::priority::spawn_background("hl2-color-lut", move || {
             *out.lock().expect("color correction files") = Some(read_files(vfs, files));
-        });
+        }) {
+            *slot.lock().expect("color correction files") =
+                Some(Err(format!("color correction thread failed: {error}")));
+        }
         self.state = State::Loading(slot);
     }
 

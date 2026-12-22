@@ -15,7 +15,8 @@ pub(super) fn fov_value(console: &Console) -> Option<String> {
 }
 
 pub(super) fn set_fov(console: &mut Console, arg: &str) -> Result<(), Invalid> {
-    console.config.video.fov = parse::<f32>(arg)?.clamp(50.0, 120.0);
+    let (min, max) = console.config.video.policy.0.fov_range();
+    console.config.video.fov = parse::<f32>(arg)?.clamp(min, max);
     Ok(())
 }
 
@@ -319,18 +320,4 @@ pub(super) fn mat_setvideomode(console: &mut Console, spec: &Spec, args: &[Strin
     let _ = console.config.save();
     console.log(format!("mat_setvideomode {width} {height} {windowed}"));
     Ok(Some(Effect::ApplyConfig(Box::new(console.config.clone()))))
-}
-
-pub(super) fn background_force_default_blur_value(console: &Console) -> Option<String> {
-    Some(u8::from(console.config.video.background_force_default_blur).to_string())
-}
-
-pub(super) fn set_background_force_default_blur(
-    console: &mut Console,
-    arg: &str,
-) -> Result<(), Invalid> {
-    let force = flag(arg)?;
-    console.config.video.background_force_default_blur = force;
-    console.options.sync_background_force_default_blur(force);
-    Ok(())
 }

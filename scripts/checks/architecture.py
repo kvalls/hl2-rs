@@ -8,9 +8,15 @@ Fails when a change:
   outside the crate that owns it (ONLY_IN), reads files in a crate that must not (NO_FILE_IO), or
   names HL2 code in the toolkit;
 - repeats DUPLICATE_WINDOW significant lines of production code that already exist elsewhere;
-- raises a counted smell of a crate (mutable statics, `too_many_arguments` and `dead_code`
-  allowances, glob imports in production code);
+- raises a counted smell of a crate (mutable statics, `too_many_arguments`, `dead_code` and
+  `unused*` allowances, glob imports in production code);
+- leaves orphaned `.rs` files under `src/`, orphaned `.wgsl` shaders under `assets/`, or unused
+  dependencies in `Cargo.toml`;
+- lowers a crate's active unit-test floor (`min_tests`) or adds an untested pure-crate module
+  (`untested_modules`);
 - makes AGENTS.md longer than AGENTS_BYTES (it holds rules, one line each).
+- breaks the structure of docs/optimization-backlog.md (backlog.py: every item states how its gain
+  is measured).
 
 Existing offenders are in architecture-baseline.json and may only shrink. After shrinking one,
 run `UPDATE_BASELINE=1 python3 scripts/checks/architecture.py`: it only lowers or removes entries.
@@ -24,6 +30,10 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+import backlog
+import unit_tests
+import unused
 
 REPO = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("architecture-baseline.json")
@@ -43,9 +53,12 @@ LAYERS = {
     "hl2-ui": {"modkit-core", "source-assets", "source-ui", "hl2-simulation"},
     "hl2-bevy": {"modkit-core", "source-assets", "source-ui", "hl2-simulation", "hl2-ui"},
     # Plugins consume core contracts; only the application selects them.
-    "hl2-debug": {"modkit-core", "source-assets", "source-ui", "hl2-simulation", "hl2-ui", "hl2-bevy"},
+    "hl2-debug": {"modkit-core", "source-assets", "source-ui", "hl2-simulation", "hl2-ui", "hl2-bevy", "hl2-map-edit"},
+    # Headless brush editing; hl2-map-extensions builds on it (owner-approved, 2026-12-18).
+    "hl2-map-edit": {"modkit-core"},
+    "hl2-map-extensions": {"modkit-core", "source-assets", "source-ui", "hl2-ui", "hl2-bevy", "hl2-map-edit"},
     "hl2-advanced-options": {"modkit-core", "source-assets", "source-ui", "hl2-ui", "hl2-bevy"},
-    "hl2rs": {"hl2-bevy", "hl2-debug", "hl2-advanced-options"},
+    "hl2rs": {"hl2-bevy", "hl2-debug", "hl2-advanced-options", "hl2-map-extensions"},
 }
 # External crate -> the only workspace crates that may depend on it directly.
 ONLY_IN = {
@@ -215,6 +228,11 @@ def dependencies(manifest):
     return names
 
 
+def text_bytes(path):
+    """A text file's size with LF line ends, whatever the checkout wrote (CRLF on Windows)."""
+    return len(path.read_bytes().replace(b"\r\n", b"\n"))
+
+
 def measure():
     state = {"functions": defaultdict(list), "files": {}, "test_files": {},
              "counts": defaultdict(lambda: defaultdict(int))}
@@ -258,6 +276,11 @@ def measure():
                 if length > FUNCTION_LINES:
                     state["functions"][f"{rel}::{name}"].append(length)
             counts = state["counts"][crate]
+            dead_code_count, unused_count = unused.unused_lint_allowances(code, mask)
+            if dead_code_count:
+                counts["dead_code allowances"] += dead_code_count
+            if unused_count:
+                counts["unused allowances"] += unused_count
             significant = []
             for i, line in enumerate(code):
                 if mask[i]:
@@ -273,8 +296,6 @@ def measure():
                     counts["mutable statics"] += 1
                 if "clippy::too_many_arguments" in line:
                     counts["too_many_arguments allowances"] += 1
-                if re.search(r"#\[(allow|expect)\([^)]*\bdead_code\b", line):
-                    counts["dead_code allowances"] += 1
                 counts["glob imports"] += len(GLOB.findall(line))
                 text = re.sub(r"\s+", " ", plain[i]).strip()
                 if len(text) > 3 and not re.fullmatch(r"[{}()\[\];,.]*", text) \
@@ -287,13 +308,19 @@ def measure():
     for block, places in windows.items():
         if len(places) > 1:
             duplicates[hashlib.sha1(block.encode()).hexdigest()[:12]] = places
+    problems += unused.find_orphan_rust_files(REPO, packages, scan)
+    problems += unused.find_orphan_shaders(REPO, packages, scan)
+    problems += unused.find_unused_dependencies(REPO, packages, scan)
+    problems += [f"docs/optimization-backlog.md: {p}" for p in backlog.check(backlog.PATH.read_text(encoding="utf-8"))]
     agents = REPO / "AGENTS.md"
-    if agents.exists() and agents.stat().st_size > AGENTS_BYTES:
-        problems.append(f"AGENTS.md is {agents.stat().st_size} bytes (limit {AGENTS_BYTES}): it holds "
+    if agents.exists() and text_bytes(agents) > AGENTS_BYTES:
+        problems.append(f"AGENTS.md is {text_bytes(agents)} bytes (limit {AGENTS_BYTES}): it holds "
                         f"rules, one line each; move details to docs/ and point to them")
     state["functions"] = {k: sorted(v, reverse=True) for k, v in state["functions"].items()}
     state["counts"] = {c: dict(v) for c, v in state["counts"].items()}
     state["duplicates"] = sorted(duplicates)
+    state["min_tests"] = unit_tests.active_tests_by_crate(packages, scan)
+    state["untested_modules"] = unit_tests.find_untested_pure_modules(REPO, packages, scan)
     return state, problems, duplicates
 
 
@@ -340,6 +367,22 @@ def compare(state, baseline, duplicates):
     gone = old_dups - set(state["duplicates"])
     if gone:
         shrunk.append(f"{len(gone)} duplicated blocks gone")
+    for crate, old_min in sorted(baseline.get("min_tests", {}).items()):
+        now = state.get("min_tests", {}).get(crate, 0)
+        if now < old_min:
+            failures.append(
+                f"{crate}: {now} active unit tests, was at least {old_min}: "
+                f"restore the tests instead of deleting or ignoring them"
+            )
+    old_untested = set(baseline.get("untested_modules", []))
+    now_untested = set(state.get("untested_modules", []))
+    for rel in sorted(now_untested - old_untested):
+        failures.append(
+            f"{rel}: new pure-crate module has no active unit tests; "
+            f"add regression tests before landing"
+        )
+    for rel in sorted(old_untested - now_untested):
+        shrunk.append(f"{rel}: now has unit tests")
     return failures, shrunk
 
 
@@ -359,6 +402,14 @@ def lowered(baseline, state):
         if kept:
             out["counts"][crate] = kept
     out["duplicates"] = sorted(set(baseline.get("duplicates", [])) & set(state["duplicates"]))
+    out["min_tests"] = {
+        crate: max(baseline.get("min_tests", {}).get(crate, 0), count)
+        for crate, count in sorted(state.get("min_tests", {}).items())
+        if count
+    }
+    out["untested_modules"] = sorted(
+        set(baseline.get("untested_modules", [])) & set(state.get("untested_modules", []))
+    )
     return out
 
 

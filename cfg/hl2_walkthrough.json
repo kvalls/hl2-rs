@@ -1,0 +1,1329 @@
+{
+  "id": "hl2_walkthrough",
+  "title": "Half-Life 2",
+  "map": "d1_trainstation_01",
+  "map_force_reload": true,
+  "continue_on_failure": true,
+  "sequence": [
+    {
+      "id": "d1_trainstation_01",
+      "title": "Train Station 1",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3176,
+            -200,
+            -96
+          ],
+          "maxs": [
+            -3032,
+            -104,
+            152
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_trainstation_02",
+      "title": "Train Station 2",
+      "map": "d1_trainstation_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -5404,
+            -4532,
+            -32
+          ],
+          "maxs": [
+            -5252,
+            -4440,
+            216
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_trainstation_03",
+      "title": "Train Station 3",
+      "map": "d1_trainstation_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            -5214,
+            -4920,
+            520
+          ],
+          "maxs": [
+            -5124,
+            -4760,
+            760
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_trainstation_04",
+      "title": "Train Station 4",
+      "map": "d1_trainstation_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            -8040,
+            -4200,
+            -288
+          ],
+          "maxs": [
+            -7944,
+            -4056,
+            -8
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_trainstation_05",
+      "title": "Train Station 5",
+      "map": "d1_trainstation_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            -10728,
+            -3720,
+            288
+          ],
+          "maxs": [
+            -10456,
+            -3416,
+            496
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_trainstation_06",
+      "title": "Train Station 6",
+      "map": "d1_trainstation_06",
+      "condition": {
+        "reach": {
+          "mins": [
+            -8880,
+            -616,
+            -512
+          ],
+          "maxs": [
+            -8792,
+            -472,
+            -272
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_01",
+      "title": "Canals 1",
+      "map": "d1_canals_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            536,
+            2960,
+            -288
+          ],
+          "maxs": [
+            1000,
+            3088,
+            344
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_01a",
+      "title": "Canals 1a",
+      "map": "d1_canals_01a",
+      "condition": {
+        "reach": {
+          "mins": [
+            -5888,
+            8792,
+            -224
+          ],
+          "maxs": [
+            -5776,
+            9336,
+            248
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_02",
+      "title": "Canals 2",
+      "map": "d1_canals_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -632,
+            1432,
+            -864
+          ],
+          "maxs": [
+            -455,
+            1609,
+            -616
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_03",
+      "title": "Canals 3",
+      "map": "d1_canals_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3592,
+            -168,
+            -1104
+          ],
+          "maxs": [
+            -3496,
+            8,
+            -904
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_05",
+      "title": "Canals 5",
+      "map": "d1_canals_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            -4264,
+            -2536,
+            -544
+          ],
+          "maxs": [
+            -4056,
+            -2072,
+            -232
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_06",
+      "title": "Canals 6",
+      "map": "d1_canals_06",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1640,
+            -3624,
+            -608
+          ],
+          "maxs": [
+            -1496,
+            -2520,
+            88
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_07",
+      "title": "Canals 7",
+      "map": "d1_canals_07",
+      "condition": {
+        "reach": {
+          "mins": [
+            -7336,
+            -4712,
+            -1088
+          ],
+          "maxs": [
+            -7192,
+            -3672,
+            -648
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_08",
+      "title": "Canals 8",
+      "map": "d1_canals_08",
+      "condition": {
+        "reach": {
+          "mins": [
+            -9320,
+            8568,
+            -688
+          ],
+          "maxs": [
+            -8728,
+            8904,
+            -184
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_09",
+      "title": "Canals 9",
+      "map": "d1_canals_09",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1832,
+            -7368,
+            -544
+          ],
+          "maxs": [
+            -1368,
+            -7032,
+            -40
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_10",
+      "title": "Canals 10",
+      "map": "d1_canals_10",
+      "condition": {
+        "reach": {
+          "mins": [
+            -13992,
+            216,
+            -416
+          ],
+          "maxs": [
+            -13528,
+            328,
+            88
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_11",
+      "title": "Canals 11",
+      "map": "d1_canals_11",
+      "condition": {
+        "reach": {
+          "mins": [
+            -11816,
+            -1160,
+            -1208
+          ],
+          "maxs": [
+            -11224,
+            -1048,
+            -672
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_12",
+      "title": "Canals 12",
+      "map": "d1_canals_12",
+      "condition": {
+        "reach": {
+          "mins": [
+            2200,
+            -8136,
+            64
+          ],
+          "maxs": [
+            2664,
+            -8024,
+            568
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_canals_13",
+      "title": "Canals 13 (scripted exit: objectives skip if it never fires)",
+      "map": "d1_canals_13",
+      "condition": {
+        "reach": {
+          "mins": [
+            -2088,
+            -9256,
+            736
+          ],
+          "maxs": [
+            40,
+            -5592,
+            1112
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_eli_01",
+      "title": "Black Mesa East 1 (scripted exit: objectives skip if it never fires)",
+      "map": "d1_eli_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            -728,
+            968,
+            -2680
+          ],
+          "maxs": [
+            -644,
+            1064,
+            -2552
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_eli_02",
+      "title": "Black Mesa East 2",
+      "map": "d1_eli_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3552,
+            3976,
+            -1696
+          ],
+          "maxs": [
+            -3456,
+            4120,
+            -1456
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_01",
+      "title": "Ravenholm 1",
+      "map": "d1_town_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            96,
+            296,
+            -3356
+          ],
+          "maxs": [
+            288,
+            384,
+            -3128
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_01a",
+      "title": "Ravenholm 1a",
+      "map": "d1_town_01a",
+      "condition": {
+        "reach": {
+          "mins": [
+            -672,
+            608,
+            -3472
+          ],
+          "maxs": [
+            -584,
+            808,
+            -3232
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_02",
+      "title": "Ravenholm 2",
+      "map": "d1_town_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -4000,
+            -728,
+            -3392
+          ],
+          "maxs": [
+            -3832,
+            -632,
+            -3128
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_03",
+      "title": "Ravenholm 3",
+      "map": "d1_town_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3840,
+            -104,
+            -3488
+          ],
+          "maxs": [
+            -3680,
+            32,
+            -3248
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_02_return",
+      "title": "Ravenholm 2 (return)",
+      "map": "d1_town_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -5480,
+            1752,
+            -3296
+          ],
+          "maxs": [
+            -5080,
+            1896,
+            -2920
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_02a",
+      "title": "Ravenholm 2a",
+      "map": "d1_town_02a",
+      "condition": {
+        "reach": {
+          "mins": [
+            -6680,
+            -760,
+            -3296
+          ],
+          "maxs": [
+            -6488,
+            -672,
+            -3008
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_04",
+      "title": "Ravenholm 4",
+      "map": "d1_town_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            -2856,
+            984,
+            -4896
+          ],
+          "maxs": [
+            -2744,
+            1320,
+            -4520
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1_town_05",
+      "title": "Ravenholm 5 (scripted exit: objectives skip if it never fires)",
+      "map": "d1_town_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1768,
+            10264,
+            832
+          ],
+          "maxs": [
+            -984,
+            11032,
+            1088
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_01",
+      "title": "Highway 17 1",
+      "map": "d2_coast_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            -12136,
+            5016,
+            1504
+          ],
+          "maxs": [
+            -11544,
+            5160,
+            1880
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_03",
+      "title": "Highway 17 3",
+      "map": "d2_coast_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            6015,
+            13304,
+            -48
+          ],
+          "maxs": [
+            7305,
+            13513,
+            584
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_04",
+      "title": "Highway 17 4",
+      "map": "d2_coast_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3432,
+            10200,
+            1760
+          ],
+          "maxs": [
+            -3288,
+            10792,
+            2072
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_05",
+      "title": "Highway 17 5",
+      "map": "d2_coast_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            1888,
+            5239,
+            1312
+          ],
+          "maxs": [
+            2377,
+            5962,
+            1720
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_07",
+      "title": "Highway 17 7",
+      "map": "d2_coast_07",
+      "condition": {
+        "reach": {
+          "mins": [
+            3256,
+            5048,
+            1504
+          ],
+          "maxs": [
+            3400,
+            5160,
+            1752
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_08",
+      "title": "Highway 17 8",
+      "map": "d2_coast_08",
+      "condition": {
+        "reach": {
+          "mins": [
+            3032,
+            5144,
+            1504
+          ],
+          "maxs": [
+            3208,
+            5416,
+            1752
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_07_return",
+      "title": "Highway 17 7 (return)",
+      "map": "d2_coast_07",
+      "condition": {
+        "reach": {
+          "mins": [
+            8920,
+            -9640,
+            2016
+          ],
+          "maxs": [
+            9512,
+            -9496,
+            2328
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_09",
+      "title": "Highway 17 9",
+      "map": "d2_coast_09",
+      "condition": {
+        "reach": {
+          "mins": [
+            11192,
+            -2293,
+            -224
+          ],
+          "maxs": [
+            11721,
+            -1678,
+            88
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_10",
+      "title": "Highway 17 10",
+      "map": "d2_coast_10",
+      "condition": {
+        "reach": {
+          "mins": [
+            4824,
+            2584,
+            224
+          ],
+          "maxs": [
+            4968,
+            3304,
+            792
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_11",
+      "title": "Highway 17 11",
+      "map": "d2_coast_11",
+      "condition": {
+        "reach": {
+          "mins": [
+            -2728,
+            12760,
+            224
+          ],
+          "maxs": [
+            -2264,
+            13160,
+            792
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_coast_12",
+      "title": "Highway 17 12",
+      "map": "d2_coast_12",
+      "condition": {
+        "reach": {
+          "mins": [
+            9176,
+            8472,
+            2032
+          ],
+          "maxs": [
+            9384,
+            8568,
+            2308
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_01",
+      "title": "Nova Prospekt 1 (scripted exit: objectives skip if it never fires)",
+      "map": "d2_prison_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            504,
+            -1640,
+            1568
+          ],
+          "maxs": [
+            808,
+            -1432,
+            1808
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_02",
+      "title": "Nova Prospekt 2",
+      "map": "d2_prison_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -2744,
+            1112,
+            608
+          ],
+          "maxs": [
+            -2648,
+            1352,
+            984
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_03",
+      "title": "Nova Prospekt 3",
+      "map": "d2_prison_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            -3464,
+            5912,
+            -32
+          ],
+          "maxs": [
+            -3368,
+            6184,
+            312
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_04",
+      "title": "Nova Prospekt 4",
+      "map": "d2_prison_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1480,
+            3000,
+            352
+          ],
+          "maxs": [
+            -1208,
+            3096,
+            600
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_05",
+      "title": "Nova Prospekt 5",
+      "map": "d2_prison_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            -4348,
+            -1122,
+            528
+          ],
+          "maxs": [
+            -4011,
+            -913,
+            664
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_06",
+      "title": "Nova Prospekt 6",
+      "map": "d2_prison_06",
+      "condition": {
+        "reach": {
+          "mins": [
+            -8,
+            -2728,
+            -272
+          ],
+          "maxs": [
+            104,
+            -2360,
+            -16
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_07",
+      "title": "Nova Prospekt 7",
+      "map": "d2_prison_07",
+      "condition": {
+        "reach": {
+          "mins": [
+            4420,
+            -4472,
+            -728
+          ],
+          "maxs": [
+            4532,
+            -4200,
+            -480
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2_prison_08",
+      "title": "Nova Prospekt 8 (scripted exit: objectives skip if it never fires)",
+      "map": "d2_prison_08",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1000,
+            -1128,
+            1016
+          ],
+          "maxs": [
+            -824,
+            -920,
+            1160
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_01",
+      "title": "City 17 1",
+      "map": "d3_c17_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            -6824,
+            -968,
+            -96
+          ],
+          "maxs": [
+            -6568,
+            -696,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_02",
+      "title": "City 17 2",
+      "map": "d3_c17_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            -5252,
+            -4584,
+            -32
+          ],
+          "maxs": [
+            -5100,
+            -4472,
+            216
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_03",
+      "title": "City 17 3",
+      "map": "d3_c17_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1176,
+            -3624,
+            -32
+          ],
+          "maxs": [
+            -1080,
+            -3480,
+            344
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_04",
+      "title": "City 17 4",
+      "map": "d3_c17_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            108,
+            -5920,
+            96
+          ],
+          "maxs": [
+            200,
+            -5776,
+            336
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_05",
+      "title": "City 17 5",
+      "map": "d3_c17_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            2648,
+            -3488,
+            -160
+          ],
+          "maxs": [
+            2760,
+            -3288,
+            80
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_06a",
+      "title": "City 17 6a",
+      "map": "d3_c17_06a",
+      "condition": {
+        "reach": {
+          "mins": [
+            2072,
+            3020,
+            -96
+          ],
+          "maxs": [
+            2216,
+            3112,
+            136
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_06b",
+      "title": "City 17 6b",
+      "map": "d3_c17_06b",
+      "condition": {
+        "reach": {
+          "mins": [
+            5240,
+            1640,
+            224
+          ],
+          "maxs": [
+            5416,
+            1728,
+            464
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_07",
+      "title": "City 17 7",
+      "map": "d3_c17_07",
+      "condition": {
+        "reach": {
+          "mins": [
+            10088,
+            2896,
+            -512
+          ],
+          "maxs": [
+            10232,
+            2984,
+            -232
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_08",
+      "title": "City 17 8",
+      "map": "d3_c17_08",
+      "condition": {
+        "reach": {
+          "mins": [
+            2504,
+            -528,
+            464
+          ],
+          "maxs": [
+            2600,
+            -320,
+            768
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_09",
+      "title": "City 17 9",
+      "map": "d3_c17_09",
+      "condition": {
+        "reach": {
+          "mins": [
+            9184,
+            7016,
+            -32
+          ],
+          "maxs": [
+            9280,
+            7192,
+            280
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_10a",
+      "title": "City 17 10a",
+      "map": "d3_c17_10a",
+      "condition": {
+        "reach": {
+          "mins": [
+            456,
+            4760,
+            224
+          ],
+          "maxs": [
+            552,
+            5016,
+            584
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_10b",
+      "title": "City 17 10b",
+      "map": "d3_c17_10b",
+      "condition": {
+        "reach": {
+          "mins": [
+            2616,
+            984,
+            856
+          ],
+          "maxs": [
+            2920,
+            1288,
+            992
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_11",
+      "title": "City 17 11",
+      "map": "d3_c17_11",
+      "condition": {
+        "reach": {
+          "mins": [
+            920,
+            3208,
+            816
+          ],
+          "maxs": [
+            1304,
+            3496,
+            952
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_12",
+      "title": "City 17 12",
+      "map": "d3_c17_12",
+      "condition": {
+        "reach": {
+          "mins": [
+            -2728,
+            9176,
+            -160
+          ],
+          "maxs": [
+            -2528,
+            9288,
+            80
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_12b",
+      "title": "City 17 12b",
+      "map": "d3_c17_12b",
+      "condition": {
+        "reach": {
+          "mins": [
+            -4560,
+            848,
+            -64
+          ],
+          "maxs": [
+            -4384,
+            944,
+            184
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_c17_13",
+      "title": "City 17 13",
+      "map": "d3_c17_13",
+      "condition": {
+        "reach": {
+          "mins": [
+            8240,
+            1384,
+            -480
+          ],
+          "maxs": [
+            8536,
+            1592,
+            -184
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_citadel_01",
+      "title": "Citadel 1",
+      "map": "d3_citadel_01",
+      "condition": {
+        "reach": {
+          "mins": [
+            11240,
+            5752,
+            -1808
+          ],
+          "maxs": [
+            11496,
+            6024,
+            -1480
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_citadel_02",
+      "title": "Citadel 2 (scripted exit: objectives skip if it never fires)",
+      "map": "d3_citadel_02",
+      "condition": {
+        "reach": {
+          "mins": [
+            3800,
+            13448,
+            4368
+          ],
+          "maxs": [
+            3944,
+            13592,
+            4552
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_citadel_03",
+      "title": "Citadel 3",
+      "map": "d3_citadel_03",
+      "condition": {
+        "reach": {
+          "mins": [
+            664,
+            -424,
+            2336
+          ],
+          "maxs": [
+            776,
+            -216,
+            2584
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_citadel_04",
+      "title": "Citadel 4",
+      "map": "d3_citadel_04",
+      "condition": {
+        "reach": {
+          "mins": [
+            -1320,
+            -8616,
+            5984
+          ],
+          "maxs": [
+            -1112,
+            -7704,
+            6120
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_citadel_05",
+      "title": "Citadel 5",
+      "map": "d3_citadel_05",
+      "condition": {
+        "reach": {
+          "mins": [
+            14232,
+            -10024,
+            10208
+          ],
+          "maxs": [
+            14440,
+            -9688,
+            10456
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3_breen_01",
+      "title": "Breen's Office 1: play to the end, then type objectives stop",
+      "map": "d3_breen_01",
+      "condition": {
+        "hold": {
+          "seconds": 86400
+        }
+      }
+    }
+  ]
+}

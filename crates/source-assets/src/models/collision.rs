@@ -23,6 +23,22 @@ pub fn read_static_collision(
     Ok(Some((pieces, surfaceprop)))
 }
 
+/// What a model's shape is for the map compiler (Source SDK `utils/vrad/vradstaticprops.cpp`): its
+/// collision's pieces, or without collision the hull of each of its meshes.
+impl modkit_core::world_extension::ModelShapes for Vfs {
+    fn pieces(&self, model: &str) -> Vec<modkit_core::ConvexPiece> {
+        if let Ok(Some((pieces, _))) = read_static_collision(self, model) {
+            return pieces;
+        }
+        let meshes = super::read_model(self, model, 0).unwrap_or_default();
+        let hulls = meshes.iter().filter_map(|mesh| {
+            let points: Vec<_> = mesh.vertices.iter().map(|v| v.position).collect();
+            super::hull::of(&points)
+        });
+        hulls.collect()
+    }
+}
+
 /// A static prop's collision for the map loader, counted in `report`: None without a .phy or
 /// when it cannot be read (the render collision fallback, with a warning).
 pub(super) fn static_collision(

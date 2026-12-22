@@ -81,6 +81,22 @@ impl Scene {
         });
     }
 
+    /// Has an entity take an input at once, before any that wait in the queue: what a change of
+    /// the map itself brings about, which is there while play is paused too.
+    pub fn deliver_now(&mut self, world: &World, id: usize, input: &str) {
+        let pending = Pending {
+            due: self.time,
+            sequence: self.sequence,
+            target: format!("#{id}"),
+            input: input.into(),
+            parameter: String::new(),
+            caller: id,
+            activator: usize::MAX,
+            opener: None,
+        };
+        self.deliver(world, id, &pending, Vec3::ZERO);
+    }
+
     /// Console input uses the normal deferred I/O queue and target-name matching.
     pub fn send_named(&mut self, target: &str, input: &str, parameter: &str, delay: f64) -> bool {
         if target.is_empty()
@@ -114,8 +130,22 @@ impl Scene {
             return;
         }
         match self.ent(world, id).class() {
-            "prop_door_rotating" => self.use_with_opener(world, id, Some(opener)),
-            "func_door" | "func_door_rotating" => self.send(id, "Open", ""),
+            "prop_door_rotating" => {
+                self.use_with_opener(world, id, Some(opener));
+            }
+            "func_door_rotating" => {
+                let linked = self
+                    .ent(world, id)
+                    .get("slavename")
+                    .is_some_and(|name| !name.is_empty());
+                if linked {
+                    self.use_with_opener(world, id, Some(opener));
+                } else {
+                    self.send(id, "Open", "");
+                    self.queue.last_mut().expect("queued door use").opener = Some(opener);
+                }
+            }
+            "func_door" => self.send(id, "Open", ""),
             _ => {}
         }
     }
@@ -124,34 +154,38 @@ impl Scene {
         self.use_with_opener(world, id, None);
     }
 
-    pub fn use_entity_at(&mut self, world: &World, id: usize, player_origin: Vec3) {
-        self.use_with_opener(world, id, Some(player_origin));
+    /// True for a usable target, even if a lock or an ongoing move prevents a change.
+    pub fn use_entity_at(&mut self, world: &World, id: usize, player_origin: Vec3) -> bool {
+        self.use_with_opener(world, id, Some(player_origin))
     }
 
-    fn use_with_opener(&mut self, world: &World, id: usize, opener: Option<Vec3>) {
+    fn use_with_opener(&mut self, world: &World, id: usize, opener: Option<Vec3>) -> bool {
         let Some(entity) = world.entities.get(id) else {
-            return;
+            return false;
         };
-        if entity.class() == "prop_door_rotating" {
+        let slavename = entity.get("slavename").filter(|s| !s.is_empty());
+        let grouped = entity.class() == "prop_door_rotating"
+            || (entity.class() == "func_door_rotating" && slavename.is_some());
+        if grouped {
             let opening = self.states[id].target == 0.;
             if opening && self.states[id].locked {
                 self.send(id, "Open", "");
-                return;
+                return true;
             }
-            if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
-                return;
+            if !opening
+                && entity.class() == "prop_door_rotating"
+                && number(entity, "spawnflags", 0.) as u32 & 8192 == 0
+            {
+                return true;
             }
-            let group = entity
-                .get("slavename")
-                .filter(|s| !s.is_empty())
-                .or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
+            let group = slavename.or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
             let ids: Vec<_> = world
                 .entities
                 .iter()
                 .enumerate()
                 .filter(|(other, e)| {
                     *other == id
-                        || e.class() == "prop_door_rotating"
+                        || e.class() == entity.class()
                             && group.is_some_and(|name| e.get("targetname") == Some(name))
                 })
                 .map(|(i, _)| i)
@@ -162,27 +196,34 @@ impl Scene {
             }
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
             self.send(id, "Toggle", "");
-        } else if entity.class() == "func_button" {
-            self.fire(id, "OnPressed", usize::MAX);
+            if entity.class() == "func_door_rotating" {
+                self.queue.last_mut().expect("queued door use").opener = opener;
+            }
+        } else if super::buttons::is_button(entity.class()) {
+            self.use_button(world, id, usize::MAX);
         } else {
-            self.prop_player_used(world, id);
+            self.tell_use(world, id);
+            if crate::brush_solidity::is_breakable_prop(entity.class())
+                || entity.class().starts_with("npc_")
+            {
+                return true;
+            }
+            // CBasePlayer::FindUseEntity: a part that has no use of its own stands for what it
+            // is attached to, as the glass of a door does.
+            let parent = self.states[id].parent.as_ref().map(|p| p.entity);
+            return parent.is_some_and(|p| self.use_with_opener(world, p, opener));
         }
-    }
-
-    /// CPhysicsProp::Use by the player: OnPlayerUse with SF_PHYSPROP_ENABLE_PICKUP_OUTPUT
-    /// (256), before the pickup attempt.
-    pub fn prop_player_used(&mut self, world: &World, id: usize) {
-        if world.entities.get(id).is_some_and(|e| {
-            e.class().starts_with("prop_physics") && number(e, "spawnflags", 0.) as u32 & 256 != 0
-        }) {
-            self.fire(id, "OnPlayerUse", usize::MAX);
-        }
+        true
     }
 
     /// CPhysicsProp / CPhysBox::OnPhysGunPickup outputs for a player pickup (+USE),
     /// a gravity gun pickup or a punt (activator: the player).
     pub fn prop_physgun_pickup(&mut self, world: &World, id: usize, reason: PhysGunPickup) {
         let class = world.entities.get(id).map_or("", |e| e.class());
+        if source_assets::models::supply_model(class).is_some() || class == "item_item_crate" {
+            self.fire(id, "OnCacheInteraction", usize::MAX);
+            return;
+        }
         if !class.starts_with("prop_physics") && class != "func_physbox" {
             return;
         }
@@ -249,7 +290,10 @@ impl Scene {
                 .push((id, input, p.parameter.clone(), p.activator));
             return;
         }
-        let (npc, physics_prop) = (class.starts_with("npc_"), class.starts_with("prop_physics"));
+        let (npc, physics_prop) = (
+            class.starts_with("npc_"),
+            crate::brush_solidity::is_breakable_prop(class),
+        );
         if (npc || physics_prop) && self.ignite_input(world, id, npc, &input, &p.parameter) {
             return;
         }
@@ -263,11 +307,24 @@ impl Scene {
             input: &input,
             value,
         };
-        if inputs::handler(class).is_some_and(|handle| handle(self, &delivery)) {
+        if inputs::dispatch(self, &delivery) {
             return;
         }
+        self.deliver_common(world, id, p, class, &input, value);
+    }
+
+    fn deliver_common(
+        &mut self,
+        world: &World,
+        id: usize,
+        p: &Pending,
+        class: &str,
+        input: &str,
+        value: f32,
+    ) {
+        let e = self.ent(world, id);
         // Inputs every entity takes.
-        match input.as_str() {
+        match input {
             // CBaseEntity::InputAddOutput, keyvalue form ("key value"): KeyValue on the
             // entity. Stored as an override that keyvalue readers consult first (only
             // impact damage's physdamagescale reads it so far); the output-connection
@@ -283,40 +340,21 @@ impl Scene {
                 }
             }
             "setlightingorigin" | "setlightingoriginhack" => {
-                crate::lighting_origins::input(self, world, id, &input, &p.parameter);
+                crate::lighting_origins::input(self, world, id, input, &p.parameter);
             }
-            "kill" => {
-                self.states[id].killed = true;
-                self.states[id].visible = false;
-                self.states[id].enabled = false;
+            "setdamagefilter" => {
+                self.keyvalue_overrides.insert(
+                    (id, "damagefilter".to_string()),
+                    p.parameter.trim().to_string(),
+                );
             }
-            "enable" => {
-                self.states[id].enabled = true;
-                if matches!(class, "func_brush" | "func_monitor") {
-                    self.states[id].visible = true;
-                }
-                if class == "logic_timer" {
-                    self.states[id].timer_at = self.time + self.timer_interval(e);
-                } else {
-                    self.states[id].timer_at =
-                        self.time + number(e, "RefireTime", 1.).max(0.015) as f64;
-                }
-            }
-            "disable" => {
-                self.states[id].enabled = false;
-                if matches!(class, "func_brush" | "func_monitor") {
-                    self.states[id].visible = false;
-                }
-            }
+            "kill" => self.remove_entity(id),
+            "enable" => self.set_enabled(e, id, true),
+            "disable" => self.set_enabled(e, id, false),
             "toggleenabled" if class.starts_with("env_soundscape") => {
                 self.states[id].enabled = !self.states[id].enabled;
             }
-            "toggle" => {
-                self.states[id].enabled = !self.states[id].enabled;
-                if matches!(class, "func_brush" | "func_monitor") {
-                    self.states[id].visible = self.states[id].enabled;
-                }
-            }
+            "toggle" => self.set_enabled(e, id, !self.states[id].enabled),
             "turnon" => self.states[id].visible = true,
             "turnoff" => self.states[id].visible = false,
             "setparent" => {
@@ -356,6 +394,10 @@ impl Scene {
                 });
             }
             "sethealth" if class.starts_with("npc_") => self.states[id].value = value,
+            // CBaseAnimating's m_nSkin.
+            "skin" if has_model(world, id) => {
+                self.skins.insert(id, value.max(0.) as usize);
+            }
             "setdefaultanimation" if class.starts_with("prop_dynamic") => {
                 // CDynamicProp stores the name without restarting or validating the active clip.
                 self.states[id].default_animation = p.parameter.clone();
@@ -364,6 +406,22 @@ impl Scene {
                 self.animate(world, id, &p.parameter, true);
             }
             _ => self.unsupported_input(class, &p.input),
+        }
+    }
+
+    fn set_enabled(&mut self, e: &Entity, id: usize, enabled: bool) {
+        let class = e.class();
+        self.states[id].enabled = enabled;
+        if matches!(class, "func_brush" | "func_monitor") {
+            self.states[id].visible = enabled && !Scene::hidden_by_render_mode(e);
+        }
+        if enabled {
+            self.states[id].timer_at = self.time
+                + if class == "logic_timer" {
+                    self.timer_interval(e)
+                } else {
+                    number(e, "RefireTime", 1.).max(0.015) as f64
+                };
         }
     }
 
@@ -410,20 +468,25 @@ impl Scene {
         }
     }
 
+    /// One draw from the scene's seeded stream (the timer LCG): low..high.
+    pub(crate) fn random_range(&mut self, low: f32, high: f32) -> f32 {
+        self.random = self
+            .random
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1);
+        let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
+        low + (high - low) * unit
+    }
+
     /// CTimerEntity::ResetTimer: RandomFloat(LowerRandomBound, UpperRandomBound) with
     /// UseRandomTime, else RefireTime (at least LOGIC_TIMER_MIN_INTERVAL 0.01).
     pub(super) fn timer_interval(&mut self, e: &modkit_core::Entity) -> f64 {
         if number(e, "UseRandomTime", 0.) != 0. {
-            self.random = self
-                .random
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1);
-            let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
             let (low, high) = (
                 number(e, "LowerRandomBound", 0.),
                 number(e, "UpperRandomBound", 0.),
             );
-            f64::from(low + (high - low) * unit).max(0.015)
+            f64::from(self.random_range(low, high)).max(0.015)
         } else {
             number(e, "RefireTime", 1.).max(0.01).max(0.015) as f64
         }
@@ -495,10 +558,14 @@ impl Scene {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
+    // CAI_BaseNPC's input, taken by every NPC class.
+    if matches!(input, "setrelationship" | "wake") && class.starts_with("npc_") {
+        return true;
+    }
     match class {
         "npc_metropolice" => matches!(
             input,
-            "setpolicegoal" | "activatebaton" | "enablemanhacktoss" | "disablemanhacktoss"
+            "setpolicegoal" | "activatebaton" | "enablemanhacktoss"
         ),
         "ai_goal_police" => matches!(input, "enableknockout" | "disableknockout"),
         "npc_barnacle" => matches!(input, "droptongue" | "setdroptonguespeed" | "letgo"),
@@ -515,6 +582,10 @@ fn is_ai_input(class: &str, input: &str) -> bool {
                 | "inputshouldinspect"
                 | "disablespotlight"
         ),
+        "ai_goal_follow" | "ai_goal_lead" => {
+            matches!(input, "activate" | "deactivate" | "updateactors")
+                || (class == "ai_goal_lead" && matches!(input, "setsuccess" | "setfailure"))
+        }
         "ai_goal_assault" => matches!(
             input,
             "activate" | "deactivate" | "beginassault" | "updateactors"
@@ -547,4 +618,8 @@ fn is_ai_input(class: &str, input: &str) -> bool {
         "ai_script_conditions" => matches!(input, "enable" | "disable"),
         _ => false,
     }
+}
+
+fn has_model(world: &World, id: usize) -> bool {
+    world.model_instances.iter().any(|i| i.entity == Some(id))
 }

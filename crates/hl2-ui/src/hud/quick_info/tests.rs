@@ -93,9 +93,12 @@ fn owned_quickinfo_arcs_center_on_crosshair_across_layouts_and_states() {
                     (arcs.center().x - viewport.x * 0.5).abs() < 0.01,
                     "horizontal arc center: {viewport:?} {aspect:?}: {arcs:?}"
                 );
+                // Both follow CHudCrosshair::GetDrawPosition, but the crosshair rounds it
+                // (`(int)(y + 0.5f)`) and quick info truncates it (`(int)fY`), so at an odd
+                // height they sit a pixel apart, plus half a pixel of the glyph's odd bitmap.
                 assert!(
-                    (arcs.center().y - crosshair_center.y).abs() <= 1.,
-                    "arc and weapon crosshair must align"
+                    (arcs.center().y - crosshair_center.y).abs() <= 1.5,
+                    "arc and weapon crosshair must align: {viewport:?} {aspect:?} health={health} clip={clip}: arcs {arcs:?} crosshair {crosshair_center:?}"
                 );
                 for right in [false, true] {
                     let side: Vec<_> = arc_quads
@@ -122,4 +125,89 @@ fn owned_quickinfo_arcs_center_on_crosshair_across_layouts_and_states() {
             }
         }
     }
+}
+
+#[test]
+fn quickinfo_dims_after_one_second_and_brightens_after_activity() {
+    let mut state = super::QuickInfoState::default();
+    state.observe(100, 18, 18, 0., false);
+    state.observe(100, 18, 18, 1., false);
+    assert!(!state.dimmed);
+    state.observe(100, 18, 18, 1.1, false);
+    state.observe(100, 18, 18, 2.1, false);
+    assert!((state.alpha - 159.5).abs() < 0.001);
+    state.observe(100, 18, 18, 3.1, false);
+    assert_eq!(state.alpha, 64.);
+    state.observe(100, 17, 18, 3.2, false);
+    state.observe(100, 17, 18, 3.3, false);
+    assert!(!state.dimmed);
+    state.observe(100, 17, 18, 3.8, false);
+    assert_eq!(state.alpha, 255.);
+}
+
+#[test]
+fn quickinfo_warns_at_twenty_five_health_and_quarter_of_clip() {
+    let mut state = super::QuickInfoState::default();
+    state.observe(26, 5, 18, 0., false);
+    assert!(!state.warn_health && !state.warn_ammo);
+    state.observe(25, 4, 18, 0.1, false);
+    assert!(state.warn_health && state.warn_ammo);
+    assert_eq!(state.health_warning, 255.);
+    state.observe(100, 1, 1, 0.2, false);
+    assert!(!state.warn_health && !state.warn_ammo);
+    state.observe(100, -1, -1, 0.3, false);
+    assert!(!state.warn_ammo);
+}
+
+#[test]
+fn quickinfo_audio_emits_once_per_warning_latch_and_drain_removes_events() {
+    let mut state = super::QuickInfoState::default();
+    state.observe(26, 5, 18, 0., false);
+    assert!(state.drain_sounds().is_empty());
+    state.observe(25, 4, 18, 0.1, false);
+    assert_eq!(
+        state.drain_sounds(),
+        ["HUDQuickInfo.LowHealth", "HUDQuickInfo.LowAmmo"]
+    );
+    assert!(state.drain_sounds().is_empty());
+    state.observe(24, 3, 18, 0.2, false);
+    state.observe(10, 0, 18, 1.2, false);
+    assert!(state.drain_sounds().is_empty());
+    state.observe(26, 5, 18, 1.3, false);
+    state.observe(25, 4, 18, 1.4, false);
+    assert_eq!(
+        state.drain_sounds(),
+        ["HUDQuickInfo.LowHealth", "HUDQuickInfo.LowAmmo"]
+    );
+}
+
+#[test]
+fn changing_weapons_with_the_same_clip_count_does_not_recheck_quickinfo_warning() {
+    let mut state = super::QuickInfoState::default();
+    state.observe(100, 5, 18, 0., false);
+    state.observe(100, 5, 45, 0.1, false);
+    // Retail compares Clip1 to m_lastAmmo before computing the new maximum's fraction.
+    assert!(!state.warn_ammo && state.drain_sounds().is_empty());
+    state.observe(100, 4, 45, 0.2, false);
+    assert_eq!(state.drain_sounds(), ["HUDQuickInfo.LowAmmo"]);
+}
+
+#[test]
+fn quickinfo_fades_out_while_zoomed_and_restores_on_exit() {
+    let mut state = super::QuickInfoState::default();
+    state.observe(100, 18, 18, 0., false);
+    state.observe(100, 18, 18, 1., true);
+    state.observe(100, 18, 18, 1.125, true);
+    assert!((state.alpha - 127.5).abs() < 0.01);
+    state.observe(100, 18, 18, 1.25, true);
+    assert_eq!(state.alpha, 0.);
+    // Staying zoomed past 1s keeps alpha at 0 rather than running idle dim.
+    state.observe(100, 18, 18, 3., true);
+    assert_eq!(state.alpha, 0.);
+    // Unzooming restores alpha to 255 over 0.5s.
+    state.observe(100, 18, 18, 3., false);
+    state.observe(100, 18, 18, 3.25, false);
+    assert!((state.alpha - 127.5).abs() < 0.01);
+    state.observe(100, 18, 18, 3.5, false);
+    assert_eq!(state.alpha, 255.);
 }

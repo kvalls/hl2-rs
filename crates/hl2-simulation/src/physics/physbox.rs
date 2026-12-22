@@ -14,6 +14,7 @@ use rapier3d::prelude::{
 const ASLEEP: u32 = 0x1000;
 const DEBRIS: u32 = 0x4000;
 const MOTION_DISABLED: u32 = 0x8000;
+const ENABLE_ON_PHYSCANNON: u32 = 0x2_0000;
 const NEVER_PICK_UP: u32 = 0x20_0000;
 
 fn number(e: &Entity, key: &str) -> f32 {
@@ -75,9 +76,10 @@ impl Physics {
         let Some(compiled) = world.brush_model_physics.get(&model.id) else {
             return false;
         };
-        if e.class() != "func_physbox" || !moves(e, flags) {
+        if !matches!(e.class(), "func_physbox" | "func_physbox_multiplayer") {
             return false;
         }
+        let motion_disabled = !moves(e, flags);
         let pieces: Vec<_> = model
             .brushes
             .iter()
@@ -94,19 +96,24 @@ impl Physics {
         if solid.rotdamping < 1. && long_and_thin(&shapes) {
             solid.rotdamping = 1.;
         }
-        let body = self.bodies.insert(
-            RigidBodyBuilder::dynamic()
-                .additional_mass_properties(authored_mass_properties(
-                    &shapes,
-                    solid.mass,
-                    solid.inertia,
-                ))
-                .pose(position)
-                .sleeping(flags & ASLEEP != 0)
-                .linear_damping(solid.damping)
-                .angular_damping(solid.rotdamping),
+        let builder = if motion_disabled {
+            RigidBodyBuilder::fixed()
+        } else {
+            RigidBodyBuilder::dynamic().sleeping(flags & ASLEEP != 0)
+        }
+        .additional_mass_properties(authored_mass_properties(&shapes, solid.mass, solid.inertia))
+        .pose(position)
+        .linear_damping(solid.damping)
+        .angular_damping(solid.rotdamping);
+        let body = self.bodies.insert(builder);
+        self.register_motion(
+            id,
+            motion_disabled,
+            flags & ENABLE_ON_PHYSCANNON != 0,
+            number(e, "damagetoenablemotion"),
         );
         let material = surface_material(world, &solid.surfaceprop);
+        self.record_body_density(body, material);
         for (shape, contents) in pieces {
             let builder = match material {
                 Some(m) => ColliderBuilder::new(shape)
@@ -142,6 +149,23 @@ impl Physics {
         self.dynamic.insert(id, body);
         if flags & NEVER_PICK_UP != 0 {
             self.no_pickup.insert(id);
+        }
+        true
+    }
+    /// Reposition a dynamic VPhysics body (e.g. for `trigger_teleport`), preserving velocity.
+    pub fn teleport_body(
+        &mut self,
+        id: usize,
+        origin: glam::Vec3,
+        rotation: Option<glam::Quat>,
+    ) -> bool {
+        let Some(body) = self.dynamic.get(&id).and_then(|h| self.bodies.get_mut(*h)) else {
+            return false;
+        };
+        if let Some(rot) = rotation {
+            body.set_position(super::pose(origin, rot), true);
+        } else {
+            body.set_translation(super::pose(origin, glam::Quat::IDENTITY).translation, true);
         }
         true
     }
@@ -218,6 +242,22 @@ mod tests {
     }
 
     #[test]
+    /// A map's func_physbox is a dynamic body, not fixed brush colliders: removing brush
+    /// entity colliders leaves it whole for the kill to disable, as any killed prop.
+    fn removing_a_retail_physbox_keeps_its_body_for_the_kill() {
+        use glam::{Quat, Vec3};
+        let mut physics = Physics::new(&turnstile("0", true));
+        let body = physics.dynamic[&0];
+        let colliders = physics.entity_colliders[&0].clone();
+        physics.remove_brush_entity(0);
+        assert_eq!(physics.dynamic[&0], body);
+        assert_eq!(physics.entity_colliders[&0], colliders);
+        assert_eq!(physics.bodies[body].colliders(), colliders.as_slice());
+        physics.set_entity(0, Vec3::new(0., 0., 50.), Quat::IDENTITY, false);
+        assert!(!physics.bodies[body].is_enabled());
+    }
+
+    #[test]
     fn a_hinged_physbox_turns_about_its_axis_when_pushed() {
         use glam::Vec3;
         let mut physics = Physics::new(&turnstile("0", true));
@@ -241,12 +281,19 @@ mod tests {
     }
 
     #[test]
-    fn a_physbox_without_motion_or_a_compiled_solid_stays_static() {
-        for world in [turnstile("32768", true), turnstile("0", false)] {
-            let physics = Physics::new(&world);
-            assert!(!physics.dynamic.contains_key(&0));
-            assert_eq!(physics.entity_colliders[&0].len(), 1);
-        }
+    fn a_physbox_without_motion_is_fixed_until_enabled_and_missing_solid_stays_static() {
+        let mut fixed = Physics::new(&turnstile("32768", true));
+        let body = fixed.dynamic[&0];
+        assert!(fixed.is_motion_disabled(0));
+        assert!(!fixed.bodies[body].is_dynamic());
+        assert_eq!(fixed.entity_colliders[&0].len(), 1);
+        assert!(fixed.enable_motion(0));
+        assert!(!fixed.is_motion_disabled(0));
+        assert!(fixed.bodies[body].is_dynamic());
+
+        let static_only = Physics::new(&turnstile("0", false));
+        assert!(!static_only.dynamic.contains_key(&0));
+        assert_eq!(static_only.entity_colliders[&0].len(), 1);
     }
 
     #[test]

@@ -4,13 +4,18 @@ mod captions;
 mod commentary;
 mod crosshair;
 mod effects;
-mod font;
-mod key_hint;
+pub(crate) mod font;
+mod history;
+pub mod key_hint;
 mod overlays;
 mod power;
 mod quick_info;
 mod rules;
+mod scheme;
+pub mod squad;
+pub use squad::SquadStatus;
 mod vitals;
+mod zoom;
 use effects::{
     animation, animation_lines, Animate, EventRule, Interpolation, NumericHudEffects, NumericPanel,
     NumericProperty, PanelEffects,
@@ -18,6 +23,7 @@ use effects::{
 use font::HudFont;
 use quick_info::QuickInfoHud;
 use rules::{animations, event_rules};
+use scheme::{alpha, color, number, rgba, uses_secondary_ammo};
 
 use anyhow::{Context, Result};
 use glam::{vec2, Vec2};
@@ -40,51 +46,6 @@ use std::collections::BTreeMap;
 
 fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
     entries.iter().find(|e| e.key.eq_ignore_ascii_case(name))
-}
-fn number(entry: &Entry, key: &str, fallback: f32) -> f32 {
-    entry
-        .get(key)
-        .and_then(Entry::text)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(fallback)
-}
-fn rgba(value: &str) -> Option<Color> {
-    let components = value
-        .split_whitespace()
-        .map(str::parse::<u8>)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .ok()?;
-    (components.len() == 4)
-        .then(|| Color::from_rgba(components[0], components[1], components[2], components[3]))
-}
-fn color(settings: &Entry, name: &str, fallback: Color) -> Color {
-    settings
-        .get(name)
-        .and_then(Entry::text)
-        .and_then(rgba)
-        .unwrap_or(fallback)
-}
-fn alpha(mut color: Color, amount: f32) -> Color {
-    color.a *= amount;
-    color
-}
-fn uses_secondary_ammo(weapon: &Weapon) -> bool {
-    !weapon.secondary_ammo_type.is_empty()
-        && !weapon.secondary_ammo_type.eq_ignore_ascii_case("none")
-}
-
-/// HudDamageIndicator dmg_xpos, dmg_ypos, dmg_wide, dmg_tall1, dmg_tall2, with the
-/// CPanelAnimationVarAliasType defaults when the layout omits a value.
-fn damage_layout(layout: &Entry) -> [f32; 5] {
-    let entry = layout.get("HudDamageIndicator");
-    let value = |key, fallback| entry.map_or(fallback, |e| number(e, key, fallback));
-    [
-        value("dmg_xpos", 10.),
-        value("dmg_ypos", 80.),
-        value("dmg_wide", 30.),
-        value("dmg_tall1", 300.),
-        value("dmg_tall2", 240.),
-    ]
 }
 
 #[derive(Clone)]
@@ -166,131 +127,6 @@ fn damage_angle(delta: glam::Vec3, view_yaw: f32) -> f32 {
     let side = delta.dot(right);
     let (x, y) = (360. * -side, 360. * -front);
     (x.atan2(y) + std::f32::consts::PI).to_degrees()
-}
-/// Valve_HudPoisonDamage ("NEUROTOXIN DETECTED\nADMINISTERING ANTIDOTE"), one entry per
-/// line; empty when the token is missing.
-fn poison_lines(loc: &crate::gameui::localize::Localization) -> Vec<String> {
-    loc.lookup("Valve_HudPoisonDamage")
-        .map_or_else(Vec::new, |value| {
-            value.split('\n').map(str::to_owned).collect()
-        })
-}
-
-struct QuickInfoFade {
-    at: f64,
-    duration: f64,
-    from: f32,
-    target: f32,
-}
-struct QuickInfoState {
-    health: i32,
-    ammo: i32,
-    event_at: f64,
-    time: f64,
-    alpha: f32,
-    dimmed: bool,
-    fade: Option<QuickInfoFade>,
-    warn_health: bool,
-    warn_ammo: bool,
-    health_warning: f32,
-    ammo_warning: f32,
-    pending_sounds: Vec<String>,
-}
-impl Default for QuickInfoState {
-    fn default() -> Self {
-        Self {
-            health: 100,
-            ammo: 0,
-            event_at: 0.,
-            time: 0.,
-            alpha: 255.,
-            dimmed: false,
-            fade: None,
-            warn_health: false,
-            warn_ammo: false,
-            health_warning: 0.,
-            ammo_warning: 0.,
-            pending_sounds: Vec::new(),
-        }
-    }
-}
-impl QuickInfoState {
-    fn observe(&mut self, health: i32, ammo: i32, maximum: i32, time: f64) -> f32 {
-        if time < self.time {
-            *self = Self::default();
-        }
-        let dt = (time - self.time).max(0.) as f32;
-        self.time = time;
-        if let Some(fade) = &self.fade {
-            let position = ((time - fade.at) / fade.duration).clamp(0., 1.) as f32;
-            self.alpha = fade.from + (fade.target - fade.from) * position;
-        }
-        // Published OnThink runs before Paint updates the activity timestamp.
-        let dimmed = time - self.event_at > 1.;
-        if dimmed != self.dimmed {
-            self.dimmed = dimmed;
-            self.fade = Some(QuickInfoFade {
-                at: time,
-                duration: if dimmed { 2. } else { 0.5 },
-                from: self.alpha,
-                target: if dimmed { 64. } else { 255. },
-            });
-        }
-        if health != self.health {
-            self.health = health;
-            self.event_at = time;
-            let warn = health <= 25;
-            if warn && !self.warn_health {
-                self.health_warning = 255.;
-                self.pending_sounds.push("HUDQuickInfo.LowHealth".into());
-            }
-            self.warn_health = warn;
-        }
-        if ammo != self.ammo {
-            self.ammo = ammo;
-            self.event_at = time;
-            // Retail client float at 0x10370f58 is 0.25, corroborating the SDK threshold.
-            let warn = maximum > 1 && ammo as f32 / maximum as f32 <= 0.25;
-            if warn && !self.warn_ammo {
-                self.ammo_warning = 255.;
-                self.pending_sounds.push("HUDQuickInfo.LowAmmo".into());
-            }
-            self.warn_ammo = warn;
-        }
-        dt
-    }
-    fn drain_sounds(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.pending_sounds)
-    }
-    fn warning_color(
-        warn: bool,
-        remaining: &mut f32,
-        time: f64,
-        dt: f32,
-        normal: Color,
-        caution: Color,
-    ) -> Option<(Color, bool)> {
-        let pulse = ((time as f32 * 8.).sin().abs() * 128.) as i32;
-        let full = *remaining > 0.;
-        if full {
-            if *remaining <= dt * 200. {
-                if pulse < 40 {
-                    *remaining = 0.;
-                    return None;
-                }
-                *remaining += dt * 200.;
-            }
-            *remaining -= dt * 200.;
-        }
-        let mut color = if full || warn { caution } else { normal };
-        // The original Color constructor stores this product in an unsigned byte.
-        color.a = f32::from(if full || warn {
-            (pulse * 255) as u8
-        } else {
-            138
-        }) / 255.;
-        Some((color, full))
-    }
 }
 
 fn sprite_filter(vtf: &[u8]) -> Result<FilterMode> {
@@ -384,11 +220,13 @@ pub struct WeaponHud {
     damage_layout: [f32; 5],
     /// Client screen fades (CViewEffects).
     overlays: overlays::Overlays,
+    history: history::PickupHistory,
     key_hint: key_hint::KeyHintHud,
     health_label: String,
     suit_label: String,
     ammo_label: String,
     alt_label: String,
+    squad: squad::SquadHud,
     /// The closed caption panel (HudCloseCaption).
     pub captions: crate::closecaption::CaptionHud,
 }
@@ -469,12 +307,7 @@ impl WeaponHud {
             .context("HalfLife2 HUD font missing")?;
         // HUD numbers and labels sit on the retail GDI baseline (digit_ypos is from the cell top).
         let face = FontFace::load_with(&icon_font, canvas.clone(), CellBaseline::Gdi)?;
-        let bold = vfs
-            .read("resource/linux_fonts/liberationsans-bold.ttf")?
-            .or(vfs.read("resource/linux_fonts/DejaVuSans-Bold.ttf")?)
-            .or(vfs.read("resource/gordin-bold.ttf")?)
-            .context("Owned game installation font missing")?;
-        let bold = FontFace::load_with(&bold, canvas.clone(), CellBaseline::Gdi)?;
+        let (bold, label_face) = font::load_hud_faces(vfs, scheme, &canvas)?;
         let animation_source = keyvalues::decode_text(
             &vfs.read("scripts/HudAnimations.txt")?
                 .context("HudAnimations.txt missing")?,
@@ -482,26 +315,14 @@ impl WeaponHud {
         let animation_rules = animations(&animation_source)?;
         let animation_events = event_rules(&animation_source)?;
         let poison_entry = layout.get("HudPoisonDamageIndicator");
-        let poison_text = poison_entry
-            .and_then(|e| e.get("TextColor"))
-            .and_then(Entry::text)
-            .and_then(rgba)
-            .map_or([255., 170., 0., 220.], |c| {
-                [c.r * 255., c.g * 255., c.b * 255., c.a * 255.]
-            });
-        let numeric_effects =
-            MutexCell::new(NumericHudEffects::new(&settings).with_poison_text(poison_text));
+        let numeric_effects = MutexCell::new(
+            NumericHudEffects::new(&settings).with_poison_text(vitals::poison_text(poison_entry)),
+        );
         let (ammo_icons, secondary_ammo_icons, weapon_crosshairs) =
             commentary::load_weapon_icons(vfs)?;
         let (default_crosshair, default_crosshair_rect, default_crosshair_additive) =
             crosshair::load_default(vfs)?;
-        let mut crosshair_color = color(
-            scheme.get("Colors").unwrap_or(&settings),
-            "Normal",
-            Color::from_rgba(255, 208, 64, 255),
-        );
-        // C_BaseCombatWeapon::DrawCrosshair explicitly makes the normal color opaque.
-        crosshair_color.a = 1.;
+        let crosshair_color = crosshair::load_color(scheme, &settings);
         let crosshairs = HudFont::read(fonts, "Crosshairs", face.clone(), 40.);
         #[cfg(windows)]
         let native_crosshairs = {
@@ -519,9 +340,8 @@ impl WeaponHud {
                 .collect();
             source_ui::native_font::load(&icon_font, &requests)?
         };
-        let corners = load_corners(vfs)?;
         let loc = commentary::load_localization(vfs);
-        let poison_lines = poison_lines(&loc);
+        let poison_lines = vitals::poison_lines(&loc);
         let commentary = commentary::CommentaryHud::load(vfs, layout);
         let captions = crate::closecaption::CaptionHud::load(
             vfs,
@@ -531,13 +351,17 @@ impl WeaponHud {
             crate::closecaption::LANGUAGE,
         );
         let power = power::PowerHud::load(layout, fonts, &loc, bold.clone(), face.clone())?;
-        let hint_faces = key_hint::faces(vfs, &canvas, &bold);
+        let history = history::PickupHistory::load(
+            vfs,
+            layout,
+            (fonts, &settings, &loc, face.clone(), bold.clone()),
+        )?;
         Ok(Self {
             power,
             commentary,
             aspect: crate::config::HudAspect::default(),
-            corners,
-            canvas,
+            corners: rules::load_corners(vfs)?,
+            canvas: canvas.clone(),
             icons: HudFont::read(fonts, "WeaponIcons", face.clone(), 64.),
             selected_icons: HudFont::read(fonts, "WeaponIconsSelected", face.clone(), 64.),
             crosshairs,
@@ -548,22 +372,18 @@ impl WeaponHud {
             small_numbers: HudFont::read(fonts, "HudNumbersSmall", face.clone(), 16.),
             ammo_icon_font: HudFont::read(fonts, "WeaponIconsSmall", face.clone(), 16.),
             selection_numbers: HudFont::read(fonts, "HudSelectionNumbers", bold.clone(), 11.),
-            selection_text: HudFont::read(fonts, "HudSelectionText", bold.clone(), 10.),
-            labels: HudFont::read(fonts, "Default", bold.clone(), 12.),
-            health_panel: PanelLayout::read(
-                layout
-                    .get("HudHealth")
-                    .context("HudHealth layout missing")?,
-            ),
-            suit_panel: PanelLayout::read(layout.get("HudSuit").context("HudSuit layout missing")?),
-            ammo_panel: PanelLayout::read(layout.get("HudAmmo").context("HudAmmo layout missing")?),
-            secondary_ammo_panel: PanelLayout::read(
-                layout
-                    .get("HudAmmoSecondary")
-                    .context("Secondary ammo HUD layout missing")?,
-            ),
+            selection_text: HudFont::read(fonts, "HudSelectionText", label_face.clone(), 10.),
+            labels: HudFont::read(fonts, "Default", label_face, 12.),
+            health_panel: PanelLayout::read(layout.get("HudHealth").context("HudHealth missing")?),
+            suit_panel: PanelLayout::read(layout.get("HudSuit").context("HudSuit missing")?),
+            ammo_panel: PanelLayout::read(layout.get("HudAmmo").context("HudAmmo missing")?),
+            secondary_ammo_panel: scheme::secondary_panel(layout)?,
             poison_panel: poison_entry.map(|e| (PanelLayout::read(e), number(e, "text_ygap", 14.))),
             poison_lines,
+            overlays: overlays::Overlays::load(
+                vfs,
+                (fonts, bold.clone(), face, &loc, layout, scheme),
+            ),
             layout: weapon_layout,
             settings,
             animation_rules,
@@ -577,20 +397,41 @@ impl WeaponHud {
             default_crosshair_additive,
             crosshair_color,
             quick_info,
-            damage_layout: damage_layout(layout),
-            overlays: overlays::Overlays::load(vfs, (fonts, bold, face, &loc)),
+            damage_layout: vitals::damage_layout(layout),
+            history,
             health_label: loc.text("#Valve_Hud_HEALTH"),
             suit_label: loc.text("#Valve_Hud_SUIT"),
             ammo_label: loc.text("#Valve_Hud_AMMO"),
             alt_label: loc.text("#Valve_Hud_AMMO_ALT"),
+            squad: squad::SquadHud::new(&loc, layout.get("HudSquadStatus")),
             captions,
             key_hint: key_hint::KeyHintHud::load(
                 layout.get("HudHintKeyDisplay"),
                 fonts,
-                hint_faces,
+                key_hint::faces(vfs, scheme, &canvas, &bold),
                 loc,
             ),
         })
+    }
+
+    pub fn push_pickups(
+        &self,
+        events: &[hl2_simulation::gameplay::PickupEvent],
+        weapons: &BTreeMap<String, Weapon>,
+        time: f64,
+        draw_time: f32,
+    ) {
+        self.history.push(events, weapons, time, draw_time);
+    }
+
+    pub fn draw_history(
+        &self,
+        inv: &Inventory,
+        weapons: &BTreeMap<String, Weapon>,
+        time: f64,
+        draw_time: f32,
+    ) {
+        self.history.draw(self, inv, weapons, time, draw_time);
     }
 
     /// The developer commentary progress panel (`HudCommentary`), hidden when `closecaption` is on.
@@ -1140,12 +981,6 @@ impl WeaponHud {
             self.canvas.additive(false);
         }
     }
-}
-
-fn load_corners(vfs: &Vfs) -> Result<Vec<Texture2D>> {
-    (1..=4)
-        .map(|number| texture(vfs, &format!("vgui/hud/8x800corner{number}")))
-        .collect()
 }
 
 #[cfg(test)]
@@ -1777,38 +1612,6 @@ mod tests {
     }
 
     #[test]
-    fn quickinfo_dims_after_one_second_and_brightens_after_activity() {
-        let mut state = QuickInfoState::default();
-        state.observe(100, 18, 18, 0.);
-        state.observe(100, 18, 18, 1.);
-        assert!(!state.dimmed);
-        state.observe(100, 18, 18, 1.1);
-        state.observe(100, 18, 18, 2.1);
-        assert!((state.alpha - 159.5).abs() < 0.001);
-        state.observe(100, 18, 18, 3.1);
-        assert_eq!(state.alpha, 64.);
-        state.observe(100, 17, 18, 3.2);
-        state.observe(100, 17, 18, 3.3);
-        assert!(!state.dimmed);
-        state.observe(100, 17, 18, 3.8);
-        assert_eq!(state.alpha, 255.);
-    }
-
-    #[test]
-    fn quickinfo_warns_at_twenty_five_health_and_quarter_of_clip() {
-        let mut state = QuickInfoState::default();
-        state.observe(26, 5, 18, 0.);
-        assert!(!state.warn_health && !state.warn_ammo);
-        state.observe(25, 4, 18, 0.1);
-        assert!(state.warn_health && state.warn_ammo);
-        assert_eq!(state.health_warning, 255.);
-        state.observe(100, 1, 1, 0.2);
-        assert!(!state.warn_health && !state.warn_ammo);
-        state.observe(100, -1, -1, 0.3);
-        assert!(!state.warn_ammo);
-    }
-
-    #[test]
     fn installed_health_pulse_repeats_then_recovery_cancels_the_entire_chain() {
         let source = "event HealthLow\n{\nAnimate HudHealth Blur 5 Linear 0 .1\nAnimate HudHealth Blur 3 Deaccel .1 .9\nRunEvent HealthPulse 1\n}\nevent HealthPulse\n{\nAnimate HudHealth Blur 5 Linear 0 .1\nAnimate HudHealth Blur 2 Deaccel .1 .8\nRunEvent HealthLoop .8\n}\nevent HealthLoop\n{\nRunEvent HealthPulse 0\n}\nevent HealthIncreasedAbove20\n{\nStopEvent HealthLoop 0\nStopEvent HealthPulse 0\nStopEvent HealthLow 0\nAnimate HudHealth Blur 3 Linear 0 .1\nAnimate HudHealth Blur 0 Deaccel .1 2\n}";
         let rules = animations(source).unwrap();
@@ -1886,38 +1689,6 @@ mod tests {
     }
 
     #[test]
-    fn quickinfo_audio_emits_once_per_warning_latch_and_drain_removes_events() {
-        let mut state = QuickInfoState::default();
-        state.observe(26, 5, 18, 0.);
-        assert!(state.drain_sounds().is_empty());
-        state.observe(25, 4, 18, 0.1);
-        assert_eq!(
-            state.drain_sounds(),
-            ["HUDQuickInfo.LowHealth", "HUDQuickInfo.LowAmmo"]
-        );
-        assert!(state.drain_sounds().is_empty());
-        state.observe(24, 3, 18, 0.2);
-        state.observe(10, 0, 18, 1.2);
-        assert!(state.drain_sounds().is_empty());
-        state.observe(26, 5, 18, 1.3);
-        state.observe(25, 4, 18, 1.4);
-        assert_eq!(
-            state.drain_sounds(),
-            ["HUDQuickInfo.LowHealth", "HUDQuickInfo.LowAmmo"]
-        );
-    }
-
-    #[test]
-    fn changing_weapons_with_the_same_clip_count_does_not_recheck_quickinfo_warning() {
-        let mut state = QuickInfoState::default();
-        state.observe(100, 5, 18, 0.);
-        state.observe(100, 5, 45, 0.1);
-        // Retail compares Clip1 to m_lastAmmo before computing the new maximum's fraction.
-        assert!(!state.warn_ammo && state.drain_sounds().is_empty());
-        state.observe(100, 4, 45, 0.2);
-        assert_eq!(state.drain_sounds(), ["HUDQuickInfo.LowAmmo"]);
-    }
-    #[test]
     fn desktop_resources_keep_nested_conditionals_and_resolution_font_ranges() {
         let resource = keyvalues::parse_resource(br#"Scheme { Fonts { Numbers { "1" { name HalfLife2 tall 70 [$DECK] tall 64 } } Text { "1" { tall 8 yres "1 599" } "2" { tall 10 yres "600 767" } } } Hud [$DECK] { wide 200 } Hud [!$DECK] { wide 112 } }"#).unwrap();
         let scheme = &resource[0];
@@ -1942,7 +1713,7 @@ mod tests {
             r"NEUROTOXIN DETECTED\nADMINISTERING ANTIDOTE",
         );
         assert_eq!(
-            poison_lines(&loc),
+            vitals::poison_lines(&loc),
             ["NEUROTOXIN DETECTED", "ADMINISTERING ANTIDOTE"]
         );
         let source = "event PoisonDamageTaken

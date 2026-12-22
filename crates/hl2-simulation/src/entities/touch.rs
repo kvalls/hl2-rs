@@ -10,7 +10,7 @@
 //! after a step), the player every tick; a trigger that becomes active (the map's start,
 //! Enable) touches everything inside it at once (PostClientActive, Enable).
 
-use super::{is_vphysics_class, number, Scene, PLAYER};
+use super::{number, Scene, PLAYER};
 use crate::npc_makers::is_npc_class;
 use glam::Vec3;
 use modkit_core::{Entity, World};
@@ -24,22 +24,51 @@ pub(super) struct Candidates {
     objects: Vec<usize>,
 }
 
+/// Entity classes that move with VPhysics (MOVETYPE_VPHYSICS) for trigger touches.
+fn is_vphysics_class(class: &str) -> bool {
+    class.starts_with("prop_physics")
+        || class.starts_with("weapon_")
+        || class.starts_with("item_")
+        || matches!(
+            class,
+            "physics_prop" | "func_physbox" | "func_physbox_multiplayer" | "prop_ragdoll"
+        )
+}
+
 /// PassesTriggerFilters' spawnflags (clients 1, NPCs 2, physics objects 8, everything 0x40)
 /// and filtername, for trigger_once and trigger_multiple; other classes touch the player.
 struct Rules<'a> {
     clients: bool,
     npcs: bool,
     objects: bool,
+    damageable_only: bool,
     filter: Option<&'a str>,
 }
 
+pub(super) struct TouchDelta {
+    pub(super) activator: Option<usize>,
+    pub(super) entered: Vec<usize>,
+    pub(super) left: Vec<usize>,
+}
+
 fn rules(e: &Entity) -> Rules<'_> {
-    let gated = matches!(e.class(), "trigger_once" | "trigger_multiple");
+    let gated = matches!(
+        e.class(),
+        "trigger_once"
+            | "trigger_multiple"
+            | "trigger_push"
+            | "trigger_teleport"
+            | "trigger_gravity"
+            | "trigger_remove"
+            | "trigger_weapon_strip"
+            | "trigger_waterydeath"
+    );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
         clients: !gated || flags & (1 | 0x40) != 0,
         npcs: gated && flags & (2 | 0x40) != 0,
         objects: gated && flags & (8 | 0x40) != 0,
+        damageable_only: e.class() == "trigger_waterydeath",
         filter: gated
             .then(|| e.get("filtername").map(str::trim).filter(|f| !f.is_empty()))
             .flatten(),
@@ -53,10 +82,13 @@ impl Scene {
         let e = self.ent(world, id);
         let was_touched = !self.states[id].touchers.is_empty();
         let enabled = self.states[id].enabled;
-        let activator = self.update_touches(world, id);
-        let gated = matches!(e.class(), "trigger_once" | "trigger_multiple");
+        let delta = self.update_touches(world, id);
+        let gated = matches!(
+            e.class(),
+            "trigger_once" | "trigger_multiple" | "trigger_weapon_strip"
+        );
         let due = self.time - self.states[id].last_trigger >= number(e, "wait", 0.2) as f64;
-        if let Some(activator) = activator.filter(|_| gated && due) {
+        if let Some(activator) = delta.activator.filter(|_| gated && due) {
             self.fire(id, "OnTrigger", activator);
             self.states[id].last_trigger = self.time;
             if e.class() == "trigger_once" {
@@ -66,12 +98,16 @@ impl Scene {
             }
         }
         if enabled && e.class() == "trigger_hurt" {
+            self.trigger_radiation_range(world, id);
             // Every touching player/NPC, before the trigger filters (Touch).
-            let mut touching: Vec<usize> = (0..self.states.len())
+            self.refresh_candidates(world);
+            let mut touching: Vec<usize> = self
+                .touch_candidates
+                .npcs
+                .iter()
+                .copied()
                 .filter(|&n| {
-                    is_npc_class(self.ent(world, n).class())
-                        && !self.states[n].killed
-                        && self.player_inside(world, id, self.states[n].origin)
+                    !self.states[n].killed && self.player_inside(world, id, self.states[n].origin)
                 })
                 .collect();
             if self.player_inside(world, id, self.player_feet) {
@@ -79,9 +115,25 @@ impl Scene {
             }
             self.trigger_hurt(world, id, touching);
         }
+        match e.class() {
+            "trigger_weapon_strip" => {
+                self.trigger_weapon_strip(world, id, &delta.entered, &delta.left)
+            }
+            "trigger_waterydeath" => {
+                self.trigger_waterydeath(world, id, enabled, &delta.entered, &delta.left)
+            }
+            _ if enabled && !self.states[id].touchers.is_empty() => match e.class() {
+                "trigger_push" => self.trigger_push(world, id),
+                "trigger_teleport" => self.trigger_teleport(world, id),
+                "trigger_gravity" => self.trigger_gravity(world, id),
+                "trigger_remove" => self.trigger_remove(world, id),
+                _ => {}
+            },
+            _ => {}
+        }
         // SF_CHANGELEVEL_NOTOUCH (0x2) leaves the ChangeLevel input available, but must not
         // change maps when the player overlaps the brush.
-        if activator.is_some()
+        if delta.activator.is_some()
             && !was_touched
             && e.class() == "trigger_changelevel"
             && number(e, "spawnflags", 0.) as u32 & 2 == 0
@@ -91,13 +143,13 @@ impl Scene {
     }
 
     fn refresh_candidates(&mut self, world: &World) {
+        if self.touch_candidates.fresh {
+            return;
+        }
         let mut candidates = std::mem::take(&mut self.touch_candidates);
         candidates.npcs.clear();
         candidates.objects.clear();
         for n in 0..self.states.len() {
-            if self.states[n].killed || !self.states[n].visible {
-                continue;
-            }
             let class = self.ent(world, n).class();
             if is_npc_class(class) {
                 candidates.npcs.push(n);
@@ -151,7 +203,7 @@ impl Scene {
     /// moved or entered this tick (CTriggerMultiple::MultiTouch runs from Touch, which an
     /// NPC's or object's PhysicsTouchTriggers calls only when it moves: d1_trainstation_05's
     /// NPC-only gate trigger opens its gate once natively, not every `wait`).
-    pub(super) fn update_touches(&mut self, world: &World, id: usize) -> Option<usize> {
+    pub(super) fn update_touches(&mut self, world: &World, id: usize) -> TouchDelta {
         let enabled = self.states[id].enabled;
         let armed = self.states[id].touch_armed;
         let held = std::mem::take(&mut self.states[id].touchers);
@@ -174,11 +226,15 @@ impl Scene {
         }
         if !enabled {
             self.states[id].touch_armed = false;
-            return None;
+            return TouchDelta {
+                activator: None,
+                entered: Vec::new(),
+                left,
+            };
         }
         let e = self.ent(world, id);
         let rules = rules(e);
-        if (rules.npcs || rules.objects) && !self.touch_candidates.fresh {
+        if rules.npcs || rules.objects {
             self.refresh_candidates(world);
         }
         let entered = self.entering(world, id, armed, &rules);
@@ -192,21 +248,39 @@ impl Scene {
         }
         self.states[id].touch_armed = true;
         let touchers = &self.states[id].touchers;
-        touchers.contains(&PLAYER).then_some(PLAYER).or_else(|| {
+        let activator = touchers.contains(&PLAYER).then_some(PLAYER).or_else(|| {
             touchers
                 .iter()
                 .copied()
                 .find(|&other| entered.contains(&other) || !self.resting(other))
-        })
+        });
+        TouchDelta {
+            activator,
+            entered,
+            left,
+        }
+    }
+
+    fn takes_watery_damage(&self, world: &World, other: usize) -> bool {
+        if other == PLAYER {
+            return !self.player_dead;
+        }
+        let entity = self.ent(world, other);
+        let class = entity.class();
+        is_npc_class(class)
+            || crate::brush_solidity::takes_damage(entity)
+            || class.starts_with("prop_physics")
+            || class == "item_item_crate"
     }
 
     /// Entities that start touching trigger `id` this tick and pass its filters; once
     /// `armed`, only NPCs and objects that moved.
     fn entering(&self, world: &World, id: usize, armed: bool, rules: &Rules) -> Vec<usize> {
         let held = &self.states[id].touchers;
-        // Already touching first, then the overlap, then the filter entity.
+        // Already touching first, then damageable check, then overlap, then filter entity.
         let starts = |other: usize, overlaps: &dyn Fn() -> bool| {
             !held.contains(&other)
+                && (!rules.damageable_only || self.takes_watery_damage(world, other))
                 && overlaps()
                 && rules
                     .filter

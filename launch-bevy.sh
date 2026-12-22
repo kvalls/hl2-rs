@@ -40,7 +40,7 @@ Options:
       --no-focus                      Launch window without requesting input focus (for unattended test runs)
       --no-pvs                        Disable BSP potential visible set (PVS) occlusion culling
       --no-setup                      Fail with an error instead of opening setup if installation is missing
-      --plugins <list>                Build and run with these comma-separated plugins, or none (advanced-options, debug-tools; default: the last selection, at first both)
+      --plugins <list>                Build and run with these comma-separated plugins, or none (advanced-options, debug-tools, map-extensions; default: the last selection, at first both)
       --pitch <degrees>               Set initial camera pitch angle in degrees (requires --map)
       --position <x> <y> <z>          Set initial camera spawn coordinates (requires --map)
       --profile                       Record CPU stage execution timings in the run report
@@ -124,7 +124,6 @@ TARGET_BIN="$PROJECT_ROOT/bin/hl2-bevy"
 INFO_JSON="$PROJECT_ROOT/bin/build-bevy-info.json"
 BEVY_ASSETS="$PROJECT_ROOT/bin/bevy-assets"
 SHADER_SOURCE="$PROJECT_ROOT/crates/hl2-bevy/assets"
-CLEANER_SCRIPT="$PROJECT_ROOT/scripts/clean-target.sh"
 
 DESIRED_PROFILE="release"
 if [[ "$DEBUG_BUILD" -eq 1 ]]; then
@@ -232,12 +231,12 @@ fi
 
 if [[ "$NEEDS_BUILD" -eq 1 ]]; then
     echo "==> Build is out of date: $BUILD_REASON"
-    if [[ "$NO_CLEAN" -eq 0 && -x "$CLEANER_SCRIPT" ]]; then
-        echo "==> Cleaning stale target directory remnants before build..."
-        "$CLEANER_SCRIPT" --stale || true
-    fi
     echo "==> Running scripts/build-bevy.sh..."
+    # build-bevy.sh cleans stale target remnants first; --no-clean passes through.
     BUILD_ARGS=()
+    if [[ "$NO_CLEAN" -eq 1 ]]; then
+        BUILD_ARGS+=("--no-clean")
+    fi
     if [[ "$DEBUG_BUILD" -eq 1 ]]; then
         BUILD_ARGS+=("--debug")
     elif [[ "$DIST_BUILD" -eq 1 ]]; then

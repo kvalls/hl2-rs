@@ -1,6 +1,8 @@
+import package::shaders::source_fog as fog;
 import package::shaders::source_uniforms::material;
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler};
+import bevy_pbr::render::mesh_functions;
+import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
 import bevy_render::maths::orthonormalize;
 import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
@@ -9,45 +11,188 @@ import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var lightmap_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var iris_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var iris_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var detail_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var detail_sampler: sampler;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var envmap_texture: texture_cube<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var envmap_sampler: sampler;
+// $selfillummask on models, $blendmodulatetexture on WorldVertexTransition.
+@group(constants::MATERIAL_BIND_GROUP) @binding(12) var aux_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(13) var aux_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(14) var bump2_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(15) var envmap_mask_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(16) var envmap_mask_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(17) var lightmap_bump_texture: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(18) var flashlight_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(19) var flashlight_sampler: sampler;
+// Iris projections, two world-space rows per eye mesh; the mesh's second UV holds its slot.
+@group(constants::MATERIAL_BIND_GROUP) @binding(20) var<storage, read> eye_rows: array<vec4<f32>>;
+// Per-frame material values (tint colour, texture transform columns), four rows per slot.
+@group(constants::MATERIAL_BIND_GROUP) @binding(21) var<storage, read> material_rows: array<vec4<f32>>;
+// Model lighting rows (material_slots::lighting, 31 rows per slot).
+@group(constants::MATERIAL_BIND_GROUP) @binding(22) var<storage, read> light_rows: array<vec4<f32>>;
+// $phongexponenttexture (red exponent, green albedo-tint mask); white when absent.
+@group(constants::MATERIAL_BIND_GROUP) @binding(23) var phong_exponent_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(24) var phong_exponent_sampler: sampler;
+// The scene clock in seconds: material_rows' last row (it pauses with the game).
+fn scene_time() -> f32 { return material_rows[arrayLength(&material_rows) - 1u].x; }
+fn material_tint() -> vec4<f32> {
+    if material.dynamic.x < 0.0 || material.dynamic.y < 0.5 { return material.tint; }
+    return vec4(material_rows[u32(material.dynamic.x) * 4u].rgb, material.tint.a);
+}
+fn material_secondary_uv() -> mat3x3<f32> {
+    if material.dynamic.x < 0.0 { return material.secondary_uv; }
+    let row = u32(material.dynamic.x) * 4u;
+    return mat3x3(material_rows[row + 1u].xyz, material_rows[row + 2u].xyz, material_rows[row + 3u].xyz);
+}
+// Model lighting from its entity's slot when the draw's MeshTag (> 0) or material.dynamic.z
+// names one, else the material's own.
+@if(SOURCE_MODEL_LIT)
+fn light_slot_index(instance_index: u32) -> i32 {
+    let tag = mesh_functions::get_tag(instance_index);
+    if tag > 0u { return i32(tag - 1u); }
+    return select(-1, i32(material.dynamic.z), material.dynamic.z >= 0.0);
+}
+@if(SOURCE_MODEL_LIT)
+fn light_row(slot: i32, i: u32) -> vec4<f32> { return light_rows[u32(slot) * 31u + i]; }
+@if(SOURCE_MODEL_LIT)
+fn light_params(slot: i32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 0u); }
+    return material.lighting.params;
+}
+@if(SOURCE_MODEL_LIT)
+fn light_basis(slot: i32) -> mat4x4<f32> {
+    if slot >= 0 { return mat4x4(light_row(slot, 1u), light_row(slot, 2u), light_row(slot, 3u), light_row(slot, 4u)); }
+    return material.lighting.basis;
+}
+@if(SOURCE_MODEL_LIT)
+fn light_ambient(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 5u + i); }
+    return material.lighting.ambient[i];
+}
+@if(SOURCE_MODEL_LIT)
+fn light_position(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 11u + i); }
+    return material.lighting.position[i];
+}
+@if(SOURCE_MODEL_LIT)
+fn light_color(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 15u + i); }
+    return material.lighting.color[i];
+}
+@if(SOURCE_MODEL_LIT)
+fn light_direction(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 19u + i); }
+    return material.lighting.direction[i];
+}
+@if(SOURCE_MODEL_LIT)
+fn light_attenuation(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 23u + i); }
+    return material.lighting.attenuation[i];
+}
+@if(SOURCE_MODEL_LIT)
+fn light_spot(slot: i32, i: u32) -> vec4<f32> {
+    if slot >= 0 { return light_row(slot, 27u + i); }
+    return material.lighting.spot[i];
+}
 // SDK lightmappedgeneric_ps2_3_x.h CUBEMAP: reflection of the eye vector about the face
 // normal, sampled in Source axes. Retail integer HDR stores cubemaps as linear/16 and
 // multiplies by ENV_MAP_SCALE 16 (shaderapidx9 c30.z), so texels are capped at 16.
-// Tangent frame along the texture's s/t axes from screen-space derivatives (no per-vertex
-// tangents): SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
+// World geometry derives the texture frame from screen-space derivatives.
+// SDK world = mul(vNormal, [tangentS, tangentT, normal]), and VRAD's
 // GetBumpNormals orients that frame with s and t, flipping it on left-handed faces.
+// Directional bump weights project onto the SDK tangent-space basis.
+const BUMP_BASIS_0: vec3<f32> = vec3<f32>(0.8164966, 0.0, 0.5773503);
+const BUMP_BASIS_1: vec3<f32> = vec3<f32>(-0.4082483, 0.7071068, 0.5773503);
+const BUMP_BASIS_2: vec3<f32> = vec3<f32>(-0.4082483, -0.7071068, 0.5773503);
+
+fn tangent_normal(encoded: vec3<f32>, layer: f32) -> vec3<f32> {
+    if (layer >= 0.0 && material.aux_params.y > 1.5) || material.aux_params.z > 1.5 {
+        return vec3(0.408248 * (2.0 * encoded.r - encoded.g - encoded.b),
+                    0.707107 * (encoded.g - encoded.b),
+                    0.577350 * (encoded.r + encoded.g + encoded.b));
+    }
+    return encoded * 2.0 - 1.0;
+}
+
+@if(SOURCE_BUMP_LIGHTMAP)
+fn rnm_baked_light(mesh: VertexOutput, normal_layer: f32) -> vec3<f32> {
+    var raw = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).rgb;
+    if normal_layer >= 0.0 {
+        raw = mix(raw, textureSample(bump2_texture, envmap_mask_sampler, mesh.uv).rgb, normal_layer);
+    }
+    let l0 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 0).rgb;
+    let l1 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 1).rgb;
+    let l2 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 2).rgb;
+    if material.aux_params.z > 1.5 {
+        let w = clamp(raw, vec3(0.0), vec3(1.0));
+        return l0 * w.x + l1 * w.y + l2 * w.z;
+    }
+    let n = normalize(raw * 2.0 - 1.0);
+    let dp = max(vec3(dot(n, BUMP_BASIS_0), dot(n, BUMP_BASIS_1), dot(n, BUMP_BASIS_2)), vec3(0.0));
+    let dp2 = dp * dp;
+    let sum = max(dp2.x + dp2.y + dp2.z, 1e-5);
+    return (l0 * dp2.x + l1 * dp2.y + l2 * dp2.z) / sum;
+}
+// Studio lighting needs the direction of increasing U even when screen Y
+// points down. Recover the handedness from increasing V on mirrored islands.
+fn studio_normal_bound() -> bool {
+    return (u32(material.envmap_saturation.w + 0.5) & 64u) != 0u;
+}
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
+    @if(VERTEX_TANGENTS) {
+        // Studio VVD tangent S follows the same pose as the normal. W signs mirrored islands.
+        let tangent = mesh.world_tangent;
+        let side = cross(n, tangent.xyz);
+        if abs(tangent.w) > 0.5 && dot(side, side) > 1e-10 && dot(bump, bump) > 1e-10 {
+            let axis = normalize(side);
+            return normalize(bump.x * cross(axis, n) + bump.y * sign(tangent.w) * axis + bump.z * n);
+        }
+    }
     let p = mesh.world_position.xyz;
     let dp1 = dpdx(p);
     let dp2 = dpdy(p);
     let duv1 = dpdx(mesh.uv);
     let duv2 = dpdy(mesh.uv);
+    if studio_normal_bound() {
+        let det = duv1.x * duv2.y - duv1.y * duv2.x;
+        let along_u = (dp1 * duv2.y - dp2 * duv1.y) * sign(det);
+        let along_v = (dp2 * duv1.x - dp1 * duv2.x) * sign(det);
+        let side = cross(n, along_u);
+        if dot(side, side) < 1e-20 || dot(bump, bump) < 1e-10 { return n; }
+        let axis = normalize(side);
+        let t = select(axis, -axis, dot(axis, along_v) < 0.0);
+        return normalize(bump.x * cross(axis, n) + bump.y * t + bump.z * n);
+    }
     let dp2perp = cross(dp2, n);
     let dp1perp = cross(n, dp1);
     let s = dp2perp * duv1.x + dp1perp * duv2.x;
     let t = dp2perp * duv1.y + dp1perp * duv2.y;
-    if dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
+    if dot(bump, bump) < 1e-10 || dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
     return normalize(bump.x * normalize(s) + bump.y * normalize(t) + bump.z * n);
 }
-fn envmap_specular(mesh: VertexOutput, base_alpha: f32) -> vec3<f32> {
+@if(SOURCE_ENVMAP)
+fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32> {
     // specularFactor: $normalmapalphaenvmapmask (bump alpha), $envmapmask (RGB) and
     // $basealphaenvmapmask (1 - base alpha). Masks and bump maps use the base UVs.
     let flags = u32(material.envmap_saturation.w + 0.5);
-    let mask = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+    var mask = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+    if layer >= 0.0 {
+        mask = mix(mask, textureSample(bump2_texture, envmap_mask_sampler, mesh.uv), layer);
+    }
     var factor = vec3(1.0);
     if (flags & 4u) != 0u { factor *= mask.a; }
     if (flags & 2u) != 0u { factor *= mask.rgb; }
     if (flags & 1u) != 0u { factor *= 1.0 - base_alpha; }
     var n = normalize(mesh.world_normal);
-    if (flags & 8u) != 0u { n = bump_normal(mesh, n, mask.rgb * 2.0 - 1.0); }
+    if (flags & 8u) != 0u { n = bump_normal(mesh, n, tangent_normal(mask.rgb, layer)); }
     let to_eye = view.world_position - mesh.world_position.xyz;
-    let r = 2.0 * dot(n, to_eye) * n - to_eye;
+    var r = 2.0 * dot(n, to_eye) * n - to_eye;
+    @if(SOURCE_MODEL_LIT) {
+        // The viewmodel is drawn in camera space. Cubemaps are in the world.
+        let slot = light_slot_index(mesh.instance_index);
+        if light_params(slot).x > 0.5 { r = (light_basis(slot) * vec4(r, 0.0)).xyz; }
+    }
     var spec = min(textureSample(envmap_texture, envmap_sampler, vec3(r.x, -r.z, r.y)).rgb, vec3(16.0));
     spec *= factor;
     spec *= material.envmap_tint.xyz;
@@ -56,54 +201,279 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32) -> vec3<f32> {
     let fresnel = pow(1.0 - dot(n, normalize(to_eye)), 5.0);
     return spec * (fresnel * (1.0 - material.envmap_contrast.w) + material.envmap_contrast.w);
 }
+// Self-illumination (Source SDK vertexlit_and_unlit_generic_*ps2x.fxc, skin_ps20b.fxc):
+// diffuse = lerp(diffuse, tint * albedo, mask), the mask from self_illum.w: 1 base alpha, 2 the
+// $selfillummask RGB, both times the Fresnel ramp of the vertex normal facing the eye when
+// aux_params.w (its brightness) is set; 3 the envmap mask alpha x 8, which keeps glowing past 1;
+// 4 the whole surface, as much as its tint up to 1.
+fn self_illumination(mesh: VertexOutput, rgb: vec3<f32>, glow: vec3<f32>, base_alpha: f32) -> vec3<f32> {
+    let mode = material.self_illum.w;
+    if mode > 3.5 {
+        return max(0.0, 1.0 - material.self_illum.x) * rgb + glow;
+    }
+    if mode > 2.5 {
+        let a = 8.0 * textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv).a;
+        return max(0.0, 1.0 - a) * rgb + a * glow;
+    }
+    var mask = vec3(base_alpha);
+    if mode > 1.5 {
+        mask = textureSample(aux_texture, aux_sampler, mesh.uv).rgb;
+    }
+    var illum = glow;
+    let ramp = material.aux_params;
+    if ramp.w != 0.0 {
+        let facing = saturate(dot(normalize(mesh.world_normal), normalize(view.world_position - mesh.world_position.xyz)));
+        mask *= saturate(pow(facing, ramp.z) * ramp.x + ramp.y);
+        illum *= ramp.w;
+    }
+    return mix(rgb, illum, mask);
+}
+// WorldVertexTransition's blend (lightmappedgeneric_ps2_3_x.h): the vertex alpha, reshaped by
+// $blendmodulatetexture into smoothstep(g - r, g + r, alpha) when aux_params.x is set.
+fn second_base_blend(mesh: VertexOutput) -> f32 {
+    let alpha = mesh.color.a;
+    if material.aux_params.x < 0.5 { return alpha; }
+    let modulation = textureSample(aux_texture, aux_sampler, mesh.uv);
+    let low = saturate(modulation.g - modulation.r);
+    let high = saturate(modulation.g + modulation.r);
+    if high - low < 1e-4 { return step(low, alpha); }
+    return smoothstep(low, high, alpha);
+}
+// Refract (Source SDK refract_ps2x.fxc): the frame behind the surface (Bevy's transmission copy,
+// already exposed) read at the screen position moved by the normal map's xy times its alpha and
+// $refractamount (self_illum.x), blurred by the 4-tap 3x3 box at 1/512 of the frame when
+// $bluramount is set (self_illum.y), times $refracttint; plus the $envmap reflection masked by
+// the normal alpha and bent by its normals, which makes the draw cover what is behind it.
+// Without an envmap it blends by the normal alpha.
+@if(SOURCE_REFRACT)
+fn refraction_frame(uv: vec2<f32>) -> vec3<f32> {
+    let at = clamp(uv, vec2(0.001), vec2(0.999));
+    return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0).rgb;
+}
+@if(SOURCE_REFRACT)
+fn refract(mesh: VertexOutput) -> vec4<f32> {
+    let flags = u32(material.self_illum.y + 0.5);
+    // TextureScroll on $bumptransform moves the normal and tint textures together.
+    let uv = mesh.uv + fract(material.self_illum.zw * scene_time());
+    let normal = textureSample(base_texture, base_sampler, uv);
+    let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
+    var alpha = normal.a;
+    var tint = material_tint().rgb;
+    @if(VERTEX_COLORS) {
+        // $vertexcolormodulate: the vertex color tints the refraction and its alpha
+        // scales both the warp and blended opacity (refract_ps2x.fxc COLORMODULATE).
+        if (flags & 8u) != 0u {
+            tint *= mesh.color.rgb;
+            alpha *= mesh.color.a;
+        }
+    }
+    let warp = screen + (normal.xy * 2.0 - 1.0) * (alpha * material.self_illum.x);
+    if (flags & 16u) != 0u {
+        let at = clamp(warp, vec2(0.001), vec2(0.999));
+        return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0);
+    }
+    if (flags & 2u) != 0u {
+        // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB). The second slot clamps,
+        // so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.
+        let tinted = textureSampleGrad(iris_texture, iris_sampler, fract(uv), dpdx(uv), dpdy(uv));
+        tint *= 2.0 * srgb_to_linear(tinted.rgb);
+    }
+    var rgb = refraction_frame(warp);
+    if (flags & 1u) != 0u {
+        let f = 1.0 / 512.0;
+        rgb = 0.4444 * refraction_frame(warp + vec2(-0.5 * f, -0.5 * f))
+            + 0.2222 * refraction_frame(warp + vec2(f, -0.5 * f))
+            + 0.2222 * refraction_frame(warp + vec2(-0.5 * f, f))
+            + 0.1111 * refraction_frame(warp + vec2(f, f));
+    }
+    rgb *= tint;
+    @if(SOURCE_ENVMAP) {
+        if material.envmap_tint.w > 0.5 {
+            rgb += envmap_specular(mesh, 1.0, -1.0) * view.exposure;
+            alpha = 1.0;
+        }
+    }
+    return vec4(rgb, alpha);
+}
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + vec3(0.055)) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
 }
+@if(SOURCE_DETAIL)
+fn detail_combine(mode: f32, a: vec4<f32>, d: vec4<f32>, f: f32) -> vec4<f32> {
+    if mode < 0.5 {
+        return vec4(a.rgb * mix(vec3(1.0), 2.0 * d.rgb, f), a.a);
+    } else if mode < 1.5 {
+        return vec4(a.rgb + f * d.rgb, a.a);
+    } else if mode < 2.5 {
+        return vec4(mix(a.rgb, d.rgb, f * d.a), a.a);
+    } else if mode < 3.5 {
+        return mix(a, d, f);
+    } else if mode < 4.5 {
+        return vec4(mix(a.rgb, d.rgb, f * (1.0 - a.a)), d.a);
+    } else if mode > 6.5 && mode < 7.5 {
+        let c = d.r + (d.a - d.r) * a.a;
+        return vec4(a.rgb * (1.0 + (2.0 * c - 1.0) * f), a.a);
+    } else if mode > 7.5 && mode < 8.5 {
+        return mix(a, a * d, f);
+    } else if mode > 8.5 && mode < 9.5 {
+        return vec4(a.rgb, a.a + (a.a * d.a - a.a) * f);
+    } else if mode > 19.5 && mode < 20.5 {
+        return vec4(mix(a.rgb, d.rgb, d.a), a.a);
+    } else if mode > 20.5 && mode < 21.5 {
+        let k = saturate(2.0 * a.rgb);
+        let m = saturate(k * d.a + (1.0 - d.a));
+        return vec4(m * d.rgb, a.a);
+    }
+    return a;
+}
+@if(SOURCE_DETAIL)
+fn detail_post_lighting(mode: f32, d: vec3<f32>, f: f32) -> vec3<f32> {
+    if mode > 4.5 && mode < 5.5 {
+        return f * d;
+    } else if mode > 5.5 && mode < 6.5 {
+        let m = select(4.0 * f, 1.0 / f, f >= 0.5);
+        let add = select(-2.0 * f, 1.0 - 1.0 / f, f >= 0.5);
+        return saturate(m * d + add);
+    }
+    return vec3(0.0);
+}
+// ModelLighting::apply_bake packs three normalized intensities in each w.
+@if(SOURCE_MODEL_LIT)
+fn height_level(slot: i32, i: u32) -> f32 {
+    let packed = u32(light_ambient(slot, 2u + i / 3u).w);
+    return f32((packed >> ((i % 3u) * 8u)) & 255u) / 255.0;
+}
 // Source ambient cube (faces in Source axes) with squared-normal weighting.
-fn ambient_light(n: vec3<f32>) -> vec3<f32> {
+@if(SOURCE_MODEL_LIT)
+fn ambient_light(slot: i32, n: vec3<f32>, height: f32) -> vec3<f32> {
     let s = vec3(n.x, -n.z, n.y);
     let n2 = s * s;
-    let x = select(material.lighting.ambient[0].xyz, material.lighting.ambient[1].xyz, s.x < 0.0);
-    let y = select(material.lighting.ambient[2].xyz, material.lighting.ambient[3].xyz, s.y < 0.0);
-    let z = select(material.lighting.ambient[4].xyz, material.lighting.ambient[5].xyz, s.z < 0.0);
-    return n2.x * x + n2.y * y + n2.z * z;
+    let x = select(light_ambient(slot, 0u).xyz, light_ambient(slot, 1u).xyz, s.x < 0.0);
+    let y = select(light_ambient(slot, 2u).xyz, light_ambient(slot, 3u).xyz, s.y < 0.0);
+    let z = select(light_ambient(slot, 4u).xyz, light_ambient(slot, 5u).xyz, s.z < 0.0);
+    let cube = n2.x * x + n2.y * y + n2.z * z;
+    let inv_step = light_ambient(slot, 1u).w;
+    if inv_step <= 0.0 { return cube; }
+    let t = clamp((height - light_ambient(slot, 0u).w) * inv_step, 0.0, 11.0);
+    let i = min(u32(t), 10u);
+    return cube * mix(height_level(slot, i), height_level(slot, i+1u), t-f32(i));
+}
+// One local light's geometry: direction to the light, combined distance/spot
+// attenuation, and its colour (shared by the diffuse and specular loops).
+struct LightGeom {
+    dir: vec3<f32>,
+    atten: f32,
+    color: vec3<f32>,
+}
+@if(SOURCE_MODEL_LIT)
+fn light_geom(slot: i32, p: vec3<f32>, i: u32) -> LightGeom {
+    let pos = light_position(slot, i);
+    let kind = pos.w;
+    let to_light = pos.xyz - p;
+    let d2 = max(dot(to_light, to_light), 1e-6);
+    let d = sqrt(d2);
+    var l = to_light / d;
+    var atten = 1.0;
+    let dir = light_direction(slot, i).xyz;
+    if kind > 1.5 {
+        l = -dir;
+    } else {
+        atten = 1.0 / dot(light_attenuation(slot, i).xyz, vec3(1.0, d, d2));
+        if kind > 0.5 {
+            let spot_terms = light_spot(slot, i);
+            let cos_theta = dot(dir, -l);
+            var spot = max((cos_theta - spot_terms.y) * spot_terms.z, 0.0001);
+            spot = clamp(pow(spot, spot_terms.x), 0.0, 1.0);
+            atten *= spot;
+        }
+    }
+    return LightGeom(l, atten, light_color(slot, i).xyz);
 }
 // SDK DoLighting: per light color * cosine (or half-Lambert) * distance/spot attenuation.
-fn model_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var sum = ambient_light(n);
-    let count = i32(material.lighting.params.y);
+@if(SOURCE_MODEL_LIT)
+fn model_light(slot: i32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = ambient_light(slot, n, p.y);
+    let params = light_params(slot);
+    let count = i32(params.y);
     for (var i = 0; i < 4; i++) {
         if i >= count { break; }
-        let kind = material.lighting.position[i].w;
-        let to_light = material.lighting.position[i].xyz - p;
-        let d2 = max(dot(to_light, to_light), 1e-6);
-        let d = sqrt(d2);
-        var l = to_light / d;
-        var atten = 1.0;
-        if kind > 1.5 {
-            l = -material.lighting.direction[i].xyz;
-        } else {
-            atten = 1.0 / dot(material.lighting.attenuation[i].xyz, vec3(1.0, d, d2));
-            if kind > 0.5 {
-                let cos_theta = dot(material.lighting.direction[i].xyz, -l);
-                var spot = max((cos_theta - material.lighting.spot[i].y) * material.lighting.spot[i].z, 0.0001);
-                spot = clamp(pow(spot, material.lighting.spot[i].x), 0.0, 1.0);
-                atten *= spot;
-            }
-        }
-        var cosine = dot(n, l);
-        if material.lighting.params.z > 0.5 {
+        let g = light_geom(slot, p, u32(i));
+        var cosine = dot(n, g.dir);
+        if params.z > 0.5 {
             let h = cosine * 0.5 + 0.5;
             cosine = h * h;
         } else {
             cosine = max(cosine, 0.0);
         }
-        sum += material.lighting.color[i].xyz * cosine * atten;
+        sum += g.color * cosine * g.atten;
     }
     return sum;
 }
-// Direct world-space beam data for the origin-based viewmodel camera.
-
+// SDK PixelShaderDoSpecularLighting (the skin path $phong VertexLitGeneric takes): per light
+// pow(saturate(R·L), exponent) * saturate(N·L) * color * atten, R the view ray reflected
+// about N. Only called under SOURCE_PHONG; dead in other lit variants.
+@if(SOURCE_MODEL_LIT)
+fn model_specular(slot: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent: f32) -> vec3<f32> {
+    let r = 2.0 * n * dot(n, v) - v;
+    var sum = vec3(0.0);
+    let params = light_params(slot);
+    let count = i32(params.y);
+    for (var i = 0; i < 4; i++) {
+        if i >= count { break; }
+        let g = light_geom(slot, p, u32(i));
+        let ldotr = saturate(dot(r, g.dir));
+        sum += g.color * pow(max(ldotr, 1e-5), exponent) * saturate(dot(n, g.dir)) * g.atten;
+    }
+    return sum;
+}
+// The resolved $phong constants for one fragment: the exponent, the combined
+// mask × fresnel-ranges × boost scale, and the specular tint.
+struct PhongTerms {
+    exponent: f32,
+    scale: f32,
+    tint: vec3<f32>,
+}
+// Exponent and tint come from the exponent texture when bumped (the skin fast path
+// otherwise reads neither); the mask is the bump alpha or the base alpha.
+fn phong_resolve(albedo: vec3<f32>, base_alpha: f32, normal_alpha: f32, uv: vec2<f32>, n: vec3<f32>, v: vec3<f32>) -> PhongTerms {
+    let spec = material.phong_spec;
+    let flags = u32(spec.w + 0.5);
+    let tex_bound = (flags & 1u) != 0u;
+    // SDK fast path (FASTPATH_NOBUMP) needs no bump map, no exponent texture and none of
+    // the extra features (flag 4); off it the exponent sampler is always read, bound to
+    // TEXTURE_WHITE when the material has no exponent texture (skin_dx9_helper.cpp).
+    let textured = tex_bound || studio_normal_bound() || (flags & 4u) != 0u;
+    var texel = vec4(1.0);
+    if tex_bound {
+        texel = textureSample(phong_exponent_texture, phong_exponent_sampler, uv);
+    }
+    var exponent = spec.x;
+    if spec.y != 0.0 {
+        exponent = select(max(spec.y, 0.0), 1.0 + spec.y * texel.r, textured);
+    } else if spec.x < 0.0 {
+        exponent = select(0.0, 1.0 + 149.0 * texel.r, textured);
+    }
+    var mask = base_alpha;
+    if (flags & 2u) == 0u && textured {
+        mask = normal_alpha;
+    }
+    let f = saturate(1.0 - dot(n, v));
+    let g = f * f - 0.5;
+    let ranges = material.phong_fresnel;
+    let fresnel = ranges.y + select(ranges.x, ranges.z, g >= 0.0) * g;
+    // FASTPATH_NOBUMP keeps a white tint. The green-channel tint mask
+    // requires the actual exponent texture, never its white fallback.
+    var tint = select(vec3(1.0), material.phong_tint.rgb, textured);
+    if tint.x < 0.0 {
+        tint = select(vec3(1.0), mix(vec3(1.0), albedo, texel.g), tex_bound);
+    }
+    return PhongTerms(exponent, mask * fresnel * spec.z, tint);
+}
+// SDK DoSpecularFlashlight multiplies this response by the diffuse beam.
+fn flashlight_specular(to: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent: f32) -> f32 {
+    let r = 2.0 * n * dot(n, v) - v;
+    return pow(max(saturate(dot(r, normalize(-to))), 1e-5), exponent);
+}
 // Shared cookie, Lambert and distance calculation for world and viewmodel fragments.
 // xyz is added diffuse light; w carries attenuation for the world's shadow blend.
 fn flashlight_base(to: vec3<f32>, n: vec3<f32>, projected: vec3<f32>, near: f32, far: f32, linear: f32) -> vec4<f32> {
@@ -117,14 +487,22 @@ fn flashlight_base(to: vec3<f32>, n: vec3<f32>, projected: vec3<f32>, near: f32,
     let lambert = saturate(dot(n, -to / dist));
     return vec4(cookie * atten * lambert * fade, atten);
 }
-fn viewmodel_flashlight_color(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    if material.viewmodel_flashlight.limits.z < 0.5 { return vec3(0.0); }
-    let p = material.lighting.basis * vec4(position, 1.0);
-    let n = normalize((material.lighting.basis * vec4(normal, 0.0)).xyz);
-    return flashlight_base(p.xyz - material.viewmodel_flashlight.origin_linear.xyz, n,
-        (material.viewmodel_flashlight.world_to_beam * p).xyz,
+// Positions, normals and the eye direction are all in lighting space here.
+@if(SOURCE_MODEL_LIT)
+fn viewmodel_flashlight(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, exponent: f32) -> vec4<f32> {
+    if material.viewmodel_flashlight.limits.z < 0.5 { return vec4(0.0); }
+    let to = p - material.viewmodel_flashlight.origin_linear.xyz;
+    let beam = flashlight_base(to, n,
+        (material.viewmodel_flashlight.world_to_beam * vec4(p, 1.0)).xyz,
         material.viewmodel_flashlight.limits.x, material.viewmodel_flashlight.limits.y,
         material.viewmodel_flashlight.origin_linear.w).rgb;
+    var spec = 0.0;
+    @if(SOURCE_PHONG) {
+        if any(beam > vec3(0.0)) {
+            spec = flashlight_specular(to, n, v, exponent);
+        }
+    }
+    return vec4(beam, spec);
 }
 // Eight-sample Poisson footprint (SDK shader's sampling data), independently applied to
 // Bevy's reverse-Z spotlight map. The engine-generated noise/jitter stream is not installed;
@@ -151,7 +529,7 @@ fn flashlight_shadow(id: u32, delta: vec3<f32>, direction: vec3<f32>, pixel: vec
         }
         @if(!NO_ARRAY_TEXTURES_SUPPORT) {
             coverage += textureSampleCompareLevel(directional_shadow_textures, directional_shadow_textures_comparison_sampler,
-                uv + offset, i32(id) + lights.spot_light_shadowmap_offset, depth);
+            uv + offset, i32(id) + lights.spot_light_shadowmap_offset, depth);
         }
     }
     return coverage * 0.125;
@@ -160,14 +538,14 @@ fn flashlight_shadow(id: u32, delta: vec3<f32>, direction: vec3<f32>, pixel: vec
 // uses the cookie's square projection (the round cookie fits the cone), its radius is the
 // linear attenuation, its range the far plane, its near-plane field the near plane. The projected
 // cookie times saturate(linear / d), the Lambert term and the far fade (from 60 % of far).
-fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) -> vec3<f32> {
+fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>, eye_dir: vec3<f32>, exponent: f32) -> vec4<f32> {
     let view_z = (view.view_from_world * vec4(world_position.xyz, 1.0)).z;
     let cluster = clustered_forward::view_fragment_cluster_index(frag_coord, view_z, false);
     let ranges = clustered_forward::unpack_clusterable_object_index_ranges(cluster);
     for (var i = ranges.first_spot_light_index_offset; i < ranges.first_reflection_probe_index_offset; i++) {
         let light_id = clustered_forward::get_clusterable_object_id(i);
         let light = &clustered_lights.data[light_id];
-        if (*light).position_radius.w <= 0.0 { return vec3(0.0); }
+        if (*light).position_radius.w <= 0.0 { return vec4(0.0); }
         var d = vec3((*light).light_custom_data.x, 0.0, (*light).light_custom_data.y);
         d.y = sqrt(max(0.0, 1.0 - d.x * d.x - d.z * d.z));
         if ((*light).flags & 2u) != 0u { d.y = -d.y; }
@@ -180,31 +558,141 @@ fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) ->
         let projected = vec3(dot(to, right) / tan_half, dot(to, up) / tan_half, dot(to, d));
         let beam = flashlight_base(to, n, projected, (*light).shadow_map_near_z, (*light).range, (*light).position_radius.w);
         // Avoid all shadow taps for fragments receiving no flashlight contribution.
-        if all(beam.rgb <= vec3(0.0)) { return vec3(0.0); }
+        if all(beam.rgb <= vec3(0.0)) { return vec4(0.0); }
         var shadow = 1.0;
         if ((*light).flags & 1u) != 0u {
             let visibility = flashlight_shadow(light_id, to, d, frag_coord);
             // SDK DoFlashlight: the 0.35 fill light is reduced with distance attenuation.
             shadow = mix(mix(visibility, 1.0, 0.35), visibility, beam.a);
         }
-        return beam.rgb * shadow;
+        // w: pow(saturate(R·L), exponent) for the $phong flashlight specular (SDK
+        // DoSpecularFlashlight multiplies it into the diffuse term).
+        var spec = 0.0;
+        @if(SOURCE_PHONG) {
+            spec = flashlight_specular(to, n, eye_dir, exponent);
+        }
+        return vec4(beam.rgb * shadow, spec);
     }
-    return vec3(0.0);
+    return vec4(0.0);
+}
+fn has_spot_lights() -> bool {
+    if lights.cluster_dimensions.w != 1u { return true; }
+    let ranges = clustered_forward::unpack_clusterable_object_index_ranges(0u);
+    return ranges.first_spot_light_index_offset < ranges.first_reflection_probe_index_offset;
 }
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
-    var base = textureSample(base_texture, base_sampler, mesh.uv);
+    let no_fog = (u32(material.envmap_saturation.w + 0.5) & 32u) != 0u;
+    // WindowImposter (Source SDK windowimposter_ps2x.fxc): the cubemap along the eye-to-vertex
+    // ray, modulated by entity tint/alpha (func_areaportalwindow fade). When no cubemap is
+    // bound (unpatched env_cubemap or plain-material mode), draw black rather than falling
+    // through to the missing base texture.
+    if (u32(material.envmap_saturation.w + 0.5) & 16u) != 0u {
+        let tint = material_tint();
+        if tint.a < 0.001 { discard; }
+        var room = vec3(0.0);
+        @if(SOURCE_ENVMAP) {
+            if material.envmap_tint.w > 0.5 {
+                let d = mesh.world_position.xyz - view.world_position;
+                room = min(textureSample(envmap_texture, envmap_sampler, vec3(d.x, -d.z, d.y)).rgb, vec3(16.0));
+            }
+        }
+        var imposter_rgb = room * tint.rgb;
+        if !no_fog { imposter_rgb = fog::apply_fog(imposter_rgb, mesh.world_position.xyz); }
+        return vec4(imposter_rgb * view.exposure, tint.a);
+    }
+    @if(SOURCE_REFRACT) {
+        let refracted = refract(mesh);
+        if no_fog { return refracted; }
+        return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
+    }
+    var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * scene_time()));
+    // DecalModulate (z = 2) and Modulate (z = 4 for 1x, z = 5 for mod2x): unlit and without
+    // exposure (TONEMAP_SCALE_NONE), because the lit frame behind it is the multiplicand.
+    if material.parameters.z > 1.5 {
+        if material.parameters.z < 2.5 {
+            @if(SOURCE_MAY_DISCARD) {
+                if base.a < material.parameters.x { discard; }
+            }
+            var mod_rgb = 0.5 * srgb_to_linear(base.rgb * 2.0);
+            if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, vec3(0.5), mesh.world_position.xyz); }
+            return vec4(mod_rgb, 1.0);
+        }
+        let mod_sample = saturate(base * material_tint());
+        @if(SOURCE_MAY_DISCARD) {
+            if material.parameters.x > 0.0 && mod_sample.a < material.parameters.x { discard; }
+        }
+        let mod2x = material.parameters.z > 4.5;
+        let neutral = select(vec3(1.0), vec3(0.5), mod2x);
+        let srgb_mod = mix(neutral, mod_sample.rgb, mod_sample.a);
+        var mod_rgb = select(srgb_to_linear(srgb_mod), 0.5 * srgb_to_linear(srgb_mod * 2.0), mod2x);
+        if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, neutral, mesh.world_position.xyz); }
+        return vec4(mod_rgb, 1.0);
+    }
+    var vertex_color = mesh.color;
+    var normal_layer = -1.0;
+    if material.parameters.w > 2.5 {
+        // The glass mesh keeps both original UV sets. RG orients the edge
+        // inside the atlas tile selected by B. Solid strips have B = 255.
+        let tile = round(mesh.color.b * 255.0);
+        let row = floor(tile * 0.25);
+        let atlas_grid = vec2(4.0, 3.0);
+        let inset = 0.5 * atlas_grid / vec2<f32>(textureDimensions(iris_texture));
+        let local_uv = mix(inset, vec2(1.0) - inset, mesh.color.rg);
+        let mask_uv = (vec2(tile - row * 4.0, row) + local_uv) / atlas_grid;
+        let mask = textureSample(iris_texture, iris_sampler, mask_uv).a;
+        vertex_color = vec4(1.0, 1.0, 1.0, select(mask, 1.0, tile > 11.5));
+    } else if material.parameters.w > 1.5 {
+        // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h): the second base, at the
+        // same coordinates, by the vertex alpha a displacement vertex carries; alpha too.
+        let weight = second_base_blend(mesh);
+        if material.aux_params.y > 0.5 { normal_layer = weight; }
+        base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), weight);
+    }
     let base_alpha = base.a;
-    if material.parameters.w > 0.5 {
-        let iris = textureSample(iris_texture, iris_sampler, mesh.uv_b);
-        base = vec4(mix(base.rgb, iris.rgb, iris.a), base.a);
+    var eye = false;
+    @if(SOURCE_MODEL_LIT) {
+        eye = material.parameters.w > 0.5 && material.parameters.w < 1.5;
+        if eye {
+            let slot = u32(mesh.uv_b.x + 0.5) * 2u;
+            let at = vec4(mesh.world_position.xyz, 1.0);
+            var iris_uv = vec2(0.0);
+            if slot + 1u < arrayLength(&eye_rows) {
+                iris_uv = vec2(dot(eye_rows[slot], at), dot(eye_rows[slot + 1u], at));
+            }
+            let iris = textureSample(iris_texture, iris_sampler, iris_uv);
+            base = vec4(mix(base.rgb, iris.rgb, iris.a), base.a);
+        }
+    }
+    var detail_linear = vec3(0.0);
+    var detail_texel = vec4(0.0);
+    @if(SOURCE_DETAIL) {
+        let detail_mode = material.detail_params.w - 1.0;
+        let detail_raw = textureSample(detail_texture, detail_sampler, mesh.uv * material.detail_params.xy);
+        detail_texel = vec4(detail_raw.rgb * material.detail_tint.rgb, detail_raw.a);
+        let combined = detail_combine(
+            detail_mode,
+            vec4(srgb_to_linear(base.rgb), base.a),
+            detail_texel,
+            material.detail_params.z,
+        );
+        detail_linear = combined.rgb;
+        base.a = combined.a;
     }
     base.a = select(base.a, 1.0, material.parameters.y > 0.5);
-    var vertex_color = mesh.color;
-    let lit = material.lighting.params.x > 0.5;
-    if lit { vertex_color = vec4(1.0, 1.0, 1.0, vertex_color.a); }
+    // Vertex alpha is a blend weight there, never opacity (camera materials use it below).
+    if material.parameters.w > -0.5 && material.parameters.w < 2.5 { vertex_color.a = 1.0; }
+    var lparams = material.lighting.params;
+    var lslot = -1;
+    var lit = false;
+    @if(SOURCE_MODEL_LIT) {
+        lslot = light_slot_index(mesh.instance_index);
+        lparams = light_params(lslot);
+        lit = lparams.x > 0.5;
+        if lit { vertex_color = vec4(1.0, 1.0, 1.0, vertex_color.a); }
+    }
     if material.parameters.w < -0.5 {
-        let uv = (material.secondary_uv * vec3(mesh.uv, 1.0)).xy;
+        let uv = (material_secondary_uv() * vec3(mesh.uv, 1.0)).xy;
         base = vec4(base.rgb * textureSample(iris_texture, iris_sampler, uv).rgb, base.a);
         if material.parameters.w > -1.5 || material.parameters.w < -2.5 { vertex_color = vec4(1.0); }
         // SDK UnlitTwoTexture returns alpha 1; distance fade lives in the VTF frames.
@@ -212,44 +700,148 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Static-prop vertex colour is baked illumination, not emissive albedo.
     let material_albedo = base.rgb;
-    base *= material.tint * vertex_color;
-    if base.a < material.parameters.x { discard; }
-    // Alpha-test survivors are opaque. Retaining texture alpha blends the sky back
-    // through cutout edges when later cameras compose the frame, creating bright rims.
+    base *= material_tint() * vertex_color;
+    @if(SOURCE_MAY_DISCARD) {
+        if base.a < material.parameters.x { discard; }
+    }
     @if(MAY_DISCARD) {
+        // Alpha-test survivors are opaque. Retaining texture alpha blends the sky back
+        // through cutout edges when later cameras compose the frame, creating bright rims.
         base.a = 1.0;
     }
-    // DecalModulate (z = 2): alpha test GREATER 0 above, then mod2x of the frame behind it with
-    // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
-    // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
-    // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
-    if material.parameters.z > 1.5 { return vec4(0.5 * srgb_to_linear(base.rgb * 2.0), 1.0); }
 
-    let baked = select(textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb, vec3(1.0), material.parameters.w > 0.5);
-    // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
-    // Procedural camera images are sampled through an sRGB view and are already linear.
-    var rgb = select(srgb_to_linear(base.rgb) * baked, base.rgb, material.parameters.w < -0.5);
-    if lit {
-        let p = (material.lighting.basis * vec4(mesh.world_position.xyz, 1.0)).xyz;
-        let n = normalize((material.lighting.basis * vec4(mesh.world_normal, 0.0)).xyz);
-        rgb = srgb_to_linear(base.rgb) * model_light(p, n);
+    var linear_base = base.rgb;
+    var rgb = base.rgb;
+    if material.parameters.w >= -0.5 {
+        var baked = vec3(1.0);
+        @if(SOURCE_MODEL_LIT) {
+            if !eye {
+                baked = textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb;
+            }
+        }
+        @if(!SOURCE_MODEL_LIT) {
+            if lparams.w < 0.5 {
+                @if(SOURCE_BUMP_LIGHTMAP) {
+                    baked = rnm_baked_light(mesh, normal_layer);
+                }
+                @if(!SOURCE_BUMP_LIGHTMAP) {
+                    baked = textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb;
+                }
+            }
+        }
+        // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
+        // Procedural camera images are sampled through an sRGB view and are already linear.
+        @if(SOURCE_DETAIL) {
+            linear_base = detail_linear * srgb_to_linear(max(material_tint().rgb * vertex_color.rgb, vec3(0.0)));
+        }
+        @if(!SOURCE_DETAIL) {
+            linear_base = srgb_to_linear(base.rgb);
+        }
+        rgb = linear_base * baked;
     }
-    if material.lighting.params.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
-        rgb += srgb_to_linear(base.rgb) * viewmodel_flashlight_color(mesh.world_position.xyz, mesh.world_normal);
-    } else if material.lighting.params.w < 0.5 {
-        rgb += srgb_to_linear(base.rgb) * flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
+    var surface = mesh.world_normal;
+    var specular = vec3(0.0);
+    var terms = PhongTerms(0.0, 0.0, vec3(0.0));
+    @if(SOURCE_MODEL_LIT) {
+        if lit {
+            let basis = light_basis(lslot);
+            let p = (basis * vec4(mesh.world_position.xyz, 1.0)).xyz;
+            var normal_alpha = 1.0;
+            // The SDK skin shader uses the flat tangent normal with a base-alpha mask.
+            var bumped = studio_normal_bound();
+            @if(SOURCE_PHONG) {
+                bumped = bumped && (u32(material.phong_spec.w + 0.5) & 2u) == 0u;
+            }
+            if bumped {
+                let normal = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+                normal_alpha = normal.a;
+                surface = bump_normal(mesh, normalize(surface), normal.rgb * 2.0 - 1.0);
+            }
+            let n = normalize((basis * vec4(surface, 0.0)).xyz);
+            rgb = linear_base * model_light(lslot, p, n);
+            var v = vec3(0.0);
+            @if(SOURCE_PHONG) {
+                // The viewmodel camera is at the draw-space origin. Rotate the
+                // eye ray into lighting space without the basis translation.
+                v = normalize((basis * vec4(view.world_position.xyz - mesh.world_position.xyz, 0.0)).xyz);
+                var albedo = srgb_to_linear(material_albedo);
+                @if(SOURCE_DETAIL) { albedo = detail_linear; }
+                terms = phong_resolve(albedo, base_alpha, normal_alpha, mesh.uv, n, v);
+                specular = model_specular(lslot, p, n, v, terms.exponent) * terms.scale * terms.tint;
+            }
+            if lparams.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
+                let beam = viewmodel_flashlight(p, n, v, terms.exponent);
+                rgb += linear_base * beam.rgb;
+                @if(SOURCE_PHONG) {
+                    specular += beam.rgb * beam.a * terms.scale * terms.tint;
+                }
+            }
+        }
     }
-    // SDK $selfillum: diffuse = lerp(diffuse, material.tint * albedo, base alpha), before specular.
-    if material.self_illum.w > 0.5 {
-        rgb = mix(rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material.tint.rgb), base_alpha);
+    if lparams.w < 0.5 && has_spot_lights() {
+        var face = normalize(surface);
+        if normal_layer >= 0.0 {
+            let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+            let second = textureSample(bump2_texture, envmap_mask_sampler, mesh.uv);
+            face = bump_normal(mesh, face, tangent_normal(mix(first.rgb, second.rgb, normal_layer), normal_layer));
+        } else if !lit && material.aux_params.z > 0.5 {
+            let first = textureSample(envmap_mask_texture, envmap_mask_sampler, mesh.uv);
+            face = bump_normal(mesh, face, tangent_normal(first.rgb, -1.0));
+        }
+        let eye_dir = normalize(view.world_position.xyz - mesh.world_position.xyz);
+        let beam = flashlight(mesh.world_position, face, mesh.position.xy, eye_dir, terms.exponent);
+        if any(beam.rgb > vec3(0.0)) {
+            // The flashlight adds light to albedo. Baked vertex light only affects the base pass.
+            @if(SOURCE_DETAIL) {
+                rgb += detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))) * beam.rgb;
+            }
+            @if(!SOURCE_DETAIL) {
+                rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam.rgb;
+            }
+            // SDK DoSpecularFlashlight: the same beam times pow(R·L) (in beam.a), not
+            // multiplied by the albedo. Lit models only: brush draws have no skin
+            // flashlight specular, and their exponent texture is never bound.
+            @if(SOURCE_PHONG) {
+                if lit {
+                    specular += beam.rgb * beam.a * terms.scale * terms.tint;
+                }
+            }
+        }
     }
-    if material.envmap_tint.w > 0.5 {
-        rgb += envmap_specular(mesh, base_alpha);
+    @if(SOURCE_DETAIL) {
+        rgb += detail_post_lighting(material.detail_params.w - 1.0, detail_texel.rgb, material.detail_params.z);
+    }
+    // SDK $selfillum and its modes (self_illumination), before specular.
+    if material.self_illum.w > 0.5 && lparams.x < 1.5 {
+        @if(SOURCE_DETAIL) {
+            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))), base_alpha);
+        }
+        @if(!SOURCE_DETAIL) {
+            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material_tint().rgb), base_alpha);
+        }
+    }
+    @if(SOURCE_PHONG) { rgb += specular; }
+    @if(SOURCE_ENVMAP) {
+        if material.envmap_tint.w > 0.5 {
+            rgb += envmap_specular(mesh, base_alpha, normal_layer);
+        }
+    }
+    if !no_fog {
+        if material.parameters.z > 0.5 {
+            rgb = fog::apply_fog_additive(rgb, mesh.world_position.xyz);
+        } else {
+            rgb = fog::apply_fog(rgb, mesh.world_position.xyz);
+        }
     }
     // Source FinalOutput TONEMAP_SCALE_LINEAR: the camera's exposure is the tonemap scale.
     rgb *= view.exposure;
     // Bevy Add uses a premultiplied pipeline. Alpha zero retains all of the
     // destination while premultiplying RGB implements Source SrcAlpha/One.
     if material.parameters.z > 0.5 { return vec4(rgb * base.a, 0.0); }
-    return vec4(rgb, base.a);
+    @if(SOURCE_OPAQUE) {
+        return vec4(rgb, fog::water_depth_alpha(mesh.world_position.xyz));
+    }
+    @if(!SOURCE_OPAQUE) {
+        return vec4(rgb, base.a);
+    }
 }

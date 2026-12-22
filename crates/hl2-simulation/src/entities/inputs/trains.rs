@@ -84,6 +84,10 @@ pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
             scene.fire(id, "OnPass", d.pending.activator);
             return true;
         }
+        "inteleport" => {
+            scene.fire(id, "OnTeleport", d.pending.activator);
+            return true;
+        }
         "enablepath" => true,
         "disablepath" => false,
         "togglepath" => !enabled(),
@@ -115,7 +119,7 @@ pub(super) fn point_teleport(scene: &mut Scene, d: &Delivery) -> bool {
         if target == usize::MAX {
             scene.trains.teleport = Some(Teleport {
                 feet: d.entity.origin(),
-                angles: angles(d.entity),
+                angles: Some(angles(d.entity)),
             });
         } else if let Some(state) = scene.states.get_mut(target) {
             let source = if to_spawn {

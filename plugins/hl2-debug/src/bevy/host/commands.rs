@@ -90,8 +90,7 @@ impl State {
             }
             Effect::BackgroundMapFov(None) => {
                 let fov = self.background_debug.fov(
-                    hl2_bevy::camera::background_fov(aspect, sim.background_force_default_blur)
-                        .to_degrees(),
+                    hl2_bevy::camera::background_fov(aspect, sim.standard_background).to_degrees(),
                 );
                 self.background_debug.fov = None;
                 ui.source
@@ -109,6 +108,13 @@ impl State {
         let command = self.overlay.key(key);
         self.spawn_overlay_command(sim, game, command)
     }
+    pub(super) fn record_spawn_status(&mut self, before_len: usize, after_len: usize, msg: &str) {
+        if after_len == before_len {
+            self.loading_status = Some((before_len, msg.to_owned()));
+        } else {
+            self.loading_status = None;
+        }
+    }
     pub(super) fn spawn_overlay_command(
         &mut self,
         sim: &mut hl2_bevy::simulation::Simulation,
@@ -117,7 +123,12 @@ impl State {
     ) -> Option<String> {
         use crate::spawn::OverlayCommand;
         match command? {
-            OverlayCommand::Spawn(request) => Some(sim.spawn_npc(game, request)),
+            OverlayCommand::Spawn(request) => {
+                let before_len = game.spawn_log.len();
+                let msg = sim.spawn_npc(game, request);
+                self.record_spawn_status(before_len, game.spawn_log.len(), &msg);
+                Some(msg)
+            }
             OverlayCommand::SpawnProp(model) => {
                 let model = hl2_bevy::runtime_props::model_path(&model);
                 let message = format!("prop_physics_create {model}");
@@ -156,5 +167,153 @@ impl State {
                 base.to_owned()
             };
         }
+    }
+}
+
+pub(super) fn spawn_at(
+    sim: &mut hl2_bevy::simulation::Simulation,
+    game: &mut hl2_bevy::gameplay::Gameplay,
+    request: crate::commands::SpawnAt,
+) -> String {
+    if !request.valid() {
+        return "Invalid spawn_at position".to_owned();
+    }
+    if !request.class.starts_with("npc_")
+        && (request.equipment.is_some()
+            || (request.model.is_some() && request.class != "prop_physics"))
+    {
+        return "spawn_at: use model for prop_physics and additionalequipment for NPCs".to_owned();
+    }
+    // One spawn per position, in order; every one shares the options (a shared targetname
+    // lets one `ent_fire <name>` reach the whole batch).
+    request
+        .origins
+        .iter()
+        .zip(super::spawn_clearance::positions(
+            &mut sim.physics,
+            &request,
+        ))
+        .map(|(requested, origin)| match origin {
+            Some(origin) => spawn_one(sim, game, &request, origin),
+            None => format!(
+                "spawn_at: no clear position for {} near {requested:?}",
+                request.class
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn spawn_one(
+    sim: &mut hl2_bevy::simulation::Simulation,
+    game: &mut hl2_bevy::gameplay::Gameplay,
+    request: &crate::commands::SpawnAt,
+    origin: glam::Vec3,
+) -> String {
+    use hl2_simulation::ai::spawn::{Placement, SpawnRequest, spawn_class};
+    if request.class.starts_with("npc_") && request.model.is_none() {
+        let (class, _) = spawn_class(&request.class);
+        let npc = SpawnRequest {
+            classname: class.to_owned(),
+            variant: if class != request.class {
+                request.class.clone()
+            } else {
+                String::new()
+            },
+            name: request.name.clone(),
+            equipment: request.equipment.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        return game.request_spawn_at(npc, &mut sim.physics, Placement { origin, yaw: 0. });
+    }
+    let mut entity = modkit_core::Entity {
+        properties: vec![("classname".into(), request.class.clone())],
+    };
+    if let Some(name) = &request.name {
+        entity.properties.push(("targetname".into(), name.clone()));
+    }
+    if let Some(model) = &request.model {
+        entity.properties.push(("model".into(), model.clone()));
+    }
+    game.queue_model_at(entity, origin)
+        .map_or_else(|error| error, |()| "Queued model spawn".to_owned())
+}
+
+/// `on_map_loaded`: a line replaces the pending one (`""` clears it); no line prints it.
+pub(super) fn on_map_loaded(
+    pending: &mut Option<String>,
+    ui: &mut hl2_bevy::ui_host::Console,
+    line: Option<String>,
+) {
+    match line {
+        None => ui.source.log(match pending {
+            Some(line) => format!("on_map_loaded: \"{line}\""),
+            None => "on_map_loaded: nothing pending".to_owned(),
+        }),
+        Some(line) if line.trim().is_empty() => *pending = None,
+        Some(line) => *pending = Some(line),
+    }
+}
+
+/// Runs the pending `on_map_loaded` line once a gameplay map has finished loading; a failed
+/// load drops it. Its effects reach the host on the next console tick, with the map in place.
+pub(super) fn run_on_map_loaded(
+    pending: &mut Option<String>,
+    ui: &mut hl2_bevy::ui_host::Console,
+    map: &str,
+    success: bool,
+) {
+    let Some(line) = pending.take() else {
+        return;
+    };
+    if !success {
+        ui.source.log(format!(
+            "on_map_loaded: {map} did not load; dropped \"{line}\""
+        ));
+        return;
+    }
+    for effect in ui.source.execute(&line) {
+        ui.source.defer(effect);
+    }
+}
+
+#[cfg(test)]
+mod on_map_loaded_tests {
+    use super::{on_map_loaded, run_on_map_loaded};
+
+    #[test]
+    fn a_line_waits_for_the_next_loaded_map_and_a_failed_load_drops_it() {
+        let mut ui = hl2_bevy::ui_host::Console::new(Default::default());
+        let mut pending = None;
+        on_map_loaded(&mut pending, &mut ui, Some("echo first".into()));
+        on_map_loaded(&mut pending, &mut ui, Some("echo loaded".into()));
+        assert_eq!(
+            pending.as_deref(),
+            Some("echo loaded"),
+            "a second line replaces the first"
+        );
+        run_on_map_loaded(&mut pending, &mut ui, "missing_map", false);
+        assert!(pending.is_none());
+        on_map_loaded(&mut pending, &mut ui, Some("echo loaded".into()));
+        run_on_map_loaded(&mut pending, &mut ui, "d1_trainstation_02", true);
+        assert!(pending.is_none(), "it runs once");
+        let output: Vec<_> = ui
+            .source
+            .shell
+            .panel
+            .output
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
+        assert!(
+            output
+                .iter()
+                .any(|l| l.contains("missing_map did not load")),
+            "{output:?}"
+        );
+        assert!(output.iter().any(|l| l == "loaded"), "{output:?}");
+        on_map_loaded(&mut pending, &mut ui, Some("echo x".into()));
+        on_map_loaded(&mut pending, &mut ui, Some(String::new()));
+        assert!(pending.is_none(), "\"\" clears it");
     }
 }

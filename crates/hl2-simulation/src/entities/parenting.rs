@@ -4,9 +4,24 @@ use super::{Parent, Scene};
 use glam::Mat4;
 use glam::Quat;
 use glam::Vec3;
-use modkit_core::World;
+use modkit_core::{ModelInstance, World};
 
 impl Scene {
+    /// Removing a Source entity also removes any children still attached to it.
+    pub(crate) fn remove_entity(&mut self, id: usize) {
+        self.cleanup_hazard_trigger(id);
+        let state = &mut self.states[id];
+        state.killed = true;
+        state.visible = false;
+        state.enabled = false;
+        for child in 0..self.states.len() {
+            let state = &self.states[child];
+            if !state.killed && state.parent.as_ref().is_some_and(|p| p.entity == id) {
+                self.remove_entity(child);
+            }
+        }
+    }
+
     /// Skinning matrices for an actor: current base clip plus scene gesture layers.
     /// Both hosts use this so presentation, eyes and impacts see one pose.
     /// World frame an attached child follows: the parent's origin/rotation, or the
@@ -64,11 +79,25 @@ impl Scene {
         world.model_body_parts.get(&instance.model.to_lowercase())
     }
     pub fn attachment_frames(&self, world: &World, id: usize, names: &[&str]) -> Vec<Option<Mat4>> {
+        if self.states.get(id).is_none() {
+            return vec![None; names.len()];
+        }
+        let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
+            return vec![None; names.len()];
+        };
+        self.attachment_frames_for_instance(world, id, names, instance)
+    }
+
+    /// Shared attachment evaluation when a batched caller already resolved the instance.
+    pub(crate) fn attachment_frames_for_instance(
+        &self,
+        world: &World,
+        id: usize,
+        names: &[&str],
+        instance: &ModelInstance,
+    ) -> Vec<Option<Mat4>> {
         let none = || vec![None; names.len()];
         let Some(state) = self.states.get(id) else {
-            return none();
-        };
-        let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
             return none();
         };
         let Some(rig) = world.rigs.get(&instance.asset_key()) else {
@@ -79,7 +108,9 @@ impl Scene {
             return none();
         }
         let base = Mat4::from_rotation_translation(state.rotation, state.origin);
-        let matrices = self.actor_matrices(rig, id);
+        // Only the attachments' bones and their parents: the same frames, less posing.
+        let bones = rig.bone_chains(found.iter().flatten().map(|a| a.bone));
+        let matrices = self.actor_matrices_of(rig, id, Some(&bones));
         found
             .into_iter()
             .map(|a| {
@@ -130,7 +161,7 @@ impl Scene {
             }
             bone = weapon.bones[b].parent;
         };
-        let skin = self.actor_matrices(rig, id);
+        let skin = self.actor_matrices_of(rig, id, Some(&rig.bone_chains([owner])));
         let owner_bone = *skin.get(owner)? * rig.bones[owner].inverse_bind.inverse();
         let model = owner_bone
             * weapon.bones[merged].inverse_bind
@@ -163,7 +194,7 @@ impl Scene {
                 .position(|o| o.name.eq_ignore_ascii_case(&bone.name))
                 .map(|j| (b, j))
         })?;
-        let skin = self.actor_matrices(rig, id);
+        let skin = self.actor_matrices_of(rig, id, Some(&rig.bone_chains([owner])));
         let owner_bone = *skin.get(owner)? * rig.bones[owner].inverse_bind.inverse();
         let model = owner_bone * weapon.bones[merged].inverse_bind;
         let (_, rotation, translation) = model.to_scale_rotation_translation();
@@ -260,33 +291,45 @@ impl Scene {
     /// spawn world pose. Parents still held by a point_template do not exist yet.
     pub(super) fn setup_spawn_parents(&mut self, world: &World) {
         for id in 0..world.entities.len() {
-            let e = &world.entities[id];
-            let Some(spec) = e.get("parentname").filter(|n| !n.is_empty()) else {
-                continue;
-            };
-            let (name, attachment) = match spec.split_once(',') {
-                Some((n, a)) => (n.trim(), Some(a.trim().to_owned())),
-                None => (spec.trim(), None),
-            };
-            let Some(parent) = world.entities.iter().position(|p| {
-                p.get("targetname")
-                    .is_some_and(|t| t.eq_ignore_ascii_case(name))
-            }) else {
-                continue;
-            };
-            // An NPC rides a train it is parented to (d1_trainstation_01's passengers on
-            // intro_train_2); other NPCs and brushes position themselves.
-            let rides = e.class().starts_with("npc_")
-                && world.entities[parent].class() == "func_tracktrain";
-            if (super::self_positioned(e.class()) && !rides)
-                || self.template_pending(id)
-                || self.makers.held(id)
-            {
-                continue;
-            }
-            if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
-                self.set_parent(world, id, parent, attachment, true);
-            }
+            self.setup_parent_for(world, id);
+        }
+    }
+
+    /// Resolves and attaches `id`'s `parentname` if neither child nor parent is pending.
+    pub fn setup_parent_for(&mut self, world: &World, id: usize) {
+        let Some(e) = world.entities.get(id) else {
+            return;
+        };
+        let Some(spec) = e.get("parentname").filter(|n| !n.is_empty()) else {
+            return;
+        };
+        let (name, attachment) = match spec.split_once(',') {
+            Some((n, a)) => (n.trim(), Some(a.trim().to_owned())),
+            None => (spec.trim(), None),
+        };
+        let named = |id: &usize| {
+            let own = world.entities[*id].get("targetname");
+            own.is_some_and(|t| t.eq_ignore_ascii_case(name))
+        };
+        // One that replaced a removed entity of its name comes after it.
+        let alive = |id: &usize| self.states.get(*id).is_some_and(|s| !s.killed);
+        let mut all = 0..world.entities.len();
+        let parent = all.clone().find(|id| alive(id) && named(id));
+        let Some(parent) = parent.or_else(|| all.find(named)) else {
+            return;
+        };
+        // An NPC rides a train it is parented to (d1_trainstation_01's passengers on
+        // intro_train_2); other NPCs and brushes position themselves.
+        let rides =
+            e.class().starts_with("npc_") && world.entities[parent].class() == "func_tracktrain";
+        if (super::self_positioned(e.class()) && !rides)
+            || self.template_pending(id)
+            || self.makers.held(id)
+        {
+            return;
+        }
+        if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
+            self.set_parent(world, id, parent, attachment, true);
         }
     }
 }

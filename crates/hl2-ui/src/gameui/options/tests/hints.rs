@@ -149,7 +149,7 @@ fn development_only_and_stacked_hints_reuse_cached_text_and_keep_completed_contr
 fn disabled_subdialog_controls_show_status_and_popups_occlude_it() {
     let mut h = Harness::new();
     let mut res = (*resources()).clone();
-    let added = Layout::parse(br#"Root { WaterDetail { ControlName ComboBox xpos 20 ypos 50 wide 150 tall 24 enabled 0 } }"#).unwrap();
+    let added = Layout::parse(br#"Root { ShaderDetail { ControlName ComboBox xpos 20 ypos 50 wide 150 tall 24 enabled 0 } }"#).unwrap();
     res.layouts
         .get_mut("optionssubvideoadvanceddlg")
         .unwrap()
@@ -339,4 +339,87 @@ fn options_occluders_only_active_when_settled_and_not_closing() {
     let occ = h.dialog.dialog_occluders(sub, confirm, &external);
     assert_eq!(occ.len(), 2);
     assert_eq!(occ[0], sub_rect);
+}
+
+#[test]
+fn policy_advanced_status_overrides_core_tooltip_and_keeps_corner_marks_accurate() {
+    use crate::{
+        extensions::{VideoExtension, VideoPolicy},
+        gameui::settings::AdvancedChoice,
+    };
+
+    #[derive(Debug)]
+    struct StatusPolicy;
+    impl VideoExtension for StatusPolicy {
+        fn advanced_status(&self, choice: AdvancedChoice) -> Option<&'static str> {
+            match choice {
+                AdvancedChoice::ShaderDetail => Some("#HL2RS_CustomShader"),
+                AdvancedChoice::MotionBlur => Some("#HL2RS_CustomBlur"),
+                _ => None,
+            }
+        }
+    }
+
+    let mut h = Harness::new();
+    let mut res = (*resources()).clone();
+    let added = Layout::parse(
+        br#"Root {
+            ShaderDetail { ControlName ComboBox xpos 20 ypos 50 wide 150 tall 24 }
+            MotionBlur { ControlName ComboBox xpos 20 ypos 90 wide 150 tall 24 }
+        }"#,
+    )
+    .unwrap();
+    res.layouts
+        .get_mut("optionssubvideoadvanceddlg")
+        .unwrap()
+        .controls
+        .extend(added.controls);
+    res.localization.insert(
+        "#HL2RS_CustomShader",
+        "Partially implemented: policy shader note.",
+    );
+    res.localization
+        .insert("#HL2RS_CustomBlur", "Policy blur note.");
+    h.dialog.set_resources(Arc::new(res));
+
+    let mut config = Config::default();
+    config.video.policy = VideoPolicy::new(StatusPolicy);
+    h.dialog.open(config);
+    h.dialog.open_sub(Sub::VideoAdvanced);
+
+    let report = h.dialog.report();
+    assert!(report.development_controls.contains(&"ShaderDetail".into()));
+    assert!(!report.development_controls.contains(&"MotionBlur".into()));
+
+    let canvas = vec2(1280., 720.);
+    let size = h.dialog.sub_frame_size(Sub::VideoAdvanced, |_| 0.);
+    let origin = h
+        .dialog
+        .sub_placement
+        .place(&sub_frame(canvas, size))
+        .origin;
+
+    h.frame(Input {
+        pointer: Some(origin + vec2(30., 60.)),
+        time: Some(1.),
+        ..Default::default()
+    });
+    assert_eq!(
+        h.dialog
+            .active_tooltip()
+            .and_then(|tip| tip.development.as_deref()),
+        Some("Partially implemented: policy shader note.")
+    );
+
+    h.frame(Input {
+        pointer: Some(origin + vec2(30., 100.)),
+        time: Some(2.),
+        ..Default::default()
+    });
+    assert_eq!(
+        h.dialog
+            .active_tooltip()
+            .and_then(|tip| tip.development.as_deref()),
+        Some("Policy blur note.")
+    );
 }

@@ -61,15 +61,7 @@ mod tests {
             let original = camera.depth_texture_usages.0;
             let entity = app
                 .world_mut()
-                .spawn((
-                    camera,
-                    WeaponBlur {
-                        max: 0.12,
-                        scale: 1.,
-                        world: true,
-                        camera_moving: false,
-                    },
-                ))
+                .spawn((camera, WeaponBlur { max: 0.12 }))
                 .id();
             app.update();
             assert_eq!(

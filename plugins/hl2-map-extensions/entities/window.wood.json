@@ -1,0 +1,8 @@
+{
+  "id": "window.wood",
+  "kind": "opening",
+  "width": 56,
+  "height": 64,
+  "entities": ["window.frame.wood"],
+  "glass": "glass.window"
+}

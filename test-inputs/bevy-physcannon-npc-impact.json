@@ -3,12 +3,12 @@
 "tick": 1,
 "label": "aim",
 "eye": [
--3490,
+-3506,
 -2110,
 128
 ],
-"yaw": 236,
-"pitch": -35,
+"yaw": 245,
+"pitch": -37,
 "actions": [
 {
 "action": "loadout"

@@ -3,7 +3,7 @@
 
 use super::{Delivery, Scene};
 use crate::entities::number;
-use modkit_core::World;
+use modkit_core::{Entity, World};
 
 /// TurnOn, TurnOff, Toggle, SetPattern, FadeToPattern.
 pub(super) fn light(scene: &mut Scene, d: &Delivery) -> bool {
@@ -28,19 +28,53 @@ pub(super) fn dynamic(scene: &mut Scene, d: &Delivery) -> bool {
 /// CLight::Spawn: an unnamed light is inert; a named one sets its style. The styles the map's
 /// lightmap faces use are the ones that animate.
 pub(in crate::entities) fn spawn_lights(scene: &mut Scene, world: &World) {
-    let faces = world.lightmap_styles.iter();
-    (scene.lightstyles).use_styles(faces.flat_map(|f| f.styles.iter().map(|(s, _)| *s)));
-    for (id, e) in world.entities.iter().enumerate() {
-        if matches!(e.class(), "light" | "light_spot" | "light_glspot")
-            && e.get("targetname").is_some_and(|n| !n.is_empty())
-        {
-            scene.lightstyles.spawn(
-                id,
-                number(e, "style", 0.) as i32,
-                e.get("pattern").unwrap_or(""),
-                number(e, "defaultstyle", 0.) as i32,
-                number(e, "spawnflags", 0.) as u32,
-            );
+    use_styles(scene, world);
+    for id in 0..world.entities.len() {
+        spawn_light(scene, world, id);
+    }
+}
+
+/// The same after `removed` entities went and `added` ones came with the map's new content: a
+/// light on a style that others have or had is on or off as they are.
+pub(in crate::entities) fn follow_lights(
+    scene: &mut Scene,
+    world: &World,
+    (removed, added): (&[usize], &[usize]),
+) {
+    for &id in added {
+        let e = &world.entities[id];
+        let style = number(e, "style", 0.) as i32;
+        if !(is_named_light(e) && scene.lightstyles.join(id, style)) {
+            spawn_light(scene, world, id);
         }
+    }
+    // Only now: a light that takes the place of another is as that one was.
+    for &id in removed {
+        scene.lightstyles.remove(id);
+    }
+    use_styles(scene, world);
+}
+
+fn use_styles(scene: &mut Scene, world: &World) {
+    let faces = world.lightmap_styles.iter();
+    let styles = faces.flat_map(|f| f.styles.iter().map(|(s, _)| *s));
+    scene.lightstyles.use_styles(styles);
+}
+
+fn is_named_light(e: &Entity) -> bool {
+    matches!(e.class(), "light" | "light_spot" | "light_glspot")
+        && e.get("targetname").is_some_and(|n| !n.is_empty())
+}
+
+fn spawn_light(scene: &mut Scene, world: &World, id: usize) {
+    let e = &world.entities[id];
+    if is_named_light(e) {
+        scene.lightstyles.spawn(
+            id,
+            number(e, "style", 0.) as i32,
+            e.get("pattern").unwrap_or(""),
+            number(e, "defaultstyle", 0.) as i32,
+            number(e, "spawnflags", 0.) as u32,
+        );
     }
 }

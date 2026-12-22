@@ -59,9 +59,10 @@ impl PhysicsHooks for WorldSideMaterials {
             return None;
         }
         if let (Some(a), Some(b)) = (context.rigid_body1, context.rigid_body2) {
-            if let (Some(ra), Some(rb)) = (self.ragdoll_bodies.get(&a), self.ragdoll_bodies.get(&b))
+            if let (Some(&(sa, da)), Some(&(sb, db))) =
+                (self.ragdoll_bodies.get(&a), self.ragdoll_bodies.get(&b))
             {
-                if ra == rb && !self.ragdoll_pairs.contains(&(a, b)) {
+                if (sa == sb && !self.ragdoll_pairs.contains(&(a, b))) || (sa != sb && da && db) {
                     return None;
                 }
             }

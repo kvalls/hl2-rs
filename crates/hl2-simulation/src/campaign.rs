@@ -1,16 +1,25 @@
-//! Shared landmark arrival semantics. Full saved entity/player transfer is unfinished.
+//! Landmark-relative player and entity transfer between campaign maps.
 use glam::Vec3;
 use modkit_core::World;
-pub fn arrival(old: &World, new: &World, eye: Vec3, landmark: &str) -> Vec3 {
-    let find = |world: &World| {
-        world
-            .entities
-            .iter()
-            .find(|e| e.class() == "info_landmark" && e.get("targetname") == Some(landmark))
-            .map(|e| e.origin())
-    };
-    find(old)
-        .zip(find(new))
+
+mod transfer;
+pub use transfer::{Arrivals, Transfer};
+
+pub fn landmark(world: &World, name: &str) -> Option<Vec3> {
+    world
+        .entities
+        .iter()
+        .find(|e| {
+            e.class() == "info_landmark"
+                && e.get("targetname")
+                    .is_some_and(|n| !name.is_empty() && n.eq_ignore_ascii_case(name))
+        })
+        .map(|e| e.origin())
+}
+
+pub fn arrival(old: &World, new: &World, eye: Vec3, name: &str) -> Vec3 {
+    landmark(old, name)
+        .zip(landmark(new, name))
         .map_or_else(|| new.spawn().0, |(a, b)| eye - a + b)
 }
 #[cfg(test)]
@@ -40,3 +49,6 @@ mod tests {
         assert_eq!(arrival(&old, &new, eye, "missing"), new.spawn().0);
     }
 }
+
+#[cfg(test)]
+mod transfer_tests;

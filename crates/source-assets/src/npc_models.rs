@@ -555,4 +555,36 @@ mod tests {
             }
         }
     }
+
+    /// The gun-aiming pose parameters (CAI_BaseNPC::PopulatePoseParameters) on the models of
+    /// the NPCs that aim their guns, with the ranges SetPoseParameter clamps to.
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy; reads the soldier, cop and citizen models"]
+    fn owned_gun_aim_pose_parameters() {
+        let game = crate::install::discover().unwrap();
+        let vfs = crate::vpk::Vfs::mount(&game).unwrap();
+        for model in [
+            "models/combine_soldier.mdl",
+            "models/police.mdl",
+            "models/humans/group01/male_07.mdl",
+            "models/humans/group03/female_01.mdl",
+            "models/barney.mdl",
+            "models/alyx.mdl",
+        ] {
+            let names = crate::animation::sequence_names(&vfs, model)
+                .unwrap()
+                .into_iter()
+                .collect();
+            let rig = crate::animation::load(&vfs, model, &names).unwrap();
+            for parameter in ["aim_pitch", "aim_yaw"] {
+                let index = rig.pose_parameter(parameter);
+                let range = index.map(|i| {
+                    let p = &rig.pose_parameters[i];
+                    (p.start, p.end, p.looping)
+                });
+                println!("{model} {parameter} {range:?}");
+                assert!(index.is_some(), "{model} {parameter}");
+            }
+        }
+    }
 }

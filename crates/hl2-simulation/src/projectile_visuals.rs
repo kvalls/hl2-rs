@@ -11,6 +11,8 @@ use anyhow::{Context, Result};
 use glam::Vec3;
 use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
+mod canister_trails;
+mod electric_spark;
 mod eyes;
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
@@ -32,9 +34,12 @@ pub const SPRITES: &[&str] = &[
     "sprites/glow1",
     // weapon_rpg (RocketTrail puffs; the dot uses redglow1; RPG_BEAM_SPRITE).
     "particle/particle_smokegrenade",
+    // env_headcrabcanister flight trail (CSpriteTrail smoke.vmt).
+    "sprites/smoke",
     "effects/laser1_noz",
-    // FX_ElectricSpark (crossbow bolt sparks).
+    // FX_ElectricSpark (crossbow bolt sparks, env_spark) and env_spark's glow.
     "effects/spark",
+    "sprites/glow01",
     "effects/spark_noz",
     "effects/yellowflare_noz",
     // weapon_physcannon PHYSCANNON_* sprites and beam.
@@ -45,6 +50,7 @@ pub const SPRITES: &[&str] = &[
     "sprites/orangecore2",
 ];
 pub struct Sprite {
+    pub orientation: crate::env_sprite::Orientation,
     pub image: std::sync::Arc<vtf::Image>,
     pub kind: usize,
 }
@@ -80,10 +86,17 @@ pub struct ProjectileVisuals {
     /// RocketTrail emitter position per missile and its live puffs.
     rocket_emitters: HashMap<u64, Vec3>,
     puffs: Vec<Puff>,
+    /// Canister flight-trail points (time, world position) per canister.
+    canister_points: HashMap<usize, std::collections::VecDeque<(f64, Vec3)>>,
+    /// Landed-smoke next spawn time per canister.
+    smoke_next: HashMap<usize, f64>,
     last_frame: f64,
     /// FX_ElectricSpark trail particles and glows, and the Sparks effects already spawned.
     sparks: Vec<Spark>,
     spark_glows: Vec<(f64, Vec3, f32, f32)>,
+    /// env_spark glow temp sprites (time, position) and the last burst drawn.
+    env_spark_glows: Vec<(f64, Vec3)>,
+    env_spark_serial: u64,
     sparks_seen: std::collections::HashSet<u64>,
     spark_frame: f64,
     /// Viewmodel-space sprite/beam quads for the viewmodel camera (viewmodel_effects.rs).
@@ -123,6 +136,21 @@ struct Puff {
     roll_delta: f32,
     material: usize,
 }
+/// A CTrailParticles tracer's texture coordinates (tail to head).
+pub const TRACER_UV: [[f32; 2]; 4] = [[0., 0.], [0., 1.], [1., 1.], [1., 0.]];
+
+/// A CTrailParticles tracer: from `position` along `delta`, as wide as `width` but never wider
+/// than it is long, turned to face `eye`; None when it has no visible side.
+pub fn tracer(position: Vec3, delta: Vec3, eye: Vec3, width: f32) -> Option<[Vec3; 4]> {
+    let width = delta.length().min(width);
+    let side = delta.cross(position - eye).normalize_or_zero() * width * 0.5;
+    if side == Vec3::ZERO {
+        return None;
+    }
+    let (a, b) = (position, position + delta);
+    Some([a - side, b - side, b + side, a + side])
+}
+
 pub fn load_sprite(vfs: &Vfs, material: &str) -> Result<Sprite> {
     load_sprite_sized(vfs, material, 512)
 }
@@ -136,6 +164,7 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
         .context("projectile sprite texture missing")?;
     let image = vtf::decode(&data, max_dimension)?;
     Ok(Sprite {
+        orientation: crate::env_sprite::Orientation::Parallel,
         image: std::sync::Arc::new(image),
         // Entity render modes, not the VMTs, make these additive: the frag's
         // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.
@@ -159,10 +188,6 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
                 // env_beam (kRenderTransAdd).
                 | "sprites/plasma"
                 | "sprites/laserbeam"
-                // env_sprite glows (kRenderGlow, kRenderTransAdd, kRenderWorldGlow).
-                | "sprites/flare1"
-                | "sprites/glow01"
-                | "sprites/glow06"
         ) {
             3
         } else {
@@ -255,9 +280,13 @@ impl ProjectileVisuals {
             trails: HashMap::new(),
             rocket_emitters: HashMap::new(),
             puffs: Vec::new(),
+            canister_points: HashMap::new(),
+            smoke_next: HashMap::new(),
             last_frame: 0.,
             sparks: Vec::new(),
             spark_glows: Vec::new(),
+            env_spark_glows: Vec::new(),
+            env_spark_serial: 0,
             sparks_seen: std::collections::HashSet::new(),
             spark_frame: 0.,
             viewmodel_quads: Vec::new(),
@@ -268,30 +297,29 @@ impl ProjectileVisuals {
             halos: Default::default(),
         }
     }
-    /// C_EntityFlame for each burning entity (owner, control points): "burning_character"
-    /// starts on a new flame and stops (live particles finish) when its flame ends;
+    /// DispatchParticleEffect: a one-shot particle system at `origin`; `burning` runs it.
+    pub fn dispatch(&mut self, system: &str, origin: Vec3) {
+        self.pcf.dispatch(system, origin, &self.pcf_library);
+    }
+    /// C_EntityFlame's "burning_character" and C_FireSmoke's env_fire systems, one per owner
+    /// key (owner, system, control points): a system starts on a new key and stops (live
+    /// particles finish) when its key is gone;
     /// then every effect advances by the scene time since the last frame (0 while
     /// paused) and its sprites join this frame's quads. Call after `frame`.
     pub fn burning(
         &mut self,
-        flames: &[(usize, crate::pcf_runtime::ControlPoints)],
-        eye: Vec3,
-        direction: Vec3,
+        flames: &[(usize, &str, crate::pcf_runtime::ControlPoints)],
+        view: &crate::pcf_runtime::View,
         time: f64,
         paused: bool,
     ) {
         for owner in self.pcf.owners() {
-            if !flames.iter().any(|(id, _)| *id == owner) {
+            if !flames.iter().any(|(id, _, _)| *id == owner) {
                 self.pcf.stop(owner);
             }
         }
-        for (owner, points) in flames {
-            self.pcf.start(
-                *owner,
-                crate::pcf_runtime::BURNING_CHARACTER,
-                *points,
-                &self.pcf_library,
-            );
+        for (owner, system, points) in flames {
+            self.pcf.start(*owner, system, *points, &self.pcf_library);
         }
         let dt = if paused {
             0.
@@ -300,9 +328,9 @@ impl ProjectileVisuals {
         };
         self.pcf_time = time;
         if dt > 0. {
-            self.pcf.simulate(dt, &self.pcf_library);
+            self.pcf.simulate(dt, &self.pcf_library, Some(view));
         }
-        let mut quads = self.pcf.draw(eye, direction, &self.pcf_library);
+        let mut quads = self.pcf.draw(view, &self.pcf_library);
         quads.retain(|q| self.sprites.contains_key(&q.material));
         self.quads.extend(quads);
     }
@@ -342,52 +370,7 @@ impl ProjectileVisuals {
         self.spawn_sparks(position, time);
     }
     pub fn spawn_sparks(&mut self, position: Vec3, time: f64) {
-        let big = self.range(2., 4.) as usize;
-        for _ in 0..big {
-            let direction = Vec3::new(
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-                self.range(0.5, 1.),
-            );
-            let speed = self.range(64., 300.);
-            let spark = Spark {
-                position,
-                velocity: direction * speed,
-                life: 0.,
-                die: self.range(1., 2.),
-                width: self.range(2., 5.),
-                length: self.range(0.02, 0.05),
-                gravity: 800.,
-                dampen: 0.3,
-            };
-            self.sparks.push(spark);
-        }
-        let little = 16 + (self.random() * 17.) as usize;
-        for _ in 0..little.min(32) {
-            let direction = Vec3::new(
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-                self.range(-1., 1.),
-            );
-            let speed = self.range(128., 256.);
-            let spark = Spark {
-                position,
-                velocity: direction * speed,
-                life: 0.,
-                die: self.range(0.1, 0.2),
-                width: self.range(2., 4.),
-                length: self.range(0.02, 0.03),
-                gravity: 400.,
-                // The second emitter's m_flVelocityDampen is never Setup (0).
-                dampen: 0.,
-            };
-            self.sparks.push(spark);
-        }
-        let inner = (4 + (self.random() * 5.) as u32).min(8) as f32;
-        let outer = (32 + (self.random() * 33.) as u32).min(64) as f32;
-        let shade = (32 + (self.random() * 33.) as u32).min(64) as f32 / 255.;
-        self.spark_glows.push((time, position, inner, 1.));
-        self.spark_glows.push((time, position, outer, shade));
+        self.electric_spark(position, (1, 1), None, time);
     }
     /// Simulate (when not paused) and draw sparks as camera-facing tracers.
     /// The sparks and env_starfield's tracers (`starfield`: its density while on).
@@ -413,20 +396,15 @@ impl ProjectileVisuals {
         let drawable = self.sprites.contains_key("effects/spark");
         for spark in sparks.iter().filter(|_| drawable) {
             let life = 1. - spark.life / spark.die;
-            let scale = (spark.length * life).max(0.01);
-            let delta = spark.velocity * scale;
-            let length = delta.length();
-            let width = length.min(spark.width);
-            let side = delta.cross(spark.position - eye).normalize_or_zero() * width * 0.5;
-            if side == Vec3::ZERO {
+            let delta = spark.velocity * (spark.length * life).max(0.01);
+            let Some(positions) = tracer(spark.position, delta, eye, spark.width) else {
                 continue;
-            }
-            let (a, b) = (spark.position, spark.position + delta);
+            };
             self.quads.push(Quad {
                 material: "effects/spark".into(),
-                positions: [a - side, b - side, b + side, a + side],
+                positions,
                 color: [255; 4],
-                uv: [[0., 0.], [0., 1.], [1., 1.], [1., 0.]],
+                uv: TRACER_UV,
             });
         }
         self.sparks = sparks;
@@ -442,6 +420,7 @@ impl ProjectileVisuals {
                 shade * if shade < 1. { 1. - t } else { 1. },
             );
         }
+        self.draw_env_spark_glows(axes, time);
     }
     pub fn new(vfs: &Vfs) -> Self {
         let mut result = Self::empty();
@@ -477,11 +456,14 @@ impl ProjectileVisuals {
             .chain(crate::explosion_particles::MATERIALS)
             .chain(crate::muzzle_effects::MATERIALS)
             .chain(crate::env_beam::MATERIALS)
-            .chain(crate::env_sprite::MATERIALS)
             .collect::<std::collections::BTreeSet<_>>()
         {
             match load_sprite(vfs, name) {
-                Ok(sprite) => {
+                Ok(mut sprite) => {
+                    // CSpriteTrail renders kRenderTransAdd (the canister smoke).
+                    if *name == "sprites/smoke" {
+                        sprite.kind = 3;
+                    }
                     result.sprites.insert((*name).into(), sprite);
                 }
                 Err(error) => {
@@ -691,8 +673,8 @@ impl ProjectileVisuals {
     /// C_SpriteTrail::DrawModel through CBeamSegDraw: one camera-facing strip whose
     /// points share their edge vertices (normal from the neighbouring points), alpha
     /// and width follow each point's remaining life (width end..start), u spans the
-    /// width and v is the point's texture coordinate. grenade_frag never sets a
-    /// texture resolution (zeroed entity field), so v stays 0 along the whole trail.
+    /// width and v is the point's texture coordinate (`v_resolution` x cumulative
+    /// distance; grenade_frag never sets a texture resolution, so v stays 0 there).
     fn sprite_trail(
         &mut self,
         material: &str,
@@ -700,7 +682,7 @@ impl ProjectileVisuals {
         points: &[(f64, Vec3)],
         eye: Vec3,
         time: f64,
-        (life, start_width, end_width): (f64, f32, f32),
+        (life, start_width, end_width, v_resolution): (f64, f32, f32, f32),
     ) {
         let n = points.len();
         if n < 2 {
@@ -716,6 +698,12 @@ impl ProjectileVisuals {
                 (side * width * 0.5, perc)
             })
             .collect();
+        let mut along = 0.;
+        let mut v = vec![0.; n];
+        for i in 1..n {
+            along += points[i].1.distance(points[i - 1].1);
+            v[i] = along * v_resolution;
+        }
         for i in 0..n - 1 {
             let ((a, ea), (b, eb)) = ((points[i].1, edge[i]), (points[i + 1].1, edge[i + 1]));
             if ea.0 == Vec3::ZERO && eb.0 == Vec3::ZERO {
@@ -726,8 +714,53 @@ impl ProjectileVisuals {
                 material: material.into(),
                 positions: [a - ea.0, b - eb.0, b + eb.0, a + ea.0],
                 color: [color[0], color[1], color[2], alpha],
-                uv: [[0., 0.], [0., 0.], [1., 0.], [1., 0.]],
+                uv: [[0., v[i]], [0., v[i + 1]], [1., v[i + 1]], [1., v[i]]],
             });
+        }
+    }
+
+    /// CGrenadeFrag::CreateEffects: redglow1 (kRenderGlow, alpha 200, scale 0.2) and a
+    /// bluelaser1 trail (additive red, width 8 to 1, 0.5 s) at the fuse attachment.
+    fn frag_trails(
+        &mut self,
+        projectiles: &Projectiles,
+        axes: (Vec3, Vec3),
+        eye: Vec3,
+        time: f64,
+        paused: bool,
+    ) {
+        self.trails
+            .retain(|id, _| projectiles.active.iter().any(|p| p.id == *id));
+        for frag in projectiles
+            .active
+            .iter()
+            .filter(|p| p.kind == ProjectileKind::FragGrenade)
+        {
+            let fuse = frag.position + crate::physics::angles(frag.angles) * self.fuse_offset;
+            let glow = self
+                .sprites
+                .get("sprites/redglow1")
+                .map_or(0., |s| s.image.width as f32 * 0.5 * 0.2);
+            self.quad("sprites/redglow1", fuse, axes, glow, 0., 200. / 255.);
+            let trail = self.trails.entry(frag.id).or_default();
+            if !paused && trail.back().is_none_or(|(at, _)| *at < time) {
+                trail.push_back((time, fuse));
+            }
+            while trail.front().is_some_and(|(at, _)| time - at > 0.5) {
+                trail.pop_front();
+            }
+            if !self.sprites.contains_key("sprites/bluelaser1") {
+                continue;
+            }
+            let points: Vec<(f64, Vec3)> = trail.iter().copied().collect();
+            self.sprite_trail(
+                "sprites/bluelaser1",
+                [255, 0, 0],
+                &points,
+                eye,
+                time,
+                (0.5, 8., 1., 0.),
+            );
         }
     }
 
@@ -795,41 +828,7 @@ impl ProjectileVisuals {
             );
             self.ball_frames += 1;
         }
-        // CGrenadeFrag::CreateEffects: redglow1 (kRenderGlow, alpha 200, scale 0.2) and a
-        // bluelaser1 trail (additive red, width 8 to 1, 0.5 s) at the fuse attachment.
-        self.trails
-            .retain(|id, _| projectiles.active.iter().any(|p| p.id == *id));
-        for frag in projectiles
-            .active
-            .iter()
-            .filter(|p| p.kind == ProjectileKind::FragGrenade)
-        {
-            let fuse = frag.position + crate::physics::angles(frag.angles) * self.fuse_offset;
-            let glow = self
-                .sprites
-                .get("sprites/redglow1")
-                .map_or(0., |s| s.image.width as f32 * 0.5 * 0.2);
-            self.quad("sprites/redglow1", fuse, axes, glow, 0., 200. / 255.);
-            let trail = self.trails.entry(frag.id).or_default();
-            if !paused && trail.back().is_none_or(|(at, _)| *at < time) {
-                trail.push_back((time, fuse));
-            }
-            while trail.front().is_some_and(|(at, _)| time - at > 0.5) {
-                trail.pop_front();
-            }
-            if !self.sprites.contains_key("sprites/bluelaser1") {
-                continue;
-            }
-            let points: Vec<(f64, Vec3)> = trail.iter().copied().collect();
-            self.sprite_trail(
-                "sprites/bluelaser1",
-                [255, 0, 0],
-                &points,
-                eye,
-                time,
-                (0.5, 8., 1.),
-            );
-        }
+        self.frag_trails(projectiles, axes, eye, time, paused);
         self.rocket_trails(projectiles, axes, time, paused);
         // CLaserDot: redglow1, kRenderGlow 255 with kRenderFxNoDissipation, LaserThink
         // scale. Glow sprites ignore the depth buffer; the client's pixel-visibility
@@ -999,7 +998,7 @@ mod tests {
             &points,
             Vec3::new(40., -200., 0.),
             0.4,
-            (0.5, 8., 1.),
+            (0.5, 8., 1., 0.),
         );
         assert_eq!(visuals.quads.len(), 4);
         for pair in visuals.quads.windows(2) {

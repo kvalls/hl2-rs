@@ -1,5 +1,5 @@
 //! Stages of `AiRuntime::tick`: yielding to a script and the weapon's events and sounds.
-use super::{AiRuntime, NpcState};
+use super::{event_window_start, AiRuntime, NpcState};
 use crate::entities::Scene;
 use crate::npc::Controller;
 use crate::npc_weapons::{self, NpcWeaponDef};
@@ -7,6 +7,23 @@ use glam::Vec3;
 use modkit_core::World;
 
 impl AiRuntime {
+    /// Animation events of the AI's sequence since the last tick: returns where this tick's
+    /// event window starts and moves the actor's window to `now`.
+    pub(super) fn advance_event_window(&mut self, id: usize, scene: &Scene, now: f64) -> f64 {
+        let current = (
+            scene.states[id].animation.clone(),
+            scene.states[id].animation_started,
+        );
+        let actor = self.actors.get_mut(&id).expect("actor");
+        let since = event_window_start(
+            actor.events_until.min(now),
+            actor.events_sequence.as_ref(),
+            &current,
+        );
+        actor.events_until = now;
+        actor.events_sequence = Some(current);
+        since
+    }
     /// CBaseFlex's scene entry: a scene's events do not take an NPC whose current schedule
     /// has no interrupt but COND_PROVOKED ("don't interrupt sequences that don't understand
     /// being interrupted": the actbusy walk and busy schedules); scripted sequences, scene
@@ -40,10 +57,7 @@ impl AiRuntime {
             actor.npc.state = NpcState::Script;
             actor.npc.schedule = None;
         }
-        if let Some(key) = actor.goal.take() {
-            controller.cancel(key);
-            controller.forget(key);
-            scene.ai_forget_move(key);
+        if actor.stop_navigation(scene, controller) {
             // SCHED_SCENE_GENERIC's TASK_STOP_MOVING and TASK_SET_ACTIVITY ACT_IDLE: a scene
             // that takes a walking NPC without animating it itself leaves it idle.
             if !scene.script_animates(id) {
@@ -71,14 +85,13 @@ impl AiRuntime {
         // Move and shoot: the restarted ACT_GESTURE_RANGE_ATTACK1's fire event.
         let queued = std::mem::take(&mut self.actors.get_mut(&id).expect("actor").move_fire);
         if queued > 0 {
-            if let Some(event) = self.actors[&id]
-                .weapon
-                .as_ref()
-                .and_then(|w| self.weapon_def(&w.class))
-                .and_then(|d| d.fire)
-                .map(|f| f.event)
-            {
-                events.extend((0..queued).map(|_| (String::new(), event)));
+            if let Some(class) = self.actors[&id].weapon.as_ref().map(|w| w.class.as_str()) {
+                if let Some(event) = self.weapon_def(class).and_then(|d| d.fire).map(|f| f.event) {
+                    events.extend((0..queued).map(|_| (String::new(), event)));
+                }
+                if let Some(kind) = crate::shells::npc_weapon_shell(class) {
+                    self.shell_ejects.extend((0..queued).map(|_| (id, kind)));
+                }
             }
         }
         // Operator_FrameUpdate: the weapon world model's events go to its operator.
@@ -89,9 +102,14 @@ impl AiRuntime {
                 .and_then(|d| world.rigs.get(&npc_weapons::rig_key(&d.world_model)))
             {
                 for (name, event, options) in weapon.due_events(rig, now) {
-                    // AE_NPC_MUZZLEFLASH is a client event (DispatchMuzzleEffect).
+                    // AE_NPC_MUZZLEFLASH is a client event (DispatchMuzzleEffect); 6001 is
+                    // CL_EVENT_EJECTBRASS1 on world weapon fire sequences.
                     if name.eq_ignore_ascii_case("AE_NPC_MUZZLEFLASH") {
                         self.muzzle_flashes.push((id, options));
+                    } else if event == crate::shells::EVENT_EJECT_BRASS {
+                        if let Some(kind) = crate::shells::ShellKind::from_options(&options) {
+                            self.shell_ejects.push((id, kind));
+                        }
                     } else {
                         events.push((name, event));
                     }
@@ -151,6 +169,9 @@ impl AiRuntime {
 impl AiRuntime {
     /// WeaponSoundRealtime's later sounds whose delay has run go to the scene.
     pub(super) fn play_delayed_sounds(&mut self, scene: &mut Scene) {
+        if self.delayed_sounds.is_empty() {
+            return;
+        }
         let due = scene.time + 1e-9;
         let (now_due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.delayed_sounds)
             .into_iter()
@@ -159,5 +180,89 @@ impl AiRuntime {
         scene
             .sounds
             .extend(now_due.into_iter().map(|(_, request)| request));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::animation::{Clip, ClipEvent, ClipLayer, Rig, Sequence};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn weapon_events_route_6001_to_shell_ejects_and_skip_generic_events() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "npc_combine_s".into()),
+                ("additionalequipment".into(), "weapon_shotgun".into()),
+            ],
+        });
+        let mut rig = Rig {
+            view_bounds: (Vec3::ZERO, Vec3::ZERO),
+            bones: vec![],
+            clips: BTreeMap::new(),
+            sequences: vec![Sequence::new("fire", "ACT_RANGE_ATTACK_SHOTGUN", 1, 0)],
+            warnings: vec![],
+            pose_parameters: vec![],
+            autoplay: vec![],
+            attachments: vec![],
+            activities: Default::default(),
+            hitboxes: vec![],
+            bone_surfaces: vec![],
+        };
+        rig.clips.insert(
+            "fire".into(),
+            Clip {
+                events: vec![
+                    ClipEvent {
+                        cycle: 0.0,
+                        id: 0,
+                        flags: 0,
+                        name: "AE_NPC_MUZZLEFLASH".into(),
+                        options: "SHOTGUN 1".into(),
+                    },
+                    ClipEvent {
+                        cycle: 0.5,
+                        id: crate::shells::EVENT_EJECT_BRASS,
+                        flags: 0,
+                        name: String::new(),
+                        options: "2".into(),
+                    },
+                ],
+                fps: 30.0,
+                looping: false,
+                frames: vec![vec![]; 13],
+                layer: ClipLayer::default(),
+            },
+        );
+        world
+            .rigs
+            .insert("models/weapons/w_shotgun.mdl#0".into(), rig.clone());
+
+        let mut rt = AiRuntime::new(&world, None);
+        let mut def = crate::npc_weapons::builtin("weapon_shotgun").expect("shotgun builtin");
+        def.world_model = "models/weapons/w_shotgun.mdl".into();
+        rt.weapon_defs.insert("weapon_shotgun".into(), def.clone());
+        let mut weapon = crate::npc_weapons::NpcWeapon::equip(&def);
+        weapon.set_activity(&rig, "ACT_RANGE_ATTACK_SHOTGUN", 0.4, 1.0);
+        let actor = rt.actors.get_mut(&0).expect("combine actor");
+        actor.weapon = Some(weapon);
+        actor.move_fire = 1;
+
+        let mut out = Vec::new();
+        rt.weapon_events(0, &world, 1.25, &mut out);
+        assert_eq!(
+            out,
+            vec![(String::new(), crate::npc_weapons::EVENT_WEAPON_SHOTGUN_FIRE)]
+        );
+        assert_eq!(rt.muzzle_flashes, vec![(0, "SHOTGUN 1".to_string())]);
+        assert_eq!(
+            rt.shell_ejects,
+            vec![
+                (0, crate::shells::ShellKind::Shotgun),
+                (0, crate::shells::ShellKind::Shotgun),
+            ]
+        );
     }
 }
