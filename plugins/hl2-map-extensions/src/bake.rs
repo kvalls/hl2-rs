@@ -276,8 +276,10 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
-            if !matches!(e.class(), "prop_dynamic" | "prop_dynamic_override")
-                || e.get("parentname").is_some()
+            if !matches!(
+                e.class(),
+                "prop_dynamic" | "prop_dynamic_override" | crate::format::MODEL_DOOR
+            ) || e.get("parentname").is_some()
                 || e.get("lightingorigin").is_some()
             {
                 return None;
@@ -375,6 +377,23 @@ impl Gather<'_> {
         from: (&[Vec3], &Solved),
         numbers: &mut Numbers,
     ) -> Option<ModelAmbient> {
+        if e.class() == crate::format::MODEL_DOOR {
+            // The hinge can be inside the jamb. Each direction of the ambient
+            // cube samples the side facing it, just clear of the panel.
+            let (panel, yaw) = scene::panel(e)?;
+            let rotation = glam::Quat::from_rotation_z(yaw.to_radians());
+            let centre = e.origin() + rotation * ((panel.min + panel.max) * 0.5);
+            let half = (panel.max - panel.min) * 0.5;
+            let across = if half.x <= half.y { Vec3::X } else { Vec3::Y };
+            let offset = rotation * across * (half.dot(across) + 0.5);
+            let side = |axis: Vec3| centre + offset * axis.dot(offset).signum();
+            let (cube, layers) = self.cube(side, from);
+            return Some(ModelAmbient {
+                cube,
+                styles: layers::of_cube(&layers, numbers),
+                ..Default::default()
+            });
+        }
         let number = |key| {
             e.get(key)
                 .and_then(|v| v.parse::<f32>().ok())
@@ -456,11 +475,7 @@ impl Gather<'_> {
     /// A fixture pivot can sit on a wall or the floor. Sample just clear of
     /// that surface, using the same shadow and bounce paths as the room. The layers of light
     /// through doors are by the sides of the cube.
-    fn ambient(
-        &self,
-        origin: Vec3,
-        (plain, solved): (&[Vec3], &Solved),
-    ) -> Option<([Vec3; 6], [Parts; 6])> {
+    fn ambient(&self, origin: Vec3, from: (&[Vec3], &Solved)) -> Option<([Vec3; 6], [Parts; 6])> {
         let mut point = origin;
         for axis in CUBE_AXES {
             if self.scene.buried(origin + axis) {
@@ -470,16 +485,24 @@ impl Gather<'_> {
         if self.scene.buried(point) {
             return None;
         }
+        Some(self.cube(|_| point, from))
+    }
+
+    fn cube(
+        &self,
+        point: impl Fn(Vec3) -> Vec3,
+        (plain, solved): (&[Vec3], &Solved),
+    ) -> ([Vec3; 6], [Parts; 6]) {
         let mut layers: [Parts; 6] = Default::default();
         let mut cube = [Vec3::ZERO; 6];
         for ((axis, cube), layers) in CUBE_AXES.into_iter().zip(&mut cube).zip(&mut layers) {
             let normals = [axis; 4];
-            let lit = self.gather(&[point], &normals);
+            let lit = self.gather(&[point(axis)], &normals);
             let light = self.finish(&lit, &normals, plain);
             *layers = self.through(&lit, &normals, solved, &light);
             *cube = light[0];
         }
-        Some((cube, layers))
+        (cube, layers)
     }
 
     /// The light of a texel with these points.

@@ -43,7 +43,7 @@ One owner each, so that no two tasks solve the same thing:
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | none | L | open |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
-| 20 | Light that follows doors | 8 | L | open for model doors, characters and loose props |
+| 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
 Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
@@ -273,7 +273,7 @@ Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for t
 - **First, as a trial:** two rooms, one lamp and one door. Record the bake time, the memory, and the time of the frames while the door moves. Go on only if a moving door causes no visible hitch.
 - **Done when:** behind a closed door the room equals a bake without that lamp, and with the door open one without the door; two lamps and two doors in any state equal a full bake of that state, but for light through both doors; a character in the doorway follows the walls; it holds live, after a load and after a saved game; the numbers of the trial are recorded for the station.
 
-**Status (2026-12-22).** Opaque brush doors change the light on walls, floors, the map's own faces and fixed props. Model doors such as `door.plain` and brush doors with panes leave the bake unchanged as they move.
+**Status (2026-12-22).** Opaque brush and model doors (`door.plain`) change the light on walls, floors, the map’s own faces and fixed props. Glazed doors such as `door.frosted` leave the bake unchanged as they move.
 
 - See the door section under "Light" in [DESIGN.md](DESIGN.md) and the two-room and station trials in [performance.md](performance.md), "Light that follows doors".
 - **Characters, for the owner:** they and loose props read the light samples of the compiled map. An added room has none, so there they do not match the walls even without a door. They would need samples of the extension's own, which is a new core contract.

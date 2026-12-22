@@ -263,6 +263,8 @@ pub struct GlassKit {
     pub keyvalues: BTreeMap<String, String>,
 }
 
+pub(crate) const MODEL_DOOR: &str = "prop_door_rotating";
+
 /// An entity template. `offset` places its origin in the opening's frame: along the opening
 /// from its first edge, up from the sill, and along the outward normal from the middle of the
 /// cut depth. The template's local +y runs along the opening, as a door leaf from its hinge.
@@ -278,6 +280,33 @@ pub struct EntityKit {
     /// Degrees added to the yaw that turns the template's local +y along the opening.
     #[serde(default)]
     pub yaw: f32,
+    /// Optional local bounds of an opaque model door in its closed pose, used only to block baked
+    /// light. Omit for glazed doors.
+    #[serde(default)]
+    pub closed_bounds: Option<[[f32; 3]; 2]>,
+}
+
+impl EntityKit {
+    pub(crate) fn check_closed_bounds(&self) -> Result<(), String> {
+        let Some(bounds) = self.closed_bounds else {
+            return Ok(());
+        };
+        if self.classname != MODEL_DOOR
+            || self
+                .keyvalues
+                .get("model")
+                .is_none_or(|m| m.trim().is_empty())
+        {
+            return Err(format!("closed_bounds needs a {MODEL_DOOR} with a model"));
+        }
+        let bounds = Aabb::from_bounds(bounds);
+        if !bounds.min.is_finite() || !bounds.max.is_finite() || bounds.is_empty() {
+            return Err(
+                "closed_bounds needs finite corners with min below max on each axis".into(),
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

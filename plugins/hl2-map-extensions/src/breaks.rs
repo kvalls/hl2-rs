@@ -132,8 +132,7 @@ pub(crate) fn bounds(entity: &Entity, models: &dyn ModelShapes) -> Option<Aabb> 
     let turn = Mat3::from_rotation_z(turn.y)
         * Mat3::from_rotation_y(turn.x)
         * Mat3::from_rotation_x(turn.z);
-    let scale = entity.get("modelscale").and_then(|s| s.parse().ok());
-    let scale = scale.filter(|s: &f32| *s > 0.).unwrap_or(1.);
+    let scale = crate::placed::model_scale(entity);
     let pieces = models.pieces(&model.to_ascii_lowercase());
     let corners = pieces.iter().flat_map(|piece| &piece.vertices);
     let corners = corners.map(|p| origin + turn * (*p * scale));

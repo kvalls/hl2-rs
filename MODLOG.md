@@ -1,5 +1,41 @@
 # MODLOG
 
+## 2026-12-22 — Opaque model doors and two-sided panel lighting
+
+- Agent/model — Codex, GPT-6 family (exact model id not recorded).
+  OpenCode (`opencode/deepseek-v4.1-flash-free`) drafted the descriptor
+  field, validation, shared classname and placement. Codex revised the
+  helpers and implemented the bake, model lighting and tests.
+- Changed — `door.plain` now controls the same light layers as opaque brush
+  doors. Model door descriptors can supply `closed_bounds` for their idle
+  panel. Glazed doors such as `door.frosted` stay out of the bake.
+- Why — Task 20. The installed collision extends along X and the closed
+  panel along Y. A shadow from the collision would cross the opening at
+  the wrong angle. The first packaged check blocked the lamp but left
+  the panel glowing. Taking light from both sides of the closed panel
+  corrected the model's own shading.
+- Tested how — macOS, Apple M1 Pro. Measured the installed idle panel,
+  compared a 37-degree building against full bakes with and without a
+  solid slab, and checked all 16 combinations of two doors and two
+  circuits with both brush and mixed leaves. Checked a two-room scene
+  from each side of the door in the packaged game. The first standalone
+  Clippy run flagged a test assertion, now fixed.
+- Result — 3,078 workspace tests and 181 Python tests passed, along with
+  the installed door check, plugin selections, strict Clippy, formatting,
+  architecture and isolation. Light persisted through a reload and a
+  brush edit, went dark on closing and returned on destruction. The
+  first view hid most of the floor behind a couch. From beside it the
+  patch of light matched an empty opening of the same size. On Apple
+  M1 Pro, macOS Metal, two 2,400-frame runs at 1280×720 averaged 3.83 ms
+  still and 3.84 ms moving. The light styles stage ran only during motion
+  (0.041 ms mean, 0.051 ms p95, 0.070 ms max). One run per state with
+  changing host load cannot establish a whole-frame cost.
+- Still broken or not tested — Light samples stay at the doorway while
+  the door turns. Circuit lamps can still illuminate models through walls.
+  Windows, interactive play and saved games **not tested**.
+- Next — Task 20 still needs light samples for characters and loose props
+  in added rooms. Circuit bounce remains an owner decision under D3.
+
 ## 2026-12-22 — Light that follows doors
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`),

@@ -224,6 +224,26 @@ fn idle_bounds(vfs: &source_assets::vpk::Vfs, model: &str) -> Aabb {
     })
 }
 
+#[test]
+fn closed_bounds_need_a_model_door_and_a_solid_box() {
+    let mut kit = serde_json::json!({
+        "kind": "entity", "id": "panel", "classname": "prop_door_rotating",
+        "closed_bounds": [[-1, -1, -54], [1, 47, 54]]
+    });
+    let rejected = |kit: &serde_json::Value| {
+        let error = Catalog::parse(&[&kit.to_string()]).expect_err("invalid door");
+        assert!(error.contains("closed_bounds"), "{error}");
+    };
+    rejected(&kit);
+    kit["keyvalues"] = serde_json::json!({"model": "models/door.mdl"});
+    Catalog::parse(&[&kit.to_string()]).unwrap();
+    kit["classname"] = "prop_dynamic".into();
+    rejected(&kit);
+    kit["classname"] = "prop_door_rotating".into();
+    kit["closed_bounds"][1][0] = (-1).into();
+    rejected(&kit);
+}
+
 /// The leaves of every built-in hinged door fill their opening side by side, edge to edge:
 /// no slit to look through around or between them.
 #[test]
@@ -238,6 +258,12 @@ fn owned_door_leaves_fill_their_openings() {
             .map(|e| {
                 let kit = catalog.entity(e).unwrap();
                 let b = idle_bounds(&vfs, &kit.keyvalues["model"]);
+                assert_eq!(kit.closed_bounds.is_some(), id == "door.plain");
+                if let Some(bounds) = kit.closed_bounds {
+                    let shadow = Aabb::from_bounds(bounds);
+                    assert!(shadow.min.abs_diff_eq(b.min, 0.05), "{id}: {:?}", b.min);
+                    assert!(shadow.max.abs_diff_eq(b.max, 0.05), "{id}: {:?}", b.max);
+                }
                 let turn = if kit.yaw == 180. { -1. } else { 1. };
                 let (y0, y1) = (b.min.y * turn, b.max.y * turn);
                 let up = [b.min.z, b.max.z].map(|z| z + kit.offset[1]);

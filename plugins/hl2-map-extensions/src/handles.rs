@@ -2,7 +2,7 @@
 //! A fixture's +x points in from the free edge and +z out of the leaf.
 use crate::Catalog;
 use crate::contents::Contents;
-use crate::format::{Fixture, Hinge, Motion};
+use crate::format::{Fixture, Hinge, MODEL_DOOR, Motion};
 use crate::geometry::Aabb;
 use crate::layout::WallOpening;
 use crate::placed::{Frame, span};
@@ -68,8 +68,6 @@ pub struct Mount {
     angle: f32,
     sides: Sides,
 }
-
-const MODEL: &str = "prop_door_rotating";
 
 impl Handle {
     pub(crate) fn check_model(&self, ids: &[String], catalog: &Catalog) -> Result<(), String> {
@@ -189,7 +187,7 @@ fn model(
     if !ids
         .iter()
         .filter_map(|id| catalog.entity(id))
-        .any(|k| k.classname == MODEL)
+        .any(|k| k.classname == MODEL_DOOR)
     {
         return Err("handle needs a moving leaf or a model door".into());
     }
@@ -208,7 +206,7 @@ fn model(
 impl Hardware {
     pub(crate) fn select(&self, door: &mut Entity) {
         if let Self::Model(value) = self
-            && door.class() == MODEL
+            && door.class() == MODEL_DOOR
         {
             door.properties
                 .retain(|(k, _)| !k.eq_ignore_ascii_case("hardware"));

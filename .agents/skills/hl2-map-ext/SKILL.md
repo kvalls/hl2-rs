@@ -57,7 +57,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | stairs or a ladder inside | `links` of the lower room |
 | a lamp | `fixtures` of a wall or ceiling |
 | lamps that switch | `"circuits": { "hall": { "on": true } }` beside `buildings`, `"circuit": "hall"` on each lamp; try `--do "ent_fire hall_off Trigger"` (then `hall_on`) |
-| a door that keeps light out | Use a brush door without `windows`. Model doors leave the bake unchanged. Compare both states with `--do "ent_fire <door> Open"` |
+| a door that keeps light out | Use `door.plain` or a brush door without `windows`. Glazed doors such as `door.frosted` leave the bake unchanged. Compare both states with `--do "ent_fire <door> Open"` |
 | a lamp that breaks | `"health": 5` on it; `map_ext reload` mends it |
 | a material all over the map, how strongly materials reflect | `materials`, `reflections` beside `buildings` |
 | another look of the map | `"styles": [{ "style": "night", "materials": {}, "reflections": {} }]` beside `buildings`; it may add buildings too; check it with `--style night` |

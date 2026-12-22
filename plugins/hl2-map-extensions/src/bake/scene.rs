@@ -407,7 +407,11 @@ impl<'a> Scene<'a> {
                 },
             };
             let corners = at.map(|v| v.position);
-            let on = |(_, _, b): &&(u16, Solid, Aabb)| {
+            let on = |(_, solid, b): &&(u16, Solid, Aabb)| {
+                // Model leaves have no lightmapped faces of their own.
+                if solid.prop {
+                    return false;
+                }
                 let b = b.expanded(0.2);
                 corners
                     .iter()
@@ -729,10 +733,34 @@ impl Changed {
     }
 }
 
-/// The brushes of an entity that casts shadows, where it stands.
+/// A model door's idle panel, in the same frame as the drawn model. The collision
+/// file can describe its bind pose instead, pointing across the doorway.
+pub(super) fn panel(entity: &Entity) -> Option<(Aabb, f32)> {
+    let vector = |key| modkit_core::parse_vec3(entity.get(key)?);
+    let scale = crate::placed::model_scale(entity);
+    let panel = Aabb {
+        min: vector(crate::placed::CLOSED_MINS)? * scale,
+        max: vector(crate::placed::CLOSED_MAXS)? * scale,
+    };
+    Some((panel, vector("angles")?.y))
+}
+
+fn closed_panel(entity: &Entity) -> Option<(Solid, Aabb)> {
+    let (panel, yaw) = panel(entity)?;
+    let mut brush = panel.brush(hl2_map_edit::brush::SOLID);
+    crate::angled::Pose::new([0., 0., yaw]).solid(&mut brush);
+    let (mut solid, bounds) = Solid::new(&brush, &[], entity.origin())?;
+    solid.prop = true;
+    Some((solid, bounds))
+}
+
+/// The closed panel or brushes of an entity that casts shadows, where it stands.
 fn casters(world: &World, entity: &Entity) -> Vec<(Solid, Aabb)> {
     if entity.get(CASTS).is_none_or(|on| on.trim() == "0") {
         return Vec::new();
+    }
+    if entity.class() == crate::format::MODEL_DOOR {
+        return closed_panel(entity).into_iter().collect();
     }
     let id = entity.get("model").and_then(|m| m.strip_prefix('*'));
     let id = id.and_then(|id| id.parse::<usize>().ok());

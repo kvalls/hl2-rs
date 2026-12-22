@@ -1,19 +1,27 @@
 # STATUS
 
-Light that follows doors (2026-12-22). Opaque brush doors added by a map
-extension block lamp, sun, sky and steady bounced light when closed.
+Light that follows doors (2026-12-22). Opaque brush and model doors added
+by a map extension block lamp, sun, sky and steady bounced light when closed.
 Opening them lights the room and its fixed props. In the packaged macOS
 game on `d1_trainstation_02` run `map_ext reload`, then
 `ent_fire square_door_0 Open` and `ent_fire square_door_0 Close`.
-`map_ext status` counts the layers. Task 20 remains open for model doors,
-characters and loose props. Doors with panes keep their original bake.
+`map_ext status` counts the layers. Task 20 remains open for characters
+and loose props. Doors with panes keep their original bake.
 Windows, interactive play and saved games **not tested**.
+
+For a model door use `door.plain` between two rooms with a ceiling lamp
+in just one. The first capture had a brightly lit door in a dark room.
+Sampling the light on either side of the closed panel fixed it. In the
+packaged macOS game the model and room now darken on closing while the
+other side stays lit. The two-room test used one layer on 11 faces (0.1 MB).
+Run `cargo test --locked -p hl2-map-extensions owned_door_leaves -- --ignored`
+to verify the closed bounds against the installed model's idle pose.
 
 The first validation lost single-door light on existing faces, including
 the ground and a room after a wall edit. Keeping both single-door and
 paired paths fixed both failures. Reproduce with
-`cargo test --locked --workspace --lib bake::tests::door` (six pass).
-On macOS, `cargo test --locked -p hl2-map-extensions` passed 234 tests
+`cargo test --locked --workspace --lib bake::tests::door` (eight pass).
+On the earlier brush door build, `cargo test --locked -p hl2-map-extensions` passed 234 tests
 and `cargo test --locked -p hl2-map-extensions -- --ignored` passed ten
 installed-file tests. The packaged station reported three layers on 101
 faces (0.9 MB). A two-room test retained its light through a live brush

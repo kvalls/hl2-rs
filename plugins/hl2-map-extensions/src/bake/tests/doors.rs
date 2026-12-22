@@ -59,6 +59,9 @@ pub(super) fn baked(world: &World, state: Option<&[&str]>) -> World {
                 set(e, crate::bake::CASTS);
                 continue;
             }
+            if e.class() == crate::format::MODEL_DOOR {
+                continue;
+            }
             let model = e.get("model").unwrap()[1..].parse::<usize>().unwrap();
             leaves.push(Leaf {
                 model: world
@@ -135,7 +138,11 @@ fn state(world: &World, open: &[&str], dark: &[u16]) -> Vec<Vec<Vec3>> {
         }
         light
     });
-    let props = world.model_ambient.values();
+    // Full reference bakes may have a slab or an empty doorway in place
+    // of the model. Compare the fixed props common to both worlds.
+    let props = world.model_ambient.iter().filter_map(|(&id, light)| {
+        (world.entities[id].class() != crate::format::MODEL_DOOR).then_some(light)
+    });
     let props = props.map(|light| light.shown(&share).to_vec());
     faces.chain(props).collect()
 }
@@ -167,16 +174,93 @@ fn a_door_open_or_closed_is_as_a_bake_without_or_with_it() {
 }
 
 #[test]
+fn a_model_door_shades_the_rotated_opening_like_a_closed_panel() {
+    let lamp = json!([{ "fixture": "lamp.ceiling.dome" }]);
+    let mut file = rooms(&[lamp, json!([])], json!({}));
+    let building = &mut file["buildings"][0];
+    building["pose"] = json!([512, -128, 37]);
+    building["storeys"][0]["rooms"][0]["wall_max_x"]["openings"][0]["opening"] =
+        json!("door.plain");
+    let world = built(&file);
+    assert_eq!(doors(&world), ["b_door_0_0"]);
+    let door = "b_door_0_0";
+    let id = world
+        .entities
+        .iter()
+        .position(|e| circuits::door(e) == Some(door))
+        .unwrap();
+    let panel = &world.model_ambient[&id];
+    let [east, west, north, south, ..] = panel.shown(layer_share(&world, &[], &[]));
+    assert!(
+        east.max_element() < 0.01 && north.max_element() < 0.01,
+        "{east} {north}"
+    );
+    assert!(
+        west.max_element() > 0.1 && south.max_element() > 0.1,
+        "{west} {south}"
+    );
+    let shut = state(&world, &[], &[]);
+    let open = state(&world, &[door], &[]);
+    assert!(apart(&open, &shut).0 > 0.1);
+
+    // Reference bakes have no door entity. Close the actual opening with a solid
+    // slab independently of the door's origin, model bounds and lighting keys.
+    let mut reference = world;
+    reference.entities.retain(|e| circuits::door(e).is_none());
+    let mut wall = Aabb {
+        min: Vec3::new(259., 104., 0.),
+        max: Vec3::new(261., 152., 108.),
+    }
+    .brush(1);
+    crate::angled::Pose::new([512., -128., 37.]).solid(&mut wall);
+    let compare = |reference: &World, expected: Vec<Vec<Vec3>>| {
+        let full = baked(reference, Some(&[]));
+        let (most, mean) = apart(&expected, &state(&full, &[], &[]));
+        assert!(most < 0.03 && mean < 0.003, "{most} {mean}");
+    };
+    compare(&reference, open);
+    reference.brushes.push(wall);
+    compare(&reference, shut);
+}
+
+#[test]
+fn glazed_model_doors_leave_the_light_unchanged() {
+    let lamp = json!([{ "fixture": "lamp.ceiling.dome" }]);
+    let mut file = rooms(&[lamp, json!([])], json!({}));
+    let room = &mut file["buildings"][0]["storeys"][0]["rooms"][0];
+    room["wall_max_x"]["openings"][0]["opening"] = json!("door.frosted");
+    let world = built(&file);
+    let leaves = world
+        .entities
+        .iter()
+        .filter(|e| e.class() == crate::format::MODEL_DOOR);
+    assert_eq!(leaves.count(), 2);
+    assert!(doors(&world).is_empty());
+    assert!(
+        world
+            .entities
+            .iter()
+            .all(|e| circuits::passage(e).is_none())
+    );
+}
+
+#[test]
 fn two_doors_and_two_circuits_in_any_state_are_as_a_bake_of_it() {
     let lamp = |circuit: &str| json!([{ "fixture": "lamp.ceiling.dome", "circuit": circuit }]);
     let steady = json!([{ "fixture": "lamp.ceiling.dome" }]);
-    let rooms = rooms(&[lamp("a"), lamp("b"), steady], json!({ "a": {}, "b": {} }));
-    let plain = built(&rooms);
-    let names = doors(&plain);
+    let mut file = rooms(&[lamp("a"), lamp("b"), steady], json!({ "a": {}, "b": {} }));
+    compare_circuits(&built(&file));
+    let room = &mut file["buildings"][0]["storeys"][0]["rooms"][0];
+    room["wall_max_x"]["openings"][0]["opening"] = json!("door.plain");
+    compare_circuits(&built(&file));
+}
+
+fn compare_circuits(plain: &World) {
+    let names = doors(plain);
     let [a, b] = [names[0].as_str(), names[1].as_str()];
-    let world = baked(&plain, None);
+    let world = baked(plain, None);
     for open in [&[][..], &[a], &[b], &[a, b]] {
-        let full = baked(&plain, Some(open));
+        let full = baked(plain, Some(open));
         for dark in [&[][..], &[64], &[65], &[64, 65]] {
             let (most, mean) = apart(&state(&world, open, dark), &state(&full, &[], dark));
             assert!(

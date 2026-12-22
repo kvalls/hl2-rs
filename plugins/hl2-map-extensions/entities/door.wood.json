@@ -2,6 +2,7 @@
   "id": "door.wood",
   "kind": "entity",
   "classname": "prop_door_rotating",
+  "closed_bounds": [[-1, -1, -54], [1, 47, 54]],
   "keyvalues": {
     "model": "models/props_c17/door01_left.mdl",
     "skin": "0",

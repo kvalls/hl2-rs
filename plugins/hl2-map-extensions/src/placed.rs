@@ -2,7 +2,9 @@
 //! breakable glass panes built as brush models of their own, and moving leaves (`leaf`).
 
 use crate::Catalog;
+use crate::bake::CASTS;
 use crate::bars::{self, Bars, centre};
+use crate::circuits::{SHUTS, name_door};
 use crate::contents::Glazed;
 use crate::format::{EntityKit, GlassKit};
 use crate::geometry::{Aabb, Facing, Rect, polygon_brush};
@@ -14,6 +16,8 @@ use modkit_core::{Brush, BrushModel, Entity, Surface, Vertex, World};
 use std::collections::BTreeMap;
 
 pub(crate) const WINDOW: u32 = 2;
+pub(crate) const CLOSED_MINS: &str = "_closed_mins";
+pub(crate) const CLOSED_MAXS: &str = "_closed_maxs";
 
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
 pub(crate) struct Frame {
@@ -92,13 +96,26 @@ pub(crate) fn place_opening(
     leaves: &mut Vec<Leaf>,
 ) -> usize {
     let opening = &slot.opening;
-    let mut placed = 0;
+    let first = world.entities.len();
+    let mut bounded = false;
     for kit in opening.entities.iter().filter_map(|e| catalog.entity(e)) {
         let origin = frame.point(slot, kit.offset);
         let mut placed_entity = entity(kit, name, origin, frame.yaw() + kit.yaw);
         opening.hardware.select(&mut placed_entity);
+        if let Some([min, max]) = kit.closed_bounds {
+            placed_entity.properties.extend([
+                (SHUTS.to_owned(), "1".to_owned()),
+                (CASTS.to_owned(), "1".to_owned()),
+                (CLOSED_MINS.to_owned(), coordinates(min)),
+                (CLOSED_MAXS.to_owned(), coordinates(max)),
+            ]);
+            bounded = true;
+        }
         world.entities.push(placed_entity);
-        placed += 1;
+    }
+    let placed = world.entities.len() - first;
+    if bounded {
+        name_door(&mut world.entities, first, name);
     }
     let before = leaves.len();
     if !opening.panes.is_empty() {
@@ -175,14 +192,20 @@ pub(crate) fn named<'a>(
     })
 }
 
+fn coordinates([x, y, z]: [f32; 3]) -> String {
+    format!("{x} {y} {z}")
+}
+
+pub(crate) fn model_scale(entity: &Entity) -> f32 {
+    let scale = entity.get("modelscale").and_then(|s| s.parse::<f32>().ok());
+    scale.filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.)
+}
+
 pub(crate) fn entity(kit: &EntityKit, name: &str, origin: Vec3, yaw: f32) -> Entity {
     let mut properties = vec![
         ("classname".to_owned(), kit.classname.clone()),
         ("targetname".to_owned(), name.to_owned()),
-        (
-            "origin".to_owned(),
-            format!("{} {} {}", origin.x, origin.y, origin.z),
-        ),
+        ("origin".to_owned(), coordinates(origin.to_array())),
         ("angles".to_owned(), format!("0 {} 0", yaw.rem_euclid(360.))),
     ];
     properties.extend(kit.keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -339,10 +362,7 @@ pub(crate) fn spawn_model(
         ("classname".to_owned(), classname.to_owned()),
         ("targetname".to_owned(), name.to_owned()),
         ("model".to_owned(), format!("*{id}")),
-        (
-            "origin".to_owned(),
-            format!("{} {} {}", origin.x, origin.y, origin.z),
-        ),
+        ("origin".to_owned(), coordinates(origin.to_array())),
     ];
     properties.extend(keyvalues.iter().map(|(k, v)| (k.clone(), v.clone())));
     world.entities.push(Entity { properties });

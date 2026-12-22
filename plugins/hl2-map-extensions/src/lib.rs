@@ -193,7 +193,8 @@ impl Catalog {
                 glass.try_for_each(|id| known(self.glass(id).is_some(), "glass", id))
             }
             Descriptor::Window(w) => w.check(self),
-            Descriptor::Panel(_) | Descriptor::Entity(_) | Descriptor::Glass(_) => Ok(()),
+            Descriptor::Entity(e) => e.check_closed_bounds(),
+            Descriptor::Panel(_) | Descriptor::Glass(_) => Ok(()),
         }
     }
     /// Refuses a panel whose look is see-through where it covers a wall of the map or a room,
