@@ -2,6 +2,7 @@
 //! comes straight from its lamps, as the map's compiler keeps it. No bounced light, no light of
 //! models.
 
+use super::doors::{Numbers, Open};
 use super::lights::Light;
 use super::page::{Normals, Texel};
 use super::relight::Changed;
@@ -10,6 +11,7 @@ use crate::circuits::FIRST_STYLE;
 use crate::geometry::Aabb;
 use glam::Vec3;
 use modkit_core::{StyleSamples, StyledLightmap};
+use std::collections::BTreeSet;
 
 /// A face whose layer is nowhere brighter than this has none.
 const SHOWS: f32 = 0.004;
@@ -21,22 +23,35 @@ pub(super) struct Layer {
     pub(super) light: Vec<Texel>,
 }
 
-/// What a texel gets of each style that reaches it.
-pub(super) type Parts = Vec<(u16, Texel)>;
+/// What a layer has: the light of a style (0: of all that burns steadily) that comes with these
+/// doors open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Key {
+    pub(super) of: u16,
+    pub(super) open: Open,
+}
+
+/// What a texel gets of each layer that reaches it.
+pub(super) type Parts = Vec<(Key, Texel)>;
 
 impl Gather<'_> {
     /// The switched light at a texel's points.
     pub(super) fn switched(&self, points: &[Vec3], normals: &Normals) -> Parts {
         let mut parts = Parts::new();
         for light in &self.switched {
-            let arrives = shine(light, &self.scene, points, normals);
-            if arrives[0] == Vec3::ZERO {
-                continue;
-            }
-            // The lights are in the order of their styles.
-            match parts.last_mut().filter(|(style, _)| *style == light.style) {
-                Some((_, sum)) => sum.iter_mut().zip(arrives).for_each(|(sum, l)| *sum += l),
-                None => parts.push((light.style, arrives)),
+            let (shut, through) = shine(light, &self.scene, points, normals);
+            for (open, arrives) in [(Open::NO, shut)].into_iter().chain(through) {
+                if arrives[0] == Vec3::ZERO {
+                    continue;
+                }
+                let key = Key {
+                    of: light.style,
+                    open,
+                };
+                match parts.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, sum)) => sum.iter_mut().zip(arrives).for_each(|(sum, l)| *sum += l),
+                    None => parts.push((key, arrives)),
+                }
             }
         }
         parts
@@ -51,24 +66,26 @@ impl Gather<'_> {
 pub(super) fn gathered<'a>(
     texels: impl Iterator<Item = Option<&'a Parts>> + Clone,
     size: (usize, usize),
+    numbers: &mut Numbers,
 ) -> Vec<Layer> {
     let mut layers = Vec::<Layer>::new();
     for (n, parts) in texels.clone().enumerate() {
-        for (style, light) in parts.into_iter().flatten() {
-            let known = layers.iter().position(|l| l.style == *style);
+        for (key, light) in parts.into_iter().flatten() {
+            let style = numbers.style(*key);
+            let known = layers.iter().position(|l| l.style == style);
             let layer = known.unwrap_or_else(|| {
                 let light = vec![Texel::default(); size.0 * size.1];
-                layers.push(Layer {
-                    style: *style,
-                    light,
-                });
+                layers.push(Layer { style, light });
                 layers.len() - 1
             });
             layers[layer].light[n] = *light;
         }
     }
-    let shows = |t: &Texel| t[0].max_element() > SHOWS;
-    layers.retain(|layer| layer.light.iter().any(shows));
+    layers.retain(|layer| {
+        let enough = numbers.enough(layer.style).unwrap_or(SHOWS);
+        let shows = |t: &Texel| t[0].abs().max_element() > enough;
+        layer.light.iter().any(shows)
+    });
     layers.sort_by_key(|layer| layer.style);
     if !layers.is_empty() {
         let hidden: Vec<bool> = texels.map(|parts| parts.is_none()).collect();
@@ -156,4 +173,21 @@ pub(super) fn reach(
         };
         before && light.brightest(near) > SHOWS && (light.added || between())
     })
+}
+
+/// The layers of a cube of light by style, from those of its sides; what shows on none is left
+/// out.
+pub(super) fn of_cube(sides: &[Parts; 6], numbers: &mut Numbers) -> Vec<(u16, [Vec3; 6])> {
+    let keys: BTreeSet<Key> = sides.iter().flatten().map(|(key, _)| *key).collect();
+    let light = |key: Key| {
+        sides.each_ref().map(|parts| {
+            let own = parts.iter().find(|(k, _)| *k == key);
+            own.map_or(Vec3::ZERO, |(_, light)| light[0])
+        })
+    };
+    let all = keys.into_iter().map(|key| (key, light(key)));
+    let shows = |(_, cube): &(Key, [Vec3; 6])| cube.iter().any(|l| l.abs().max_element() > SHOWS);
+    all.filter(shows)
+        .map(|(key, cube)| (numbers.style(key), cube))
+        .collect()
 }

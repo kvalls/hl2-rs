@@ -95,7 +95,10 @@ fn with_its_circuit_off_a_room_is_lit_as_one_without_the_lamp() {
     assert_eq!(table(&dark), table(&world));
     assert!(circuits::status(&dark).is_none());
     let status = circuits::status(&world).unwrap();
-    assert!(status.contains("1 switched light layers on "), "{status}");
+    assert!(
+        status.contains("1 light layers of lamps and doors on "),
+        "{status}"
+    );
 }
 
 /// The keys of a lamp are its descriptor's unless the placed one has its own, and a lamp in no

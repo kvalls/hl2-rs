@@ -34,6 +34,8 @@ pub struct ModelLit {
     last_cell: Option<([i32; 3], bool)>,
     /// Entity lights (muzzle elights) lit this draw last time: relight once they end.
     dynamic: bool,
+    /// The baked light it had last, whose light styles may change.
+    baked: Option<[glam::Vec3; 6]>,
     /// The cubemap sample it reflects, for a material that reflects one; usize::MAX before any.
     cubemap: Option<usize>,
     /// The light cache cell that sample was chosen in: the choice holds until it leaves the cell.
@@ -57,6 +59,7 @@ impl ModelLit {
             last_seen: None,
             last_cell: None,
             dynamic: false,
+            baked: None,
             cubemap: None,
             cell: None,
             illumination: None,
@@ -460,12 +463,14 @@ fn present_draw_lighting(
     let ambient = lit
         .entity
         .and_then(|id| ctx.game.world.model_ambient.get(&id));
+    let baked = ambient.map(|bake| bake.shown(|s| ctx.game.scene.lightstyles.value(s)));
+    let same_baked = std::mem::replace(&mut lit.baked, baked) == baked;
     let lights = ambient.map_or(ctx.elights, |_| &ctx.elights[..ctx.unbaked]);
     let lit_dynamic = lights
         .iter()
         .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
     let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
-    let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4;
+    let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4 && same_baked;
     if lit.entity.is_some() && same_light {
         let cached_origin = lit.last.map_or(origin, |(p, _)| p);
         finish_skipped_draw(
@@ -483,6 +488,7 @@ fn present_draw_lighting(
     if lit.entity.is_some()
         && !lit_dynamic
         && !lit.dynamic
+        && same_baked
         && reaches_center
         && lit.last_cell == Some((cell, lit.half_lambert))
     {
@@ -617,7 +623,7 @@ fn compute_draw_uniform(
         return uniform;
     }
     let state = if let Some(bake) = ambient {
-        cache.scratch.ambient = bake.cube;
+        cache.scratch.ambient = lit.baked.unwrap_or(bake.cube);
         cache.scratch.lights.clear();
         cache.scratch.sources.clear();
         cache.scratch.importance.clear();

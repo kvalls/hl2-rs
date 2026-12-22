@@ -1,3 +1,5 @@
+mod door_edits;
+mod doors;
 mod switched;
 
 use super::page::sample;
@@ -274,7 +276,7 @@ fn lamp(at: [f32; 3]) -> Entity {
 }
 
 #[test]
-fn only_added_lamps_shine_and_an_entity_that_casts_shadows_stops_them() {
+fn a_lamp_the_map_switches_does_not_shine_and_an_entity_that_casts_shadows_stops_them() {
     let mut world = World::default();
     solid(
         &mut world,
@@ -283,7 +285,9 @@ fn only_added_lamps_shine_and_an_entity_that_casts_shadows_stops_them() {
         "a/floor",
     );
     floor(&mut world, 0., 128.);
-    world.entities = vec![lamp([0., 0., 8.]), lamp([0., 0., 128.])];
+    let mut own = lamp([0., 0., 8.]);
+    own.properties.push(("style".to_owned(), "32".to_owned()));
+    world.entities = vec![own, lamp([0., 0., 128.])];
     let before = world.clone();
     added(&mut world, 0, 1);
     let under = at(&world, &world.surfaces[0], Vec2::ZERO)[0];
@@ -381,7 +385,7 @@ fn changed(
 ) -> (Vec<f32>, usize) {
     let before = Before::new(world, true);
     change(world);
-    let moved = light(world, &models(), (&before, &Cache::default(), 0));
+    let (moved, _) = light(world, &models(), (&before, &Cache::default(), 0));
     let faces = moved.len();
     world.surfaces.extend(moved);
     let ground = world.surfaces.iter().rfind(|s| !s.indices.is_empty());

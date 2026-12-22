@@ -14,6 +14,11 @@ pub(crate) const FIRST_STYLE: u16 = 64;
 /// The circuit an entity belongs to.
 pub(crate) const KEY: &str = "_circuit";
 
+/// Of the leaf of a door that lets no light through when it is closed.
+pub(crate) const SHUTS: &str = "_shuts_light";
+const PASSES: &str = "_passes";
+const OF: &str = "_of_style";
+
 /// The lamp an entity belongs to, of one that breaks. Such a lamp has a layer of its own, so that
 /// the others of its circuit stay lit without it.
 pub(crate) const LAMP: &str = "_lamp";
@@ -93,8 +98,7 @@ pub(crate) fn wire(
     from: usize,
 ) -> Vec<String> {
     let mut clashes = Vec::new();
-    let taken = world.entities[..from].iter().filter_map(style);
-    let first = taken.max().map_or(FIRST_STYLE, |last| last + 1);
+    let first = next_style(&world.entities[..from]);
     let mut next = first + circuits.len() as u16;
     let mut layer = |entity: &Entity, shared: u16| match entity.get(LAMP) {
         Some(_) if entity.class() == "light" => {
@@ -146,6 +150,55 @@ pub(crate) fn wire(
 pub(crate) fn style(entity: &Entity) -> Option<u16> {
     let style = entity.get("style").filter(|_| entity.class() == "light")?;
     style.trim().parse().ok().filter(|s| *s >= FIRST_STYLE)
+}
+
+/// The first style that none of them has.
+pub(crate) fn next_style(entities: &[Entity]) -> u16 {
+    let taken = entities.iter().filter_map(style);
+    taken.max().map_or(FIRST_STYLE, |last| last + 1)
+}
+
+/// The name of a door that lets no light through when it is closed, by its leaf: for its light
+/// alone, as two buildings may give theirs the same `targetname`.
+pub(crate) fn door(entity: &Entity) -> Option<&str> {
+    entity.get(SHUTS)
+}
+
+/// Gives the door whose leaves are the entities from `from` on a name no other door has.
+pub(crate) fn name_door(entities: &mut [Entity], from: usize, name: &str) {
+    let taken = |own: &str| entities[..from].iter().any(|e| door(e) == Some(own));
+    let more = (2..).map(|n| format!("{name}#{n}"));
+    let own = std::iter::once(name.to_owned()).chain(more);
+    let own = own.into_iter().find(|own| !taken(own)).unwrap_or_default();
+    for entity in &mut entities[from..] {
+        let keys = entity.properties.iter_mut().filter(|(k, _)| k == SHUTS);
+        keys.for_each(|(_, value)| value.clone_from(&own));
+    }
+}
+
+/// The entity of a layer with the light that comes through open doors: a light of its style that
+/// shines only as they open. `of` is the style of the lamps it comes from, 0 of steady light.
+pub(crate) fn passes(doors: &[&str], of: u16, style: u16) -> Entity {
+    let own = [
+        ("classname", "light".to_owned()),
+        ("targetname", format!("passes_{style}_{}", doors[0])),
+        ("style", style.to_string()),
+        ("spawnflags", "1".to_owned()),
+        (OF, of.to_string()),
+    ];
+    let doors = doors.iter().map(|door| (PASSES, (*door).to_owned()));
+    Entity {
+        properties: (own.into_iter().chain(doors))
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    }
+}
+
+/// The doors that light of a layer comes through, and the style it is of; see `passes`.
+pub(crate) fn passage(entity: &Entity) -> Option<(Vec<&str>, u16)> {
+    let of = entity.get(OF)?.parse().ok()?;
+    let doors = entity.properties.iter().filter(|(key, _)| key == PASSES);
+    Some((doors.map(|(_, door)| door.as_str()).collect(), of))
 }
 
 /// Gives a part the state its circuit starts in. A `light_dynamic` has none: it starts lit.
@@ -209,7 +262,7 @@ pub(crate) fn status(world: &World) -> Option<String> {
     let layers: std::collections::BTreeSet<u16> = styles.filter(|s| *s >= FIRST_STYLE).collect();
     (!layers.is_empty()).then(|| {
         format!(
-            "map_ext: {} switched light layers on {} faces, {:.1} MB",
+            "map_ext: {} light layers of lamps and doors on {} faces, {:.1} MB",
             layers.len(),
             faces.len(),
             bytes as f64 / 1e6

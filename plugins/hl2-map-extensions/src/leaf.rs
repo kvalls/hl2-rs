@@ -5,6 +5,7 @@
 use crate::Catalog;
 use crate::bake::CASTS;
 use crate::bars::Bars;
+use crate::circuits::{SHUTS, name_door};
 use crate::contents::{Contents, Glazed};
 use crate::format::{Casing, Hand, Hinge, LeafKit, Motion, Opens, Panel, Picture, Slide};
 use crate::geometry::{Aabb, Facing, Rect};
@@ -38,9 +39,22 @@ pub(crate) fn add(
     catalog: &Catalog,
     world: &mut World,
 ) -> Vec<Leaf> {
-    if !kit.paired {
-        return single(kit, slot, (frame, name), catalog, world);
-    }
+    let first = world.entities.len();
+    let leaves = match kit.paired {
+        true => pair(kit, slot, (frame, name), catalog, world),
+        false => single(kit, slot, (frame, name), catalog, world),
+    };
+    name_door(&mut world.entities, first, name);
+    leaves
+}
+
+fn pair(
+    kit: &LeafKit,
+    slot: &PlacedOpening,
+    (frame, name): (&Frame, &str),
+    catalog: &Catalog,
+    world: &mut World,
+) -> Vec<Leaf> {
     let mut half = slot.clone();
     half.opening.width *= 0.5;
     let mut leaves = Vec::with_capacity(2);
@@ -112,11 +126,14 @@ fn single(
     let (surfaces, brushes) = bars.build(&outline(size, None), &panes, true);
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
+    let mut keys = keys(kit, &slot.choices, frame);
+    let shuts = panes.is_empty();
+    keys.extend(shuts.then(|| (SHUTS.to_owned(), "1".to_owned())));
     let door = spawn_model(
         world,
         (&kit.classname, name, origin),
         (surfaces, brushes, shape),
-        &keys(kit, &slot.choices, frame),
+        &keys,
     );
     crate::handles::draw(
         slot,

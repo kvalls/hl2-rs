@@ -43,9 +43,9 @@ One owner each, so that no two tasks solve the same thing:
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | none | L | open |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
-| 20 | Light that follows doors | 8 | L | open |
+| 20 | Light that follows doors | 8 | L | open for model doors, characters and loose props |
 
-Tasks 13, 14, 16, 18, 19 and 20 can start now, in any order. 16 gives the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
+Tasks 13, 14, 16, 18 and 19 can start now, in any order. 16 gives the most for the least work: a new sky without a new light bake. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
 ### Every task
 
@@ -132,7 +132,7 @@ Tasks 13, 14, 16, 18, 19 and 20 can start now, in any order. 16 gives the most f
 - **Core:** a live swap carries light layers, renumbers their pages and composes new ones at the present values. A layer's number is a `u16`; `LightStyles` grows with the highest one in use. A named `light` that comes late is switched with its style.
 - **Plugin:** `ext/circuits.rs` has the one list of a lamp's parts and what turns each on and off (`PARTS`), the relays and the state. A switched part is named `<circuit>.<lamp>_light` and so on. `ext/bake/layers.rs` bakes the layers; how it works is in [DESIGN.md](DESIGN.md), "Light". `map_ext status` shows the layers, their faces and their memory.
 - **State:** a swap leaves a circuit as it was switched, also when the file's `on` changed. `on` counts for a new circuit and after a full load.
-- **Limits:** none of Source's (decision D6). Styles from 64 up belong to the extensions; those of the compiled map keep their numbers. The bake ignores doors, open or closed, as the map compiler does: no light bounces behind a closed door, but direct light still falls through it. 20 does both.
+- **Limits:** none of Source's (decision D6). Styles from 64 up belong to the extensions; those of the compiled map keep their numbers. Doors: see 20.
 - **What later tasks build on:** 9 gives a lamp a style of its own; 11 triggers both relays, of which only the enabled one fires; 20 multiplies `LightStyles::value`, the one number per layer.
 - Numbers are in [performance.md](performance.md), "Lamp circuits".
 
@@ -273,6 +273,32 @@ Tasks 13, 14, 16, 18, 19 and 20 can start now, in any order. 16 gives the most f
 - **First, as a trial:** two rooms, one lamp and one door. Record the bake time, the memory, and the time of the frames while the door moves. Go on only if a moving door causes no visible hitch.
 - **Done when:** behind a closed door the room equals a bake without that lamp, and with the door open one without the door; two lamps and two doors in any state equal a full bake of that state, but for light through both doors; a character in the doorway follows the walls; it holds live, after a load and after a saved game; the numbers of the trial are recorded for the station.
 
+**Status (2026-12-22).** Opaque brush doors change the light on walls, floors, the map's own faces and fixed props. Model doors such as `door.plain` and brush doors with panes leave the bake unchanged as they move.
+
+- See the door section under "Light" in [DESIGN.md](DESIGN.md) and the two-room and station trials in [performance.md](performance.md), "Light that follows doors".
+- **Characters, for the owner:** they and loose props read the light samples of the compiled map. An added room has none, so there they do not match the walls even without a door. They would need samples of the extension's own, which is a new core contract.
+- **Bounced light of circuits, for the owner (D3):** closed doors hold bounced light back now, so a circuit's lamps could bounce again, in their own layers.
+- **Not tested:** a saved game, as there is no save system yet. What a layer needs is in the map's entities and the doors' positions.
+- **Limits:** three doors in a row have no layer. In a scripted replay the light stays as at the load. A circuit's `light_dynamic` still reaches models through walls and doors.
+
+## Where map styles are going (owner's draft idea, 2026-12-22; nothing decided, no task yet)
+
+The ultimate goal of styles is time travel: one map at any time of day, in any weather and season.
+
+- **Three kinds of style, used together:**
+
+  | Kind | Values | What it changes |
+  | --- | --- | --- |
+  | Season | autumn (the installed look, the default), winter, spring, summer | foliage and ground |
+  | Weather | such as clear, cloudy | 2D sky and precipitation |
+  | Time | morning, day, evening, night | place of the sun or moon, and the 2D sky |
+
+- **Commands:** `map_ext reload summer cloudy night_moon`, `map_ext reload winter clear morning`.
+- **What fits already:** a style says only what differs from the top level (15), so several can be laid over each other.
+- **Proposed, not decided:** a `kind` on each style, so that `map_ext reload winter` changes the season alone; an entry for a combination such as `cloudy night_moon`, since weather and time both choose the sky; an order for whatever else two kinds both set.
+- **Needs first:** 16 (sky, sun disc, fog) and 17 (the light). Also missing: models swapped by style, for bare or snowy trees, and rain and snow (`func_precipitation`), which the game does not have yet.
+- **Cost:** a light bake for each pair of weather and time that is used, kept on disk (D5). A season adds one only where its materials hand on other light.
+
 ## Decisions (owner, 2026-12-22)
 
 | ID | Decision |
@@ -308,6 +334,7 @@ Tasks 13, 14, 16, 18, 19 and 20 can start now, in any order. 16 gives the most f
 | Reusable window templates | 6 |
 | Handles and knobs | 7 |
 | Custom map styles, `reload` with a style, sky setup in the default style | 15 |
+| Seasons, weather and times of day, combined | draft: "Where map styles are going" |
 | Sun position, colour, brightness and sprite | 16 (what is seen), 17 (the light) |
 | 2D skybox as a material | 16 |
 | 3D skybox customised like the map | 18 |

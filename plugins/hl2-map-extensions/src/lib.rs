@@ -30,6 +30,8 @@ mod json;
 pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
+#[cfg(any(test, feature = "bevy"))]
+mod door_light;
 #[cfg(test)]
 mod door_tests;
 #[cfg(test)]
@@ -430,6 +432,8 @@ pub(crate) struct Applied {
     problems: Vec<String>,
     /// The baked light of the map brushes that were lifted, by placed brush id.
     light: BTreeMap<u32, Vec<Lit>>,
+    /// How many pairs of doors let through only what is too little to see.
+    faint: usize,
     /// The brushes that the style in use added or changed.
     styled: BTreeSet<usize>,
 }
@@ -487,7 +491,8 @@ impl Library {
             applied.problems.extend(unguarded);
             let sides = applied.edit_brushes(file, world);
             let lent = leaf::lend(world, &leaves);
-            let moved = bake::light(world, models, (&before, bakes, made.finish()));
+            let (moved, faint) = bake::light(world, models, (&before, bakes, made.finish()));
+            applied.faint += faint;
             leaf::take_back(world, &lent);
             world.surfaces.extend(moved);
             if !before.is_same(world) {

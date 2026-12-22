@@ -319,7 +319,7 @@ fn write_styles(
             }
             let target = ((y + dy) * size + x + dx) * 4;
             for (c, light) in rgb.iter().enumerate() {
-                rgba[target + c] = half::f16::from_f32(light.min(MAX_LIGHT)).to_bits();
+                rgba[target + c] = half::f16::from_f32(light.clamp(0., MAX_LIGHT)).to_bits();
             }
         }
     }
@@ -328,6 +328,27 @@ fn write_styles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn signed_layers_clamp_only_after_composition() {
+        let mut rgba = [ONE; 4];
+        let layers = [
+            (0, vec![[1.; 3]]),
+            (1, vec![[-2.; 3]]),
+            (2, vec![[3., 0., 2.]]),
+        ];
+        write_styles(&mut rgba, 1, (0, 0, 1, 1), &layers, &|s| {
+            if s == 2 {
+                0.5
+            } else {
+                1.
+            }
+        });
+        assert_eq!(
+            rgba.map(|v| half::f16::from_bits(v).to_f32()),
+            [0.5, 0., 0., 1.]
+        );
+    }
+
     #[test]
     fn a_composed_face_matches_its_rectangle_of_the_recomposed_page() {
         let face = StyledLightmap {

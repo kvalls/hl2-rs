@@ -8,6 +8,7 @@ mod swap;
 use crate::MapExtensions;
 use crate::circuits::{self, States};
 use crate::command::{Op, Request};
+use crate::door_light::{DoorLight, Leaf};
 use brush::Done;
 use hl2_bevy::extensions::{Context, MapLoad, RuntimeExtension, UiInput};
 use hl2_bevy::gameplay::Gameplay;
@@ -28,6 +29,7 @@ pub fn runtime(extensions: Arc<MapExtensions>) -> Box<dyn RuntimeExtension> {
         vfs: None,
         placed: PlacedBrushes::default(),
         circuits: States::new(),
+        door_light: DoorLight::default(),
     })
 }
 
@@ -58,6 +60,8 @@ struct Live {
     placed: PlacedBrushes,
     /// The state of each lamp circuit while the running map is being changed.
     circuits: States,
+    /// The layers of light through doors.
+    door_light: DoorLight,
 }
 
 impl RuntimeExtension for Live {
@@ -74,6 +78,9 @@ impl RuntimeExtension for Live {
         self.restore_placed(context);
         self.finish_swap(context);
         self.run_queued(context);
+        if let Some(game) = context.gameplay.as_deref_mut() {
+            self.open_light(game);
+        }
     }
 
     fn map_installed(&mut self, game: &mut Gameplay, vfs: &Arc<source_assets::vpk::Vfs>) {
@@ -87,6 +94,8 @@ impl RuntimeExtension for Live {
         self.extensions.on_screen(&game.world.name);
         self.extensions.check_styles();
         settle_circuits(game, &States::new());
+        self.door_light = DoorLight::of(&game.world, None, leaf(game));
+        self.open_light(game);
     }
 
     fn loading(&mut self, context: &mut Context<'_>, event: &MapLoad<'_>) {
@@ -123,6 +132,14 @@ fn enabled(game: &Gameplay) -> impl Fn(usize) -> Option<bool> {
     }
 }
 
+/// How far an entity is open that is the leaf of a door.
+fn leaf(game: &Gameplay) -> impl Fn(usize) -> Leaf {
+    |id| match game.scene.states.get(id).filter(|s| !s.dead()) {
+        Some(state) => Leaf::Open(state.opened()),
+        None => Leaf::Gone,
+    }
+}
+
 /// Has every part of every lamp circuit take the state the circuit had `before`, or the one its
 /// file starts it in: what a map or a change to it brings starts as the file says. At once, as the
 /// console that changed the map may still be open and hold up all other inputs.
@@ -133,6 +150,13 @@ fn settle_circuits(game: &mut Gameplay, before: &States) {
 }
 
 impl Live {
+    /// Lets through each door the light that it does as it stands now.
+    fn open_light(&mut self, game: &mut Gameplay) {
+        if let Some(shares) = self.door_light.shares(leaf(game)) {
+            game.scene.lightstyles.follow(shares);
+        }
+    }
+
     /// Runs a command, or queues it when it has to wait for the map.
     fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
         let reads = matches!(op, Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall);

@@ -287,6 +287,10 @@ impl State {
     pub fn door_closed(&self) -> bool {
         self.target <= 0.
     }
+    /// How far a door or other mover is from its closed place, as a share of its way: 0 to 1.
+    pub fn opened(&self) -> f32 {
+        self.fraction.clamp(0., 1.)
+    }
     /// Out of play: removed, or a corpse still in the world.
     pub fn dead(&self) -> bool {
         self.killed || self.corpse

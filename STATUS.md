@@ -1,13 +1,32 @@
 # STATUS
 
+Light that follows doors (2026-12-22). Opaque brush doors added by a map
+extension block lamp, sun, sky and steady bounced light when closed.
+Opening them lights the room and its fixed props. In the packaged macOS
+game on `d1_trainstation_02` run `map_ext reload`, then
+`ent_fire square_door_0 Open` and `ent_fire square_door_0 Close`.
+`map_ext status` counts the layers. Task 20 remains open for model doors,
+characters and loose props. Doors with panes keep their original bake.
+Windows, interactive play and saved games **not tested**.
+
+The first validation lost single-door light on existing faces, including
+the ground and a room after a wall edit. Keeping both single-door and
+paired paths fixed both failures. Reproduce with
+`cargo test --locked --workspace --lib bake::tests::door` (six pass).
+On macOS, `cargo test --locked -p hl2-map-extensions` passed 234 tests
+and `cargo test --locked -p hl2-map-extensions -- --ignored` passed ten
+installed-file tests. The packaged station reported three layers on 101
+faces (0.9 MB). A two-room test retained its light through a live brush
+addition and went dark again on closing.
+
 Lamp circuits (2026-12-22, based on `6c48f70f`). Put
 `"circuits": { "hall": { "on": true } }` beside `buildings` in a map
 extension file and `"circuit": "hall"` on its lamps. In the packaged
 macOS game run `map_ext reload`, then `ent_fire hall_off Trigger` and
 `ent_fire hall_on Trigger`; `map_ext status` counts the layers. A reload
 leaves a circuit as it was switched, also with the console open. No
-shipped file uses a circuit yet. Direct light still passes closed doors
-(task 20). Run `cargo test --locked -p hl2-map-extensions` for the
+shipped file uses a circuit yet.
+Run `cargo test --locked -p hl2-map-extensions` for the
 checks. Windows and interactive play **not tested**.
 
 Map styles (2026-12-22): a map file may list `styles`, each with other

@@ -71,6 +71,8 @@ pub struct State {
     pub(crate) last: Option<(String, String)>,
     /// The baked light of that map's lifted brushes, by placed brush id.
     pub(crate) light: BTreeMap<u32, Vec<Lit>>,
+    /// How many of its pairs of doors let through only what is too little to see.
+    faint: usize,
     /// An `edits` file to write (or, `None`, delete) on the loading worker before the folder
     /// is read; `brush` commands and `undo` set it.
     pub(crate) pending: Option<(PathBuf, Option<String>)>,
@@ -94,6 +96,7 @@ impl State {
             built: Vec::new(),
             last: None,
             light: BTreeMap::new(),
+            faint: 0,
             pending: None,
             pushed: BTreeSet::new(),
             history: Vec::new(),
@@ -168,6 +171,7 @@ impl MapExtensions {
             edits,
             problems,
             light,
+            faint,
             #[cfg(feature = "bevy")]
             styled,
             ..
@@ -175,6 +179,7 @@ impl MapExtensions {
         let mut state = self.state();
         let name = (game.to_owned(), map.to_owned());
         state.light = light.clone();
+        state.faint = faint;
         state.last = Some(name.clone());
         state.built.retain(|built| built.name != name);
         state.built.push(Shown {
@@ -404,13 +409,17 @@ impl MapExtensions {
         if maps == 0 {
             return format!("map_ext: {descriptors} descriptors, no map files loaded{style}");
         }
+        let faint = match state.faint {
+            0 => String::new(),
+            n => format!("\n{n} pairs of doors in a row let too little light through to see"),
+        };
         let source = state
             .folder
             .as_ref()
             .map_or("built in or pushed".to_owned(), |f| f.display().to_string());
         let files = state.library.files().collect::<Vec<_>>().join(", ");
         format!(
-            "map_ext: {descriptors} descriptors, {maps} map files ({files}); source: {source}{style}"
+            "map_ext: {descriptors} descriptors, {maps} map files ({files}); source: {source}{style}{faint}"
         )
     }
 }

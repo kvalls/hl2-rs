@@ -1,5 +1,56 @@
 # MODLOG
 
+## 2026-12-22 — Light that follows doors
+
+- Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`),
+  reviewed by two subagents of the same model and checked by a third.
+  Codex, GPT-6 family (exact model id not recorded), finished the fixes
+  and verification.
+- Changed — Opaque brush doors added by a map file block lamp, sun and
+  sky light while closed and let it in as they open. Steady light includes
+  bounces. Circuit lamps contribute direct light. Fixed props follow.
+  `map_ext status` counts the layers and the pairs of doors whose light
+  is too faint to bake. In core a light style can follow a share of another one
+  (`LightStyles::follow`), an entity tells how far it is open
+  (`State::opened`), the baked light of a fixed model may have styles
+  (`ModelAmbient::styles`), and composed lightmaps stop at black.
+- Why — Task 20 of the map extension backlog.
+- Tested how — macOS, Apple M1 Pro. Unit tests compare full bakes for one
+  door, all 16 states of two doors and two circuits, the map's own
+  ground, props, and five kinds of later change to the rooms. Early packaged
+  checks included destruction and reloading with a door open. On the final
+  build a two-room scene lit up, stayed lit through a live brush addition
+  and went dark on closing. Checked the station doors from `square_door.0`
+  after rejecting edge-on views and a camera clipped by the stairs.
+  Workspace validation passed (3,075 Rust tests, 181 Python tests,
+  architecture, plugin selections, strict Clippy, formatting and isolation).
+  The map extension alone built and passed 234 tests, 10 more against
+  the installation and strict Clippy.
+- Result — Within 0.03 of a full bake in the room tests and 0.05 on the
+  map's ground. In the initial station trial the bake took 8.4 s with
+  layers and 7.5 s without. During motion the light styles stage took
+  0.13 ms on average, 0.39 ms at most. These single runs preceded the
+  final fixes. The final station run measured 0.130 ms mean and 0.181 ms
+  max for that stage. Stationary doors were checked each frame without
+  recomposing the light. Changing host load limits the comparison of
+  whole frames in [performance.md](docs/performance.md).
+- Found in review and fixed — A later edit could take the door light off
+  faces near it, or leave it as it was. Light through two doors was lost
+  where no new face had it. Doors of two buildings with one name shared
+  their light. A door replaced after it was destroyed stayed half open.
+  Also fixed: a steady lamp of an earlier file did not count in later
+  bakes. The first validation then failed the ground and later wall
+  tests. Filtering for pairs dropped single-door paths on existing faces.
+  Keeping both fixed the failures at the original tolerances. Reused the
+  frame buffers for door fractions and style links. Added tests for signed
+  light on faces and props and for changing a style's source.
+- Still broken or not tested — Model doors and doors with panes leave the
+  bake unchanged. Added rooms lack light samples for characters and loose
+  props. Three doors in a row have no layer. In scripted replays the light
+  stays as at the load. Saved games, interactive play and Windows **not tested**.
+- Next — Decide how added rooms supply samples to moving objects and
+  whether to include bounced light for circuits (D3).
+
 ## 2026-12-22 — Map styles
 
 - Agent/model — Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`);

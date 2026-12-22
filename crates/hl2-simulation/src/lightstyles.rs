@@ -92,7 +92,11 @@ pub struct LightStyles {
     /// Bumped whenever a used style's value changes, for the host's lightmap recomposition.
     generation: u64,
     lights: BTreeMap<usize, Light>,
+    shares: Vec<Share>,
 }
+
+/// A style that follows another one, the second, and is worth this share of it.
+type Share = (u16, u16, f32);
 
 impl Default for LightStyles {
     fn default() -> Self {
@@ -112,6 +116,7 @@ impl Default for LightStyles {
             frame: 0,
             generation: 0,
             lights: BTreeMap::new(),
+            shares: Vec::new(),
         }
     }
 }
@@ -148,6 +153,39 @@ impl LightStyles {
         }
     }
 
+    /// Has styles follow others, in place of those that did before: each is worth a share of the
+    /// second one, whatever its own string says. For light that something lets through or holds up
+    /// as it moves.
+    pub fn follow(&mut self, shares: &[(u16, u16, f32)]) {
+        if self.shares == shares {
+            return;
+        }
+        // During movement only the factors change. Keep the storage and
+        // update just those values, without looking up their sources again.
+        let same_links = self.shares.len() == shares.len()
+            && self
+                .shares
+                .iter()
+                .zip(shares)
+                .all(|(a, b)| (a.0, a.1) == (b.0, b.1));
+        if same_links {
+            for (i, &(style, of, factor)) in shares.iter().enumerate() {
+                if self.shares[i].2 != factor {
+                    self.shares[i].2 = factor;
+                    self.update_value(usize::from(style), usize::from(of), factor);
+                }
+            }
+            return;
+        }
+        let before = std::mem::replace(&mut self.shares, shares.to_vec());
+        for &(style, of, _) in shares {
+            self.know(usize::from(style.max(of)));
+        }
+        for &(style, _, _) in before.iter().chain(shares) {
+            self.refresh_one(usize::from(style));
+        }
+    }
+
     /// Makes room for `style`, without a string if it is new.
     fn know(&mut self, style: usize) {
         let count = self.strings.len().max(style + 1);
@@ -157,7 +195,23 @@ impl LightStyles {
     }
 
     fn refresh(&mut self, style: usize) {
-        let value = string_value(&self.strings[style], self.frame);
+        self.refresh_one(style);
+        for i in 0..self.shares.len() {
+            if usize::from(self.shares[i].1) == style {
+                self.refresh_one(usize::from(self.shares[i].0));
+            }
+        }
+    }
+
+    fn refresh_one(&mut self, style: usize) {
+        let mut shares = self.shares.iter();
+        let share = shares.find(|s| usize::from(s.0) == style);
+        let (of, share) = share.map_or((style, 1.), |s| (usize::from(s.1), s.2));
+        self.update_value(style, of, share);
+    }
+
+    fn update_value(&mut self, style: usize, of: usize, share: f32) {
+        let value = string_value(&self.strings[of], self.frame) * share;
         if self.values[style] != value {
             self.values[style] = value;
             if self.used[style] {
@@ -181,7 +235,10 @@ impl LightStyles {
         }
         self.frame = frame;
         for style in 0..self.used.len() {
-            if self.used[style] && self.strings[style].len() > 1 {
+            let follows = |s: &Share| usize::from(s.1) == style;
+            if self.strings[style].len() > 1
+                && (self.used[style] || self.shares.iter().any(follows))
+            {
                 self.refresh(style);
             }
         }
@@ -356,6 +413,37 @@ mod tests {
         let before = styles.generation();
         styles.switch(3, Some(false));
         assert_eq!((styles.value(64), styles.generation()), (0., before));
+    }
+
+    #[test]
+    fn a_style_that_follows_another_is_worth_its_share_of_it() {
+        let mut styles = LightStyles::default();
+        styles.use_styles([65, 66]);
+        styles.spawn(1, 64, "", 0, 0);
+        styles.spawn(2, 65, "", 0, START_OFF);
+        styles.follow(&[(65, 64, 0.5), (66, 0, 0.25)]);
+        assert_eq!((styles.value(65), styles.value(66)), (0.5, 0.25));
+        // Its lamp goes out, on again and flickers.
+        let before = styles.generation();
+        styles.switch(1, Some(false));
+        assert_eq!(styles.value(65), 0.);
+        assert!(styles.generation() > before);
+        styles.set_pattern(1, "ma");
+        assert_eq!(styles.value(65), 0.5);
+        styles.animate(0.1);
+        assert_eq!(styles.value(65), 0.);
+        // The same again is no change.
+        let before = styles.generation();
+        styles.follow(&[(65, 64, 0.5), (66, 0, 0.25)]);
+        assert_eq!(styles.generation(), before);
+        styles.follow(&[(65, 64, 0.5), (66, 0, 0.75)]);
+        assert_eq!((styles.value(65), styles.value(66)), (0., 0.75));
+        assert_eq!(styles.generation(), before + 1);
+        styles.follow(&[(65, 0, 0.5), (67, 64, 0.75)]);
+        assert_eq!((styles.value(65), styles.value(66)), (0.5, UNSET));
+        assert_eq!(styles.value(67), 0.);
+        styles.follow(&[]);
+        assert_eq!((styles.value(65), styles.value(66)), (0., UNSET));
     }
 
     #[test]

@@ -3584,6 +3584,41 @@ Accuracy: faces of the map baked as if new, over the light they were compiled wi
 1.08, 1.27, 1.73. All 124 street samples that come out sunlit here but not in the map have a
 static prop toward the sun, which the bake does not see.
 
+## Light that follows doors (2026-12-22)
+
+Apple M1 Pro, macOS Metal, release build, d1_trainstation_02, 1280x720 in a muted background
+window with `--profile`. Each figure comes from one run before the fix for single-door
+paths on existing faces and reuse of the door and style buffers. Host load was not recorded.
+These observations do not establish the cost of the final build.
+
+| | Two rooms, a lamp, a door | Built-in map file |
+| --- | --- | --- |
+| Bake | 3.0 s | 8.4 s, against 7.5 s without door layers |
+| Layers | 1 on 15 faces, 0.2 MB | 3 on 101 faces, 0.9 MB; one pair of doors left out |
+| `light styles` while the door moves | 0.05 ms mean, 0.15 max | 0.13 ms mean, 0.39 max |
+| Frame, door still / moving | 3.81 / 3.85 ms | 3.49 / 3.41 ms |
+
+On the final build, two 2,400-frame runs at `-1500 -1150 64`, yaw 45, with the same
+settings and uncapped rendering gave the following CPU timings in ms. The second run
+alternated `Open` and `Close` on `square_door_0` once a second from 3 s.
+
+| Stage | Samples | Mean | p95 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Whole frame, still | 2,249 | 3.60 | 4.34 | 32.52 |
+| Whole frame, moving | 2,249 | 3.49 | 4.24 | 14.02 |
+| Light styles, moving | 294 | 0.130 | 0.147 | 0.181 |
+
+The one-minute host load average fell from 68.66 to 43.78 after the tests. With one
+run per state and changing load, the difference in whole-frame means is inconclusive.
+GPU upload cost was **not measured**.
+
+- With the doors still and the lamps unchanged, the trial recorded no `light styles` stage.
+  The plugin still checks the leaves each frame.
+- **Accuracy**, in tests against full bakes, for light of up to about 2: one door open or closed is
+  at most 0.007 apart, all 16 states of two doors and two circuits at most 0.02. On the map's own
+  ground, where steps too small to see are not followed, it is at most 0.05. After a later edit,
+  rooms with open doors are no farther than 0.02 beyond what they are off with the doors shut.
+
 ## Lamp circuits (2026-12-22)
 
 Apple M1 Pro, macOS Metal, release build, d1_trainstation_02 with the built-in map file.

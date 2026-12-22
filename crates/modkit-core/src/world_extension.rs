@@ -6,11 +6,31 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Baked diffuse light on one fixed model, in Source cube order.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ModelAmbient {
     pub cube: [Vec3; 6],
     pub profile: Option<VerticalLight>,
     pub suppress_self_illum: bool,
+    /// What each light style adds to the cube, as the styles of a lightmapped face do.
+    #[serde(default)]
+    pub styles: Vec<(u16, [Vec3; 6])>,
+}
+
+impl ModelAmbient {
+    /// The cube with its styles at these values.
+    pub fn shown(&self, value: impl Fn(u16) -> f32) -> [Vec3; 6] {
+        if self.styles.is_empty() {
+            return self.cube;
+        }
+        let mut cube = self.cube;
+        for (style, light) in &self.styles {
+            let value = value(*style);
+            cube.iter_mut()
+                .zip(light)
+                .for_each(|(sum, l)| *sum += *l * value);
+        }
+        cube.map(|light| light.max(Vec3::ZERO))
+    }
 }
 
 /// Relative light at evenly spaced world heights, from bottom to top.
@@ -77,6 +97,22 @@ mod tests {
     use std::sync::Arc;
 
     struct AddBrush;
+
+    #[test]
+    fn model_light_adds_signed_layers_before_clamping_each_direction() {
+        let mut cube = [Vec3::ONE; 6];
+        cube[1] = Vec3::splat(3.);
+        let bake = ModelAmbient {
+            cube,
+            styles: vec![(64, [-Vec3::splat(2.); 6]), (65, [Vec3::X * 3.; 6])],
+            ..Default::default()
+        };
+        assert_eq!(bake.shown(|_| 0.), cube);
+        let shown = bake.shown(|style| if style == 64 { 1. } else { 0.5 });
+        assert_eq!(shown[0], Vec3::new(0.5, 0., 0.));
+        assert_eq!(shown[1], Vec3::new(2.5, 1., 1.));
+    }
+
     impl WorldExtension for AddBrush {
         fn id(&self) -> &str {
             "fake"

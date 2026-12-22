@@ -9,6 +9,7 @@ use modkit_core::{Entity, World};
 /// Light too faint to look for.
 const FAINT: f32 = 1e-4;
 
+#[derive(Clone)]
 enum Shape {
     /// Parallel light from the sky, its rays spread by up to this much.
     Sun {
@@ -81,6 +82,7 @@ impl Falloff {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Light {
     shape: Shape,
     pub(super) origin: Vec3,
@@ -219,7 +221,8 @@ impl Light {
     }
 }
 
-/// The lights of the map and of the entities from `added` on, and the light of the open sky.
+/// The lights of the map, of the files before and of the entities from `added` on, and the light
+/// of the open sky.
 pub(super) fn all(world: &World, added: usize) -> (Vec<Light>, Vec3) {
     let sun = world
         .entities
@@ -231,8 +234,22 @@ pub(super) fn all(world: &World, added: usize) -> (Vec<Light>, Vec3) {
     let sky = recorded.iter().filter(|l| l.kind == EmitType::SkyAmbient);
     let sky = sky.map(|l| l.intensity).sum();
     let lights = recorded.iter().filter_map(|l| Light::recorded(l, spread));
-    let entities = world.entities[added..].iter();
-    let entities = entities.filter_map(Light::of_entity);
+    // Those the compiler knew are in its record, or are switched and not part of the plain light.
+    let known = |e: &Entity| {
+        let style = e.get("style").is_some_and(|s| s.trim() != "0");
+        style
+            || recorded
+                .iter()
+                .any(|l| l.origin.distance_squared(e.origin()) < 1.)
+    };
+    let entities = world.entities.iter().enumerate();
+    let entities = entities.filter(|(i, e)| *i >= added || e.class() == "light" && !known(e));
+    let entities = entities.filter_map(|(i, e)| {
+        Some(Light {
+            added: i >= added,
+            ..Light::of_entity(e)?
+        })
+    });
     (
         lights.chain(entities.filter(|l| l.style == 0)).collect(),
         sky,

@@ -3,8 +3,9 @@
 //! loads the map again where the player stands.
 
 use super::brush::refused_looks;
-use super::{Live, Pose, enabled, settle_circuits};
+use super::{Live, Pose, enabled, leaf, settle_circuits};
 use crate::circuits;
+use crate::door_light::DoorLight;
 use hl2_bevy::extensions::Context;
 use hl2_bevy::gameplay::{Gameplay, Swapped};
 use hl2_bevy::simulation::Simulation;
@@ -53,6 +54,9 @@ impl Live {
                 self.extensions.on_screen(&map);
                 if let Some(game) = context.gameplay.as_deref_mut() {
                     settle_circuits(game, &states);
+                    let doors = DoorLight::of(&game.world, Some(&self.door_light), leaf(game));
+                    self.door_light = doors;
+                    game.scene.lightstyles.follow(&[]);
                 }
                 let game = context.gameplay.as_deref().zip(self.vfs.as_deref());
                 lines.extend(

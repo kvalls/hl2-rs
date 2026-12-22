@@ -1,12 +1,13 @@
 //! What light meets in the edited world: the solid brushes (with the sky their sides show), the
 //! terrain, the static props, and the lit faces that hand light on.
 
+use super::doors::{Doors, Numbers, Open};
 use super::props::Props;
 use crate::geometry::Aabb;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::{baked, sky};
-use modkit_core::{Brush, Entity, Surface, World, look};
-use std::collections::BTreeSet;
+use modkit_core::{Brush, Entity, StyledLightmap, Surface, World, look};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Solid, opaque and moveable contents stop light (Source SDK `public/bspflags.h`, MASK_OPAQUE).
 const OPAQUE: u32 = 0x4081;
@@ -228,6 +229,8 @@ pub(super) struct Face {
     pub(super) reflects: Vec3,
     /// Of a look, the light it shows whatever falls on it.
     shines: Option<f32>,
+    /// The closed door it is on.
+    door: Option<u16>,
     /// It stops light by itself, as terrain has no brush, and no more than that: the same face
     /// is there to hand light on.
     blocks: bool,
@@ -270,6 +273,13 @@ pub(super) struct Scene<'a> {
     world: &'a World,
     solids: Vec<Solid>,
     solid_tree: Tree,
+    /// The leaves of doors that let no light through, closed, with the door's number.
+    leaves: Vec<(u16, Solid, Aabb)>,
+    doors: usize,
+    /// The styles of steady light through doors that the world has already, and the records of
+    /// faces on each page that have any.
+    opens: BTreeMap<u16, Open>,
+    passages: BTreeMap<usize, Vec<usize>>,
     faces: Vec<Face>,
     face_tree: Tree,
     /// Faces that glow and are seen through: they stop no ray and add their light to it.
@@ -311,13 +321,29 @@ impl<'a> Scene<'a> {
         let materials = materials.chain(std::iter::repeat(&[][..]));
         let solids = shape.brushes.iter().zip(materials);
         let solids = solids.filter_map(|(b, m)| Solid::new(b, m, Vec3::ZERO));
-        let casters = shape.entities.iter().flat_map(|e| casters(world, e));
+        let doors = Doors::of(&world.entities);
+        let is_door = |e: &&Entity| doors.number(e).is_some();
+        let casters = shape.entities.iter().filter(|e| !is_door(e));
+        let casters = casters.flat_map(|e| self::casters(world, e));
         let (solids, boxes): (Vec<_>, Vec<_>) = solids
             .chain(casters)
             .chain(props.without(shape.gone))
             .unzip();
+        let leaves = shape
+            .entities
+            .iter()
+            .filter_map(|e| Some((doors.number(e)?, e)));
+        let leaves = leaves.flat_map(|(door, e)| {
+            self::casters(world, e)
+                .into_iter()
+                .map(move |(solid, bounds)| (door, solid, bounds))
+        });
         let mut scene = Self {
             world,
+            leaves: leaves.collect(),
+            doors: doors.count(),
+            opens: BTreeMap::new(),
+            passages: BTreeMap::new(),
             solids,
             solid_tree: Tree::new(&boxes),
             faces: Vec::new(),
@@ -325,6 +351,19 @@ impl<'a> Scene<'a> {
             face_tree: Tree::new(&[]),
             usual: middle(world.reflectivity.values()),
         };
+        if scene.doors > 0 {
+            scene.opens = Numbers::of(world).steady();
+            let records = world.lightmap_styles.iter().enumerate();
+            for (i, record) in records {
+                if record
+                    .styles
+                    .iter()
+                    .any(|(s, _)| scene.opens.contains_key(s))
+                {
+                    scene.passages.entry(record.page).or_default().push(i);
+                }
+            }
+        }
         for surface in shape.surfaces {
             scene.add(surface, None, false);
         }
@@ -367,12 +406,21 @@ impl<'a> Scene<'a> {
                     uv: at.map(|v| v.light_uv),
                 },
             };
+            let corners = at.map(|v| v.position);
+            let on = |(_, _, b): &&(u16, Solid, Aabb)| {
+                let b = b.expanded(0.2);
+                corners
+                    .iter()
+                    .all(|p| p.cmpge(b.min).all() && p.cmple(b.max).all())
+            };
+            let door = self.leaves.iter().find(on).map(|(door, ..)| *door);
             to.push(Face {
-                corners: at.map(|v| v.position),
+                corners,
                 normal: at[0].normal,
                 glow,
                 reflects,
                 shines: lamp.or(shines),
+                door,
                 blocks,
             });
         }
@@ -387,8 +435,35 @@ impl<'a> Scene<'a> {
         found.copied().unwrap_or(self.usual) * tint
     }
 
-    /// The nearest thing that stops the ray before `limit`: how far, and whether it is the sky.
+    /// How many doors there are that let no light through when closed.
+    pub(super) fn doors(&self) -> usize {
+        self.doors
+    }
+
+    /// The room the closed leaves take.
+    pub(super) fn leaves(&self) -> impl Iterator<Item = Aabb> {
+        self.leaves.iter().map(|(_, _, bounds)| *bounds)
+    }
+
+    /// Whether a ray may meet a closed leaf before `limit`.
+    pub(super) fn meets_leaf(&self, (from, along): (Vec3, Vec3), limit: f32) -> bool {
+        let mut leaves = self.leaves.iter();
+        leaves.any(|(_, _, bounds)| bounds.ray_entry(from, along, limit).is_some())
+    }
+
+    /// The nearest thing that stops the ray before `limit` with every door closed: how far, and
+    /// whether it is the sky.
     fn stop(&self, ray: (Vec3, Vec3), limit: f32) -> Option<(f32, bool)> {
+        self.stop_past(ray, limit, Open::NO).map(|s| (s.0, s.1))
+    }
+
+    /// The same past the `open` doors, and the closed one that stops it, if one does.
+    fn stop_past(
+        &self,
+        ray: (Vec3, Vec3),
+        limit: f32,
+        open: Open,
+    ) -> Option<(f32, bool, Option<u16>)> {
         let mut found = None;
         self.solid_tree.ray(ray, limit, |i, limit| {
             match self.solids[i].entry(ray.0, ray.1, limit) {
@@ -411,18 +486,40 @@ impl<'a> Scene<'a> {
                 None => limit,
             }
         });
+        let mut shut = None;
+        for (door, leaf, bounds) in self.leaves.iter().filter(|(d, ..)| !open.has(*d)) {
+            let limit = found.map_or(limit, |(t, _)| t);
+            let near = bounds.ray_entry(ray.0, ray.1, limit);
+            if let Some((t, _)) = near.and_then(|_| leaf.entry(ray.0, ray.1, limit)) {
+                (found, shut) = (Some((t, false)), Some(*door));
+            }
+        }
         // A room may have its wall or ceiling on a brush of the sky shell: the face there is
         // what a ray meets, not the sky.
-        found.map(|(t, sky)| (t, sky && self.met(ray, t).is_none()))
+        found.map(|(t, sky)| (t, sky && self.met(ray, t, open).is_none(), shut))
+    }
+
+    /// The doors that have to be open for a ray to get to the sky, or to `limit`; `None` if it
+    /// does not then either.
+    pub(super) fn passes(&self, ray: (Vec3, Vec3), limit: Option<f32>) -> Option<Open> {
+        let mut open = Open::NO;
+        loop {
+            match self.stop_past(ray, limit.unwrap_or(FAR), open) {
+                None => return limit.map(|_| open),
+                Some((_, true, _)) => return limit.is_none().then_some(open),
+                Some((_, _, door)) => open = open.with(door?)?,
+            }
+        }
     }
 
     /// The face a ray meets on the side that stops it at `t`, and where.
-    fn met(&self, (from, along): (Vec3, Vec3), t: f32) -> Option<(&Face, Vec3)> {
+    fn met(&self, (from, along): (Vec3, Vec3), t: f32, open: Open) -> Option<(&Face, Vec3)> {
         let from = from + along * (t - SKIN);
         let mut found = None;
         self.face_tree.ray((from, along), 2. * SKIN, |i, limit| {
             let face = &self.faces[i];
-            let faces_us = !face.blocks && face.normal.dot(along) < 0.;
+            let gone = face.door.is_some_and(|door| open.has(door));
+            let faces_us = !gone && !face.blocks && face.normal.dot(along) < 0.;
             let ours = |x: &f32| faces_us && (0. ..limit).contains(x);
             match face.hit(from, along).filter(ours) {
                 Some(x) => {
@@ -440,16 +537,19 @@ impl<'a> Scene<'a> {
         self.stop((from, along), FAR).map_or(FAR, |(t, _)| t)
     }
 
-    /// Whether a ray reaches the sky.
-    pub(super) fn sees_sky(&self, from: Vec3, along: Vec3) -> bool {
-        self.stop((from, along), FAR).is_some_and(|(_, sky)| sky)
+    /// The doors that have to be open for a ray to reach the sky, if it can.
+    pub(super) fn sees_sky(&self, from: Vec3, along: Vec3) -> Option<Open> {
+        self.passes((from, along), None)
     }
 
-    /// Whether nothing stands between two points.
-    pub(super) fn clear(&self, from: Vec3, to: Vec3) -> bool {
+    /// The doors that have to be open for nothing to stand between two points, if that can be.
+    pub(super) fn clear(&self, from: Vec3, to: Vec3) -> Option<Open> {
         let way = to - from;
         let length = way.length();
-        length < 1. || self.stop((from, way / length), length - 1.).is_none()
+        if length < 1. {
+            return Some(Open::NO);
+        }
+        self.passes((from, way / length), Some(length - 1.))
     }
 
     /// Whether `p` is inside something solid.
@@ -461,13 +561,23 @@ impl<'a> Scene<'a> {
             inside |= !solid.prop && solid.sides.iter().all(behind);
             limit
         });
+        let behind = |(n, distance, _): &(Vec3, f32, bool)| n.dot(p) < distance - 0.01;
         inside
+            || self
+                .leaves
+                .iter()
+                .any(|(_, leaf, _)| leaf.sides.iter().all(behind))
     }
 
-    /// What a look ends at, and the light of the glowing faces it goes through.
-    pub(super) fn look(&self, from: Vec3, along: Vec3) -> (Seen<'_>, Vec3) {
-        let stop = self.stop((from, along), FAR);
-        let limit = stop.map_or(FAR, |(t, _)| t);
+    /// What a look ends at with these doors open, the light of the glowing faces it goes through,
+    /// and the closed door it ends at.
+    pub(super) fn look(
+        &self,
+        (from, along): (Vec3, Vec3),
+        open: Open,
+    ) -> (Seen<'_>, Vec3, Option<u16>) {
+        let stop = self.stop_past((from, along), FAR, open);
+        let limit = stop.map_or(FAR, |s| s.0);
         let before = |lamp: &&Face| {
             let hit = lamp
                 .hit(from, along)
@@ -480,12 +590,39 @@ impl<'a> Scene<'a> {
             .sum();
         let seen = match stop {
             None => Seen::Dark,
-            Some((_, true)) => Seen::Sky,
-            Some((t, false)) => {
-                (self.met((from, along), t)).map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
+            Some((_, true, _)) => Seen::Sky,
+            Some((t, false, _)) => {
+                let met = self.met((from, along), t, open);
+                met.map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
             }
         };
-        (seen, through)
+        (seen, through, stop.and_then(|s| s.2))
+    }
+
+    /// What more light one of the map's faces hands on with doors open, by the layers it has.
+    pub(super) fn passed(&self, face: &Face, p: Vec3) -> Vec<(Open, Vec3)> {
+        let Glow::Map { page, uv } = face.glow else {
+            return Vec::new();
+        };
+        let Some(lightmap) = self.passages.get(&page).zip(self.world.lightmaps.get(page)) else {
+            return Vec::new();
+        };
+        let (layers, lightmap) = lightmap;
+        let at = (face.light_uv(uv, p) * super::page::size(lightmap)).as_usizevec2();
+        let inside = |f: &&StyledLightmap| {
+            (f.x..f.x + f.width).contains(&at.x) && (f.y..f.y + f.height).contains(&at.y)
+        };
+        let own = |i: &usize| &self.world.lightmap_styles[*i];
+        let Some(record) = layers.iter().map(own).find(inside) else {
+            return Vec::new();
+        };
+        let texel = (at.y - record.y) * record.width + at.x - record.x;
+        let takes = face.reflects * (1. - face.shines.unwrap_or(0.).min(1.));
+        let layers = record.styles.iter().filter_map(|(style, light)| {
+            let open = self.opens.get(style)?;
+            Some((*open, Vec3::from(light[texel]) * takes))
+        });
+        layers.collect()
     }
 
     /// The map's own baked light where a look met one of its faces.
