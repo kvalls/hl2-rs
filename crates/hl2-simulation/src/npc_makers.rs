@@ -46,7 +46,7 @@ fn number(e: &Entity, key: &str, default: f32) -> f32 {
         .and_then(|v| v.trim().parse::<f32>().ok())
         .unwrap_or(default)
 }
-fn flags(e: &Entity) -> u32 {
+pub(crate) fn flags(e: &Entity) -> u32 {
     number(e, "spawnflags", 0.) as i64 as u32
 }
 fn yaw(e: &Entity) -> f32 {

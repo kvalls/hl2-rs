@@ -325,6 +325,8 @@ struct HurtState {
 }
 #[derive(Default, Serialize)]
 pub struct Diagnostics {
+    /// The last impacts that damaged physics props.
+    pub prop_hits: std::collections::VecDeque<crate::impact_damage::PropHit>,
     pub inputs_delivered: u64,
     pub outputs_fired: u64,
     pub trigger_entries: u64,

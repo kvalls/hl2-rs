@@ -139,7 +139,7 @@ pub fn queue_npc_damage(
     collisions: &[PhysicsCollision],
     world: &World,
     scene: &mut Scene,
-    held: &dyn Fn(usize) -> bool,
+    held: &dyn Fn(usize) -> Option<f32>,
 ) {
     for event in collisions {
         for index in 0..2 {
@@ -153,7 +153,7 @@ pub fn queue_npc_damage(
             if !entity.class().starts_with("npc_")
                 || scene.states.get(npc).is_none_or(|s| s.killed)
                 || event.masses[other] <= 0.
-                || event.entities[other].is_some_and(|id| id == npc || held(id))
+                || event.entities[other].is_some_and(|id| id == npc || held(id).is_some())
             {
                 continue;
             }
@@ -273,10 +273,13 @@ pub fn world_sticks(
     sticks
 }
 
-/// The impactdamagetable_t fields the prop path reads (allowStaticDamage true skips
-/// the minimum mass/speed gates).
+/// The impactdamagetable_t fields the prop path reads (the minimum mass and speeds only
+/// for props the player holds: allowStaticDamage skips them).
 pub struct ImpactTable {
     pub linear: &'static [(f32, f32)],
+    pub min_speed_sqr: f32,
+    pub min_mass: f32,
+    pub small_mass_min_speed_sqr: f32,
     pub small_mass_max: f32,
     pub small_mass_cap: f32,
     pub large_mass_min: f32,
@@ -285,6 +288,9 @@ pub struct ImpactTable {
 }
 pub static NPC_TABLE: ImpactTable = ImpactTable {
     linear: &NPC_LINEAR,
+    min_speed_sqr: MIN_SPEED_SQR,
+    min_mass: MIN_MASS,
+    small_mass_min_speed_sqr: SMALL_MASS_MIN_SPEED_SQR,
     small_mass_max: SMALL_MASS_MAX,
     small_mass_cap: SMALL_MASS_CAP,
     large_mass_min: LARGE_MASS_MIN,
@@ -304,8 +310,20 @@ const GLASS_LINEAR: [(f32, f32); 6] = [
     (500. * 500., 100.),
     (250. * 250., 500.),
 ];
+impl ImpactTable {
+    /// Without allowStaticDamage: too light, or too slow for its weight, to hurt anything.
+    fn spares(&self, other: &Impactor) -> bool {
+        let speed_sqr = other.pre.length_squared();
+        other.mass < self.min_mass
+            || (other.mass < self.small_mass_max && speed_sqr < self.small_mass_min_speed_sqr)
+            || speed_sqr < self.min_speed_sqr
+    }
+}
 pub static GLASS_TABLE: ImpactTable = ImpactTable {
     linear: &GLASS_LINEAR,
+    min_speed_sqr: 8. * 8.,
+    min_mass: 2.,
+    small_mass_min_speed_sqr: 8. * 8.,
     small_mass_max: 1.,
     small_mass_cap: 10.,
     large_mass_min: 50.,
@@ -339,7 +357,8 @@ pub fn prop_energy_scale(entity: &modkit_core::Entity, overridden: Option<&str>)
 /// CalculatePhysicsImpactDamage (linear) for a physics prop of `mass` (allowStaticDamage
 /// true, as CPhysicsProp::VPhysicsCollision passes): the speed both bodies lost, the
 /// other weighted by its mass, per kilogram of this prop. A static or unmoving other
-/// contributes only this prop's own loss.
+/// contributes only this prop's own loss. A held prop's `mass` is its real one, `own` has
+/// the reduced one it is carried with.
 pub fn prop_damage(
     table: &ImpactTable,
     mass: f32,
@@ -352,7 +371,7 @@ pub fn prop_damage(
     }
     // myMinVelocity is 0 in both tables: no filtering of this prop's own loss.
     let delta = own.pre.length() - own.post.length();
-    let mut energy = delta * delta * mass;
+    let mut energy = delta * delta * own.mass;
     let delta = other.pre.length() - other.post.length();
     let mut other_energy = delta * delta * other.mass;
     if other.mass >= table.large_mass_min {
@@ -373,6 +392,86 @@ pub fn prop_damage(
     }
 }
 
+/// SF_PHYSPROP_DONT_TAKE_PHYSICS_DAMAGE: impacts never hurt this prop.
+const SF_NO_PHYSICS_DAMAGE: u32 = 2;
+
+/// An impact that damaged a physics prop, for reports: the prop first, what it hit second.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PropHit {
+    pub time: f64,
+    pub entities: [Option<usize>; 2],
+    pub masses: [f32; 2],
+    pub pre: [Vec3; 2],
+    pub post: [Vec3; 2],
+    pub damage: f32,
+}
+/// How many of them a report keeps.
+const PROP_HITS: usize = 32;
+
+/// What CPhysicsProp::VPhysicsCollision takes from an impact before its launch bonus.
+fn damage_from_impact(
+    world: &World,
+    scene: &Scene,
+    event: &PhysicsCollision,
+    index: usize,
+    held: &dyn Fn(usize) -> Option<f32>,
+) -> f32 {
+    let Some((id, entity)) =
+        event.entities[index].and_then(|id| world.entities.get(id).map(|entity| (id, entity)))
+    else {
+        return 0.;
+    };
+    let side = |side: usize| Impactor {
+        mass: event.masses[side],
+        pre: event.pre_velocities[side],
+        post: event.post_velocities[side],
+        angular: None,
+    };
+    let (own, other) = (side(index), side(1 - index));
+    // bDamageFromHeldObjects is false for props: what the player holds hurts none of them.
+    if crate::npc_makers::flags(entity) & SF_NO_PHYSICS_DAMAGE != 0
+        || event.entities[1 - index].is_some_and(|id| held(id).is_some())
+    {
+        return 0.;
+    }
+    // CBreakableProp's damage_table (prop_data), else the NPC table.
+    let table = table_named(
+        world
+            .model_instances
+            .iter()
+            .find(|i| i.entity == Some(id))
+            .and_then(|i| world.model_prop_data.get(&i.asset_key()))
+            .and_then(|d| d.damage_table.as_deref()),
+    );
+    let held_mass = held(id);
+    if held_mass.is_some() && table.spares(&other) {
+        return 0.;
+    }
+    let overridden = scene
+        .keyvalue_overrides
+        .get(&(id, "physdamagescale".to_string()))
+        .map(String::as_str);
+    let scale = prop_energy_scale(entity, overridden);
+    prop_damage(table, held_mass.unwrap_or(own.mass), scale, own, other)
+}
+
+fn report_hit(scene: &mut Scene, event: &PhysicsCollision, index: usize, damage: f32) {
+    let other = 1 - index;
+    let pair = |v: [Vec3; 2]| [v[index], v[other]];
+    let hits = &mut scene.diagnostics.prop_hits;
+    if hits.len() == PROP_HITS {
+        hits.pop_front();
+    }
+    hits.push_back(PropHit {
+        time: scene.time,
+        entities: [event.entities[index], event.entities[other]],
+        masses: [event.masses[index], event.masses[other]],
+        pre: pair(event.pre_velocities),
+        post: pair(event.post_velocities),
+        damage,
+    });
+}
+
 /// CPhysicsProp::VPhysicsCollision physics damage for prop_physics (breakables take it
 /// through the entity damage path; unbreakable props ignore it there): the prop_data
 /// damage_table ("glass") or the NPC table, x10 on the first collision after a gravity
@@ -385,7 +484,7 @@ pub fn queue_prop_damage(
     scene: &mut Scene,
     launched: &mut std::collections::HashSet<usize>,
     thrown: &mut std::collections::HashSet<usize>,
-    held: &dyn Fn(usize) -> bool,
+    held: &dyn Fn(usize) -> Option<f32>,
 ) {
     for event in collisions {
         for index in 0..2 {
@@ -403,6 +502,7 @@ pub fn queue_prop_damage(
                 continue;
             }
             let first_after_launch = launched.remove(&id);
+            let thrown_by_player = thrown.contains(&id);
             // m_bThrownByPlayer || m_bFirstCollisionAfterLaunch: an NPC hit gets
             // DispatchInteraction(g_interactionHitByPlayerThrownPhysObj).
             if let Some(npc) = event.entities[other].filter(|n| {
@@ -415,44 +515,12 @@ pub fn queue_prop_damage(
                     scene.thrown_hits.push((id, npc));
                 }
             }
-            // Held objects: no static damage (other side static) and none from the player.
-            if held(id) && event.masses[other] <= 0. {
-                continue;
-            }
-            let overridden = scene
-                .keyvalue_overrides
-                .get(&(id, "physdamagescale".to_string()))
-                .map(String::as_str);
-            // CBreakableProp's damage_table (prop_data), else the NPC table.
-            let table = table_named(
-                world
-                    .model_instances
-                    .iter()
-                    .find(|i| i.entity == Some(id))
-                    .and_then(|i| world.model_prop_data.get(&i.asset_key()))
-                    .and_then(|d| d.damage_table.as_deref()),
-            );
-            let mut damage = prop_damage(
-                table,
-                event.masses[index],
-                prop_energy_scale(entity, overridden),
-                Impactor {
-                    mass: event.masses[index],
-                    pre: event.pre_velocities[index],
-                    post: event.post_velocities[index],
-                    angular: None,
-                },
-                Impactor {
-                    mass: event.masses[other],
-                    pre: event.pre_velocities[other],
-                    post: event.post_velocities[other],
-                    angular: None,
-                },
-            );
-            if first_after_launch {
+            let mut damage = damage_from_impact(world, scene, event, index, held);
+            if first_after_launch && !thrown_by_player {
                 damage *= 10.;
             }
             if damage > 0. {
+                report_hit(scene, event, index, damage);
                 scene.entity_damage.push(Damage {
                     target: DamageTarget::Entity(id),
                     amount: damage,
@@ -594,6 +662,59 @@ mod tests {
         let none = std::collections::HashSet::new();
         assert!(world_sticks(&[hit(1500., Vec3::X)], &world, &none, concrete).is_empty());
     }
+    /// The damage a 1 kg prop of default scale takes from a 10 kg one that loses 300 u/s on it.
+    fn damage_to_prop(flags: &str, held: [Option<f32>; 2], thrown: bool, launched: bool) -> f32 {
+        let mut world = World::default();
+        for spawnflags in [flags, "0"] {
+            world.entities.push(modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "prop_physics".into()),
+                    ("spawnflags".into(), spawnflags.into()),
+                ],
+            });
+        }
+        let mut scene = Scene::new(&world);
+        let event = PhysicsCollision {
+            colliders: [rapier3d::prelude::ColliderHandle::invalid(); 2],
+            entities: [Some(0), Some(1)],
+            surfaceprops: [None, None],
+            position: Vec3::ZERO,
+            origins: [Vec3::ZERO; 2],
+            normal: Vec3::X,
+            speed: 300.,
+            delta_time: f32::MAX,
+            pre_velocities: [Vec3::ZERO, Vec3::X * 300.],
+            post_velocities: [Vec3::ZERO; 2],
+            masses: [1., 10.],
+            angular: [(0., 0.); 2],
+        };
+        let set = |on: bool| on.then_some(0).into_iter().collect();
+        let (mut launched, mut thrown) = (set(launched), set(thrown));
+        let held = |id: usize| held[id];
+        queue_prop_damage(
+            &[event],
+            &world,
+            &mut scene,
+            &mut launched,
+            &mut thrown,
+            &held,
+        );
+        scene.entity_damage.iter().map(|d| d.amount).sum()
+    }
+    #[test]
+    fn held_objects_and_flagged_props_are_spared() {
+        // 300^2 x 10 x 0.1 / 1 = 90000: the 250^2 entry.
+        assert_eq!(damage_to_prop("0", [None; 2], false, false), 10.);
+        // What the player holds hurts no prop; a held prop's energy goes by its real mass.
+        assert_eq!(damage_to_prop("0", [None, Some(20.)], false, false), 0.);
+        assert_eq!(damage_to_prop("0", [Some(20.), None], false, false), 0.);
+        // SF_PHYSPROP_DONT_TAKE_PHYSICS_DAMAGE.
+        assert_eq!(damage_to_prop("2", [None; 2], false, false), 0.);
+        assert_eq!(damage_to_prop("6", [None; 2], false, false), 0.);
+        // The gravity gun's launch counts tenfold, a throw does not.
+        assert_eq!(damage_to_prop("0", [None; 2], false, true), 100.);
+        assert_eq!(damage_to_prop("0", [None; 2], true, true), 10.);
+    }
     #[test]
     fn launched_crate_breaks_on_the_floor_only_with_the_launch_bonus() {
         let crate_ = modkit_core::Entity {
@@ -693,7 +814,7 @@ mod tests {
                 &mut scene,
                 &mut physics.launched,
                 &mut Default::default(),
-                &|_| false,
+                &|_| None,
             );
             total += scene.entity_damage.drain(..).map(|d| d.amount).sum::<f32>();
         }

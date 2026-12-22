@@ -1368,14 +1368,7 @@ impl Gameplay {
         physics.tick(TICK);
         self.ragdolls.update(&mut self.scene, physics);
         // VPhysicsShadowCollision impact damage to NPCs (queued for the next tick).
-        let held = |id: usize| {
-            self.inventory.physcannon.held == Some(id)
-                || self
-                    .inventory
-                    .carry
-                    .as_ref()
-                    .is_some_and(|c| c.entity == id)
-        };
+        let held = |id: usize| self.inventory.held_mass(id);
         hl2_simulation::impact_damage::queue_npc_damage(
             &physics.resolved_collisions,
             &self.world,
@@ -1465,7 +1458,9 @@ impl Gameplay {
         }
         // Gib poses and SUB_FadeOut (not while seen or held).
         self.gibs
-            .tick(physics, self.scene.time, TICK, eye, direction, held);
+            .tick(physics, self.scene.time, TICK, eye, direction, |id| {
+                held(id).is_some()
+            });
         // The ragdoll LRU retires the oldest beyond g_ragdoll_maxcount by fading them.
         self.ragdolls
             .retire(&mut self.scene, physics, eye, direction, TICK);
