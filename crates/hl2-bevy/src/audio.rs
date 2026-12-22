@@ -296,7 +296,7 @@ impl Audio {
             AudioPlayer::new(handle.clone()),
             PlaybackSettings {
                 volume: self.output(self.start_volume(volume, spatial) * self.mix(music)),
-                speed: pitch / 100.,
+                speed: wav::playback_speed(pitch),
                 paused,
                 ..settings
             },
@@ -504,7 +504,7 @@ fn update_player(
             });
             let linear = (volume * gain).clamp(0., 1.) * audio.mix(player.music) * ctx.mix_scale;
             sink.set_volume(audio.output(linear));
-            sink.set_speed(pitch.max(1.) / 100.);
+            sink.set_speed(wav::playback_speed(pitch));
         }
         patched = true;
     }

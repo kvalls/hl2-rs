@@ -9,6 +9,17 @@ use anyhow::{Context, Result};
 pub const BACKEND_RATE: u32 = 48_000;
 pub const BACKEND_FILLER_SAMPLES: usize = 512;
 
+/// Playback speed of a Source pitch (percent). Source plays whole percents only: `CSoundPatch`
+/// casts its envelope to an integer and a channel's pitch is one byte. The backend needs that
+/// too: rodio 0.22 reduces the played and the device rate by their common divisor and multiplies
+/// the rest as `u32`. An uneven rate above 1.86x (89,483 Hz) overflows there, and the audio
+/// thread then runs billions of steps: no sound for minutes, one core busy, no clean exit.
+/// The next float up, because the backend cuts rate times speed to a whole number: just below
+/// a whole percent the rate would be uneven again.
+pub fn playback_speed(pitch: f32) -> f32 {
+    (pitch.trunc().clamp(1., 255.) / 100.).next_up()
+}
+
 /// Resample interleaved samples with Catmull-Rom interpolation (each channel separately).
 pub fn resample(samples: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> {
     let frames = samples.len() / channels;
@@ -106,4 +117,39 @@ pub fn wav_bytes(pcm: &[f32], channels: u16) -> Result<Vec<u8>> {
         wav.extend_from_slice(&((sample.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes());
     }
     Ok(wav)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn common_divisor(a: u32, b: u32) -> u32 {
+        if b == 0 { a } else { common_divisor(b, a % b) }
+    }
+
+    /// rodio's converter multiplies both rates, reduced by their common divisor, as `u32`.
+    fn converter_fits(rate: u32, device: u32) -> bool {
+        let shared = common_divisor(rate, device);
+        (rate / shared).checked_mul(device / shared).is_some()
+    }
+
+    #[test]
+    fn no_pitch_overflows_the_backend_rate_converter() {
+        // 186.4229 percent of 48 kHz, a value a sliding pitch passes through.
+        assert!(!converter_fits(89_483, BACKEND_RATE));
+        for tenth in 0..=3000_u16 {
+            let speed = playback_speed(f32::from(tenth) / 10.);
+            let percent = u32::from(tenth / 10).clamp(1, 255);
+            for source in [44_100_u16, 48_000] {
+                let rate = (f32::from(source) * speed).max(1.) as u32;
+                assert_eq!(rate, u32::from(source) / 100 * percent);
+                for device in [44_100, 48_000, 96_000, 192_000] {
+                    assert!(
+                        converter_fits(rate, device),
+                        "{rate} Hz on a {device} Hz device"
+                    );
+                }
+            }
+        }
+    }
 }
