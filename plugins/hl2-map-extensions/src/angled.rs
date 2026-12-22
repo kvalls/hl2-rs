@@ -1,5 +1,5 @@
 //! Build in local coordinates and turn only the added geometry before lighting.
-mod carve;
+pub(crate) mod carve;
 #[cfg(test)]
 mod tests;
 use crate::geometry::{Aabb, axis_of, triangle_minus_planes};

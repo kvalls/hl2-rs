@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-22 — The room side of an opening follows the room's wall
+
+- Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
+  Code subagents (model not recorded) for reviewing the code.
+- Changed — An opening from a facade into a room with an `outline` ends on that
+  outline, across as many of its sides as it reaches. The bay window's sill, sides
+  and arch now bend on the inside as on the street side. A flat facade before a
+  round room and a round one before a flat room work too. `profile_of` gives a
+  facade the shape of a room of another building; the round room's passage uses
+  it in place of four measured points.
+- On purpose — A facade's `thickness` does not move a room with an outline.
+- Why — An opening had to fit in one straight side of the outline, so the
+  station's round room had a flat piece where its window is.
+- Tested how — macOS. `cargo test --locked -p hl2-map-extensions`, the ignored tests on
+  the owned installation too. New tests look at the hole's ends, the wall's area
+  and what is solid for a flat front before a round room, plain and arched, at
+  what is solid between a bent front and a bent room, and at a front taken from a
+  room of a turned building. A text dump of the built station before and after. A
+  hidden packaged game: eight views before and after, the two of the bay window
+  from inside also after a live change, and three of the passage after.
+- Result — In the station only the round room's wall, its two holes and the
+  floor's edge there changed. A live change looks like a full load; it took 14 ms
+  in the game and 7 s beside it.
+- Still **not tested** — Windows. A door with a leaf in a bent wall, in the game.
+- Next — docs/map-extensions-backlog.md: 4, 5 or 8.
+
 ## 2026-12-22 — One geometry for openings in outer walls; the left arched window matches the right
 
 - Agent/model — Claude Code, Claude Opus 5.6 (claude-opus-5-6), with Claude
@@ -28,8 +54,7 @@
   texture direction in the bay window's and the round room passage's sides did,
   and a few faces are gone that were left of a brush cut out of the entrance. The
   live change took 9 ms in the game and 7 s beside it.
-- Still broken — The room side of the bay window is flat (backlog task 3). The
-  map's own ivy decal beside the left window also lies on its bars, as before,
+- Still broken — The map's own ivy decal beside the left window also lies on its bars, as before,
   and shows more on the pale paint.
 - Still **not tested** — Windows. Walls that bend with height and floors, in the game.
 - Next — docs/map-extensions-backlog.md: 3.

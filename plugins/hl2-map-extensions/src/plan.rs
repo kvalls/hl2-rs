@@ -89,6 +89,8 @@ pub struct PlacedOpening {
     pub opening: Opening,
     pub at: [f32; 2],
     pub choices: Choices,
+    /// The room behind it, if it is in a facade.
+    pub to: Option<String>,
     /// The wall it goes through.
     pub wall: Wall,
     /// Where the middle of what stands in it is across the wall.

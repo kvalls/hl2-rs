@@ -90,7 +90,20 @@ Flat, bent and slanted walls and any mix are one case.
   `depth` the middle of what fits is taken.
 - A building with a wall that is not flat is carved, not split, with or without a
   pose. A flat `profile` is no profile.
-- Doors between rooms and the room side stay flat boxes until their own tasks in
+- The back line is the outline of the room behind: the sides of the convex
+  footprint that look at the facade by more than about 12 degrees (`lower/rounds.rs`).
+  An opening that keeps to the one side in the room's furthest plane has that
+  plane for its back, as every room without an outline has. An outlined room is
+  not moved by the facade's `thickness`.
+- Where an opening goes through several sides of an outline, each is built whole,
+  face and slab, and the hole's volume is cut from both (`building/outline.rs`).
+  A face stays one surface with one lightmap chart.
+- The slab behind a slanted side is as thick as each part of the street wall
+  leaves, measured square to that side.
+- `profile_of` makes a facade's front the outline of a room of an earlier
+  building, taken through both poses. The later building must open the wall,
+  since the earlier one would build it closed again.
+- Doors between rooms stay flat boxes until their own task in
   docs/map-extensions-backlog.md.
 
 Descriptor reuse (2026-12-20). Expand shared JSON templates and per-file variants

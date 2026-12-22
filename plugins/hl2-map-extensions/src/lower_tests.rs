@@ -30,7 +30,7 @@ fn map(style: &str, facades: &str, rooms: &str) -> String {
 fn lowered(text: &str) -> Result<plan::Building, String> {
     let file: format::MapExtension = crate::json::parse(text).map_err(|e| e.to_string())?;
     let catalog = Catalog::parse(DESCRIPTORS).unwrap();
-    lower::building(&file.buildings[0], &catalog)
+    lower::building(&file.buildings, file.buildings.len() - 1, &catalog)
 }
 
 fn error(text: &str) -> String {
@@ -197,20 +197,32 @@ fn a_hollow_wall_is_lined_up_to_its_faces() {
     assert_eq!(slot.middle, crate::wall::sides::Line::flat(-4.));
 }
 
+/// A door from the street stands across a corner of an outlined room's wall; its room side is
+/// that wall. One between two rooms keeps to the straight part.
 #[test]
-fn an_opening_stays_on_the_straight_part_of_an_outlined_wall() {
+fn an_opening_follows_the_outline_of_the_room_behind_a_facade() {
     let facade = r#"[{"facade_id":"f","corner":[-16,64,0],"facing":180,
         "width":64,"height":128,"thickness":16,
         "openings":[{"opening":"d","x":8,"y":5,"to":"a"}]}]"#;
-    let text = map("{}", facade, &format!("[{ROOM}]"));
-    // Its wall behind the facade is straight from y 0 to `end`; the door is from 8 to 56.
-    let outlined = |end: f32| {
+    // The wall is straight from y 0 to `end`; the door is from 8 to 56.
+    let outlined = |facades: &str, rooms: String, end: f32| {
         let outline =
             format!(r#""outline": [[0,0], [64,0], [64,64], [1,64], [0,{end}]], "max": [64, 64]"#);
-        text.replace(r#""max": [64, 64]"#, &outline)
+        map(
+            "{}",
+            facades,
+            &rooms.replace(r#""max": [64, 64]"#, &outline),
+        )
     };
-    assert!(lowered(&outlined(56.)).is_ok());
-    assert!(error(&outlined(55.)).contains("past the straight part of the wall of a, 0 to 55"));
+    for (end, flat) in [(56., true), (55., false)] {
+        let b = lowered(&outlined(facade, format!("[{ROOM}]"), end)).unwrap();
+        assert_eq!(b.facades[0].placed[0].wall.back.is_flat(), flat, "{end}");
+    }
+    let next = r#"{ "room_id": "b", "min": [-72, 0], "max": [-8, 60],
+        "wall_max_x": { "openings": [{ "opening": "d", "x": 8, "to": "a" }] } }"#;
+    let doors = |end| outlined("[]", format!("[{ROOM}, {next}]"), end);
+    assert!(lowered(&doors(56.)).is_ok());
+    assert!(error(&doors(40.)).contains("past the straight part of the wall of a, 0 to 40"));
 }
 
 #[test]

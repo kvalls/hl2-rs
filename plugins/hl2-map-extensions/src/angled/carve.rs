@@ -45,6 +45,16 @@ pub(super) fn subtract(world: &mut World, volume: &Brush) -> Vec<usize> {
     intersecting
 }
 
+/// What of a brush is outside a convex volume.
+pub(crate) fn minus(brush: Brush, volume: &Brush) -> Vec<Brush> {
+    let mut alone = World::default();
+    alone.brush_side_materials.push(Vec::new());
+    alone.brushes.push(brush);
+    subtract(&mut alone, volume);
+    alone.brushes.retain(|b| !b.planes.is_empty());
+    alone.brushes
+}
+
 fn subtract_one(world: &World, index: usize, volume: &Volume) -> Option<Vec<Piece>> {
     let brush = world.brushes.get(index)?;
     if brush.planes.is_empty() || brush.contents & BLOCKS == 0 {

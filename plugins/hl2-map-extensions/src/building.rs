@@ -10,7 +10,7 @@ use crate::geometry::{Aabb, Facing, Rect, rect_minus};
 use crate::leaf::Leaf;
 use crate::links;
 use crate::placed::{Frame, place_opening};
-use crate::plan::{Building, InteriorDoor, Panels, RoomFixture};
+use crate::plan::{Building, InteriorDoor, Panels, PlacedOpening, RoomFixture};
 use crate::wall::{Front, sides::Hole, sides::Wall};
 use glam::{Vec2, Vec3};
 use modkit_core::World;
@@ -35,6 +35,7 @@ pub struct FacadeCut<'a> {
     /// How far the facade goes.
     pub area: Rect,
     pub holes: &'a [Hole],
+    pub placed: &'a [PlacedOpening],
 }
 
 impl FacadeCut<'_> {
@@ -221,7 +222,7 @@ pub(crate) fn build(
         }
         for shell in shells.iter().filter(|r| r.storey == s) {
             edits += build_shell(shell, (kit.slab, catalog), facades, world);
-            edits += outline::walls(shell, catalog, world);
+            edits += outline::walls(shell, facades, catalog, world);
             edits += crate::partitions::build(shell.partitions, shell.inner, catalog, world);
         }
     }
@@ -411,7 +412,9 @@ fn build_shell(
                 min: Vec2::new(inner.min[x], inner.min[y]),
                 max: Vec2::new(inner.max[x], inner.max[y]),
             };
-            if !outline::span(shell.outline, facing, at, &mut outer) {
+            if !outline::span(shell.outline, facing, at, &mut outer)
+                || axis != 2 && outline::joined(shell, facing, outer, facades)
+            {
                 continue;
             }
             let against: Vec<&FacadeCut> = facades
@@ -427,10 +430,13 @@ fn build_shell(
                     rect: *r,
                     rise: None,
                 });
-            let holes: Vec<Hole> = against
+            let all: Vec<Hole> = against
                 .iter()
                 .flat_map(|f| f.holes.iter().copied())
                 .chain(own)
+                .collect();
+            let holes: Vec<Hole> = all
+                .iter()
                 .filter_map(|h| clip(h.rect, outer).map(|rect| Hole { rect, rise: h.rise }))
                 .collect();
             for rect in rect_minus(outer, &holes.iter().map(|h| h.rect).collect::<Vec<_>>()) {
@@ -447,7 +453,8 @@ fn build_shell(
             if thickness <= 0. {
                 continue;
             }
-            let mut pieces = slab((inner, facing, at), thickness, &holes, &against);
+            // It goes on past the straight side of an outline, in the way of holes there.
+            let mut pieces = slab((inner, facing, at), thickness, &all, &against);
             if !against.is_empty() {
                 pieces = left_open(pieces, world);
             }

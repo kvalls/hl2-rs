@@ -288,7 +288,7 @@
         "facade_id": "bay_arch", "corner": [-96, 56, 64], "facing": 180,
         // Measured brick faces as [distance right, depth from the facade plane].
         "profile": [[2.349,15.928], [37.27,1.845], [74.926,1.492], [109.429,16.041]],
-        "width": 112, "height": 128, "thickness": 20,
+        "width": 112, "height": 128,
         "openings": [
           { "opening": "glass.window", "x": 19, "y": 32, "width": 61, "height": 80,
             "depth": 1.35, "to": "bay_room",
@@ -299,16 +299,16 @@
       "storeys": [{
         "storey_id": "bay", "z": [64, 184],
         "rooms": [{
-          "room_id": "bay_room", "min": [-76, -78.3], "max": [78.3, 78.3],
+          "room_id": "bay_room", "min": [-78.3, -78.3], "max": [78.3, 78.3],
           "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster", "thickness": 0 },
-          // Follow the bay's facets 16 units inside the brick, with one flat window reveal.
-          // Behind them the room stays round. bay_passage opens it to the corridor.
+          // Follow the bay's facets 16 units inside the brick. bay_passage opens it to the corridor.
           "wall_max_y": { "thickness": 4 },
           "outline": [
-            [-76,-31], [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
+            [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
             [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
             [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
-            [-15.6,78.3], [-44.4,66.4], [-76,39]
+            [-15.6,78.3], [-44.4,66.4],
+            [-66.4,44.4], [-78.3,15.6], [-78.3,-15.6]
           ],
           "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome.dim" }] }
         }]
@@ -337,10 +337,9 @@
                       "side": "wood/woodfloor005a", "riser": "wood/woodfloor005a", "tread": "wood/woodfloor005a" }
         }]
       }, {
-        // The corridor stops outside the round room. The profile is the three facets of
-        // bay_room it opens through, seen from in there.
+        // The corridor stops outside the round room, which it opens into.
         "facade_id": "bay_passage", "corner": [32.248, -384, 64], "facing": 270,
-        "profile": [[0,9.39], [41.497,14.617], [72.055,8.511], [84.79,0]],
+        "profile_of": "bay_room",
         "width": 84.79, "height": 120, "thickness": 26,
         "openings": [{ "opening": "passage", "x": 31.752, "width": 52, "to": "bay_link" }]
       }],
@@ -430,6 +429,11 @@
     (a round room seen from inside) or both ways, or be straight and slanted. Holes, their
     sides and fixed windows follow it. Doors and what turns stay flat, and must fit in the
     wall from end to end: an error says which depths do.
+    "profile_of" takes the front from a room instead: "room_id" or "building_id/room_id", of a
+    building listed before this one. The facade is then that room's wall, seen from in there, as
+    where a corridor opens into a round room.
+    The room behind an opening may have an "outline". The sides of the hole then reach its wall
+    wherever that is, and "thickness" does not move the room.
     "opening"          own size    "width", "height"      extra keys
     door.plain         48 x 108    fixed (a model)
     passage            72 x 104    any size, open without a door

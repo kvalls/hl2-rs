@@ -4,6 +4,7 @@
 //! position of everything placed relative to a room. Errors name the path of what is wrong
 //! (`station_west/ground/hall/wall_max_x/openings/0`).
 
+mod rounds;
 use crate::Catalog;
 use crate::format::{Motion, Opening};
 use crate::geometry::{Facing, Rect};
@@ -20,7 +21,13 @@ pub(crate) const MAX_GAP: f32 = 32.;
 /// The thickest wall a facade's opening goes through to its room.
 const MAX_WALL: f32 = 64.;
 
-pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Building, String> {
+/// Lowers building `n` of a map file's.
+pub fn building(
+    all: &[layout::Building],
+    n: usize,
+    catalog: &Catalog,
+) -> Result<plan::Building, String> {
+    let b = &all[n];
     if b.pose.is_some() && b.facades.iter().any(|f| f.repaint.is_some()) {
         return Err(format!(
             "{}: repaint needs an axis-aligned map facade",
@@ -38,7 +45,10 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
         thickness: None,
     };
     let style = b.style.over(&base);
-    let facades = b.facades.iter().map(|f| facade(f, b, catalog));
+    let facades = b
+        .facades
+        .iter()
+        .map(|f| facade(f, (b, &all[..n], &all[n..]), catalog));
     let facades = facades.collect::<Result<Vec<_>, _>>()?;
     let mut storeys: Vec<plan::Storey> = Vec::new();
     for (s, st) in b.storeys.iter().enumerate() {
@@ -83,7 +93,8 @@ pub fn building(b: &layout::Building, catalog: &Catalog) -> Result<plan::Buildin
 }
 
 /// The building with every room that a facade opens into moved up to the back of that wall. One
-/// that is not behind it stays where it is, for `leads_to` to refuse.
+/// with an outline has its place already, and one that is not behind it stays where it is, for
+/// `leads_to` to refuse.
 fn behind_facades(b: &layout::Building) -> Result<layout::Building, String> {
     let mut b = b.clone();
     for f in &b.facades {
@@ -101,7 +112,7 @@ fn behind_facades(b: &layout::Building) -> Result<layout::Building, String> {
             let mut openings = f.openings.iter();
             openings.any(|o| o.to.as_ref() == Some(&room.id))
         };
-        for room in rooms.filter(opened) {
+        for room in rooms.filter(opened).filter(|r| r.outline.is_empty()) {
             let side = match out.sign > 0. {
                 true => &mut room.max[out.axis],
                 false => &mut room.min[out.axis],
@@ -118,7 +129,7 @@ fn behind_facades(b: &layout::Building) -> Result<layout::Building, String> {
 /// A facade in world terms: its area, its face, and each opening against the room behind it.
 fn facade(
     f: &layout::Facade,
-    building: &layout::Building,
+    (building, before, after): (&layout::Building, &[layout::Building], &[layout::Building]),
     catalog: &Catalog,
 ) -> Result<plan::Facade, String> {
     let path = format!("{}/facades/{}", building.id, f.id);
@@ -138,7 +149,21 @@ fn facade(
         None => None,
     };
     let face = f.corner[seen.facing.axis];
-    let front = seen.line(face, &f.profile).map_err(error)?;
+    let front = match &f.profile_of {
+        None => seen.line(face, &f.profile).map(|line| (line, None)),
+        Some(_) if !f.profile.is_empty() => Err("it has a profile and a profile_of".to_owned()),
+        Some(room) => rounds::seen_from(room, seen.facing, (building, before, after))
+            .map(|(line, reach)| (line, Some(reach))),
+    };
+    let (front, reach) = front.map_err(error)?;
+    // The corner of a facade that is a room's wall may be off it: its face is where that wall
+    // comes furthest out at an opening.
+    let face_at = |rect: Rect| match reach {
+        Some(_) => front.furthest((rect.min.x, rect.max.x), seen.facing.sign),
+        None => face,
+    };
+    let area = seen.rect([0.; 2], Vec2::new(f.width, f.height));
+    let mut faces = Vec::new();
     let mut inner = None;
     let (mut placed, mut stairs) = (Vec::new(), Vec::new());
     for (n, opening) in f.openings.iter().enumerate() {
@@ -147,7 +172,12 @@ fn facade(
         let rect = fitted(opening, &kit, seen, [f.width, f.height]).map_err(error)?;
         let to = opening.to.as_deref();
         let to = to.ok_or_else(|| error("it needs `to`, the room behind it".to_owned()))?;
-        let plane = leads_to(to, (seen.facing, face), rect, building).map_err(error)?;
+        let face = face_at(rect);
+        faces.push(face * seen.facing.sign);
+        if let Some(reach) = reach {
+            rounds::within(rect, reach, f.profile_of.as_deref().unwrap_or("")).map_err(error)?;
+        }
+        let (plane, back) = leads_to(to, (seen.facing, face), rect, building).map_err(error)?;
         if inner.is_some_and(|i: f32| (i - plane).abs() > 0.5) {
             return Err(error(format!(
                 "the wall of {to} is not in line with the other rooms'; list it on a facade of its own"
@@ -156,15 +186,23 @@ fn facade(
         let wall = Wall {
             facing: seen.facing,
             front: front.clone(),
-            back: Line::flat(plane),
+            back,
         };
-        placed.push(slot((kit, rect), opening, (wall, face), catalog).map_err(error)?);
+        let slot = slot((kit, rect), opening, (wall, face), catalog).map_err(error)?;
+        placed.push(PlacedOpening {
+            to: Some(to.to_owned()),
+            ..slot
+        });
         inner = Some(plane);
         if let Some(s) = &opening.stairs {
             let flight = Flight::new(s, rect, (seen.facing, face), f.corner[2]);
             stairs.push(flight.map_err(error)?);
         }
     }
+    let face = match faces.into_iter().reduce(f32::max) {
+        Some(furthest) => furthest * seen.facing.sign,
+        None => face_at(area),
+    };
     let inner = inner.unwrap_or(face);
     let wall = Wall {
         facing: seen.facing,
@@ -178,7 +216,7 @@ fn facade(
         face,
         inner,
         wall,
-        area: seen.rect([0.; 2], Vec2::new(f.width, f.height)),
+        area,
         repaint,
         placed,
         stairs,
@@ -206,14 +244,14 @@ pub(crate) fn street(f: &layout::Facade) -> Result<Front, String> {
     })
 }
 
-/// The plane of the wall of room `to` that stands behind `rect` of a facade, which the room's
-/// wall must hold whole.
+/// The plane that the wall of room `to` behind `rect` of a facade reaches up to, and the line of
+/// that wall, which must hold `rect` whole.
 fn leads_to(
     to: &str,
     (facing, face): (Facing, f32),
     rect: Rect,
     building: &layout::Building,
-) -> Result<f32, String> {
+) -> Result<(f32, Line), String> {
     let (storey, room) = room_named(to, building).ok_or(format!("unknown room {to}"))?;
     let plane = match facing.sign > 0. {
         true => room.max[facing.axis],
@@ -231,8 +269,12 @@ fn leads_to(
     if rect.min.cmplt(low).any() || rect.max.cmpgt(high).any() {
         return Err(format!("it reaches out of the wall of {to}"));
     }
-    on_straight(room, (facing, plane), rect)?;
-    Ok(plane)
+    if on_straight(room, (facing, plane), rect).is_ok() {
+        return Ok((plane, Line::flat(plane)));
+    }
+    let (line, reach) = rounds::wall(&rounds::corners(room), facing)?;
+    rounds::within(rect, reach, to)?;
+    Ok((plane, line))
 }
 
 /// An opening stands in the flat part of a room's wall. Past it the outline turns away, and
@@ -448,6 +490,7 @@ fn slot(
             opens: listed.opens,
             windows: listed.windows.clone(),
         },
+        to: None,
         wall,
         middle,
     })

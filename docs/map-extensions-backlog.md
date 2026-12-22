@@ -21,7 +21,7 @@ One owner each, so that no two tasks solve the same thing:
 |---|---|---|---|---|
 | 1 | Shared fixtures that look right on any wall | none | M | done |
 | 2 | One opening geometry for outer walls; the left window takes the right one's design | none | L | done |
-| 3 | The room side of an opening follows the room's wall | 2 | L | open |
+| 3 | The room side of an opening follows the room's wall | 2 | L | done |
 | 4 | Room doors, stairwells, ladder hatches and outside stairs use the same geometry | 3 | M | open |
 | 5 | One look for every material a file places | none | L | open |
 | 6 | One window template | 2, 5 | L | open |
@@ -33,7 +33,7 @@ One owner each, so that no two tasks solve the same thing:
 | 13 | Looks on props, model doors and static props | 5 | L | open |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | open |
 
-Tasks 3, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
+Tasks 4, 5 and 8 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 5 and 8 both change the light bake and the live swap, so do not work on them at the same time.
 
 ### Every task
 
@@ -55,16 +55,14 @@ Tasks 3, 5 and 8 can start now, in any order. Number 10 was the retail buttons, 
 - **Done (2026-12-22):** A wall is two lines, front and back (`ext/wall/sides.rs`, DESIGN.md "Walls by two lines"): flat, slanted, convex, hollow and S-shaped fronts and backs in any mix, on any axis, along either tangent. The hole, its sides, the frame, the glass, their collision and the fit check come from them. A fixed window always follows its wall; `follow_profile` is gone. A building with a wall that is not flat is always carved. `square_arch` has the design of `bay_arch`.
 - **Changed on purpose:** a `depth` left out is the middle of what fits, not of the facade's planes. The frame of an arched window must fit in the wall, and its trim is only as deep as the frame. A passage has no depth.
 - **What later tasks build on:** `Wall::sides` takes a panel for each edge, so doors between rooms can keep the floor's panel on their sill. `Wall::stand` takes any area, so a sliding leaf can be checked over its whole way.
-- **Left for 3 and 4:** the back line is always flat. A door between rooms still has its own box, and nothing solid fills the corners above an arch in the gap between two rooms.
+- **Left for 4:** a door between rooms still has its own box, and nothing solid fills the corners above an arch in the gap between two rooms.
 
 ### 3. The room side of an opening follows the room's wall
 
-- **Do:** Take the back line of 2 from the outline of the room behind, and cut the hole through all the wall pieces it crosses. The sides of the hole then run from curve to curve, `)))`, where both sides are curved, and end flat where one is flat, as in `)||` or `||)`.
-- **Cause:** An opening must fit in one straight, axis-aligned piece of the room's outline (`on_straight`, `ext/lower.rs:257`), and slanted room walls are built without holes (`walls`, `ext/building/outline.rs`). So the map file replaces three facets of the round room by one flat edge.
-- **Do in the map file:** In `bay_room`, put the corners (-66.4, 44.4), (-78.3, 15.6) and (-78.3, -15.6) back in place of (-76, 39) and (-76, -31), and set min x to -78.3. A facade's `thickness` now moves the wall of the room behind it (`behind_facades`, `ext/lower.rs`); it must not do so for a room with an outline.
-- **Do:** Let a facade take its profile from a named room, also one of another building, converted through both poses. Use it for `bay_passage` in `square_window`, whose four points are a hand-made copy of `bay_room` in `square_bay`. A building is lowered without seeing the others today (`ext/compose.rs:41`). Report buildings listed in an order that would leave such an opening closed.
-- **Replaces:** the matching of a room wall to a facade by one plane, and the separate filling above an arch on the room side (`arch_caps`), both in `ext/building.rs`.
-- **Done when:** at `setpos -1097.42 -1300.30 64.03; setang 67.78 190.10 0` the sill's room edge has the same bends as the wall. In `square_bay` coordinates the wall just under the sill ends at x -69.5 for y 37, at -78.3 from y 15.6 to -15.6, and at -74.8 for y -24. No gap shows beside or above the arch, and `owned_square_stairs_reach_the_landing` still passes (it needs `-- --ignored`).
+- **Done (2026-12-22):** The back line of an opening is the outline of the room behind it (`ext/lower/rounds.rs`), and the hole is cut through every wall piece it crosses (`walls`, `ext/building/outline.rs`), so `)))`, `)||` and `||)` all work for openings in a facade. `bay_room` has its three facets back. A facade's `thickness` no longer moves a room with an outline.
+- **New key:** `profile_of` on a facade takes its front from a room of a building listed before it, as `bay_passage` does from `bay_room`. A wrong order is an error.
+- **What later tasks build on:** `rounds::wall` gives the line of any room's wall on one side. `outline::walls` takes any convex volumes out of a room's sides.
+- **Left for 4:** a door between two rooms still keeps to the straight part of an outline (`on_straight`). `arch_caps` stays for arches in straight walls.
 
 ### 4. Room doors, stairwells, ladder hatches and outside stairs use the same geometry
 

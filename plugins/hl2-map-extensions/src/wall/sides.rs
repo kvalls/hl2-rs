@@ -107,6 +107,13 @@ impl Line {
         Self::through(self.run, points.collect()).unwrap_or_else(|_| self.clone())
     }
 
+    /// Where it stands furthest to the side of `sign` between `lo` and `hi` along it.
+    pub(crate) fn furthest(&self, (lo, hi): (f32, f32), sign: f32) -> f32 {
+        let inside = self.joints().filter(|x| lo < *x && *x < hi);
+        let places = inside.chain([lo, hi]).map(|x| self.at(Vec2::splat(x)));
+        places.map(|at| at * sign).fold(f32::NEG_INFINITY, f32::max) * sign
+    }
+
     /// The same line, `by` further across.
     pub fn moved(mut self, by: f32) -> Self {
         for p in &mut self.points {

@@ -45,6 +45,8 @@ mod plan;
 mod props;
 #[cfg(test)]
 mod reference_tests;
+#[cfg(test)]
+mod round_tests;
 mod slide;
 mod steps;
 mod templates;

@@ -43,11 +43,15 @@ pub struct Facade {
     /// between them. It may bend out, in or both ways.
     #[serde(default)]
     pub profile: Vec<[f32; 2]>,
+    /// The room its front is a wall of, seen from in there: `room_id`, or `building_id/room_id`.
+    /// Its front follows that room's outline.
+    pub profile_of: Option<String>,
     /// The way it faces, as a yaw: 0 is +x, 90 is +y. Only multiples of 90 can be built.
     pub facing: f32,
     pub width: f32,
     pub height: f32,
-    /// How far behind its face the rooms it opens into start: that side of them follows it.
+    /// How far behind its face the rooms it opens into start: that side of them follows it. A
+    /// room with an outline stays where its corners are.
     #[serde(default = "default_facade_thickness")]
     pub thickness: f32,
     /// The map's own material stays if unset.

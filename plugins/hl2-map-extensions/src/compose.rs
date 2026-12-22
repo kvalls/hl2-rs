@@ -37,9 +37,9 @@ pub(crate) fn apply(
     let (removed, mut problems) = crate::props::remove(ext, world);
     let mut cut = Vec::new();
     let mut leaves = Vec::new();
-    let buildings = ext.buildings.iter();
-    let edits = buildings
-        .filter_map(|b| Some((crate::lower::building(b, catalog).ok()?, b.pose)))
+    let all = &ext.buildings;
+    let edits = (0..all.len())
+        .filter_map(|n| Some((crate::lower::building(all, n, catalog).ok()?, all[n].pose)))
         .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose, glows))
         .sum::<usize>();
     let file = ext.stem();
@@ -127,6 +127,7 @@ fn apply_building(
             wall: &facade.wall,
             area: facade.area,
             holes: &c.holes,
+            placed: &facade.placed,
         })
         .collect();
     edits += crate::building::build(building, (kit, catalog), &facades, leaves, world, glows);
