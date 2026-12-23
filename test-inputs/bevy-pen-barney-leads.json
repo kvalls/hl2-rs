@@ -1,0 +1,5 @@
+[
+  {"tick": 1, "eye": [-4211, -492, 32], "yaw": -14, "label": "pen-trigger"},
+  {"tick": 480, "label": "at-the-door"},
+  {"tick": 960, "label": "leads"}
+]
