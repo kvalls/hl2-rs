@@ -30,28 +30,27 @@ pub struct StudioDecalVertex {
 const MIN_FACING: f32 = 0.1;
 
 /// Clip the posed triangles facing `direction` (the shot) to the square of half-size
-/// `radius` around `center` in the plane across the shot, rotated by `angle`, within
-/// `radius` in depth. Returns a triangle list.
+/// `radius` around `center` in the plane across the shot, within `radius` in depth. Texture u
+/// runs to the shooter's right and v up (retail StudioRender.dll 0x10005ca0 and 0x10008e60, with
+/// the up vector C_BaseEntity::AddStudioDecal gives). Returns a triangle list.
 pub fn project(
     vertices: &[SkinVertex],
     indices: &[u32],
     center: Vec3,
     direction: Vec3,
     radius: f32,
-    angle: f32,
 ) -> Vec<StudioDecalVertex> {
     if !radius.is_finite() || radius <= 0. || direction.length_squared() < 1e-6 {
         return Vec::new();
     }
     let normal = -direction.normalize();
-    let axis = if normal.z.abs() < 0.9 {
-        Vec3::Z
+    let right = Vec3::Z.cross(normal);
+    let right = if right.length() < 0.001 {
+        Vec3::Y.cross(normal)
     } else {
-        Vec3::Y
+        right
     };
-    let right = normal.cross(axis).normalize();
-    let up = normal.cross(right);
-    let u = right * angle.cos() + up * angle.sin();
+    let u = right.normalize();
     let v = normal.cross(u);
     let mut result = Vec::new();
     for tri in indices.as_chunks::<3>().0 {
@@ -103,7 +102,7 @@ pub fn project(
         let vertex = |(st, bary): (Vec2, Vec3)| StudioDecalVertex {
             bind: bind[0] * bary.x + bind[1] * bary.y + bind[2] * bary.z,
             normal: bind_normal,
-            uv: Vec2::new(st.x / (2. * radius) + 0.5, 0.5 - st.y / (2. * radius)),
+            uv: Vec2::new(st.x / (2. * radius) + 0.5, st.y / (2. * radius) + 0.5),
             ..blend_skin(&corners, bary)
         };
         for k in 1..polygon.len() - 1 {
@@ -260,12 +259,13 @@ mod tests {
             Vec3::new(100., 0., 0.),
             Vec3::NEG_X,
             3.,
-            0.,
         );
         assert!((area(&decal) - 36.).abs() < 1e-3, "{}", area(&decal));
         for v in &decal {
             assert!(v.bind.x.abs() < 1e-5 && v.bind.y.abs() <= 3.001 && v.bind.z.abs() <= 3.001);
-            assert!((0.0..=1.).contains(&v.uv.x) && (0.0..=1.).contains(&v.uv.y));
+            // The shooter looks along -X: +Y is to the right, and v runs up.
+            assert!((v.uv.x - (v.bind.y / 6. + 0.5)).abs() < 1e-4, "{v:?}");
+            assert!((v.uv.y - (v.bind.z / 6. + 0.5)).abs() < 1e-4, "{v:?}");
             assert!((v.weights.iter().sum::<f32>() - 1.).abs() < 1e-5);
         }
         // The weights blend across the bone seam (bones 1 and 2 both used).
@@ -308,12 +308,12 @@ mod tests {
         let (vertices, indices) = quad();
         let center = Vec3::new(100., 0., 0.);
         // From behind the face.
-        assert!(project(&vertices, &indices, center, Vec3::X, 3., 0.).is_empty());
+        assert!(project(&vertices, &indices, center, Vec3::X, 3.).is_empty());
         // Too far in front of the face.
         let far = Vec3::new(110., 0., 0.);
-        assert!(project(&vertices, &indices, far, Vec3::NEG_X, 3., 0.).is_empty());
-        assert!(project(&vertices, &indices, center, Vec3::NEG_X, 0., 0.).is_empty());
-        assert!(project(&vertices, &[0, 1, 9], center, Vec3::NEG_X, 3., 0.).is_empty());
+        assert!(project(&vertices, &indices, far, Vec3::NEG_X, 3.).is_empty());
+        assert!(project(&vertices, &indices, center, Vec3::NEG_X, 0.).is_empty());
+        assert!(project(&vertices, &[0, 1, 9], center, Vec3::NEG_X, 3.).is_empty());
         // Near the quad's edge only the overlapping part remains.
         let edge = project(
             &vertices,
@@ -321,7 +321,6 @@ mod tests {
             Vec3::new(100., 9., 0.),
             Vec3::NEG_X,
             3.,
-            0.,
         );
         assert!((area(&edge) - 4. * 6.).abs() < 1e-3, "{}", area(&edge));
     }

@@ -101,7 +101,6 @@ pub struct StudioDecal {
     pub material: String,
     /// Half the world decal's width (subrect width x $decalscale / 2).
     pub radius: f32,
-    pub angle: f32,
 }
 mod npc;
 pub use npc::RICOCHET_SOUND;
@@ -735,7 +734,6 @@ impl Impacts {
                 .unwrap_or(-hit.normal),
             material,
             radius,
-            angle: (self.studio_created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU),
         });
         self.studio_created += 1;
     }
@@ -815,7 +813,6 @@ impl Impacts {
             center,
             normal,
             f32::from(texture.image.width) * factor * 0.5 / scale,
-            (self.created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU),
         );
         if vertices.is_empty() {
             self.unclippable += 1;

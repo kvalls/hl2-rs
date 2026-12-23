@@ -10,7 +10,19 @@ const EMPTY_POLYGON: [DecalVertex; 16] = [DecalVertex {
     position: Vec3::ZERO,
     uv: Vec2::ZERO,
 }; 16];
-/// A square mark of half-width `radius` around `center`, facing `normal`, turned by `angle`.
+/// The world directions of a decal's texture axes, u to the right and v down, for whoever looks at
+/// a surface with this normal. Only the normal counts, not the surface's own texture axes, which
+/// are mirrored on half of all walls (retail engine.dll 0x10107b70).
+pub fn axes(normal: Vec3) -> (Vec3, Vec3) {
+    if normal.z.abs() <= std::f32::consts::FRAC_1_SQRT_2 {
+        let u = normal.cross(Vec3::NEG_Z).normalize_or_zero();
+        (u, u.cross(normal))
+    } else {
+        let v = Vec3::X.cross(normal).normalize_or_zero();
+        (normal.cross(v), v)
+    }
+}
+/// A square mark of half-width `radius` around `center`, facing `normal`.
 struct Frame {
     center: Vec3,
     normal: Vec3,
@@ -19,24 +31,17 @@ struct Frame {
     radius: f32,
 }
 impl Frame {
-    fn new(center: Vec3, normal: Vec3, radius: f32, angle: f32) -> Option<Self> {
+    fn new(center: Vec3, normal: Vec3, radius: f32) -> Option<Self> {
         if !radius.is_finite() || radius <= 0. || normal.length_squared() < 0.5 {
             return None;
         }
         let normal = normal.normalize();
-        let axis = if normal.z.abs() < 0.9 {
-            Vec3::Z
-        } else {
-            Vec3::Y
-        };
-        let right = normal.cross(axis).normalize();
-        let up = normal.cross(right);
-        let u = right * angle.cos() + up * angle.sin();
+        let (u, v) = axes(normal);
         Some(Self {
             center,
             normal,
             u,
-            v: normal.cross(u),
+            v,
             radius,
         })
     }
@@ -89,14 +94,8 @@ impl Frame {
         len
     }
 }
-pub fn project(
-    surfaces: &[Surface],
-    center: Vec3,
-    normal: Vec3,
-    radius: f32,
-    angle: f32,
-) -> Vec<DecalVertex> {
-    let Some(frame) = Frame::new(center, normal, radius, angle) else {
+pub fn project(surfaces: &[Surface], center: Vec3, normal: Vec3, radius: f32) -> Vec<DecalVertex> {
+    let Some(frame) = Frame::new(center, normal, radius) else {
         return Vec::new();
     };
     let mut result = Vec::new();
@@ -122,7 +121,7 @@ pub fn project(
 /// first triangle the mark reaches.
 pub fn touches(surface: &Surface, center: Vec3, normal: Vec3, radius: f32) -> bool {
     !surface.background
-        && Frame::new(center, normal, radius, 0.).is_some_and(|frame| {
+        && Frame::new(center, normal, radius).is_some_and(|frame| {
             let mut polygon = EMPTY_POLYGON;
             surface.indices.as_chunks::<3>().0.iter().any(|tri| {
                 frame.clip(
@@ -133,8 +132,7 @@ pub fn touches(surface: &Surface, center: Vec3, normal: Vec3, radius: f32) -> bo
         })
 }
 /// Static map decal (infodecal) on lightmapped world faces: centered on the plane point
-/// nearest `center`, `size` world units wide/high, oriented by each face's texture axes
-/// (decals follow the receiving surface's texture u/v directions), clipped to the decal
+/// nearest `center`, `size` world units wide/high, upright (`axes`), clipped to the decal
 /// rectangle and lit by the receiver's lightmap. Faces farther than `reach` from `center`
 /// are skipped (the engine's +-5 unit placement trace).
 pub fn static_decal(
@@ -169,18 +167,7 @@ pub fn static_decal(
             if normal == Vec3::ZERO || normal.dot(center - p0).abs() > reach {
                 continue;
             }
-            // World directions of increasing texture u and v on this triangle.
-            let (e1, e2) = (p1 - p0, p2 - p0);
-            let (d1, d2) = (v[1].uv - v[0].uv, v[2].uv - v[0].uv);
-            let det = d1.x * d2.y - d1.y * d2.x;
-            if det.abs() < 1e-9 {
-                continue;
-            }
-            let u_axis = ((e1 * d2.y - e2 * d1.y) / det).normalize_or_zero();
-            let v_axis = ((e2 * d1.x - e1 * d2.x) / det).normalize_or_zero();
-            if u_axis == Vec3::ZERO || v_axis == Vec3::ZERO {
-                continue;
-            }
+            let (u_axis, v_axis) = axes(normal);
             let origin = center - normal * normal.dot(center - p0);
             let local = |p: Vec3| Vec2::new((p - origin).dot(u_axis), (p - origin).dot(v_axis));
             // Clip in decal space, carrying barycentric weights for lightmap/color.
@@ -243,6 +230,19 @@ pub fn static_decal(
 mod tests {
     use super::*;
     #[test]
+    fn a_decal_is_upright_and_never_mirrored_on_any_surface() {
+        let (east, west) = (axes(Vec3::X), axes(Vec3::NEG_X));
+        assert_eq!(east, (Vec3::Y, Vec3::NEG_Z));
+        assert_eq!(west, (Vec3::NEG_Y, Vec3::NEG_Z));
+        // Floors and ceilings start from +X.
+        assert_eq!(axes(Vec3::Z), (Vec3::X, Vec3::NEG_Y));
+        assert_eq!(axes(Vec3::NEG_Z), (Vec3::X, Vec3::Y));
+        for normal in [Vec3::new(0.6, 0., 0.8), Vec3::new(0.8, 0., 0.6)] {
+            let (u, v) = axes(normal);
+            assert!(v.cross(u).distance(normal) < 1e-5, "{normal}: {u} {v}");
+        }
+    }
+    #[test]
     fn impact_is_clipped_at_surface_edge_and_never_spills_to_parallel_wall() {
         let surface = Surface {
             flex_source: None,
@@ -267,7 +267,6 @@ mod tests {
             Vec3::new(1., 1., 0.),
             Vec3::Z,
             3.,
-            0.,
         );
         assert!(!vertices.is_empty());
         assert!(vertices.iter().all(|v| v.position.x >= 0.
@@ -279,11 +278,11 @@ mod tests {
         assert!(!touches(&surface, Vec3::new(1., 1., 3.), Vec3::Z, 0.15));
         assert!(!touches(&surface, Vec3::new(20., 20., 0.), Vec3::Z, 0.15));
         assert!(!touches(&surface, Vec3::new(1., 1., 0.), Vec3::X, 0.15));
-        assert!(project(&[surface], Vec3::new(1., 1., 3.), Vec3::Z, 3., 0.).is_empty());
+        assert!(project(&[surface], Vec3::new(1., 1., 3.), Vec3::Z, 3.).is_empty());
     }
     #[test]
-    fn static_decal_follows_texture_axes_clips_to_its_rectangle_and_keeps_lightmap() {
-        // Wall in the XZ plane facing -Y; texture u runs +X, v runs -Z (down).
+    fn static_decal_is_upright_clips_to_its_rectangle_and_keeps_lightmap() {
+        // Wall in the XZ plane facing +Y; its texture u runs +X, so its own texture is mirrored.
         let corner = |x: f32, z: f32| crate::Vertex {
             normal: Default::default(),
             position: Vec3::new(x, 0., z),
@@ -318,6 +317,8 @@ mod tests {
         for v in &d.vertices {
             assert!((v.position.x - 50.).abs() <= 10.01 && (v.position.z - 50.).abs() <= 5.01);
             assert!(v.uv.min_element() >= -1e-4 && v.uv.max_element() <= 1. + 1e-4);
+            // To the right of whoever looks at it, along -Y, is -X.
+            assert!((v.uv.x - (60. - v.position.x) / 20.).abs() < 1e-3, "{v:?}");
             // Top of the decal (high z) maps to texture v = 0.
             if v.position.z > 54.9 {
                 assert!(v.uv.y < 1e-3, "{v:?}");

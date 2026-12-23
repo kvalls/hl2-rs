@@ -107,14 +107,7 @@ pub fn present(
         let mut spawned = Vec::new();
         let mut triangles = 0;
         for (skin, vertices, indices) in &posed {
-            let decal = project(
-                vertices,
-                indices,
-                center,
-                along,
-                request.radius,
-                request.angle,
-            );
+            let decal = project(vertices, indices, center, along, request.radius);
             if decal.is_empty() {
                 continue;
             }
