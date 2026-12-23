@@ -155,7 +155,6 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         return Ok(full * ratio);
     };
     slopes::tick(world, actor, goal, query, (ideal, dt));
-    let yaw = goal.yaw.to_radians();
     let current = goal.motor.speed;
     let plan = Plan {
         feet: goal.feet,

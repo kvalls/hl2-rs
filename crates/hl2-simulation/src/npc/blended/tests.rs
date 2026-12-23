@@ -154,7 +154,7 @@ fn over_the_stairs(start: Vec3, goal: Vec3, between: [f32; 2]) -> f32 {
     });
     let physics = crate::physics::Physics::new(&world(steps.collect()));
     let mut controller = make_controller(None);
-    controller.set_accel(7, Some(Accel::PlusFifty));
+    controller.set_class(7, "npc_barney");
     let mut at = pose(start);
     let state = controller.request(key(1), request(goal), at, &physics, &[]);
     assert!(state.is_moving(), "{state:?}");
@@ -194,10 +194,11 @@ fn stairs_are_walked_slower_and_the_speed_comes_back_below_them() {
 #[test]
 fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
     use crate::npc::tests::{key, make_controller, pose, request, world};
+    use crate::physics::Physics;
     let physics = Physics::new(&world(vec![]));
     let travel = |yaw_degrees| {
         let mut controller = make_controller(None);
-        controller.set_accel(7, Some(Accel::PlusFifty));
+        controller.set_class(7, "npc_barney");
         let mut actor = pose(Vec3::ZERO);
         actor.yaw_degrees = yaw_degrees;
         let destination = request(Vec3::X * 400.);

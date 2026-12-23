@@ -258,19 +258,12 @@ pub fn add_schedules(schedules: &mut Schedules) {
     fast::add_schedules(schedules);
 }
 
-/// CNPC_BaseZombie::MaxYawSpeed (torsos turn at 60; no move_yaw pose blend).
-pub fn max_yaw_speed(activity: &str, torso: bool) -> f32 {
-    if torso {
-        return 60.;
-    }
+/// MaxYawSpeed of the zombies with the blended motor (CZombie, CNPC_PoisonZombie, torsos too):
+/// CAI_BlendingHost's answer (`ai_blended_movement.h`) hides CNPC_BaseZombie's own table.
+pub fn max_yaw_speed(activity: &str) -> f32 {
     match activity {
-        "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 100.,
-        "ACT_RUN" => 15.,
-        "ACT_WALK" | "ACT_IDLE" => 25.,
-        "ACT_RANGE_ATTACK1" | "ACT_RANGE_ATTACK2" | "ACT_MELEE_ATTACK1" | "ACT_MELEE_ATTACK2" => {
-            120.
-        }
-        _ => 90.,
+        "ACT_WALK" | "ACT_RUN" => 15.,
+        _ => 45.,
     }
 }
 
@@ -1428,8 +1421,8 @@ mod tests {
             .0,
             Split::None
         );
-        assert_eq!(max_yaw_speed("ACT_WALK", true), 60.);
-        assert_eq!(max_yaw_speed("ACT_WALK", false), 25.);
+        assert_eq!(max_yaw_speed("ACT_WALK"), 15.);
+        assert_eq!(max_yaw_speed("ACT_MELEE_ATTACK1"), 45.);
     }
     #[test]
     #[ignore = "requires owned installed HL2"]

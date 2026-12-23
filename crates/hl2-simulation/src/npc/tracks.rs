@@ -363,14 +363,15 @@ mod tests {
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 90., 0.6),
         ] {
             scene.states[0].ai_move_facing = Some((feet + Vec3::X * 64., 1.));
-            scene.apply_movement_with_stride(
-                key,
+            let step = crate::npc::MotorStep {
                 feet,
-                yaw,
-                Some((name, 0.01)),
-                false,
-                Some((stride, 1.)),
-            );
+                yaw_degrees: yaw,
+                animation: Some((name, 0.01)),
+                progress: false.into(),
+                yaw_speed: 450.,
+                stride: Some((stride, 1.)),
+            };
+            scene.apply_motor_step(key, &step);
             assert_eq!(scene.states[0].origin, feet);
             assert!((scene.animation_time(0) - expected).abs() < 1e-5);
         }

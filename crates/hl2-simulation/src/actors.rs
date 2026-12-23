@@ -306,7 +306,7 @@ pub fn prepare_npcs(
                     .map_err(|e| anyhow::anyhow!("{e:?}"))?;
                 wanted
             };
-            controller.set_accel(actor, crate::npc::blended::Accel::for_class(class));
+            controller.set_class(actor, class);
             // Verified ordinary Barney eye offset comes from his MDL, not the player's eye.
             if instance.scale == 1. {
                 controller
@@ -433,20 +433,7 @@ pub fn tick_npcs(
         {
             scene.npc_open_door(world, door, update.feet);
         }
-        let animation = update
-            .sequence
-            .as_deref()
-            .map(|s| (s, update.animation_time));
-        let stride =
-            animation.and_then(|(sequence, _)| controller.movement_stride(update.key, sequence));
-        scene.apply_movement_with_stride(
-            update.key,
-            update.feet,
-            update.yaw_degrees,
-            animation,
-            update.progress(),
-            stride,
-        );
+        scene.apply_motor_step(update.key, &controller.motor_step(&update));
     }
     for pose in poses {
         let s = &scene.states[pose.entity];

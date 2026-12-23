@@ -22,11 +22,13 @@ mod simplify;
 mod steer;
 mod tolerance;
 mod tracks;
+mod turning;
 mod update;
 pub use restrictions::NavRestrictions;
 pub use tolerance::Tolerance;
 pub(crate) use tracks::DirectionalStride;
 use tracks::{checked_track, Strides};
+pub(crate) use turning::MotorStep;
 pub use update::{MoveUpdate, Progress};
 pub mod links;
 mod tactical;
@@ -299,6 +301,7 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
+    turning: turning::TurnRates,
     /// A moving goal's motor and the clock when it was cancelled (`blended::carry`).
     carried: Option<(blended::Motor, f64)>,
 }
@@ -621,15 +624,11 @@ impl Controller {
                 nav_ignored: Vec::new(),
                 hint_nodes: None,
                 accel: None,
+                turning: Default::default(),
                 carried: None,
             },
         );
         Ok(())
-    }
-    pub fn set_accel(&mut self, entity: usize, accel: Option<blended::Accel>) {
-        if let Some(actor) = self.actors.get_mut(&entity) {
-            actor.accel = accel;
-        }
     }
     pub fn set_view_offset(&mut self, entity: usize, offset: Vec3) -> Result<(), GoalBlockReason> {
         if !offset.is_finite() {
@@ -1509,7 +1508,7 @@ pub(crate) mod tests {
         // CAI_BlendedMotor (ai_blended_movement.cpp): the walk's 80 u/s, GetIdealAccel 130 u/s/s.
         let physics = Physics::new(&world(vec![]));
         let mut controller = make_controller(None);
-        controller.set_accel(7, Some(blended::Accel::PlusFifty));
+        controller.set_class(7, "npc_barney");
         let mut feet = Vec3::ZERO;
         controller.request(key(1), request(Vec3::X * 900.), pose(feet), &physics, &[]);
         tick(&mut controller, &physics, &mut feet, 0.1, false);

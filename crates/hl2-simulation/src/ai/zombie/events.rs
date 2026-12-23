@@ -88,12 +88,12 @@ impl Zombie {
             claw_punch(name, yaw, rolls).map(|(p, i)| (p, i, None))
         }
     }
-    /// MaxYawSpeed of the class (CFastZombie's own table; torsos the base zombie's).
+    /// MaxYawSpeed of the class (CFastZombie has the plain motor and its own table).
     pub fn yaw_speed(&self, activity: &str) -> f32 {
-        if self.kind == Kind::Fast && !self.torso {
+        if self.kind == Kind::Fast {
             fast::max_yaw_speed(activity)
         } else {
-            super::max_yaw_speed(activity, self.torso)
+            super::max_yaw_speed(activity)
         }
     }
     /// The class's sounds each think: the fast zombie's patches and idle sounds, else

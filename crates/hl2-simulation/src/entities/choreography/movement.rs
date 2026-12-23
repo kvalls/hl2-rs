@@ -1,11 +1,14 @@
 //! Publishes the ground motor step and advances the locomotion pose.
 use super::{angle_diff, clamp_yaw};
 use crate::entities::{MovementAnimation, Scene};
+use crate::npc::MotorStep;
 use crate::physics;
 use glam::Vec3;
 
 impl Scene {
-    pub fn apply_movement(
+    /// A step without a stride of its own, by an actor that turns 45 degrees a think.
+    #[cfg(test)]
+    pub(crate) fn apply_movement(
         &mut self,
         key: crate::npc::GoalKey,
         feet: Vec3,
@@ -13,18 +16,26 @@ impl Scene {
         animation: Option<(&str, f32)>,
         progress: impl Into<crate::npc::Progress>,
     ) {
-        self.apply_movement_with_stride(key, feet, yaw_degrees, animation, progress.into(), None);
+        let step = MotorStep {
+            feet,
+            yaw_degrees,
+            animation,
+            progress: progress.into(),
+            yaw_speed: 450.,
+            stride: None,
+        };
+        self.apply_motor_step(key, &step);
     }
 
-    pub(crate) fn apply_movement_with_stride(
-        &mut self,
-        key: crate::npc::GoalKey,
-        feet: Vec3,
-        yaw_degrees: f32,
-        animation: Option<(&str, f32)>,
-        progress: crate::npc::Progress,
-        stride: Option<(&crate::npc::DirectionalStride, f32)>,
-    ) {
+    pub(crate) fn apply_motor_step(&mut self, key: crate::npc::GoalKey, step: &MotorStep) {
+        let &MotorStep {
+            feet,
+            yaw_degrees,
+            animation,
+            progress,
+            yaw_speed,
+            stride,
+        } = step;
         let Some(ready) = self.movement_ready.get_mut(&key) else {
             return;
         };
@@ -48,15 +59,8 @@ impl Scene {
             return;
         }
         *ready = progress;
-        // CAI_Motor::MoveFacing/UpdateYaw: the body turns toward the path direction at
-        // MaxYawSpeed x 10 degrees per second; move_yaw keeps the legs on the path.
-        // AI goals belong to npc_metropolice (CNPC_MetroPolice::MaxYawSpeed: ACT_RUN 15,
-        // ACT_WALK 25); scene moves keep the CAI_BaseNPC default 45.
-        let yaw_speed = match animation.map(|(sequence, _)| sequence) {
-            Some("run_all") if key.scene == crate::npc::AI_SCENE => 150.,
-            Some("walk_all") if key.scene == crate::npc::AI_SCENE => 250.,
-            _ => 450.,
-        };
+        // CAI_Motor::MoveFacing/UpdateYaw: the body turns toward the path direction at the
+        // class's yaw speed (`npc/turning.rs`); move_yaw keeps the legs on the path.
         let forward = self.states[key.actor].rotation * Vec3::X;
         let current = forward.y.atan2(forward.x).to_degrees();
         // CAI_BaseNPC::OverrideMoveFacing: an active facing target (move and shoot) turns
