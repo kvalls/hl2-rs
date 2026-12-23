@@ -1562,7 +1562,7 @@ mod owned_frag_replay {
 mod owned_route_cost {
     use glam::Vec3;
     use hl2_simulation::{
-        npc::{ActorPose, GoalKey, GoalState, MoveRequest, MoveStyle},
+        npc::{ActorPose, GoalKey, GoalState, MoveRequest, MoveStyle, Tolerance},
         physics::Physics,
     };
     #[test]
@@ -1624,7 +1624,7 @@ mod owned_route_cost {
                         target_feet: *to,
                         style: MoveStyle::Run,
                         event_distance: 0.,
-                        force_short: false,
+                        tolerance: Tolerance::Event,
                     },
                     ActorPose {
                         entity: actor,
@@ -1685,7 +1685,7 @@ mod owned_route_cost {
                     target_feet: *target,
                     style: MoveStyle::Run,
                     event_distance: 0.,
-                    force_short: false,
+                    tolerance: Tolerance::Event,
                 },
                 ActorPose {
                     entity: cop,

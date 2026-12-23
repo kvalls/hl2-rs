@@ -5,7 +5,7 @@ use super::senses::SightWorld;
 use crate::{
     ai_hull::HullType,
     entities::Scene,
-    npc::{ActorPose, Controller, GoalKey, GoalState, MoveRequest, MoveStyle, AI_SCENE},
+    npc::{ActorPose, Controller, GoalKey, GoalState, MoveRequest, MoveStyle, Tolerance, AI_SCENE},
     npc_probe::{
         ActorHull, Hull, HullTrace, NpcCollisionWorld, Query, CONTENTS_MONSTER, NPC_SOLID_MASK,
     },
@@ -45,6 +45,8 @@ pub struct SceneMotor<'a> {
     /// Weapon_SetActivity requests of this think: (weapon activity, NPC sequence
     /// duration), applied by the runtime to the weapon's world model.
     pub weapon_activity: Option<(String, f32)>,
+    /// The path tolerance of the running schedule.
+    pub tolerance: Tolerance,
     /// Diagnostics: refused move requests by reason.
     pub blocked_moves: &'a mut std::collections::BTreeMap<String, u32>,
 }
@@ -214,6 +216,9 @@ impl Motor for SceneMotor<'_> {
         }
         angle_diff(ideal, next).abs() <= 0.006
     }
+    fn set_tolerance(&mut self, tolerance: Tolerance) {
+        self.tolerance = tolerance;
+    }
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool {
         let run = run && !self.rules.walk_only;
         // Goal entities often float above the floor (the d1_canals_01 rally point is 32
@@ -247,7 +252,7 @@ impl Motor for SceneMotor<'_> {
                 target_feet: goal,
                 style: if run { MoveStyle::Run } else { MoveStyle::Walk },
                 event_distance: 0.,
-                force_short: false,
+                tolerance: self.tolerance,
             },
             pose,
             self.physics,

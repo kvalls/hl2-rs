@@ -1,6 +1,6 @@
 use super::super::graph::{route_feet, search};
 use super::super::tests::{cube, key, make_controller, pose, request, world};
-use super::super::{GoalState, NavRestrictions};
+use super::super::{GoalState, NavRestrictions, Tolerance};
 use super::*;
 use crate::physics::Physics;
 use modkit_core::{animation::MovementRecord, World};
@@ -229,7 +229,7 @@ fn a_jump_hands_the_actor_over_and_the_route_resumes_at_the_landing() {
     controller.set_move_caps(7, caps());
     let mut feet = Vec3::new(-200., 0., 0.);
     let mut wanted = request(Vec3::new(200., 0., 0.));
-    wanted.force_short = true;
+    wanted.tolerance = Tolerance::Short;
     controller.request(key(1), wanted.clone(), pose(feet), &physics, &[]);
     let mut launch = None;
     for _ in 0..300 {
@@ -272,7 +272,7 @@ fn a_blocked_jump_fails_the_link() {
     controller.set_move_caps(7, caps());
     let mut feet = Vec3::new(-110., 0., 0.);
     let mut wanted = request(Vec3::new(200., 0., 0.));
-    wanted.force_short = true;
+    wanted.tolerance = Tolerance::Short;
     controller.request(key(1), wanted, pose(feet), &physics, &[]);
     for _ in 0..100 {
         let updates = controller.tick(&physics, &[pose(feet)], &[], 0.02, false);
@@ -293,7 +293,7 @@ fn a_climb_runs_on_the_sequences_and_dismounts_at_the_top() {
     controller.set_move_caps(7, caps());
     let mut feet = Vec3::new(-100., 0., 0.);
     let mut wanted = request(Vec3::new(80., 0., 300.));
-    wanted.force_short = true;
+    wanted.tolerance = Tolerance::Short;
     let state = controller.request(key(1), wanted, pose(feet), &physics, &[]);
     assert_eq!(state, GoalState::Moving);
     let (mut sequences, mut peak_speed, mut last_z) = (Vec::new(), 0_f32, 0.);
@@ -339,7 +339,7 @@ fn a_stopped_climb_lets_go_and_a_request_waits_for_the_top() {
     controller.set_move_caps(7, caps());
     let mut feet = Vec3::new(-100., 0., 0.);
     let mut wanted = request(Vec3::new(80., 0., 300.));
-    wanted.force_short = true;
+    wanted.tolerance = Tolerance::Short;
     controller.request(key(1), wanted.clone(), pose(feet), &physics, &[]);
     while feet.z < 100. {
         let updates = controller.tick(&physics, &[pose(feet)], &[], 0.02, false);

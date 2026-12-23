@@ -934,13 +934,11 @@ impl Scene {
                                                 self.movement_commands.push(
                                                     SceneMoveCommand::Start {
                                                         key,
-                                                        request: crate::npc::MoveRequest {
-                                                            target_entity: target,
-                                                            target_feet: self.states[target].origin,
+                                                        request: crate::npc::MoveRequest::event(
+                                                            (target, self.states[target].origin),
                                                             style,
-                                                            event_distance: event.distance,
-                                                            force_short: event.flags & 16 != 0,
-                                                        },
+                                                            (event.distance, event.flags),
+                                                        ),
                                                     },
                                                 );
                                             }

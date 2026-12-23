@@ -2193,14 +2193,11 @@ impl AiRuntime {
             rules: actor.class.activity_rules(),
             on_fire,
             weapon_activity: None,
+            tolerance: Default::default(),
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
-        if ignited
-            && matches!(
-                actor.npc.activity.as_str(),
-                "ACT_WALK" | "ACT_RUN" | "ACT_IDLE"
-            )
-        {
+        let burning = ["ACT_WALK", "ACT_RUN", "ACT_IDLE"];
+        if ignited && burning.contains(&actor.npc.activity.as_str()) {
             let activity = actor.npc.activity.clone();
             schedule::Motor::set_activity(&mut motor, &activity);
         }

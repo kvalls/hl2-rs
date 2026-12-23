@@ -9,9 +9,8 @@
 //! 5 s an empty front node moves the queue up too. NPCs outside the line join at its back
 //! (steer_newcomers). The map's client-only triggers on the nodes send PlayerStartedBlocking and
 //! PlayerStoppedBlocking: a node the player stands on counts as held, its NPC and those it
-//! displaces move back, and the line never moves up past the player (player_blocking). Not in:
-//! OnQueueMoved's count value, OnNPCStartedLeavingQueue waiting for an exit animation (ours has
-//! none: it fires with MoveQueueUp).
+//! displaces move back, and the line never moves up past the player (player_blocking).
+//! OnNPCStartedLeavingQueue fires with MoveQueueUp: ACT_BUSY_QUEUE has no exit animation.
 use super::AiRuntime;
 use crate::ai::actbusy::{HintCandidate, HINT_WORLD_WORK_POSITION};
 use crate::entities::Scene;

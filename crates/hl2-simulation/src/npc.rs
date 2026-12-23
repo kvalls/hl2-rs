@@ -20,8 +20,10 @@ mod move_style;
 mod restrictions;
 mod simplify;
 mod steer;
+mod tolerance;
 mod tracks;
 pub use restrictions::NavRestrictions;
+pub use tolerance::Tolerance;
 use tracks::checked_track;
 pub mod links;
 mod tactical;
@@ -69,7 +71,7 @@ pub struct MoveRequest {
     pub target_feet: Vec3,
     pub style: MoveStyle,
     pub event_distance: f32,
-    pub force_short: bool,
+    pub tolerance: Tolerance,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct ActorPose {
@@ -397,6 +399,8 @@ pub struct Controller {
     /// `take_launches` and `take_drops`.
     launches: Vec<(usize, Vec3)>,
     drops: Vec<usize>,
+    /// The actors walking this tick (CAI_BaseNPC::IsMoving).
+    walking: Vec<usize>,
     /// Flying routes by hull, built at the first flight.
     air: BTreeMap<usize, air::AirGraph>,
 }
@@ -460,6 +464,7 @@ impl Controller {
             node_locks: BTreeMap::new(),
             launches: Vec::new(),
             drops: Vec::new(),
+            walking: Vec::new(),
             air: BTreeMap::new(),
         }
     }
@@ -761,7 +766,7 @@ impl Controller {
                 .get(&key.actor)
                 .ok_or(GoalBlockReason::MissingActor)?;
             actor.locomotion.track(goal.request.style)?;
-            goal.tolerance = goal_tolerance(actor, &goal.request);
+            goal.tolerance = tolerance::of(actor, &goal.request);
             let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
             let query = Query {
                 excluded_entities: &excluded,
@@ -775,7 +780,7 @@ impl Controller {
                 ..query
             };
             embedded::stand(world, key, pose.feet, actor, query, &mut self.drops)?;
-            if pose.feet.distance(goal.request.target_feet) <= goal.tolerance {
+            if tolerance::stands_at_goal(&goal, pose.feet) {
                 goal.state = GoalState::Arrived;
             } else {
                 goal.route =
@@ -824,11 +829,10 @@ impl Controller {
             self.clock += f64::from(dt);
         }
         let mut updates = std::mem::take(&mut self.pending);
+        self.note_walking();
         for (key, goal) in &mut self.goals {
-            if matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
-                continue;
-            }
-            if matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy)) {
+            let busy = matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy));
+            if busy || matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
                 continue;
             }
             if matches!(
@@ -901,7 +905,7 @@ impl Controller {
                 };
                 let shaky = embedded::stand(world, *key, goal.feet, actor, query, &mut self.drops)?;
                 goal.shaky = shaky;
-                let moved = advance(world, actor, goal, track, query, dt);
+                let moved = advance(world, actor, goal, track, (query, &self.walking), dt);
                 probe_doors(world, actor, key.actor, goal, &self.doors);
                 moved
             })();
@@ -924,12 +928,6 @@ impl Controller {
         }
         updates
     }
-}
-/// The distance that counts as arrived: half the hull's width, or the request's own.
-fn goal_tolerance(actor: &Actor, request: &MoveRequest) -> f32 {
-    let half_width = (actor.ground.hull.maxs.x - actor.ground.hull.mins.x) * 0.5;
-    let base = if request.force_short { 0.1 } else { half_width };
-    base.max(request.event_distance).max(0.1)
 }
 /// A moving goal held by its actor's pause: no movement, the pause's own clock in
 /// animation_time. Leaving the pause restarts the move's cycle. True while held.
@@ -983,8 +981,8 @@ fn advance<W: NpcCollisionWorld>(
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
-    // The mover's exclusions (itself, or every crab for a crab) and the other actors.
-    query: Query<'_>,
+    // The mover's exclusions (itself, or every crab for a crab) and the other actors; who walks.
+    (query, walking): (Query<'_>, &[usize]),
     dt: f32,
 ) -> Result<(), GoalBlockReason> {
     // SDK: the hull tolerance only decides whether to move; once moving, the navigator walks
@@ -1001,7 +999,7 @@ fn advance<W: NpcCollisionWorld>(
     // The playback rate scales the run's distance and its cycle together.
     let mut remaining = dt * actor.playback_rate * blended::throttle(actor, goal, track, dt)?;
     let mut start_validated = !goal.shaky;
-    let mut triangulated = false;
+    let mut think = steer::Think::new(walking);
     // Budget is ours, not an engine constant; failing never releases SECTION.
     for _ in 0..32 {
         if remaining <= 0. || links::at_link(goal) {
@@ -1051,7 +1049,7 @@ fn advance<W: NpcCollisionWorld>(
         // This tick's first step starts where `fits` and `stand` just passed.
         let validated = std::mem::take(&mut start_validated);
         let step = steer::Step::new(goal.feet, direction, amount, consumed, validated);
-        let movement = match steer::walk(world, actor, goal, step, query, &mut triangulated) {
+        let movement = match steer::walk(world, actor, goal, step, query, &mut think) {
             steer::Walk::Moved(movement) => movement,
             steer::Walk::Steered(used) => {
                 remaining = (remaining - used).max(0.);
@@ -1069,7 +1067,7 @@ fn advance<W: NpcCollisionWorld>(
         }
         if !movement.completed {
             // Blocked right beside the goal still counts as reaching it within tolerance.
-            if goal.feet.distance(goal.request.target_feet) <= goal.tolerance {
+            if tolerance::arrives_blocked(goal, goal.feet) {
                 goal.state = GoalState::Arrived;
                 return Ok(());
             }
@@ -1212,7 +1210,7 @@ pub(crate) mod tests {
             target_feet: target,
             style: MoveStyle::Walk,
             event_distance: 0.,
-            force_short: false,
+            tolerance: Tolerance::Event,
         }
     }
     pub(super) fn make_controller(graph: Option<Graph>) -> Controller {
@@ -1665,7 +1663,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(Some(graph(&points, &[(0, 1), (1, 2), (2, 3)])));
         let mut feet = Vec3::ZERO;
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(feet), &physics, &[]),
             GoalState::Moving
@@ -1733,7 +1731,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(None);
         let mut feet = Vec3::ZERO;
         let mut wanted = request(Vec3::new(100., 0., 0.));
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(feet), &physics, &[]),
             GoalState::Moving
@@ -1766,7 +1764,7 @@ pub(crate) mod tests {
         small_only.links[2].accepted_move_types = [0, 0, 0, 1, 0, 0, 1, 0, 0, 0];
         let mut controller = make_controller(Some(small_only));
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(Vec3::ZERO), &physics, &[]),
             GoalState::Moving
@@ -1793,7 +1791,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(Some(graph(&points, &edges)));
         let mut feet = Vec3::ZERO;
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         controller.request(key(1), wanted, pose(feet), &physics, &[]);
         assert_eq!(controller.snapshots()[0].route_nodes, vec![0, 3]);
         assert_eq!(controller.path_stats().link_probes, 0);

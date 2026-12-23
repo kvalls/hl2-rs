@@ -1,5 +1,6 @@
-//! The line-of-sight and cover searches of the generic path tasks.
-use super::{Context, Motor, TaskStatus};
+//! The generic path tasks: to the enemy, to a line of sight and to cover.
+use super::{AiNpc, Context, Motor, MoveStatus, TaskStatus};
+use crate::npc::Tolerance;
 use glam::Vec3;
 use TaskStatus::{Complete, Failed};
 
@@ -58,5 +59,71 @@ pub(super) fn cover_from_sound(ctx: &Context, motor: &mut dyn Motor) -> TaskStat
             }
         }
         None => Failed,
+    }
+}
+
+impl AiNpc {
+    /// TASK_GET_PATH_TO_ENEMY: unreachable fails at once; a failed path request
+    /// remembers the enemy as unreachable (RememberUnreachable).
+    pub(super) fn path_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
+        let Some((enemy, position)) = ctx.enemy else {
+            return TaskStatus::Failed;
+        };
+        if self.is_unreachable(enemy, position, ctx.now) {
+            return TaskStatus::Failed;
+        }
+        motor.set_tolerance(Tolerance::Enemy(self.path_tolerance));
+        if motor.path_to(position, true) {
+            self.enemy_goal = Some(position);
+            TaskStatus::Complete
+        } else {
+            self.remember_unreachable(enemy, position, ctx.now);
+            TaskStatus::Failed
+        }
+    }
+    /// TASK_GET_PATH_TO_ENEMY_LKP: the same to the enemy's last known position.
+    pub(super) fn path_to_enemy_lkp(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
+        let Some((enemy, position)) = ctx.enemy else {
+            return TaskStatus::Failed;
+        };
+        if self.is_unreachable(enemy, position, ctx.now) {
+            return TaskStatus::Failed;
+        }
+        if motor.path_to(ctx.enemy_lkp.unwrap_or(position), true) {
+            TaskStatus::Complete
+        } else {
+            self.remember_unreachable(enemy, position, ctx.now);
+            TaskStatus::Failed
+        }
+    }
+    /// CAI_BaseNPC::UpdateEnemyPos while following a chase path: when the enemy's last
+    /// known position strays from the goal by more than GetGoalRepathTolerance (120,
+    /// scaled down by the seconds to reach it, x1.2 for non-player targets), refind the
+    /// path (at most every 0.1 s). None: nothing to do; Some(false): no route. The
+    /// smoothed-velocity term uses the metrocop run speed (we keep no NPC velocity).
+    pub(super) fn repath_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> Option<bool> {
+        const RUN_SPEED: f32 = 190.;
+        let goal = self.enemy_goal?;
+        let (enemy, lkp) = ctx.enemy?;
+        if ctx.now < self.enemy_repath_at
+            || matches!(motor.movement(), MoveStatus::Arrived | MoveStatus::Idle)
+        {
+            return None;
+        }
+        let seconds = (ctx.origin - lkp).length() / RUN_SPEED;
+        let mut tolerance = (120. * seconds).clamp(0., 120.);
+        if enemy != crate::ai::metropolice::PLAYER {
+            tolerance *= 1.2;
+        }
+        if goal.distance(lkp) <= tolerance {
+            return None;
+        }
+        self.enemy_repath_at = ctx.now + 0.1;
+        motor.set_tolerance(Tolerance::Enemy(self.path_tolerance));
+        if !motor.path_to(lkp, true) {
+            return Some(false);
+        }
+        self.enemy_goal = Some(lkp);
+        Some(true)
     }
 }

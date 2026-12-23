@@ -416,7 +416,7 @@ impl Scene {
                         },
                         event_distance: 0.,
                         // StartScriptMoveToTargetTask walks unless within 1 unit.
-                        force_short: true,
+                        tolerance: crate::npc::Tolerance::Short,
                     },
                 });
                 return;

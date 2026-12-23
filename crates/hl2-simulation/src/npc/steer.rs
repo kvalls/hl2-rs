@@ -10,7 +10,7 @@
 //! same handling for world and entity obstructions, which keep the stale-link path.
 
 use super::graph::triangulate;
-use super::{links, Actor, Goal, Route};
+use super::{links, tolerance, Actor, Controller, Goal, Route};
 use crate::npc_probe::{self, GroundMove, NpcCollisionWorld, Query};
 use glam::Vec3;
 
@@ -49,6 +49,31 @@ impl Step {
     }
 }
 
+/// One actor's steering in one think.
+pub(super) struct Think<'a> {
+    /// Who else is walking (IsMoving).
+    walking: &'a [usize],
+    /// PrependLocalAvoidance ran (once per think).
+    triangulated: bool,
+}
+impl<'a> Think<'a> {
+    pub fn new(walking: &'a [usize]) -> Self {
+        Self {
+            walking,
+            triangulated: false,
+        }
+    }
+}
+
+impl Controller {
+    /// The actors that walk in this tick, for `Think`.
+    pub(super) fn note_walking(&mut self) {
+        self.walking.clear();
+        let walking = self.goals.iter().filter(|(_, g)| g.state.is_moving());
+        self.walking.extend(walking.map(|(key, _)| key.actor));
+    }
+}
+
 /// A substep's outcome.
 pub(super) enum Walk {
     /// The plain ground move, completed or blocked.
@@ -57,15 +82,14 @@ pub(super) enum Walk {
     Steered(f32),
 }
 
-/// The substep's ground move, steered when an actor blocks it. `triangulated` is this
-/// think's PrependLocalAvoidance gate.
+/// The substep's ground move, steered when an actor blocks it.
 pub(super) fn walk<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     goal: &mut Goal,
     step: Step,
     query: Query<'_>,
-    triangulated: &mut bool,
+    think: &mut Think,
 ) -> Walk {
     let end = step.start + step.direction * step.amount;
     let movement = if step.validated {
@@ -80,7 +104,7 @@ pub(super) fn walk<W: NpcCollisionWorld>(
         step: &step,
         movement: &movement,
     };
-    match blocked.steer(world, actor, goal, query, triangulated) {
+    match blocked.steer(world, actor, goal, query, think) {
         Steer::Moved => Walk::Steered(step.consumed),
         Steer::Rerouted => Walk::Steered(0.),
         Steer::Blocked => Walk::Moved(movement),
@@ -114,11 +138,14 @@ impl Blocked<'_> {
         actor: &Actor,
         goal: &mut Goal,
         query: Query<'_>,
-        triangulated: &mut bool,
+        think: &mut Think,
     ) -> Steer {
         let (step, movement) = (self.step, self.movement);
-        // OnObstructionPreSteer: blocked within the goal tolerance arrives (the caller's check).
-        let at_goal = movement.end.distance(goal.request.target_feet) <= goal.tolerance;
+        // OnObstructionPreSteer: blocked within the goal tolerance on the last leg arrives (the
+        // caller's check), unless another NPC is only walking past.
+        let passing = movement.blocker.is_some_and(|b| think.walking.contains(&b));
+        let last_leg = goal.next + 1 >= goal.route.feet.len();
+        let at_goal = last_leg && !passing && tolerance::arrives_blocked(goal, movement.end);
         if !movement.transient || at_goal {
             return Steer::Blocked;
         }
@@ -132,7 +159,7 @@ impl Blocked<'_> {
                 return Steer::Moved;
             }
         }
-        if !std::mem::replace(triangulated, true)
+        if !std::mem::replace(&mut think.triangulated, true)
             && prepend_avoidance(world, actor, goal, self, query)
         {
             return Steer::Rerouted;

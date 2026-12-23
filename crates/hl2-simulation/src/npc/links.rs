@@ -2,7 +2,7 @@
 //! An actor with `MoveCaps` routes over them; a jump hands the actor to the host's step
 //! fall until `Controller::landed`, and a climb moves it in the air on its sequences' root
 //! speed. The behavior of CAI_Navigator's MoveJump and MoveClimb, written for this controller.
-use super::{goal_tolerance, update, Actor, Controller, Goal, GoalBlockReason, GoalState};
+use super::{tolerance, update, Actor, Controller, Goal, GoalBlockReason, GoalState};
 use super::{MoveRequest, PathStats, Route};
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, Hull, NpcCollisionWorld, Query};
@@ -531,7 +531,7 @@ fn finish(actor: &Actor, goal: &mut Goal) {
     goal.link.traversal = Traversal::None;
     goal.animation_time = 0.;
     if let Some(request) = goal.link.held.take() {
-        goal.tolerance = goal_tolerance(actor, &request);
+        goal.tolerance = tolerance::of(actor, &request);
         goal.request = request;
         goal.link.replan = true;
     } else if goal.next >= goal.route.feet.len() {

@@ -11,6 +11,7 @@ use super::conditions::{
     Cond, Conditions, COND_CAN_RANGE_ATTACK1, COND_IN_PVS, COND_SCHEDULE_DONE, COND_TASK_FAILED,
 };
 use super::state::NpcState;
+use crate::npc::Tolerance;
 pub use context::Context;
 use glam::Vec3;
 pub use select::{base_combat_schedule, base_select_schedule, default_select_schedule};
@@ -156,6 +157,8 @@ pub trait Motor {
     fn stop_moving(&mut self) -> bool;
     /// Turn toward the goal; true when facing within tolerance.
     fn face(&mut self, goal: Goal) -> bool;
+    /// How near its goal a blocked move of the next `path_to` arrives.
+    fn set_tolerance(&mut self, _tolerance: Tolerance) {}
     /// Build a route; false when there is none.
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool;
     fn movement(&self) -> MoveStatus;
@@ -255,6 +258,8 @@ pub struct AiNpc {
     pub task: usize,
     task_started: bool,
     pub fail_schedule: Option<String>,
+    /// TASK_SET_TOLERANCE_DISTANCE of the running schedule.
+    path_tolerance: Option<f32>,
     wait_until: f64,
     pub save_position: Option<Vec3>,
     pub last_position: Option<Vec3>,
@@ -365,23 +370,6 @@ impl AiNpc {
                 && position.distance(u.location) <= UNREACHABLE_DIST_TOLERANCE
         })
     }
-    /// TASK_GET_PATH_TO_ENEMY: unreachable fails at once; a failed path request
-    /// remembers the enemy as unreachable (RememberUnreachable).
-    fn path_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let Some((enemy, position)) = ctx.enemy else {
-            return TaskStatus::Failed;
-        };
-        if self.is_unreachable(enemy, position, ctx.now) {
-            return TaskStatus::Failed;
-        }
-        if motor.path_to(position, true) {
-            self.enemy_goal = Some(position);
-            TaskStatus::Complete
-        } else {
-            self.remember_unreachable(enemy, position, ctx.now);
-            TaskStatus::Failed
-        }
-    }
     /// TASK_FIND_BACKAWAY_FROM_SAVEPOSITION: FindBackAwayPos(m_vSavePosition) and a run goal
     /// there; no enemy (FAIL_NO_ENEMY), no place (FAIL_NO_BACKAWAY_NODE) or no route
     /// (FAIL_NO_ROUTE) fails the task.
@@ -392,21 +380,6 @@ impl AiNpc {
         match motor.find_backaway(threat) {
             Some(goal) if motor.path_to(goal, true) => TaskStatus::Complete,
             _ => TaskStatus::Failed,
-        }
-    }
-    /// TASK_GET_PATH_TO_ENEMY_LKP: the same to the enemy's last known position.
-    fn path_to_enemy_lkp(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let Some((enemy, position)) = ctx.enemy else {
-            return TaskStatus::Failed;
-        };
-        if self.is_unreachable(enemy, position, ctx.now) {
-            return TaskStatus::Failed;
-        }
-        if motor.path_to(ctx.enemy_lkp.unwrap_or(position), true) {
-            TaskStatus::Complete
-        } else {
-            self.remember_unreachable(enemy, position, ctx.now);
-            TaskStatus::Failed
         }
     }
     /// SetSchedule from outside the selection (scripted schedules).
@@ -468,41 +441,13 @@ impl AiNpc {
         }
         Some(TaskStatus::Complete)
     }
-    /// CAI_BaseNPC::UpdateEnemyPos while following a chase path: when the enemy's last
-    /// known position strays from the goal by more than GetGoalRepathTolerance (120,
-    /// scaled down by the seconds to reach it, x1.2 for non-player targets), refind the
-    /// path (at most every 0.1 s). None: nothing to do; Some(false): no route. The
-    /// smoothed-velocity term uses the metrocop run speed (we keep no NPC velocity).
-    fn repath_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> Option<bool> {
-        const RUN_SPEED: f32 = 190.;
-        let goal = self.enemy_goal?;
-        let (enemy, lkp) = ctx.enemy?;
-        if ctx.now < self.enemy_repath_at
-            || matches!(motor.movement(), MoveStatus::Arrived | MoveStatus::Idle)
-        {
-            return None;
-        }
-        let seconds = (ctx.origin - lkp).length() / RUN_SPEED;
-        let mut tolerance = (120. * seconds).clamp(0., 120.);
-        if enemy != super::metropolice::PLAYER {
-            tolerance *= 1.2;
-        }
-        if goal.distance(lkp) <= tolerance {
-            return None;
-        }
-        self.enemy_repath_at = ctx.now + 0.1;
-        if !motor.path_to(lkp, true) {
-            return Some(false);
-        }
-        self.enemy_goal = Some(lkp);
-        Some(true)
-    }
     fn set_schedule(&mut self, name: String) {
         self.enemy_goal = None;
         self.schedule = Some(name);
         self.task = 0;
         self.task_started = false;
         self.fail_schedule = None;
+        self.path_tolerance = None;
         // SetSchedule's m_Conditions.ClearAll(): one raised while selecting does not interrupt.
         let in_pvs = self.conditions.has(COND_IN_PVS);
         self.conditions = Conditions::default();
@@ -572,6 +517,7 @@ impl AiNpc {
                 self.conditions.set(COND_SCHEDULE_DONE);
                 continue;
             };
+            motor.set_tolerance(Tolerance::Path(self.path_tolerance));
             let status = if !self.task_started {
                 self.task_started = true;
                 // SetSchedule's GetNavigator()->ClearGoal(): a new schedule drops the old move.
@@ -609,6 +555,10 @@ impl AiNpc {
     ) -> TaskStatus {
         if let Some(status) = behavior.start_task(self, task, arg, ctx, motor) {
             return status;
+        }
+        if task == "TASK_SET_TOLERANCE_DISTANCE" {
+            self.path_tolerance = Some(arg.number().trunc());
+            return TaskStatus::Complete;
         }
         if task == "TASK_RANGE_ATTACK1" {
             if let Some(status) = self.start_regulated_attack(ctx, motor) {
@@ -1012,6 +962,9 @@ pub(crate) mod tests {
         /// SetIdealActivity calls for the activity already playing.
         pub reselects: u32,
         pub teleported: Option<(Vec3, f32)>,
+        pub tolerance: Tolerance,
+        /// The tolerance of each path_to.
+        pub walks: Vec<Tolerance>,
     }
     impl Motor for FakeMotor {
         fn set_activity(&mut self, activity: &str) {
@@ -1035,7 +988,11 @@ pub(crate) mod tests {
             self.facing_ticks += 1;
             self.facing_ticks >= 3
         }
+        fn set_tolerance(&mut self, tolerance: Tolerance) {
+            self.tolerance = tolerance;
+        }
         fn path_to(&mut self, goal: Vec3, _run: bool) -> bool {
+            self.walks.push(self.tolerance);
             self.path_requests += 1;
             if self.no_route {
                 return false;
@@ -1049,6 +1006,41 @@ pub(crate) mod tests {
     }
     struct Base;
     impl Behavior for Base {}
+
+    #[test]
+    fn a_schedules_tolerance_is_its_paths_and_ends_with_it() {
+        let mut npc = AiNpc::new(1);
+        let mut motor = FakeMotor::default();
+        let ctx = Context {
+            enemy: Some((7, Vec3::X * 500.)),
+            target: Some(Vec3::X * 90.),
+            ..Default::default()
+        };
+        let mut schedules = Schedules(BTreeMap::new());
+        for (name, tasks, tolerance) in [
+            (
+                "SCHED_NEAR",
+                "TASK_SET_TOLERANCE_DISTANCE 24 TASK_GET_PATH_TO_TARGET 0",
+                Tolerance::Path(Some(24.)),
+            ),
+            (
+                "SCHED_CHASE",
+                "TASK_SET_TOLERANCE_DISTANCE 24 TASK_GET_PATH_TO_ENEMY 0",
+                Tolerance::Enemy(Some(24.)),
+            ),
+            (
+                "SCHED_PLAIN",
+                "TASK_GET_PATH_TO_TARGET 0",
+                Tolerance::Path(None),
+            ),
+        ] {
+            let text = format!("Tasks {tasks} TASK_WAIT_INDEFINITE 0 Interrupts");
+            (schedules.0).insert(name.into(), Schedule::parse(name, &text).unwrap());
+            npc.force_schedule(name);
+            npc.maintain(&schedules, &mut Base, &ctx, &mut motor);
+            assert_eq!(motor.walks.pop(), Some(tolerance), "{name}");
+        }
+    }
 
     #[test]
     fn unreachable_enemies_skip_path_requests_until_they_expire_or_move() {
