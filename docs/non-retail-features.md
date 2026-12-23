@@ -174,8 +174,10 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
   installed map's own entities by Hammer ID (`map_dump` shows them), keeping names and outputs,
   and adds new ones by class. Follow and lead goals (`ai_goal_follow`, `ai_goal_lead`) take
   hold and let go on the running map; `ent_create` makes one for this run only.
-  A character or point entity that changes on a running map loads the map again where you
-  stand; `map_ext clear` brings the originals back.
+  NPCs a file adds, changes or removes apply on the running map (a class not on the map is
+  loaded first; one with its own `model` needs an NPC with that model there). Bringing back an
+  NPC of the map, or changing other point entities, loads the map again where you stand;
+  `map_ext clear` brings the originals back.
 - `chat_mode <0|1|2|3>` selects no prefix, `say `, `say_context ` or `prompt `. Erase the prefix to enter a command.
 - `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
   The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the

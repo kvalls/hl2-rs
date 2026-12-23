@@ -1,5 +1,6 @@
 //! Host insertion of prepared runtime entities and copies of map templates.
 use super::Gameplay;
+use crate::world_swap::{NpcKind, npc_kind};
 use glam::Vec3;
 use hl2_simulation::{ai::spawn, physics::Physics};
 use modkit_core::{BrushModel, Entity, ModelInstance};
@@ -90,6 +91,53 @@ impl Gameplay {
         }
         let id = self.insert_copy(template, (new_entity, instance), physics);
         self.scene.ai_set_yaw(id, yaw);
+        Ok(id)
+    }
+
+    /// The NPCs that move here, live or waiting in the spawn pool, one of which
+    /// `spawn_copied_npc` copies for another of its kind.
+    pub(crate) fn npc_kinds(&self) -> std::collections::BTreeSet<NpcKind> {
+        let all = self.world.entities.iter().enumerate();
+        let moving = all.filter(|(id, _)| self.npcs.has_actor(*id));
+        moving.filter_map(|(_, e)| npc_kind(e)).collect()
+    }
+
+    /// The NPC to copy for a map file's: one of its class and model, or of its class when
+    /// the file names no model.
+    pub(crate) fn npc_source(&self, entity: &Entity) -> Option<usize> {
+        let kind = npc_kind(entity)?;
+        let moving = |&(id, _): &(usize, &Entity)| self.npcs.has_actor(id);
+        let all = || self.world.entities.iter().enumerate().filter(moving);
+        let same = all().find(|(_, e)| npc_kind(e).as_ref() == Some(&kind));
+        let any = || entity.get("model").is_none().then_some(());
+        let class = || all().find(|(_, e)| e.class().eq_ignore_ascii_case(&kind.0));
+        same.or_else(|| any().and_then(|()| class()))
+            .map(|(id, _)| id)
+    }
+
+    /// CreateEntityByName + DispatchSpawn of an NPC a map file adds: its own keys, with the
+    /// model, movement and draws of one of its kind.
+    pub(crate) fn spawn_copied_npc(
+        &mut self,
+        entity: Entity,
+        physics: &mut Physics,
+    ) -> Result<usize, String> {
+        let class = entity.class().to_ascii_lowercase();
+        let source = self.npc_source(&entity);
+        let source = source.ok_or_else(|| format!("no {class} to copy"))?;
+        self.check_capacity(1, spawn::MAX_EDICTS.load(Ordering::Relaxed))?;
+        let yaw = entity.get("angles").and_then(modkit_core::parse_vec3);
+        let yaw = yaw.map_or(0., |angles| angles.y);
+        let next = self.world.entities.len();
+        let (_, instance) = spawn::instantiate(&self.world, source, next, entity.origin(), yaw);
+        let weapon = entity.get("additionalequipment").unwrap_or("").to_owned();
+        let id = self.insert_copy(source, (entity, instance), physics);
+        self.scene.ai_set_yaw(id, yaw);
+        self.ai.set_equipment(id, &class, &weapon);
+        self.npcs.set_locomotion(id, &weapon);
+        let idle = hl2_simulation::entities::weapon_idle_activity(&weapon);
+        let world = self.world.clone();
+        self.scene.ai_set_activity(&world, id, idle);
         Ok(id)
     }
 

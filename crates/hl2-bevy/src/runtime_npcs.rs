@@ -469,10 +469,9 @@ fn enqueue_requests(npcs: &mut RuntimeNpcs, host: &mut HostState<'_>, render: &R
     for pending in std::mem::take(&mut host.game.npc_requests) {
         let label = pending.request.pool_label().to_owned();
         if !hl2_simulation::ai::spawn::templates(&host.game.world, &label).is_empty() {
-            let msg = host
-                .game
-                .finish_late_spawn(pending, &mut host.sim.physics, 0.);
-            host.console.source.log(msg);
+            let physics = &mut host.sim.physics;
+            let msg = host.game.finish_late_spawn(pending, physics, 0.);
+            msg.into_iter().for_each(|m| host.console.source.log(m));
             continue;
         }
         if let Some(job) = npcs.jobs.get_mut(&label) {
@@ -661,10 +660,9 @@ fn install_prepared(
         );
     }
     for pending in waiters {
-        let msg = host
-            .game
-            .finish_late_spawn(pending, &mut host.sim.physics, load_ms);
-        host.console.source.log(msg);
+        let physics = &mut host.sim.physics;
+        let msg = host.game.finish_late_spawn(pending, physics, load_ms);
+        msg.into_iter().for_each(|m| host.console.source.log(m));
     }
 }
 

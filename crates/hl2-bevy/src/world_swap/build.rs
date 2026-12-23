@@ -1,7 +1,7 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
 use super::entities::{
-    Added, Lineup, line_up, live_brush_class, live_class, live_goal_class, refused,
+    Added, Lineup, NpcKind, line_up, live_brush_class, live_class, live_goal_class, refused,
 };
 use super::outdoors::{self, Outdoors};
 use super::triangles::Triangles;
@@ -50,6 +50,8 @@ pub(super) struct Input {
     pub(super) sun: bool,
     /// Materials already in.
     pub(super) known: BTreeSet<String>,
+    /// The NPCs on the running map that others can be copied from.
+    pub(super) npcs: BTreeSet<NpcKind>,
     pub(super) waves: BTreeSet<String>,
     pub(super) audio: Arc<AudioReuse>,
     pub(super) ladder_cues: BTreeSet<String>,
@@ -279,7 +281,8 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
             _ => bail!("the map's own entities change"),
         };
         // Only a brush entity is taken off the running map, or put on it, whole.
-        if !live_brush_class(whole.class()) {
+        let npc_goes = after.class() == "info_null" && before.class().starts_with("npc_");
+        if !npc_goes && !live_brush_class(whole.class()) {
             bail!("a {} of the map goes or comes back", whole.class());
         }
         let name = whole.get("targetname").filter(|name| !name.is_empty());
@@ -472,7 +475,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let is_lost = |i: &usize| live_id(*i).is_some_and(|id| input.lost.contains(&id));
     let lost: Vec<usize> = (0..old.entities.len()).filter(is_lost).collect();
     let lineup = line_up(&old.entities, &new.entities, &lost);
-    if let Some(why) = refused(&new.entities, &lineup) {
+    if let Some(why) = refused(&new.entities, &lineup, &input.npcs) {
         bail!("{why}");
     }
     let come = std::iter::zip(&new.entities, &lineup.kept);

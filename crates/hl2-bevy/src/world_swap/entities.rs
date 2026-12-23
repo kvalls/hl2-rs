@@ -1,7 +1,7 @@
 //! The entities an extension added to a map, before and after its content changed: which stay
 //! as they are in play, which go and which come.
 use modkit_core::{BrushModel, Entity, ModelInstance};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// What the live map can make of an entity without a load, as `start_logic` and the host's
 /// install make more of other classes (sounds, sprites, ropes, NPC templates).
@@ -108,15 +108,40 @@ pub(super) fn live_goal_class(class: &str) -> bool {
     matches!(class, "ai_goal_follow" | "ai_goal_lead")
 }
 
+/// An NPC's class and the model its keys name: one that moves on the running map can be
+/// copied for another of the same.
+pub(crate) type NpcKind = (String, Option<String>);
+
+pub(crate) fn npc_kind(entity: &Entity) -> Option<NpcKind> {
+    let class = entity.class().to_ascii_lowercase();
+    let default = || hl2_simulation::ai::spawn::default_model(&class);
+    let model = entity.get("model").or_else(default);
+    let model = model.map(str::to_ascii_lowercase);
+    class.starts_with("npc_").then_some((class, model))
+}
+
 pub(super) fn live_class(entity: &Added) -> bool {
     let class = entity.entity.class().to_ascii_lowercase();
     LIVE.contains(&class.as_str())
 }
 
 /// Why the live map cannot take one of the entities that come, if it cannot.
-pub(crate) fn refused(after: &[Added], lineup: &Lineup) -> Option<String> {
+pub(crate) fn refused(
+    after: &[Added],
+    lineup: &Lineup,
+    npcs: &BTreeSet<NpcKind>,
+) -> Option<String> {
     let new = after.iter().zip(&lineup.kept).filter(|(_, k)| k.is_none());
-    let (other, _) = new.into_iter().find(|(e, _)| !live_class(e))?;
+    let copied = |e: &Added| {
+        let loads = |(class, model): NpcKind| {
+            let default = hl2_simulation::ai::spawn::default_model(&class);
+            default.is_some_and(|d| model.is_some_and(|m| m.eq_ignore_ascii_case(d)))
+        };
+        npc_kind(&e.entity).is_some_and(|kind| npcs.contains(&kind) || loads(kind))
+    };
+    let (other, _) = new
+        .into_iter()
+        .find(|(e, _)| !live_class(e) && !copied(e))?;
     let class = other.entity.class().to_ascii_lowercase();
     Some(format!("it adds a {class}"))
 }
@@ -182,14 +207,28 @@ mod tests {
         };
         let lineup = line_up(&before, &after, &[]);
         assert_eq!(lineup, expected);
-        assert_eq!(refused(&after, &lineup), None);
-        let npc = [added(&[("classname", "npc_citizen")], 0.)];
-        let why = refused(&npc, &line_up(&[], &npc, &[]));
+        assert_eq!(refused(&after, &lineup, &Default::default()), None);
+        let keys = [("classname", "npc_citizen"), ("model", "models/a.mdl")];
+        let npc = [added(&keys, 0.)];
+        let none = Default::default();
+        let why = refused(&npc, &line_up(&[], &npc, &[]), &none);
         assert_eq!(why.as_deref(), Some("it adds a npc_citizen"));
         assert_eq!(
-            refused(&npc, &line_up(&npc, &npc, &[])),
+            refused(&npc, &line_up(&npc, &npc, &[]), &none),
             None,
             "already there"
+        );
+        let moving = super::npc_kind(&npc[0].entity).into_iter().collect();
+        assert_eq!(
+            refused(&npc, &line_up(&[], &npc, &[]), &moving),
+            None,
+            "one like it moves"
+        );
+        let plain = [added(&[("classname", "npc_barney")], 0.)];
+        assert_eq!(
+            refused(&plain, &line_up(&[], &plain, &[]), &none),
+            None,
+            "its class can be loaded"
         );
     }
 

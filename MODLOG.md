@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-23 — Map files add, change and remove NPCs on the running map
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — The world swap copies an added NPC from one of its class that moves on the
+  map, loading the class first if there is none, and takes a map NPC off without a load.
+- Why — Owner: an edit that changed Barney loaded the map again.
+- Tested how — World swap unit tests and a hidden game on d1_trainstation_02.
+- Still broken or not tested — A custom model no NPC there has, or a changed or returning NPC of
+  the map itself, still loads it. A changed added NPC starts again at the
+  file's place.
+
 ## 2026-12-23 — `prompt` gives the agent the console
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

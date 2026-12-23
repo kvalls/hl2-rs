@@ -9,7 +9,7 @@ mod outdoors;
 mod triangles;
 
 pub(crate) use build::{NewFaces, Prepared};
-pub(crate) use entities::Added;
+pub(crate) use entities::{Added, NpcKind, npc_kind};
 pub(crate) use triangles::append;
 
 use crate::assets::{envmap_select::Reflection, work::Work};
@@ -43,6 +43,14 @@ pub(crate) struct WorldSwaps {
     game: String,
     extended: Extended,
     job: Option<(Instant, Work<Prepared>)>,
+    /// A prepared swap held until its NPCs' classes have loaded.
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    new: Prepared,
+    tickets: Vec<Arc<()>>,
+    worker_ms: f64,
 }
 
 impl WorldSwaps {
@@ -58,6 +66,7 @@ impl WorldSwaps {
             game: loaded.game.clone(),
             extended,
             job: None,
+            waiting: None,
         }
     }
 }
@@ -95,9 +104,27 @@ pub(crate) fn poll(mut swaps: ResMut<WorldSwaps>, mut host: Host, mut drawing: D
         };
         swaps.job = None;
         let worker_ms = started.elapsed().as_secs_f64() * 1000.;
+        match result {
+            Ok(new) => {
+                let added: Vec<_> = new.entities.iter().zip(&new.lineup.kept).collect();
+                let added = added.into_iter().filter(|(_, kept)| kept.is_none());
+                let added: Vec<_> = added.map(|(a, _)| &a.entity).collect();
+                swaps.waiting = Some(Waiting {
+                    tickets: host.game.want_npc_templates(&added),
+                    new,
+                    worker_ms,
+                });
+            }
+            Err(error) => host.game.exchange.outcome = Some(Err(error)),
+        }
+    }
+    let loading = |w: &Waiting| w.tickets.iter().any(|t| Arc::strong_count(t) > 1);
+    if swaps.waiting.as_ref().is_some_and(loading) {
+        return;
+    }
+    if let Some(Waiting { new, worker_ms, .. }) = swaps.waiting.take() {
         let installing = Instant::now();
-        let extended = &mut swaps.extended;
-        let outcome = result.and_then(|new| install(new, extended, &mut host, &mut drawing));
+        let outcome = install(new, &mut swaps.extended, &mut host, &mut drawing);
         let outcome = outcome.map(|swapped| Swapped {
             worker_ms,
             install_ms: installing.elapsed().as_secs_f64() * 1000.,
@@ -148,6 +175,7 @@ fn start(
             true => host.game.scene.killed().collect(),
             false => Default::default(),
         },
+        npcs: host.game.npc_kinds(),
         root_lod: video.root_lod(),
         sun: drawing.effects.sun_depth.is_ready() && host.game.impacts.finds_sky(&host.game.world),
         quality: (video.picmip(), video.hdr.is_hdr(), compressed),

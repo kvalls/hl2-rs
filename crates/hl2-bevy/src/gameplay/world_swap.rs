@@ -3,7 +3,7 @@
 
 use super::{Gameplay, WorldChange};
 use crate::assets::DecalLayer;
-use crate::world_swap::{Added, NewFaces, Prepared, append, unchanged};
+use crate::world_swap::{Added, NewFaces, Prepared, append, npc_kind, unchanged};
 use hl2_simulation::physics::Physics;
 use modkit_core::{Lightmap, ModelInstance, Surface, World, world_extension::WorldExtension};
 use std::collections::{BTreeMap, BTreeSet};
@@ -250,7 +250,10 @@ impl Gameplay {
                 live.push(before[i]);
                 continue;
             }
-            let id = self.spawn_added(added, physics)?;
+            let id = match npc_kind(&added.entity) {
+                Some(_) => self.spawn_copied_npc(added.entity, physics)?,
+                None => self.spawn_added(added, physics)?,
+            };
             live.push(id);
             spawned.push(id);
         }

@@ -13,6 +13,8 @@ use std::{collections::BTreeMap, sync::Arc};
 pub struct PendingNpcSpawn {
     pub request: SpawnRequest,
     pub placement: Placement,
+    /// Set to load the class's template only; dropped when that is over, however it ended.
+    pub ticket: Option<Arc<()>>,
 }
 
 /// The weapons each F4 class can be given: `Weapon_CanUse` on its pooled spawn's
@@ -108,6 +110,7 @@ impl Gameplay {
             self.npc_requests.push(PendingNpcSpawn {
                 request,
                 placement: p,
+                ticket: None,
             });
             msg
         } else {
@@ -123,6 +126,34 @@ impl Gameplay {
             }));
             msg
         }
+    }
+
+    /// Asks for the templates of the NPCs of `added` that nothing here can be copied for;
+    /// each returned ticket is shared until its class has loaded or failed to.
+    pub(crate) fn want_npc_templates(&mut self, added: &[&modkit_core::Entity]) -> Vec<Arc<()>> {
+        let missing = added.iter().filter(|e| {
+            e.class().to_ascii_lowercase().starts_with("npc_") && self.npc_source(e).is_none()
+        });
+        let wanted: Vec<_> = missing
+            .map(|e| SpawnRequest {
+                classname: e.class().to_ascii_lowercase(),
+                equipment: e.get("additionalequipment").unwrap_or("").to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        let tickets = wanted.into_iter().map(|request| {
+            let ticket = Arc::new(());
+            self.npc_requests.push(PendingNpcSpawn {
+                request,
+                placement: Placement {
+                    origin: Vec3::ZERO,
+                    yaw: 0.,
+                },
+                ticket: Some(ticket.clone()),
+            });
+            ticket
+        });
+        tickets.collect()
     }
 
     /// Install a late-precached hidden pool template entity (never added to AI or physics).
@@ -149,8 +180,11 @@ impl Gameplay {
         pending: PendingNpcSpawn,
         physics: &mut Physics,
         load_ms: f64,
-    ) -> String {
-        self.complete_spawn(&pending.request, &pending.placement, physics, Some(load_ms))
+    ) -> Option<String> {
+        if pending.ticket.is_some() {
+            return None;
+        }
+        Some(self.complete_spawn(&pending.request, &pending.placement, physics, Some(load_ms)))
     }
 
     fn complete_spawn(

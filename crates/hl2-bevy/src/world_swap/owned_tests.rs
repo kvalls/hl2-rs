@@ -245,6 +245,7 @@ impl Live {
             overlays: self.game.world.overlays.clone(),
             entities: self.extended.entities.clone(),
             lost: self.game.scene.killed().collect(),
+            npcs: Default::default(),
             root_lod: video.root_lod(),
             quality: (video.picmip(), video.hdr.is_hdr(), true),
             sun: true,
