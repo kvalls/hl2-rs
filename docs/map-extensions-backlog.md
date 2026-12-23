@@ -44,7 +44,7 @@ One owner each, so that no two tasks solve the same thing:
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23) |
 | 20 | Light that follows doors | 8 | L | done (2026-12-23) |
-| 21 | NPC waypoints for what a file builds | none | XL | open: ladders (2026-12-23) |
+| 21 | NPC waypoints for what a file builds | none | XL | open: following the player up a ladder is not tested (2026-12-23) |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
@@ -343,8 +343,9 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 **Status (2026-12-23): NPCs walk through what a file builds, and climbers go up its ladders.**
 
 - On the station, the added Barney follows the player from the round room through the new rooms and down the stairs to the street entrance and on along the street. Sent by a `scripted_sequence`, he also walks from the street into the round room. After a live reload that moves a door, routes go through its new place (`game-tests/nav`).
-- **Ladders:** a built ladder is three climb nodes (foot, head, landing), and a character climbs it only if its model has climb animations. In a game a `npc_fastzombie` sent by a `scripted_sequence` walks to a built ladder, climbs it and gets off upstairs (`game-tests/ladder`).
-- **For the owner:** `npc_barney` has no climb animation (all 784 sequences looked at), so he does not climb, and "Done when" is not met where it has him go up a ladder. Alyx has `ladderwork_*` sequences without a climb activity; police, soldiers and citizens have none that climbs a ladder. The choice: leave them on the stairs (as now), or let them slide up without an animation.
+- **Ladders:** a built ladder is three climb nodes (foot, head, landing). `npc_fastzombie` climbs it with its own animations. People (`PEOPLE` in the plugin's `ladder_climb.rs`) climb it with the game's (owner, 2026-12-23): the climbing quarter of Alyx's `ladderwork_climb` (`models/alyx_animations.mdl`), looped, reversed to go down, put on their skeletons by bone name and leant in onto the rungs. In a game Barney and a fast zombie sent by a `scripted_sequence` go up a built ladder (`game-tests/ladder`).
+  - Limits: no mounting or dismounting animation, so the character changes pose at once at both ends; hands and feet are not fitted to the rungs; going down is the same motion backwards, and is **not tested** in a game. Of the people only Barney was watched. Characters that are not people do not climb, except the fast zombie, whose hands stop short of the rungs. A ladder first added by a live reload gets climbers when the map is next loaded.
+  - Not chosen: `ladderwork_descend` (slides more than it climbs) and `vortigaunt_anims.mdl`'s `ep2_climb_ladder` (another skeleton: 5 bones in common). Counter-Strike: Source's models have no climb sequences.
 - **Seen with:** `map_ext status` counts the added nodes and links and names the rooms no walking route reaches; on the station those are the attic (ladder only) and the sauna, whose cause was not looked into. `map_ext nav [radius]` lists the nodes around you and their links; there is no drawing of them.
 - **Not done:** a reload links everything anew, not only what changed.
 - **Chosen:** links are made in the movement tick, a few at a time, not on the swap's worker, as they need the game's physics. On the station that is 47 ms spread over 179 ticks (0.26 ms mean, 0.88 ms worst); until then routes use what is linked so far. A route that neither starts nor ends near an added node uses the map's graph alone. Added links are tried with the human hull and offered to hulls no larger.

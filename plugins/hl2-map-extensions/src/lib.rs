@@ -27,6 +27,7 @@ mod fixtures;
 pub mod format;
 mod handles;
 mod json;
+mod ladder_climb;
 pub mod layout;
 mod leaf;
 pub use hl2_map_edit::geometry;
@@ -98,7 +99,7 @@ use format::{
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
 use modkit_core::World;
-use modkit_core::world_extension::{ModelShapes, WorldExtension};
+use modkit_core::world_extension::{ModelClips, ModelShapes, WorldExtension};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -449,6 +450,9 @@ impl WorldExtension for MapExtensions {
         let edits = applied.edits;
         self.note_edits((game, map), library, applied);
         edits
+    }
+    fn rigged(&self, world: &mut World, models: &dyn ModelClips) {
+        ladder_climb::grant(world, models);
     }
 }
 

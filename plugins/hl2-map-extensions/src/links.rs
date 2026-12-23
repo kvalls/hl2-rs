@@ -17,7 +17,7 @@ const SOLID: u32 = 1;
 const HULL: f32 = 32.;
 /// How far out from the ladder line a character stands to climb: half its width and the 8 of the
 /// engine's climb nodes (Source SDK `game/server/ai_node.h` NODE_CLIMB_OFFSET).
-const CLIMBER: f32 = 24.;
+pub(crate) const CLIMBER: f32 = 24.;
 /// The ladder line's top ends this far above the floor it reaches.
 const LADDER_TOP: f32 = 2.;
 

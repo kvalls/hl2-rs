@@ -8,6 +8,7 @@ use crate::ai_hull::HullType;
 use crate::npc_probe::{self, Hull, NpcCollisionWorld, Query};
 use glam::Vec3;
 use modkit_core::animation::RootMotion;
+use modkit_core::world_extension::NavClimber;
 use source_assets::models::MotionSequence;
 use source_assets::navigation::{Graph, Link};
 use std::collections::BTreeMap;
@@ -17,6 +18,9 @@ use std::sync::Arc;
 const MOVE_GROUND: u8 = 1;
 const MOVE_JUMP: u8 = 2;
 const MOVE_CLIMB: u8 = 8;
+/// A climb link of a ladder that map files build. Characters without climb animations of their
+/// own climb these with the game's (`Controller::set_climbers`), and never the map's own.
+pub(super) const MOVE_ADDED_CLIMB: u8 = 0x80;
 /// sv_gravity x GetJumpGravity and CAI_BaseNPC::GetMaxJumpSpeed.
 const JUMP_GRAVITY: f32 = 600.;
 const MAX_JUMP_SPEED: f32 = 350.;
@@ -112,6 +116,8 @@ pub struct MoveCaps {
 struct ClimbClips {
     up: Clip,
     dismount: Option<Clip>,
+    /// Borrowed for added ladders alone: the sequence played down them, and the speed both ways.
+    ladder: Option<(String, f32)>,
 }
 impl MoveCaps {
     /// The class's capabilities from its sequences (`ACTIVITIES`): only npc_fastzombie so far.
@@ -129,8 +135,31 @@ impl MoveCaps {
             jump: clip("ACT_JUMP").map(|c| (JumpLimits::FAST_ZOMBIE, c.name.into())),
             climb: clip("ACT_CLIMB_UP").map(|up| {
                 let dismount = clip("ACT_CLIMB_DISMOUNT");
-                Arc::new(ClimbClips { up, dismount })
+                Arc::new(ClimbClips {
+                    up,
+                    dismount,
+                    ladder: None,
+                })
             }),
+        }
+    }
+    /// Climbing of added ladders alone, at `speed`, playing `up` and `down`.
+    pub(super) fn added_ladders(up: String, down: String, speed: f32) -> Self {
+        let up = Clip {
+            name: up,
+            track: RootMotion {
+                fps: 0.,
+                frame_count: 0,
+                records: Vec::new(),
+            },
+        };
+        Self {
+            jump: None,
+            climb: Some(Arc::new(ClimbClips {
+                up,
+                dismount: None,
+                ladder: Some((down, speed)),
+            })),
         }
     }
     pub(super) fn climbs(&self) -> bool {
@@ -138,7 +167,11 @@ impl MoveCaps {
     }
     fn bits(&self) -> u8 {
         let jump = if self.jump.is_some() { MOVE_JUMP } else { 0 };
-        let climb = if self.climb.is_some() { MOVE_CLIMB } else { 0 };
+        let climb = match &self.climb {
+            Some(clips) if clips.ladder.is_some() => MOVE_ADDED_CLIMB,
+            Some(_) => MOVE_CLIMB | MOVE_ADDED_CLIMB,
+            None => 0,
+        };
         MOVE_GROUND | jump | climb
     }
     /// The type of a link this mover may take (CAI_Pathfinder::IsLinkUsable's move test).
@@ -146,7 +179,7 @@ impl MoveCaps {
         let types = link.accepted_move_types.get(hull.index())? & self.bits();
         if types & MOVE_GROUND != 0 {
             Some(Nav::Ground)
-        } else if types & MOVE_CLIMB != 0 {
+        } else if types & (MOVE_CLIMB | MOVE_ADDED_CLIMB) != 0 {
             Some(Nav::Climb { yaw: 0. })
         } else if types & MOVE_JUMP != 0 {
             Some(Nav::Jump)
@@ -358,6 +391,15 @@ impl GoalLink {
         }
     }
 }
+impl super::Controller {
+    /// Lets the named characters climb added ladders.
+    pub(crate) fn set_climbers(&mut self, climbers: &[NavClimber]) {
+        for c in climbers {
+            let caps = MoveCaps::added_ladders(c.up.clone(), c.down.clone(), c.speed);
+            self.set_move_caps(c.entity, caps);
+        }
+    }
+}
 /// The goal's next waypoint is a jump or climb: `advance` stops short of it.
 pub(super) fn at_link(goal: &Goal) -> bool {
     let nav = goal.route.navs.get(goal.next);
@@ -384,7 +426,10 @@ pub(super) fn played(goal: &Goal, actor: &Actor) -> Option<String> {
             let clips = actor.caps.climb.as_ref()?;
             clips.dismount.as_ref().map(|c| c.name.clone())
         }
-        Traversal::Climb(_) => actor.caps.climb.as_ref().map(|c| c.up.name.clone()),
+        Traversal::Climb(play) => actor.caps.climb.as_ref().map(|c| match (&c.ladder, play) {
+            (Some((down, _)), ClimbPlay::Down) => down.clone(),
+            _ => c.up.name.clone(),
+        }),
     }
 }
 /// A running jump or climb, or one that starts at this waypoint. True: this tick's movement
@@ -472,6 +517,9 @@ fn climb_play(clips: &ClimbClips, goal: &mut Goal, direction: Vec3, distance: f3
 }
 /// The climb sequence's speed now (MoveClimbExecute).
 fn climb_speed(actor: &Actor, clips: &ClimbClips, goal: &Goal, play: ClimbPlay) -> f32 {
+    if let Some((_, speed)) = clips.ladder {
+        return speed;
+    }
     let time = goal.animation_time;
     let speed = match play {
         ClimbPlay::Up | ClimbPlay::Down => track_speed(&clips.up.track, time),

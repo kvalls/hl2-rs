@@ -407,6 +407,7 @@ pub fn prepare_npcs(
     }
     add_hint_sequences(world, vfs, &mut clips);
     prepare_actor_animations(world, vfs, clips);
+    controller.set_climbers(&world.nav.climbers);
     controller
 }
 /// Every NPC model also loads the busy sequences of the map's actbusy hints

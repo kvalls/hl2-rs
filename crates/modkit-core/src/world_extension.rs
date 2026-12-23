@@ -1,9 +1,11 @@
 //! Map extensions: contributors that edit a freshly decoded world before gameplay, physics and
 //! drawing are derived from it (added rooms, cut openings, replaced brushes).
 
+use crate::animation::Rig;
 use crate::{ConvexPiece, World};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Baked diffuse light on one fixed model, in Source cube order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -48,6 +50,18 @@ pub struct NavSpace {
     /// Points on floors.
     pub points: Vec<Vec3>,
     pub ladders: Vec<NavLadder>,
+    /// Characters that climb these ladders with sequences an extension gave them.
+    #[serde(default)]
+    pub climbers: Vec<NavClimber>,
+}
+
+/// A character's way up and down added ladders: the sequences its rig plays, and the speed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NavClimber {
+    pub entity: usize,
+    pub up: String,
+    pub down: String,
+    pub speed: f32,
 }
 
 impl NavSpace {
@@ -126,6 +140,12 @@ impl ModelShapes for std::collections::BTreeMap<String, Vec<ConvexPiece>> {
     }
 }
 
+/// The animations of installed models, read when asked for.
+pub trait ModelClips {
+    /// The model's rig with the named sequences; None for one that cannot be read.
+    fn clips(&self, model: &str, names: &BTreeSet<String>) -> Option<Rig>;
+}
+
 /// Edits one decoded map. Called on the loading worker once per load, in selection order; a
 /// contributor with nothing for `(game, map)` returns without touching the world.
 ///
@@ -139,6 +159,19 @@ pub trait WorldExtension: Send + Sync {
     /// Applies the contributor's edits; returns how many it applied (0 for none). `models` has
     /// the shapes of the models the world places.
     fn extend(&self, game: &str, map: &str, world: &mut World, models: &dyn ModelShapes) -> usize;
+    /// Called once the models of the world have their rigs, to add animations to them.
+    fn rigged(&self, _world: &mut World, _clips: &dyn ModelClips) {}
+}
+
+/// Lets every contributor add animations, once the models of `world` have their rigs.
+pub fn rig_world_extensions(
+    extensions: &[std::sync::Arc<dyn WorldExtension>],
+    world: &mut World,
+    clips: &dyn ModelClips,
+) {
+    for extension in extensions {
+        extension.rigged(world, clips);
+    }
 }
 
 /// Runs every contributor on `world`; returns `(id, edits)` for those that applied any.
@@ -181,6 +214,37 @@ mod tests {
         let shown = bake.shown(|style| if style == 64 { 1. } else { 0.5 });
         assert_eq!(shown[0], Vec3::new(0.5, 0., 0.));
         assert_eq!(shown[1], Vec3::new(2.5, 1., 1.));
+    }
+
+    struct Climbs;
+
+    impl WorldExtension for Climbs {
+        fn id(&self) -> &str {
+            "climbs"
+        }
+        fn extend(&self, _: &str, _: &str, _: &mut World, _: &dyn ModelShapes) -> usize {
+            0
+        }
+        fn rigged(&self, world: &mut World, clips: &dyn ModelClips) {
+            if clips.clips("models/a.mdl", &BTreeSet::new()).is_some() {
+                world.nav.climbers.push(NavClimber::default());
+            }
+        }
+    }
+
+    struct AnyRig;
+
+    impl ModelClips for AnyRig {
+        fn clips(&self, _: &str, _: &BTreeSet<String>) -> Option<Rig> {
+            Some(Rig::default())
+        }
+    }
+
+    #[test]
+    fn a_contributor_adds_to_a_rigged_world() {
+        let mut world = World::default();
+        rig_world_extensions(&[Arc::new(Climbs), Arc::new(AddBrush)], &mut world, &AnyRig);
+        assert_eq!(world.nav.climbers.len(), 1);
     }
 
     impl WorldExtension for AddBrush {

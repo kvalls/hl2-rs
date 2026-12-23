@@ -3,6 +3,7 @@
 //! The map's own nodes and links keep their places at the start, so what counts them still
 //! holds, and a route that neither starts nor ends near added space uses the map's graph.
 
+use super::links::MOVE_ADDED_CLIMB;
 use super::{Controller, GoalState, STALE_RECHECK_TIME};
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, GroundConfig, NpcCollisionWorld, Query};
@@ -25,10 +26,10 @@ const NEAR: f32 = 96.;
 /// How far a point is dropped to find the ground, and lifted to start.
 const DROP: f32 = 24.;
 const LIFT: f32 = 18.;
-/// NODE_GROUND and NODE_CLIMB (ai_node.h), and bits_CAP_MOVE_CLIMB.
+/// NODE_GROUND and NODE_CLIMB (ai_node.h).
 const GROUND: u8 = 2;
 const CLIMB_NODE: u8 = 4;
-const CLIMB_MOVE: u8 = 8;
+
 /// Hulls no larger than the human one that links are tried with: human, small centred, tiny and
 /// tiny centred.
 const HULLS: [usize; 4] = [0, 1, 3, 6];
@@ -77,7 +78,7 @@ impl Extension {
         }
         self.heads.insert(first + 1);
         for (a, b) in [(first, first + 1), (first + 1, first + 2)] {
-            self.link(a, b, CLIMB_MOVE);
+            self.link(a, b, MOVE_ADDED_CLIMB);
         }
     }
     fn push(&mut self, origin: Vec3, yaw: f32, node_type: u8) {
@@ -153,7 +154,7 @@ impl Extension {
             None => count - first + n,
         };
         let links = self.graph.links[self.installed.1..].iter().map(|l| {
-            let climbed = l.accepted_move_types[0] & CLIMB_MOVE != 0;
+            let climbed = l.accepted_move_types[0] & MOVE_ADDED_CLIMB != 0;
             (place(l.source), place(l.destination), climbed)
         });
         NavAdded {

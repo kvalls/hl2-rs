@@ -386,6 +386,7 @@ fn prepare_world(
     timing.mark("world");
     let (model_report, weapon_models) =
         prepare_models(&mut world, vfs, config.video.root_lod(), timing, mode);
+    modkit_core::world_extension::rig_world_extensions(&mode.world_extensions, &mut world, vfs);
     mode.cancel.check()?;
     let decal_layers = layered
         .into_iter()

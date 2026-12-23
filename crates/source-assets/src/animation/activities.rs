@@ -5,6 +5,12 @@ use crate::{i32le, vpk::Vfs};
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeSet;
 
+impl modkit_core::world_extension::ModelClips for Vfs {
+    fn clips(&self, model: &str, names: &BTreeSet<String>) -> Option<modkit_core::animation::Rig> {
+        super::load(self, model, names).ok()
+    }
+}
+
 const MAX_INCLUDE_DEPTH: usize = 8;
 const MAX_INCLUDED_MODELS: usize = 64;
 const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;

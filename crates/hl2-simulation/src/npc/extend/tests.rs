@@ -81,12 +81,16 @@ fn a_ladder_of_added_space_is_routed_up_by_climbers_alone() {
     let space = NavSpace {
         points: below.chain(above).collect(),
         ladders: vec![ladder],
+        ..Default::default()
     };
     let mut controller = make_controller(None);
     controller.set_nav_space(&space);
     built(&physics, &mut controller);
     let graph = &controller.extension.as_ref().expect("ladder").graph;
-    let climbing = graph.links.iter().filter(|l| l.accepted_move_types[0] == 8);
+    let climbing = graph
+        .links
+        .iter()
+        .filter(|l| l.accepted_move_types[0] == 0x80);
     assert_eq!(climbing.count(), 2);
     let walked = |end: usize| {
         let climbs = |l: &&Link| l.accepted_move_types[0] == 1;
