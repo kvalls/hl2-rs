@@ -44,6 +44,7 @@ One owner each, so that no two tasks solve the same thing:
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); station request with a real model not tested |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
+| 21 | NPC waypoints for what a file builds | none | XL | open |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
@@ -300,6 +301,23 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Not tested:** a saved game, as there is no save system yet. What a layer needs is in the map's entities and the doors' positions.
 - **Limits:** three doors in a row have no layer. In a scripted replay the light stays as at the load. A circuit's `light_dynamic` still reaches models through walls and doors.
 
+### 21. NPC waypoints for what a file builds
+
+- **Do:** NPCs walk through every room, door, staircase and ladder a file builds, out to the outdoors and on into the map's own routes, with no waypoints written by hand. The retail limits that stand in the way are lifted while the plugin is on (owner, 2026-12-23): the number of waypoints, and who may climb a ladder.
+- **Now:** NPCs route over the map's node graph (`maps/graphs/<map>.ain`), and nothing adds nodes for built space. Seen in `d1_trainstation_02_ext`: an added `npc_barney` in the round room takes a follow goal and finds no path (`SCHED_FOLLOWER_RUN/TASK_GET_PATH_TO_TARGET`).
+- **How:**
+  1. First confirm that missing nodes are why that Barney stands still, and not the node search, the hull or the door.
+  2. Sample the floors of the final geometry rather than each kind of room, so custom brushes, partitions, wavy walls and placed models count too. Keep the points where the hull stands.
+  3. Add points on both sides of every door and opening, and at the foot, landings and head of every stair and ladder.
+  4. Link points by moving the hull between them, as the engine links a map's hand-placed nodes (Source SDK `game/server/ai_networkmanager.cpp`). Doors count as passable where NPCs open them.
+  5. Join them to the outdoors: points on the built ground and stairs outside every entrance, linked to each other and to the map's own nodes within reach, so routes run from any room to any old node.
+  6. Do it on the worker of the live swap. A change to a wall or door relinks only what it touches; `map_ext clear` leaves the map's own graph as it was.
+- **Limits to lift:** core keeps retail behavior unless a plugin asks, through contracts that name no plugin.
+  - Waypoints: the route search refuses a graph over 1500 nodes (`npc/graph.rs`). Added nodes get their own allowance; the reader of the installed file keeps its limit. Measure search time with several thousand nodes and many NPCs.
+  - Ladders: only `npc_fastzombie` can climb (`MoveCaps::for_class`). Let the plugin grant it to other NPCs. Check which models have climb animations; what one without them does is the owner's choice.
+- **Also:** `map_ext status` says how many nodes and links were added and names the rooms no route reaches. A console command or `map_dump` shows nodes and links for checking.
+- **Done when:** on the station, Barney follows the player from the round room through its doors, up the stairs and a ladder, out to the street and back; an NPC outside walks into the rooms; the map's own routes and scripted scenes behave as before; with no map file, routes and frame time are as now; a reload that moves a door or wall updates routes without loading the map.
+
 ## Where map styles are going (owner's draft idea, 2026-12-22; nothing decided, no task yet)
 
 The ultimate goal of styles is time travel: one map at any time of day, in any weather and season.
@@ -359,3 +377,4 @@ The ultimate goal of styles is time travel: one map at any time of day, in any w
 | 3D skybox customised like the map | 18 |
 | `prompt` command and its setup skill | 19 |
 | Baked light that follows doors and lamps | 8 (lamps), 20 (doors) |
+| NPCs walk through what a file builds | 21 |
