@@ -261,6 +261,10 @@ pub struct GlassKit {
     pub thickness: f32,
     #[serde(default)]
     pub keyvalues: BTreeMap<String, String>,
+    /// A tiled mapping in place of the material once across each pane, in the wall's own
+    /// coordinates, so that panes share one picture.
+    #[serde(default)]
+    pub texture: Option<hl2_map_edit::edit::TextureSpec>,
 }
 
 pub(crate) const MODEL_DOOR: &str = "prop_door_rotating";

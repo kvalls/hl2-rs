@@ -94,6 +94,8 @@ Model doors (`door.plain`, `door.frosted`) take `"handle": "none"`, `"lever"` or
 { "opening": "window.tilting.station", "x": 44, "y": 7.5, "depth": 5, "glass": "glass.frosted", "angle": 90, "to": "bathroom" }
 // Another design: descriptors in entities/windows.json, placed as "opening": "window.shop". 2 columns by 4 rows
 // under an arch, the pane at the bottom left (as you face it) in red glass. Without "shape" it is a rectangle:
+// A glass shows its material once across each pane; "texture": { "repeat": 256, "offset": [-65, 255] } tiles it in
+// the wall's units instead (x right from the front, y up), so that panes share one picture:
 { "id": "glass.red", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
   "material": { "base": "models/props_c17/frostedglass_01a", "tint": [255, 40, 40] },
   "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" } },

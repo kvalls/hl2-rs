@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23 — Glass panes can share one tiled picture
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — A glass descriptor takes `texture` (`repeat`, `offset`, `angle`); the station's
+  `glass.poplar` panes show one 256-unit ivy.
+- Why — Owner: the panes' ivy had the wrong scale and offset.
+- Tested how — Unit test and a capture on d1_trainstation_02.
+- Still broken or not tested — On a curved wall or a swinging leaf.
+
 ## 2026-12-23 — The prompt's agent sees new pictures
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

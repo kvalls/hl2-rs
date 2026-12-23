@@ -12,6 +12,7 @@ use crate::leaf::{self, Leaf};
 use crate::plan::{Facade, PlacedOpening};
 use crate::wall::sides::Line;
 use glam::{Vec2, Vec3};
+use hl2_map_edit::brush::Texture;
 use modkit_core::{Brush, BrushModel, Entity, Surface, Vertex, World};
 use std::collections::BTreeMap;
 
@@ -260,6 +261,9 @@ pub(crate) fn add_pane(
             let behind = if side == frame.front { 1. } else { -1. };
             turn(&mut face, side, Rect { min, max }, pane.angle * behind);
         }
+        if let Some(mapping) = kit.texture {
+            tile(&mut face, mapping.into(), origin, frame.front);
+        }
         if let Some(slope) = slope {
             slope.surface(&mut face, facing);
         }
@@ -277,6 +281,17 @@ pub(crate) fn add_pane(
         (surfaces.into(), vec![brush], Aabb { min, max }),
         &keyvalues,
     ))
+}
+
+/// Lays `texture` over a face of a pane at `origin`: to the right as seen from the wall's
+/// `front`, and up. Both faces take the same, as a picture on the glass shows from behind.
+fn tile(face: &mut Surface, texture: Texture, origin: Vec3, front: Facing) {
+    let right = Vec3::Z.cross(front.normal());
+    for vertex in &mut face.vertices {
+        let at = origin + vertex.position;
+        let flat = Vec3::new(0., at.dot(right), at.z);
+        vertex.uv = texture.uv(flat, Facing { axis: 0, sign: 1. });
+    }
 }
 
 /// A flat face of a convex outline `corners`, `normal` its way, in `material`.
@@ -371,4 +386,27 @@ pub(crate) fn spawn_model(
     world.entities.push(Entity { properties });
     let model = world.brush_models.len() - 1;
     Leaf { model, origin }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tiled_pane_takes_its_part_of_one_picture_from_both_sides() {
+        let texture = Texture {
+            repeat: 256.,
+            offset: glam::Vec2::new(-65., 255.),
+            angle: 0.,
+        };
+        // A wall that faces -x: seen from there, to the right is -y.
+        let front = Facing { axis: 0, sign: -1. };
+        let corner = Vec3::new(0., 0., 80.);
+        for side in [front, Facing { axis: 0, sign: 1. }] {
+            let mut face = polygon_face("ivy", vec![corner, Vec3::ZERO, Vec3::Y], side.normal());
+            tile(&mut face, texture, Vec3::new(5., -96., 96.), front);
+            let uv = face.vertices[0].uv * 256.;
+            assert_eq!([uv.x, uv.y], [31., 79.]);
+        }
+    }
 }
