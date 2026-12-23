@@ -34,6 +34,12 @@ pub struct Flight {
 }
 
 impl Flight {
+    /// The middle of the top of every step.
+    pub(crate) fn tops(&self) -> impl Iterator<Item = glam::Vec3> + '_ {
+        let top = |step: &Aabb| ((step.min + step.max) / 2.).with_z(step.max.z);
+        self.steps.iter().map(top)
+    }
+
     /// The stairs `s` up to the opening at `rect` of a facade that faces `out` on the plane `face`
     /// and stands on `ground`.
     pub fn new(

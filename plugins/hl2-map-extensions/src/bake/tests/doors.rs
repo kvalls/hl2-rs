@@ -453,3 +453,16 @@ fn rooms_with_no_opening_are_still_seen_into() {
     let middle = (dark.min + dark.max) / 2.;
     assert!(world.opened.iter().any(|region| region.contains(middle)));
 }
+
+/// Characters get points either side of a door and in its middle.
+#[test]
+fn a_door_has_walk_points_on_both_sides() {
+    let world = built(&rooms(&[json!([]), json!([])], json!({})));
+    let [lit, dark] = [0, 1].map(|room| &world.ambient_volumes[room]);
+    for volume in [lit, dark] {
+        assert!(world.nav_points.iter().any(|p| volume.holds(*p + Vec3::Z)));
+    }
+    // The volumes of the two rooms overlap in the doorway between them.
+    let between = |p: &Vec3| lit.holds(*p + Vec3::Z) && dark.holds(*p + Vec3::Z);
+    assert!(world.nav_points.iter().any(between));
+}

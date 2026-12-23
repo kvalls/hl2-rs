@@ -44,7 +44,7 @@ One owner each, so that no two tasks solve the same thing:
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); station request with a real model not tested |
 | 20 | Light that follows doors | 8 | L | done (2026-12-23) |
-| 21 | NPC waypoints for what a file builds | none | XL | open |
+| 21 | NPC waypoints for what a file builds | none | XL | open: ladders (2026-12-23) |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
 
@@ -327,6 +327,16 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
   - Waypoints: the route search refuses a graph over 1500 nodes (`npc/graph.rs`). Added nodes get their own allowance; the reader of the installed file keeps its limit. Measure search time with several thousand nodes and many NPCs.
   - Ladders: only `npc_fastzombie` can climb (`MoveCaps::for_class`). Let the plugin grant it to other NPCs. Check which models have climb animations; what one without them does is the owner's choice.
 - **Also:** `map_ext status` says how many nodes and links were added and names the rooms no route reaches. A console command or `map_dump` shows nodes and links for checking.
+**Status (2026-12-23): NPCs walk through what a file builds; they do not climb its ladders.**
+
+- On the station, the added Barney follows the player from the round room through the new rooms and down the stairs to the street entrance and on along the street. Sent by a `scripted_sequence`, he also walks from the street into the round room. After a live reload that moves a door, routes go through its new place (`game-tests/nav`).
+- **Ladders, for the owner:** only `npc_fastzombie` may climb, as in retail, and no nodes are added for built ladders. Granting it to others needs a climb animation, or your choice of what a character without one does. Whether Barney has one was not checked.
+- **Not done:** `map_ext status` does not count nodes or name rooms no route reaches (the debug state report has `npc_nav_added`); no command shows the nodes; a reload links everything anew, not only what changed.
+- **Chosen:** links are made in the movement tick, a few at a time, not on the swap's worker, as they need the game's physics. On the station that is 47 ms spread over 179 ticks (0.26 ms mean, 0.88 ms worst); until then routes use what is linked so far. A route that neither starts nor ends near an added node uses the map's graph alone. Added links are tried with the human hull and offered to hulls no larger.
+- **Found on the way:** an NPC in added space was out of the visibility data's sight, as drawing was in item 20. Fixed for both.
+- **Seen, not looked into:** when other NPCs are about, Barney leaves off following to fight or take cover, as he would in retail.
+- **Not tested:** other maps, many NPCs on a large added graph, and a saved game.
+
 - **Done when:** on the station, Barney follows the player from the round room through its doors, up the stairs and a ladder, out to the street and back; an NPC outside walks into the rooms; the map's own routes and scripted scenes behave as before; with no map file, routes and frame time are as now; a reload that moves a door or wall updates routes without loading the map.
 
 ## Where map styles are going (owner's draft idea, 2026-12-22; nothing decided, no task yet)

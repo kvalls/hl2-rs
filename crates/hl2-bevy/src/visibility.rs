@@ -118,6 +118,7 @@ impl SourceVisibility {
     ) -> Option<Vec<Arc<PvsRow>>> {
         eyes.into_iter()
             .map(|eye| {
+                let eye = modkit_core::OpenedRegion::leaf_point(&self.open, eye);
                 let cluster = self.index.as_ref()?.cluster(eye).ok()?;
                 self.cached_row(cluster).ok().flatten()
             })
@@ -130,6 +131,10 @@ impl SourceVisibility {
         low: glam::Vec3,
         high: glam::Vec3,
     ) -> bool {
+        let (center, extent) = ((low + high) / 2., (high - low) / 2.);
+        if touches(&self.open, (center, extent)) {
+            return true;
+        }
         self.index.as_ref().is_none_or(|index| {
             rows.iter().any(|row| {
                 index

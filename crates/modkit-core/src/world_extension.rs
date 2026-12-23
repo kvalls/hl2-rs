@@ -196,3 +196,24 @@ mod tests {
         assert_eq!(world.brushes.len(), world.brush_side_materials.len());
     }
 }
+
+#[cfg(test)]
+mod ambient_volume_tests {
+    use super::*;
+
+    #[test]
+    fn a_volume_blends_the_cubes_of_its_samples_by_nearness() {
+        let cube = |value: f32| ModelAmbient {
+            cube: [Vec3::splat(value); 6],
+            ..ModelAmbient::default()
+        };
+        let volume = AmbientVolume {
+            min: Vec3::ZERO,
+            max: Vec3::splat(100.),
+            samples: vec![(Vec3::ZERO, cube(1.)), (Vec3::splat(100.), cube(0.))],
+        };
+        assert!(volume.holds(Vec3::splat(50.)) && !volume.holds(Vec3::splat(101.)));
+        let near = volume.at(Vec3::splat(1.), |_| 1.).expect("samples");
+        assert!(near.cube[0].x > 0.9, "{:?}", near.cube[0]);
+    }
+}

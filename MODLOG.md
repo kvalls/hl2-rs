@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-23 - NPC routes through what map files build
+
+Agent/model: Claude Code desktop, claude-sonnet-5-6.
+
+Changed: added space gets walk points (`World.nav_points`), linked into a copy of the map's node graph over several movement ticks; the route search takes larger graphs; NPC visibility respects opened regions; a posed building turns its light volumes and walk points with it.
+
+Why: map extension backlog item 21. NPCs had no nodes in built space.
+
+Tested how: unit tests (linking and routing through a doorway, walk points at doors, blended light samples); 2156 tests of hl2-simulation, hl2-bevy, modkit-core and the plugin; strict Clippy; fmt; architecture check; in game on d1_trainstation_02 (Barney follows out of the round room to the street; a sequence brings him back in) and `game-tests/nav` (route after a reload moves a door).
+
+Result: routes exist through rooms, doors and stairs, and join the map's graph. 47 ms of linking spread over 179 ticks.
+
+Still broken or not tested: no ladder routes (owner's choice); no node display or per-room report; full relink on reload; search time on large graphs and other maps not tested; saved game not tested.
+
+Next: the untested parts of items 19, 14 and 18.
+
 ## 2026-12-23 - Light characters and loose props in added rooms
 
 Agent/model: Claude Code desktop, claude-sonnet-5-6.

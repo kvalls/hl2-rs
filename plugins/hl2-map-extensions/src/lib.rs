@@ -54,6 +54,7 @@ mod lower_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod measure;
 mod miniature;
+mod nav;
 mod offered;
 #[cfg(test)]
 mod opening_tests;

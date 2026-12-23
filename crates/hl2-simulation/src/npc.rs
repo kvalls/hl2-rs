@@ -14,6 +14,7 @@ mod backaway;
 pub(crate) mod blended;
 mod embedded;
 mod exclusions;
+mod extend;
 mod graph;
 mod hint_limits;
 mod local_steer;
@@ -29,10 +30,7 @@ pub mod links;
 mod tactical;
 #[cfg(test)]
 use graph::search;
-use graph::{
-    failed_link, ground_link, nearest_usable, node_feet, probe_doors, Destination, Planner,
-    UsableGraph,
-};
+use graph::{failed_link, nearest_usable, probe_doors, Destination, Planner};
 pub use links::MoveCaps;
 
 /// GoalKey::scene reserved for AI navigation goals (step 14); scenes use entity ids.
@@ -348,6 +346,7 @@ macro_rules! planner {
     ($controller:expr) => {
         Planner {
             graph: $controller.graph.as_ref(),
+            extension: $controller.extension.as_ref(),
             restrictions: &$controller.restrictions,
             doors: &$controller.doors,
             stale: &mut $controller.stale,
@@ -372,6 +371,7 @@ struct Route {
 }
 pub struct Controller {
     graph: Option<Graph>,
+    extension: Option<extend::Extension>,
     restrictions: NavRestrictions,
     actors: BTreeMap<usize, Actor>,
     goals: BTreeMap<GoalKey, Goal>,
@@ -444,6 +444,7 @@ impl Controller {
     pub fn new(graph: Option<Graph>, restrictions: NavRestrictions) -> Self {
         Self {
             graph,
+            extension: None,
             restrictions,
             actors: BTreeMap::new(),
             goals: BTreeMap::new(),
@@ -533,33 +534,6 @@ impl Controller {
             }
             None => false,
         }
-    }
-    /// Usable node feet and the usable ground links of each node (the graph search's
-    /// filters); None without a graph or beyond the native node limit.
-    fn usable_graph(&self) -> Option<UsableGraph> {
-        let hull = HullType::Human;
-        let graph = self.graph.as_ref()?;
-        let restrictions = &self.restrictions;
-        let count = graph.nodes.len();
-        if count == 0 || count > 1500 {
-            return None;
-        }
-        let positions: Vec<_> = (0..count).map(|n| node_feet(graph, n, hull)).collect();
-        let mut adjacent = vec![Vec::new(); count];
-        for (index, link) in graph.links.iter().enumerate() {
-            if link.source < count
-                && link.destination < count
-                && ground_link(link, hull)
-                && !restrictions.unusable_links.contains(&index)
-                && !restrictions.off_links.contains(&index)
-                && positions[link.source].is_some()
-                && positions[link.destination].is_some()
-            {
-                adjacent[link.source].push(link.destination);
-                adjacent[link.destination].push(link.source);
-            }
-        }
-        Some((positions, adjacent))
     }
     /// Whether the controller opens route doors for this actor (bits_CAP_DOORS_GROUP).
     pub fn opens_doors(&self, entity: usize) -> bool {
@@ -817,10 +791,9 @@ impl Controller {
         if ui_paused {
             return Vec::new();
         }
-        if dt.is_finite() && dt > 0. {
-            self.clock += f64::from(dt);
-        }
-        let mut updates = std::mem::take(&mut self.pending);
+        let mut updates = self.begin_tick(world, dt);
+        let extended = self.extension.as_ref().map(|e| &e.graph);
+        let routed = extended.or(self.graph.as_ref());
         for (key, goal) in &mut self.goals {
             if matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
                 continue;
@@ -906,7 +879,7 @@ impl Controller {
                 let actor_block = |b: usize| {
                     self.doors.contains(&b) || transients.iter().any(|t| t.entity == Some(b))
                 };
-                if let Some(link) = failed_link(self.graph.as_ref(), goal, &reason, actor_block) {
+                if let Some(link) = failed_link(routed, goal, &reason, actor_block) {
                     self.stale.insert(link, self.clock + STALE_LINK_TIME);
                 }
                 goal.state = GoalState::Blocked(reason);
@@ -1095,7 +1068,7 @@ pub(crate) mod tests {
     use modkit_core::{animation::MovementRecord, Brush, Entity, Plane};
     use source_assets::navigation::{Link, Node};
 
-    pub(super) fn cube(min: Vec3, max: Vec3) -> Brush {
+    pub(crate) fn cube(min: Vec3, max: Vec3) -> Brush {
         Brush {
             contents: 1,
             planes: vec![
@@ -1131,7 +1104,7 @@ pub(crate) mod tests {
         let wall = |y0: f32, y1: f32| cube(Vec3::new(-50., y0, 0.), Vec3::new(400., y1, 100.));
         vec![wall(14., 40.), wall(-40., -14.)]
     }
-    pub(super) fn world(obstacles: Vec<Brush>) -> World {
+    pub(crate) fn world(obstacles: Vec<Brush>) -> World {
         let mut brushes = vec![cube(
             Vec3::new(-1000., -1000., -50.),
             Vec3::new(1000., 1000., 0.),
@@ -1710,7 +1683,7 @@ pub(crate) mod tests {
         let mut invalid = graph(&points, &[(0, 1), (1, 2), (2, 3)]);
         invalid.nodes[1].node_type = 3;
         invalid.nodes[1].hull_z_offsets[0] = -500.;
-        assert!(node_feet(&invalid, 1, HullType::Human).is_none());
+        assert!(super::graph::node_feet(&invalid, 1, HullType::Human).is_none());
         assert!(search(
             &invalid,
             &NavRestrictions::default(),

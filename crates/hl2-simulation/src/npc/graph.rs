@@ -21,6 +21,35 @@ const CLIMB_OFF_FORWARD: u16 = 1 << 2;
 const CLIMB_OFF_LEFT: u16 = 1 << 3;
 const CLIMB_OFF_RIGHT: u16 = 1 << 4;
 pub(super) type UsableGraph = (Vec<Option<Vec3>>, Vec<Vec<usize>>);
+impl super::Controller {
+    /// Usable node feet and the usable ground links of each node (the graph search's
+    /// filters); None without a graph or beyond the native node limit.
+    pub(super) fn usable_graph(&self) -> Option<UsableGraph> {
+        let hull = HullType::Human;
+        let graph = self.graph.as_ref()?;
+        let restrictions = &self.restrictions;
+        let count = graph.nodes.len();
+        if count == 0 || count > 1500 {
+            return None;
+        }
+        let positions: Vec<_> = (0..count).map(|n| node_feet(graph, n, hull)).collect();
+        let mut adjacent = vec![Vec::new(); count];
+        for (index, link) in graph.links.iter().enumerate() {
+            if link.source < count
+                && link.destination < count
+                && ground_link(link, hull)
+                && !restrictions.unusable_links.contains(&index)
+                && !restrictions.off_links.contains(&index)
+                && positions[link.source].is_some()
+                && positions[link.destination].is_some()
+            {
+                adjacent[link.source].push(link.destination);
+                adjacent[link.destination].push(link.source);
+            }
+        }
+        Some((positions, adjacent))
+    }
+}
 /// NearestNodeToPoint over the usable nodes.
 pub(super) fn nearest_usable(positions: &[Option<Vec3>], point: Vec3) -> Option<usize> {
     positions
@@ -139,14 +168,13 @@ fn candidates<W: NpcCollisionWorld>(
     // CAI_Network::NearestNodeToPoint passes over the NPC's unusable nodes.
     let mut nearest: Vec<_> = (0..graph.nodes.len())
         .filter(|index| super::hint_limits::usable(actor, *index))
-        .filter(|index| has_usable_link(graph, actor, *index, off))
+        .filter(|index| {
+            let off_box = (graph.nodes[*index].origin - point).abs();
+            off_box.cmple(Vec3::splat(720.)).all() && has_usable_link(graph, actor, *index, off)
+        })
         .filter_map(|index| {
             let feet = node_feet(graph, index, actor.hull)?;
-            ((graph.nodes[index].origin - point)
-                .abs()
-                .cmple(Vec3::splat(720.))
-                .all())
-            .then_some((index, feet.distance_squared(point)))
+            Some((index, feet.distance_squared(point)))
         })
         .collect();
     nearest.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
@@ -377,6 +405,8 @@ pub(super) fn probe_doors<W: NpcCollisionWorld>(
             .filter(|b| !moved.completed && door_set.contains(b));
     }
 }
+/// The reader of a map's graph file keeps the retail limit of 1500; added space has more.
+const MAX_SEARCH_NODES: usize = 8000;
 pub(super) fn search(
     graph: &Graph,
     restrictions: &NavRestrictions,
@@ -387,7 +417,7 @@ pub(super) fn search(
 ) -> Result<Vec<usize>, GoalBlockReason> {
     let count = graph.nodes.len();
     if count == 0
-        || count > 1500
+        || count > MAX_SEARCH_NODES
         || graph.links.len() > 1_000_000
         || node_feet(graph, start, hull).is_none()
         || node_feet(graph, end, hull).is_none()
@@ -481,6 +511,7 @@ pub(super) fn search(
 /// What a route search needs from the controller, with the counters it updates.
 pub(super) struct Planner<'a> {
     pub(super) graph: Option<&'a Graph>,
+    pub(super) extension: Option<&'a super::extend::Extension>,
     pub(super) restrictions: &'a NavRestrictions,
     pub(super) doors: &'a BTreeSet<usize>,
     pub(super) stale: &'a mut BTreeMap<usize, f64>,
@@ -506,7 +537,10 @@ impl Planner<'_> {
         };
         let route = plan(
             world,
-            self.graph,
+            self.extension
+                .filter(|e| e.covers(from) || e.covers(destination.feet))
+                .map(|e| &e.graph)
+                .or(self.graph),
             self.restrictions,
             self.doors,
             actor,

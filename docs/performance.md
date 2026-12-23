@@ -3644,3 +3644,7 @@ file sets another sky, a larger sun with its own glare and thicker fog.
 
 The difference is within that between runs. Nothing runs on a frame for these keys: a change
 takes 130 to 155 ms beside the game and 0.9 to 2.2 ms in it.
+
+## Walk routes of map files (2026-12-23)
+
+Apple M1 Pro, packaged build, `d1_trainstation_02` with its map file: 225 added nodes and 619 links, linked in 179 movement ticks, 47 ms in all (mean 0.26 ms, p50 0.17 ms, p95 0.62 ms, worst 0.88 ms per tick). Route search time on the larger graph was not measured.

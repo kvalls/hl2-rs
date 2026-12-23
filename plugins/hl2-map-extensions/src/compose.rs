@@ -87,6 +87,16 @@ fn build(
     edits
 }
 
+/// Adds the points characters may walk over in what `building` adds.
+fn walk_points(building: &Building, cuts: &[(Cut, &Facade)], catalog: &Catalog, world: &mut World) {
+    let openings: Vec<_> = cuts
+        .iter()
+        .flat_map(|(c, _)| c.holes.iter().map(|h| (c.facing, c.depth, h.rect)))
+        .collect();
+    let points = crate::nav::points(building, &openings, catalog);
+    world.nav_points.extend(points);
+}
+
 /// Cuts a building's facades, then builds its storeys of rooms behind them.
 fn apply_building(
     building: &Building,
@@ -170,6 +180,7 @@ fn apply_building(
         })
         .collect();
     edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
+    walk_points(building, &cuts, catalog, world);
     // The rooms read the map's leaf data outside the building's first opening. Rooms with no
     // opening still keep what stands in them from being culled.
     let anchor = cuts

@@ -22,6 +22,8 @@ pub(crate) struct Start {
     bare: usize,
     labels: usize,
     leaves: usize,
+    volumes: usize,
+    points: usize,
 }
 impl Start {
     pub fn new(w: &World, leaves: &[Leaf]) -> Self {
@@ -34,6 +36,8 @@ impl Start {
             bare: w.bare.len(),
             labels: w.provenance.len(),
             leaves: leaves.len(),
+            volumes: w.ambient_volumes.len(),
+            points: w.nav_points.len(),
         }
     }
 }
@@ -191,6 +195,16 @@ impl Pose {
             r.min = b.min;
             r.max = b.max;
             r.anchor = self.point(r.anchor);
+        }
+        for volume in &mut w.ambient_volumes[start.volumes..] {
+            let b = self.bounds(Aabb {
+                min: volume.min,
+                max: volume.max,
+            });
+            (volume.min, volume.max) = (b.min, b.max);
+        }
+        for point in &mut w.nav_points[start.points..] {
+            *point = self.point(*point);
         }
         for label in &mut w.provenance[start.labels..] {
             if let Some(frame) = &mut label.frame {
