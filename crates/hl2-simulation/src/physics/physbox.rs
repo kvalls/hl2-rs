@@ -167,7 +167,7 @@ impl Physics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rapier3d::prelude::*;
+    use glam::{Quat, Vec3};
 
     #[test]
     fn only_a_long_thin_solid_damps_rotation() {
@@ -303,6 +303,48 @@ mod tests {
             (at - Vec3::new(-4086., -1452., 12.)).length() < 0.5,
             "{at:?}"
         );
+    }
+
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_turnstile_turns_as_fast_as_the_citizen_who_walks_through() {
+        // The way d1_trainstation_01's train passengers take, at their walking speed.
+        let game = source_assets::install::discover().unwrap();
+        let data = std::fs::read(game.join("hl2/maps/d1_trainstation_01.bsp")).unwrap();
+        let world = source_assets::bsp::Bsp::parse(&data)
+            .unwrap()
+            .world("d1_trainstation_01")
+            .unwrap();
+        let named = |world: &World, name: &str| {
+            (world.entities.iter()).position(|e| e.get("targetname") == Some(name))
+        };
+        let (turn, citizen) = (
+            named(&world, "turnstyle_1").unwrap(),
+            named(&world, "citizen_train_1").unwrap(),
+        );
+        let (from, to) = (
+            Vec3::new(-4086., -1540., -31.),
+            Vec3::new(-4117., -1396., -31.),
+        );
+        let mut physics = Physics::new(&world);
+        let hull = super::super::npc_hull("npc_citizen").unwrap();
+        physics.add_npc_shadow(citizen, "npc_citizen", from, hull);
+        let body = physics.dynamic[&turn];
+        let (mut fastest, mut turned) = (0f32, 0f32);
+        for tick in 0..700 {
+            // 79 units a second, then it stands past the turnstile.
+            let along = (tick as f32 / 124.).min(1.);
+            physics.set_entity(citizen, from.lerp(to, along), Quat::IDENTITY, true);
+            physics.refresh_entity_queries();
+            physics.tick(0.015);
+            let speed = physics.bodies[body].angvel().z.to_degrees().abs();
+            fastest = fastest.max(speed);
+            turned += speed * 0.015;
+        }
+        // Natively a citizen turns it by 640 to 740 degrees in ten seconds.
+        eprintln!("fastest {fastest:.0} deg/s, turned {turned:.0} degrees");
+        assert!((300. ..2000.).contains(&fastest), "{fastest}");
+        assert!((200. ..1500.).contains(&turned), "{turned}");
     }
 
     #[test]

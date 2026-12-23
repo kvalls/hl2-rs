@@ -10,6 +10,7 @@ mod brush_entities;
 mod collisions;
 mod diagnostics;
 mod hooks;
+mod npc_shadow;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
 mod physbox;
@@ -559,7 +560,7 @@ pub struct Physics {
     pub player_shadow: Option<(RigidBodyHandle, bool)>,
     shadow: player_shadow::ShadowState,
     /// NPC hull box collider and its (mins, maxs) per entity.
-    npc_hulls: BTreeMap<usize, (ColliderHandle, Vec3, Vec3)>,
+    npc_hulls: BTreeMap<usize, npc_shadow::NpcShadow>,
     /// Model-shaped colliders of NPCs that have a hull box: hitboxes for traces only,
     /// not solid to player movement and without contacts.
     npc_hitboxes: std::collections::HashSet<ColliderHandle>,
@@ -1192,19 +1193,10 @@ impl Physics {
                 self.npc_hitboxes.insert(c);
                 self.world_sides.hitboxes.insert(c);
             }
-            let half = (maxs - mins) * 0.5;
-            let hull = self.colliders.insert(
-                ColliderBuilder::cuboid(half.x * SCALE, half.y * SCALE, half.z * SCALE)
-                    .translation(vector(instance.origin + (mins + maxs) * 0.5))
-                    .friction(0.7)
-                    .user_data(id as u128 + 1)
-                    .collision_groups(npc_trace::hull_groups(&instance.kind)),
-            );
-            self.npc_collider_contents.insert(hull, CONTENTS_MONSTER);
+            let hull = self.add_npc_shadow(id, &instance.kind, instance.origin, (mins, maxs));
             if let Some(s) = &solid {
                 self.collider_materials.insert(hull, s.surfaceprop.clone());
             }
-            self.npc_hulls.insert(id, (hull, mins, maxs));
             // Bullets trace the studio hitboxes (CBaseAnimating::TestHitboxes),
             // not the render mesh: one box per hitbox, posed per tick.
             if let Some(rig) = world
@@ -1358,26 +1350,17 @@ impl Physics {
         self.collider_hitbox_bones.get(&handle).copied()
     }
     pub fn set_entity(&mut self, id: usize, origin: Vec3, rotation: Quat, enabled: bool) {
-        let dynamic = self.dynamic.get(&id);
+        let dynamic = self.dynamic.get(&id).copied();
         if dynamic
-            .and_then(|h| self.bodies.get(*h))
+            .and_then(|h| self.bodies.get(h))
             .is_some_and(|body| body.is_enabled() != enabled)
         {
             self.bodies
-                .get_mut(*dynamic.unwrap())
+                .get_mut(dynamic.unwrap())
                 .unwrap()
                 .set_enabled(enabled);
         }
-        if let Some(&(hull, mins, maxs)) = self.npc_hulls.get(&id) {
-            let at = pose(origin + (mins + maxs) * 0.5, Quat::IDENTITY);
-            if let Some(c) = self.colliders.get_mut(hull) {
-                if *c.position() != at || c.is_enabled() != enabled {
-                    c.set_position(at);
-                    c.set_enabled(enabled);
-                    self.changed_entity_colliders.push(hull);
-                }
-            }
-        }
+        self.move_npc_shadow(id, origin, enabled);
         if let Some(set) = self.studio_hitboxes.get(&id) {
             for (c, ..) in &set.boxes {
                 if let Some(collider) = self.colliders.get_mut(*c) {

@@ -2457,6 +2457,10 @@ Branch wip/session78-20261223 off main (514e0990). One job at a time (JOBS=1). P
 - The sequence a script moves its actor with (m_iszCustomMove) is loaded. d1_trainstation_01's pacer slid along in his rest pose; natively he walks with crossed arms and bowed head. Seventeen scripts in nine maps name such a walk.
 - Companions step aside when the player walks into them. In d1_trainstation_02's side corridor two citizens start 1.0 s after the player, take native's line and stop within 1 unit of native's places; one says its line. Left: the one that the player touches on its way stops there natively and steps away a second time.
 
+- The Security Pen queue empties (owner report; DESIGN "14z-z14"; Source SDK, native I/O log, packaged): scripts lead NPCs along path_corners (78a38dbf; 153 such scripts in the campaign), and the fence on a gate that starts open no longer stands in the gateway. The first citizen is gone 13.1 s after its order, 13.4 s natively. QUEUE4_STATE
+- An NPC's body pushes at the NPC's own speed (owner report about the turnstile; DESIGN "14z-z15"; Source SDK, native angular speed per tick, headless on the owned map): a citizen turns the turnstile by 540 degrees, 640 to 740 natively; it was anything from 26 to 1080.
+- Voices are heard from who speaks and fade with distance (owner report: Barney and the pacer all over the map at full volume; 25e6dc03, DESIGN "14z-z13"). Microphone routing by @OrbitalMan (PR #5). VOICE_STATE
+
 **Picture (DESIGN "14z-z5", "14z-z7", "14z-z9").**
 
 - Textures are filtered in linear light with the mips their files hold, fences and grates keep their coverage with anti-aliasing on (`$allowalphatocoverage`). d1_trainstation_04's lift floor was 22 to 28 % too bright or dark against native, now 8 %; the rest is per-vertex light. Native with its own settings (16x anisotropic, 4x MSAA) and ours with the same settings match on the station's fences; the default settings filter less.

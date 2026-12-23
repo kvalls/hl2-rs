@@ -144,7 +144,7 @@
   "crates/hl2-simulation/src/ai/runtime.rs": 2238,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1017,
-  "crates/hl2-simulation/src/physics.rs": 2676,
+  "crates/hl2-simulation/src/physics.rs": 2659,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
@@ -285,7 +285,7 @@
    173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   223
+   214
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
    102

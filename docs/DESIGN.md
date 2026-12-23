@@ -2182,6 +2182,23 @@ Source: a scene's speech is emitted by its actor (SDK sceneentity.cpp DispatchSt
 - hl2-bevy: `audio/placed.rs` plays a request at its place and at its speakers and lets a voice follow its actor.
 - Not yet: the speakers' DSP presets and stereo panning (PR #5 has both); the mouth attachment's exact height and pose.
 
+14z-z14. Scripts lead NPCs along paths, and doors that start open (2026-12-23)
+
+Owner report: in d1_trainstation_01's Security Pen queue the citizens pile up and stop. Reproduced: whoever left the queue stopped at its exit, and the next two jammed behind.
+
+- Source (SDK scripted.cpp CAI_ScriptedSchedule, ai_navigator.cpp AdvancePath, pathcorner.cpp): `aiscripted_schedule` 4 and 5 walk or run along the path_corners that start at the goal. Each corner sends itself InPass with the NPC as activator, and its OnPass fires. The queue's last corners remove whoever reaches them. Ours counted both schedules as unknown; 153 of them are in the campaign.
+- hl2-simulation: `ai/runtime/goal_inputs/scripted.rs` holds the whole class. A `PathWalk` per NPC names the corner it is on its way to; within 64 units of one with a successor the walk goes on when the NPC would brake for it, so it does not stop between two corners (in Source the next corner is already part of the route).
+- A door that starts open takes along what the map hangs on its closed pose (SDK mapentities.cpp sets the parents before anything spawns; CBaseDoor::Spawn then moves the door to m_vecPosition2). `parenting.rs hang_on_closed_pose`. The fence of razor_train_gate_2 stood across the open gate and stopped the second citizen.
+- Not yet: schedule 3 (the goal becomes the enemy, nothing else) and goals found by hint group.
+
+14z-z15. An NPC's body pushes at the NPC's speed (2026-12-23)
+
+Owner report: a citizen shoves d1_trainstation_01's turnstile too hard. Measured natively (point_angularvelocitysensor on the turnstile, per tick): three citizens spin it at up to 1692, 505 and 519 degrees a second, and each turns it by 640 to 740 degrees in ten seconds. So the original's citizens shove it hard too; ours was erratic, 300, 1216 and 612 degrees a second and 26, 1080 and 94 degrees of turn on the same three paths.
+
+- Source (SDK ai_basenpc.cpp SetupVPhysicsHull, baseentity.cpp UpdatePhysicsShadowToCurrentPosition): an NPC's hull is a physics shadow that is driven to the NPC's place, so it touches objects at the NPC's velocity. Ours was a collider without a body that jumped there each tick; the overlap was pushed out at whatever speed the solver chose, and a sleeping object was never touched.
+- hl2-simulation `physics/npc_shadow.rs`: a kinematic body that goes to the NPC's place within the next step; farther than half the hull's width it is put there (SetTeleportDistance). A citizen walking straight through now peaks at 1770 degrees a second and turns the turnstile by 540.
+- Left out: the shadow's own mass (it gives way a little to heavy objects) and CPhysicsNPCSolver, which lets an NPC and an object it overlaps pass each other for a second.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
