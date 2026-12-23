@@ -49,22 +49,40 @@ impl Scene {
         self.fog.follow(world, id, before);
     }
 
-    /// CAI_GoalEntity::Activate of a StartActive follow or lead goal that came after the start,
-    /// which the AI's own pass over the map's goals has been past.
+    /// Has the maker of entity `id` follow what the map says of it now and did not `before`.
+    pub fn follow_maker(&mut self, world: &World, id: usize, before: &Entity) {
+        // One that was taken out of the map has no state of its own yet.
+        if before.class() == "info_null" {
+            let mut unreported = Default::default();
+            self.states[id] = Self::initial_state(world, &world.entities[id], &mut unreported);
+        }
+        self.makers.follow(world, id, before, self.time);
+    }
+
+    /// CAI_GoalEntity::Activate of a StartActive follow, lead or actbusy goal that came after
+    /// the start, which the AI's own pass over the map's goals has been past.
     fn activate_late_goal(&mut self, world: &World, id: usize) {
         let goal = &world.entities[id];
         let starts = goal.get("StartActive").is_some_and(|v| v.trim() == "1");
-        if starts && matches!(goal.class(), "ai_goal_follow" | "ai_goal_lead") {
+        let class = goal.class();
+        if starts && matches!(class, "ai_goal_follow" | "ai_goal_lead" | "ai_goal_actbusy") {
             self.ai_inputs
                 .push((id, "activate".into(), String::new(), usize::MAX));
         }
     }
 
-    /// A logic_auto that comes to the running map fires its OnMapSpawn then: OnNewGame is
-    /// for a new game, and until the map's own think it goes with the others.
-    fn map_spawn_late_auto(&mut self, world: &World, id: usize) {
-        if world.entities[id].class() == "logic_auto" && !self.logic_autos_pending() {
-            self.fire(id, "OnMapSpawn", usize::MAX);
+    /// What the map's start does once for its logic, for one that comes to the running map.
+    /// A logic_auto fires OnMapSpawn then: OnNewGame is for a new game, and until the map's
+    /// own think it goes with the others.
+    fn start_late_logic(&mut self, world: &World, id: usize) {
+        let entity = &world.entities[id];
+        match entity.class() {
+            "logic_auto" if !self.logic_autos_pending() => {
+                self.fire(id, "OnMapSpawn", usize::MAX);
+            }
+            "logic_timer" => self.states[id].timer_at = self.time + self.timer_interval(entity),
+            "scripted_sequence" => self.start_script_on_spawn(world, id),
+            _ => {}
         }
     }
 
@@ -87,7 +105,7 @@ impl Scene {
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
             self.activate_late_goal(world, id);
-            self.map_spawn_late_auto(world, id);
+            self.start_late_logic(world, id);
         }
         super::inputs::follow_lights(self, world, (removed, added));
         self.spotlights.retrace();
@@ -262,5 +280,17 @@ mod tests {
         scene.follow_map_entities(&world, &[], &[id]);
         let lines = scene.io_trace.as_mut().unwrap().take_lines(&world);
         assert_eq!(lines, ["(0.00) output: (logic_auto,) -> (relay,Trigger)()"]);
+    }
+
+    /// A timer counts its interval from when it comes, not from the map's start.
+    #[test]
+    fn a_timer_added_to_a_running_map_waits_its_interval() {
+        let mut world = World::default();
+        let mut scene = Scene::new(&world);
+        scene.tick(&world, Vec3::ZERO, 5.);
+        let timer = entity(&[("classname", "logic_timer"), ("RefireTime", "2")]);
+        let id = scene.spawn_entity(&mut world, timer);
+        scene.follow_map_entities(&world, &[], &[id]);
+        assert!((scene.states[id].timer_at - scene.time - 2.).abs() < 1e-6);
     }
 }

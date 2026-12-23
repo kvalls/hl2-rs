@@ -118,13 +118,17 @@ impl ActBusyGoals {
             if class != "ai_goal_actbusy" && class != "ai_goal_actbusy_queue" {
                 continue;
             }
-            let range = e.get("busysearchrange").and_then(|v| v.trim().parse().ok());
-            goals.ranges.insert(id, range.unwrap_or(2048.));
+            goals.add(id, e);
             if class == "ai_goal_actbusy_queue" {
                 goals.queues.insert(id, Queue::new(world, e));
             }
         }
         goals
+    }
+    /// The goal's busysearchrange; a queue's line is read from the map's own alone.
+    pub(in crate::ai::runtime) fn add(&mut self, goal: usize, e: &modkit_core::Entity) {
+        let range = e.get("busysearchrange").and_then(|v| v.trim().parse().ok());
+        self.ranges.insert(goal, range.unwrap_or(2048.));
     }
     pub(in crate::ai::runtime) fn get(&self, goal: &usize) -> Option<&f32> {
         self.ranges.get(goal)

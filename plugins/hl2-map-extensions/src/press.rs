@@ -1,6 +1,7 @@
 //! A full-body press of a button, for a `scripted_sequence` (`m_iszPlay`): the game has the
 //! movement only as a gesture over another animation, so it is laid over a standing idle, on
-//! a map with a sequence that asks for it.
+//! a map with added space or with a sequence that asks for it. A map with added space gets it
+//! before any sequence does, as one may come with a live reload.
 
 use glam::Vec3;
 use modkit_core::World;
@@ -14,10 +15,10 @@ const SOURCE: &str = "models/humans/group01/male_07.mdl";
 const IDLE: &str = "idle_subtle";
 const GESTURE: &str = "gesturebutton";
 
-/// Gives the people among the map's characters the animation, on a map that asks for it.
+/// Gives the people among the map's characters the animation.
 pub(crate) fn grant(world: &mut World, models: &dyn ModelClips) {
     let asked = |key| move |e: &modkit_core::Entity| e.get(key).is_some_and(|v| v == PRESS);
-    if !world.entities.iter().any(asked("m_iszPlay")) {
+    if world.nav.is_empty() && !world.entities.iter().any(asked("m_iszPlay")) {
         return;
     }
     let wanted = BTreeSet::from([IDLE.to_owned(), GESTURE.to_owned()]);

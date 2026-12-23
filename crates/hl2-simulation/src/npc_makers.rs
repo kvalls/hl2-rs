@@ -72,6 +72,8 @@ pub fn template_npcs(world: &World) -> Vec<usize> {
         .collect()
 }
 
+mod live;
+
 #[derive(Clone, Debug)]
 pub struct Maker {
     pub id: usize,
@@ -178,37 +180,8 @@ impl NpcMakers {
             if e.class() != "npc_template_maker" {
                 continue;
             }
-            let disabled = number(e, "StartDisabled", 0.) != 0.;
-            let template = e
-                .get("TemplateName")
-                .and_then(|n| makers.templates.get(&n.to_lowercase()).copied());
-            makers.makers.insert(
-                id,
-                Maker {
-                    id,
-                    template,
-                    template_used: false,
-                    disabled,
-                    // CBaseNPCMaker::Spawn: MakerThink 0.1 s after spawn when enabled.
-                    next_think: (!disabled).then_some(0.1),
-                    max_npcs: number(e, "MaxNPCCount", 0.) as i32,
-                    max_live: number(e, "MaxLiveChildren", 0.) as i32,
-                    frequency: number(e, "SpawnFrequency", 0.),
-                    // Infinite makers force corpse fading (SF_NPCMAKER_FADE).
-                    flags: flags(e)
-                        | if flags(e) & SF_NPCMAKER_INF_CHILD != 0 {
-                            16
-                        } else {
-                            0
-                        },
-                    radius: number(e, "Radius", number(e, "radius", 0.)),
-                    destination_group: e.get("DestinationGroup").unwrap_or("").to_owned(),
-                    criterion_visibility: number(e, "CriterionVisibility", 2.) as i32,
-                    criterion_distance: number(e, "CriterionDistance", 2.) as i32,
-                    min_spawn_distance: number(e, "MinSpawnDistance", 0.),
-                    live: Vec::new(),
-                },
-            );
+            let maker = Maker::read(id, e, &makers.templates);
+            makers.makers.insert(id, maker);
         }
         makers
     }

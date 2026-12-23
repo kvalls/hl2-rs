@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-24 - Timers, scripts, goals, hints and NPC makers apply live
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: a world swap makes an added `logic_timer`, `scripted_sequence`, `ai_goal_actbusy` and
+  `info_node_hint`, and follows an `npc_template_maker` of the map that changes, goes or comes
+  back (one that stays keeps what it did in play). A rig already in takes the clips a later model
+  load has for it; the press sequence is given to people on any map with added space.
+- Why: owner request (each made `map_ext load` load the map again).
+- Tested how: `hl2-simulation`, `hl2-bevy` and `modkit-core` unit tests; a hidden game on
+  `d1_trainstation_02`: the previous map file reloaded to the current one applied live, seated
+  citizens sat, the TV viewer played the press; a scanner maker removed and restored live.
+- Still broken or not tested: `ai_goal_actbusy_queue` and other goals are not live; a model only
+  the running map used before the reload gets no added clips; a maker's spawns after being
+  restored live, saved games and Windows **not tested**.
+
 ## 2026-12-23 - A logic_auto added to a map file applies live
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
@@ -25,8 +40,7 @@
   pressed on, watched and pressed off; with the first couch seat taken the viewer takes the other;
   Use on a seated citizen changes nothing.
 - Still broken or not tested: a seated citizen under attack (**not tested**; actbusy.txt's
-  `interrupts` are not ported); no NPC uses the wall switches; live `map_ext load` of a running
-  game does not register new hints or goals; a citizen who hears combat stays alert and does not
+  `interrupts` are not ported); no NPC uses the wall switches; a citizen who hears combat stays alert and does not
   sit until it wears off; other maps, saved games, Windows.
 
 ## 2026-12-23 - Vending machines dispense more than one can

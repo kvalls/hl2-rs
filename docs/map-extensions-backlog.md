@@ -362,7 +362,7 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
   name them per placement. Check: `game-tests/furniture`.
 - The station: a citizen presses the plasma TV on (`hl2rs_press`, the game's button gesture over
   idle), watches from the couch, gets up and presses it off; others sit in the sauna and attic.
-- Not done: NPCs using wall switches, stoves or bathtubs; new hints and goals of a live load.
+- Not done: NPCs using wall switches, stoves or bathtubs.
 
 ## Where map styles are going (owner's draft idea, 2026-12-22; nothing decided, no task yet)
 

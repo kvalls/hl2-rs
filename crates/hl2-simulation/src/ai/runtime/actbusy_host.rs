@@ -59,7 +59,10 @@ impl HintSearch<'_> {
             NpcState::Alert => 2,
             _ => 1,
         };
-        let free = |hint: &usize| self.locks.get(hint).is_none_or(|&holder| holder == id);
+        // A hint taken off the running map is gone.
+        let gone = |hint: usize| scene.states.get(hint).is_some_and(|s| s.killed);
+        let free =
+            |hint: &usize| !gone(*hint) && self.locks.get(hint).is_none_or(|&holder| holder == id);
         busy.candidate = if busy.leaving {
             find_exit_hint(self.hints, group, state, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
@@ -72,7 +75,7 @@ impl HintSearch<'_> {
                 origin,
                 busy.search_range,
                 state,
-                |hint| self.locks.get(&hint).is_some_and(|&holder| holder != id),
+                |hint| !free(&hint),
                 busy.use_nearest,
                 roll,
             )

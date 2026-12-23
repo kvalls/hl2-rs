@@ -307,21 +307,27 @@ impl Scene {
     /// CAI_ScriptedSequence::Spawn: a script without a name, or with SF_SCRIPT_START_ON_SPAWN
     /// (16), starts thinking 1 s after spawn; a named one then waits for BeginSequence.
     pub(super) fn start_scripts_on_spawn(&mut self, world: &World) {
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "scripted_sequence" || self.template_pending(id) {
-                continue;
-            }
-            let named = e.get("targetname").is_some_and(|n| !n.is_empty());
-            if named && number(e, "spawnflags", 0.) as u32 & 16 == 0 {
-                continue;
-            }
-            let input = if named {
-                "MoveToPosition"
-            } else {
-                "BeginSequence"
-            };
-            self.queue_script_input(id, input, 1.);
+        for id in 0..world.entities.len() {
+            self.start_script_on_spawn(world, id);
         }
+    }
+
+    /// A script without a name, or with "start on spawn", runs by itself.
+    pub(super) fn start_script_on_spawn(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        if e.class() != "scripted_sequence" || self.template_pending(id) {
+            return;
+        }
+        let named = e.get("targetname").is_some_and(|n| !n.is_empty());
+        if named && number(e, "spawnflags", 0.) as u32 & 16 == 0 {
+            return;
+        }
+        let input = if named {
+            "MoveToPosition"
+        } else {
+            "BeginSequence"
+        };
+        self.queue_script_input(id, input, 1.);
     }
 
     /// Queues a script's own BeginSequence or MoveToPosition `delay` seconds from now.

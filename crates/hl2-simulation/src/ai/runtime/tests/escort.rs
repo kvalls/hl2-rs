@@ -222,3 +222,15 @@ fn first_tick_deactivation_overrides_spawn_activation() {
     input(&mut r, 1, "Deactivate");
     assert!(step(&mut r, 300.).is_none());
 }
+
+/// Hints and actbusy goals made on the running map are there for the search.
+#[test]
+fn hints_and_actbusy_goals_added_after_the_start_are_known() {
+    let mut r = npc_rig("npc_citizen", &[]);
+    let hint = entity(&[("classname", "info_node_hint"), ("Group", "seats")]);
+    r.ai.add_actor(7, &hint);
+    let goal = entity(&[("classname", "ai_goal_actbusy"), ("busysearchrange", "96")]);
+    r.ai.add_actor(8, &goal);
+    assert_eq!(r.ai.busy_hints.last().map(|h| h.entity), Some(7));
+    assert_eq!(r.ai.actbusy_ranges.get(&8), Some(&96.));
+}

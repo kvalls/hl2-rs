@@ -33,6 +33,9 @@ pub(crate) struct Outdoors {
 /// Whether a map entity's changes are ones that `Outdoors` brings in.
 pub(super) fn follows(before: &Entity, after: &Entity) -> bool {
     let class = before.class();
+    if maker(before, after) {
+        return true;
+    }
     let free = |key: &str| match class {
         "worldspawn" => matches!(key, "skyname" | "skymaterial"),
         SUN => !matches!(key, "targetname" | "parentname"),
@@ -48,6 +51,13 @@ pub(super) fn follows(before: &Entity, after: &Entity) -> bool {
         own.any(|(key, _)| !free(&key.to_ascii_lowercase()) && a.get(key) != b.get(key))
     };
     class == after.class() && !differs(before, after) && !differs(after, before)
+}
+
+/// An NPC maker of the map that changes, goes or comes back.
+fn maker(before: &Entity, after: &Entity) -> bool {
+    let either = |e: &Entity| matches!(e.class(), "npc_template_maker" | "info_null");
+    let is = |e: &Entity| e.class() == "npc_template_maker";
+    either(before) && either(after) && (is(before) || is(after))
 }
 
 impl Outdoors {
@@ -116,6 +126,9 @@ impl Outdoors {
             let world = Arc::make_mut(&mut game.world);
             let before = std::mem::replace(&mut world.entities[id], entity);
             game.scene.follow_outdoors(&game.world, id, &before);
+            if maker(&before, &game.world.entities[id]) {
+                game.scene.follow_maker(&game.world, id, &before);
+            }
         }
         count
     }
@@ -177,6 +190,10 @@ mod tests {
         assert!(changes("sky_camera", "fogend") && !changes("sky_camera", "scale"));
         assert!(changes("shadow_control", "angles") && !changes("shadow_control", "color"));
         assert!(!changes("light_environment", "pitch"));
+        assert!(changes("npc_template_maker", "spawnflags"));
+        let gone = entity(&[("classname", "info_null")]);
+        let maker = entity(&[("classname", "npc_template_maker")]);
+        assert!(follows(&maker, &gone) && follows(&gone, &maker));
         let sun = entity(&[("classname", "env_sun")]);
         assert!(!follows(&sun, &entity(&[("classname", "info_null")])));
     }

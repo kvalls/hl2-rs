@@ -634,7 +634,17 @@ impl World {
         merge(&mut self.model_lods, loaded.model_lods);
         merge(&mut self.model_collision, loaded.model_collision);
         merge(&mut self.model_surfaceprops, loaded.model_surfaceprops);
-        merge(&mut self.rigs, loaded.rigs);
+        // A rig that is in takes the clips it lacks: an extension adds some only once asked.
+        for (key, rig) in loaded.rigs {
+            match self.rigs.entry(key) {
+                std::collections::btree_map::Entry::Occupied(mut had) => {
+                    merge(&mut had.get_mut().clips, rig.clips);
+                }
+                std::collections::btree_map::Entry::Vacant(free) => {
+                    free.insert(rig);
+                }
+            }
+        }
         merge(&mut self.illumination, loaded.illumination);
         merge(&mut self.model_physics, loaded.model_physics);
         merge(&mut self.model_mass, loaded.model_mass);
@@ -998,6 +1008,32 @@ mod tests {
             ],
         };
         assert_eq!(e.properties.len(), 2);
+    }
+    #[test]
+    fn merge_model_tables_gives_a_rig_that_is_in_the_clips_it_lacks() {
+        let rig = |names: &[&str]| crate::animation::Rig {
+            clips: (names.iter())
+                .map(|n| {
+                    let clip = crate::animation::Clip {
+                        events: Vec::new(),
+                        fps: 30.,
+                        looping: false,
+                        frames: Vec::new(),
+                        layer: Default::default(),
+                    };
+                    ((*n).to_owned(), clip)
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let mut base = World::default();
+        base.rigs.insert("m".into(), rig(&["idle"]));
+        let mut incoming = World::default();
+        incoming.rigs.insert("m".into(), rig(&["press"]));
+        base.merge_model_tables(incoming);
+        assert!(["idle", "press"]
+            .iter()
+            .all(|n| base.rigs["m"].clips.contains_key(*n)));
     }
     #[test]
     fn merge_model_tables_adds_ragdolls_and_body_parts_without_overwriting() {

@@ -203,6 +203,11 @@ impl Version {
             .collect();
         source_assets::models::append_models_lod(world, &input.vfs, input.root_lod);
         crate::assets::envmap_select::place_probes(world);
+        // What extensions add to rigs, for models that only the swap brings.
+        if !fresh.is_empty() {
+            let extensions = &input.versions[1];
+            modkit_core::world_extension::rig_world_extensions(extensions, world, &*input.vfs);
+        }
         for instance in &world.model_instances {
             if let Some(entity) = instance.entity {
                 self.entities[fresh[entity]].instance = Some(instance.clone());

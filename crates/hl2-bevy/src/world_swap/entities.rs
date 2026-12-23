@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 /// What the live map can make of an entity without a load, as `start_logic` and the host's
 /// install make more of other classes (sounds, sprites, ropes, NPC templates).
 const LIVE: &[&str] = &[
+    "ai_goal_actbusy",
     "ai_goal_follow",
     "ai_goal_lead",
     "env_fog_controller",
@@ -20,11 +21,13 @@ const LIVE: &[&str] = &[
     "func_door_rotating",
     "func_useableladder",
     "info_ladder_dismount",
+    "info_node_hint",
     "light",
     "light_dynamic",
     "light_spot",
     "logic_auto",
     "logic_relay",
+    "logic_timer",
     "point_spotlight",
     "prop_door_rotating",
     "prop_dynamic",
@@ -32,6 +35,7 @@ const LIVE: &[&str] = &[
     "prop_physics",
     "prop_physics_multiplayer",
     "prop_physics_override",
+    "scripted_sequence",
 ];
 
 /// An entity with the model only it has.
