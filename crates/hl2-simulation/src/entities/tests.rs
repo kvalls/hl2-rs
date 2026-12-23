@@ -476,7 +476,7 @@ fn owned_security_gestures_layer_barney_and_fade_after_cancel() {
     assert!(scene.gestures.layers(barney).is_empty());
 }
 #[test]
-fn point_template_children_wait_for_force_spawn_and_spawn_once() {
+fn point_template_children_wait_for_force_spawn_and_repeat_as_copies() {
     let world = World {
         entities: vec![
             entity(
@@ -513,12 +513,14 @@ fn point_template_children_wait_for_force_spawn_and_spawn_once() {
         scene.diagnostics.outputs_fired > fired,
         "OnEntitySpawned fires"
     );
-    scene.send(0, "ForceSpawn", "");
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    assert!(scene
-        .diagnostics
-        .unsupported
-        .contains_key("point_template.ForceSpawn:repeat"));
+    // Later spawns, and any spawn of a template that keeps its originals, are copies.
+    for template in [0, 3] {
+        scene.send(template, "ForceSpawn", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        let requests = std::mem::take(&mut scene.entity_makers.requests);
+        let sources: Vec<_> = requests.iter().map(|r| (r.maker, r.source)).collect();
+        assert_eq!(sources, [(template, template + 1)]);
+    }
 }
 #[test]
 fn trigger_hurt_follows_sdk_think_timing() {

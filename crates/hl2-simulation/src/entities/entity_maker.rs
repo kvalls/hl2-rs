@@ -268,6 +268,29 @@ impl EntityMakers {
         true
     }
 
+    /// CPointTemplate::CreateInstance at the template itself (ForceSpawn after the held
+    /// originals were released, or of a template that keeps them): queue a copy of every
+    /// child at its authored pose.
+    pub(super) fn copy_template(&mut self, scene: &Scene, world: &World, template: usize) {
+        let children = template_children(world, template);
+        let flags = number(&world.entities[template], "spawnflags", 0.) as u32;
+        let names = internal_names(world, &children, flags & 2 != 0);
+        self.instance = (self.instance + 1) % 10_000;
+        for (index, &source) in children.iter().enumerate() {
+            let state = &scene.states[source];
+            self.requests.push(CopyRequest {
+                maker: template,
+                source,
+                origin: state.base_origin,
+                angles: quat_angles(state.base_rotation),
+                velocity: Vec3::ZERO,
+                names: names.clone(),
+                instance: self.instance,
+                first: index == 0,
+            });
+        }
+    }
+
     /// PostSpawnDirection with variance: forward perturbed per axis (SDK SpawnEntity),
     /// scaled by PostSpawnSpeed. InheritAngles adds the maker's (or its parent's) angles.
     fn post_velocity(scene: &mut Scene, maker_id: usize, maker: &Maker) -> Vec3 {

@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-23 - Vending machines dispense more than one can
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: `point_template` `ForceSpawn` creates copies (through `env_entity_maker`'s spawn
+  queue) once the held originals are released, and for templates that keep them.
+- Why: the retail soda machines (`func_button`, counters, `logic_case`, `point_template` of one
+  can) gave a single can; repeat spawns were unimplemented.
+- Tested how: `cargo test --locked -p hl2-simulation point_template`; packaged
+  `d1_trainstation_02`, ten presses of `soda_machine_1`: four cans (the count is random, at
+  most six). Also watched: the ration dispenser's animation and package, and the food queue
+  advancing on `MoveQueueUp` (no change needed).
+- Still broken or not tested: sounds by ear, saved games, Windows. No retail-differences row
+  matched either item.
+
 ## 2026-12-23 - Traced the replay failures; rotating doors collide with their `.phy`
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

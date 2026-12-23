@@ -68,13 +68,14 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "forcespawn" {
         return false;
     }
-    // Templates spawn copies; each authored child is created once here. Repeat
-    // spawns would need new entity instances, which are not implemented.
+    // The first spawn releases the held originals; later ones create copies.
     if let Some(children) = scene.templates.remove(&d.id) {
         scene.release_template_children(d.world, &children);
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);
     } else {
-        scene.unsupported_input("point_template", "ForceSpawn:repeat");
+        let mut makers = std::mem::take(&mut scene.entity_makers);
+        makers.copy_template(scene, d.world, d.id);
+        scene.entity_makers = makers;
     }
     true
 }
