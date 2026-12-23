@@ -56,7 +56,7 @@ impl Session {
     }
 }
 
-pub(super) fn password() -> io::Result<String> {
+pub(in crate::bevy) fn password() -> io::Result<String> {
     let mut bytes = [0_u8; 24];
     getrandom::fill(&mut bytes)
         .map_err(|_| io::Error::other("could not generate session password"))?;

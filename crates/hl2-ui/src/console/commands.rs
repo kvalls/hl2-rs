@@ -48,7 +48,8 @@ type Handler = command::Handler<Console>;
 type Value = command::Value<Console>;
 type Set = command::Set<Console>;
 
-const fn command(
+/// A command that is no cvar.
+pub const fn command(
     name: &'static str,
     help: &'static str,
     args: &'static [Arg],

@@ -10,6 +10,7 @@ pub mod messages;
 pub mod objectives;
 pub mod overlay;
 pub mod perf_record;
+pub mod prompt;
 pub mod spawn;
 pub mod spawn_panel;
 pub mod standard_background;
@@ -34,6 +35,27 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         ("HL2RS_AgentRconReady", "Agent session ready on"),
         ("HL2RS_AgentRconFailed", "Could not enable agent session"),
         ("HL2RS_Console_ReverseSearch", "reverse-i-search"),
+        (
+            "HL2RS_Prompt_Setup",
+            "No agent for prompt. Choose an installed one: prompt_agent claude, or prompt_agent opencode.",
+        ),
+        (
+            "HL2RS_Prompt_Local",
+            "prompt runs only from the local console or a key you bound.",
+        ),
+        (
+            "HL2RS_Prompt_Busy",
+            "A prompt is already running; prompt_cancel stops it.",
+        ),
+        (
+            "HL2RS_Prompt_Sent",
+            "Your words and a picture of this view go to the provider of the agent.",
+        ),
+        ("HL2RS_Prompt_Cancelled", "Prompt cancelled."),
+        ("HL2RS_Prompt_TimedOut", "Prompt stopped: it took too long."),
+        ("HL2RS_Prompt_Failed", "Prompt failed"),
+        ("HL2RS_Prompt_Cheats", "sv_cheats is now 1."),
+        ("HL2RS_Prompt_Idle", "No prompt is running."),
     ]);
     extensions
         .localization
@@ -44,6 +66,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         perf_record::spec::<hl2_ui::console::Console>(),
         messages::spec::<hl2_ui::console::Console>(),
     ])?;
+    extensions.commands(&prompt::SPECS)?;
     chat_mode::install(extensions)?;
     extensions.select_standard_background(standard_background::forced)?;
     extensions.select_console_input(

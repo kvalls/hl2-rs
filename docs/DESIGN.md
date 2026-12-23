@@ -4,6 +4,19 @@ Brush reflections. Resolve unpatched LightmappedGeneric env_cubemap requests
 through the existing masked sample path. Use the brush entity's origin at
 load and check a late-added pane separately. Preserve explicit baked cubes.
 
+## One request to an agent: `prompt` (2026-12-23)
+
+Map extension backlog task 19, all in `hl2-debug` (`prompt/` portable, `bevy/prompt*`). The
+game itself serves the agent's tools as a Model Context Protocol server over HTTP on
+loopback, only while a request runs, so no script, interpreter or RCON password is needed and
+the refused commands and the limit are checked on the game thread. Commands run as the remote
+console's do (`rcon::run_captured`); an answer is what they printed until the console was
+quiet for 1.2 s. Core gained one generic notion, a command's origin:
+`Console::from_player` (typed or a bound key, kept through `wait` and aliases, dropped by
+`exec`). Each agent is started without a shell, in its own process group, with no built-in
+tools and no other MCP server; the fixed instruction goes to `claude` in a file, to
+`opencode` in `OPENCODE_CONFIG_CONTENT`.
+
 ## Map extensions proof of concept (2026-12-18, owner request; branch orbitalman/map-extension-poc)
 
 The next tasks, their order and the owner's decisions on them are in

@@ -27,6 +27,9 @@ pub enum Request {
     UiDump,
     /// `say_context`: a message with a snapshot (`crate::messages`).
     AgentMessage(String),
+    /// `prompt` (`crate::prompt`): what the agent is to do.
+    Prompt(String),
+    PromptCancel,
     GetposFeet,
     NpcDump(NpcDumpQuery),
     MapDump(MapDumpQuery),

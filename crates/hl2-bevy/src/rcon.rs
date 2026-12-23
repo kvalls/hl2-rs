@@ -179,6 +179,17 @@ fn run(
             format!("rcon from \"{from}\": command \"{line}\""),
         );
     }
+    run_captured(ui, sim, game, commands)
+}
+
+/// Runs parsed commands as a remote caller and returns what they printed instead of showing it;
+/// their `say` lines are shown. For the remote console and for tools that drive the console.
+pub fn run_captured(
+    ui: &mut crate::ui_host::Console,
+    sim: &mut crate::simulation::Simulation,
+    game: Option<&mut crate::gameplay::Gameplay>,
+    commands: Result<Vec<Vec<String>>, String>,
+) -> String {
     ui.source.remote.from_rcon = true;
     let redirect = ui.source.shell.panel.start_redirect();
     let effects = ui.source.execute_parsed(commands);

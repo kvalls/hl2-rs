@@ -42,7 +42,7 @@ One owner each, so that no two tasks solve the same thing:
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
-| 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
+| 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); a real model's answer not tested |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
@@ -254,6 +254,12 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Done when:** a tower added to the station's skybox stands where its map coordinates say, seen from two places; it has the light and the fog of its neighbours; it is never drawn in the map itself; an added and a removed one work live and equal a load.
 
 ### 19. `prompt`: an agent carries out one request with console commands
+
+- **Done (2026-12-23):** `plugins/hl2-debug` (DESIGN.md "One request to an agent"). A second
+  tool, `look`, shows the snapshot's pictures, since the agent has no file access.
+- **Open:** a request answered by a real model, from the console and a bound key; Windows.
+  No console command hangs a lit lamp on a wall, so "add a lamp over the door" cannot be met
+  as meant: it needs a command that places a fixture.
 
 - **Do:** `prompt make this wall brick and add a lamp over the door` starts a short session of an installed command line agent, which does it with console commands in the running game, answers in the console and ends. Optional: without a chosen agent the command prints how to set one up.
 - **Possible:** yes. Claude Code (`claude -p`) and OpenCode (`opencode run`) run one request without a window. Claude Code takes limits on its tools as arguments; how to limit those of OpenCode is to be tried. Codex and Antigravity were not looked at. What is needed in the game exists: `agent_rcon`, the snapshot of `say_context` (what is under the crosshair, the view, the entities), `agent_status`, and answers through `say`.

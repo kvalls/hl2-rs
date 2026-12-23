@@ -75,7 +75,8 @@ pub(super) struct Pictures {
 
 impl Pictures {
     /// Waits for them; one that does not come is left out. PNG files with their names.
-    pub fn receive(self) -> impl Iterator<Item = (&'static str, Vec<u8>)> {
+    /// `widest` shrinks a picture wider than that by a whole factor.
+    pub fn receive(self, widest: u32) -> impl Iterator<Item = (&'static str, Vec<u8>)> {
         let until = Instant::now() + PATIENCE;
         (0..self.count).filter_map(move |_| {
             let left = until.saturating_duration_since(Instant::now());
@@ -83,7 +84,11 @@ impl Pictures {
             let [width, height] = self.size;
             let png = rgb(&data, self.size)
                 .ok_or_else(|| "unexpected size".to_owned())
-                .and_then(|rgb| source_assets::png::encode_rgb(width, height, &rgb));
+                .and_then(|rgb| {
+                    let factor = width.div_ceil(widest.max(1)).max(1);
+                    let (size, rgb) = shrunk(rgb, [width, height], factor);
+                    source_assets::png::encode_rgb(size[0], size[1], &rgb)
+                });
             png.inspect_err(|error| bevy::log::warn!("say_context {name}: {error}"))
                 .ok()
                 .map(|png| (name, png))
@@ -104,6 +109,43 @@ fn rgb(data: &[u8], [width, height]: [u32; 2]) -> Option<Vec<u8>> {
         out.extend(pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]));
     }
     Some(out)
+}
+
+/// Every `factor` by `factor` square of pixels as their average.
+fn shrunk(rgb: Vec<u8>, [width, height]: [u32; 2], factor: u32) -> ([u32; 2], Vec<u8>) {
+    let size = [width / factor, height / factor];
+    if factor < 2 || size.contains(&0) {
+        return ([width, height], rgb);
+    }
+    let (width, factor) = (width as usize, factor as usize);
+    let mut out = Vec::with_capacity(size[0] as usize * size[1] as usize * 3);
+    for y in 0..size[1] as usize {
+        for x in 0..size[0] as usize {
+            for color in 0..3 {
+                let square = (0..factor).flat_map(|dy| (0..factor).map(move |dx| (dx, dy)));
+                let sum: usize = square
+                    .map(|(dx, dy)| {
+                        let pixel = (y * factor + dy) * width + x * factor + dx;
+                        usize::from(rgb[pixel * 3 + color])
+                    })
+                    .sum();
+                out.push((sum / (factor * factor)) as u8);
+            }
+        }
+    }
+    (size, out)
+}
+
+#[cfg(test)]
+mod shrunk_tests {
+    use super::shrunk;
+
+    #[test]
+    fn squares_become_their_average() {
+        let rgb = [[0, 0, 0], [8, 8, 8], [4, 4, 4], [4, 4, 4]].concat();
+        assert_eq!(shrunk(rgb.clone(), [2, 2], 2), ([1, 1], vec![4; 3]));
+        assert_eq!(shrunk(rgb.clone(), [2, 2], 1).1, rgb);
+    }
 }
 
 type HudGraph<'w, 's> = Query<'w, 's, (Entity, &'static mut CameraRenderGraph), With<HudCamera>>;

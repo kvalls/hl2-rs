@@ -1,5 +1,10 @@
 # STATUS
 
+One request to an agent (2026-12-23, map extension task 19). `prompt_agent claude`, then
+`prompt make this wall brick` in the console. Run
+`cargo test --locked -p hl2-debug --features bevy prompt`. No real model has answered one
+yet (the installed `claude` sign-in had expired); Windows **not tested**.
+
 Looks on models (2026-12-22, map extension task 13). Give a chair, lamp, door or
 window frame of a map file `"look": { "tint": [200, 80, 60] }`, or name a static
 prop of the map in `look_static_props`; also `opacity`, `gloss`, `glow`. Run

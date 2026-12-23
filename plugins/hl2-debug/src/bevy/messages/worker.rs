@@ -12,12 +12,19 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 pub(super) struct Job {
     pub snapshot: Snapshot,
     pub pictures: Pictures,
+    /// For `prompt`: the folder comes back instead of a console line.
+    pub prompt: bool,
+}
+
+pub(super) enum Finished {
+    Line(String),
+    Folder(Result<PathBuf, String>),
 }
 
 #[derive(Default)]
 pub(super) struct Worker {
     /// The thread's two ends, once it runs.
-    thread: Option<(Sender<Job>, Mutex<Receiver<String>>)>,
+    thread: Option<(Sender<Job>, Mutex<Receiver<Finished>>)>,
     /// Messages whose line has not been printed yet.
     pending: usize,
 }
@@ -51,7 +58,7 @@ impl Worker {
     }
 
     /// The line of a message that is written.
-    pub fn finished(&mut self) -> Option<String> {
+    pub fn finished(&mut self) -> Option<Finished> {
         let (_, lines) = self.thread.as_mut()?;
         match lines.get_mut().ok()?.try_recv() {
             Ok(line) => {
@@ -93,8 +100,9 @@ fn save(
     Job {
         mut snapshot,
         pictures,
+        prompt,
     }: Job,
-) -> String {
+) -> Finished {
     let found = snapshot.survey();
     let label = found.aim.as_ref().map(|aim| aim.item.label());
     let saved = root().and_then(|root| {
@@ -117,7 +125,9 @@ fn save(
                 write(name, text.as_bytes())?;
             }
         }
-        for (name, png) in pictures.receive() {
+        // An agent's service takes pictures of a few megabytes at most.
+        let widest = if prompt { 1600 } else { u32::MAX };
+        for (name, png) in pictures.receive(widest) {
             write(name, &png)?;
         }
         // Last: it says that the others are there.
@@ -129,7 +139,13 @@ fn save(
         Ok(folder)
     });
     let error = saved.as_ref().err().map(io::Error::to_string);
-    crate::messages::line(
+    if prompt {
+        return Finished::Folder(match saved {
+            Ok(folder) => Ok(folder.path),
+            Err(_) => Err(error.unwrap_or_default()),
+        });
+    }
+    Finished::Line(crate::messages::line(
         &snapshot.text,
         snapshot.map_name(),
         label.as_deref(),
@@ -137,5 +153,5 @@ fn save(
             Ok(folder) => Ok((folder.number, &folder.path)),
             Err(_) => Err(error.as_deref().unwrap_or_default()),
         },
-    )
+    ))
 }

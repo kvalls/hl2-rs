@@ -42,6 +42,8 @@ struct Queued {
     exec_depth: u8,
     /// Submitted by the remote console: it runs as remote whenever it comes due.
     remote: bool,
+    /// The player typed it or pressed its key; `wait` and aliases keep this, `exec` drops it.
+    player: bool,
 }
 
 /// An `exec` read in flight and the caller's commands it holds back until the file has run.
@@ -63,6 +65,8 @@ pub(super) struct CommandBuffer {
     pub(super) exec_depth: u8,
     /// The running command came from the remote console.
     remote: bool,
+    /// The running command, or the line being submitted, is the player's own.
+    player: bool,
     held_exec: Option<Held>,
 }
 
@@ -118,6 +122,7 @@ impl CommandBuffer {
     pub(super) fn defer_exec(&mut self, tokens: Vec<String>) -> bool {
         let due = self.take_due();
         let (tick, exec_depth, remote) = (self.tick, self.exec_depth, self.remote);
+        let player = self.player;
         let Some(held) = self.held_exec.as_mut() else {
             return false;
         };
@@ -126,6 +131,7 @@ impl CommandBuffer {
             tokens,
             exec_depth,
             remote,
+            player,
         });
         held.stash.extend(due);
         true
@@ -152,7 +158,8 @@ impl CommandBuffer {
     ) {
         let mut due_now = Vec::new();
         let mut later = Vec::new();
-        self.collect_line(commands, (exec_depth, remote), &mut due_now, &mut later);
+        let origin = (exec_depth, remote, self.player && !remote);
+        self.collect_line(commands, origin, &mut due_now, &mut later);
         self.insert_batch(due_now, later, front);
     }
 
@@ -165,7 +172,8 @@ impl CommandBuffer {
         let mut due_now = Vec::new();
         let mut later = Vec::new();
         for commands in lines {
-            self.collect_line(commands, (child_depth, remote), &mut due_now, &mut later);
+            let origin = (child_depth, remote, false);
+            self.collect_line(commands, origin, &mut due_now, &mut later);
         }
         later.sort_by_key(|item| item.tick);
         self.insert_batch(due_now, later, true);
@@ -174,7 +182,7 @@ impl CommandBuffer {
     fn collect_line(
         &self,
         commands: Vec<Vec<String>>,
-        (exec_depth, remote): (u8, bool),
+        (exec_depth, remote, player): (u8, bool, bool),
         due_now: &mut Vec<Queued>,
         later: &mut Vec<Queued>,
     ) {
@@ -192,6 +200,7 @@ impl CommandBuffer {
                 tokens,
                 exec_depth,
                 remote,
+                player,
             };
             if delay == 0 {
                 due_now.push(item);
@@ -269,6 +278,29 @@ fn silent_missing(request: &str) -> bool {
 }
 
 impl Console {
+    /// The running command was typed at the local console or bound to a key the player
+    /// pressed, not sent by a script, a startup line, map logic or the remote console.
+    pub fn from_player(&self) -> bool {
+        self.buffer.player && !self.remote.from_rcon
+    }
+
+    /// Whether the player defined an alias of this name, which would run in place of a command.
+    pub fn has_alias(&self, name: &str) -> bool {
+        self.buffer.find_alias(name).is_some()
+    }
+
+    /// Runs a line as the player's own ([`Self::from_player`]): a key they bound.
+    pub fn execute_player(&mut self, line: &str) -> Vec<Effect> {
+        self.as_player(|console| console.execute(line))
+    }
+
+    pub(super) fn as_player<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.buffer.player, true);
+        let result = run(self);
+        self.buffer.player = outer;
+        result
+    }
+
     /// Delivers the result of a pending `exec` file read and resumes queued commands.
     pub fn complete_exec(&mut self, result: ExecRead) -> Vec<Effect> {
         let Some(Held {
@@ -334,6 +366,7 @@ impl Console {
             self.buffer.ran_this_frame += 1;
             self.buffer.exec_depth = item.exec_depth;
             self.buffer.remote = item.remote;
+            self.buffer.player = item.player;
             self.remote.from_rcon = item.remote;
             if let Some(body) = self.buffer.find_alias(&item.tokens[0]).map(str::to_owned) {
                 match command::tokenize(&body) {
@@ -357,6 +390,7 @@ impl Console {
         }
         self.buffer.exec_depth = 0;
         self.buffer.remote = false;
+        self.buffer.player = false;
         self.remote.from_rcon = outer;
         if !outer {
             // A delayed remote command's live snapshot has no remote reply to go to.

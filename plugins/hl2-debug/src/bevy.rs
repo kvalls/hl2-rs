@@ -8,6 +8,7 @@ mod map_dump;
 mod messages;
 pub mod objectives;
 pub mod perf_record;
+mod prompt;
 pub mod repeat;
 
 pub fn install(app: &mut bevy::prelude::App) {

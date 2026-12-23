@@ -25,6 +25,15 @@ impl OptionsDialog {
             store(saved).set_bool(key, value);
         }
     }
+
+    /// [`Self::sync_extension`] for a number.
+    pub fn sync_extension_number(&mut self, store: ExtensionStore, key: &str, value: f32) {
+        store(&mut self.applied).set_f32(key, value);
+        store(&mut self.draft.config).set_f32(key, value);
+        if let Some(saved) = &mut self.sub_saved {
+            store(saved).set_f32(key, value);
+        }
+    }
 }
 
 #[cfg(test)]

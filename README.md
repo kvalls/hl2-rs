@@ -297,6 +297,16 @@ lines can also call script aliases or `player_weaponstrip` (`ent_create` + `ent_
 conditions and the report format: [non-retail features](docs/non-retail-features.md)
 "Debug objectives" and docs/DESIGN.md "Debug objectives".
 
+### One request to an agent (`prompt`)
+
+With `debug-tools`, `prompt <text>` in the developer console has an installed command line
+agent carry the request out with console commands. It needs [Claude Code](https://claude.com/claude-code)
+(`claude`) or [OpenCode](https://opencode.ai) (`opencode`), installed and signed in by you;
+both are optional and nothing else uses them. `prompt_agent none` (the default) starts no program.
+**Your text and a snapshot with a picture of the view go to the agent's provider**, at what your
+plan charges. Set it up with the `.agents/skills/hl2-prompt` skill; details: [non-retail features](docs/non-retail-features.md)
+"One request to an agent". A request with a real model, and Windows, are **not tested**.
+
 ### Live AI debug session (`/hl2-session`)
 
 HL2-RS ships an in-repo `/hl2-session` skill so you can talk to an AI coding assistant from the in-game developer console, run inspection commands, and rebuild-and-restart back to where you were.

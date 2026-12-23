@@ -223,6 +223,31 @@ touches only folders with the feature's marker file, and only files it wrote. No
 into the installed game, and no password or launch argument of the game is saved. The pictures
 need the offscreen game frame and are left out while the window is being resized.
 
+## One request to an agent (`prompt`)
+
+`prompt make this wall brick and add a lamp over the door` starts an installed command line
+agent, which does it with console commands in the running game, answers in one chat line and
+ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_agent <none|claude|opencode>` (saved,
+`none` by default). The agent's own program holds its sign-in.
+
+**Your words and a snapshot of the view, picture included, go to the agent's provider.**
+
+- Only you start it: a line typed in the local console (sent as written, quotes and semicolons
+  too) or a key you bound (there a `;` ends the text, as for any command). Config files, `+`
+  startup lines, map logic, replays and RCON are refused, since it costs money.
+- "This" and "here" mean what you look at when you send it (the `say_context` snapshot). The
+  status line shows that it works; the commands it runs are printed as `prompt: ] ...`.
+- It has two tools, served by the game on loopback for that one request behind its own token:
+  run a console command, and look at the snapshot's pictures. No files, shell or web.
+- It may run every command, cheats too (after `sv_cheats 1`; the answer says if that was
+  turned on), except those in one table in `plugins/hl2-debug/src/prompt.rs`: `quit`, `exec`,
+  `bind`, `alias`, `prompt*`, RCON settings and others that end the game, outlast the request,
+  write files or get around the table. An alias of yours is refused as well.
+- One at a time. `prompt_cancel`, `prompt_time_limit` (seconds, 120), `prompt_max_commands`
+  (40) and closing the game end the agent and what it started.
+- Brush edits it makes are stored like yours; `brush_undo` takes them back one by one. No
+  console command hangs a lit lamp on a wall, so a "lamp" it adds is a prop without light.
+
 ## Screenshot geometry and the geometry overlay
 
 With debug tools enabled, every `screenshot` writes `<shot>.json` beside the PNG (the

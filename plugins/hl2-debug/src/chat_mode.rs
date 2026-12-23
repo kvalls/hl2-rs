@@ -1,7 +1,7 @@
 //! Console prefixes for plain chat and snapshots.
 //! What follows it is sent as typed, before command tokenization, and stays out of the saved
 //! history; a line with the `say_context ` erased is a command.
-use crate::messages;
+use crate::{messages, prompt};
 use hl2_ui::console::Console;
 use hl2_ui::extensions::{Extensions, LocalSubmit};
 
@@ -38,6 +38,13 @@ pub(super) fn configure(console: &mut Console, mode: Option<usize>) -> Result<()
 }
 
 fn route(console: &mut Console, line: &str) -> bool {
+    // A typed `prompt` goes as written too.
+    if let Some(text) = prompt::typed(line) {
+        if let Some(effect) = prompt::start(console, text) {
+            console.defer(effect);
+        }
+        return true;
+    }
     let Some(text) = messages::typed(line) else {
         return false;
     };

@@ -323,7 +323,7 @@ fn route_command_keys(ui: &mut hl2_ui::console::Console, devices: &Devices<'_>) 
         .map(|(cmd, _)| cmd.clone())
         .collect();
     for command in commands {
-        for effect in ui.execute(&command) {
+        for effect in ui.execute_player(&command) {
             ui.defer(effect);
         }
     }

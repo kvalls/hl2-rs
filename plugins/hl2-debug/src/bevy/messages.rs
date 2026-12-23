@@ -1,7 +1,7 @@
 //! `say_context` in the game (`crate::messages`). The command only queues the text. A system late
 //! in the same frame, when the camera that will draw it stands where it will, copies the state
 //! and asks for the picture; a thread writes the files, and then the console prints the line.
-use super::{agent, geometry, map_dump};
+use super::{agent, geometry, map_dump, prompt};
 use crate::commands::{NpcDumpQuery, Request};
 use crate::messages::snapshot::{Player, Seen, Snapshot};
 use bevy::ecs::system::SystemParam;
@@ -29,23 +29,52 @@ const AIM_RANGE: f32 = 8192.;
 struct Sent {
     text: String,
     player: Player,
+    /// Taken for `prompt`: its folder goes to the agent and no line is printed.
+    prompt: bool,
 }
 
 /// Messages sent and not yet looked at, oldest first.
 type Queue = Arc<Mutex<VecDeque<Sent>>>;
 
 /// Takes the messages from the console.
-struct Inbox(Queue);
+struct Inbox {
+    queue: Queue,
+    prompt: prompt::Control,
+}
 
 impl RuntimeExtension for Inbox {
     fn effect(&mut self, context: &mut Context<'_>, event: &serde_json::Value) -> bool {
-        let Ok(Request::AgentMessage(text)) = serde_json::from_value(event.clone()) else {
-            return false;
+        let (text, prompt) = match serde_json::from_value(event.clone()) {
+            Ok(Request::AgentMessage(text)) => (text, false),
+            Ok(Request::Prompt(text)) => {
+                let Some(ui) = context.console.as_deref_mut() else {
+                    return false;
+                };
+                if !self.prompt.begin(ui, &text) {
+                    return true;
+                }
+                (text, true)
+            }
+            Ok(Request::PromptCancel) => {
+                if let Some(ui) = context.console.as_deref_mut() {
+                    self.prompt.cancel(context.simulation, ui);
+                }
+                return true;
+            }
+            _ => return false,
         };
-        let mut queue = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let player = player(context.simulation);
-        queue.push_back(Sent { text, player });
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.push_back(Sent {
+            text,
+            player,
+            prompt,
+        });
         true
+    }
+
+    fn shutdown(&mut self) {
+        self.prompt.stop();
     }
 }
 
@@ -60,7 +89,12 @@ pub(super) fn install(app: &mut App) {
     let Some(mut simulation) = app.world_mut().get_resource_mut::<Simulation>() else {
         return;
     };
-    simulation.extensions.push(Box::new(Inbox(queue.clone())));
+    let control = prompt::Control::default();
+    simulation.extensions.push(Box::new(Inbox {
+        queue: queue.clone(),
+        prompt: control.clone(),
+    }));
+    prompt::install(app, control);
     app.insert_resource(Messages {
         queue,
         worker: worker::Worker::default(),
@@ -116,6 +150,7 @@ fn take_message(mut messages: ResMut<Messages>, mut scene: Scene, mut camera: pi
         return;
     };
     let start = std::time::Instant::now();
+    let prompt = sent.prompt;
     let view = (scene.camera.single().ok())
         .and_then(|(at, projection)| WorldView::of(at, projection))
         .filter(|_| scene.gameplay.is_some());
@@ -133,7 +168,12 @@ fn take_message(mut messages: ResMut<Messages>, mut scene: Scene, mut camera: pi
         ..scene.snapshot(sent, view)
     };
     let (text, map) = (snapshot.text.clone(), snapshot.map_name().to_owned());
-    if let Err(error) = messages.worker.send(worker::Job { snapshot, pictures }) {
+    let job = worker::Job {
+        snapshot,
+        pictures,
+        prompt,
+    };
+    if let Err(error) = messages.worker.send(job) {
         let line = crate::messages::line(&text, &map, None, Err(&error.to_string()));
         scene.console.source.print(Level::ChatLocal, line);
     }
@@ -148,7 +188,7 @@ fn menu_open(console: &hl2_ui::console::Console) -> bool {
 }
 
 impl Scene<'_, '_> {
-    fn snapshot(&mut self, Sent { text, player }: Sent, view: Option<WorldView>) -> Snapshot {
+    fn snapshot(&mut self, Sent { text, player, .. }: Sent, view: Option<WorldView>) -> Snapshot {
         let sim = &*self.simulation;
         let game = self.gameplay.as_deref();
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -207,8 +247,15 @@ fn npc_aimed_at(
 }
 
 /// The line comes once the files are there, so whoever reads it can open them.
-fn print_finished(mut messages: ResMut<Messages>, mut console: ResMut<Console>) {
-    while let Some(line) = messages.worker.finished() {
-        console.source.print(Level::ChatLocal, line);
+fn print_finished(
+    mut messages: ResMut<Messages>,
+    mut console: ResMut<Console>,
+    prompt: Res<prompt::Control>,
+) {
+    while let Some(finished) = messages.worker.finished() {
+        match finished {
+            worker::Finished::Line(line) => console.source.print(Level::ChatLocal, line),
+            worker::Finished::Folder(folder) => prompt.folder(folder),
+        }
     }
 }

@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-23 — `prompt`: an agent carries out one request
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — Map extension task 19 in `hl2-debug`: `prompt`, `prompt_cancel`,
+  `prompt_agent` and two limits; the game's own loopback MCP server; the `hl2-prompt`
+  skill. Core: `Console::from_player` / `execute_player` / `has_alias`,
+  `rcon::run_captured`, `OptionsDialog::sync_extension_number`.
+- Why — Owner request.
+- Tested how — macOS, Apple M1 Pro. Unit tests of `hl2-debug` (184), the affected ones of
+  `hl2-ui` and `hl2-bevy`, strict Clippy, fmt, the architecture check. In the game on
+  d1_trainstation_02 with a **stand-in agent** speaking the same protocol: typed (quotes,
+  `;`, `$(...)`) and bound-key requests, `quit` refused, a wall painted live, a prop
+  created, cancel, the time limit and quitting leaving no process. The real `claude`
+  accepted the arguments and stopped at its expired sign-in.
+- Result — The pictures sent to the agent were 20 MB; shrunk to about 2 MB. A command's
+  late output had returned the whole console history; fixed.
+- Still broken or not tested — A request answered by a real model (`claude` or `opencode`;
+  OpenCode's denial of built-in tools was checked in its resolved configuration only).
+  Windows. Full validation and replays. No console command hangs a lit lamp, so "add a lamp"
+  gets a prop without light. Nothing runs per frame while no request is open; no timings.
+- Next — Sign in with `claude auth login` and try the station request.
+
 ## 2026-12-23 — Building in the 3D skybox
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

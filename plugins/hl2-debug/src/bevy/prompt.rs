@@ -1,0 +1,337 @@
+//! `prompt` in the game (`crate::prompt`): once the snapshot is written, the agent runs beside
+//! the game. Its commands arrive on the server's threads and run here one at a time, as the
+//! remote console's do, and it gets each answer once the console has been quiet.
+use crate::prompt::launch::{self, Run};
+use crate::prompt::{self, Agent, Limits, mcp};
+use bevy::prelude::{App, IntoScheduleConfigs, Res, ResMut, Resource, Update};
+use hl2_bevy::{gameplay::Gameplay, simulation::Simulation, ui_host::Console};
+use source_ui::console::panel::Level;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+mod files;
+mod process;
+
+/// An answer is complete once nothing more was printed for this long.
+const QUIET: Duration = Duration::from_millis(1200);
+/// The longest one command is waited for, and the longest answer kept.
+const LONGEST: Duration = Duration::from_secs(30);
+const ANSWER_LIMIT: usize = 12 * 1024;
+
+struct Call {
+    command: String,
+    reply: SyncSender<Result<String, String>>,
+}
+
+/// The server's side of the two tools.
+struct Bridge {
+    calls: Mutex<Sender<Call>>,
+    folder: PathBuf,
+}
+
+impl mcp::Tools for Bridge {
+    fn console(&self, command: &str) -> Result<String, String> {
+        let (reply, answer) = sync_channel(1);
+        let call = Call {
+            command: command.to_owned(),
+            reply,
+        };
+        let calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+        calls
+            .send(call)
+            .map_err(|_| "The request is over.".to_owned())?;
+        drop(calls);
+        let answer = answer.recv_timeout(LONGEST * 2);
+        answer.unwrap_or_else(|_| Err("The request is over.".into()))
+    }
+
+    fn look(&self) -> Vec<Vec<u8>> {
+        files::pictures(&self.folder)
+    }
+}
+
+/// A command that ran, waiting for what it prints later.
+struct Waiting {
+    reply: SyncSender<Result<String, String>>,
+    printed: String,
+    mark: Vec<String>,
+    later: usize,
+    since: Instant,
+    changed: Instant,
+}
+
+/// The agent's process and its door into the game; dropping it ends both.
+struct Running {
+    process: process::Process,
+    calls: Mutex<Receiver<Call>>,
+    _server: mcp::Server,
+    waiting: Option<Waiting>,
+    commands: u32,
+}
+
+struct Job {
+    agent: Agent,
+    limits: Limits,
+    message: String,
+    cheats: bool,
+    started: Instant,
+    running: Option<Running>,
+}
+
+#[derive(Default)]
+struct State {
+    job: Option<Job>,
+    folder: Option<Result<PathBuf, String>>,
+}
+
+/// The one request that runs, shared by the console's side and the system.
+#[derive(Resource, Clone, Default)]
+pub(super) struct Control(Arc<Mutex<State>>);
+
+impl Control {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes a request if none runs; its snapshot is asked for by the caller.
+    pub fn begin(&self, ui: &mut Console, text: &str) -> bool {
+        let mut state = self.state();
+        if state.job.is_some() {
+            say(ui, "#HL2RS_Prompt_Busy");
+            return false;
+        }
+        let agent = prompt::agent(&ui.source);
+        state.folder = None;
+        state.job = Some(Job {
+            agent,
+            limits: prompt::limits(&ui.source),
+            message: text.to_owned(),
+            cheats: ui.source.cheats,
+            started: Instant::now(),
+            running: None,
+        });
+        say(ui, "#HL2RS_Prompt_Sent");
+        true
+    }
+
+    /// Where the snapshot of the waiting request is.
+    pub fn folder(&self, folder: Result<PathBuf, String>) {
+        self.state().folder = Some(folder);
+    }
+
+    pub fn cancel(&self, sim: &mut Simulation, ui: &mut Console) {
+        let job = self.state().job.take();
+        match job {
+            Some(job) => {
+                drop(job);
+                ui.source.clear_snapshot();
+                announce(sim, ui, localized(ui, "#HL2RS_Prompt_Cancelled"));
+            }
+            None => say(ui, "#HL2RS_Prompt_Idle"),
+        }
+    }
+
+    /// The game closes.
+    pub fn stop(&self) {
+        self.state().job = None;
+    }
+}
+
+pub(super) fn install(app: &mut App, control: Control) {
+    let active = |control: Res<Control>| control.state().job.is_some();
+    app.insert_resource(control)
+        .add_systems(Update, drive.run_if(active));
+}
+
+fn localized(ui: &Console, token: &str) -> String {
+    ui.source.resources().localization.text(token)
+}
+
+fn say(ui: &mut Console, token: &str) {
+    let line = localized(ui, token);
+    ui.source.log(line);
+}
+
+/// A line that reaches the player with the console open or closed.
+fn announce(sim: &mut Simulation, ui: &mut Console, line: String) {
+    if !ui.source.console_open() {
+        sim.with_extensions(|extension, _| extension.remote_console_chat(&line));
+    }
+    ui.source.print(Level::ChatRemote, line);
+}
+
+fn drive(
+    control: Res<Control>,
+    mut ui: ResMut<Console>,
+    mut sim: ResMut<Simulation>,
+    mut game: Option<ResMut<Gameplay>>,
+) {
+    let mut state = control.state();
+    let folder = state.folder.take();
+    let Some(mut job) = state.job.take() else {
+        return;
+    };
+    drop(state);
+    let outcome = job.step(folder, &mut ui, &mut sim, game.as_deref_mut());
+    let Some(outcome) = outcome else {
+        control.state().job = Some(job);
+        return;
+    };
+    ui.source.clear_snapshot();
+    let speaker = job.agent.speaker();
+    let mut line = match outcome {
+        Ok(answer) => format!("{speaker}: {}", one_line(&answer)),
+        Err(error) => error,
+    };
+    if ui.source.cheats && !job.cheats {
+        line = format!("{line} {}", localized(&ui, "#HL2RS_Prompt_Cheats"));
+    }
+    announce(&mut sim, &mut ui, line);
+}
+
+fn one_line(text: &str) -> String {
+    text.trim().replace(char::is_control, " ")
+}
+
+impl Job {
+    /// Moves the request on; `Some` once it is over, with the answer or what to print.
+    fn step(
+        &mut self,
+        folder: Option<Result<PathBuf, String>>,
+        ui: &mut Console,
+        sim: &mut Simulation,
+        game: Option<&mut Gameplay>,
+    ) -> Option<Result<String, String>> {
+        if self.started.elapsed() >= Duration::from_secs(self.limits.seconds) {
+            return Some(Err(localized(ui, "#HL2RS_Prompt_TimedOut")));
+        }
+        let failed = |ui: &Console, error: String| {
+            let title = localized(ui, "#HL2RS_Prompt_Failed");
+            Some(Err(format!("{title}: {}", one_line(&error))))
+        };
+        if self.running.is_none() {
+            let folder = match folder? {
+                Ok(folder) => folder,
+                Err(error) => return failed(ui, error),
+            };
+            match self.start(&folder, ui) {
+                Ok(running) => self.running = Some(running),
+                Err(error) => return failed(ui, error),
+            }
+            let thinking = localized(ui, "#HL2RS_AgentThinking");
+            let line = format!("{}: {thinking}", self.agent.speaker());
+            if !ui.source.console_open() {
+                sim.with_extensions(|extension, _| extension.remote_console_chat(&line));
+            }
+            ui.source.log_snapshot_with_level(Level::ChatRemote, line);
+            return None;
+        }
+        let limit = self.limits.commands;
+        let running = self.running.as_mut().expect("started above");
+        running.serve(limit, ui, sim, game);
+        let output = running.process.finished()?;
+        match launch::answer(self.agent, &output.printed) {
+            Ok(answer) => Some(Ok(answer)),
+            Err(error) if output.errors.trim().is_empty() => failed(ui, error),
+            Err(error) => failed(ui, format!("{error}: {}", output.errors)),
+        }
+    }
+
+    fn start(&self, folder: &Path, ui: &Console) -> Result<Running, String> {
+        let program = launch::program(
+            self.agent,
+            std::env::var_os("PATH"),
+            std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
+        )
+        .ok_or_else(|| format!("{} is not installed", self.agent.name()))?;
+        let token = crate::bevy::host::session::password().map_err(|e| e.to_string())?;
+        let (calls, received) = channel();
+        let bridge = Bridge {
+            calls: Mutex::new(calls),
+            folder: folder.to_owned(),
+        };
+        let server =
+            mcp::Server::start(token.clone(), Arc::new(bridge)).map_err(|e| e.to_string())?;
+        let instruction = files::instruction(&ui.source);
+        let message = files::message(&self.message, folder);
+        let run = Run {
+            url: &server.url,
+            token: &token,
+            instruction: &instruction,
+            message: &message,
+        };
+        let launch = launch::launch(self.agent, &run, folder).ok_or("no agent chosen")?;
+        let process =
+            process::Process::start(&program, launch, folder).map_err(|e| e.to_string())?;
+        Ok(Running {
+            process,
+            calls: Mutex::new(received),
+            _server: server,
+            waiting: None,
+            commands: 0,
+        })
+    }
+}
+
+impl Running {
+    /// Answers the command that waits, or runs the next one.
+    fn serve(
+        &mut self,
+        limit: u32,
+        ui: &mut Console,
+        sim: &mut Simulation,
+        game: Option<&mut Gameplay>,
+    ) {
+        if let Some(mut waiting) = self.waiting.take() {
+            let later = files::since(ui, &waiting.mark);
+            if later.len() != waiting.later {
+                waiting.later = later.len();
+                waiting.changed = Instant::now();
+            }
+            let quiet = !sim.loading && waiting.changed.elapsed() >= QUIET;
+            if quiet || waiting.since.elapsed() >= LONGEST {
+                let mut answer = waiting.printed;
+                for line in later {
+                    answer.push_str(&line);
+                    answer.push('\n');
+                }
+                let _ = waiting
+                    .reply
+                    .send(Ok(files::shortened(answer, ANSWER_LIMIT)));
+            } else {
+                self.waiting = Some(waiting);
+            }
+            return;
+        }
+        let calls = self.calls.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let call = match calls.try_recv() {
+            Ok(call) => call,
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
+        };
+        let commands = match prompt::admit(&call.command, limit - self.commands, |name| {
+            ui.source.has_alias(name)
+        }) {
+            Ok(commands) => commands,
+            Err(error) => {
+                ui.source.log(format!("prompt: {error}"));
+                let _ = call.reply.send(Err(error));
+                return;
+            }
+        };
+        self.commands += commands.len() as u32;
+        ui.source
+            .log(format!("prompt: ] {}", one_line(&call.command)));
+        let mark = files::mark(ui);
+        let printed = hl2_bevy::rcon::run_captured(ui, sim, game, Ok(commands));
+        self.waiting = Some(Waiting {
+            reply: call.reply,
+            printed,
+            mark,
+            later: 0,
+            since: Instant::now(),
+            changed: Instant::now(),
+        });
+    }
+}

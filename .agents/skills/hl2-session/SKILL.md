@@ -53,3 +53,7 @@ Treat invocation as a request to start the live session now. The owner may send 
    - **Scenarios:** `objectives load cfg/manhack_trilogy.json` runs the station manhack playtest from anywhere. Make a new standalone `cfg/<name>.json` (with `"map"` and `"on_start"`) only when the player wants a reusable scenario. It is then a repository change: follow AGENTS.md (docs, tests, commit). One-off plans stay in `artifacts/objectives/`.
 
 9. For a screenshot of what a `say_context` message is about, use its `view.png`. For other gameplay screenshots, inspect `ui_dump`, return to gameplay with `gameui_hide` if the console or pause menu is open, verify gameplay is unpaused, and capture after the UI disappears. Restore the original menu/console state afterward. For screenshots of console or UI behavior, capture the requested UI in place.
+
+The commands most often used to change a map are listed once, in
+`plugins/hl2-debug/src/prompt/commands.md`. `/hl2-prompt` sets up the one-request
+`prompt` command; it is not a part of this session.

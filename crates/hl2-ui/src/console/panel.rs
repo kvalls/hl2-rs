@@ -62,14 +62,14 @@ impl Console {
         if self
             .extensions
             .local_submit()
-            .is_some_and(|route| route(self, line))
+            .is_some_and(|route| self.as_player(|console| route(console, line)))
         {
             self.keep_for_session(line, true);
             return Vec::new();
         }
         let commands = command::tokenize(line);
         self.keep_for_session(line, super::remote::chat_only(&commands));
-        self.submit_parsed(line, commands)
+        self.as_player(|console| console.submit_parsed(line, commands))
     }
 
     /// Marks a submitted history line as chat (kept only for this run) or as a command (saved).
