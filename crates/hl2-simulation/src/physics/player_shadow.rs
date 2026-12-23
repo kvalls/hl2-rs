@@ -37,8 +37,9 @@ const PRESS: f32 = 2. * 600.;
 /// The most a support carries of that, in times its own weight. Rapier's contacts are springs
 /// only as stiff as the lighter body needs: a 3 kg box would sink an inch into the floor.
 const LOAD_LIMIT: f32 = 12.;
-/// How fast the shadow leans on what cannot give way (units/s).
-const LEAN: f32 = 3.;
+/// Slower than this is Rapier's doing, not the game's (units/s): bodies at rest creep, and
+/// they lose a contact that is a hair apart.
+const CREEP: f32 = 3.;
 /// How far ahead the shadow and what comes at it see their hit, so that it happens at full
 /// speed and at the surface.
 const LOOK_AHEAD: f32 = 24.;
@@ -46,6 +47,8 @@ const LOOK_AHEAD: f32 = 24.;
 const DIST_EPSILON: f32 = 0.03125;
 /// Objects this close touch (VPhysics keeps a contact while its gap is small).
 const TOUCH_GAP: f32 = 0.1;
+/// How deep the shadow may sink into its support.
+const GIVE: f32 = 1.;
 
 /// One move of the player as the shadow needs it.
 #[derive(Clone, Copy, Debug)]
@@ -95,8 +98,10 @@ impl ShadowMove {
 pub(super) struct ShadowState {
     /// m_touchedPhysObject: the move ran into a body that physics moves.
     touched: bool,
-    /// The physics object under the feet (GetGroundVPhysics).
+    /// The physics object under the feet (GetGroundVPhysics), and how deep the shadow sank
+    /// into it.
     ground: Option<RigidBodyHandle>,
+    sunk: f32,
     /// The velocity the shadow entered the step with, and the step's length.
     driven: Vec3,
     dt: f32,
@@ -140,7 +145,7 @@ impl Planes {
     /// A shadow that wants into what cannot give way leans on it: Rapier forgets a contact
     /// between resting bodies a hair apart, and the shadow would hit it anew at full speed.
     fn lean(&self, velocity: Vec3, wanted: Vec3) -> Vec3 {
-        let lean = |v: Vec3, n: &Vec3| v + *n * (LEAN.min(wanted.dot(*n)) - v.dot(*n)).max(0.);
+        let lean = |v: Vec3, n: &Vec3| v + *n * (CREEP.min(wanted.dot(*n)) - v.dot(*n)).max(0.);
         match self.limit > 0. {
             true => velocity,
             false => self.normals.iter().fold(velocity, lean),
@@ -172,6 +177,9 @@ impl Physics {
             // Halfway to where the player wanted to be: this is what shoves the object.
             target = (target + player.center(player.old_feet + wish * dt)) * 0.5;
         }
+        if ground.is_some() {
+            target.z -= self.shadow.sunk;
+        }
         let Some(body) = self.bodies.get(handle) else {
             return;
         };
@@ -190,7 +198,10 @@ impl Physics {
                 // On physics ground nothing else holds a player who stands still: friction
                 // carries the shadow along with it.
                 let base = self.ride_velocity(ground, player.feet);
-                controlled(current - base, tracking, wish) + base
+                let hold = self.at_rest(ground, player.feet).then_some(CREEP);
+                let to = controlled(current - base, tracking, wish, hold.unwrap_or(0.)) + base;
+                // What raises the ground raises the shadow, whose weight alone is against it.
+                to.with_z(ground.map_or(to.z, |_| to.z.max(current.z)))
             } else {
                 tracking
             };
@@ -206,6 +217,7 @@ impl Physics {
         self.shadow = ShadowState {
             touched,
             ground,
+            sunk: 0.,
             driven: velocity,
             dt,
         };
@@ -235,7 +247,8 @@ impl Physics {
         };
         let half = half_hull(crouched);
         let mut place = body.translation() / SCALE - Vec3::Z * half.z;
-        let mut velocity = body.linvel() / SCALE;
+        // GetShadowVelocity: relative to ground that carries the player.
+        let mut velocity = body.linvel() / SCALE - self.ride_velocity(state.ground, player.feet);
         if state.ground.is_none() {
             // The shadow's height is the player's own; only what the step changed counts,
             // and nothing holds the shadow up where the player stands.
@@ -248,6 +261,16 @@ impl Physics {
         let (far, fast) = if rideable { (1., 5.) } else { (2., 10.) };
         let drift = (velocity - player.velocity).length();
         let (mins, maxs) = (Vec3::new(-16., -16., 0.), half.with_z(half.z * 2.));
+        if state.ground.is_some() {
+            // Rapier's contacts give under a load (a lift pushes a crate at the player): the
+            // feet stand on what the shadow sank into.
+            let above = place + Vec3::Z * GIVE;
+            let down = self.trace_hull(above, place, mins, maxs);
+            if !down.start_solid {
+                self.shadow.sunk = GIVE * (1. - down.fraction);
+                place.z += self.shadow.sunk;
+            }
+        }
         let free = |at: Vec3| !self.trace_hull(at, at, mins, maxs).start_solid;
         let place_free = free(place);
         if player.feet.distance(place) >= far || drift >= fast || !touched {
@@ -265,7 +288,7 @@ impl Physics {
         } else if place_free && !free(player.feet) {
             player.feet = place;
         }
-        if !place_free {
+        if !place_free && free(player.feet) {
             let center = player.feet + Vec3::Z * half.z;
             if let Some(body) = self.bodies.get_mut(handle) {
                 body.set_translation(vector(center), true);
@@ -403,6 +426,14 @@ impl Physics {
     fn ride_velocity(&self, ground: Option<RigidBodyHandle>, feet: Vec3) -> Vec3 {
         self.rideable(ground)
             .map_or(Vec3::ZERO, |b| b.velocity_at_point(vector(feet)) / SCALE)
+    }
+
+    /// Physics ground that lies still, where friction holds the player's place.
+    fn at_rest(&self, ground: Option<RigidBodyHandle>, feet: Vec3) -> bool {
+        ground.and_then(|b| self.bodies.get(b)).is_some_and(|b| {
+            let moves = b.velocity_at_point(vector(feet)) / SCALE;
+            moves.truncate().length() < CREEP
+        })
     }
 
     /// What the shadow presses the ground with: nothing where physics does not move it.
@@ -587,9 +618,10 @@ impl Physics {
 /// The retail controller's correction while the player touches a physics object: only along
 /// the axes of the wish, each by at most the wish times |1 - speed|, where the speed is the
 /// shadow's along the wish in meters per second (retail multiplies the two as they are).
-fn controlled(current: Vec3, tracking: Vec3, wish: Vec3) -> Vec3 {
+/// `hold` is allowed on every axis.
+fn controlled(current: Vec3, tracking: Vec3, wish: Vec3, hold: f32) -> Vec3 {
     let along = (current * SCALE).dot(wish.normalize_or_zero()).max(0.);
-    let bound = (wish * (1. - along)).abs();
+    let bound = (wish * (1. - along)).abs() + Vec3::splat(hold);
     (current + (tracking - current).clamp(-bound, bound)).with_z(tracking.z)
 }
 

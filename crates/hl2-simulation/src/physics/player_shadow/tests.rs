@@ -233,6 +233,67 @@ fn a_moving_box_carries_the_player_on_it() {
 }
 
 #[test]
+fn a_player_at_rest_on_a_crate_stays_there() {
+    for mass in [5., 30., 120., 400.] {
+        let mut physics = floor();
+        let body = free_box(&mut physics, Vec3::splat(20.), mass, Vec3::Z * 20.5);
+        let mut player = standing_at(Vec3::Z * 41.);
+        for _ in 0..300 {
+            tick(&mut physics, &mut player, Input::default());
+        }
+        let shadow = physics.player_shadow_center().unwrap();
+        for (what, at) in [
+            ("player", player.feet),
+            ("shadow", shadow),
+            ("crate", place(&physics, body)),
+        ] {
+            assert!(
+                at.truncate().length() < 0.3,
+                "{mass} kg: the {what} is at {at}"
+            );
+        }
+    }
+}
+
+/// A platform moved like a lift or train, its top at height 0.
+fn platform(physics: &mut Physics, speed: Vec3) -> RigidBodyHandle {
+    let body = physics.bodies.insert(
+        RigidBodyBuilder::kinematic_velocity_based()
+            .translation(vector(Vec3::Z * -8.))
+            .linvel(vector(speed)),
+    );
+    let top = ColliderBuilder::cuboid(400. * SCALE, 400. * SCALE, 8. * SCALE).friction(0.8);
+    physics
+        .colliders
+        .insert_with_parent(top, body, &mut physics.bodies);
+    physics.refresh_queries();
+    body
+}
+
+#[test]
+fn a_lift_raises_a_player_who_stands_on_a_crate() {
+    let mut physics = Physics::new(&modkit_core::World::default());
+    let lift = platform(&mut physics, Vec3::ZERO);
+    let crate_ = free_box(&mut physics, Vec3::splat(20.), 30., Vec3::Z * 20.5);
+    let mut player = standing_at(Vec3::Z * 41.);
+    for _ in 0..60 {
+        tick(&mut physics, &mut player, Input::default());
+    }
+    let above = |physics: &Physics, player: &Player| player.feet.z - place(physics, crate_).z;
+    let rest = above(&physics, &player);
+    physics.bodies[lift].set_linvel(vector(Vec3::Z * 80.), true);
+    for n in 0..150 {
+        tick(&mut physics, &mut player, Input::default());
+        let off = above(&physics, &player) - rest;
+        assert!(off.abs() < 0.2 && !player.stuck, "tick {n}: {off}");
+    }
+    assert!(player.feet.z > 200., "{}", player.feet);
+    for at in [player.feet, place(&physics, crate_)] {
+        assert!(at.truncate().length() < 1., "slid to {at}");
+    }
+}
+
+#[test]
 fn a_shadow_rides_along_and_a_flying_player_has_none() {
     let (mut physics, _) = tall_box(20.);
     let mut player = standing_at(Vec3::new(-200., 0., 0.03125));
@@ -269,13 +330,15 @@ fn planes_clip_like_the_retail_controller() {
 fn the_controller_corrects_only_along_the_wish() {
     let north = Vec3::new(0., 150., 0.);
     // From rest: up to the wish forward, nothing sideways; the height follows the player.
-    let v = controlled(Vec3::ZERO, Vec3::new(-80., 400., 5.), north);
+    let v = controlled(Vec3::ZERO, Vec3::new(-80., 400., 5.), north, 0.);
     assert_eq!(v, Vec3::new(0., 150., 5.));
     // A shadow pushed sideways keeps that speed.
-    let v = controlled(Vec3::new(40., 0., 0.), Vec3::new(0., 100., 0.), north);
+    let v = controlled(Vec3::new(40., 0., 0.), Vec3::new(0., 100., 0.), north, 0.);
     assert_eq!(v, Vec3::new(40., 100., 0.));
+    let v = controlled(Vec3::new(40., 0., 0.), Vec3::ZERO, Vec3::ZERO, 3.);
+    assert_eq!(v, Vec3::new(37., 0., 0.));
     // At one meter per second along the wish nothing is corrected (retail's quirk).
-    let v = controlled(Vec3::new(0., 39.37, 0.), Vec3::new(0., 150., 0.), north);
+    let v = controlled(Vec3::new(0., 39.37, 0.), Vec3::new(0., 150., 0.), north, 0.);
     assert!((v.y - 39.37).abs() < 0.01, "{v}");
 }
 
@@ -368,6 +431,50 @@ fn owned_crate_at_a_wall_stops_the_player_where_it_does_natively() {
     let (own, behind) = (place(&physics, body).x, player.feet.x);
     println!("native 143.6 and 107.7, own {own:.1} and {behind:.1}");
     assert!((own - 143.6).abs() < 1. && (behind - 107.7).abs() < 1.);
+}
+
+/// A map of the installed game with its props.
+fn owned_map(name: &str) -> modkit_core::World {
+    let game = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+    let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+    let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+    let mut world = bsp.world(name).unwrap();
+    source_assets::models::append_models(&mut world, &vfs);
+    world
+}
+
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_box_at_a_wall_stays_whole_and_stops_the_player_as_natively() {
+    // Native per-tick positions (point_proximity_sensors): the box is walked to the wall and
+    // stays there, unbroken, however long the player walks on.
+    let (native_player, native_box) = (Vec3::new(-3357.3, -2575.2, 64.), -2607.4);
+    let world = owned_map("d1_trainstation_02");
+    let start = Vec3::new(-3356.25, -2596.04, 76.4253);
+    let is_box = |e: &modkit_core::Entity| {
+        e.origin().distance(start) < 1. && e.get("model").is_some_and(|m| m.contains("cardboard"))
+    };
+    let id = world.entities.iter().position(is_box).unwrap();
+    let mut physics = Physics::new(&world);
+    let mut player = standing_at(Vec3::new(-3356., -2520., 64.03125));
+    let south = Input {
+        yaw: -std::f32::consts::FRAC_PI_2,
+        ..walk(0.)
+    };
+    for n in 0..200 {
+        tick(&mut physics, &mut player, south);
+        assert!(!player.stuck, "stuck at tick {n}");
+        let events = physics.resolved_collisions.iter();
+        for e in events.filter(|e| e.entities.contains(&Some(id))) {
+            let side = usize::from(e.entities[0] != Some(id));
+            let speed = e.post_velocities[side].length();
+            assert!(speed < 200., "an impact gives the box {speed} units/s");
+        }
+    }
+    let at = physics.entity_pose(id).unwrap().0;
+    assert!(player.feet.distance(native_player) < 1., "{}", player.feet);
+    assert!((at.y - native_box).abs() < 1., "the box is at {at}");
 }
 
 #[test]
