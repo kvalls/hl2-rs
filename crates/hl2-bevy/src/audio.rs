@@ -178,7 +178,8 @@ impl Audio {
     }
 }
 /// `--audio-trace PATH`: one JSON line per sound request, sink start and sink removal,
-/// with the sink's last observed playback position, for diagnosing cut-off sounds.
+/// with the sink's last observed playback position, for diagnosing cut-off sounds; every 16
+/// frames the distance and volume of each placed sound.
 #[derive(Resource)]
 pub struct AudioTrace {
     file: std::io::BufWriter<std::fs::File>,
@@ -874,6 +875,9 @@ pub fn observe(
     (mut trace, mut removed): (Option<ResMut<AudioTrace>>, RemovedComponents<SoundPlayer>),
 ) {
     if let Some(trace) = trace.as_deref_mut() {
+        if audio.frame % 16 == 0 && !audio.spatial.is_empty() {
+            trace.write(serde_json::json!({"event":"levels","frame":audio.frame,"placed":audio.spatial}));
+        }
         for entity in removed.read() {
             if let Some((path, seconds, position)) = trace.live.remove(&entity) {
                 trace.write(serde_json::json!({"event":"removed","path":path,"frame":audio.frame,
