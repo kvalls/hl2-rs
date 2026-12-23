@@ -301,17 +301,17 @@ impl Impacts {
         result
     }
     pub fn required_sound_requests(&self) -> Vec<crate::sounds::SoundRequest> {
+        let props = self.vphysics_props.iter().map(String::as_str);
+        let bodies_and_props = props.chain([FLESH]).chain(npc::SURFACES);
         self.surfaceprops
             .values()
             .map(String::as_str)
-            .chain([FLESH])
-            .chain(npc::SURFACES)
             .flat_map(|p| {
                 ["bulletimpact", "stepleft", "stepright"].map(|key| self.property(p, key))
             })
-            // PrecachePhysicsSounds covers every surface's step sounds: the player stands on
-            // props too.
-            .chain(self.vphysics_props.iter().flat_map(|p| {
+            // PrecachePhysicsSounds covers every surface: props and bodies are hit, and the
+            // player stands on props too.
+            .chain(bodies_and_props.flat_map(|p| {
                 [
                     "impacthard",
                     "impactsoft",
@@ -1209,7 +1209,10 @@ mod tests {
         }
         assert_eq!(impacts.errors.len(), 5);
         assert!(impacts.errors.keys().all(|k| k.starts_with("decals/sand/")));
-        assert!(!impacts.required_sound_requests().is_empty());
+        let sounds = impacts.required_sound_requests();
+        for cue in ["Flesh.ImpactHard", "Flesh.ImpactSoft"] {
+            assert!(sounds.iter().any(|s| s.name == cue), "{cue}");
+        }
         drop(vfs);
         let surface = world
             .surfaces
