@@ -22,6 +22,7 @@ impl Scene {
             animation,
             progress: progress.into(),
             yaw_speed: 450.,
+            facing: None,
             stride: None,
         };
         self.apply_motor_step(key, &step);
@@ -34,6 +35,7 @@ impl Scene {
             animation,
             progress,
             yaw_speed,
+            facing: planned,
             stride,
         } = step;
         let Some(ready) = self.movement_ready.get_mut(&key) else {
@@ -76,7 +78,7 @@ impl Scene {
             clamp_yaw(
                 yaw_speed * self.tick_dt,
                 current,
-                facing.unwrap_or(yaw_degrees),
+                facing.or(planned).unwrap_or(yaw_degrees),
             )
         } else {
             yaw_degrees

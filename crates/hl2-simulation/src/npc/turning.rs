@@ -84,6 +84,8 @@ pub(crate) struct MotorStep<'a> {
     pub progress: Progress,
     /// Degrees a second the body turns to the path.
     pub yaw_speed: f32,
+    /// Where the blended motor turns the body instead (`blended::turns`).
+    pub facing: Option<f32>,
     /// The played walk's directional stride and the actor's scale.
     pub stride: Option<(&'a DirectionalStride, f32)>,
 }
@@ -113,6 +115,7 @@ impl Controller {
                     let style = actor.locomotion.resolved(goal.request.style);
                     actor.turning.of(style, actor.aiming)
                 }),
+            facing: goal.and_then(|goal| goal.motor.facing),
             stride: animation.and_then(|(name, _)| self.movement_stride(update.key, name)),
         }
     }

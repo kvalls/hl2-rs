@@ -23,9 +23,12 @@ fn walk(
             share: 1.,
             accel: accel.of(ideal),
             arrival_distance,
+            body: 0.,
+            arrival: None,
         };
-        let (mut distance, new_speed, _) = step(&plan, dt);
-        speed = new_speed;
+        let step = step(&plan, dt);
+        let mut distance = step.distance;
+        speed = step.speed;
         while distance > 0. && next < path.len() {
             let leg = path[next] - feet;
             let length = leg.truncate().length();
@@ -92,16 +95,20 @@ fn an_arrival_distance_slows_to_a_walk_there() {
         share: 1.,
         accel: 100.,
         arrival_distance: 48.,
+        body: 0.,
+        arrival: None,
     };
     // At full speed 60 units before the goal (12 before the stop) it brakes at the full
     // 100 u/s/s: the speed it may still have there is sqrt(1 + 2 x 100 x 12) = 49.
-    let (_, speed, left) = step(&plan(Vec3::new(340., 0., 0.), 50.), 0.015);
+    let Step { speed, left, .. } = step(&plan(Vec3::new(340., 0., 0.), 50.), 0.015);
     assert!((speed - (49. - 100. * 0.015)).abs() < 0.05, "{speed}");
     // GetMoveScriptTotalTime leaves out the leg that brakes to the stop: only the first move
     // interval is left.
     assert!((0.09..0.12).contains(&left), "{left}");
     // Far away it keeps its speed.
-    let (distance, speed, _) = step(&plan(Vec3::new(100., 0., 0.), 50.), 0.015);
+    let Step {
+        distance, speed, ..
+    } = step(&plan(Vec3::new(100., 0., 0.), 50.), 0.015);
     assert!((speed - 50.).abs() < 0.01 && (distance - 0.75).abs() < 0.01);
 }
 
@@ -122,8 +129,10 @@ fn the_time_left_is_what_the_walk_then_takes() {
             share: 1.,
             accel: 100.,
             arrival_distance: 0.,
+            body: 0.,
+            arrival: None,
         };
-        let (_, _, left) = step(&plan, 0.015);
+        let left = step(&plan, 0.015).left;
         let (time, _) = walk(path, 50., Accel::PlusFifty, 0., 0.1);
         assert!((left - time).abs() < 0.15, "{left} vs {time}");
     }

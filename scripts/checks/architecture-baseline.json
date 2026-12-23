@@ -143,7 +143,7 @@
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2329,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
-  "crates/hl2-simulation/src/npc.rs": 1038,
+  "crates/hl2-simulation/src/npc.rs": 1017,
   "crates/hl2-simulation/src/physics.rs": 2676,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -276,7 +276,7 @@
    114
   ],
   "crates/hl2-simulation/src/npc.rs::tick": [
-   114
+   113
   ],
   "crates/hl2-simulation/src/npc_weapons.rs::fire_spec": [
    106

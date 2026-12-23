@@ -10,6 +10,7 @@
 //! forward and backward, the stretches where the ideal speed is reached get its nodes, and this
 //! tick's distance is read off the script. Retail server.dll carries the same three `ai_path_*`
 //! cvars (their defaults, 1, are assumed). Slopes and stairs lower the ideal speed (`slopes`).
+//! The body turns ahead of the path's corners (`turns`).
 //! Not modeled: the slowdown at an obstruction the direct trace meets, the companions' doubled
 //! acceleration when stepping out of the player's way, and the idle layer the motor blends in
 //! by 1 - speed/ideal (ours slows the move's cycle instead).
@@ -19,6 +20,7 @@ use glam::{Vec2, Vec3};
 use modkit_core::animation::RootMotion;
 
 mod slopes;
+mod turns;
 
 /// GetIdealAccel per class (speed change per second).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +78,11 @@ pub(super) struct Motor {
     pub(super) heading: Vec2,
     /// Seconds the rest of the walk takes (GetTimeToNavGoal).
     pub(super) time_left: Option<f32>,
+    /// Where this tick turns the body, when that is not along the path (`turns`).
+    pub(super) facing: Option<f32>,
+    /// Where the walk's path was asked for: without a direction of its own it arrives facing
+    /// from there to the goal (CAI_Navigator::SetGoal).
+    asked_at: Vec2,
     slope: slopes::Slope,
 }
 
@@ -93,12 +100,46 @@ pub(super) struct Plan<'a> {
     pub accel: f32,
     /// Distance short of the goal where the move ends (0: at the goal).
     pub arrival_distance: f32,
+    /// The body's yaw now.
+    pub body: f32,
+    /// The yaw to arrive with (None: the last leg's).
+    pub arrival: Option<f32>,
+}
+
+/// One tick of the script.
+pub(super) struct Step {
+    pub distance: f32,
+    /// The speed at its end.
+    pub speed: f32,
+    /// The seconds the whole rest of the walk takes.
+    pub left: f32,
+    pub facing: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Node {
     at: Vec2,
     speed: f32,
+    /// One of the path's waypoints, or its goal.
+    waypoint: bool,
+}
+
+impl Node {
+    /// A node the motor adds between the waypoints.
+    fn between(at: Vec2, speed: f32) -> Self {
+        Self {
+            at,
+            speed,
+            waypoint: false,
+        }
+    }
+}
+
+/// A tick starts where the actor stands, with no turn planned yet.
+pub(super) fn begin(goal: &mut Goal, pose: &super::ActorPose) {
+    goal.feet = pose.feet;
+    goal.yaw = pose.yaw_degrees;
+    goal.motor.facing = None;
 }
 
 /// A cancelled moving goal leaves its motor on the actor: the AI cancels and re-requests in
@@ -112,14 +153,29 @@ pub(super) fn carry(actor: Option<&mut Actor>, goal: &Goal, clock: f64) {
 
 /// A new goal's motor: the one it replaces if that is moving, else the one carried from a goal
 /// cancelled on this clock, else at rest.
-pub(super) fn starting(previous: Option<&Goal>, actor: Option<&mut Actor>, clock: f64) -> Motor {
-    if let Some(goal) = previous.filter(|g| g.state == super::GoalState::Moving) {
-        return goal.motor;
+pub(super) fn starting(
+    previous: Option<&Goal>,
+    actor: Option<&mut Actor>,
+    clock: f64,
+    feet: Vec3,
+) -> Motor {
+    let moving = previous.filter(|g| g.state == super::GoalState::Moving);
+    let motor = moving.map(|goal| goal.motor).or_else(|| {
+        let (motor, at) = actor?.carried.take()?;
+        (at == clock).then_some(motor)
+    });
+    Motor {
+        asked_at: feet.truncate(),
+        ..motor.unwrap_or_default()
     }
-    actor
-        .and_then(|a| a.carried.take())
-        .filter(|&(_, at)| at == clock)
-        .map_or(Motor::default(), |(motor, _)| motor)
+}
+
+/// The yaw `goal` arrives with (GetArrivalDirection).
+fn arrival_yaw(goal: &Goal, waypoints: &[Vec3]) -> Option<f32> {
+    goal.request.arrival_yaw.or_else(|| {
+        let straight = waypoints.last()?.truncate() - goal.motor.asked_at;
+        (straight != Vec2::ZERO).then(|| straight.y.atan2(straight.x).to_degrees())
+    })
 }
 
 /// The root motion's time this tick covers: `dt` at the playback rate, less what the motor holds
@@ -156,30 +212,38 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     };
     slopes::tick(world, actor, goal, query, (ideal, dt));
     let current = goal.motor.speed;
+    let waypoints = goal.route.feet.get(goal.next..).unwrap_or(&[]);
     let plan = Plan {
         feet: goal.feet,
         heading: goal.motor.heading * if current > 0. { 1. } else { 0. },
         speed: current,
-        waypoints: goal.route.feet.get(goal.next..).unwrap_or(&[]),
+        waypoints,
         ideal,
         share: goal.motor.slope.share(),
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
+        body: goal.yaw,
+        arrival: arrival_yaw(goal, waypoints),
     };
-    let (distance, speed, left) = step(&plan, dt);
-    goal.motor.speed = speed;
-    goal.motor.time_left = Some(left);
-    Ok(full * (distance / (forward * dt)).clamp(0., ratio.max(1.)))
+    let step = step(&plan, dt);
+    goal.motor.speed = step.speed;
+    goal.motor.time_left = Some(step.left);
+    goal.motor.facing = step.facing;
+    Ok(full * (step.distance / (forward * dt)).clamp(0., ratio.max(1.)))
 }
 
-/// This tick's distance along the path, the speed at its end, and the seconds the whole rest of
-/// the walk takes.
-pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32, f32) {
+/// Lays the script and reads this tick off it.
+pub(super) fn step(plan: &Plan, dt: f32) -> Step {
     let mut nodes = waypoint_nodes(plan);
     let ideal = plan.ideal * plan.share;
     let total: f32 = nodes.windows(2).map(|w| w[0].at.distance(w[1].at)).sum();
     if nodes.len() < 2 || plan.accel < MIN_ACCEL {
-        return (ideal * dt, ideal, total / ideal);
+        return Step {
+            distance: ideal * dt,
+            speed: ideal,
+            left: total / ideal,
+            facing: None,
+        };
     }
     if plan.arrival_distance > 0. {
         insert_slowdown(&mut nodes, total - plan.arrival_distance);
@@ -190,8 +254,14 @@ pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32, f32) {
     clamp_speeds(&mut nodes, plan.accel);
     insert_ideal_nodes(&mut nodes, ideal, plan.accel);
     let left = total_time(&mut nodes, plan.arrival_distance);
+    let facing = turns::facing(&mut nodes, plan, dt);
     let (distance, speed) = integrate(&mut nodes, dt);
-    (distance, speed, left)
+    Step {
+        distance,
+        speed,
+        left,
+        facing,
+    }
 }
 
 /// The seconds of the script's leg `i`; one between two standstills creeps.
@@ -221,10 +291,7 @@ fn total_time(nodes: &mut [Node], arrival_distance: f32) -> f32 {
 /// the arrival speed (0: an idle arrival). Waypoints under a unit before the next are dropped.
 fn waypoint_nodes(plan: &Plan) -> Vec<Node> {
     let here = plan.feet.truncate();
-    let mut nodes = vec![Node {
-        at: here,
-        speed: plan.speed,
-    }];
+    let mut nodes = vec![Node::between(here, plan.speed)];
     let Some(first) = plan.waypoints.first().map(|w| w.truncate()) else {
         return nodes;
     };
@@ -246,7 +313,11 @@ fn waypoint_nodes(plan: &Plan) -> Vec<Node> {
             // The arrival sequence's entry speed: the actors' arrivals here are idles.
             None => 0.,
         };
-        nodes.push(Node { at, speed });
+        nodes.push(Node {
+            at,
+            speed,
+            waypoint: i > 0,
+        });
     }
     nodes
 }
@@ -260,13 +331,7 @@ fn insert_slowdown(nodes: &mut Vec<Node>, mut distance: f32) {
         let length = nodes[i].at.distance(nodes[i + 1].at);
         if length > 0. && distance < length {
             let at = nodes[i].at.lerp(nodes[i + 1].at, distance / length);
-            nodes.insert(
-                i + 1,
-                Node {
-                    at,
-                    speed: SLOWDOWN_SPEED,
-                },
-            );
+            nodes.insert(i + 1, Node::between(at, SLOWDOWN_SPEED));
             return;
         }
         distance -= length;
@@ -319,7 +384,7 @@ fn insert_ideal_nodes(nodes: &mut Vec<Node>, ideal: f32, accel: f32) {
         let count = inserted.len();
         for (k, (d, speed)) in inserted.into_iter().enumerate() {
             let at = a.at.lerp(b.at, d / length);
-            nodes.insert(i + 1 + k, Node { at, speed });
+            nodes.insert(i + 1 + k, Node::between(at, speed));
         }
         i += count + 1;
     }

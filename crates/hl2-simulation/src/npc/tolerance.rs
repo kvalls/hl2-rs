@@ -42,6 +42,7 @@ impl MoveRequest {
             style,
             event_distance,
             tolerance: [Tolerance::Event, Tolerance::Short][usize::from(short)],
+            arrival_yaw: None,
         }
     }
 }

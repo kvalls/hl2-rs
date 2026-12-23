@@ -253,6 +253,7 @@ impl Motor for SceneMotor<'_> {
                 style: if run { MoveStyle::Run } else { MoveStyle::Walk },
                 event_distance: 0.,
                 tolerance: self.tolerance,
+                arrival_yaw: None,
             },
             pose,
             self.physics,

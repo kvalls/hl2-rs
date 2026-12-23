@@ -417,6 +417,8 @@ impl Scene {
                         event_distance: 0.,
                         // StartScriptMoveToTargetTask walks unless within 1 unit.
                         tolerance: crate::npc::Tolerance::Short,
+                        // TASK_GET_PATH_TO_TARGET's script move: the sequence's own angles.
+                        arrival_yaw: Some(crate::ai::host::yaw_of(self, id)),
                     },
                 });
                 return;

@@ -201,9 +201,8 @@ fn locomotion_variants(
                     (MoveStyle::Run, &run.0, &run.1),
                 ],
             );
-            locomotion.set_strides(rig, &sequences);
             if let Some((walk, run)) = aims.get(&weapon) {
-                locomotion.set_aim((walk, run), rig, &sequences);
+                locomotion.set_aim((walk, run), &sequences);
             }
             for name in custom {
                 locomotion.set_custom(name, &sequences);
@@ -329,7 +328,16 @@ pub fn prepare_npcs(
     }
     add_hint_sequences(world, vfs, &mut clips);
     prepare_actor_animations(world, vfs, clips);
+    bind_strides(world, &mut controller);
     controller
+}
+/// The movers' directional strides, from the clips `prepare_actor_animations` loaded.
+fn bind_strides(world: &World, controller: &mut crate::npc::Controller) {
+    for instance in &world.model_instances {
+        if let (Some(actor), Some(rig)) = (instance.entity, world.rigs.get(&instance.asset_key())) {
+            controller.bind_strides(actor, rig);
+        }
+    }
 }
 /// An AI actor's movement capabilities by class: doors, crab exclusions, navigation
 /// exclusions, hint limits, jumps and climbs.
@@ -542,6 +550,36 @@ pub fn prepare_weapons(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_every_walker_of_the_first_map_walks_slower_sideways() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let map = "d1_trainstation_01";
+        let data = std::fs::read(game.join(format!("hl2/maps/{map}.bsp"))).unwrap();
+        let mut world = source_assets::bsp::Bsp::parse(&data)
+            .unwrap()
+            .world(map)
+            .unwrap();
+        source_assets::models::append_models(&mut world, &vfs);
+        let scene = crate::entities::Scene::new(&world);
+        let npcs = prepare_npcs(&mut world, &vfs, map, 0, &scene);
+        let mut walkers = std::collections::BTreeSet::new();
+        for actor in world.model_instances.iter().filter_map(|i| i.entity) {
+            let class = world.entities[actor].class();
+            if class == "npc_vortigaunt" || !npcs.has_actor(actor) {
+                continue;
+            }
+            // Barney walks for scenes only: his walk is not an AI mover's.
+            let ratio = npcs.walk_ratio(actor, 90.);
+            let ratio = ratio.unwrap_or_else(|| panic!("{class} {actor}: no strides"));
+            assert!((0.5..0.8).contains(&ratio), "{class} {actor}: {ratio}");
+            walkers.insert(class);
+        }
+        assert!(walkers.contains("npc_barney"), "{walkers:?}");
+        assert!(walkers.contains("npc_citizen"), "{walkers:?}");
+        assert!(walkers.contains("npc_metropolice"), "{walkers:?}");
+    }
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_vortigaunt_sweeps_to_his_spots_with_the_broom_walk() {

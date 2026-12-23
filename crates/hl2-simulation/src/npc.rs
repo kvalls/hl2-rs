@@ -27,7 +27,7 @@ mod update;
 pub use restrictions::NavRestrictions;
 pub use tolerance::Tolerance;
 pub(crate) use tracks::DirectionalStride;
-use tracks::{checked_track, Strides};
+use tracks::Strides;
 pub(crate) use turning::MotorStep;
 pub use update::{MoveUpdate, Progress};
 pub mod links;
@@ -77,6 +77,8 @@ pub struct MoveRequest {
     pub style: MoveStyle,
     pub event_distance: f32,
     pub tolerance: Tolerance,
+    /// The yaw to arrive with (SetArrivalDirection); None faces from the start to the goal.
+    pub arrival_yaw: Option<f32>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct ActorPose {
@@ -178,29 +180,6 @@ impl Locomotion {
                 ),
             ],
         )
-    }
-    /// Tracks from named looping sequences with their expected activities (the
-    /// sequence SelectWeightedSequence picks for the translated ACT_WALK/ACT_RUN).
-    pub fn from_named(
-        sequences: &BTreeMap<String, MotionSequence>,
-        styles: [(MoveStyle, &str, &str); 2],
-    ) -> Self {
-        let mut result = Self::default();
-        for (style, name, activity) in styles {
-            let key = name.to_lowercase();
-            if key != style.sequence() {
-                result.names.insert(style, name.to_owned());
-            }
-            match checked_track(sequences, name, Some(activity)) {
-                Ok(track) => {
-                    result.tracks.insert(style, track);
-                }
-                Err(reason) => {
-                    result.failures.insert(style, reason);
-                }
-            }
-        }
-        result
     }
     pub fn required_clips(&self) -> BTreeSet<String> {
         self.tracks
@@ -737,6 +716,7 @@ impl Controller {
                 self.goals.get(&key),
                 self.actors.get_mut(&key.actor),
                 self.clock,
+                pose.feet,
             ),
         };
         let prepared = (|| {
@@ -837,8 +817,7 @@ impl Controller {
                 if !pose.feet.is_finite() || !pose.yaw_degrees.is_finite() {
                     return Err(GoalBlockReason::InvalidInput);
                 }
-                goal.feet = pose.feet;
-                goal.yaw = pose.yaw_degrees;
+                blended::begin(goal, pose);
                 if pose.scripted_by.is_some() {
                     return Err(GoalBlockReason::ScriptOwned);
                 }
@@ -1158,6 +1137,7 @@ pub(crate) mod tests {
             style: MoveStyle::Walk,
             event_distance: 0.,
             tolerance: Tolerance::Event,
+            arrival_yaw: None,
         }
     }
     pub(super) fn make_controller(graph: Option<Graph>) -> Controller {

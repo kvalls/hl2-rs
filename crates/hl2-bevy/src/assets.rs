@@ -1625,6 +1625,7 @@ mod owned_route_cost {
                         style: MoveStyle::Run,
                         event_distance: 0.,
                         tolerance: Tolerance::Event,
+                        arrival_yaw: None,
                     },
                     ActorPose {
                         entity: actor,
@@ -1686,6 +1687,7 @@ mod owned_route_cost {
                     style: MoveStyle::Run,
                     event_distance: 0.,
                     tolerance: Tolerance::Event,
+                    arrival_yaw: None,
                 },
                 ActorPose {
                     entity: cop,

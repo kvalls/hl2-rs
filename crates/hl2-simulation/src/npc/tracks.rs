@@ -37,11 +37,34 @@ pub(super) struct Aim {
     pub stride: Option<Arc<DirectionalStride>>,
 }
 
-/// The aiming walk/run (move and shoot) and the plain walk/run directional strides.
+/// The aiming walk/run (move and shoot) and the plain moves' directional strides.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Strides {
     aim: BTreeMap<MoveStyle, Aim>,
     plain: BTreeMap<MoveStyle, Arc<DirectionalStride>>,
+    /// Travel by sequence, for `bind_strides`.
+    travel: BTreeMap<String, Travel>,
+}
+
+/// A sequence's travel per cycle in each of its blends, read before its clip is loaded.
+#[derive(Clone, Debug)]
+pub(super) struct Travel {
+    displacements: Vec<Vec2>,
+    groups: [usize; 2],
+}
+
+impl Travel {
+    fn of(motion: &MotionSequence) -> Option<Self> {
+        let displacements = motion
+            .blends
+            .iter()
+            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            displacements,
+            groups: motion.blend_dimensions,
+        })
+    }
 }
 
 impl Strides {
@@ -63,7 +86,7 @@ pub(crate) struct DirectionalStride {
 }
 
 impl DirectionalStride {
-    fn from_clip(rig: &Rig, name: &str, motion: &MotionSequence) -> Option<Self> {
+    fn from_clip(rig: &Rig, name: &str, travel: &Travel) -> Option<Self> {
         let clip = rig.clips.get(name)?;
         let grid = clip.layer.blend.as_ref()?;
         let [Some(axis), None] = &grid.axes else {
@@ -73,22 +96,18 @@ impl DirectionalStride {
         let clip_duration = clip.duration();
         if !clip.looping
             || pose.name != "move_yaw"
-            || grid.groups != motion.blend_dimensions
+            || grid.groups != travel.groups
             || grid.groups[1] != 1
             || grid.groups[0] < 2
             || clip_duration <= 0.
+            || travel.displacements.len() != grid.groups[0]
         {
             return None;
         }
-        let displacements = motion
-            .blends
-            .iter()
-            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
-            .collect::<Option<Vec<_>>>()?;
-        (displacements.len() == grid.groups[0]).then_some(Self {
+        Some(Self {
             axis: axis.clone(),
             pose: pose.clone(),
-            displacements,
+            displacements: travel.displacements.clone(),
             clip_duration,
         })
     }
@@ -114,6 +133,23 @@ impl DirectionalStride {
 }
 
 impl Controller {
+    /// Binds an actor's strides once its rig holds the clips `Locomotion::required_clips` named.
+    pub fn bind_strides(&mut self, entity: usize, rig: &Rig) {
+        if let Some(actor) = self.actors.get_mut(&entity) {
+            actor.locomotion.bind_strides(rig);
+            let variants = actor.variants.values_mut();
+            variants.for_each(|locomotion| locomotion.bind_strides(rig));
+        }
+    }
+
+    /// Travel at `yaw` from the body over the forward travel, of the actor's walk.
+    #[cfg(test)]
+    pub(crate) fn walk_ratio(&self, entity: usize, yaw: f32) -> Option<f32> {
+        let locomotion = &self.actors.get(&entity)?.locomotion;
+        let stride = locomotion.played_stride(MoveStyle::Walk, false)?;
+        Some(stride.stride(yaw)? / stride.stride(0.)?)
+    }
+
     /// The played walk/run's directional stride (the aiming one while move and shoot).
     pub(crate) fn movement_stride(
         &self,
@@ -164,41 +200,69 @@ impl Locomotion {
         }
     }
 
-    /// Directional strides of the plain walk and run, read beside their central tracks.
-    pub(crate) fn set_strides(&mut self, rig: &Rig, sequences: &BTreeMap<String, MotionSequence>) {
-        self.aim.plain = [MoveStyle::Walk, MoveStyle::Run]
-            .into_iter()
-            .filter_map(|style| {
-                let name = self.sequence_name(style).to_lowercase();
-                let stride = DirectionalStride::from_clip(rig, &name, sequences.get(&name)?)?;
-                Some((style, Arc::new(stride)))
-            })
-            .collect();
+    /// Tracks from named looping sequences with their expected activities (the
+    /// sequence SelectWeightedSequence picks for the translated ACT_WALK/ACT_RUN).
+    pub fn from_named(
+        sequences: &BTreeMap<String, MotionSequence>,
+        styles: [(MoveStyle, &str, &str); 2],
+    ) -> Self {
+        let mut result = Self::default();
+        for (style, name, activity) in styles {
+            if name.to_lowercase() != style.sequence() {
+                result.names.insert(style, name.to_owned());
+            }
+            result.note_travel(name, sequences);
+            match checked_track(sequences, name, Some(activity)) {
+                Ok(track) => {
+                    result.tracks.insert(style, track);
+                }
+                Err(reason) => {
+                    result.failures.insert(style, reason);
+                }
+            }
+        }
+        result
     }
 
-    /// Load aim clip timing beside the ground tracks. Missing stride data preserves the old clock.
+    fn note_travel(&mut self, name: &str, sequences: &BTreeMap<String, MotionSequence>) {
+        let name = name.to_lowercase();
+        if let Some(travel) = sequences.get(&name).and_then(Travel::of) {
+            self.aim.travel.insert(name, travel);
+        }
+    }
+
+    /// The directional strides of every move, once `rig` holds the clips. A move without
+    /// them travels at its forward speed whichever way the body faces.
+    pub(super) fn bind_strides(&mut self, rig: &Rig) {
+        let travel = &self.aim.travel;
+        let stride = |name: &str| {
+            let name = name.to_lowercase();
+            DirectionalStride::from_clip(rig, &name, travel.get(&name)?).map(Arc::new)
+        };
+        let plain = (self.tracks.keys())
+            .filter_map(|&style| Some((style, stride(&self.sequence_name(style))?)))
+            .collect();
+        let aim: Vec<_> = self.aim.aim.values().map(|a| stride(&a.name)).collect();
+        for (aim, stride) in self.aim.aim.values_mut().zip(aim) {
+            aim.stride = stride;
+        }
+        self.aim.plain = plain;
+    }
+
+    /// The aiming walk and run, with their travel read beside the ground tracks.
     pub(crate) fn set_aim(
         &mut self,
         (walk, run): (&str, &str),
-        rig: &Rig,
         sequences: &BTreeMap<String, MotionSequence>,
     ) {
-        self.aim.aim = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)]
-            .into_iter()
-            .map(|(style, name)| {
-                let stride = sequences
-                    .get(name)
-                    .and_then(|motion| DirectionalStride::from_clip(rig, name, motion))
-                    .map(Arc::new);
-                (
-                    style,
-                    Aim {
-                        name: name.to_owned(),
-                        stride,
-                    },
-                )
-            })
-            .collect();
+        for (style, name) in [(MoveStyle::Walk, walk), (MoveStyle::Run, run)] {
+            self.note_travel(name, sequences);
+            let aim = Aim {
+                name: name.to_owned(),
+                stride: None,
+            };
+            self.aim.aim.insert(style, aim);
+        }
     }
 
     /// One custom move's sequence and its central forward track, read at actor setup
@@ -208,6 +272,7 @@ impl Locomotion {
         match checked_track(sequences, name, None) {
             Ok(track) => {
                 let style = MoveStyle::custom(name);
+                self.note_travel(name, sequences);
                 self.names.insert(style, name.to_lowercase()); // rig clips use lower case
                 self.tracks.insert(style, track);
             }
@@ -287,7 +352,9 @@ mod tests {
         let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
         let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
         for name in names {
-            let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+            let stride =
+                DirectionalStride::from_clip(&rig, name, &Travel::of(&sequences[name]).unwrap())
+                    .unwrap();
             let forward = stride.seconds_for_step(128.86829, 0., 1.).unwrap();
             let left = stride.seconds_for_step(96.366234, -90., 1.).unwrap();
             let right = stride.seconds_for_step(97.01705, 90., 1.).unwrap();
@@ -313,7 +380,9 @@ mod tests {
         let model = "models/combine_soldier.mdl";
         let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
         let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
-        let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+        let stride =
+            DirectionalStride::from_clip(&rig, name, &Travel::of(&sequences[name]).unwrap())
+                .unwrap();
         // CAI_BlendedMotor: sideways and backward blends travel shorter strides.
         let forward = stride.stride(0.).unwrap();
         for yaw in [-90., 90., 180.] {
@@ -369,6 +438,7 @@ mod tests {
                 animation: Some((name, 0.01)),
                 progress: false.into(),
                 yaw_speed: 450.,
+                facing: None,
                 stride: Some((stride, 1.)),
             };
             scene.apply_motor_step(key, &step);
