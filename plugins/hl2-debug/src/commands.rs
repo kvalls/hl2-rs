@@ -366,7 +366,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         command("mainmenu", "mainmenu: show the main menu", &[], mainmenu),
         cvar(
             "chat_mode",
-            "chat_mode <0|1|2>: no prefix, say, or say_context",
+            "chat_mode <0|1|2|3>: no prefix, say, say_context, or prompt",
             &[Arg::Values(CHAT_MODES)],
             chat_mode,
             chat_mode_value,
@@ -618,7 +618,7 @@ fn mainmenu<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcom
     Ok(None)
 }
 
-const CHAT_MODES: &[&str] = &["0", "1", "2"];
+const CHAT_MODES: &[&str] = &["0", "1", "2", "3"];
 
 fn chat_mode<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     let mode = match args {

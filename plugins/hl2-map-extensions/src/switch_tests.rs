@@ -207,7 +207,7 @@ fn a_switch_that_cannot_be_is_refused_where_it_stands() {
             "sound \"x\" is no number",
         ),
     ] {
-        let said = parse(&json!([fixture])).err().expect(reason);
+        let said = parse(&json!([fixture])).expect_err(reason);
         assert!(said.contains(reason), "{said}");
     }
 }

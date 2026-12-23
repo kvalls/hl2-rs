@@ -53,7 +53,7 @@ fn claude(run: &Run<'_>, folder: &Path) -> Launch {
         "",
         "--strict-mcp-config",
         "--allowedTools",
-        "mcp__hl2__console,mcp__hl2__look",
+        "mcp__hl2__console,mcp__hl2__look,mcp__hl2__files,mcp__hl2__read_file,mcp__hl2__edit_file",
         "--permission-mode",
         "dontAsk",
         "--no-session-persistence",
@@ -81,7 +81,8 @@ fn claude(run: &Run<'_>, folder: &Path) -> Launch {
 
 fn opencode(run: &Run<'_>) -> Launch {
     let permission = serde_json::json!({
-        "*": "deny", "hl2_console": "allow", "hl2_look": "allow"
+        "*": "deny", "hl2_console": "allow", "hl2_look": "allow",
+        "hl2_files": "allow", "hl2_read_file": "allow", "hl2_edit_file": "allow"
     });
     let config = serde_json::json!({
         "mcp": { SERVER: {

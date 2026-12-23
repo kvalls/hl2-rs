@@ -6,10 +6,11 @@ use hl2_ui::console::Console;
 use hl2_ui::extensions::{Extensions, LocalSubmit};
 
 const OWNER: &str = "hl2-debug";
-const MODES: [(&str, &str); 3] = [
+const MODES: [(&str, &str); 4] = [
     (OWNER, ""),
     ("hl2-debug plain chat", "say "),
     ("hl2-debug snapshot chat", "say_context "),
+    ("hl2-debug prompt", "prompt "),
 ];
 
 pub(super) fn install(extensions: &mut Extensions) -> Result<(), String> {
@@ -87,6 +88,9 @@ mod tests {
         console.submit_local("chat_mode 0; sv_cheats 0");
         assert!(!console.cheats);
         assert_eq!(console.shell.panel.editor.text(), "");
+        console.submit_local("chat_mode 3");
+        assert_eq!(console.shell.panel.editor.text(), "prompt ");
+        console.submit_local("chat_mode 0");
         // Typed by hand it works the same with the mode off.
         console.submit_local("say_context a; b");
         assert_eq!(sent(&mut console), [message("a; b")]);
@@ -125,7 +129,7 @@ mod tests {
         console.shell.panel.editor.insert("draft");
         console.submit("chat_mode 2");
         assert_eq!(console.shell.panel.editor.text(), "say draft");
-        console.submit("chat_mode 3");
+        console.submit("chat_mode 4");
         console.submit("chat_mode");
         assert_eq!(
             console.shell.panel.output.back().unwrap().text,

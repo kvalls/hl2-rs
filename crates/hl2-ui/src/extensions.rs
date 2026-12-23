@@ -39,6 +39,17 @@ pub type LocalSubmit = fn(&mut Console, &str) -> bool;
 pub type ConsoleInputHook =
     fn(&mut source_ui::console::panel::ConsolePanel, &source_ui::input::Input) -> bool;
 
+/// Text files a contributor offers to be read and edited by name, such as by a helper with no
+/// access to the file system. Calls may come from any thread.
+pub trait TextFiles: std::fmt::Debug + Send + Sync {
+    /// The names on offer now.
+    fn list(&self) -> Result<Vec<String>, String>;
+    fn read(&self, name: &str) -> Result<String, String>;
+    /// Replaces the one place `old` stands with `new`, or refuses; an empty `old` starts a file
+    /// that is listed and not there yet.
+    fn replace(&self, name: &str, old: &str, new: &str) -> Result<(), String>;
+}
+
 #[derive(Clone, Debug)]
 pub struct Extensions {
     pub commands: Arc<[Spec]>,
@@ -55,6 +66,7 @@ pub struct Extensions {
     /// Folders searched for an `exec` script (`<folder>/cfg/<file>`) before the game's own
     /// search paths, in order; retail reads only the game's.
     pub script_folders: Vec<std::path::PathBuf>,
+    pub text_files: Vec<Arc<dyn TextFiles>>,
     local_submit: Option<(&'static str, LocalSubmit)>,
     console_input: Option<(&'static str, ConsoleInputHook, Option<&'static str>)>,
     session_values: std::collections::BTreeMap<&'static str, String>,
@@ -73,6 +85,7 @@ impl Default for Extensions {
             after_apply: Vec::new(),
             quiet_remote: Vec::new(),
             script_folders: Vec::new(),
+            text_files: Vec::new(),
             local_submit: None,
             console_input: None,
             session_values: std::collections::BTreeMap::new(),

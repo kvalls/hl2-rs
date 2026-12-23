@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-23 — `prompt`: visible lines, map files, `chat_mode 3`
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — A request shows as `Player: ...`; `chat_mode 3` prefills `prompt `. The agent
+  lists, reads and edits the running map's extension files (core contract
+  `extensions::TextFiles`, offered by `hl2-map-extensions`).
+- Why — Owner: their prompts were not shown, and the agent could not edit the map file.
+- Tested how — macOS, Apple M1 Pro. Tests of `hl2-debug` (184) and `hl2-map-extensions`,
+  `hl2-ui` extension and buffer tests, strict Clippy, fmt, the architecture check. The new
+  file tools with a real agent are **not tested**, as is the game run of these changes.
+- Still broken or not tested — A map file cannot remove a character of the installed map.
+  Full validation and replays.
+
 ## 2026-12-23 — `prompt`: an agent carries out one request
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

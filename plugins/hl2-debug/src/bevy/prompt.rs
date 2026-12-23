@@ -5,6 +5,7 @@ use crate::prompt::launch::{self, Run};
 use crate::prompt::{self, Agent, Limits, mcp};
 use bevy::prelude::{App, IntoScheduleConfigs, Res, ResMut, Resource, Update};
 use hl2_bevy::{gameplay::Gameplay, simulation::Simulation, ui_host::Console};
+use hl2_ui::extensions::TextFiles;
 use source_ui::console::panel::Level;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
@@ -23,20 +24,25 @@ const ANSWER_LIMIT: usize = 12 * 1024;
 struct Call {
     command: String,
     reply: SyncSender<Result<String, String>>,
+    /// A file was edited: `command` says which, and nothing is run.
+    edit: bool,
 }
 
-/// The server's side of the two tools.
+/// The server's side of the tools.
 struct Bridge {
     calls: Mutex<Sender<Call>>,
     folder: PathBuf,
+    files: Vec<Arc<dyn TextFiles>>,
 }
 
-impl mcp::Tools for Bridge {
-    fn console(&self, command: &str) -> Result<String, String> {
+impl Bridge {
+    /// Hands a call to the game's thread and waits for its answer.
+    fn ask(&self, command: String, edit: bool) -> Result<String, String> {
         let (reply, answer) = sync_channel(1);
         let call = Call {
-            command: command.to_owned(),
+            command,
             reply,
+            edit,
         };
         let calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
         calls
@@ -45,6 +51,47 @@ impl mcp::Tools for Bridge {
         drop(calls);
         let answer = answer.recv_timeout(LONGEST * 2);
         answer.unwrap_or_else(|_| Err("The request is over.".into()))
+    }
+
+    /// The contributor that offers `name`.
+    fn offering(&self, name: &str) -> Result<&dyn TextFiles, String> {
+        let offers = |files: &&Arc<dyn TextFiles>| {
+            files
+                .list()
+                .is_ok_and(|names| names.iter().any(|n| n == name))
+        };
+        let found = self.files.iter().find(offers).map(AsRef::as_ref);
+        found.ok_or_else(|| format!("{name} is not on offer; see `files`"))
+    }
+}
+
+impl mcp::Tools for Bridge {
+    fn console(&self, command: &str) -> Result<String, String> {
+        self.ask(command.to_owned(), false)
+    }
+
+    fn files(&self) -> Result<String, String> {
+        let mut names = Vec::new();
+        for files in &self.files {
+            names.extend(files.list()?);
+        }
+        if names.is_empty() {
+            return Err("There are no files to edit.".into());
+        }
+        Ok(names.join("\n"))
+    }
+
+    fn read_file(&self, name: &str) -> Result<String, String> {
+        self.offering(name)?.read(name)
+    }
+
+    fn edit_file(&self, name: &str, old: &str, new: &str) -> Result<String, String> {
+        // Asked first, so a request that is over or at its limit changes nothing.
+        self.ask(format!("edit {name}"), true)?;
+        self.offering(name)?.replace(name, old, new)?;
+        Ok(format!(
+            "{name} is written. Run `map_ext reload` to see it."
+        ))
     }
 
     fn look(&self) -> Vec<Vec<u8>> {
@@ -251,6 +298,7 @@ impl Job {
         let bridge = Bridge {
             calls: Mutex::new(calls),
             folder: folder.to_owned(),
+            files: ui.source.extensions.text_files.clone(),
         };
         let server =
             mcp::Server::start(token.clone(), Arc::new(bridge)).map_err(|e| e.to_string())?;
@@ -310,6 +358,18 @@ impl Running {
             Ok(call) => call,
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
         };
+        if call.edit {
+            let done = if self.commands < limit {
+                self.commands += 1;
+                ui.source
+                    .log(format!("prompt: {}", one_line(&call.command)));
+                Ok(String::new())
+            } else {
+                Err("The command limit is reached.".into())
+            };
+            let _ = call.reply.send(done);
+            return;
+        }
         let commands = match prompt::admit(&call.command, limit - self.commands, |name| {
             ui.source.has_alias(name)
         }) {

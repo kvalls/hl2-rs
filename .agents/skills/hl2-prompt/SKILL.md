@@ -23,7 +23,8 @@ change the code, use `/hl2-session` instead.
      each request costs what the agent's plan charges.
    - `prompt_cancel` stops it. `prompt_time_limit` (seconds, 120) and `prompt_max_commands`
      (40) limit it.
-   - The agent has no files, shell or web: only console commands and the snapshot's pictures.
+   - The agent has console commands, the snapshot's pictures, and reads and edits the running
+     map's extension files. It has no other files, shell or web.
      It may not run `quit`, `exec`, `bind`, `alias`, RCON settings, `prompt` and a few like
      them. Cheats work, after `sv_cheats 1`, which it may set.
 

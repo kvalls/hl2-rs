@@ -35,6 +35,7 @@ fn main() -> anyhow::Result<()> {
         }
         hl2_map_extensions::register(&mut application.ui).map_err(anyhow::Error::msg)?;
         application.world.push(extensions.clone());
+        application.ui.text_files.push(extensions.clone());
         application
             .runtime
             .push(hl2_map_extensions::bevy::runtime(extensions));

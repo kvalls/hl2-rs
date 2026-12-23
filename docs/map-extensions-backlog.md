@@ -256,7 +256,9 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 ### 19. `prompt`: an agent carries out one request with console commands
 
 - **Done (2026-12-23):** `plugins/hl2-debug` (DESIGN.md "One request to an agent"). A second
-  tool, `look`, shows the snapshot's pictures, since the agent has no file access.
+  tool, `look`, shows the snapshot's pictures. Three more, `files`, `read_file` and
+  `edit_file`, reach the running map's extension files and nothing else (owner, 2026-12-23,
+  replacing D4's "no access to files").
 - **Open:** the station request answered by a real model, from the console and a bound key
   (`claude` answered another request typed in the game); Windows.
   No console command hangs a lit lamp on a wall, so "add a lamp over the door" cannot be met

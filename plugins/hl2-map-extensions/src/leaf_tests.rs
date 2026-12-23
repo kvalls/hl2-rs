@@ -751,7 +751,7 @@ fn a_leaf_takes_only_what_fits_it() {
             "unknown glass nope",
         ),
     ] {
-        let e = parse(opening, key).err().expect("refused");
+        let e = parse(opening, key).expect_err("refused");
         assert!(e.contains(expected), "{e}");
     }
 }

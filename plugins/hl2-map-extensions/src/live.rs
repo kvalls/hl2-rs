@@ -19,7 +19,7 @@ use std::sync::{Arc, MutexGuard};
 /// The folder `map_ext load` reads when given none: the plugin's own, from a checkout's root.
 pub const DEFAULT_FOLDER: &str = "plugins/hl2-map-extensions";
 /// Largest file a folder load reads.
-const MAX_FILE_BYTES: u64 = 1 << 20;
+pub(crate) const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// A map the extensions built, and the set it shows with its live edits.
 #[derive(Clone)]
@@ -106,7 +106,7 @@ impl State {
 
 impl State {
     /// Refuses files for the game last built that name materials it does not have.
-    fn check(&self, files: &[MapExtension]) -> Result<(), String> {
+    pub(crate) fn check(&self, files: &[MapExtension]) -> Result<(), String> {
         match (&self.last, &self.materials) {
             (Some((game, map)), Some(check)) => styles::check_shown(files, (game, map), &**check),
             _ => Ok(()),

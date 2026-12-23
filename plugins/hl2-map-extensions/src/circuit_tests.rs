@@ -149,7 +149,7 @@ fn each_circuit_of_a_map_has_its_own_style() {
 
 #[test]
 fn a_circuit_that_cannot_be_is_refused_where_it_stands() {
-    let refused = |files: &[Value]| parse(files).err().expect("an error");
+    let refused = |files: &[Value]| parse(files).expect_err("an error");
     let at = "b/0/a/ceiling/fixtures/0: ";
     let hall = || json!({ "hall": { "on": true } });
     for (fixture, error) in [

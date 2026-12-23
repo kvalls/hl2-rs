@@ -744,3 +744,38 @@ fn enable_defaults_loads_when_empty_and_keeps_explicit_selections() {
     pushed.push(BOX).unwrap();
     assert!(!pushed.enable_defaults().unwrap());
 }
+
+#[test]
+fn a_helper_edits_only_the_files_of_the_running_map_and_bad_edits_change_nothing() {
+    use hl2_ui::extensions::TextFiles;
+    let other = MAP.replace(r#""map": "m""#, r#""map": "n""#);
+    let root = folder(
+        "offered",
+        &[("p.json", PANEL), ("k.json", KIT)],
+        &[("m_ext.jsonc", MAP), ("n_ext.jsonc", &other)],
+    );
+    let extensions = MapExtensions::unloaded().unwrap();
+    assert!(extensions.list().is_err(), "no folder yet");
+    extensions.load(Some(root.to_str().unwrap()), None).unwrap();
+    materials(&extensions);
+    let names = extensions.list().unwrap();
+    assert!(names.contains(&"m_ext".to_owned()), "{names:?}");
+    assert!(!names.contains(&"n_ext".to_owned()), "{names:?}");
+    let file = root.join("maps/m_ext.jsonc");
+    let text = || std::fs::read_to_string(&file).unwrap();
+    for (name, old, new) in [
+        ("n_ext", r#""n""#, r#""m""#),
+        ("../maps/m_ext", "64", "96"),
+        ("m_ext", "64", "96"),
+        ("m_ext", r#""buildings""#, "buildings"),
+        ("m_ext", r#""map": "m""#, r#""map": "n""#),
+        ("m_ext", r#""kit": "r""#, r#""kit": "nope""#),
+    ] {
+        assert!(extensions.replace(name, old, new).is_err(), "{name} {new}");
+        assert_eq!(text(), MAP, "{name} {new}");
+    }
+    let note = r#""map": "m", /* a;"note" */"#;
+    extensions.replace("m_ext", r#""map": "m","#, note).unwrap();
+    assert!(text().contains(note));
+    assert_eq!(extensions.read("m_ext").unwrap(), text());
+}

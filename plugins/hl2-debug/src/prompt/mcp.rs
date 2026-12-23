@@ -1,6 +1,7 @@
 //! The agent's one door into the game: a Model Context Protocol server over HTTP on loopback,
-//! for one request and behind its own token. It has two tools, `console` (run a command, read
-//! its answer) and `look` (the pictures taken when the request was sent).
+//! for one request and behind its own token. Its tools are `console` (run a command, read its
+//! answer), `look` (the pictures taken when the request was sent), and `files`, `read_file` and
+//! `edit_file` for the text files the game's contributors offer.
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -18,6 +19,10 @@ pub trait Tools: Send + Sync + 'static {
     fn console(&self, command: &str) -> Result<String, String>;
     /// PNG pictures.
     fn look(&self) -> Vec<Vec<u8>>;
+    /// The names of the files on offer.
+    fn files(&self) -> Result<String, String>;
+    fn read_file(&self, name: &str) -> Result<String, String>;
+    fn edit_file(&self, name: &str, old: &str, new: &str) -> Result<String, String>;
 }
 
 /// Listens until dropped.
@@ -166,6 +171,24 @@ fn result(message: &Value, tools: &dyn Tools) -> Option<Value> {
                 "name": "look",
                 "description": "The pictures of the player's view, taken when they sent the request.",
                 "inputSchema": {"type": "object", "properties": {}}
+            },
+            {
+                "name": "files",
+                "description": "The names of the files you may read and edit.",
+                "inputSchema": {"type": "object", "properties": {}}
+            },
+            {
+                "name": "read_file",
+                "description": "The text of one of those files.",
+                "inputSchema": {"type": "object", "required": ["name"],
+                    "properties": {"name": {"type": "string"}}}
+            },
+            {
+                "name": "edit_file",
+                "description": "Replace the one place old_text stands in a file with new_text. An empty old_text starts a listed file that is not there yet.",
+                "inputSchema": {"type": "object", "required": ["name", "old_text", "new_text"],
+                    "properties": {"name": {"type": "string"}, "old_text": {"type": "string"},
+                        "new_text": {"type": "string"}}}
             }
         ]}),
         "tools/call" => call(params, tools),
@@ -175,13 +198,18 @@ fn result(message: &Value, tools: &dyn Tools) -> Option<Value> {
 
 fn call(params: &Value, tools: &dyn Tools) -> Value {
     let text = |text: String| json!([{"type": "text", "text": text}]);
+    let argument = |name: &str| params["arguments"][name].as_str().unwrap_or_default();
+    let answer = |done: Result<String, String>| match done {
+        Ok(answer) => json!({"content": text(answer), "isError": false}),
+        Err(error) => json!({"content": text(error), "isError": true}),
+    };
     match params["name"].as_str() {
-        Some("console") => {
-            let command = params["arguments"]["command"].as_str().unwrap_or_default();
-            match tools.console(command) {
-                Ok(answer) => json!({"content": text(answer), "isError": false}),
-                Err(error) => json!({"content": text(error), "isError": true}),
-            }
+        Some("console") => answer(tools.console(argument("command"))),
+        Some("files") => answer(tools.files()),
+        Some("read_file") => answer(tools.read_file(argument("name"))),
+        Some("edit_file") => {
+            let (old, new) = (argument("old_text"), argument("new_text"));
+            answer(tools.edit_file(argument("name"), old, new))
         }
         Some("look") => {
             let pictures: Vec<Value> = tools
@@ -236,6 +264,18 @@ mod tests {
         fn look(&self) -> Vec<Vec<u8>> {
             vec![b"ab".to_vec()]
         }
+
+        fn files(&self) -> Result<String, String> {
+            Ok("m_ext".into())
+        }
+
+        fn read_file(&self, name: &str) -> Result<String, String> {
+            Ok(format!("text of {name}"))
+        }
+
+        fn edit_file(&self, name: &str, old: &str, new: &str) -> Result<String, String> {
+            Ok(format!("{name}: {old} to {new}"))
+        }
     }
 
     fn post(url: &str, token: &str, body: &str) -> String {
@@ -272,6 +312,12 @@ mod tests {
         );
         let refused = post(&server.url, "secret", &call("quit"));
         assert!(refused.contains(r#""isError":true"#), "{refused}");
+        let edit = post(
+            &server.url,
+            "secret",
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"edit_file","arguments":{"name":"m_ext","old_text":"a;\"b","new_text":"c\n// d"}}}"#,
+        );
+        assert!(edit.contains(r#"m_ext: a;\"b to c\n// d"#), "{edit}");
         let wrong = post(&server.url, "guess", &call("echo hi"));
         assert!(
             wrong.starts_with("HTTP/1.1 401") && !wrong.contains("ran"),

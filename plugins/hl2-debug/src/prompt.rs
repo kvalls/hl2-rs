@@ -1,6 +1,6 @@
 //! `prompt <text>`: an installed command line agent carries out one request with console
 //! commands. This is the portable part: the commands, who may start one, what the agent may not
-//! run, how each agent is started ([`launch`]) and the protocol its one tool speaks ([`mcp`]).
+//! run, how each agent is started ([`launch`]) and the protocol its tools speak ([`mcp`]).
 //! `crate::bevy::prompt` runs it in the game.
 use crate::commands::{Host, Request};
 use hl2_ui::console::commands::{Spec, command};
@@ -141,7 +141,12 @@ pub fn typed(line: &str) -> Option<&str> {
 
 /// Asks the host to carry `text` out, or says why not.
 pub(crate) fn start(console: &mut Console, text: &str) -> Option<Effect> {
-    let token = if !console.from_player() {
+    let player = console.from_player();
+    if player {
+        // Shown as chat is; the console keeps the line for this run only.
+        console.say_local(text);
+    }
+    let token = if !player {
         "#HL2RS_Prompt_Local"
     } else if agent(console) == Agent::None {
         "#HL2RS_Prompt_Setup"
