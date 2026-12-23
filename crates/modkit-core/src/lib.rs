@@ -663,7 +663,10 @@ pub fn trace_brushes(
             let b = n.dot(end) - distance;
             start_inside &= a < -0.015625;
             end_inside &= b < -0.015625;
-            if a > 0. && b >= a {
+            if a > 0. && b > 0. {
+                // Retail (engine.dll's box and plane clips alike): a sweep that stays in
+                // front of a face misses the brush, however close it ends. Only one that
+                // enters it stops, the epsilon short.
                 reject = true;
                 break;
             }

@@ -533,6 +533,7 @@ fn clip_velocity(incoming: Vec3, normal: Vec3) -> Vec3 {
 mod tests {
     use super::*;
     use crate::{Brush, Plane};
+    use std::f32::consts::FRAC_PI_2;
     #[test]
     fn landing_reports_fall_speed_and_dead_players_take_no_input() {
         let world = floor();
@@ -607,6 +608,56 @@ mod tests {
                     distance: -min.z,
                 },
             ],
+        }
+    }
+    /// A floor and a flat wall of four brushes side by side that faces `normal` (a unit
+    /// vector); the player's side starts at the origin.
+    fn slanted_wall(normal: Vec3) -> World {
+        let along = Vec3::Z.cross(normal);
+        let piece = |n: i32| Brush {
+            contents: 1,
+            planes: [
+                (normal, 0.),
+                (-normal, 32.),
+                (along, (n + 1) as f32 * 64.),
+                (-along, -(n as f32) * 64.),
+                (Vec3::Z, 128.),
+                (-Vec3::Z, 0.),
+            ]
+            .map(|(normal, distance)| Plane { normal, distance })
+            .to_vec(),
+        };
+        let floor = solid_box(Vec3::new(-999., -999., -8.), Vec3::new(999., 999., 0.));
+        World {
+            brushes: (-2..2).map(piece).chain([floor]).collect(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn a_player_slides_along_a_slanted_wall_without_stopping() {
+        // The frame of d1_trainstation_01's turnstile: the move along the wall is parallel to
+        // it but for rounding, and used to count as a hit at fraction 0.
+        let normal = Vec3::new(0.857_493, -0.514_495_8, 0.);
+        let w = slanted_wall(normal);
+        for shift in 0..40 {
+            let from = normal * 27. - Vec3::Z.cross(normal) * 60. + Vec3::Y * shift as f32 * 0.137;
+            let mut p = Player::new(from + Vec3::Z * 64.03125);
+            let input = Input {
+                forward: 1.,
+                yaw: FRAC_PI_2,
+                slow: true,
+                ..Input::default()
+            };
+            for n in 0..60 {
+                let before = p.feet.y;
+                p.step(input, &w, TICK);
+                let speed = (p.feet.y - before) / TICK;
+                assert!(
+                    n < 20 || speed > 90.,
+                    "{speed} at {} ({shift}, {n})",
+                    p.feet
+                );
+            }
         }
     }
     #[test]

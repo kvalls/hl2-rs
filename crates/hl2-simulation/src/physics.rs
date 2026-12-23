@@ -16,6 +16,7 @@ mod physbox;
 #[path = "player_convex.rs"]
 mod player_convex;
 mod rays;
+mod round_sweep;
 mod shadow_push;
 mod solids;
 pub use collisions::{impact_order, PhysicsCollision};
@@ -2895,21 +2896,12 @@ impl CollisionWorld for Physics {
         if stationary || result.all_solid {
             return result;
         }
-        let options = ShapeCastOptions {
-            max_time_of_impact: 1.,
-            target_distance: 0.03125 * SCALE,
-            stop_at_penetration: false,
-            compute_impact_geometry_on_penetration: true,
-        };
-        if let Some((_, hit)) =
-            self.queries(filter)
-                .cast_shape(&position, vector(delta), &shape, options)
+        if let Some((fraction, normal)) =
+            self.sweep_round(&position, &shape, delta, &player_contents_filter)
         {
-            let n = hit.normal1;
-            let fraction = hit.time_of_impact.clamp(0., 1.);
             if fraction < result.fraction {
                 result.fraction = fraction;
-                result.normal = Vec3::new(n.x, n.y, n.z);
+                result.normal = normal;
             }
         }
         result
