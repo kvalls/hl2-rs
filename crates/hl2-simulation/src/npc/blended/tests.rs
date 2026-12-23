@@ -113,6 +113,26 @@ fn an_arrival_distance_slows_to_a_walk_there() {
 }
 
 #[test]
+fn a_walk_slows_for_its_goal_from_its_braking_distance_on() {
+    // 50 u/s against 100 u/s/s: 12.5 units.
+    for (x, slowing) in [(100., false), (187., false), (188., true), (199., true)] {
+        let plan = Plan {
+            feet: Vec3::X * x,
+            heading: Vec2::X,
+            speed: 50.,
+            waypoints: &[Vec3::new(200., 0., 0.)],
+            ideal: 50.,
+            share: 1.,
+            accel: 100.,
+            arrival_distance: 0.,
+            body: 0.,
+            arrival: None,
+        };
+        assert_eq!(step(&plan, 0.015).slowing, slowing, "at {x}");
+    }
+}
+
+#[test]
 fn the_time_left_is_what_the_walk_then_takes() {
     let corner = [
         Vec3::ZERO,

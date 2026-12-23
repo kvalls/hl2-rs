@@ -2,6 +2,7 @@
 //! npc_playercompanion.cpp Touch and PredictPlayerPush): COND_PLAYER_PUSHING, on which they step
 //! out of the way.
 use super::{humanoid, AiClass, AiRuntime, Disposition, PlayerState};
+use crate::ai::{conditions::COND_PLAYER_PUSHING, schedule::AiNpc};
 use crate::entities::Scene;
 use glam::Vec3;
 use modkit_core::World;
@@ -107,6 +108,15 @@ fn behind(player: &PlayerState, feet: Vec3, other: Vec3) -> bool {
         && to.length() < WIDTH * 5. + 0.1
         && to.dot(away) > 0.
         && to.perp_dot(away).abs() < WIDTH + 0.1
+}
+
+/// A think takes a push. One that already steps aside and brakes for its spot starts over from
+/// where it is (CNPC_PlayerCompanion::GatherConditions).
+pub(super) fn hear(npc: &mut AiNpc, slowing: bool) {
+    npc.conditions.set(COND_PLAYER_PUSHING);
+    if slowing && npc.schedule.as_deref() == Some("SCHED_MOVE_AWAY") {
+        npc.schedule = None;
+    }
 }
 
 impl AiRuntime {
@@ -241,6 +251,21 @@ mod tests {
         assert!(!behind(&player, Vec3::ZERO, Vec3::new(60., 30., 0.)));
         assert!(!behind(&player, Vec3::ZERO, Vec3::new(-60., 0., 0.)));
         assert!(!behind(&player, Vec3::ZERO, Vec3::new(60., 0., 40.)));
+    }
+
+    #[test]
+    fn a_push_while_it_brakes_makes_it_step_aside_anew() {
+        for (schedule, slowing, kept) in [
+            ("SCHED_MOVE_AWAY", false, true),
+            ("SCHED_MOVE_AWAY", true, false),
+            ("SCHED_IDLE_WALK", true, true),
+        ] {
+            let mut npc = AiNpc::new(0);
+            npc.schedule = Some(schedule.into());
+            hear(&mut npc, slowing);
+            assert!(npc.conditions.has(COND_PLAYER_PUSHING));
+            assert_eq!(npc.schedule.is_some(), kept, "{schedule} {slowing}");
+        }
     }
 
     /// Two rebels in a row at 0 and 60, the first with these spawnflags: who minds the player.

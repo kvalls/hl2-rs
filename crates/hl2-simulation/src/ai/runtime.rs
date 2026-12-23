@@ -13,10 +13,9 @@ use super::conditions::{
     clear_range_complaints, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1,
     COND_ENEMY_DEAD, COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL,
     COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOST_ENEMY, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY,
-    COND_NONE, COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO,
-    COND_PLAYER_PUSHING, COND_PROVOKED, COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE,
-    COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK, COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS,
-    COND_WEAPON_SIGHT_OCCLUDED,
+    COND_NONE, COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_PROVOKED,
+    COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
+    COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS, COND_WEAPON_SIGHT_OCCLUDED,
 };
 use super::headcrab::{self, Headcrab};
 use super::host::{yaw_of, PhysicsSight, SceneMotor};
@@ -1264,7 +1263,7 @@ impl AiRuntime {
             actor.npc.conditions.set(COND_PROVOKED);
         }
         if pushed {
-            actor.npc.conditions.set(COND_PLAYER_PUSHING);
+            push::hear(&mut actor.npc, controller.slows_for_goal(id));
         }
         // CheckAmmo: an empty clip (NPCs have unlimited reserve ammunition), and
         // CAI_BaseHumanoid::CheckAmmo's low clip (below a quarter of the clip plus one).

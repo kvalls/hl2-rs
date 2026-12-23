@@ -78,6 +78,8 @@ pub(super) struct Motor {
     pub(super) heading: Vec2,
     /// Seconds the rest of the walk takes (GetTimeToNavGoal).
     pub(super) time_left: Option<f32>,
+    /// It brakes for the goal, and does until the walk ends (IsDeceleratingToGoal).
+    slowing: bool,
     /// Where this tick turns the body, when that is not along the path (`turns`).
     pub(super) facing: Option<f32>,
     /// Where the walk's path was asked for: without a direction of its own it arrives facing
@@ -113,6 +115,8 @@ pub(super) struct Step {
     pub speed: f32,
     /// The seconds the whole rest of the walk takes.
     pub left: f32,
+    /// Stopping at the goal takes more than the usual braking from here on.
+    pub slowing: bool,
     pub facing: Option<f32>,
 }
 
@@ -166,7 +170,17 @@ pub(super) fn starting(
     });
     Motor {
         asked_at: feet.truncate(),
+        slowing: false,
         ..motor.unwrap_or_default()
+    }
+}
+
+impl super::Controller {
+    /// Whether this actor's walk brakes for its goal.
+    pub fn slows_for_goal(&self, entity: usize) -> bool {
+        self.goals
+            .iter()
+            .any(|(key, goal)| key.actor == entity && goal.state.is_moving() && goal.motor.slowing)
     }
 }
 
@@ -228,6 +242,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     let step = step(&plan, dt);
     goal.motor.speed = step.speed;
     goal.motor.time_left = Some(step.left);
+    goal.motor.slowing |= step.slowing;
     goal.motor.facing = step.facing;
     Ok(full * (step.distance / (forward * dt)).clamp(0., ratio.max(1.)))
 }
@@ -242,9 +257,11 @@ pub(super) fn step(plan: &Plan, dt: f32) -> Step {
             distance: ideal * dt,
             speed: ideal,
             left: total / ideal,
+            slowing: false,
             facing: None,
         };
     }
+    let slowing = plan.speed.powi(2) > 2. * plan.accel * total;
     if plan.arrival_distance > 0. {
         insert_slowdown(&mut nodes, total - plan.arrival_distance);
     }
@@ -260,6 +277,7 @@ pub(super) fn step(plan: &Plan, dt: f32) -> Step {
         distance,
         speed,
         left,
+        slowing,
         facing,
     }
 }
