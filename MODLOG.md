@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 — Follow goals apply on the running map
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — `ai_goal_follow` / `ai_goal_lead` added, changed or removed by a map file swap in
+  live; a goal made after the start is activated; `ent_create` makes them.
+- Why — Owner: adding a follow goal loaded the map again (the swap did not take its class).
+- Tested how — Unit tests of the goal (simulation), the parser and the world swap.
+- Still broken or not tested — Other goal and logic classes still load the map again. Full
+  validation and replays.
+
 ## 2026-12-23 — Map files change the map's own entities
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

@@ -172,7 +172,8 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 - `say_context [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
 - A map file's `entities` list (at its top or in a style) removes, moves or changes the
   installed map's own entities by Hammer ID (`map_dump` shows them), keeping names and outputs,
-  and adds new ones by class.
+  and adds new ones by class. Follow and lead goals (`ai_goal_follow`, `ai_goal_lead`) take
+  hold and let go on the running map; `ent_create` makes one for this run only.
   A character or point entity that changes on a running map loads the map again where you
   stand; `map_ext clear` brings the originals back.
 - `chat_mode <0|1|2|3>` selects no prefix, `say `, `say_context ` or `prompt `. Erase the prefix to enter a command.

@@ -49,6 +49,17 @@ impl Scene {
         self.fog.follow(world, id, before);
     }
 
+    /// CAI_GoalEntity::Activate of a StartActive follow or lead goal that came after the start,
+    /// which the AI's own pass over the map's goals has been past.
+    fn activate_late_goal(&mut self, world: &World, id: usize) {
+        let goal = &world.entities[id];
+        let starts = goal.get("StartActive").is_some_and(|v| v.trim() == "1");
+        if starts && matches!(goal.class(), "ai_goal_follow" | "ai_goal_lead") {
+            self.ai_inputs
+                .push((id, "activate".into(), String::new(), usize::MAX));
+        }
+    }
+
     /// After `removed` entities went and `added` ones were spawned (`spawn_entity`), gives the
     /// new ones what the map's start gives its own: parents, lights and ladders. A
     /// child of a parent that stayed takes its place on it as it stands now (an open window).
@@ -63,6 +74,7 @@ impl Scene {
             self.setup_parent_for(world, id);
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
+            self.activate_late_goal(world, id);
         }
         super::inputs::follow_lights(self, world, (removed, added));
         let ladder = |id: &usize| {

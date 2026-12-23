@@ -1,6 +1,8 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
-use super::entities::{Added, Lineup, line_up, live_brush_class, live_class, refused};
+use super::entities::{
+    Added, Lineup, line_up, live_brush_class, live_class, live_goal_class, refused,
+};
 use super::outdoors::{self, Outdoors};
 use super::triangles::Triangles;
 use crate::assets::{
@@ -261,6 +263,9 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
             own.changed.push(id);
             continue;
         }
+        if follow_goal(&mut own, id, (before, after)) {
+            continue;
+        }
         // It removes itself as it spawns (Source SDK `game/server/subs.cpp`, `CNullEntity`).
         let whole = match (before.class(), after.class()) {
             (_, "info_null") => {
@@ -289,6 +294,23 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
     }
     own.repainted = repainted(old, new)?;
     Ok(own)
+}
+
+/// A goal of the map that changes, goes or comes back is taken off and made anew; `false` for
+/// anything else.
+fn follow_goal(own: &mut OwnChanges, id: usize, (before, after): (&Entity, &Entity)) -> bool {
+    let (was, is) = (before.class(), after.class());
+    let goal = |class: &str| live_goal_class(class) || class == "info_null";
+    if !goal(was) || !goal(is) || was == is && is == "info_null" {
+        return false;
+    }
+    if was != "info_null" {
+        own.emptied.push(id);
+    }
+    if is != "info_null" {
+        own.returning.push(id);
+    }
+    true
 }
 
 /// The map's own brush models that `new` shows with other materials; refuses another shape.

@@ -51,6 +51,26 @@ fn step(r: &mut Rig, x: f32) -> Option<Directive> {
     r.ai.actors[&0].class.humanoid()?.follow.as_ref()?.authored
 }
 
+/// A goal made on the running map (an extension's swap, `ent_create`) takes hold at once, and
+/// lets go when it is taken off.
+#[test]
+fn a_follow_goal_added_after_the_start_is_followed_until_it_goes() {
+    let mut r = npc_rig("npc_barney", &[("targetname", "guide")]);
+    assert!(step(&mut r, 260.).is_none());
+    let goal = entity(&[
+        ("classname", "ai_goal_follow"),
+        ("actor", "guide"),
+        ("goal", "!player"),
+        ("startactive", "1"),
+    ]);
+    let id = r.scene.spawn_entity(&mut r.world, goal);
+    r.scene.follow_map_entities(&r.world, &[], &[id]);
+    let route = step(&mut r, 260.).unwrap();
+    assert_eq!((route.phase, route.target.x), ("follow", 260.));
+    r.scene.remove_now(id);
+    assert!(step(&mut r, 260.).is_none());
+}
+
 #[test]
 fn wildcard_follow_tracks_player_without_joining_squad_and_deactivates() {
     let mut r = setup("0");

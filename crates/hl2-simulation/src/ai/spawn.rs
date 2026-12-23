@@ -560,8 +560,10 @@ pub enum Command {
     /// relative to models/.
     SpawnProp(String),
     SpawnPickup(String, Vec<(String, String)>),
+    /// An entity with no model or body: its class and keys.
     SpawnPoint {
         classname: String,
+        keys: Vec<(String, String)>,
     },
 }
 /// The ent_create classes that are CPhysicsProp (they need a `model` keyvalue).
@@ -660,8 +662,17 @@ fn entity_create(args: &[&str]) -> Result<Option<Command>, String> {
             .collect();
         return Ok(Some(Command::SpawnPickup(class, properties)));
     }
-    if class == "player_weaponstrip" {
-        return Ok(Some(Command::SpawnPoint { classname: class }));
+    if matches!(
+        class.as_str(),
+        "player_weaponstrip" | "ai_goal_follow" | "ai_goal_lead"
+    ) {
+        let keys = pairs
+            .into_iter()
+            .map(|(key, value)| (key, value.to_owned()));
+        return Ok(Some(Command::SpawnPoint {
+            classname: class,
+            keys: keys.collect(),
+        }));
     }
     if class.starts_with("npc_") && spawn_class(&class).0 == class {
         // ent_create does not read npc_create_equipment; the weapon comes from
@@ -683,7 +694,7 @@ fn entity_create(args: &[&str]) -> Result<Option<Command>, String> {
         })));
     }
     Err(format!(
-        "ent_create: runtime creation of {class} is not implemented (NPCs, loose pickups and physics props only)"
+        "ent_create: runtime creation of {class} is not implemented (NPCs, loose pickups, physics props and follow goals only)"
     ))
 }
 
@@ -1093,6 +1104,21 @@ mod tests {
             console.parse("ent_create player_weaponstrip"),
             Ok(Some(Command::SpawnPoint {
                 classname: "player_weaponstrip".into(),
+                keys: Vec::new(),
+            }))
+        );
+        let goal =
+            console.parse("ent_create ai_goal_follow actor barney goal !player StartActive 1");
+        let keys = [
+            ("actor", "barney"),
+            ("goal", "!player"),
+            ("startactive", "1"),
+        ];
+        assert_eq!(
+            goal,
+            Ok(Some(Command::SpawnPoint {
+                classname: "ai_goal_follow".into(),
+                keys: keys.map(|(k, v)| (k.into(), v.into())).to_vec(),
             }))
         );
     }

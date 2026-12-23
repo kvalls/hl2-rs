@@ -376,7 +376,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     command(
         "ent_create",
-        "ent_create <class> [key value ...]: create an entity at the crosshair; NPC classes and prop_physics with a model only (cheat)",
+        "ent_create <class> [key value ...]: create an entity at the crosshair; NPC classes, prop_physics with a model and follow goals (cheat)",
         &[Arg::Free, Arg::Free],
         cheats::create,
     ),

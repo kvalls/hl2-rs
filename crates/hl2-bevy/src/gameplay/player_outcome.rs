@@ -153,14 +153,17 @@ impl Gameplay {
     /// Creates a non-NPC, non-model point entity at runtime (`ent_create player_weaponstrip`).
     pub fn spawn_point_entity(
         &mut self,
-        classname: &str,
+        (classname, keys): (&str, Vec<(String, String)>),
         physics: &mut hl2_simulation::physics::Physics,
     ) -> String {
-        let entity = modkit_core::Entity {
-            properties: vec![("classname".into(), classname.to_owned())],
-        };
+        let mut properties = vec![("classname".into(), classname.to_owned())];
+        properties.extend(keys);
+        let entity = modkit_core::Entity { properties };
         match self.insert_entity(entity, None, physics) {
-            Ok(id) => format!("Created {classname} (entity {id})"),
+            Ok(id) => {
+                self.scene.follow_map_entities(&self.world, &[], &[id]);
+                format!("Created {classname} (entity {id})")
+            }
             Err(error) => error,
         }
     }

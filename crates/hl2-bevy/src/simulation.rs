@@ -421,9 +421,9 @@ impl Simulation {
                     ui.source.log(error);
                 }
             }
-            Ok(Some(hl2_simulation::ai::spawn::Command::SpawnPoint { classname })) => {
+            Ok(Some(hl2_simulation::ai::spawn::Command::SpawnPoint { classname, keys })) => {
                 ui.source
-                    .log(game.spawn_point_entity(&classname, &mut self.physics));
+                    .log(game.spawn_point_entity((&classname, keys), &mut self.physics));
             }
             Ok(None) => {}
             Err(e) => ui.source.log(e),

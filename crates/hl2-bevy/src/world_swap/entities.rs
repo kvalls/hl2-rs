@@ -6,6 +6,8 @@ use std::collections::HashMap;
 /// What the live map can make of an entity without a load, as `start_logic` and the host's
 /// install make more of other classes (sounds, sprites, ropes, NPC templates).
 const LIVE: &[&str] = &[
+    "ai_goal_follow",
+    "ai_goal_lead",
     "env_fog_controller",
     "env_sun",
     "func_breakable",
@@ -99,6 +101,11 @@ pub(crate) fn line_up(before: &[Added], after: &[Added], lost: &[usize]) -> Line
 pub(super) fn live_brush_class(class: &str) -> bool {
     let class = class.to_ascii_lowercase();
     class.starts_with("func_") && LIVE.contains(&class.as_str())
+}
+
+/// A goal that `follow_map_entities` starts and that lets go when its entity goes.
+pub(super) fn live_goal_class(class: &str) -> bool {
+    matches!(class, "ai_goal_follow" | "ai_goal_lead")
 }
 
 pub(super) fn live_class(entity: &Added) -> bool {
