@@ -31,6 +31,24 @@ import bevy_pbr::render::clustered_forward;
 @group(constants::MATERIAL_BIND_GROUP) @binding(21) var<storage, read> material_rows: array<vec4<f32>>;
 // Model lighting rows (material_slots::lighting, 31 rows per slot).
 @group(constants::MATERIAL_BIND_GROUP) @binding(22) var<storage, read> light_rows: array<vec4<f32>>;
+// Dynamic lights on the world (material_slots), after the 1024 model lighting slots.
+const DLIGHT_ROW: u32 = 31744u;
+fn dlight_count() -> u32 { return u32(light_rows[DLIGHT_ROW].x); }
+// What light `i` adds at `p` to a surface with face normal `n`, and the direction to it. Retail
+// lights a surface up to 15 units behind it, with min(2, (1 - d²/r²) * minlight * r²/d²).
+struct Dlight { color: vec3<f32>, to: vec3<f32> }
+fn dlight(i: u32, p: vec3<f32>, n: vec3<f32>) -> Dlight {
+    let at = light_rows[DLIGHT_ROW + 1u + 2u * i];
+    let color = light_rows[DLIGHT_ROW + 2u + 2u * i];
+    let to = at.xyz - p;
+    let square = dot(to, to);
+    let reach = at.w * at.w;
+    var f = 0.0;
+    if square < reach && dot(to, n) >= -15.0 {
+        f = min((1.0 - square / reach) * select(1.0, color.w * reach / square, square > 0.0), 2.0);
+    }
+    return Dlight(color.rgb * f, to * inverseSqrt(max(square, 1e-6)));
+}
 // $phongexponenttexture (red exponent, green albedo-tint mask); white when absent.
 @group(constants::MATERIAL_BIND_GROUP) @binding(23) var phong_exponent_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(24) var phong_exponent_sampler: sampler;
@@ -123,9 +141,23 @@ fn rnm_baked_light(mesh: VertexOutput, normal_layer: f32) -> vec3<f32> {
     if normal_layer >= 0.0 {
         raw = mix(raw, textureSample(bump2_texture, envmap_mask_sampler, mesh.uv).rgb, normal_layer);
     }
-    let l0 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 0).rgb;
-    let l1 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 1).rgb;
-    let l2 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 2).rgb;
+    var l0 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 0).rgb;
+    var l1 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 1).rgb;
+    var l2 = textureSample(lightmap_bump_texture, lightmap_sampler, mesh.uv_b, 2).rgb;
+    let lights = dlight_count();
+    if lights > 0u {
+        let n = normalize(mesh.world_normal);
+        let b0 = bump_normal(mesh, n, BUMP_BASIS_0);
+        let b1 = bump_normal(mesh, n, BUMP_BASIS_1);
+        let b2 = bump_normal(mesh, n, BUMP_BASIS_2);
+        for (var i = 0u; i < lights; i++) {
+            let light = dlight(i, mesh.world_position.xyz, n);
+            let along = light.color / max(dot(light.to, n), 0.001);
+            l0 += along * max(dot(light.to, b0), 0.0);
+            l1 += along * max(dot(light.to, b1), 0.0);
+            l2 += along * max(dot(light.to, b2), 0.0);
+        }
+    }
     if material.aux_params.z > 1.5 {
         let w = clamp(raw, vec3(0.0), vec3(1.0));
         return l0 * w.x + l1 * w.y + l2 * w.z;
@@ -738,6 +770,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
                 }
                 @if(!SOURCE_BUMP_LIGHTMAP) {
                     baked = textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb;
+                    let n = normalize(mesh.world_normal);
+                    for (var i = 0u; i < dlight_count(); i++) {
+                        baked += dlight(i, mesh.world_position.xyz, n).color;
+                    }
                 }
             }
         }

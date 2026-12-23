@@ -373,6 +373,8 @@ mod shader_layout {
         ));
         assert!(shader.contains("@binding(22) var<storage, read> light_rows: array<vec4<f32>>;"));
         assert!(shader.contains(&format!("light_rows[u32(slot) * {}u + i]", super::ROWS)));
+        let dlights = format!("const DLIGHT_ROW: u32 = {}u;", super::SLOTS * super::ROWS);
+        assert!(shader.contains(&dlights));
         assert!(shader.contains("mesh_functions::get_tag(instance_index)"));
     }
 }

@@ -9,6 +9,7 @@
 //! restarts with each map, as the SDK's `curtime` does.
 //! Model lighting ([`lighting`]) shares the buffer: one slot per lit entity, after the material slots.
 use crate::shader_rows::ShaderRows;
+use hl2_simulation::dynamic_lights::WorldDlight;
 mod lighting;
 use crate::rendering::SourceMaterial;
 use bevy::{
@@ -30,7 +31,13 @@ const ROWS: usize = 4;
 /// The scene clock's row, after every slot's.
 const CLOCK_ROW: usize = SLOTS * ROWS;
 const MATERIAL_TOTAL_ROWS: usize = CLOCK_ROW + 1;
-const LIGHT_TOTAL_ROWS: usize = lighting::SLOTS * lighting::ROWS;
+/// The dynamic lights on the world, after every lighting slot (`source.wesl`): a row with their
+/// count, then two rows each: origin and radius, colour and the map's minlight.
+const DLIGHT_ROW: usize = lighting::SLOTS * lighting::ROWS;
+/// Retail's MAX_DLIGHTS.
+const DLIGHTS: usize = 32;
+const DLIGHT_ROWS: usize = 1 + 2 * DLIGHTS;
+const LIGHT_TOTAL_ROWS: usize = DLIGHT_ROW + DLIGHT_ROWS;
 
 /// What a material takes from its slot (`SourceMaterial::dynamic`: x slot, y tint flag).
 #[derive(Clone, Copy, PartialEq)]
@@ -148,6 +155,20 @@ impl MaterialSlots {
             mark_dirty(&mut self.light_dirty, start, start + rows.len());
         }
     }
+    fn set_world_dlights(&mut self, lights: impl Iterator<Item = WorldDlight>, minlight: f32) {
+        let mut rows = [Vec4::ZERO; DLIGHT_ROWS];
+        let mut count = 0;
+        for light in lights.take(DLIGHTS) {
+            let at = crate::source_to_bevy(Vec3::from_array(light.origin.to_array()));
+            let color = Vec3::from_array(light.color.to_array());
+            rows[1 + 2 * count] = at.extend(light.radius);
+            rows[2 + 2 * count] = color.extend(minlight);
+            count += 1;
+        }
+        rows[0].x = count as f32;
+        // Rows past the count are not read.
+        self.set_light_rows(DLIGHT_ROW, &rows[..1 + 2 * count]);
+    }
     fn assign(
         &mut self,
         materials: &mut Assets<SourceMaterial>,
@@ -181,6 +202,7 @@ pub fn plugin(app: &mut bevy::app::App) {
     use bevy::prelude::{IntoScheduleConfigs, PostUpdate, Startup, TransformSystems};
     app.init_resource::<MaterialSlots>()
         .add_systems(Startup, install)
+        .add_systems(PostUpdate, present_world_dlights.before(upload))
         .add_systems(
             PostUpdate,
             upload
@@ -190,6 +212,19 @@ pub fn plugin(app: &mut bevy::app::App) {
                 .after(crate::rendering::present_lighting)
                 .before(TransformSystems::Propagate),
         );
+}
+
+/// Gives the shader the dynamic lights that are on.
+fn present_world_dlights(
+    game: Option<bevy::prelude::Res<crate::gameplay::Gameplay>>,
+    mut slots: ResMut<MaterialSlots>,
+) {
+    let Some(game) = game else { return };
+    let lighting = game.world.lighting.as_ref();
+    let Some(minlight) = lighting.map(|l| l.dynamic_minlight) else {
+        return;
+    };
+    slots.set_world_dlights(game.scene.world_dlights(), minlight);
 }
 
 /// Creates the buffers before any material reads them.

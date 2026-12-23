@@ -3,15 +3,18 @@
 //! A light with a cone (`_cone` above 0) lights models only (C_DynamicLight::ClientThink adds
 //! DLIGHT_NO_WORLD_ILLUMINATION), and DynamicLightThink aims a light with a `target` at it
 //! every 0.1 s. Model lighting takes it through the retail dlight conversion
-//! ([`modkit_core::lighting::DynamicLight::spot_light`]). Not modeled: world illumination (a
-//! light without a cone, and the spot's end dlight where a ray along the cone meets the world
-//! within `distance`). Its `style` scales it.
+//! ([`modkit_core::lighting::DynamicLight::spot_light`]). A light without a cone or
+//! DLIGHT_NO_WORLD_ILLUMINATION also lights the world's surfaces ([`WorldDlight`]). Not
+//! modeled: a spot's end dlight, where a ray along the cone meets the world within
+//! `distance`. Its `style` scales it.
 use crate::entities::{named, number};
 use glam::Vec3;
 use modkit_core::lighting::{DynamicCone, DynamicLight, WorldLight};
 use modkit_core::World;
 use std::collections::BTreeMap;
 
+/// DLIGHT_NO_WORLD_ILLUMINATION.
+const NO_WORLD_ILLUMINATION: u32 = 1;
 /// DLIGHT_NO_MODEL_ILLUMINATION.
 const NO_MODEL_ILLUMINATION: u32 = 2;
 /// DynamicLightThink's interval.
@@ -37,6 +40,15 @@ struct Light {
     style: u16,
     target: Option<usize>,
     next_think: Option<f64>,
+}
+
+/// What a light gives the world's surfaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldDlight {
+    pub origin: Vec3,
+    pub radius: f32,
+    /// Linear, `rgb * 2^brightness / 255`, scaled by the light's style.
+    pub color: Vec3,
 }
 
 /// Every `light_dynamic` on the map, by entity id.
@@ -151,6 +163,28 @@ impl DynamicLights {
             .collect()
     }
 
+    /// The lights that are on and light surfaces. A lamp's counterpart of a compiled light
+    /// does not: the lightmaps have it.
+    fn world<'a>(
+        &'a self,
+        origin: impl Fn(usize) -> Option<Vec3> + 'a,
+        scale: impl Fn(u16) -> f32 + 'a,
+    ) -> impl Iterator<Item = WorldDlight> + 'a {
+        let lights = self.lights.iter().filter(|(_, l)| {
+            let surfaces = l.flags & NO_WORLD_ILLUMINATION == 0 && l.cone.outer <= 0.;
+            l.on && surfaces && !l.baked && l.radius > 0.
+        });
+        lights.filter_map(move |(&id, l)| {
+            let exponent = 2f32.powi(i32::from(l.exponent)) / 255.;
+            let style = if l.style == 0 { 1. } else { scale(l.style) };
+            Some(WorldDlight {
+                origin: origin(id)?,
+                radius: l.radius,
+                color: Vec3::from_array(l.color.map(f32::from)) * exponent * style,
+            })
+        })
+    }
+
     fn collect_lights<'a>(
         &'a self,
         origin: impl Fn(usize) -> Option<Vec3> + 'a,
@@ -195,6 +229,13 @@ impl crate::entities::Scene {
             .think(self.time, |id| live_origin(states, id));
     }
 
+    /// The dynamic lights on the world's surfaces.
+    pub fn world_dlights(&self) -> impl Iterator<Item = WorldDlight> + '_ {
+        let origin = |id| live_origin(&self.states, id);
+        let scale = |style| self.lightstyles.value(style);
+        self.dynamic_lights.world(origin, scale)
+    }
+
     /// Append ordinary lights before those already in baked samples.
     /// Returns the length of the prefix to use with those samples.
     pub fn append_model_lights(&self, lights: &mut Vec<WorldLight>, floor: f32) -> usize {
@@ -213,6 +254,40 @@ impl crate::entities::Scene {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_lights_without_a_cone_that_may_light_surfaces_do() {
+        let light = |extra: &[(&str, &str)]| {
+            let mut keys = vec![
+                ("classname", "light_dynamic"),
+                ("_light", "255 0 0 255"),
+                ("brightness", "1"),
+                ("distance", "100"),
+            ];
+            keys.extend(extra);
+            modkit_core::Entity {
+                properties: (keys.iter())
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            }
+        };
+        let world = modkit_core::World {
+            entities: vec![
+                light(&[]),
+                light(&[("_cone", "45")]),
+                light(&[("spawnflags", "1")]),
+                light(&[("_baked", "1")]),
+            ],
+            ..Default::default()
+        };
+        let mut lights = super::DynamicLights::default();
+        lights.spawn(&world, 0.);
+        let on: Vec<_> = lights.world(|_| Some(glam::Vec3::ZERO), |_| 1.).collect();
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].color, glam::Vec3::new(2., 0., 0.));
+        lights.input(0, "turnoff");
+        assert_eq!(lights.world(|_| Some(glam::Vec3::ZERO), |_| 1.).count(), 0);
+    }
+
     use super::*;
     use modkit_core::lighting::EmitType;
     use modkit_core::Entity;

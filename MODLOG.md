@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-24 - light_dynamic lights the world's surfaces
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: a `light_dynamic` that is on, has no cone, may light surfaces (spawnflags 1 unset) and
+  is not a lamp's counterpart of a compiled light now lights lightmapped surfaces, bumped ones
+  along the three bump directions, up to 32 at once. Falloff
+  `min(2, (1 - d²/r²) * minlight * r²/d²)` with the map's minlight floor, up to 15 units behind a
+  surface, no shadows. The lights go to the shader in rows after the model lighting slots.
+- Why: owner report: lamps added live lit props but left the floor black.
+- Tested how: unit tests; a hidden game on `d1_trainstation_02`, the corridor front from
+  (-3408, -784, 192): floor and walls lit with the two fill lamps on, black with them off.
+- Frame time (M1 Pro, 1920x1080, that view, another copy of the game running): 25.2 ms with
+  the two lamps on, 28.8 ms off, two runs each. The spread is larger than the lights' cost, so
+  this shows no visible cost, not a number for it; GPU pass time **not tested**.
+- Still broken or not tested: a matched retail view (**not tested**); a cone light's spot where
+  its beam meets the world, muzzle flashes and explosions on walls, and water are not lit; Windows.
+
 ## 2026-12-24 - Timers, scripts, goals, hints and NPC makers apply live
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
