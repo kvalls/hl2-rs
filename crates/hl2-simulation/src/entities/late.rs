@@ -60,6 +60,14 @@ impl Scene {
         }
     }
 
+    /// A logic_auto that comes to the running map fires its OnMapSpawn then: OnNewGame is
+    /// for a new game, and until the map's own think it goes with the others.
+    fn map_spawn_late_auto(&mut self, world: &World, id: usize) {
+        if world.entities[id].class() == "logic_auto" && !self.logic_autos_pending() {
+            self.fire(id, "OnMapSpawn", usize::MAX);
+        }
+    }
+
     /// After `removed` entities went and `added` ones were spawned (`spawn_entity`), gives the
     /// new ones what the map's start gives its own: parents, lights and ladders. A
     /// child of a parent that stayed takes its place on it as it stands now (an open window).
@@ -79,6 +87,7 @@ impl Scene {
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
             self.activate_late_goal(world, id);
+            self.map_spawn_late_auto(world, id);
         }
         super::inputs::follow_lights(self, world, (removed, added));
         self.spotlights.retrace();
@@ -230,5 +239,28 @@ mod tests {
         scene.send_named("lamp", "TurnOn", "", 0.);
         scene.deliver_now(&world, next, "TurnOff", "");
         assert_eq!(values(&scene), [0., 1., 1.]);
+    }
+
+    #[test]
+    fn a_logic_auto_added_to_a_running_map_fires_on_map_spawn_alone() {
+        use crate::entities::IoTrace;
+        use modkit_core::{Entity, World};
+        let mut world = World::default();
+        let mut scene = Scene::new(&world);
+        scene.io_trace = Some(IoTrace::default());
+        let keys = [
+            ("classname", "logic_auto"),
+            ("OnMapSpawn", "relay,Trigger,,0,-1"),
+            ("OnNewGame", "relay,Enable,,0,-1"),
+        ];
+        let auto = Entity {
+            properties: keys.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
+        };
+        // Past the think of the map's own.
+        scene.think_logic_autos_now(&world);
+        let id = scene.spawn_entity(&mut world, auto);
+        scene.follow_map_entities(&world, &[], &[id]);
+        let lines = scene.io_trace.as_mut().unwrap().take_lines(&world);
+        assert_eq!(lines, ["(0.00) output: (logic_auto,) -> (relay,Trigger)()"]);
     }
 }

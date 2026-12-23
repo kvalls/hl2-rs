@@ -23,6 +23,7 @@ const LIVE: &[&str] = &[
     "light",
     "light_dynamic",
     "light_spot",
+    "logic_auto",
     "logic_relay",
     "point_spotlight",
     "prop_door_rotating",
@@ -77,7 +78,9 @@ pub(crate) fn line_up(before: &[Added], after: &[Added], lost: &[usize]) -> Line
     let find = |e: &Added| same.get_mut(&e.content()).and_then(Vec::pop);
     let mut kept: Vec<Option<usize>> = after.iter().map(find).collect();
     for (entity, kept) in after.iter().zip(&mut kept) {
-        if live_class(entity) && kept.is_some_and(|i| lost.contains(&i)) {
+        // A logic_auto that removed itself has had its turn.
+        let again = live_class(entity) && entity.entity.class() != "logic_auto";
+        if again && kept.is_some_and(|i| lost.contains(&i)) {
             *kept = None;
         }
     }
@@ -259,5 +262,9 @@ mod tests {
         assert_eq!(lineup(&[1, 2]).kept, [Some(0), None, Some(2)]);
         assert_eq!(lineup(&[1, 2]).gone, [1]);
         assert_eq!(lineup(&[0]).kept, [None, None, Some(2)]);
+        let auto = [added(&[("classname", "logic_auto")], 0.)];
+        assert_eq!(line_up(&auto, &auto, &[0]).kept, [Some(0)], "fired already");
+        let new = line_up(&[], &auto, &[]);
+        assert_eq!(refused(&auto, &new, &Default::default()), None);
     }
 }

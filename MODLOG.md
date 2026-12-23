@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-23 - A logic_auto added to a map file applies live
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: a world swap makes a new `logic_auto` without loading the map again; it fires
+  `OnMapSpawn` then (not `OnNewGame`). One that stayed, or removed itself, does not fire again.
+- Why: owner request.
+- Tested how: `cargo test` for `hl2-simulation logic_auto` and `hl2-bevy world_swap::entities`;
+  a hidden game: a map file reloaded with one added `logic_auto` said `live: 1 entities added`
+  and its output ran.
+- Still broken or not tested: an edited `logic_auto` counts as new and fires again. `logic_timer`
+  and the other classes outside the live list still load the map again.
+
 ## 2026-12-23 - Citizens sit on added furniture and switch the TV on and off
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
