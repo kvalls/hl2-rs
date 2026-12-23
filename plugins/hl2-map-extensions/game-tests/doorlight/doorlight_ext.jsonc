@@ -1,0 +1,18 @@
+// Two rooms, a lamp in the first and a character in the second, for steps.txt beside this.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "entities": [{ "op": "add", "class": "npc_barney", "origin": [-3160, -848, 65], "angles": [0, 180, 0],
+                 "keys": { "targetname": "guest" } },
+               { "op": "add", "class": "prop_physics", "origin": [-3100, -880, 90],
+                 "keys": { "targetname": "crate", "model": "models/props_junk/wood_crate001a.mdl" } }],
+  "buildings": [{
+    "building_id": "test", "kit": "room.basic",
+    "storeys": [{ "storey_id": "ground", "z": [64, 200], "rooms": [
+      { "room_id": "lit", "min": [-3488, -928], "max": [-3232, -768],
+        "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] },
+        "wall_max_x": { "openings": [{ "opening": "door.hinged", "x": 40, "to": "dark" }] } },
+      { "room_id": "dark", "min": [-3224, -928], "max": [-2968, -768] }
+    ] }]
+  }]
+}

@@ -11,6 +11,7 @@ mod relight;
 mod scene;
 #[cfg(test)]
 mod tests;
+mod volumes;
 
 use doors::{Crossing, Numbers, Open, Solved};
 use glam::{Vec2, Vec3};
@@ -65,6 +66,8 @@ pub(crate) struct Baked {
     old: Vec<relight::Patch>,
     /// Relative to the first entity of this file, like the new texels.
     models: Vec<(usize, ModelAmbient)>,
+    /// The samples of the ambient volumes added since, in their order.
+    volumes: Vec<Vec<(Vec3, ModelAmbient)>>,
     /// The entities of the layers with light through doors.
     passages: Vec<modkit_core::Entity>,
     /// How many pairs of doors let too little light through to see.
@@ -79,6 +82,7 @@ impl Baked {
             layers: vec![Vec::new(); faces],
             old: Vec::new(),
             models: Vec::new(),
+            volumes: Vec::new(),
             passages: Vec::new(),
             faint: 0,
         }
@@ -152,6 +156,10 @@ pub(crate) fn light(
             .iter()
             .map(|(i, cube)| (before.count.1 + i, cube.clone())),
     );
+    let added = world.ambient_volumes.iter_mut().skip(before.volumes);
+    added
+        .zip(&light.volumes)
+        .for_each(|(volume, samples)| volume.samples.clone_from(samples));
     let places: Vec<_> = light.old.iter().map(|p| shelf.place(p.texels)).collect();
     let mut pages = shelf.blank();
     let base = world.lightmaps.len();
@@ -242,6 +250,19 @@ pub(crate) fn hash_lights(world: &World, hasher: &mut impl Hasher) {
 }
 
 /// The light of every texel of `slots`, in their order, and of the map's that changed.
+impl Baked {
+    /// Whether anything baked carries `style`.
+    fn uses(&self, style: u16) -> bool {
+        let rooms = self.volumes.iter().flatten().map(|(_, light)| light);
+        let mut cubes = self.models.iter().map(|(_, light)| light).chain(rooms);
+        let old = self.old.iter().map(relight::Patch::layers);
+        let faces = self.layers.iter().map(Vec::as_slice);
+        let mut faces = faces.chain(old).flatten();
+        cubes.any(|light| light.styles.iter().any(|(own, _)| *own == style))
+            || faces.any(|layer| layer.style == style)
+    }
+}
+
 fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Before) -> Baked {
     let new: Vec<_> = slots
         .iter()
@@ -321,23 +342,23 @@ fn solve(world: &World, models: &dyn ModelShapes, slots: &[Slot], before: &Befor
             light.map(|light| (i, light))
         })
         .collect::<Vec<(usize, ModelAmbient)>>();
-    let used = |style: u16| {
-        let mut props = models.iter().flat_map(|(_, light)| &light.styles);
-        let props = props.any(|(own, _)| *own == style);
-        let old = old.iter().map(relight::Patch::layers);
-        let mut all = layers.iter().map(Vec::as_slice).chain(old).flatten();
-        props || all.any(|layer| layer.style == style)
-    };
-    let passages = numbers.passages(used);
-    let faint = numbers.faint(&solved.faint, used);
-    Baked {
+    let volumes = gather.volumes(
+        &world.ambient_volumes[before.volumes..],
+        (&plain, &solved),
+        &mut numbers,
+    );
+    let mut baked = Baked {
         new: light,
         layers,
         old,
         models,
-        passages,
-        faint,
-    }
+        volumes,
+        passages: Vec::new(),
+        faint: 0,
+    };
+    baked.passages = numbers.passages(|style| baked.uses(style));
+    baked.faint = numbers.faint(&solved.faint, |style| baked.uses(style));
+    baked
 }
 
 /// Runs `work` on every item on all cores; the results keep the items' order.

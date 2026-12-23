@@ -12,11 +12,23 @@ use crate::placed::{entity, span, spawn_model};
 use crate::plan::RoomFixture;
 use glam::Vec3;
 use hl2_map_edit::brush::{self, Sides};
+use modkit_core::world_extension::AmbientVolume;
 use modkit_core::{Entity, World};
+
+/// How far past a room's walls its light samples hold.
+const DOORWAY: f32 = 16.;
 
 /// Places every storey's fixtures; returns how many entities and brushes that made.
 pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut World) -> usize {
     let mut edits = 0;
+    for level in levels {
+        // With the doorways, whose middle is in the wall.
+        world.ambient_volumes.push(AmbientVolume {
+            min: level.inner.min - DOORWAY,
+            max: level.inner.max + DOORWAY,
+            samples: Vec::new(),
+        });
+    }
     let placed = levels
         .iter()
         .flat_map(|level| level.fixtures.iter().map(move |f| (level.inner, f)));

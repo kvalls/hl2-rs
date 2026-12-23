@@ -424,3 +424,32 @@ fn the_maps_own_ground_follows_a_door_and_every_later_change_beside_it() {
         "no second layer of it"
     );
 }
+
+/// A room has samples of its own for what moves in it, which an open door brightens as it does
+/// the walls.
+#[test]
+fn a_rooms_samples_take_the_light_of_an_open_door() {
+    let lamp = json!([{ "fixture": "lamp.ceiling.dome" }]);
+    let world = built(&rooms(&[lamp, json!([])], json!({})));
+    assert_eq!(world.ambient_volumes.len(), 2);
+    let dark = &world.ambient_volumes[1];
+    let middle = (dark.min + dark.max) / 2.;
+    assert!(dark.holds(middle) && !dark.samples.is_empty());
+    let [shut, open] = [false, true].map(|open| {
+        let doors = doors(&world);
+        let through: Vec<&str> = doors.iter().map(String::as_str).filter(|_| open).collect();
+        let value = layer_share(&world, &through, &[]);
+        let light = dark.at(middle, value).expect("samples");
+        light.cube.iter().sum::<Vec3>().element_sum()
+    });
+    assert!(open > shut * 2. + 0.01, "shut {shut}, open {open}");
+}
+
+/// Without a region of their own, characters and props in rooms with no facade would be culled.
+#[test]
+fn rooms_with_no_opening_are_still_seen_into() {
+    let world = built(&rooms(&[json!([]), json!([])], json!({})));
+    let dark = &world.ambient_volumes[1];
+    let middle = (dark.min + dark.max) / 2.;
+    assert!(world.opened.iter().any(|region| region.contains(middle)));
+}

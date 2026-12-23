@@ -170,15 +170,16 @@ fn apply_building(
         })
         .collect();
     edits += crate::building::build(building, (kit, catalog), &facades, leaves, world);
-    // The rooms read the map's leaf data outside the building's first opening.
+    // The rooms read the map's leaf data outside the building's first opening. Rooms with no
+    // opening still keep what stands in them from being culled.
     let anchor = cuts
         .first()
         .and_then(|(c, _)| c.holes.first().map(|h| outside(c, h.rect)));
-    if let (Some(b), Some(anchor)) = (crate::building::bounds(building), anchor) {
+    if let Some(b) = crate::building::bounds(building) {
         world.opened.push(OpenedRegion {
             min: b.min,
             max: b.max,
-            anchor,
+            anchor: anchor.unwrap_or((b.min + b.max) / 2.),
         });
     }
     if let (Some(pose), Some(start)) = (transform, start) {

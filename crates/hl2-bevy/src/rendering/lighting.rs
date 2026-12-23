@@ -460,9 +460,8 @@ fn present_draw_lighting(
     let Some(origin) = resolve_lighting_origin(ctx, lit, illumination) else {
         return;
     };
-    let ambient = lit
-        .entity
-        .and_then(|id| ctx.game.world.model_ambient.get(&id));
+    let room = room_ambient(ctx.game, lit, origin);
+    let ambient = own_ambient(ctx.game, lit).or(room.as_ref());
     let baked = ambient.map(|bake| bake.shown(|s| ctx.game.scene.lightstyles.value(s)));
     let same_baked = std::mem::replace(&mut lit.baked, baked) == baked;
     let lights = ambient.map_or(ctx.elights, |_| &ctx.elights[..ctx.unbaked]);
@@ -601,6 +600,28 @@ fn resolve_lighting_origin(
         }
         None => Some(glam::Vec3::from_array(ctx.sim.eye().to_array())),
     }
+}
+
+/// The light baked for the model itself.
+fn own_ambient<'a>(
+    game: &'a crate::gameplay::Gameplay,
+    lit: &ModelLit,
+) -> Option<&'a modkit_core::world_extension::ModelAmbient> {
+    lit.entity.and_then(|id| game.world.model_ambient.get(&id))
+}
+
+/// The light of the ambient volume a model with none of its own stands in.
+fn room_ambient(
+    game: &crate::gameplay::Gameplay,
+    lit: &ModelLit,
+    origin: glam::Vec3,
+) -> Option<modkit_core::world_extension::ModelAmbient> {
+    if lit.entity.is_none() || own_ambient(game, lit).is_some() {
+        return None;
+    }
+    let mut volumes = game.world.ambient_volumes.iter();
+    let volume = volumes.find(|volume| volume.holds(origin))?;
+    volume.at(origin, |s| game.scene.lightstyles.value(s))
 }
 
 fn compute_draw_uniform(

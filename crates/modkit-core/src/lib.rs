@@ -197,6 +197,9 @@ pub struct World {
     /// Fixed model lighting in linear Source cube order, keyed by entity.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub model_ambient: std::collections::BTreeMap<usize, world_extension::ModelAmbient>,
+    /// Spaces with ambient samples of their own. Empty for a retail map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ambient_volumes: Vec<world_extension::AmbientVolume>,
     /// World-space probe overrides keyed by the BSP static-prop ordinal. Static props
     /// occupy the initial slots of model_instances when the loader batches geometry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

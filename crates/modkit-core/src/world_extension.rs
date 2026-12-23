@@ -33,6 +33,41 @@ impl ModelAmbient {
     }
 }
 
+/// Baked light in a space the map has no ambient samples for, such as a room an extension adds:
+/// models inside are lit by these samples, as a fixed model is by its own, not by the map's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AmbientVolume {
+    pub min: Vec3,
+    pub max: Vec3,
+    pub samples: Vec<(Vec3, ModelAmbient)>,
+}
+
+impl AmbientVolume {
+    pub fn holds(&self, point: Vec3) -> bool {
+        point.cmpge(self.min).all() && point.cmple(self.max).all()
+    }
+
+    /// The light at `point`: its samples with their styles at these values, each weighted by one
+    /// over its distance squared plus one, as the engine blends a leaf's. `None` without samples.
+    pub fn at(&self, point: Vec3, value: impl Fn(u16) -> f32) -> Option<ModelAmbient> {
+        let mut out = ModelAmbient::default();
+        let mut total = 0.;
+        for (place, sample) in &self.samples {
+            let weight = 1. / (point.distance_squared(*place) + 1.);
+            total += weight;
+            let shown = sample.shown(&value);
+            out.cube
+                .iter_mut()
+                .zip(shown)
+                .for_each(|(sum, light)| *sum += light * weight);
+        }
+        (total > 0.).then(|| {
+            out.cube = out.cube.map(|light| light / total);
+            out
+        })
+    }
+}
+
 /// Relative light at evenly spaced world heights, from bottom to top.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct VerticalLight {

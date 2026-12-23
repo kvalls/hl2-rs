@@ -36,6 +36,8 @@ pub(crate) struct Before {
     removed: BTreeSet<usize>,
     /// How many surfaces and entities there were: those after them are added.
     pub(super) count: (usize, usize),
+    /// How many ambient volumes there were.
+    pub(super) volumes: usize,
 }
 
 impl Before {
@@ -44,6 +46,7 @@ impl Before {
     pub(crate) fn new(world: &World, relights: bool) -> Self {
         let removed = world.removed_static_props.clone();
         let count = (world.surfaces.len(), world.entities.len());
+        let volumes = world.ambient_volumes.len();
         let surfaces = world.surfaces.clone();
         match relights {
             true => Self {
@@ -52,11 +55,13 @@ impl Before {
                 surfaces,
                 removed,
                 count,
+                volumes,
             },
             false => Self {
                 surfaces,
                 removed,
                 count,
+                volumes,
                 ..Self::default()
             },
         }

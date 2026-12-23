@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-23 - Light characters and loose props in added rooms
+
+Agent/model: Claude Code desktop, claude-sonnet-5-6.
+
+Changed: added rooms bake light samples (`World.ambient_volumes`) with the styles of their walls; the host lights models with no cube of their own from them; a building with no facade now opens its bounds to the visibility data.
+
+Why: map extension backlog item 20. Such models read the compiled map's leaf samples, of which an added room has none.
+
+Tested how: unit tests (`a_rooms_samples_take_the_light_of_an_open_door`, `rooms_with_no_opening_are_still_seen_into`); 877 tests of hl2-bevy, modkit-core and the plugin; strict Clippy; fmt; architecture check; in game `game-tests/doorlight` on d1_trainstation_02.
+
+Result: a character and a crate are black behind a shut door and lit behind an open one.
+
+Still broken or not tested: frame time of the samples not measured; saved game not tested (no save system); only added rooms have samples.
+
+Next: item 21, NPC waypoints.
+
 ## 2026-12-23: sunlight of a map file, trial only (backlog 17)
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6.

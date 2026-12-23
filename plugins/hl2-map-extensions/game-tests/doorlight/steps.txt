@@ -1,0 +1,8 @@
+# Light on a character and a loose prop follows a door: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load doorlight_ext.jsonc
+look -3040,-848,128,180,12
+wait 2
+shot door-shut
+do ent_fire test_door_0_0 Open
+wait 3
+shot door-open

@@ -1418,6 +1418,8 @@ phase; the native pass composites its result. The world reduction reads one samp
 and clears its attachment because it overwrites every sample. Motion prepasses cull as the colour pass does;
 shadow casters keep both faces. Evidence and rejected variants are in MODLOG.
 
+**Ambient volumes.** `World.ambient_volumes` holds, per added room, sample points with a `ModelAmbient` cube each, carrying the room's light styles. The host lights an entity's model that has no cube of its own from the volume it stands in, and blends the cubes by inverse distance. Core knows only the boxes and cubes, not who made them.
+
 ## Frozen-input blur comparisons (2026-10-30)
 
 Standalone opt-in fragment probe uses the production gather functions on identical

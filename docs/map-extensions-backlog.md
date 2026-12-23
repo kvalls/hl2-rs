@@ -43,7 +43,7 @@ One owner each, so that no two tasks solve the same thing:
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open: trial failed (2026-12-23) |
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); station request with a real model not tested |
-| 20 | Light that follows doors | 8 | L | open for characters and loose props |
+| 20 | Light that follows doors | 8 | L | done (2026-12-23) |
 | 21 | NPC waypoints for what a file builds | none | XL | open |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
@@ -304,9 +304,12 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 **Status (2026-12-22).** Opaque brush and model doors (`door.plain`) change the light on walls, floors, the map’s own faces and fixed props. Glazed doors such as `door.frosted` leave the bake unchanged as they move.
 
 - See the door section under "Light" in [DESIGN.md](DESIGN.md) and the two-room and station trials in [performance.md](performance.md), "Light that follows doors".
-- **Characters, for the owner:** they and loose props read the light samples of the compiled map. An added room has none, so there they do not match the walls even without a door. They would need samples of the extension's own, which is a new core contract.
-- **Bounced light of circuits, for the owner (D3):** closed doors hold bounced light back now, so a circuit's lamps could bounce again, in their own layers.
+- **Characters and loose props (2026-12-23):** every added room now has light samples of its own (every 64 units, at heights 40 and 88), with the same layers as its walls. A model standing in a room, or within 16 units of it, takes its light from them; everything else reads the map's samples as before. Checked in the game (`game-tests/doorlight`): a character and a crate behind a door are black while it is shut and lit while it is open.
+- **Found on the way:** characters and props in a building with no facade were not drawn at all, as the visibility data culled them. Such a building now opens its bounds, as one with a facade does.
+- **Choice to confirm:** a doorway's outdoor side keeps the map's samples, and the installed map's own samples are never changed.
+- **Bounced light of circuits, for the owner (D3):** closed doors hold bounced light back now, so a circuit's lamps could bounce again, in their own layers. Left as D3 decided.
 - **Not tested:** a saved game, as there is no save system yet. What a layer needs is in the map's entities and the doors' positions.
+- **Not measured:** the frame time of reading the samples. Without a map file there are none.
 - **Limits:** three doors in a row have no layer. In a scripted replay the light stays as at the load. A circuit's `light_dynamic` still reaches models through walls and doors.
 
 ### 21. NPC waypoints for what a file builds
