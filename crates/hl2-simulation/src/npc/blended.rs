@@ -60,7 +60,7 @@ impl Accel {
 
 /// The AI's move interval: the navigator expects one interval of travel at the ground speed
 /// (MoveCalcBaseGoal's curExpectedDist).
-const MOVE_INTERVAL: f32 = 0.1;
+pub(super) const MOVE_INTERVAL: f32 = 0.1;
 /// Added to a turn's dot before it scales the ideal speed.
 const TURN_DOT_BIAS: f32 = 0.2;
 /// The speed of a slowdown point.

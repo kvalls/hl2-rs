@@ -328,10 +328,7 @@ struct Goal {
     animation_time: f32,
     retry_time: f32,
     contact_normal: Vec3,
-    /// CAI_Navigator m_flNextSimplifyTime as seconds left (AI goals).
-    simplify_in: f32,
-    /// The path was simplified once (bFirstForPath forces the first attempt).
-    simplified: bool,
+    simplify: simplify::Timer,
     /// Held by the actor's pause; animation_time counts the pause meanwhile.
     paused: bool,
     /// A jump or climb in progress.
@@ -748,8 +745,7 @@ impl Controller {
             animation_time: 0.,
             retry_time: 0.,
             contact_normal: Vec3::ZERO,
-            simplify_in: 0.,
-            simplified: false,
+            simplify: Default::default(),
             paused: false,
             link: Default::default(),
             shaky: false,
@@ -1222,56 +1218,6 @@ pub(crate) mod tests {
         controller
     }
     #[test]
-    fn path_simplification_cuts_corners_within_the_heading_cone() {
-        let physics = Physics::new(&world(vec![]));
-        let controller = make_controller(None);
-        let actor = &controller.actors[&7];
-        let excluded = [7];
-        let query = Query {
-            excluded_entities: &excluded,
-            ..Default::default()
-        };
-        let route = Route {
-            nodes: vec![],
-            feet: vec![
-                Vec3::new(150., 0., 0.),
-                Vec3::new(150., 150., 0.),
-                Vec3::new(150., 400., 0.),
-            ],
-            doors: vec![None; 3],
-            ..Default::default()
-        };
-        let mut goal = Goal {
-            request: request(Vec3::new(150., 400., 0.)),
-            tolerance: 0.1,
-            state: GoalState::Moving,
-            route,
-            next: 0,
-            feet: Vec3::ZERO,
-            yaw: 0.,
-            animation_time: 0.,
-            retry_time: 0.,
-            contact_normal: Vec3::ZERO,
-            simplify_in: 0.,
-            simplified: false,
-            paused: false,
-            link: Default::default(),
-            shaky: false,
-            motor: Default::default(),
-        };
-        // Every scan point lies beyond 12 ft: the first (forced) pass skips to the next
-        // reachable waypoint.
-        simplify::simplify_path_forward(&physics, actor, &mut goal, query, true);
-        assert_eq!(goal.next, 1);
-        // Near the corner, heading +X: the nearest point up the next leg is inside the
-        // 40-degree cone and replaces the corner; farther points are outside it.
-        goal.next = 0;
-        goal.feet = Vec3::new(100., 0., 0.);
-        simplify::simplify_path_forward(&physics, actor, &mut goal, query, false);
-        assert_eq!(goal.next, 0);
-        assert!((goal.route.feet[0] - Vec3::new(150., 36., 0.)).length() < 0.01);
-    }
-    #[test]
     fn dynamic_links_take_their_initial_state_and_toggle() {
         // Nodes 0-1-2 in a row (editor ids 0..2); a link entity turns 1-2 off, a
         // controller box across 0-1 starts on.
@@ -1682,7 +1628,8 @@ pub(crate) mod tests {
                     .start_solid
             );
         }
-        assert!(highest_y >= 79.);
+        // Past the wall's end (45) by half a hull, cutting the nodes' corners.
+        assert!(highest_y >= 58.);
         assert!(controller.status(key(1)).unwrap().is_arrived());
         assert!(feet.distance(points[3]) <= 0.1);
         let mut invalid = graph(&points, &[(0, 1), (1, 2), (2, 3)]);

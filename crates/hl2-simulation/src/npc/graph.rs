@@ -82,26 +82,20 @@ pub(super) fn ground_link(link: &source_assets::navigation::Link, hull: HullType
         .get(hull.index())
         .is_some_and(|types| types & 1 != 0)
 }
+/// BuildComplexRoute's direct walk.
 fn connector<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     start: Vec3,
     end: Vec3,
-    tolerance: f32,
     query: Query<'_>,
 ) -> bool {
-    if !npc_probe::fits(world, end, actor.ground.hull, query)
-        || !npc_probe::stand(world, end, actor.ground, query)
-    {
-        return false;
-    }
-    let moved = npc_probe::ground_move(world, start, end, actor.ground, query);
-    moved.completed && moved.end.distance(end) <= tolerance
+    npc_probe::walks_to(world, start, end, actor.ground, query)
 }
 /// CAI_Pathfinder::RouteFromNode (bits_BUILD_GET_CLOSE, bits_WP_TO_GOAL): the last stretch
-/// from a node to the goal also succeeds when the move is blocked within the goal tolerance,
-/// and the route still ends at the goal. d1_trainstation_01's luggage_guy_lean overlaps its
-/// bench for a citizen's hull.
+/// from a node to the goal also succeeds when the move is blocked within the goal tolerance
+/// (flDistObstructed: across the floor, whatever the height), and the route still ends at the
+/// goal. d1_trainstation_01's luggage_guy_lean overlaps its bench for a citizen's hull.
 fn goal_connector<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
@@ -109,10 +103,8 @@ fn goal_connector<W: NpcCollisionWorld>(
     tolerance: f32,
     query: Query<'_>,
 ) -> bool {
-    connector(world, actor, node, end, tolerance, query) || {
-        let moved = npc_probe::ground_move(world, node, end, actor.ground, query);
-        !moved.completed && moved.end.distance(end) <= tolerance
-    }
+    let moved = npc_probe::ground_move(world, node, end, actor.ground, query);
+    (moved.end - end).truncate().length() <= tolerance
 }
 /// CPathfindNearestNodeFilter::IsValid: a node with links, none of them usable by the actor
 /// (off, or not accepting its hull's move types), is passed over. d1_trainstation_01's
@@ -234,7 +226,7 @@ fn plan<W: NpcCollisionWorld>(
         excluded_entities: &excluded,
         ..Default::default()
     };
-    if let Some(route) = triangulate::local_route(world, actor, (start, end), tolerance, query) {
+    if let Some(route) = triangulate::local_route(world, actor, (start, end), query) {
         return Ok(route);
     }
     let graph = graph.ok_or(GoalBlockReason::MissingGraph)?;
@@ -249,7 +241,7 @@ fn plan<W: NpcCollisionWorld>(
     let start_node = starts
         .into_iter()
         .take(4)
-        .find(|n| connector(world, actor, start, feet_of(*n), 0.1, query))
+        .find(|n| connector(world, actor, start, feet_of(*n), query))
         .ok_or(GoalBlockReason::NoRoute)?;
     let end_node = ends
         .into_iter()
@@ -285,7 +277,7 @@ fn plan<W: NpcCollisionWorld>(
             rechecked = true;
             *probes += 1;
             if !actor.caps.walks(&graph.links[link], actor.hull)
-                || connector(world, actor, from, to, 0.1, query)
+                || connector(world, actor, from, to, query)
                 || door_link(world, actor, from, to, query, doors)
             {
                 links.remove(&link);

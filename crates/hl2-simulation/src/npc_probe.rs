@@ -255,6 +255,22 @@ pub fn ground_move<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, shaky)
 }
 
+/// Whether a ground move from `start` gets to `end` (MoveLimit): all the way across the floor, and
+/// to half the hull's height above or below it at most, at least a step (TestGroundMove). A mark
+/// may hang over its floor; a ledge over or under the goal does not count.
+pub fn walks_to<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> bool {
+    let moved = ground_move(world, start, end, config, query);
+    let half_height = (config.hull.maxs.z - config.hull.mins.z) * 0.5;
+    let ledge = half_height.max(config.step_height + 0.1);
+    moved.completed && (moved.end.z - end.z).abs() <= ledge
+}
+
 /// `ground_move` for a caller that just proved `start` passes `fits` and `stand` this tick:
 /// those same traces would give the same answers.
 pub fn ground_move_from_valid<W: NpcCollisionWorld>(

@@ -129,6 +129,22 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_over_the_floor_is_walked_to_and_one_on_a_ledge_is_not() {
+        // d1_trainstation_01's mark_barney_02 hangs 16 units over the pen's doorway; its scene
+        // waits for Barney to get there. Half a hull's height (36) is the most.
+        for (height, arrives) in [(16., true), (35., true), (40., false)] {
+            let mark = Vec3::new(74., 0., height);
+            let (state, feet) = walk(
+                &mut make_controller(None),
+                (mark, Tolerance::Event),
+                &[],
+                3.,
+            );
+            assert_eq!(state.is_arrived(), arrives, "{height} {state:?} {feet}");
+        }
+    }
+
+    #[test]
     fn a_blocked_path_arrives_within_its_tolerance() {
         // Someone stands on the goal: a hull's width (26) is the nearest to get.
         let goal = Vec3::new(200., 0., 0.);

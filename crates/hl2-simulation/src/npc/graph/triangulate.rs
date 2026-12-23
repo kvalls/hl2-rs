@@ -20,13 +20,12 @@ pub(super) fn local_route<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     (start, end): (Vec3, Vec3),
-    tolerance: f32,
     query: Query<'_>,
 ) -> Option<Route> {
-    if connector(world, actor, start, end, tolerance, query) {
+    if connector(world, actor, start, end, query) {
         return Some(Route::direct(end));
     }
-    let apex = apex(world, actor, (start, end), tolerance, query)?;
+    let apex = apex(world, actor, (start, end), query)?;
     // The apex waypoint is a detour (bits_WP_TO_DETOUR), not a graph node.
     Some(Route {
         nodes: Vec::new(),
@@ -38,15 +37,14 @@ pub(super) fn local_route<W: NpcCollisionWorld>(
     })
 }
 
-/// The detour apex for a blocked straight walk from `start` to `end` (goal tolerance
-/// `tolerance`), or None. Two rounds of two apexes: half the hull's length to each side of
+/// The detour apex for a blocked straight walk from `start` to `end`, or None. Two rounds of two
+/// apexes: half the hull's length to each side of
 /// the point half a hull past the obstruction (the far side first), then a hull's length
 /// farther out; an apex whose first leg is blocked is pulled back to the obstruction.
 pub(in crate::npc) fn apex<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     (start, end): (Vec3, Vec3),
-    tolerance: f32,
     query: Query<'_>,
 ) -> Option<Vec3> {
     let full = end - start;
@@ -71,7 +69,7 @@ pub(in crate::npc) fn apex<W: NpcCollisionWorld>(
     for _ in 0..2 {
         for j in [1, 0] {
             let first = npc_probe::ground_move(world, start, apexes[j], actor.ground, query);
-            if first.completed && connector(world, actor, apexes[j], end, tolerance, query) {
+            if first.completed && connector(world, actor, apexes[j], end, query) {
                 return Some(apexes[j]);
             }
             if !first.completed {

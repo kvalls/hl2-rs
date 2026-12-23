@@ -117,13 +117,15 @@ struct Blocked<'a> {
     movement: &'a GroundMove,
 }
 
-/// The query for path simplification: CAI_Navigator::ShouldSimplifyTo ignores other NPCs
-/// (AIMLF_IGNORE_TRANSIENTS) unless the scan passes a detour waypoint.
+/// The query for path simplification: CAI_Navigator::ShouldSimplifyTo ignores the player and other
+/// NPCs, boxes and model colliders alike (AIMLF_IGNORE_TRANSIENTS), unless the scan passes a detour
+/// waypoint.
 pub(super) fn simplify_query<'a>(goal: &Goal, query: Query<'a>) -> Query<'a> {
     if goal.next < goal.route.detour_end {
         return query;
     }
     Query {
+        contents_mask: query.contents_mask & !npc_probe::CONTENTS_MONSTER,
         transients: &[],
         ..query
     }
@@ -222,8 +224,7 @@ fn prepend_avoidance<W: NpcCollisionWorld>(
             points.push(from);
         }
     }
-    let Some(apex) = triangulate::apex(world, actor, (from, waypoint), goal.tolerance, query)
-    else {
+    let Some(apex) = triangulate::apex(world, actor, (from, waypoint), query) else {
         return false;
     };
     points.push(apex);
