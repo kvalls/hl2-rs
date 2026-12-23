@@ -12,6 +12,7 @@ use bevy::{
     pbr::MeshMaterial3d,
     transform::components::Transform,
 };
+use modkit_core::lighting::{LightAverage, LightState, LightingData};
 use std::collections::BTreeMap;
 
 /// A model lit by its own light state.
@@ -22,6 +23,8 @@ pub struct ModelLit {
     pub(super) scale: f32,
     pub(super) half_lambert: bool,
     last: Option<(glam::Vec3, bool)>,
+    /// What it shows of the light there.
+    light: Option<LightAverage>,
     /// Entity lights (muzzle elights) lit this draw last time: relight once they end.
     dynamic: bool,
     /// The cubemap sample it reflects, for a material that reflects one; usize::MAX before any.
@@ -42,12 +45,25 @@ impl ModelLit {
             scale,
             half_lambert,
             last: None,
+            light: None,
             dynamic: false,
             cubemap: None,
             cell: None,
             origins: None,
             origins_changes: 0,
         }
+    }
+    /// The light its draw shows `now`, on the way to `target` (the light at its place, if that
+    /// was looked up again).
+    fn average(&mut self, target: Option<&LightState>, now: f64) -> Option<LightState> {
+        match (&mut self.light, target) {
+            (Some(light), Some(target)) => light.follow(target),
+            (None, Some(target)) => self.light = Some(LightAverage::new(target.clone(), now)),
+            _ => {}
+        }
+        let light = self.light.as_mut()?;
+        light.advance(now);
+        Some(light.shown().clone())
     }
     /// The point its entity is lit at: its own illumination point unless the entity names a
     /// lighting origin (hl2_simulation::lighting_origins).
@@ -96,6 +112,21 @@ impl ModelLit {
             material.lighting.basis = basis;
         }
     }
+    /// What its shader gets of the light it shows; `view` is the viewmodel's draw space.
+    fn uniform(
+        &self,
+        state: &LightState,
+        game: &crate::gameplay::Gameplay,
+        view: Mat4,
+    ) -> ModelLighting {
+        let mut uniform = ModelLighting::from_state(state, self.half_lambert);
+        uniform.basis = self.lighting_basis(game).unwrap_or(uniform.basis);
+        if self.entity.is_none() {
+            uniform.basis = view;
+            uniform.params.w = 2.;
+        }
+        uniform
+    }
     /// Its material reflects the cubemap sample near it. A model loaded late has no mask for it
     /// yet, and without one a reflection is far too strong, so those do not reflect.
     pub(super) fn reflecting(mut self, reflects: bool) -> Self {
@@ -109,7 +140,7 @@ impl ModelLit {
         &mut self,
         material: &mut SourceMaterial,
         origin: glam::Vec3,
-        data: &modkit_core::lighting::LightingData,
+        data: &LightingData,
         cubemaps: Option<&super::cubemaps::ModelCubemaps>,
     ) {
         let cell = modkit_core::lighting::cache_cell(origin);
@@ -126,9 +157,10 @@ impl ModelLit {
     }
 }
 
-/// Recompute each lit model's light state when its illumination origin moves
+/// Look up the light at each lit model again when its illumination origin moves
 /// (retail light cache at origin + rotation * illumposition * scale), and every frame
-/// while an entity light (muzzle elight) reaches it (ComputeDynamicLighting).
+/// while an entity light (muzzle elight) reaches it (ComputeDynamicLighting). What the model shows
+/// follows it over time (`LightAverage`), and the boost is of what it shows.
 pub fn present_lighting(
     game: Res<crate::gameplay::Gameplay>,
     sim: Res<crate::simulation::Simulation>,
@@ -153,8 +185,7 @@ pub fn present_lighting(
         .as_deref()
         .map_or_else(Vec::new, |e| e.elights(data.dynamic_minlight));
     elights.extend(game.scene.dynamic_model_lights(data.dynamic_minlight));
-    let mut states =
-        BTreeMap::<Option<usize>, (glam::Vec3, modkit_core::lighting::LightState)>::new();
+    let mut states = BTreeMap::<Option<usize>, LightState>::new();
     let (yaw, pitch) = sim.view_angles();
     let view = viewmodel_basis(sim.view_origin(), yaw, pitch);
     let beam = crate::flashlight::ViewmodelLight::from_light(flashlight.light());
@@ -185,35 +216,35 @@ pub fn present_lighting(
         let lit_dynamic = elights
             .iter()
             .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
-        if lit.entity.is_some()
+        let holds = lit.entity.is_some()
             && !lit_dynamic
             && !lit.dynamic
             && lit.last.is_some_and(|(last, hl)| {
                 last.distance_squared(origin) < 1. && hl == lit.half_lambert
-            })
-        {
+            });
+        if holds && lit.light.as_ref().is_some_and(LightAverage::settled) {
             if lit.origins.flatten().is_some_and(|o| o.relative.is_some()) {
                 lit.rebase(&game, &mut materials, &material.0);
             }
             continue;
         }
         lit.dynamic = lit_dynamic;
-        let (_, state) = states.entry(lit.entity).or_insert_with(|| {
-            let mut state = data.state_at(origin);
-            if illumination.ambient_boost() {
-                data.boost(&mut state, origin);
-            }
-            for light in &elights {
-                data.add_dynamic(&mut state, origin, light);
-            }
-            (origin, state)
+        let target = (!holds).then(|| {
+            &*states.entry(lit.entity).or_insert_with(|| {
+                let mut state = data.state_at(origin);
+                for light in &elights {
+                    data.add_dynamic(&mut state, origin, light);
+                }
+                state
+            })
         });
-        let mut uniform = ModelLighting::from_state(state, lit.half_lambert);
-        uniform.basis = lit.lighting_basis(&game).unwrap_or(uniform.basis);
-        if lit.entity.is_none() {
-            uniform.basis = view;
-            uniform.params.w = 2.;
+        let Some(mut state) = lit.average(target, game.scene.time) else {
+            continue;
+        };
+        if illumination.ambient_boost() {
+            data.boost(&mut state, origin);
         }
+        let uniform = lit.uniform(&state, &game, view);
         if let Some(mut material) = materials.get_mut(&material.0) {
             if material.lighting != uniform {
                 material.lighting = uniform;
@@ -223,7 +254,9 @@ pub fn present_lighting(
             }
             lit.reflect(&mut material, origin, data, cubemaps.as_deref());
         }
-        lit.last = Some((origin, lit.half_lambert));
+        if !holds {
+            lit.last = Some((origin, lit.half_lambert));
+        }
     }
 }
 /// The fixed +X viewmodel draw space mapped onto the player's world view.

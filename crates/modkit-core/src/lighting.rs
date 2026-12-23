@@ -10,7 +10,9 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+mod average;
 mod brushes;
+pub use average::LightAverage;
 
 /// Retail cvar defaults (r_worldlights, r_worldlightmin, r_ambientmin,
 /// r_ambientfraction) and the literal boost clamp.
@@ -609,19 +611,20 @@ impl LightingData {
         let max = faces.iter().copied().fold(0f32, f32::max);
         let average = faces.iter().sum::<f32>() / 6.;
         let direct: f32 = state
-            .sources
+            .lights
             .iter()
-            .filter_map(|&i| self.lights.get(i))
-            .map(|light| {
-                let d2 = light.origin.distance_squared(origin);
-                let [c, l, q] = light.attenuation;
+            .zip(&state.sources)
+            .map(|(light, &source)| {
+                let d2 = light.position.distance_squared(origin);
+                let world = self.lights.get(source);
+                let [c, l, q] = world.map_or(light.attenuation, |w| w.attenuation);
                 let denominator = d2.sqrt() * l + c + q * d2;
                 let falloff = if denominator > 1e-5 {
                     1. / denominator
                 } else {
                     1.
                 };
-                boost_luminance(light.intensity * falloff)
+                boost_luminance(light.color * falloff)
             })
             .sum();
         let threshold = AMBIENT_FRACTION * direct;
