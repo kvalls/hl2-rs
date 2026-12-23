@@ -7,7 +7,10 @@
   "map": "d1_trainstation_02",
   // The map's own entities, by Hammer ID. This is Dr. Breen, who is filmed for the screens.
   "entities": [
-    { "hammerid": 944514, "op": "remove" }
+    { "hammerid": 944514, "op": "remove" },
+    // Barney in the round room of the bay.
+    { "op": "add", "class": "npc_barney", "origin": [-1040, -1296, 66], "angles": [0, 180, 0],
+      "keys": { "targetname": "barney_bay" } }
   ],
   // Reflection strength of the map's own materials, per lowercase path. 0 turns reflections
   // off, 1 preserves authored strength, >1 boosts it. Positive values also enable nearby cubemap
@@ -668,7 +671,8 @@
                             "ent_fire hall_on Trigger" switch it. "on" is how it starts; a reload leaves it as it is
                             switched. A name is made of a-z, 0-9, "_", "-" and ".", and is used once in a map
     "entities"              the map's own entities: { "hammerid": required, "model", "origin", "angles", "keys": {} } or
-                            { "hammerid": required, "op": "remove" }; "map_dump near x y z r" gives the Hammer ID
+                            { "hammerid": required, "op": "remove" }; "map_dump near x y z r" gives the Hammer ID.
+                            A new one: { "op": "add", "class": required, "origin": required, "angles", "keys": {} }
     "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
     "look_static_props"     { "model": required, "origin": required, "look": required }: static props shown otherwise
     "models"                models standing by themselves: { "model": required, "origin": required, "angles": [0, 0, 0],

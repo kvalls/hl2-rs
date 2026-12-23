@@ -1,6 +1,6 @@
 //! The `entities` list of a map file: the map's own entities, found by Hammer ID, removed or
-//! given another model, place or keys. Their names and outputs stay, so what calls them still
-//! finds them.
+//! given another model, place or keys, and new ones. Those changed keep their names and
+//! outputs, so what calls them still finds them.
 
 use crate::format::MapExtension;
 use modkit_core::{Entity, World};
@@ -13,7 +13,10 @@ const KEPT: [&str; 3] = ["classname", "hammerid", "targetname"];
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EntityEdit {
-    pub hammerid: u32,
+    /// The map's entity to remove or change.
+    pub hammerid: Option<u32>,
+    /// The classname of one to add.
+    pub class: Option<String>,
     #[serde(default)]
     pub op: Op,
     pub model: Option<String>,
@@ -30,6 +33,7 @@ pub enum Op {
     #[default]
     Change,
     Remove,
+    Add,
 }
 
 impl EntityEdit {
@@ -45,9 +49,23 @@ impl EntityEdit {
 
     /// What is wrong with it, whatever the map.
     fn check(&self) -> Result<(), String> {
-        let kept = |key: &&String| KEPT.iter().any(|kept| kept.eq_ignore_ascii_case(key));
+        let adds = self.op == Op::Add;
+        // A new entity has no name that others know yet.
+        let kept = |key: &&String| {
+            let kept = &KEPT[..if adds { 2 } else { 3 }];
+            kept.iter().any(|kept| kept.eq_ignore_ascii_case(key))
+        };
         if let Some(key) = self.keys.keys().find(kept) {
             return Err(format!("`keys` may not set {key}"));
+        }
+        if adds {
+            return match (&self.hammerid, &self.class, &self.origin) {
+                (None, Some(_), Some(_)) => Ok(()),
+                _ => Err("`add` takes a `class` and an `origin`, and no Hammer ID".into()),
+            };
+        }
+        if self.hammerid.is_none() || self.class.is_some() {
+            return Err("names the map's entity by `hammerid`, and takes no `class`".into());
         }
         match (self.op, self.sets().next()) {
             (Op::Remove, Some(_)) => Err("`remove` takes nothing but the Hammer ID".into()),
@@ -62,38 +80,51 @@ pub(crate) fn apply(file: &MapExtension, world: &mut World) -> (usize, Vec<Strin
     let mut made = 0;
     let mut problems = Vec::new();
     for (n, edit) in file.entities.iter().enumerate() {
-        let done = edit.check().and_then(|()| {
-            let found = world.entities.iter_mut().find(|e| {
-                e.get("hammerid").and_then(|id| id.parse().ok()) == Some(edit.hammerid)
-                    && e.class() != "info_null"
-            });
-            let entity = found.ok_or("the map has no such entity, or it is removed already")?;
-            make(edit, entity);
-            Ok(())
-        });
-        match done {
+        match edit.check().and_then(|()| make(edit, world)) {
             Ok(()) => made += 1,
-            Err(why) => problems.push(format!(
-                "map_ext: {} entities {} (Hammer ID {}): {why}",
-                file.stem(),
-                n + 1,
-                edit.hammerid
-            )),
+            Err(why) => {
+                let id = edit.hammerid.map(|id| format!(" (Hammer ID {id})"));
+                problems.push(format!(
+                    "map_ext: {} entities {}{}: {why}",
+                    file.stem(),
+                    n + 1,
+                    id.unwrap_or_default()
+                ));
+            }
         }
     }
     (made, problems)
 }
 
-fn make(edit: &EntityEdit, entity: &mut Entity) {
+fn make(edit: &EntityEdit, world: &mut World) -> Result<(), String> {
+    if let Some(class) = &edit.class {
+        let mut entity = Entity {
+            properties: vec![("classname".into(), class.clone())],
+        };
+        set(edit, &mut entity);
+        world.entities.push(entity);
+        return Ok(());
+    }
+    let found = world.entities.iter_mut().find(|e| {
+        e.get("hammerid").and_then(|id| id.parse().ok()) == edit.hammerid
+            && e.class() != "info_null"
+    });
+    let entity = found.ok_or("the map has no such entity, or it is removed already")?;
     if edit.op == Op::Remove {
         // Its place in the list stays, which later references count by. The ID stays with it to
         // tell what it was.
-        entity.properties = vec![
-            ("classname".into(), "info_null".into()),
-            ("hammerid".into(), edit.hammerid.to_string()),
-        ];
-        return;
+        entity
+            .properties
+            .retain(|(k, _)| k.eq_ignore_ascii_case("hammerid"));
+        let class = ("classname".into(), "info_null".into());
+        entity.properties.insert(0, class);
+        return Ok(());
     }
+    set(edit, entity);
+    Ok(())
+}
+
+fn set(edit: &EntityEdit, entity: &mut Entity) {
     for (key, value) in edit.sets() {
         let properties = &mut entity.properties;
         let same = |(k, _): &(String, String)| k.eq_ignore_ascii_case(key);
@@ -141,9 +172,15 @@ mod tests {
             r#"{ "game": "hl2", "map": "m", "entities": [
                 { "hammerid": 7, "model": "models/a.mdl", "origin": [1, 2.5, -3],
                   "keys": { "solid": "0" } },
-                { "hammerid": 8, "op": "remove" } ] }"#,
+                { "hammerid": 8, "op": "remove" },
+                { "op": "add", "class": "npc_barney", "origin": [4, 5, 6],
+                  "keys": { "targetname": "b" } } ] }"#,
         );
-        assert_eq!(edits, 2, "{report:?}");
+        assert_eq!(edits, 3, "{report:?}");
+        let added = &world.entities[2];
+        assert_eq!(added.class(), "npc_barney");
+        assert_eq!(added.get("targetname"), Some("b"));
+        assert_eq!(added.get("origin"), Some("4 5 6"));
         let breen = &world.entities[0];
         assert_eq!(breen.class(), "npc_breen");
         for (key, value) in [
@@ -156,7 +193,7 @@ mod tests {
             assert_eq!(breen.get(key), Some(value), "{key}");
         }
         assert_eq!(world.entities[1].class(), "info_null");
-        assert_eq!(world.entities.len(), 2);
+        assert_eq!(world.entities.len(), 3);
     }
 
     #[test]
@@ -166,7 +203,8 @@ mod tests {
                 { "hammerid": 9, "op": "remove" },
                 { "hammerid": 7 },
                 { "hammerid": 7, "op": "remove", "model": "models/a.mdl" },
-                { "hammerid": 7, "keys": { "TargetName": "x" } } ] }"#,
+                { "hammerid": 7, "keys": { "TargetName": "x" } },
+                { "op": "add", "class": "npc_barney" } ] }"#,
         );
         assert_eq!(edits, 0);
         let said = report.join("\n");
@@ -175,8 +213,9 @@ mod tests {
             (2, "changes nothing"),
             (3, "nothing but the Hammer ID"),
             (4, "may not set TargetName"),
+            (5, "takes a `class` and an `origin`"),
         ] {
-            let line = format!("entities {n} ");
+            let line = format!("entities {n}");
             assert!(said.contains(&line) && said.contains(why), "{said}");
         }
         let keys = |w: &World| {

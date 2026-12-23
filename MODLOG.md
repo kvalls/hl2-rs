@@ -3,7 +3,7 @@
 ## 2026-12-23 — Map files change the map's own entities
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.
-- Changed — `entities` in map files and styles (`hl2-map-extensions`); `map_dump` shows
+- Changed — `entities` in map files and styles, `add` included (`hl2-map-extensions`); `map_dump` shows
   Hammer IDs. Core: the world swap takes only brush entities off or onto a running map, so
   anything else loads the map again.
 - Why — Owner: remove Breen from a map by its file.
