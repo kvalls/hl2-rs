@@ -8,7 +8,7 @@ use crate::building::Level;
 use crate::circuits::{self, Part};
 use crate::format::{FixturePart, LampLight};
 use crate::geometry::{Aabb, Facing};
-use crate::placed::{entity, span};
+use crate::placed::{entity, span, spawn_model};
 use crate::plan::RoomFixture;
 use glam::Vec3;
 use hl2_map_edit::brush::{self, Sides};
@@ -47,7 +47,11 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
         let mut boxes = None;
         for part in &fixture.parts {
             let own = bounds_of(part, &frame);
-            edits += box_of(part, (&frame, own), world);
+            // What glows goes dark with its circuit or lamp: off, it is not shown.
+            edits += match goes_out && part.glows() {
+                true => lit_box_of(part, (&frame, own), (&name, world)),
+                false => box_of(part, (&frame, own), world),
+            };
             boxes = Some(boxes.map_or(own, |all: Aabb| all.union(own)));
         }
         if let Some(light) = &fixture.light {
@@ -102,6 +106,25 @@ fn box_of(part: &FixturePart, (frame, bounds): (&SurfaceFrame, Aabb), world: &mu
         let rect = brush::side_rect(bounds, frame.side);
         span(face, frame.side, rect, picture.shown());
     }
+    1
+}
+
+/// `box_of` as a `func_brush` of its own, never solid, that its circuit shows while lit.
+fn lit_box_of(
+    part: &FixturePart,
+    (frame, bounds): (&SurfaceFrame, Aabb),
+    (name, world): (&str, &mut World),
+) -> usize {
+    let mut own = World::default();
+    if box_of(part, (frame, bounds), &mut own) == 0 {
+        return 0;
+    }
+    spawn_model(
+        world,
+        ("func_brush", &circuits::LIT.name(name), Vec3::ZERO),
+        (own.surfaces, own.brushes, bounds),
+        &[("Solidity".to_owned(), "1".to_owned())].into(),
+    );
     1
 }
 
@@ -281,6 +304,37 @@ mod tests {
     const FIXTURES: &[&str] = &[r#"{ "id": "gauge", "kind": "fixture", "parts": [
         { "min": [0, 0, 0], "max": [4, 8, 1], "material": "wood/a",
           "sides": { "+z": { "base": "screen/b", "glow": 0.5 } }, "texture": { "repeat": 32 } } ] }"#];
+
+    #[test]
+    fn a_glowing_box_of_a_circuit_is_a_brush_of_its_own_that_goes_dark() {
+        let catalog = Catalog::parse(FIXTURES).unwrap();
+        let inner = Aabb {
+            min: Vec3::ZERO,
+            max: Vec3::splat(256.),
+        };
+        let placed = RoomFixture {
+            fixture: "gauge".into(),
+            surface: "-x".into(),
+            at: Some([10., 20.]),
+            inset: 0.,
+            circuit: Some("tv".into()),
+            off: None,
+            health: None,
+            switch: None,
+            path: String::new(),
+            look: Default::default(),
+        };
+        let levels = [Level {
+            inner,
+            fixtures: &[placed],
+        }];
+        let mut world = World::default();
+        furnish("b", &levels, &catalog, &mut world);
+        assert!(world.brushes.is_empty() && world.brush_models.len() == 1);
+        let screen = &world.entities[0];
+        assert_eq!(screen.class(), "func_brush");
+        assert_eq!(screen.get("targetname"), Some("tv.b_gauge_0_lit"));
+    }
 
     #[test]
     fn a_fixtures_boxes_are_brushes_in_its_frame_with_their_sides() {

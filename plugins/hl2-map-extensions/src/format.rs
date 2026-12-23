@@ -413,7 +413,9 @@ impl Fixture {
         catalog: &crate::Catalog,
     ) -> Result<(), String> {
         let health = health.filter(|health| *health > 0);
-        if let Some(circuit) = circuit.filter(|_| self.light.is_none()) {
+        // Without a light, a circuit still darkens what glows.
+        let dark = self.light.is_none() && !self.parts.iter().any(FixturePart::glows);
+        if let Some(circuit) = circuit.filter(|_| dark) {
             return Err(format!(
                 "circuit {circuit}: fixture {} has no light",
                 self.id
@@ -450,6 +452,17 @@ pub struct FixturePart {
     pub picture: Option<Picture>,
     #[serde(default)]
     pub texture: hl2_map_edit::edit::TextureSpec,
+}
+
+impl FixturePart {
+    pub(crate) fn glows(&self) -> bool {
+        let picture = self.picture.as_ref().map(|p| &p.material);
+        let mut shown = std::iter::once(&self.material)
+            .chain(self.sides.values())
+            .chain(picture);
+        shown
+            .any(|m| modkit_core::look::of(m).is_some_and(|l| l.glow.is_some_and(|glow| glow > 0.)))
+    }
 }
 
 impl FixturePart {

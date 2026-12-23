@@ -192,7 +192,7 @@
               // By the front door: switches the hall lamp.
               "wall_max_x": { "fixtures": [{ "fixture": "switch.wall", "x": 45, "y": 60, "controls": ["hall"] }] },
               "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
-              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }, { "fixture": "tv.screen.whole", "x": 60, "y": 45, "controls": ["tv"], "switch": true }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }, { "fixture": "tv.screen.whole", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }] },
               // On a floor or ceiling, x and y start at the room's "min".
               "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
@@ -606,6 +606,7 @@
       "x", "y"   the middle of the surface; give both or neither
       "circuit"  none; of a lamp: the one of "circuits" (below) that switches it. Its light is then baked apart
                  and does not bounce. Without one a lamp stays on
+                 A box of the fixture that glows, such as a screen, shows only while the circuit is on
       "off"      of a lamp in a circuit: its model when switched off. The domes and cages have one; without it
                  the lamp keeps its model
       "health"   none; of a lamp with a model: the damage that breaks it. Bullets count half: 5 is two pistol

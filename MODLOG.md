@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23 — A screen goes dark with its circuit
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — A glowing box of a fixture in a circuit, or with health, is a `func_brush` shown only
+  while lit; the station's TV picture is in circuit `tv`.
+- Why — Owner: the TV switched off stayed lit.
+- Tested how — Unit test and captures on d1_trainstation_02.
+- Still broken or not tested — Breaking a glowing fixture with `health`.
+
 ## 2026-12-23 — Glass panes can share one tiled picture
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.
