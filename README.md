@@ -305,7 +305,7 @@ agent carry the request out with console commands. It needs [Claude Code](https:
 both are optional and nothing else uses them. `prompt_agent none` (the default) starts no program.
 **Your text and a snapshot with a picture of the view go to the agent's provider**, at what your
 plan charges. Set it up with the `.agents/skills/hl2-prompt` skill; details: [non-retail features](docs/non-retail-features.md)
-"One request to an agent". A request with a real model, and Windows, are **not tested**.
+"One request to an agent". A `claude` request was answered on macOS; `opencode` with a model, and Windows, are **not tested**.
 
 ### Live AI debug session (`/hl2-session`)
 

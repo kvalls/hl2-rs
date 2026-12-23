@@ -20,7 +20,10 @@
   OpenCode's denial of built-in tools was checked in its resolved configuration only).
   Windows. Full validation and replays. No console command hangs a lit lamp, so "add a lamp"
   gets a prop without light. Nothing runs per frame while no request is open; no timings.
-- Next — Sign in with `claude auth login` and try the station request.
+- Later the same day — after signing in, the owner typed their own request in the game and
+  the real `claude` answered it with console commands. It could not save the change to a map
+  file (no file access, as designed).
+- Next — The station's wall and lamp request with a real model.
 
 ## 2026-12-23 — Building in the 3D skybox
 

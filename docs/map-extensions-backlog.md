@@ -42,7 +42,7 @@ One owner each, so that no two tasks solve the same thing:
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
-| 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); a real model's answer not tested |
+| 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); station request with a real model not tested |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
 Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail buttons, now only in [retail-differences.md](retail-differences.md). 17 and 20 both change the light bake, so do not work on them at the same time.
@@ -257,7 +257,8 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 
 - **Done (2026-12-23):** `plugins/hl2-debug` (DESIGN.md "One request to an agent"). A second
   tool, `look`, shows the snapshot's pictures, since the agent has no file access.
-- **Open:** a request answered by a real model, from the console and a bound key; Windows.
+- **Open:** the station request answered by a real model, from the console and a bound key
+  (`claude` answered another request typed in the game); Windows.
   No console command hangs a lit lamp on a wall, so "add a lamp over the door" cannot be met
   as meant: it needs a command that places a fixture.
 
