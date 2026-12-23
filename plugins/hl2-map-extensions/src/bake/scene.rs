@@ -4,6 +4,7 @@
 use super::doors::{Doors, Numbers, Open};
 use super::props::Props;
 use crate::geometry::Aabb;
+use crate::miniature::Miniature;
 use glam::{Vec2, Vec3};
 use hl2_map_edit::{baked, sky};
 use modkit_core::{Brush, Entity, StyledLightmap, Surface, World, look};
@@ -286,6 +287,8 @@ pub(super) struct Scene<'a> {
     lamps: Vec<Face>,
     /// Reflectivity of a material the map has none for: the middle of those it has.
     usual: Vec3,
+    /// The map's 3D skybox: its sky camera and the space it takes.
+    skybox: Option<(Miniature, Aabb)>,
 }
 
 /// What of a world an extension changes.
@@ -350,6 +353,7 @@ impl<'a> Scene<'a> {
             lamps: Vec::new(),
             face_tree: Tree::new(&[]),
             usual: middle(world.reflectivity.values()),
+            skybox: skybox(world),
         };
         if scene.doors > 0 {
             scene.opens = Numbers::of(world).steady();
@@ -543,7 +547,18 @@ impl<'a> Scene<'a> {
 
     /// The doors that have to be open for a ray to reach the sky, if it can.
     pub(super) fn sees_sky(&self, from: Vec3, along: Vec3) -> Option<Open> {
-        self.passes((from, along), None)
+        let open = self.passes((from, along), None)?;
+        (!self.hidden_by_skybox(from, along)).then_some(open)
+    }
+
+    /// Whether the 3D skybox stands between a place of the map and the sky. The map compiler
+    /// continues such a ray from where the sky camera shows the place it started.
+    fn hidden_by_skybox(&self, from: Vec3, along: Vec3) -> bool {
+        let Some((camera, space)) = &self.skybox else {
+            return false;
+        };
+        let inside = from.cmpge(space.min).all() && from.cmple(space.max).all();
+        !inside && self.passes((camera.placed(from), along), None).is_none()
     }
 
     /// The doors that have to be open for nothing to stand between two points, if that can be.
@@ -594,7 +609,8 @@ impl<'a> Scene<'a> {
             .sum();
         let seen = match stop {
             None => Seen::Dark,
-            Some((_, true, _)) => Seen::Sky,
+            Some((_, true, _)) if !self.hidden_by_skybox(from, along) => Seen::Sky,
+            Some((_, true, _)) => Seen::Dark,
             Some((t, false, _)) => {
                 let met = self.met((from, along), t, open);
                 met.map_or(Seen::Dark, |(face, p)| Seen::Face(face, p))
@@ -768,6 +784,22 @@ fn casters(world: &World, entity: &Entity) -> Vec<(Solid, Aabb)> {
     let brushes = model.into_iter().flat_map(|m| &m.brushes);
     let origin = entity.origin();
     brushes.filter_map(|b| Solid::new(b, &[], origin)).collect()
+}
+
+fn skybox(world: &World) -> Option<(Miniature, Aabb)> {
+    let camera = Miniature::of(world)?;
+    let surfaces = world.surfaces.iter().filter(|s| s.background);
+    let mut points = surfaces.flat_map(|s| s.vertices.iter().map(|v| v.position));
+    let first = points.next()?;
+    let start = Aabb {
+        min: first,
+        max: first,
+    };
+    let space = points.fold(start, |b, p| Aabb {
+        min: b.min.min(p),
+        max: b.max.max(p),
+    });
+    Some((camera, space))
 }
 
 fn middle<'c>(colors: impl Iterator<Item = &'c Vec3>) -> Vec3 {

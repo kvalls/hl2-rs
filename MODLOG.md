@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-23 - Sky looks go on in the 3D skybox; sunlight stays open
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: the bake of map files continues a look at the sky into the 3D skybox, and static props
+  of the skybox cast shadows.
+- Why: the map compiler does so (backlog 17, second round).
+- Tested how: `cargo test -p hl2-map-extensions --features bevy a_box_`; on `d1_trainstation_02`
+  a temporary trial that took the installed sun and sky off every face.
+- Result: the unit test passes. The trial's pictures still fail its condition: false shadows stay,
+  also with the props' drawn triangles instead of their collision hulls (numbers in the backlog).
+- Still broken or not tested: sunlight of a map file (17) and that part of 15 are not built.
+  An added room beside a skybox building was not looked at in the game. Windows not tested.
+- Next: ladders of NPC routes (21).
+
 ## 2026-12-23 - NPC routes through what map files build
 
 Agent/model: Claude Code desktop, claude-sonnet-5-6.

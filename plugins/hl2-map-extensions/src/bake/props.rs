@@ -16,9 +16,8 @@ impl Props {
     pub(super) fn new(world: &World, models: &dyn ModelShapes) -> Self {
         let mut read = BTreeMap::<String, Vec<ConvexPiece>>::new();
         let props = world.model_instances.iter().enumerate();
-        let props = props.filter(|(i, p)| {
-            p.kind == "static_prop" && !p.background && !world.shadowless_static_props.contains(i)
-        });
+        let props = props
+            .filter(|(i, p)| p.kind == "static_prop" && !world.shadowless_static_props.contains(i));
         let props = props.map(|(i, prop)| {
             let model = prop.model.to_ascii_lowercase();
             let pieces = read

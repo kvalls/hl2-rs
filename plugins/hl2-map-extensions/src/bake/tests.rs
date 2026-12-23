@@ -179,6 +179,42 @@ fn open_ground_gets_all_of_the_sun_and_the_sky() {
     assert!((mean - light[0]).abs() < 0.02, "{light:?}");
 }
 
+/// As the map compiler has it, a look at the sky goes on in the 3D skybox from where the sky
+/// camera shows the place it left.
+#[test]
+fn a_box_in_the_3d_skybox_shades_the_ground_of_the_map() {
+    let mut world = open_ground(2., 0.);
+    let out = Vec3::new(20_000., 0., 0.);
+    let sky = "tools/toolsskybox";
+    solid(
+        &mut world,
+        [19_000., -999., 200.],
+        [21_000., 999., 216.],
+        sky,
+    );
+    // A sixteenth of 64 by 64 by 32.
+    solid(&mut world, [19_998., -2., 4.], [20_002., 2., 6.], "a/box");
+    let rect = Rect {
+        min: Vec2::new(19_500., -500.),
+        max: Vec2::new(20_500., 500.),
+    };
+    let mut ground = quad("a/floor", UP, 0., rect, 64.);
+    ground.background = true;
+    world.surfaces.push(ground);
+    world.background_camera = Some(modkit_core::BackgroundCamera {
+        origin: out,
+        scale: 16.,
+    });
+    bake(&mut world);
+    let light = |x: f32| at(&world, &world.surfaces[0], Vec2::new(x, 0.))[0];
+    assert!(
+        light(0.) < 0.01 && light(100.) > 1.99,
+        "{} {}",
+        light(0.),
+        light(100.)
+    );
+}
+
 #[test]
 fn a_box_shades_the_ground_under_it_only() {
     let mut world = open_ground(2., 0.);

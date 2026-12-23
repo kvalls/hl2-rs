@@ -232,6 +232,17 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 
 - **Trial (2026-12-23): stopped, not built.** On `d1_trainstation_02` (4944 faces, 589933 texels) taking the computed installed sun and sky off every face and adding them again, or a moved sun (pitch 35, yaw 200), takes 5.5 to 6.6 s beside the game (direct light and 64 looks at the sky; no bounced light; memory not measured). The time is well within the minute. The pictures are not right: with the installed sun and sky removed, walls show black columns and patches, because the computed light is more than the compiler's there, and they stay as dark and blue patches under the moved sun. So the present way cannot be taken off what the compiler made, and the installed values only give the installed picture because nothing changes.
 - **For the owner:** two ways remain, each larger than this task: find every difference between this bake's shadows and the compiler's (what casts, sample points, sky looks), or bake all light of the map anew, lamps too, and accept that the default style then no longer equals the installed light. Recommended: the first, as its own task, starting from the black column on the station's courtyard wall at (-3000, -1100).
+- **Second round (2026-12-23): two attempts, both failed; open.** Painted alone, the computed
+  installed sun looks like the installed wall, except for large shadows the installed light does
+  not have. (1) *A missing part of the compiler's rule:* a sky look goes on in the 3D skybox
+  (Source SDK `utils/vrad/trace.cpp`). Built and kept, with a test; on the station it changes
+  little (texels where the computed sun and sky exceed the installed light: 35187 to 35032 of
+  523183). (2) *Another shape for props:* their triangles as drawn instead of the collision
+  hulls. All triangles: that count falls to 25345, but a wall the installed light has in the
+  sun is all in shadow. Without `$alphatest` and `$translucent` meshes: 38446, worse than the
+  hulls. A whole-wall shadow lowers the count, so the count alone does not decide; the pictures
+  do. Without any prop shadow one false shadow on the hotel wall stays, so brushes or terrain
+  cause part of it. What casts it is not known.
 - Static props (`.vhv` colours), the leaf samples and world lights that light characters, the disk cache and clean-up were not started.
 
 - **Do:** `sun` also takes `color`, `brightness` and `spread`, and `sky_light` a colour and brightness for the light of the open sky. The light of the whole map follows them and `position`: walls, ground, static props, props and characters.
