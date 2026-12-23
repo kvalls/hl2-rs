@@ -90,6 +90,31 @@ fn a_glancing_impact_counts_its_friction() {
 }
 
 #[test]
+fn a_box_hit_against_a_wall_gets_what_the_hit_alone_would_give() {
+    // 85 kg meet 5 kg that stand against a wall: the wall stops both in the same step.
+    let (mut physics, _) = boxes(
+        0.5,
+        &[
+            (
+                85.,
+                Vec3::splat(8.),
+                Vec3::new(-17., 0., 8.),
+                Vec3::X * 100.,
+            ),
+            (5., Vec3::splat(8.), Vec3::new(0., 0., 8.), Vec3::ZERO),
+        ],
+    );
+    physics.colliders.insert(
+        ColliderBuilder::cuboid(8. * SCALE, 100. * SCALE, 100. * SCALE)
+            .translation(Vec3::X * 16. * SCALE),
+    );
+    let (event, _) = first_impact(&mut physics, [Some(0), Some(1)]);
+    let side = usize::from(event.entities[0] != Some(1));
+    let speed = event.post_velocities[side].length();
+    assert!((50. ..220.).contains(&speed), "{speed}: {event:?}");
+}
+
+#[test]
 fn an_impact_holds_only_what_its_two_objects_gave_each_other() {
     // A crate sliding over a rough floor meets a bottle: the floor's friction is not theirs.
     let (mut physics, _) = boxes(

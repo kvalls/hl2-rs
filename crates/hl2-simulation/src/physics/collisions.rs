@@ -58,9 +58,11 @@ enum Object {
 /// What a step's contacts did to one body along their normals (kg m/s).
 #[derive(Default)]
 struct Pushes {
-    /// From the object it is asked about, with the friction coefficient of those contacts.
+    /// From the object it is asked about, with the friction and restitution coefficients of
+    /// those contacts.
     pair: Vec3,
     friction: f32,
+    restitution: f32,
     /// From everything else.
     others: Vec3,
 }
@@ -186,7 +188,7 @@ impl Physics {
                 continue;
             }
             let mut event = event.clone();
-            let impact = self.impact([a, b], before, dt);
+            let impact = self.impact([a, b], before, event.speed * SCALE, dt);
             for (side, (object, push)) in [(a, impact), (b, -impact)].into_iter().enumerate() {
                 if let Some((body, velocity, spin)) = self.moving(object, before) {
                     event.spins[side] = spin;
@@ -218,16 +220,19 @@ impl Physics {
     }
     /// The impulse (kg m/s) the contacts of two objects gave the first one in this step.
     /// Rapier reports it along the normals only: friction is what else changed a side's
-    /// velocity across them, as far as the friction of these contacts reaches.
+    /// velocity across them, as far as the friction of these contacts reaches. `speed` (m/s)
+    /// is how fast they met: two objects cannot give each other more than that lets them,
+    /// the rest held one of them against something else (the player, a box and the wall).
     fn impact(
         &self,
         objects: [Object; 2],
         before: &HashMap<RigidBodyHandle, PreStep>,
+        speed: f32,
         dt: f32,
     ) -> Vec3 {
         let mut normal = Vec3::ZERO;
         let mut friction: Option<Vec3> = None;
-        let mut reach = 0.;
+        let (mut coefficient, mut bounce, mut yielding) = (0., 0., 0.);
         for side in 0..2 {
             let Some((body, velocity, _)) = self.moving(objects[side], before) else {
                 continue;
@@ -240,12 +245,16 @@ impl Physics {
             let across = rest - along * rest.dot(along);
             let sign = if side == 0 { 1. } else { -1. };
             normal = pushes.pair * sign;
-            reach = pushes.friction * normal.length();
+            (coefficient, bounce) = (pushes.friction, pushes.restitution);
+            yielding += body.mass().recip();
             // Both sides share this impact's friction; the rest is their other contacts'.
             if friction.is_none_or(|f| across.length() < f.length()) {
                 friction = Some(across * sign);
             }
         }
+        let met = speed + 600. * SCALE * dt;
+        let normal = normal.clamp_length_max((1. + bounce) * met / yielding.max(f32::MIN_POSITIVE));
+        let reach = coefficient * normal.length();
         normal + friction.unwrap_or(Vec3::ZERO).clamp_length_max(reach)
     }
     /// Gives a collider's body back `share` of these velocities (units/s, rad/s).
@@ -277,7 +286,9 @@ impl Physics {
                 if self.object(partner) == Some(other) {
                     pushes.pair += push;
                     for manifold in pair.manifolds() {
-                        pushes.friction = pushes.friction.max(manifold.data.friction);
+                        let data = &manifold.data;
+                        pushes.friction = pushes.friction.max(data.friction);
+                        pushes.restitution = pushes.restitution.max(data.restitution);
                     }
                 } else {
                     pushes.others += push;
