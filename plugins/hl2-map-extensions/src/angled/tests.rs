@@ -212,9 +212,10 @@ fn owned_square_stairs_reach_the_landing() {
     }
 
     // From the middle of the round room its wall is as far everywhere, but for the way in
-    // and the window.
+    // and the two windows.
     let middle = Vec3::new(73.77, -449.26, 100.);
-    for degrees in (0..360).filter(|d| !(50..=100).contains(d) && !(120..=168).contains(d)) {
+    let openings = [50..=100, 120..=168, 200..=236];
+    for degrees in (0..360).filter(|d| !openings.iter().any(|o| o.contains(d))) {
         let (sin, cos) = (degrees as f32).to_radians().sin_cos();
         let end = middle + Vec3::new(cos, sin, 0.) * 200.;
         let hit = world.trace(pose.point(middle), pose.point(end), Vec3::ZERO, Vec3::ZERO);
