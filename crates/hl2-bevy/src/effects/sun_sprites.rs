@@ -1,16 +1,16 @@
-//! Sprites of suns that come to the running map or change theirs.
+//! Sprites of suns, glows and halos that come to the running map or change theirs.
 use super::{EffectMaterial, Effects, PreparedEffects, sprite_modes};
 use bevy::{asset::Assets, image::Image};
 use modkit_core::{Entity, World};
 use source_assets::vpk::Vfs;
 
-/// The sprites of some `env_sun`s, read but not on the GPU yet.
-pub(crate) struct SunSprites(PreparedEffects);
+/// The sprites of some entities, read but not on the GPU yet.
+pub(crate) struct LoadedSprites(PreparedEffects);
 
-impl SunSprites {
-    pub(crate) fn load(vfs: &Vfs, suns: Vec<Entity>) -> Self {
+impl LoadedSprites {
+    pub(crate) fn load(vfs: &Vfs, own: Vec<Entity>) -> Self {
         let world = World {
-            entities: suns,
+            entities: own,
             ..Default::default()
         };
         let mut read = PreparedEffects::empty();
@@ -25,9 +25,9 @@ impl SunSprites {
 
 impl Effects {
     /// Adds the materials the map does not have yet; one sprite has one for each brightness.
-    pub(crate) fn add_sun_sprites(
+    pub(crate) fn add_map_sprites(
         &mut self,
-        SunSprites(read): SunSprites,
+        LoadedSprites(read): LoadedSprites,
         effects: &mut Assets<EffectMaterial>,
         images: &mut Assets<Image>,
     ) {

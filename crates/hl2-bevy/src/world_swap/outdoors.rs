@@ -4,7 +4,7 @@
 
 use super::build::Input;
 use super::entities::Added;
-use crate::effects::{EffectMaterial, Effects, SunSprites};
+use crate::effects::{EffectMaterial, Effects, LoadedSprites};
 use crate::gameplay::Gameplay;
 use crate::shadows::MapShadows;
 use crate::sky::{Sky, SkyFace};
@@ -26,8 +26,8 @@ pub(crate) struct Outdoors {
     /// The 2D sky, if it is another.
     sky: Option<Skybox>,
     shadows: Option<ShadowControl>,
-    /// Of the suns that change or come.
-    sprites: Option<SunSprites>,
+    /// Of the suns that change or come, and the glows and halos that come.
+    sprites: Option<LoadedSprites>,
 }
 
 /// Whether a map entity's changes are ones that `Outdoors` brings in.
@@ -67,12 +67,13 @@ impl Outdoors {
             false => None,
         };
         let come = come.map(|added| &added.entity);
-        let come: Vec<&Entity> = come.filter(|e| e.class() == SUN).collect();
-        if !come.is_empty() && !input.sun {
+        let drawn = |e: &&Entity| matches!(e.class(), SUN | "env_sprite" | "env_lightglow");
+        let come: Vec<&Entity> = come.filter(drawn).collect();
+        if come.iter().any(|e| e.class() == SUN) && !input.sun {
             bail!("it adds the map's first {SUN}");
         }
         let own = changed.iter().map(|&id| &new.entities[id]);
-        let suns: Vec<Entity> = own
+        let drawn: Vec<Entity> = own
             .filter(|e| e.class() == SUN)
             .chain(come)
             .cloned()
@@ -82,7 +83,7 @@ impl Outdoors {
             entities: entities.collect(),
             sky,
             shadows: of("shadow_control").then(|| ShadowControl::from_world(new)),
-            sprites: (!suns.is_empty()).then(|| SunSprites::load(&input.vfs, suns)),
+            sprites: (!drawn.is_empty()).then(|| LoadedSprites::load(&input.vfs, drawn)),
         })
     }
 }
@@ -133,7 +134,7 @@ impl Outdoors {
     ) -> usize {
         let count = self.tell(game);
         if let Some(sprites) = self.sprites {
-            effects.add_sun_sprites(sprites, &mut drawn.sprites, images);
+            effects.add_map_sprites(sprites, &mut drawn.sprites, images);
         }
         if let Some((control, shadows)) = self.shadows.zip(drawn.shadows.as_deref_mut()) {
             shadows.turn(control);

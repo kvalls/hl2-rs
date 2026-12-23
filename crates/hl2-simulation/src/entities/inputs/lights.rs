@@ -55,10 +55,11 @@ pub(in crate::entities) fn follow_lights(
     use_styles(scene, world);
 }
 
-fn use_styles(scene: &mut Scene, world: &World) {
+pub(in crate::entities) fn use_styles(scene: &mut Scene, world: &World) {
     let faces = world.lightmap_styles.iter();
     let styles = faces.flat_map(|f| f.styles.iter().map(|(s, _)| *s));
-    scene.lightstyles.use_styles(styles);
+    let dynamic: Vec<u16> = scene.dynamic_lights.styles().collect();
+    scene.lightstyles.use_styles(styles.chain(dynamic));
 }
 
 fn is_named_light(e: &Entity) -> bool {

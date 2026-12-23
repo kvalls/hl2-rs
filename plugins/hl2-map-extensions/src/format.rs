@@ -369,6 +369,9 @@ pub struct Fixture {
     /// The damage that breaks this lamp; without it, or with 0, none does.
     #[serde(default)]
     pub health: Option<u32>,
+    /// What else its light has: a shaft, a glow, a flicker.
+    #[serde(default)]
+    pub effects: crate::effects::Effects,
     /// Makes it a switch, and the circuits of the map file that it is for.
     #[serde(default)]
     pub switch: Option<crate::switches::Switch>,

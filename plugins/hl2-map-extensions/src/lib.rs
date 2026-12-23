@@ -22,6 +22,7 @@ pub mod command;
 mod compose;
 mod contents;
 mod edits;
+mod effects;
 mod fixtures;
 pub mod format;
 mod handles;

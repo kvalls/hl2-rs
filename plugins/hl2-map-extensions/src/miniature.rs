@@ -288,7 +288,7 @@ fn still(camera: Miniature, built: &mut World, world: &mut World) -> Vec<Surface
             continue;
         }
         let entity = match entity.class() {
-            "light" => lamp(camera, entity),
+            "light" | "light_spot" => lamp(camera, entity),
             _ if model.is_some_and(|m| m.to_ascii_lowercase().ends_with(".mdl")) => {
                 prop(camera, entity)
             }

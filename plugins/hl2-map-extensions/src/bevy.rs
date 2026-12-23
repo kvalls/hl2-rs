@@ -158,8 +158,8 @@ fn leaf(game: &Gameplay) -> impl Fn(usize) -> Leaf {
 /// file starts it in: what a map or a change to it brings starts as the file says. At once, as the
 /// console that changed the map may still be open and hold up all other inputs.
 fn settle_circuits(game: &mut Gameplay, before: &States) {
-    for (id, input) in circuits::settle(&game.world, before, enabled(game)) {
-        game.scene.deliver_now(&game.world, id, input);
+    for (id, input, parameter) in circuits::settle(&game.world, before, enabled(game)) {
+        game.scene.deliver_now(&game.world, id, input, &parameter);
     }
 }
 

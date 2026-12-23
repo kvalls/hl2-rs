@@ -35,7 +35,7 @@ One owner each, so that no two tasks solve the same thing:
 | 8 | Lamp circuits: baked light that turns on and off | 1 | L | done |
 | 9 | Lamps that break | 8 | M | done |
 | 11 | Wall switches and buttons for circuits | 9, brush buttons | M | done (2026-12-22) |
-| 12 | Lamp effects | 9, 11 | L | open |
+| 12 | Lamp effects | 9, 11 | L | done (2026-12-23) |
 | 13 | Looks on props, model doors and static props | 5 | L | done |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | done (2026-12-23) |
 | 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
@@ -159,6 +159,10 @@ Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail button
 - "Wired" means linked to its lamps; no cable is drawn. The rocker does not move. After a live change of a circuit's `on` the lamps stay as they were, so the first press of a push button may change nothing.
 
 ### 12. Lamp effects
+
+- **Done (2026-12-23):** `effects` on a fixture or where it is placed, the placed one winning effect by effect (`ext/effects.rs`; DESIGN.md "Lamp effects of map files"). Test file `plugins/hl2-map-extensions/game-tests/effects/`.
+- **Decided, for the owner:** a lamp with a `pattern` gives no bounced light (D3); effects in the 3D skybox are left out; on a map loaded with no sun or glow a halo is hidden by brushes alone.
+- **Limits:** the beam was compared with the station's own by its keys, not side by side.
 
 - **Do:** Optional `effects` on a lamp, all off by default, made of what retail lamps use: `beam` (light shaft, `point_spotlight`), `glow` (`env_sprite`), `halo` (`env_lightglow`), `sparks` on breaking (`env_spark`), `pattern` (flicker) and `cone` (light in a cone, `light_spot`). Each takes `true` or its settings: colour, brightness and size, length and width for `beam`, angles for `cone`, the pattern itself for `pattern`.
 - **How:** The simulation has the first four but fills them only at map start, and the host loads their sprites only then (`load_map_sprites`, `host/effects/sprite_modes.rs`), so a live swap refuses them. Give each one spawn and removal path for both cases, load new sprites in a swap, add the classes and `light_spot` to `LIVE`, and stop drawing the beam of a removed spotlight. The bake learns the cone.

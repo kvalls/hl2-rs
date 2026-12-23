@@ -589,6 +589,15 @@ fn lower_fixtures<'a>(
             let health = f.health.or(kit.health).filter(|health| *health > 0);
             kit.check_lamp((circuit, off, health), catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
+            let effects = kit.effects.under(&f.effects);
+            if effects.any() && kit.light.is_none() {
+                return Err(format!("{path}: effects: fixture {} has no light", kit.id));
+            }
+            if effects.sparks() && health.is_none() {
+                return Err(format!(
+                    "{path}: effects: sparks fly as a lamp breaks; give it health"
+                ));
+            }
             let look = kit.look.under(f.look);
             kit.check_look(look, catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
@@ -616,6 +625,7 @@ fn lower_fixtures<'a>(
                 circuit: circuit.cloned(),
                 off: off.cloned(),
                 health,
+                effects,
                 switch,
                 look,
                 path,

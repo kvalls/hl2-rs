@@ -26,13 +26,19 @@ pub(crate) const LAMP: &str = "_lamp";
 /// What a lamp that goes out is made of: what follows its name in that of the part's entity, and
 /// when the part shows.
 pub(crate) const LIGHT: Part = Part("_light", Shows::Lit);
+pub(crate) const BEAM: Part = Part("_beam", Shows::Lit);
+pub(crate) const GLOW: Part = Part("_glow", Shows::Lit);
+pub(crate) const HALO: Part = Part("_halo", Shows::Lit);
+pub(crate) const SPARKS: Part = Part("_sparks", Shows::Never);
 pub(crate) const DYNAMIC: Part = Part("_dynamic", Shows::Lit);
 pub(crate) const LIT: Part = Part("_lit", Shows::Lit);
 pub(crate) const UNLIT: Part = Part("_unlit", Shows::Unlit);
 /// The model of one without an unlit one.
 pub(crate) const MODEL: Part = Part("_model", Shows::Whole);
 pub(crate) const BROKEN: Part = Part("_broken", Shows::Broken);
-const PARTS: [Part; 6] = [LIGHT, DYNAMIC, LIT, UNLIT, MODEL, BROKEN];
+const PARTS: [Part; 10] = [
+    LIGHT, DYNAMIC, LIT, UNLIT, MODEL, BROKEN, BEAM, GLOW, HALO, SPARKS,
+];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Part(&'static str, Shows);
@@ -44,28 +50,44 @@ enum Shows {
     /// Lit or not.
     Whole,
     Broken,
+    /// Nothing to see: it only acts as the lamp breaks.
+    Never,
 }
 
 impl Part {
     pub(crate) fn name(self, lamp: &str) -> String {
         format!("{lamp}{}", self.0)
     }
-    /// The input that gives it the state it has while the lamp is lit, or while it is not, if
-    /// that makes a difference.
-    fn input(self, lit: bool) -> Option<&'static str> {
-        match self.1 {
-            Shows::Lit => Some(turn(lit)),
-            Shows::Unlit => Some(turn(!lit)),
-            Shows::Whole | Shows::Broken => None,
-        }
+    /// The input, with its parameter, that gives `entity` the state it has while the lamp is
+    /// lit, or while it is not, if that makes a difference.
+    fn input(self, lit: bool, entity: &Entity) -> Option<(&'static str, String)> {
+        let on = match self.1 {
+            Shows::Lit => lit,
+            Shows::Unlit => !lit,
+            Shows::Whole | Shows::Broken | Shows::Never => return None,
+        };
+        let none = String::new;
+        Some(match entity.class() {
+            "point_spotlight" => (if on { "LightOn" } else { "LightOff" }, none()),
+            "env_sprite" => (if on { "ShowSprite" } else { "HideSprite" }, none()),
+            // It has no on and off: dark, it is not drawn.
+            "env_lightglow" => {
+                let lit = entity.get(crate::effects::COLOR).filter(|_| on);
+                ("Color", lit.unwrap_or("0 0 0").to_owned())
+            }
+            _ => (turn(on), none()),
+        })
     }
-    /// The inputs that it takes when the lamp breaks. A light that is only killed leaves its
-    /// layer as it was.
-    pub(crate) fn breaking(self) -> &'static [&'static str] {
+    /// The inputs that `entity` takes when the lamp breaks. A light that is only killed leaves
+    /// its layer as it was.
+    pub(crate) fn breaking(self, entity: &Entity) -> &'static [&'static str] {
+        let light = matches!(entity.class(), "light" | "light_spot" | "light_dynamic");
         match self.1 {
-            Shows::Lit => &["TurnOff", "Kill"],
-            Shows::Unlit | Shows::Whole => &["Kill"],
+            Shows::Lit if light || entity.class() == "func_brush" => &["TurnOff", "Kill"],
+            Shows::Lit if entity.class().starts_with("prop_") => &["TurnOff", "Kill"],
+            Shows::Lit | Shows::Unlit | Shows::Whole => &["Kill"],
             Shows::Broken => &["TurnOn"],
+            Shows::Never => &["SparkOnce"],
         }
     }
     pub(crate) fn of(entity: &Entity) -> Option<Self> {
@@ -100,8 +122,9 @@ pub(crate) fn wire(
     let mut clashes = Vec::new();
     let first = next_style(&world.entities[..from]);
     let mut next = first + circuits.len() as u16;
-    let mut layer = |entity: &Entity, shared: u16| match entity.get(LAMP) {
-        Some(_) if entity.class() == "light" => {
+    let own_layer = |e: &Entity| e.get(LAMP).or(e.get(crate::effects::PATTERNED)).is_some();
+    let mut layer = |entity: &Entity, shared: u16| match own_layer(entity) {
+        true if is_light(entity) => {
             next += 1;
             next - 1
         }
@@ -127,8 +150,9 @@ pub(crate) fn wire(
             start(entity, (part, layer(entity, style)), circuit.on);
             let target = entity.get("targetname").unwrap_or_default();
             for (lit, outputs) in [true, false].into_iter().zip(&mut outputs) {
-                let input = part.input(lit).into_iter();
-                outputs.extend(input.map(|input| format!("{target},{input},,0,-1")));
+                let input = part.input(lit, entity).into_iter();
+                outputs
+                    .extend(input.map(|(input, value)| format!("{target},{input},{value},0,-1")));
             }
             origin = origin.or_else(|| entity.get("origin").map(str::to_owned));
         }
@@ -137,18 +161,46 @@ pub(crate) fn wire(
         let relays = relays.map(|(on, outputs)| relay((name, &origin), (on, circuit.on), outputs));
         world.entities.extend(relays);
     }
-    let alone = |e: &&mut Entity| e.get(LAMP).is_some() && e.get(KEY).is_none();
+    let alone = |e: &&mut Entity| own_layer(e) && e.get(KEY).is_none();
     for entity in world.entities[from..].iter_mut().filter(alone) {
         if let Some(part) = Part::of(entity) {
             start(entity, (part, layer(entity, 0)), true);
         }
     }
+    flicker(&mut world.entities[from..]);
     clashes
+}
+
+/// The `light_dynamic` of a lamp with a pattern is scaled as its light is, for what has no
+/// baked light.
+fn flicker(entities: &mut [Entity]) {
+    let patterned = entities
+        .iter()
+        .filter(|e| e.get(crate::effects::PATTERNED).is_some());
+    let styles: Vec<(String, String)> = patterned
+        .filter_map(|e| {
+            let lamp = e.get("targetname")?.strip_suffix(LIGHT.0)?;
+            Some((DYNAMIC.name(lamp), e.get("style")?.to_owned()))
+        })
+        .collect();
+    for (name, style) in styles {
+        let own = entities
+            .iter_mut()
+            .find(|e| e.get("targetname") == Some(&name));
+        if let Some(entity) = own {
+            entity.properties.push(("style".to_owned(), style));
+        }
+    }
+}
+
+/// A light the bake takes: all round or in a cone.
+pub(crate) fn is_light(entity: &Entity) -> bool {
+    matches!(entity.class(), "light" | "light_spot")
 }
 
 /// The layer a `light` entity is baked into, if it is not the plain light.
 pub(crate) fn style(entity: &Entity) -> Option<u16> {
-    let style = entity.get("style").filter(|_| entity.class() == "light")?;
+    let style = entity.get("style").filter(|_| is_light(entity))?;
     style.trim().parse().ok().filter(|s| *s >= FIRST_STYLE)
 }
 
@@ -203,10 +255,28 @@ pub(crate) fn passage(entity: &Entity) -> Option<(Vec<&str>, u16)> {
 
 /// Gives a part the state its circuit starts in. A `light_dynamic` has none: it starts lit.
 fn start(entity: &mut Entity, (part, style): (Part, u16), on: bool) {
-    let Some(input) = part.input(on) else {
-        return;
+    let shown = match part.1 {
+        Shows::Lit => on,
+        Shows::Unlit => !on,
+        Shows::Whole | Shows::Broken | Shows::Never => return,
     };
-    let shown = input == turn(true);
+    let class = entity.class().to_owned();
+    match class.as_str() {
+        // Effects start lit; dark, their spawnflag to be on is taken.
+        "point_spotlight" | "env_sprite" => {
+            if !shown {
+                crate::fixtures::set(entity, "spawnflags", "0");
+            }
+            return;
+        }
+        "env_lightglow" => {
+            if !shown {
+                crate::fixtures::set(entity, "rendercolor", "0 0 0");
+            }
+            return;
+        }
+        _ => {}
+    }
     let mut set = |key: &str, value: String| entity.properties.push((key.to_owned(), value));
     match part.0 {
         "_light" => {
@@ -290,7 +360,7 @@ pub(crate) fn settle(
     world: &World,
     before: &States,
     enabled: impl Fn(usize) -> Option<bool>,
-) -> Vec<(usize, &'static str)> {
+) -> Vec<(usize, &'static str, String)> {
     let present = |id: &usize| enabled(*id).is_some();
     let relays = switches(world).filter(|(_, id)| present(id));
     let now: States = relays
@@ -306,7 +376,7 @@ pub(crate) fn settle(
         own.filter_map(|(_, e)| e.get(LAMP)).collect()
     };
     let broken = &glass(false) - &glass(true);
-    let inputs = |(id, e): (usize, &Entity)| -> Vec<(usize, &'static str)> {
+    let inputs = |(id, e): (usize, &Entity)| -> Vec<(usize, &'static str, String)> {
         let circuit = e.get(KEY);
         let on = circuit.map_or(e.get(LAMP).map(|_| true), |name| now.get(name).copied());
         let Some(on) = on.filter(|_| present(&id)) else {
@@ -314,17 +384,25 @@ pub(crate) fn settle(
         };
         if e.class() == "logic_relay" {
             let done = circuit.map(|name| relay_name(name, on)).as_deref() == e.get("targetname");
-            return vec![(id, if done { "Disable" } else { "Enable" })];
+            return vec![(id, if done { "Disable" } else { "Enable" }, String::new())];
         }
         let Some(part) = Part::of(e) else {
             return Vec::new();
         };
         if e.get(LAMP).is_some_and(|lamp| broken.contains(lamp)) {
-            return part.breaking().iter().map(|input| (id, *input)).collect();
+            // Sparks flew as it broke.
+            let again = part
+                .breaking(e)
+                .iter()
+                .filter(|input| **input != "SparkOnce");
+            return again.map(|input| (id, *input, String::new())).collect();
         }
-        let whole = (part == BROKEN).then_some(turn(false));
-        let input = part.input(on).or(whole);
-        input.map(|input| (id, input)).into_iter().collect()
+        let whole = (part == BROKEN).then(|| (turn(false), String::new()));
+        let input = part.input(on, e).or(whole);
+        input
+            .map(|(input, value)| (id, input, value))
+            .into_iter()
+            .collect()
     };
     let entities = world.entities.iter().enumerate();
     entities.flat_map(inputs).collect()

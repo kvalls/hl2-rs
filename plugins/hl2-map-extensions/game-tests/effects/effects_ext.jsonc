@@ -1,0 +1,16 @@
+// The room of ../switches with the effects of lamps, for steps.txt beside it.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "circuits": { "hall": {} },
+  "buildings": [{
+    "building_id": "test", "kit": "room.basic",
+    "storeys": [{ "storey_id": "ground", "z": [64, 200], "rooms": [{
+      "room_id": "room", "min": [-3488, -928], "max": [-3232, -768],
+      "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "hall", "health": 5,
+        "effects": { "beam": { "length": 128 }, "glow": {}, "halo": true, "sparks": true } }] },
+      "wall_min_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 128, "y": 90,
+        "effects": { "cone": { "outer": 35 }, "pattern": "az" } }] }
+    }] }]
+  }]
+}

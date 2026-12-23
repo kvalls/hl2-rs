@@ -10,6 +10,7 @@ impl Scene {
     /// Removing a Source entity also removes any children still attached to it.
     pub(crate) fn remove_entity(&mut self, id: usize) {
         self.cleanup_hazard_trigger(id);
+        self.spotlights.remove(id);
         let state = &mut self.states[id];
         state.killed = true;
         state.visible = false;

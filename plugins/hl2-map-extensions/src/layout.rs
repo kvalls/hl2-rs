@@ -318,6 +318,9 @@ pub struct Fixture {
     /// The damage that breaks it, in place of its descriptor's; 0 for a lamp that cannot.
     #[serde(default)]
     pub health: Option<u32>,
+    /// Over those of its descriptor, effect by effect.
+    #[serde(default)]
+    pub effects: crate::effects::Effects,
     /// Makes it a switch, or changes some of its descriptor's settings.
     #[serde(default)]
     pub switch: Option<crate::switches::Switch>,

@@ -83,13 +83,13 @@ impl Scene {
 
     /// Has an entity take an input at once, before any that wait in the queue: what a change of
     /// the map itself brings about, which is there while play is paused too.
-    pub fn deliver_now(&mut self, world: &World, id: usize, input: &str) {
+    pub fn deliver_now(&mut self, world: &World, id: usize, input: &str, parameter: &str) {
         let pending = Pending {
             due: self.time,
             sequence: self.sequence,
             target: format!("#{id}"),
             input: input.into(),
-            parameter: String::new(),
+            parameter: parameter.into(),
             caller: id,
             activator: usize::MAX,
             opener: None,

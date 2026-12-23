@@ -124,23 +124,29 @@ impl Glow {
 impl EnvLightGlows {
     pub fn spawn(&mut self, world: &World) {
         self.glows.clear();
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "env_lightglow" {
-                continue;
-            }
-            let glow = Glow {
-                material: variant(e).material_key(MATERIAL),
-                proxy: crate::env_sprite::proxy_size(e),
-                horizontal: number(e, "HorizontalGlowSize", 0.),
-                vertical: number(e, "VerticalGlowSize", 0.),
-                min: number(e, "MinDist", 0.).trunc(),
-                max: number(e, "MaxDist", 0.).trunc(),
-                outer: number(e, "OuterMaxDist", 0.).trunc(),
-                one_sided: number(e, "spawnflags", 0.) as u32 & DIRECTIONAL != 0,
-                color: color(e.get("rendercolor").unwrap_or("255 255 255")).unwrap_or(Vec3::ONE),
-            };
-            self.glows.insert(id, glow);
+        for id in 0..world.entities.len() {
+            self.spawn_at(world, id);
         }
+    }
+
+    /// `spawn` for entity `id`, when it is an env_lightglow (one that came after the map loaded).
+    pub(crate) fn spawn_at(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        if e.class() != "env_lightglow" {
+            return;
+        }
+        let glow = Glow {
+            material: variant(e).material_key(MATERIAL),
+            proxy: crate::env_sprite::proxy_size(e),
+            horizontal: number(e, "HorizontalGlowSize", 0.),
+            vertical: number(e, "VerticalGlowSize", 0.),
+            min: number(e, "MinDist", 0.).trunc(),
+            max: number(e, "MaxDist", 0.).trunc(),
+            outer: number(e, "OuterMaxDist", 0.).trunc(),
+            one_sided: number(e, "spawnflags", 0.) as u32 & DIRECTIONAL != 0,
+            color: color(e.get("rendercolor").unwrap_or("255 255 255")).unwrap_or(Vec3::ONE),
+        };
+        self.glows.insert(id, glow);
     }
 
     /// `Color` (color32 "r g b").

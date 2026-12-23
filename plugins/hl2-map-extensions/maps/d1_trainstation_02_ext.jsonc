@@ -615,6 +615,18 @@
                  Break" does it from the console, without "<circuit>." for a lamp in none; <n> counts the fixtures
                  of the building from 0. "map_ext reload" mends it. A lamp that breaks does not bounce its light
                  "circuit", "off" and "health" may also be in the descriptor of a lamp; 0 there or here is none
+      "effects"  none; of a fixture with a light: { "beam": true, "glow": {}, "halo": false, ... }, each true,
+                 false or its settings, here or in its descriptor; the one placed wins, effect by effect.
+                 They go out with the switch and with breaking. Colours are [r, g, b], the light's unless given
+                   "beam"    a light shaft: "color", "brightness" 0.7, "length" 256, "width" 64,
+                             "angles" [pitch, yaw, roll], else out of the surface
+                   "glow"    a sprite: "color", "brightness" 200 (to 255), "size" 0.5
+                   "halo"    keeps its size on screen: "color", "brightness" 0.5 (a share of the colour), "size" 30
+                   "sparks"  as it breaks, so only with "health": "magnitude" 2, "trail" 2
+                   "pattern" true for the map's flicker, or letters, "a" dark, "m" normal, ten a second. The
+                             lamp's light is then baked apart and does not bounce
+                   "cone"    light in a cone: "inner" 30, "outer" 45 degrees from the middle, "exponent" 1,
+                             "angles" as of "beam"
       "controls" none; of a switch: ["hall", ...], the circuits it switches. A circuit may have several switches
       "switch"   none; true, or { "mode": "toggle", "delay": 0.5, "sound": 14, "locked": false } makes any of these a
                  switch that the Use key presses: not a loose prop, nor a lamp with "health". "mode" "toggle"

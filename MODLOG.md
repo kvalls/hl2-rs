@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23: lamp effects in map files (backlog 12)
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6.
+- Changed: a lamp's `effects` (`beam`, `glow`, `halo`, `sparks`, `pattern`, `cone`), each `true`, `false` or its settings, made of `point_spotlight`, `env_sprite`, `env_lightglow`, `env_spark` and `light_spot`. Core: these spawn and go on the running map as at map start, a swap reads the sprites of glows and halos, `light_dynamic` follows its `style`, the bake takes `light_spot`.
+- Why: owner request (lamp effects).
+- Tested how: `cargo test -p hl2-simulation -p hl2-map-extensions --features hl2-map-extensions/bevy` (1556 passed), strict Clippy, architecture check; `game-tests/effects/steps.txt` in a hidden game (on, off, broken); live loads that add, recolour, resize and remove the effects.
+- Result: effects go out with the switch and with breaking, which sparks; all changes apply without a map load.
+- Still broken or not tested: the beam matches the station's own spawn lamp by its keys (width 64, length 256, scale .7), not by a side-by-side picture. Effects in the 3D skybox are left out. Frame time of a flickering lamp not measured. Windows not tested.
+
 ## 2026-12-23: props stop shining in the dark
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6.

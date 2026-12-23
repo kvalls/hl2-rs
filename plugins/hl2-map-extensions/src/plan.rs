@@ -173,6 +173,7 @@ pub struct RoomFixture {
     pub off: Option<String>,
     /// The damage that breaks it, if it can.
     pub health: Option<u32>,
+    pub effects: crate::effects::Effects,
     pub switch: Option<crate::switches::Placed>,
     /// Of its descriptor under that of its entry, over those of its models.
     pub look: crate::looks::ModelLook,

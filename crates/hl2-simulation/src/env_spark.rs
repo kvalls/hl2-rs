@@ -64,21 +64,27 @@ impl EnvSparks {
     pub fn spawn(&mut self, world: &World, time: f64) {
         self.sparks.clear();
         self.bursts.clear();
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "env_spark" {
-                continue;
-            }
-            let flags = number(e, "spawnflags", 0.) as u32;
-            let spark = Spark {
-                max_delay: number(e, "MaxDelay", 0.).max(0.),
-                magnitude: number(e, "Magnitude", 1.).max(0.) as u32,
-                trail: number(e, "TrailLength", 1.).max(0.) as u32,
-                flags,
-                sparking: flags & START_ON != 0,
-                next_think: Some(time + 0.1 + f64::from(self.random(1.5))),
-            };
-            self.sparks.insert(id, spark);
+        for id in 0..world.entities.len() {
+            self.spawn_at(world, id, time);
         }
+    }
+
+    /// `spawn` for entity `id`, when it is an env_spark (one that came after the map loaded).
+    pub(crate) fn spawn_at(&mut self, world: &World, id: usize, time: f64) {
+        let e = &world.entities[id];
+        if e.class() != "env_spark" {
+            return;
+        }
+        let flags = number(e, "spawnflags", 0.) as u32;
+        let spark = Spark {
+            max_delay: number(e, "MaxDelay", 0.).max(0.),
+            magnitude: number(e, "Magnitude", 1.).max(0.) as u32,
+            trail: number(e, "TrailLength", 1.).max(0.) as u32,
+            flags,
+            sparking: flags & START_ON != 0,
+            next_think: Some(time + 0.1 + f64::from(self.random(1.5))),
+        };
+        self.sparks.insert(id, spark);
     }
 
     /// StartSpark, StopSpark, ToggleSpark and SparkOnce; `Some` when the input sparks now.

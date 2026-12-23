@@ -56,7 +56,18 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
         }
         if let Some(light) = &fixture.light {
             let origin = frame.point(light.offset);
-            world.entities.extend(light_entities(light, &name, origin));
+            let mut lights = light_entities(light, &name, origin);
+            let normal = frame.side.normal();
+            placed.effects.shape(&mut lights, normal);
+            world.entities.extend(lights);
+            let (name, color) = (name.as_str(), light.color);
+            let lamp = crate::effects::Lamp {
+                name,
+                origin,
+                color,
+                normal,
+            };
+            world.entities.extend(placed.effects.entities(&lamp));
         }
         if goes_out {
             join(&mut world.entities[first..], placed, &name);
@@ -319,6 +330,7 @@ mod tests {
             circuit: Some("tv".into()),
             off: None,
             health: None,
+            effects: Default::default(),
             switch: None,
             path: String::new(),
             look: Default::default(),
@@ -350,6 +362,7 @@ mod tests {
             circuit: None,
             off: None,
             health: None,
+            effects: Default::default(),
             switch: None,
             path: String::new(),
             look: Default::default(),

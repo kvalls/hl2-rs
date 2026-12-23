@@ -5,7 +5,7 @@
 //! every 0.1 s. Model lighting takes it through the retail dlight conversion
 //! ([`modkit_core::lighting::DynamicLight::spot_light`]). Not modeled: world illumination (a
 //! light without a cone, and the spot's end dlight where a ray along the cone meets the world
-//! within `distance`) and the light style's scale.
+//! within `distance`). Its `style` scales it.
 use crate::entities::{named, number};
 use glam::Vec3;
 use modkit_core::lighting::{DynamicCone, DynamicLight, WorldLight};
@@ -33,6 +33,8 @@ struct Light {
     /// A counterpart of a compiled light, for models without a baked sample.
     baked: bool,
     on: bool,
+    /// The light style that scales it; 0: none.
+    style: u16,
     target: Option<usize>,
     next_think: Option<f64>,
 }
@@ -95,6 +97,7 @@ impl DynamicLights {
                     },
                     flags: number(e, "spawnflags", 0.) as u32,
                     on: true,
+                    style: number(e, "style", 0.) as u16,
                     target: target.and_then(|t| named(world, t)),
                     next_think: target.map(|_| time + THINK),
                 },
@@ -132,6 +135,11 @@ impl DynamicLights {
         }
     }
 
+    /// The light styles they are scaled by.
+    pub(crate) fn styles(&self) -> impl Iterator<Item = u16> + '_ {
+        self.lights.values().map(|l| l.style).filter(|s| *s != 0)
+    }
+
     /// The model lights of the lights that are on, at their entities' origins (`None` for a
     /// removed entity), as world lights for the per-map minlight `floor`.
     pub fn model_lights(
@@ -139,14 +147,15 @@ impl DynamicLights {
         origin: impl Fn(usize) -> Option<Vec3>,
         floor: f32,
     ) -> Vec<WorldLight> {
-        self.collect_lights(origin, floor, |_| true).collect()
+        self.collect_lights(origin, floor, (|_| true, |_| 1.))
+            .collect()
     }
 
     fn collect_lights<'a>(
         &'a self,
         origin: impl Fn(usize) -> Option<Vec3> + 'a,
         floor: f32,
-        include: impl Fn(bool) -> bool + 'a,
+        (include, scale): (impl Fn(bool) -> bool + 'a, impl Fn(u16) -> f32 + 'a),
     ) -> impl Iterator<Item = WorldLight> + 'a {
         self.lights
             .iter()
@@ -159,7 +168,11 @@ impl DynamicLights {
                     exponent: l.exponent,
                     minlight: 0.,
                 };
-                Some(light.spot_light(floor, l.cone))
+                let mut light = light.spot_light(floor, l.cone);
+                if l.style != 0 {
+                    light.intensity *= scale(l.style);
+                }
+                Some(light)
             })
     }
 }
@@ -186,9 +199,10 @@ impl crate::entities::Scene {
     /// Returns the length of the prefix to use with those samples.
     pub fn append_model_lights(&self, lights: &mut Vec<WorldLight>, floor: f32) -> usize {
         let origin = |id| live_origin(&self.states, id);
+        let scale = |style| self.lightstyles.value(style);
         let collect = |baked| {
             self.dynamic_lights
-                .collect_lights(origin, floor, move |b| b == baked)
+                .collect_lights(origin, floor, (move |b| b == baked, scale))
         };
         lights.extend(collect(false));
         let end = lights.len();
@@ -251,8 +265,18 @@ mod tests {
         lights.spawn(&map, 0.);
         let origin = |_| Some(Vec3::ZERO);
         assert_eq!(lights.model_lights(origin, 1.).len(), 2);
-        assert_eq!(lights.collect_lights(origin, 1., |b| !b).count(), 1);
-        assert_eq!(lights.collect_lights(origin, 1., |b| b).count(), 1);
+        assert_eq!(
+            lights
+                .collect_lights(origin, 1., (|b: bool| !b, |_| 1.))
+                .count(),
+            1
+        );
+        assert_eq!(
+            lights
+                .collect_lights(origin, 1., (|b: bool| b, |_| 1.))
+                .count(),
+            1
+        );
     }
 
     #[test]

@@ -71,6 +71,10 @@ impl Scene {
         for &id in added {
             self.suns.spawn_one(world, id);
             self.fog.spawn_one(world, id);
+            self.sprites.spawn_at(world, id);
+            self.lightglows.spawn_at(world, id);
+            self.env_sparks.spawn_at(world, id, self.time);
+            self.spotlights.spawn_at(world, id);
             self.setup_parent_for(world, id);
             self.seat_on_parent(world, id, added);
             self.dynamic_lights.spawn_one(world, id, self.time);
@@ -223,7 +227,7 @@ mod tests {
         assert!(scene.lightstyles.generation() > generation);
         // Not in the queue, which waits while play is paused.
         scene.send_named("lamp", "TurnOn", "", 0.);
-        scene.deliver_now(&world, next, "TurnOff");
+        scene.deliver_now(&world, next, "TurnOff", "");
         assert_eq!(values(&scene), [0., 1., 1.]);
     }
 }

@@ -149,6 +149,11 @@ pub(super) fn env_sprites(
         pose,
         |p, r, a| {
             proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
+                // A map loaded with no sun or glow has no depth of its own: brushes hide one
+                // that came since.
+                if !effects.sun_depth.is_ready() {
+                    return physics.brush_occluder(eye, target).map(|_| ());
+                }
                 let delta = target - eye;
                 let dir = delta.try_normalize()?;
                 effects

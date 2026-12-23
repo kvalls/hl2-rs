@@ -36,7 +36,7 @@ pub(crate) fn guard(world: &mut World, from: usize, models: &dyn ModelShapes) ->
         let own: Vec<usize> = own.copied().collect();
         let lights = ids
             .iter()
-            .filter(|id| world.entities[**id].class() == "light");
+            .filter(|id| crate::circuits::is_light(&world.entities[**id]));
         problems.extend(twin(world, (&lamp, &ids), from));
         if own.is_empty() {
             continue;
@@ -90,7 +90,7 @@ fn surround(world: &mut World, (lamp, own): (&str, &[usize]), models: &dyn Model
     ];
     let keyvalues = keyvalues.map(|(k, v)| (k.to_owned(), v.to_owned())).into();
     let outputs = parts.clone().flat_map(|e| {
-        let inputs = Part::of(e).into_iter().flat_map(Part::breaking);
+        let inputs = Part::of(e).into_iter().flat_map(|part| part.breaking(e));
         let name = e.get("targetname").unwrap_or_default();
         inputs.map(move |input| ("OnBreak".to_owned(), format!("{name},{input},,0,-1")))
     });
@@ -118,7 +118,9 @@ fn surround(world: &mut World, (lamp, own): (&str, &[usize]), models: &dyn Model
 
 /// The room a lamp's model takes where it stands.
 pub(crate) fn bounds(entity: &Entity, models: &dyn ModelShapes) -> Option<Aabb> {
-    let model = entity.get("model").filter(|_| Part::of(entity).is_some())?;
+    // A glow's sprite is no part of the lamp's body.
+    let body = Part::of(entity).is_some() && entity.class() != "env_sprite";
+    let model = entity.get("model").filter(|_| body)?;
     let (origin, turn) = place(entity);
     let shape = own_bounds(points(entity, model, models).map(|p| origin + turn * p));
     Some(shape.unwrap_or(Aabb {

@@ -4784,6 +4784,16 @@ re-emit, `damagefilter` hand-off and full NPC sensing.
 Verification: synthetic tests (strength-0 straight flight, envelope
 steering into the target); packaged check **not tested**.
 
+## Lamp effects of map files (2026-12-23)
+
+A lamp's `effects` are ordinary map entities (`point_spotlight`, `env_sprite`, `env_lightglow`,
+`env_spark`, `light_spot`) named as parts of the lamp, so circuits, breaking and the live swap
+treat them as they treat its model. Core: these classes spawn and go on the running map as at map
+start; a swap reads the sprites of glows and halos that come; a `light_dynamic` is scaled by its
+`style`; a halo on a map loaded with no sun or glow is hidden by brushes alone. A lamp with a
+pattern has a light layer of its own and no bounced light (D3). Effects in the 3D skybox are left
+out, as other entities there are.
+
 ## Building in the 3D skybox (2026-12-23)
 
 A file gives what it places in the skybox as seen from the map. `miniature.rs` copies the

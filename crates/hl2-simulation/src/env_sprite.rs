@@ -124,6 +124,14 @@ impl EnvSprites {
             .collect();
     }
 
+    /// `spawn` for entity `id`, when it is an env_sprite (one that came after the map loaded).
+    pub(crate) fn spawn_at(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        if let Some(sprite) = spawn_one(e).filter(|_| e.class() == "env_sprite") {
+            self.sprites.insert(id, sprite);
+        }
+    }
+
     /// ShowSprite, HideSprite, ToggleSprite, Color and SetScale.
     pub fn input(&mut self, id: usize, input: &str, value: &str) -> bool {
         let Some(sprite) = self.sprites.get_mut(&id) else {

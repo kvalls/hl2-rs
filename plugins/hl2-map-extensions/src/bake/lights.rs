@@ -139,7 +139,7 @@ impl Light {
     /// A `light` entity with distances for half and for no light.
     fn of_entity(entity: &Entity) -> Option<Self> {
         let number = |key: &str| entity.get(key)?.trim().parse::<f32>().ok();
-        if entity.class() != "light" {
+        if !circuits::is_light(entity) {
             return None;
         }
         let mut light = entity
@@ -150,10 +150,15 @@ impl Light {
         let (color, strength) = ([next()?, next()?, next()?], next()?);
         let half = number("_fifty_percent_distance").filter(|&d| d > 0.)?;
         let none = number("_zero_percent_distance").unwrap_or(0.);
+        let falloff = Falloff::between(half, none);
+        let (shape, normal) = match entity.class() {
+            "light_spot" => cone(entity, falloff),
+            _ => (Shape::Point(falloff), Vec3::NEG_Z),
+        };
         Some(Self {
-            shape: Shape::Point(Falloff::between(half, none)),
+            shape,
             origin: entity.origin(),
-            normal: Vec3::NEG_Z,
+            normal,
             color: Vec3::from(color.map(|c| (c / 255.).powf(2.2))) * strength / 255.,
             radius: 0.,
             added: true,
@@ -221,6 +226,28 @@ impl Light {
     }
 }
 
+/// The shape and way of a `light_spot`: its pitch, yaw and roll, and the degrees from the
+/// middle where it starts to fade and ends.
+fn cone(entity: &Entity, falloff: Falloff) -> (Shape, Vec3) {
+    let number = |key: &str| entity.get(key).and_then(|v| v.trim().parse::<f32>().ok());
+    let cos = |key: &str, own: f32| number(key).unwrap_or(own).to_radians().cos();
+    let angles = entity.get("angles").and_then(modkit_core::parse_vec3);
+    let angles = angles.unwrap_or(Vec3::new(90., 0., 0.));
+    let (pitch, yaw) = (angles.x.to_radians(), angles.y.to_radians());
+    let way = Vec3::new(
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        -pitch.sin(),
+    );
+    let shape = Shape::Spot {
+        falloff,
+        inner: cos("_inner_cone", 30.),
+        outer: cos("_cone", 45.),
+        exponent: number("_exponent").unwrap_or(1.),
+    };
+    (shape, way)
+}
+
 /// The lights of the map, of the files before and of the entities from `added` on, and the light
 /// of the open sky.
 pub(super) fn all(world: &World, added: usize) -> (Vec<Light>, Vec3) {
@@ -243,7 +270,7 @@ pub(super) fn all(world: &World, added: usize) -> (Vec<Light>, Vec3) {
                 .any(|l| l.origin.distance_squared(e.origin()) < 1.)
     };
     let entities = world.entities.iter().enumerate();
-    let entities = entities.filter(|(i, e)| *i >= added || e.class() == "light" && !known(e));
+    let entities = entities.filter(|(i, e)| *i >= added || circuits::is_light(e) && !known(e));
     let entities = entities.filter_map(|(i, e)| {
         Some(Light {
             added: i >= added,

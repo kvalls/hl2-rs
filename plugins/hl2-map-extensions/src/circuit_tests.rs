@@ -210,7 +210,7 @@ fn a_change_of_the_map_leaves_a_circuit_as_it_was_switched() {
     let settle = |before: &States, left: &dyn Fn(usize) -> Option<bool>| {
         let inputs = circuits::settle(&world, before, left).into_iter();
         let name = |id: usize| world.entities[id].get("targetname").unwrap();
-        let inputs = inputs.map(|(id, input)| format!("{} {input}", name(id)));
+        let inputs = inputs.map(|(id, input, _)| format!("{} {input}", name(id)));
         inputs.collect::<std::collections::BTreeSet<_>>()
     };
     let expected = |lit: bool| {
@@ -371,7 +371,7 @@ fn a_change_of_the_map_leaves_a_broken_lamp_broken_and_makes_a_new_one_whole() {
         let before = States::from([("hall".into(), on)]);
         let inputs = circuits::settle(&world, &before, left).into_iter();
         let name = |id: usize| world.entities[id].get("targetname").unwrap();
-        let inputs = inputs.map(|(id, input)| format!("{} {input}", name(id)));
+        let inputs = inputs.map(|(id, input, _)| format!("{} {input}", name(id)));
         inputs
             .filter_map(|i| i.strip_prefix(SWITCHED).map(str::to_owned))
             .collect::<Vec<_>>()
