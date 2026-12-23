@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 - Map extension task 19 closed
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: docs only; task 19 (`prompt`) is marked done.
+- Why: the owner confirmed it is tested with Claude.
+- Tested how: by the owner; nothing run here.
+- Result: closed.
+- Still broken or not tested: `opencode` with a real model and Windows.
+- Next: none for this task.
+
 ## 2026-12-23 - `map_ext status` counts walk nodes, `map_ext nav` lists them
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

@@ -42,7 +42,7 @@ One owner each, so that no two tasks solve the same thing:
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open: trial failed (2026-12-23) |
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
-| 19 | `prompt`: an agent carries out one request with console commands | none | L | open: the station request with a real model is not tested |
+| 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23) |
 | 20 | Light that follows doors | 8 | L | done (2026-12-23) |
 | 21 | NPC waypoints for what a file builds | none | XL | open: ladders (2026-12-23) |
 
@@ -281,12 +281,10 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
   tool, `look`, shows the snapshot's pictures. Three more, `files`, `read_file` and
   `edit_file`, reach the running map's extension files and nothing else (owner, 2026-12-23,
   replacing D4's "no access to files").
-- **Open (2026-12-23):** the request starts only from the local console or a bound key, on
-  purpose, so no script can run this check; it needs a person, and spends their model quota.
-  Still to try: the station request answered by a real model, from the console and a bound key
-  (`claude` answered another request typed in the game); Windows.
-  No console command hangs a lit lamp on a wall; an agent can add one with `edit_file` in
-  the map file, which was not tried.
+- **Tested (owner, 2026-12-23):** with Claude. The request starts only from the local console
+  or a bound key, on purpose, so no script can run this check. Windows **not tested**. No
+  console command hangs a lit lamp on a wall; an agent can add one with `edit_file` in the
+  map file, which was not tried.
 
 - **Do:** `prompt make this wall brick and add a lamp over the door` starts a short session of an installed command line agent, which does it with console commands in the running game, answers in the console and ends. Optional: without a chosen agent the command prints how to set one up.
 - **Possible:** yes. Claude Code (`claude -p`) and OpenCode (`opencode run`) run one request without a window. Claude Code takes limits on its tools as arguments; how to limit those of OpenCode is to be tried. Codex and Antigravity were not looked at. What is needed in the game exists: `agent_rcon`, the snapshot of `say_context` (what is under the crosshair, the view, the entities), `agent_status`, and answers through `say`.
