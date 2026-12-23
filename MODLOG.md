@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 session 77: pushing objects and walking stairs as in Source (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session77-20261223-push: d0ef87ae func_physbox bodies are the map's compiled solids; fd5febd1 the hull's sweeps along a wall and beside round props; 92323f9d the player and what physics moves act on each other as in Source (physics/player_shadow.rs); 7976d19b an impact counts only what its two objects can give each other alone; d263dbe8 a player on a crate is raised with it, stands on top and stays put; 0ba1e9a4 an NPC's walk ends at its goal (npc/tolerance.rs); 2876b69b NPCs take slopes and stairs slower (npc/blended/slopes.rs); aeb54e06 an NPC's moves pass debris props; 00d4b176 a path is shortened at every think, and a goal may hang over its floor (npc/simplify.rs, npc_probe::walks_to); eea73bec a queue's whole line moves up in one think; 05652dca a replay of Barney's walk out of the pen; b4933d41 a body's impact sounds are preloaded; 5361eae6 replay outcomes; b1d758b5 a scene goes on once the rest of a walk fits into its event (npc/update.rs, choreography/resume.rs); STATUS, DESIGN "14z-y" to "14z-z3".
+- Why: the session prompt's order: the owner's priority d1_trainstation_01, pushing first (turnstile, crates, barrels), then the rest of its list.
+- Tested how: Source SDK 2013 and private analysis of the retail binaries for each rule; native per-tick positions (point_proximity_sensor through the developer output log) of the turnstile, a barrel, a crate, boxes at walls, a walk over boxes, the customs queue and the train passengers; ours headless on the same map or props and packaged; hl2-simulation release tests; strict Clippy; 904 hl2-simulation release tests; packaged runs of the passengers, the queue, the security chain, the pen (also on session 76's build) and d1_trainstation_04's elevator; all 74 gameplay replay checks on 05652dca and on b1d758b5 (JOBS=1), each changed outcome traced to its cause
+- Result: see STATUS "Current session 77". The turnstile is passed within 0.05 s of native (0.36 s slower before), the first two passengers walk within 0.06 and 0.11 s of native, the queue stands on the native spots, and Barney leads the player out of the pen in ordinary play, which stopped at his second step before.
+- Still broken or not tested: the session 77 block of STATUS's open issues; frame time on Windows only; macOS only through CI; the start sequences of the other maps with the resume rule; the walking rules' slope part uphill
+- Next: artifacts/s77/next-session-prompt.txt.
+
 ## 2026-12-22 session 76: busies, scenes, triggers and impacts closer to Source; the trainstation start sequences diffed again (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.

@@ -2444,6 +2444,45 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 77 (2026-12-23)
+
+Branch wip/session77-20261223-push off main (d72e1d8e: session 76 complete, CI 51185533695 passed, main fast-forwarded). One job at a time (JOBS=1, cargo at below-normal priority). PR #5 (@OrbitalMan) was fetched and searched in full at the start: no overlap with this session's commits, but it reworked `physics/shadow_push.rs`, so merging it later conflicts there.
+
+**Pushing objects (owner priority; DESIGN "14z-y" has the rules).** The player used to keep the wished velocity against physics objects. Now the player's physics shadow and what physics moves act on each other, and the player takes position and velocity back from the shadow (SDK CBasePlayer::VPhysicsShadowUpdate and PostThinkVPhysics; retail vphysics.dll's player controller, private analysis; native per-tick positions):
+
+- func_physbox bodies are the map's compiled solids with their compiled inertia (d0ef87ae): the turnstile's arms turn about the right axis with the right mass.
+- The hull slides along walls it touches and passes round props with their round shape (fd5febd1).
+- The shadow's feedback, standing and riding on objects, weight on what is stood on (92323f9d): objects above 350 kg now carry the player too.
+- A lift that raises a crate no longer pushes the crate into the player on it, and a player at rest on a crate stays there (d263dbe8). The first packaged run had the feet 0.4 units inside a cardboard box and the player stuck at its edge for 20 ticks; now no stuck tick in 40 headless walks off boxes of 2 to 120 kg and in the three box scenes of d1_trainstation_02.
+- An impact counts only what its two objects can give each other alone (7976d19b; physics/collisions.rs): Rapier stops the player, a box and the wall in one step, which gave the box a speed of 1241 units/s and 50 damage. Natively the box stays whole.
+
+Measured against native (`point_proximity_sensor` positions per tick; ours headless on the same map or prop):
+
+| scene | native | ours |
+|---|---|---|
+| the turnstile of d1_trainstation_01, walk north | y -1307.2 after 1.98 s | within 0.05 s all the way (0.36 s slower before) |
+| oil drum, pushed for 4 s | 59, 71, 60, 52 units/s in its first four phases, then 38 to 40 | 62, 59, 65, 60, then 36 to 39; within 5 units over 160 |
+| wooden crate, pushed for 4 s | about 55 units/s in the first second, then 26 to 40 | 36 to 44 from the start; within 15 units |
+| crate against a wall | crate 143.6, player 107.7 | 143.6 and 107.5, both still |
+| cardboard box against the wall of d1_trainstation_02 (entity 710) | player (-3357.3, -2575.2), box y -2607.4, whole | player (-3357.6, -2575.2), box within 1 unit, whole |
+| walking on top of that box | stays on until the edge; the box shifts by up to 8 units under the feet | stays on until the edge; the box does not shift |
+| diagonally into the box and a suitcase | lifted 18 units at 0.42 s, then over both | lifted 18 units at 0.435 s, then past them |
+
+Known remainders: the crate's slower first second; a light box does not shift under the feet; the compiled inertia of a map's own props (add_model_instance still derives it from the hull); a loose prop touched in a moving train (SDK logic gives the player the train's velocity, ours is milder, native not tested).
+
+**NPC walks (d1_trainstation_01; SDK, retail strings, native positions, unit tests).**
+
+- A walk ends at its goal (0ba1e9a4; DESIGN "14z-z"; SDK ai_navigator.cpp, ai_basenpc_schedule.cpp, baseflex.cpp). Ours left the last 13 units out of every walk; in Source only a scene's MoveTo event does that, and the goal tolerance is for a blocked walk. Session 71's "actbusy walk tolerance: SDK 4, ours 13" was half of it: 4 is the schedule's own tolerance for being blocked.
+- Slopes and stairs slow NPCs down (2876b69b; DESIGN "14z-z1"; SDK ai_blended_movement.cpp under npc_height_adjust, the ConVar is in retail server.dll): half the speed up a stair, four fifths down. Native positions of d1_trainstation_01's two passengers show exactly the rule: 6.72 instead of 8.4 units a think on the platform stairs, then 7.07, 7.69, 8.06, 8.24, 8.33. Uphill has no native measurement.
+- One MoveQueueUpThink moves the whole line (eea73bec; SDK: ForceActBusy unlocks the old hint at once). Ours kept that node held until the next think, so the queue's third citizen set off 2 s after the second; natively 0.07 s apart. With the original's exact player positions and times every stop of the three citizens is on the native spot (0.1 unit) and the first two set off within 0.1 s of native.
+- The customs queue has no missing exit animation: ACT_BUSY_QUEUE has none in the installed actbusy.txt, and MoveQueueUpThink comes 0.3 to 0.5 s after InputMoveQueueUp (SDK).
+
+On the build of these two commits the passengers come down the platform's stairs within 0.03 s of the native ones (before 0.35 s ahead), the queue's citizens take their last units onto the native nodes, and d1_trainstation_04's elevator looks like the native pictures (two views side by side; means per 160-pixel cell within 3 steps of 255) except its floor plate, which is 8 to 14 steps darker than native: cause not known, open. The same runs showed three more faults, fixed in aeb54e06 and 00d4b176 (DESIGN "14z-z2"): walkers climbed debris props (the takeaway cartons at x -4740), a path was shortened only twice a second and never past another character, and a goal hanging more than 13 units over its floor had no route: in the pen, Barney never walked on to mark_barney_02, so security_pen_01 stopped at 2.55 s in ordinary play (session 76's packaged build stops at the same place; PR #5's code has the same three rules). With them citizen_train_1 stays within 0.06 s of the native walk from the end of the stairs (x -5290) to x -4010 and citizen_train_2 within 0.11 s (0.27 s and 0.68 s behind before). Barney's whole chain now runs in an ordinary start with the player going along: the door cop, the banging on the door, security_intro_01 and 02, security_01 to 03 (I/O log, packaged). New replay bevy-pen-barney-leads (fails on session 76's build).
+
+Barney's chain against a native recording (sec1; I/O log and per-tick positions): everything from the lead trigger on is within 0.05 s, but the pen scene itself takes 1.02 s longer in ours. Cause found: natively a scene goes on as soon as the rest of a walk fits into the MoveTo event's remaining time, ours waits for the arrival. b1d758b5 adds that rule (DESIGN "14z-z3"): Barney now sets off for mark_barney_02 when the native one does (both at x -4089.0 9.51 s after the trigger), and the pen scene ends 0.45 s before the native one instead of 1.02 s after it. The rest is the speed of that walk: natively about 46 units a second for the first 0.7 s, while he turns round, ours is at 75 after half a second (probably the ground speed of the sideways and backward walk; not checked).
+
+**Validation.** Strict Clippy; 904 hl2-simulation release tests; every gameplay replay from the packaged game (JOBS=1) on d263dbe8 (73 checks; 3 changed outcomes of pushing and standing on boxes explained and recorded in f832198c) and again on 05652dca: 74 checks, 58 outcomes unchanged, 13 changed and one check failed, each traced with the I/O log of both builds. Ten fixtures of d1_trainstation_02 share one cause (the third passer-by picks another of the random exits, so the next one spawns earlier); footsteps, soundscapes and physcannon-npc-impact are walkers and a random look target at other moments. The failure was real: Flesh.ImpactHard was not preloaded (b4933d41). On b1d758b5: 73 of 74 as recorded; the one change is the pen scene itself, whose next gesture starts earlier with the resume rule (recorded). Frame time on d1_trainstation_02's plaza walk, three alternating runs against session 76's build: simulation 3.65 to 3.67 ms a frame, animation 2.93 to 2.96, the renderer within noise. CI: Windows passed on d263dbe8 (51299711270; its macOS job never got a runner), 05652dca (51312064119) and b1d758b5 (51320262439) passed on Windows and macOS.
+
 ## Current session 76 (2026-12-22)
 
 Branch wip/session76-20261222 off main (6bc3a415: session 75 complete, CI 46557926045 passed, main fast-forwarded). One job at a time (JOBS=1, cargo at below-normal priority, owner 2026-12-22). A power outage cut the session once; git fsck, the memory files and 623 recently built files were checked and nothing was lost. PR #5 (@OrbitalMan, 807b8d08) was fetched and searched in full at the start: no overlap with this session's commits.
@@ -3084,8 +3123,16 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
+Session 77 (details in "Current session 77"):
+- Pushing: the native crate is shoved on at 55 units/s for its first second, ours keeps 36; a light box natively shifts up to 8 units under the feet of a player walking on it, ours stays; a map's own props still take their inertia from the hull (add_model_instance), not from the compiled solid.
+- d1_trainstation_04's elevator: the floor plate is 8 to 14 steps darker than native (view eye (-7780,-3930,450) 10 down yaw -60); the rest of both views matches.
+- Walking: the slower climb on slopes and stairs has a native measurement downhill only; SimplifyPathBacktrack, ShouldOptimizeInitialPathSegment and the longer delay outside the PVS are not modeled.
+- An act-busy hint has to have room for the NPC's hull unless its activity says "teleport" (SDK ai_behavior_actbusy.cpp FValidateHintType, a MASK_SOLID hull trace): ours has no such check, so an NPC can choose a blocked hint.
+- An NPC that turns round as it sets off walks slower natively until it faces its way (Barney's second walk in the pen: 46 units/s for 0.7 s, ours reaches 75): not modeled; the pen scene ends 0.45 s early.
+- The resume rule (b1d758b5) changes every scene with a "resume" walk; the start sequences of d1_trainstation_02 to 06 have not been diffed against native with it yet.
+- d1_trainstation_04's native log cancels doorBracer_Struggle 36 to 134 times: not explained, not looked at in ours.
+
 Session 76 (details in "Current session 76"):
-- Pushing: the player keeps the wished velocity against physics objects; Source takes position and velocity back from the shadow (VPhysicsShadowUpdate). First item for its own branch; the turnstile's 0.36 s is the measure.
 - d1_trainstation_03: the drinker starts 0.29 s early; citizen3 natively logs a null hint.
 - check_weapon_edges.py: its negative control draws no marker. In all 39 probe pictures no weapon pixel reaches the gather: weapon_blur.wesl's composite returns early (dominant or own motion below one pixel), so the fixture's capture frames no longer fall on moving weapon frames; check_weapon_blur.py's fixture does.
 - background_reveal (UI check) fails: the first frame of a new map is the menu over a black world (mean 1.9 against 85.8), also on session 75's build. PR #5 holds the loading screen until the new map's pipelines are compiled (073ecd7d), which should end it: not tested. For its review: its audio/playback.rs still passes fractional pitches on (f52a2337's overflow).
@@ -3096,7 +3143,7 @@ Session 76 (details in "Current session 76"):
 - PR #5's portal windows lack GetFOVDistanceAdjustFactor, hide a rendermode 10 target that native draws (d2_prison_06), ignore `$alpha` and default to 128/512/0.2 instead of 0 (for its review).
 
 Session 75 (details in "Current session 75"):
-- rapier3d 0.36.1 is on main (ebda8e9): 9 of 73 replays changed after the sleeping-body contact fix, each reviewed by cause, 8 recorded; not compared with native: the held pallet crushing the takeout carton (physcannon-pallet), the third junk bottle breaking (pistol-breaks-bottle-skin4), the player-push and box-climb positions;
+- rapier3d 0.36.1 is on main (ebda8e9): 9 of 73 replays changed after the sleeping-body contact fix, each reviewed by cause, 8 recorded (compared with native in sessions 76 and 77);
 - the train's glass cracks draw (two-term mod2x blend), but the brightest lines reach 2x linear (about 1.37x in gamma) where native reaches 2x in gamma: an HDR or gamma-space scene target would be needed for exact mod2x;
 - the effects (studio/impact) DecalModulate blend (d66ecc5) is unit-tested but not seen in a packaged capture, and not on main until its CI passes;
 - one wgpu DeviceLost on a first launch of the crack-fix build (the repeat and both validations ran cleanly);
@@ -3126,7 +3173,7 @@ Session 72 (details in "Current session 72"):
 
 Session 71 (details in "Current session 71"):
 - luggage_citizen's seat: PR #5's eb51f6c (actbusy entry/exit root motion) matches native within ~1 unit; merged into the session branch with the owner's yes (dbdd576); validation v4 pending at the handoff. He still reaches the hint ~5.8 s before native (route and speed).
-- The customs queue's player blocking is in (522c13b) but not compared with native; OnQueueMoved's count value and OnNPCStartedLeavingQueue's exit animation are still missing; the owner's clumping is not reproduced.
+- The customs queue's player blocking is in (522c13b) but not compared with native; the owner's clumping is not reproduced. (ACT_BUSY_QUEUE has no exit animation in the installed actbusy.txt, so none is missing there.)
 - PR #5 overlaps already merged work: NPC steering (3cc0e96, 5fdf7cf against session 70's npc/steer.rs) and DecalModulate (bee44bd against session 69's): the owner decides which versions stay.
 
 Session 70 (details in "Current session 70"):
@@ -3134,17 +3181,14 @@ Session 70 (details in "Current session 70"):
 - NPC steering: the plane solver (MoveCalcSteer), the failed-steer timeout and avoidance for world and entity obstructions are not modeled.
 
 Session 69 (details in "Current session 69"):
-- luggage_citizen stops at the luggage cop standing on his route to luggage_guy_lean (no NPC obstruction handling: CAI_Navigator steering or repath around a standing NPC); his actbusy walk uses tolerance 13 instead of the SDK's 4.
 - DecalModulate on the train's glass cracks not verified in a capture; the train push not tested by jumping in a packaged ride; the passengers' brightness seen in a capture without a comparison NPC.
 - The pen queue clumping (owner): not reproduced (the campaign fixture's forced moves behave as before; the newcomer steering waits on wip/session69-20261121b with six unreviewed replay changes); the pacer's slide and missing lip sync not reproduced.
 - CPathfindNearestNodeFilter's stale-link count is not modeled (only off links and hull move types).
 
 Session 68 (details in "Current session 68"):
-- The turnstile: ours is held by the arm ~0.6 s, native ~1.5 s (sliding toward the hub); the shadow pull-back alone changes nothing.
 - LightingOriginHack: no SetLightingOrigin/SetLightingOriginHack inputs (station 04's trigger_lighting), no dynamic lights on such models, no ambient cube rotation.
 - Three d1_trainstation_01 infodecals still find no surface (two graffiti, one stain).
 - The pacer plays WatchClock 0.15-0.30 s after reaching each mark (native plants on the arrival tick); one arrival shows WatchClock_Sit_Entry briefly.
-- The customs queue: no player blocking, no busy exit animation (ours leaves 0.2-0.5 s early), no newcomer hint steering, OnQueueMoved without its value.
 - The drinker (d1_trainstation_03) is teleported onto hint_drinker_sit but never starts its busy animation (actbusy.txt lookup of drinker_sit_idle).
 
 Session 67 (details in "Current session 67"):
@@ -3163,7 +3207,6 @@ Session 66 (details in "Current session 66"):
 - NPC routes: SimplifyPath is not applied to scene moves (scripted_sequence, choreography) while the SDK simplifies every ground path; NPC_START_EFFICIENT (no triangulation) is not read.
 
 Session 65 (details in "Current session 65"):
-- d1_trainstation_01: the turnstile turns about twice as easily as native at x -4118 (ours past it in about 1 s, native about 2 s) and jams the player at x -4112 (near the post; native there not recorded); VPhysicsShadowUpdate's push-back of the player is not modeled.
 - func_physbox: EnableMotion/DisableMotion inputs, motion enabled by damage or force (damagetoenablemotion, forcetoenablemotion), the mass center override and overridescript are not modeled.
 - d1_trainstation_01: the platform benches cost about 2.2 ms more per simulation step while the player stands on one (owner: the FPS collapses); the cause is outside the Rapier step (suspect: player traces against the bench's convex pieces).
 - d1_trainstation_01: the vortigaunt reaches ss_VortSweep4 3.0 s later than native: native (view-d1_trainstation_01-20261119T085034Z, ORACLE_PRE="+developer 2", the player placed through both platform triggers; its PickRandom also chose ss_VortSweep4) BeginSequence 104.26 -> OnBeginSequence 113.86 (9.60 s); ours 104.26 -> 116.88 (12.62 s) with the broom walk (artifacts/s65/vort2) exactly as with session 64's ordinary walk, so the gap is not the animation (the two sequences' ground speeds, his route and any start delay are not compared yet).
@@ -3171,10 +3214,9 @@ Session 65 (details in "Current session 65"):
 
 Session 64 (details in "Current session 64"):
 - d1_trainstation_01: the vortigaunt walks to his sweep spots with the ordinary walk: CINE_MOVETO_CUSTOM with a sequence (ss_VortSweep*: Walk_all_HoldBroom, ACT_SCRIPT_CUSTOM_MOVE) is not modeled; his walk time to the spot is not compared with native.
-- d1_trainstation_01: the turnstile's bars are static: func_physbox never becomes a dynamic body, so phys_hinge binds nothing (DESIGN 14z-m plan).
 - PR #5 (@OrbitalMan) carries its own luggage-encounter commit (505adb2): main now holds session 64's merged version, so that commit conflicts (same new file path) and should be dropped when PR #5 rebases.
 - ai_script_conditions: OnEntitySpawned's late actors and the cancel of other same-named scripted_sequences on a failed search are not modeled.
-- d1_trainstation_01: the shoved citizen's walk-off is not timed against native; the turnstile's authored physics (compiled PHYSCOLLIDE lump 29, model *61: one metal solid, mass 35.19, volume 1816; artifacts/s64/physlump.py) is unused.
+- d1_trainstation_01: the shoved citizen's walk-off is not timed against native.
 
 Session 63 (details in "Current session 63"):
 - d1_trainstation_01: citizen_train_1 enters the NPC trigger at the car's door 0.30 s before native (3.94 s after the arrival against 4.24 s); citizen_train_2 (native +6.91 s) not measured. Our platform scanner entered that trigger 2.0 s after the arrival in a run before the logic_auto change (native's never does in the logs); it calls the unimplemented npc_cscanner.SetLightingOriginHack.
@@ -3596,7 +3638,7 @@ Arsenal (13b):
 - Weapon audio vs native per-process recordings: Missile.Ignite stop, Weapon_PhysCannon.HoldSound envelope, crossbow/RPG/bug bait cues.
 - RPG lowered pose when empty; view punch timing; carry speed; ground-surface friction (gravel/metal); gravity gun launch trajectory vs native (two rejected attempts, session 12).
 - Frag: some spins rebound further off walls than native; IVP impact friction not reproduced. Bug bait: spore specks sparser/dimmer (DESIGN 11f gamma-space sprites), stain sliver on an adjacent coplanar face.
-- doll01 root-rotated .phy (movement verifier 25/26); retail controller two/multi-normal constraints; the shadow pushing the player (VPhysicsShadowUpdate); the player weighing light props down (retail lead: support contacts with normal Z < -0.7).
+- doll01 root-rotated .phy (movement verifier 25/26); retail controller two/multi-normal constraints; the player weighing light props down (retail lead: support contacts with normal Z < -0.7).
 - Console help text (hl2-ui console.rs) still says "six implemented weapons"; impulse 101 grants the full loadout (left alone while hl2-ui is claimed).
 
 Physics (step 0):
