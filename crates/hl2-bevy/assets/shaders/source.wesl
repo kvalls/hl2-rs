@@ -34,6 +34,8 @@ import bevy_pbr::render::clustered_forward;
 // $phongexponenttexture (red exponent, green albedo-tint mask); white when absent.
 @group(constants::MATERIAL_BIND_GROUP) @binding(23) var phong_exponent_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(24) var phong_exponent_sampler: sampler;
+// The linear light on a baked model's brightest side from which it reflects in full.
+const FULL_REFLECTION_LIGHT: f32 = 0.1;
 // The scene clock in seconds: material_rows' last row (it pauses with the game).
 fn scene_time() -> f32 { return material_rows[arrayLength(&material_rows) - 1u].x; }
 fn material_tint() -> vec4<f32> {
@@ -171,6 +173,15 @@ fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
     if dot(bump, bump) < 1e-10 || dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
     return normalize(bump.x * normalize(s) + bump.y * normalize(t) + bump.z * n);
 }
+// A cubemap is a picture no lamp changes. A model with baked light of its own (color[0].w)
+// reflects less of it the darker it is, so it does not shine in a room with its lamps off.
+@if(SOURCE_ENVMAP && SOURCE_MODEL_LIT)
+fn reflection_light(slot: i32) -> f32 {
+    if light_color(slot, 0u).w < 0.5 { return 1.0; }
+    var most = vec3(0.0);
+    for (var i = 0u; i < 6u; i += 1u) { most = max(most, light_ambient(slot, i).xyz); }
+    return saturate(dot(most, vec3(0.299, 0.587, 0.114)) / FULL_REFLECTION_LIGHT);
+}
 @if(SOURCE_ENVMAP)
 fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32> {
     // specularFactor: $normalmapalphaenvmapmask (bump alpha), $envmapmask (RGB) and
@@ -192,6 +203,7 @@ fn envmap_specular(mesh: VertexOutput, base_alpha: f32, layer: f32) -> vec3<f32>
         // The viewmodel is drawn in camera space. Cubemaps are in the world.
         let slot = light_slot_index(mesh.instance_index);
         if light_params(slot).x > 0.5 { r = (light_basis(slot) * vec4(r, 0.0)).xyz; }
+        factor *= reflection_light(slot);
     }
     var spec = min(textureSample(envmap_texture, envmap_sampler, vec3(r.x, -r.z, r.y)).rgb, vec3(16.0));
     spec *= factor;

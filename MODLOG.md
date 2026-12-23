@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23: props stop shining in the dark
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6.
+- Changed: a model with baked light of its own (`ModelAmbient`) reflects its cubemap in full only while its brightest side gets 0.1 of linear light or more, and less below that. A lane of its lighting uniform marks it; the model shader does the rest.
+- Why: a cubemap is a fixed picture, and added rooms borrow one taken in daylight, so the bathtub and washing machine shone with the lamps off (owner request; retail does not dim cubemaps, so the map's own models are unchanged).
+- Tested how: `model_lighting` test, Clippy, architecture check; the station's bathroom in a hidden game. Mean grey of the bathtub and washing machine: lit 135 and 128 before and after; lamp off 14 and 24 before, 9 and 8 after (wall 7).
+- Performance: up to six compares per pixel of a baked model with an envmap; not measured.
+- Result: they are as dark as the wall around them, and unchanged when lit.
+- Still broken or not tested: reflections on walls and other brush faces, the map's own static props, characters and moving things are unchanged. Full validation, replays and Windows not tested.
+
 ## 2026-12-23: props follow lamps that switch or move
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6.

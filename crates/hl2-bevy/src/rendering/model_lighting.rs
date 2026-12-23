@@ -31,6 +31,8 @@ impl ModelLighting {
     /// Ambient w lanes hold the base height, inverse step, then four
     /// triples of normalized bytes. Each 24-bit integer is exact in f32.
     pub(super) fn apply_bake(&mut self, bake: &modkit_core::world_extension::ModelAmbient) {
+        // The shader reads this as "reflections fade with this light".
+        self.color[0].w = 1.;
         if bake.suppress_self_illum {
             self.params.x = 2.;
         }
@@ -104,7 +106,9 @@ mod tests {
         let mut lighting = ModelLighting::fallback(false);
         let original = lighting;
         lighting.apply_bake(&ModelAmbient::default());
-        assert_eq!(lighting, original);
+        let mut faded = original;
+        faded.color[0].w = 1.;
+        assert_eq!(lighting, faded);
         let levels = std::array::from_fn(|i| i as f32 / 11.);
         lighting.apply_bake(&ModelAmbient {
             suppress_self_illum: true,
