@@ -38,9 +38,9 @@ One owner each, so that no two tasks solve the same thing:
 | 12 | Lamp effects | 9, 11 | L | done (2026-12-23) |
 | 13 | Looks on props, model doors and static props | 5 | L | done |
 | 14 | Wavy rooms, curved floors and ceilings | 4 | L | done (2026-12-23) |
-| 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
+| 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight, which waits for 17 |
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
-| 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
+| 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open: trial failed (2026-12-23) |
 | 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | done (2026-12-23); station request with a real model not tested |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
@@ -228,6 +228,10 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Limits:** the light in the map stays as it was compiled until 17; the console says so when `position` is more than 15 degrees from it. Reflections keep showing the old sky, since the map's cubemaps are pictures made for it. The first sun of a map that had none loads the map again in place, since what hides it is built at load. The far clip distance of a map with fog (`farz`) stays.
 
 ### 17. Sunlight of a map file: the whole map relit
+
+- **Trial (2026-12-23): stopped, not built.** On `d1_trainstation_02` (4944 faces, 589933 texels) taking the computed installed sun and sky off every face and adding them again, or a moved sun (pitch 35, yaw 200), takes 5.5 to 6.6 s beside the game (direct light and 64 looks at the sky; no bounced light; memory not measured). The time is well within the minute. The pictures are not right: with the installed sun and sky removed, walls show black columns and patches, because the computed light is more than the compiler's there, and they stay as dark and blue patches under the moved sun. So the present way cannot be taken off what the compiler made, and the installed values only give the installed picture because nothing changes.
+- **For the owner:** two ways remain, each larger than this task: find every difference between this bake's shadows and the compiler's (what casts, sample points, sky looks), or bake all light of the map anew, lamps too, and accept that the default style then no longer equals the installed light. Recommended: the first, as its own task, starting from the black column on the station's courtyard wall at (-3000, -1100).
+- Static props (`.vhv` colours), the leaf samples and world lights that light characters, the disk cache and clean-up were not started.
 
 - **Do:** `sun` also takes `color`, `brightness` and `spread`, and `sky_light` a colour and brightness for the light of the open sky. The light of the whole map follows them and `position`: walls, ground, static props, props and characters.
 

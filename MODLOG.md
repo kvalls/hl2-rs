@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23: sunlight of a map file, trial only (backlog 17)
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6.
+- Changed: docs only; the trial code was removed.
+- Why: the task asks for a trial before the whole map is relit.
+- Tested how: a temporary relight of every lit face of `d1_trainstation_02` in a hidden game, installed sun and sky removed, restored and moved.
+- Result: 589933 texels in 5.5 to 6.6 s, but removing the computed installed light leaves black columns and patches on walls. Not built.
+- Still broken or not tested: bounced light, static props, characters, memory and the disk cache.
+
 ## 2026-12-23: lamp effects in map files (backlog 12)
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6.
