@@ -23,6 +23,7 @@ pub(crate) struct Start {
     labels: usize,
     leaves: usize,
     volumes: usize,
+    ladders: usize,
     points: usize,
 }
 impl Start {
@@ -37,7 +38,8 @@ impl Start {
             labels: w.provenance.len(),
             leaves: leaves.len(),
             volumes: w.ambient_volumes.len(),
-            points: w.nav_points.len(),
+            points: w.nav.points.len(),
+            ladders: w.nav.ladders.len(),
         }
     }
 }
@@ -203,8 +205,14 @@ impl Pose {
             });
             (volume.min, volume.max) = (b.min, b.max);
         }
-        for point in &mut w.nav_points[start.points..] {
+        for point in &mut w.nav.points[start.points..] {
             *point = self.point(*point);
+        }
+        for ladder in &mut w.nav.ladders[start.ladders..] {
+            ladder.foot = self.point(ladder.foot);
+            ladder.head = self.point(ladder.head);
+            ladder.exit = self.point(ladder.exit);
+            ladder.yaw += self.yaw;
         }
         for label in &mut w.provenance[start.labels..] {
             if let Some(frame) = &mut label.frame {

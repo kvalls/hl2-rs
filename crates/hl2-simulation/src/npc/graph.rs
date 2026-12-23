@@ -84,12 +84,16 @@ pub(super) fn route_feet(graph: &Graph, node: usize, hull: HullType, climbs: boo
     let feet = origin + Vec3::Z * *value.hull_z_offsets.get(hull.index())?;
     feet.is_finite().then_some(feet)
 }
+/// Half a hull's length and NODE_CLIMB_OFFSET.
+pub(super) fn climb_shift(hull: HullType) -> f32 {
+    let bounds = hull.bounds();
+    0.5 * (bounds.maxs.x - bounds.mins.x) + NODE_CLIMB_OFFSET
+}
 /// Where a hull stands at a climb node: the node marks the ladder, so the hull stands back
 /// from it along the node's yaw by half its length and NODE_CLIMB_OFFSET, ahead of it for a
 /// forward dismount and two shifts to the side for a left or right one.
 fn climb_origin(node: &Node, hull: HullType) -> Vec3 {
-    let bounds = hull.bounds();
-    let shift = 0.5 * (bounds.maxs.x - bounds.mins.x) + NODE_CLIMB_OFFSET;
+    let shift = climb_shift(hull);
     let yaw = node.yaw.to_radians();
     let forward = Vec3::new(yaw.cos(), yaw.sin(), 0.);
     let side = forward.cross(Vec3::Z);

@@ -216,6 +216,11 @@ Goal: show that a retail map can gain rooms behind its facades from data alone, 
   the sky goes on from where the `sky_camera` shows the place it left, so the skybox's brushes
   and static props shade the map (`bake/scene.rs`, one more ray for each look that reaches the
   sky; time not measured on its own).
+- **Ladders of walk routes (2026-12-23):** `World::nav` carries the walk points and the ladders.
+  Each ladder becomes three climb nodes (`npc/extend.rs`): foot and landing are linked to the
+  floors around them, the head only to the other two. Who may climb stays `MoveCaps::for_class`
+  (only `npc_fastzombie` has climb animations among those a file is likely to add), so nothing
+  changes on the installed map's own ladders.
 - **Walk routes (2026-12-23; `nav.rs`, `hl2-simulation` `npc/extend.rs`).** The plugin puts `World.nav_points` on floors, through doors and facade openings and up stairs, in place of the last on a swap. The controller drops them to the ground and links them with ground moves through the game's physics, doors left out, a few per movement tick, into a copy of the map's graph whose own nodes and links come first. A plan that starts or ends near an added node searches the copy; all others search the map's graph, so retail routes are unchanged and a map with no file does no work. The search takes up to 8,000 nodes; the file reader keeps the retail 1,500.
     - A circuit's `light_dynamic` still reaches models, and the map's own static props, through walls and doors.
   - Lamps that break (2026-12-22; `breaks.rs`) have a style each, so one goes dark without the rest of its circuit. A `func_breakable` of glass without faces surrounds the model's shape and takes the damage; its `OnBreak` turns off and removes the lit parts and shows a model that no relay switches. The glass tells whether a lamp is broken: after a load or a swap `circuits::settle` gives all other parts the state that goes with it. The parts carry a hash of the whole lamp, so a swap keeps or replaces a lamp as one.

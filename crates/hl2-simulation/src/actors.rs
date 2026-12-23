@@ -379,7 +379,7 @@ pub fn prepare_npcs(
         .unwrap_or_default();
     let mut controller = crate::npc::Controller::new(graph, restrictions);
     controller.set_doors(world);
-    controller.set_nav_points(&world.nav_points);
+    controller.set_nav_space(&world.nav);
     let mut clips = std::collections::BTreeMap::new();
     // Normal human hull, step movement and ground/door capabilities are verified per factory:
     // Barney (owned executable) and Kleiner (retail CNPC_Kleiner::Spawn, matching SDK 2013).

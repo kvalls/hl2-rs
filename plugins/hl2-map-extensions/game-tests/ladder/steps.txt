@@ -1,0 +1,12 @@
+# A fast zombie climbs a built ladder: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load ladder_ext.jsonc
+do sv_cheats 1
+do notarget
+look -3440,-900,300,45,20
+wait 5
+do ent_fire go BeginSequence
+wait 2.5
+shot climbing
+wait 8
+shot arrived
+do map_dump near -3400 -848 208 40

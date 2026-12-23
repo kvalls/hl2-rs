@@ -200,9 +200,9 @@ pub struct World {
     /// Spaces with ambient samples of their own. Empty for a retail map.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ambient_volumes: Vec<world_extension::AmbientVolume>,
-    /// Points on the floors of what world extensions added, for characters to route over.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nav_points: Vec<Vec3>,
+    /// Where characters may walk and climb in what world extensions added.
+    #[serde(default, skip_serializing_if = "world_extension::NavSpace::is_empty")]
+    pub nav: world_extension::NavSpace,
     /// World-space probe overrides keyed by the BSP static-prop ordinal. Static props
     /// occupy the initial slots of model_instances when the loader batches geometry.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

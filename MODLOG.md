@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-23 - NPCs climb the ladders of map files
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: the plugin reports its ladders with its walk points (`World::nav`); the movement code
+  adds climb nodes for them.
+- Why: backlog 21.
+- Tested how: `cargo test -p hl2-simulation -p hl2-bevy -p modkit-core -p hl2-map-extensions
+  --features hl2-map-extensions/bevy`, strict Clippy, architecture; in the game
+  `game-tests/ladder/steps.txt`.
+- Result: the fast zombie climbs from the lower room into the attic.
+- Still broken or not tested: Barney and others without climb animations do not climb. Climbing
+  down and a turned building's ladder were not watched in the game. Windows not tested.
+- Next: `map_ext status` counts and showing the nodes (21).
+
 ## 2026-12-23 - Sky looks go on in the 3D skybox; sunlight stays open
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

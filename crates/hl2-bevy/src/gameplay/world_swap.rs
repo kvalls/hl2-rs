@@ -151,7 +151,7 @@ impl Gameplay {
         let repainted = self.repaint_own(new, extended);
         physics.refresh_entity_queries();
         self.npcs.set_doors(&self.world);
-        self.npcs.set_nav_points(&self.world.nav_points);
+        self.npcs.set_nav_space(&self.world.nav);
         let swapped = Swapped {
             pages: new.pages.clone(),
             base_pages: new.base_pages,
@@ -406,7 +406,7 @@ fn take_world_data(world: &mut World, new: &mut World) {
     world.bare = std::mem::take(&mut new.bare);
     world.lightmap_styles = std::mem::take(&mut new.lightmap_styles);
     world.ambient_volumes = std::mem::take(&mut new.ambient_volumes);
-    world.nav_points = std::mem::take(&mut new.nav_points);
+    world.nav = std::mem::take(&mut new.nav);
     world.reflections = std::mem::take(&mut new.reflections);
     let props = std::mem::take(&mut new.material_surfaceprops);
     world.material_surfaceprops.extend(props);

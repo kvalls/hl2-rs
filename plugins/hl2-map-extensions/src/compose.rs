@@ -94,7 +94,7 @@ fn walk_points(building: &Building, cuts: &[(Cut, &Facade)], catalog: &Catalog, 
         .flat_map(|(c, _)| c.holes.iter().map(|h| (c.facing, c.depth, h.rect)))
         .collect();
     let points = crate::nav::points(building, &openings, catalog);
-    world.nav_points.extend(points);
+    world.nav.points.extend(points);
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.

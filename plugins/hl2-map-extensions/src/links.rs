@@ -8,12 +8,16 @@ use crate::geometry::{Aabb, Facing};
 use crate::placed::entity;
 use crate::plan::PlacedLink;
 use glam::{Vec2, Vec3};
+use modkit_core::world_extension::NavLadder;
 use modkit_core::{Entity, Surface, World};
 
 const SOLID: u32 = 1;
 /// The standing player's width: a stairwell opens this far before the first step that needs
 /// its headroom, so the hull stepping onto that step never meets the slab's edge.
 const HULL: f32 = 32.;
+/// How far out from the ladder line a character stands to climb: half its width and the 8 of the
+/// engine's climb nodes (Source SDK `game/server/ai_node.h` NODE_CLIMB_OFFSET).
+const CLIMBER: f32 = 24.;
 /// The ladder line's top ends this far above the floor it reaches.
 const LADDER_TOP: f32 = 2.;
 
@@ -248,6 +252,17 @@ fn ladder(
         ]));
         edits += 1;
     }
+    let out = kit.standoff + CLIMBER;
+    let exit = kit
+        .top_dismounts
+        .first()
+        .map(|&[f, l, u]| [f, l, u + height]);
+    world.nav.ladders.extend(exit.map(|exit| NavLadder {
+        foot: frame.point([out, 0., 0.]),
+        head: frame.point([out, 0., height + LADDER_TOP]),
+        exit: frame.point(exit),
+        yaw: frame.yaw + 180.,
+    }));
     let half = kit.hatch[0] / 2.;
     let hatch = frame.span([0., -half, 0.], [kit.hatch[1], half, 0.]);
     cutouts.push(Cutout {

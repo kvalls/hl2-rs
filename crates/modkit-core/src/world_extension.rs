@@ -42,6 +42,30 @@ pub struct AmbientVolume {
     pub samples: Vec<(Vec3, ModelAmbient)>,
 }
 
+/// Places for characters to route over that no map file of the game knows of.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NavSpace {
+    /// Points on floors.
+    pub points: Vec<Vec3>,
+    pub ladders: Vec<NavLadder>,
+}
+
+impl NavSpace {
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty() && self.ladders.is_empty()
+    }
+}
+
+/// A ladder, for characters that can climb: where one stands at its bottom and at its top,
+/// where it gets off, and the degrees it faces while climbing.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct NavLadder {
+    pub foot: Vec3,
+    pub head: Vec3,
+    pub exit: Vec3,
+    pub yaw: f32,
+}
+
 impl AmbientVolume {
     pub fn holds(&self, point: Vec3) -> bool {
         point.cmpge(self.min).all() && point.cmple(self.max).all()

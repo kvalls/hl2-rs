@@ -1,4 +1,4 @@
-//! Walk points of added space, linked into a copy of the map's node graph a few at a time, as
+//! Walk points and ladders of added space, linked into a copy of the map's node graph a few at a time, as
 //! the engine links a map's hand-placed nodes (Source SDK `game/server/ai_networkmanager.cpp`).
 //! The map's own nodes and links keep their places at the start, so what counts them still
 //! holds, and a route that neither starts nor ends near added space uses the map's graph.
@@ -7,6 +7,7 @@ use super::{Controller, GoalState, STALE_RECHECK_TIME};
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, GroundConfig, NpcCollisionWorld, Query};
 use glam::Vec3;
+use modkit_core::world_extension::{NavLadder, NavSpace};
 use source_assets::navigation::{Graph, Link, Node};
 
 /// Points dropped to the ground and links tried in one movement tick.
@@ -24,8 +25,10 @@ const NEAR: f32 = 96.;
 /// How far a point is dropped to find the ground, and lifted to start.
 const DROP: f32 = 24.;
 const LIFT: f32 = 18.;
-/// NODE_GROUND (ai_node.h).
+/// NODE_GROUND and NODE_CLIMB (ai_node.h), and bits_CAP_MOVE_CLIMB.
 const GROUND: u8 = 2;
+const CLIMB_NODE: u8 = 4;
+const CLIMB_MOVE: u8 = 8;
 /// Hulls no larger than the human one that links are tried with: human, small centred, tiny and
 /// tiny centred.
 const HULLS: [usize; 4] = [0, 1, 3, 6];
@@ -34,13 +37,15 @@ pub(super) struct Extension {
     pub(super) graph: Graph,
     /// How many nodes and links are the map's.
     installed: (usize, usize),
+    /// Nodes at the head of a ladder: nobody stands there, they are only climbed through.
+    heads: std::collections::BTreeSet<usize>,
     /// Points still to drop to the ground, then pairs still to try.
     points: Vec<Vec3>,
     pairs: Option<Vec<(usize, usize)>>,
 }
 
 impl Extension {
-    fn new(installed: Option<&Graph>, mut points: Vec<Vec3>) -> Self {
+    fn new(installed: Option<&Graph>, space: &NavSpace) -> Self {
         let graph = installed.cloned().unwrap_or_else(|| Graph {
             version: 37,
             map_revision: 0,
@@ -49,13 +54,57 @@ impl Extension {
             hammer_ids: Vec::new(),
             trailing_bytes: Vec::new(),
         });
+        let mut points = space.points.clone();
         points.reverse();
-        Self {
+        let mut extension = Self {
             installed: (graph.nodes.len(), graph.links.len()),
             graph,
             points,
             pairs: None,
+            heads: Default::default(),
+        };
+        space.ladders.iter().for_each(|l| extension.ladder(l));
+        extension
+    }
+    /// A climb node at the foot, the head and the way off, climbed between in that order.
+    fn ladder(&mut self, ladder: &NavLadder) {
+        let first = self.graph.nodes.len();
+        let (sin, cos) = ladder.yaw.to_radians().sin_cos();
+        // A climb node marks the ladder: its hull stands back from it (`graph::climb_origin`).
+        let shift = Vec3::new(cos, sin, 0.) * super::graph::climb_shift(HullType::Human);
+        for stand in [ladder.foot, ladder.head, ladder.exit] {
+            self.push(stand + shift, ladder.yaw, CLIMB_NODE);
         }
+        self.heads.insert(first + 1);
+        for (a, b) in [(first, first + 1), (first + 1, first + 2)] {
+            self.link(a, b, CLIMB_MOVE);
+        }
+    }
+    fn push(&mut self, origin: Vec3, yaw: f32, node_type: u8) {
+        self.graph.nodes.push(Node {
+            origin,
+            yaw,
+            hull_z_offsets: [0.; 10],
+            node_type,
+            info: 0,
+            zone: 0,
+        });
+        self.graph.hammer_ids.push(-1);
+    }
+    fn link(&mut self, source: usize, destination: usize, moves: u8) {
+        let mut accepted = [0; 10];
+        for hull in HULLS {
+            accepted[hull] = moves;
+        }
+        self.graph.links.push(Link {
+            source,
+            destination,
+            accepted_move_types: accepted,
+        });
+    }
+    /// Where a character stands at a node, ladders' ends among them.
+    fn stand(&self, node: usize) -> Option<Vec3> {
+        super::graph::route_feet(&self.graph, node, HullType::Human, true)
     }
     /// Whether a route from or to `point` may use the added nodes.
     pub(super) fn covers(&self, point: Vec3) -> bool {
@@ -86,19 +135,11 @@ impl Extension {
         let feet = top.lerp(down, hit.fraction);
         let crowded = self.graph.nodes[self.installed.0..]
             .iter()
-            .any(|n| n.origin.distance_squared(feet) < APART * APART);
+            .any(|n| n.node_type == GROUND && n.origin.distance_squared(feet) < APART * APART);
         if crowded || !npc_probe::stand(world, feet, config, query) {
             return;
         }
-        self.graph.nodes.push(Node {
-            origin: feet,
-            yaw: 0.,
-            hull_z_offsets: [0.; 10],
-            node_type: GROUND,
-            info: 0,
-            zone: 0,
-        });
-        self.graph.hammer_ids.push(-1);
+        self.push(feet, 0., GROUND);
     }
     /// The pairs to try: each added node with its nearest neighbours, added or of the map.
     fn candidates(&self) -> Vec<(usize, usize)> {
@@ -106,15 +147,30 @@ impl Extension {
         let first = self.installed.0;
         let mut pairs = std::collections::BTreeSet::new();
         for (a, node) in nodes.iter().enumerate().skip(first) {
+            if self.heads.contains(&a) {
+                continue;
+            }
+            let Some(here) = self.stand(a) else {
+                continue;
+            };
+            // Between two ends of ladders there is only climbing.
+            let climbs = node.node_type == CLIMB_NODE;
             let mut near: Vec<_> = nodes
                 .iter()
                 .enumerate()
-                .filter(|&(b, _)| b != a)
-                .filter_map(|(b, other)| {
-                    let feet = super::graph::node_feet(&self.graph, b, HullType::Human)?;
+                .filter(|&(b, other)| {
+                    let both = climbs && other.node_type == CLIMB_NODE;
+                    b != a && !both && !self.heads.contains(&b)
+                })
+                .filter_map(|(b, _)| {
+                    // The map's own ladders are left to its links.
+                    let feet = match b < first {
+                        true => super::graph::node_feet(&self.graph, b, HullType::Human)?,
+                        false => self.stand(b)?,
+                    };
                     let reach = if b < first { TO_MAP } else { REACH };
-                    let distance = feet.distance(node.origin);
-                    let rise = (other.origin.z - node.origin.z).abs();
+                    let distance = feet.distance(here);
+                    let rise = (feet.z - here.z).abs();
                     (distance < reach && rise < REACH).then_some((b, distance))
                 })
                 .collect();
@@ -133,8 +189,7 @@ impl Extension {
         let Some((a, b)) = self.pairs.as_mut().and_then(Vec::pop) else {
             return;
         };
-        let feet = |n| super::graph::node_feet(&self.graph, n, HullType::Human);
-        let (Some(from), Some(to)) = (feet(a), feet(b)) else {
+        let (Some(from), Some(to)) = (self.stand(a), self.stand(b)) else {
             return;
         };
         let walks = |from, to: Vec3| {
@@ -144,15 +199,7 @@ impl Extension {
         if !walks(from, to) && !walks(to, from) {
             return;
         }
-        let mut accepted = [0; 10];
-        for hull in HULLS {
-            accepted[hull] = 1;
-        }
-        self.graph.links.push(Link {
-            source: a,
-            destination: b,
-            accepted_move_types: accepted,
-        });
+        self.link(a, b, 1);
     }
     fn step<W: NpcCollisionWorld>(&mut self, world: &W, doors: &[usize]) {
         if self.done() {
@@ -180,12 +227,13 @@ impl Extension {
 }
 
 impl Controller {
-    /// Takes the walk points of added space, in place of those before; none drops them.
-    pub fn set_nav_points(&mut self, points: &[Vec3]) {
+    /// Takes the walk points and ladders of added space, in place of those before; none drops
+    /// them.
+    pub fn set_nav_space(&mut self, space: &NavSpace) {
         let installed = self.graph.as_ref();
         let counts = installed.map_or((0, 0), |g| (g.nodes.len(), g.links.len()));
         let had = self.extension.is_some();
-        self.extension = (!points.is_empty()).then(|| Extension::new(installed, points.to_vec()));
+        self.extension = (!space.is_empty()).then(|| Extension::new(installed, space));
         if !had {
             return;
         }
