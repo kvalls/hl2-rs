@@ -162,7 +162,7 @@ Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail button
 
 - **Done (2026-12-23):** `effects` on a fixture or where it is placed, the placed one winning effect by effect (`ext/effects.rs`; DESIGN.md "Lamp effects of map files"). Test file `plugins/hl2-map-extensions/game-tests/effects/`.
 - **Decided, for the owner:** a lamp with a `pattern` gives no bounced light (D3); effects in the 3D skybox are left out; on a map loaded with no sun or glow a halo is hidden by brushes alone.
-- **Limits:** the beam was compared with the station's own by its keys, not side by side.
+- **Limits:** the beam has the station lamp's keys; in a lit room it is faint, as an additive beam is.
 
 - **Do:** Optional `effects` on a lamp, all off by default, made of what retail lamps use: `beam` (light shaft, `point_spotlight`), `glow` (`env_sprite`), `halo` (`env_lightglow`), `sparks` on breaking (`env_spark`), `pattern` (flicker) and `cone` (light in a cone, `light_spot`). Each takes `true` or its settings: colour, brightness and size, length and width for `beam`, angles for `cone`, the pattern itself for `pattern`.
 - **How:** The simulation has the first four but fills them only at map start, and the host loads their sprites only then (`load_map_sprites`, `host/effects/sprite_modes.rs`), so a live swap refuses them. Give each one spawn and removal path for both cases, load new sprites in a swap, add the classes and `light_spot` to `LIVE`, and stop drawing the beam of a removed spotlight. The bake learns the cone.

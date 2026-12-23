@@ -7,7 +7,7 @@
 - Why: owner request (lamp effects).
 - Tested how: `cargo test -p hl2-simulation -p hl2-map-extensions --features hl2-map-extensions/bevy` (1556 passed), strict Clippy, architecture check; `game-tests/effects/steps.txt` in a hidden game (on, off, broken); live loads that add, recolour, resize and remove the effects.
 - Result: effects go out with the switch and with breaking, which sparks; all changes apply without a map load.
-- Still broken or not tested: the beam matches the station's own spawn lamp by its keys (width 64, length 256, scale .7), not by a side-by-side picture. Effects in the 3D skybox are left out. Frame time of a flickering lamp not measured. Windows not tested.
+- Still broken or not tested: the beam has the station's own spawn lamp's keys (width 64, length 256, scale .7); it shows as a shaft against a dark wall there, and in a lit added room as about 10 grey levels under the lamp. A swap now traces beams again, so one ends on what is there; `cone` and `pattern` were also added, changed and removed live. Effects in the 3D skybox are left out. Frame time of a flickering lamp not measured. Windows not tested.
 
 ## 2026-12-23: props stop shining in the dark
 

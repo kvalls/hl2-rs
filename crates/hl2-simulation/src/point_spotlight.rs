@@ -50,6 +50,12 @@ impl Spotlights {
         }
         self.beams.insert(id, OnceLock::new());
     }
+    /// Traces every beam again when it is next wanted: the map's brushes changed.
+    pub(crate) fn retrace(&mut self) {
+        self.beams
+            .values_mut()
+            .for_each(|beam| *beam = OnceLock::new());
+    }
     /// A removed spotlight draws no beam.
     pub(crate) fn remove(&mut self, id: usize) {
         self.lit.remove(&id);
@@ -166,6 +172,20 @@ mod tests {
 
     fn floor(a: Vec3, b: Vec3) -> Option<Vec3> {
         (b.z < 0.).then(|| Vec3::new(a.x, a.y, 0.))
+    }
+
+    /// A floor that moved under a lamp that stayed is where its beam ends from then on.
+    #[test]
+    fn a_retraced_beam_ends_on_what_is_there_now() {
+        let world = World {
+            entities: vec![lamp()],
+            ..Default::default()
+        };
+        let mut lights = Spotlights::new(&world);
+        let old = beam(0, &world.entities[0], &floor);
+        assert!(lights.beams[&0].set(old).is_ok());
+        lights.retrace();
+        assert!(lights.beams[&0].get().is_none());
     }
 
     #[test]

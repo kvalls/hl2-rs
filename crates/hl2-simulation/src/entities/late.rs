@@ -81,6 +81,7 @@ impl Scene {
             self.activate_late_goal(world, id);
         }
         super::inputs::follow_lights(self, world, (removed, added));
+        self.spotlights.retrace();
         let ladder = |id: &usize| {
             matches!(
                 world.entities[*id].class(),
