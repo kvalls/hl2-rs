@@ -109,3 +109,35 @@ fn the_curved_rooms_build_the_same_every_time() {
         crate::tests::digest(&built())
     );
 }
+
+/// Where a player walking from `feet` towards `yaw` for `ticks` is, and the highest it was.
+fn walked(world: &World, feet: Vec3, yaw: f32, ticks: usize) -> (Vec3, f32) {
+    let mut player = modkit_core::movement::Player::new(feet + Vec3::Z * 64.);
+    let input = modkit_core::movement::Input {
+        forward: 1.,
+        yaw: yaw.to_radians(),
+        ..Default::default()
+    };
+    let mut highest = feet.z;
+    for _ in 0..ticks {
+        player.step(input, world, 0.015);
+        highest = highest.max(player.feet.z);
+    }
+    (player.feet, highest)
+}
+
+/// Walking crosses the swell of the wavy room's floor and climbs the stairs to the loft. The
+/// ladder is an entity that only a game drives.
+#[test]
+fn a_player_walks_the_curved_floor_and_the_stairs() {
+    let world = built();
+    let (end, highest) = walked(&world, Vec3::new(-3670., -880., 1201.), 0., 110);
+    assert!(
+        end.x > -3420. && highest > 1208.,
+        "floor: {end} up to {highest}"
+    );
+
+    // The stairs' foot is too near the wall to stand before it: start on the third step.
+    let (end, _) = walked(&world, Vec3::new(-3880., -964., 1225.), 90., 110);
+    assert!(end.z > 1330., "stairs: {end}");
+}

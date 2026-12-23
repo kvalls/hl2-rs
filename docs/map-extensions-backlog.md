@@ -182,6 +182,7 @@ Tasks 17, 18 and 19 can start now, in any order. Number 10 was the retail button
 ### 14. Wavy rooms, curved floors and ceilings
 
 - **Done (2026-12-23):** An `outline` may bend both ways (split into convex parts, `ext/building/footprint.rs`). Floors, ceilings and walls take a `profile` (`ext/profile.rs`, `ext/building/lining.rs`), which stands into the room off its box. Test file `plugins/hl2-map-extensions/game-tests/curved/`.
+- **Walked (2026-12-23):** the game's player movement crosses the wavy floor and climbs the test file's stairs (`curve_tests.rs`). Its stairs start 8 units from a wall, too near to step on from the floor in front; the walk starts on the third step. Climbing its ladder in a game is **not tested**: the test harness cannot hold a movement key.
 - **Limits:** a wall with an outline does not curve with height. Stairs need their floors level where they start and end; this is not checked. As before, the gap between storeys behind a stairwell or hatch side has a face but no solid.
 
 ### 15. Map styles and `map_ext reload [style]` (waits for 17)
