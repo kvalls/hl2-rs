@@ -17,7 +17,9 @@ mod physbox;
 mod player_convex;
 mod rays;
 mod shadow_push;
+mod solids;
 pub use collisions::{impact_order, PhysicsCollision};
+use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -423,25 +425,7 @@ fn prism_cylinder(vertices: &[Vec3]) -> Option<SharedShape> {
         SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
     )]))
 }
-fn authored_mass_properties(shapes: &[SharedShape], mass: f32, inertia: f32) -> MassProperties {
-    let unit = shapes
-        .iter()
-        .map(|s| s.mass_properties(1.))
-        .fold(MassProperties::default(), |sum, m| sum + m);
-    let composite = if unit.mass() > 1e-9 {
-        let mut scaled = unit;
-        scaled.set_mass(mass, true);
-        scaled
-    } else {
-        MassProperties::new(Vec3::ZERO, mass, Vec3::splat(mass * 0.01))
-    };
-    MassProperties::with_principal_inertia_frame(
-        composite.local_com,
-        mass,
-        composite.principal_inertia() * inertia,
-        composite.principal_inertia_local_frame,
-    )
-}
+/// A prop's collider shapes and where they came from.
 struct PropShapes {
     shapes: Vec<SharedShape>,
     native: bool,
@@ -1057,24 +1041,7 @@ impl Physics {
             if let Some(pieces) = pieces.filter(|pieces| !pieces.is_empty()) {
                 // Preserve authored convex decomposition. Merging all
                 // vertices into one hull fills bench/railing openings.
-                let shapes = pieces
-                    .iter()
-                    .map(|piece| {
-                        if piece.vertices.len() < 4
-                            || !piece.vertices.iter().all(|point| point.is_finite())
-                        {
-                            return None;
-                        }
-                        SharedShape::convex_hull(
-                            &piece
-                                .vertices
-                                .iter()
-                                .map(|point| vector(*point))
-                                .collect::<Vec<_>>(),
-                        )
-                    })
-                    .collect::<Option<Vec<_>>>();
-                if let Some(shapes) = shapes {
+                if let Some(shapes) = pieces.iter().map(piece_shape).collect() {
                     return PropShapes {
                         shapes,
                         native: true,
@@ -1681,17 +1648,7 @@ impl Physics {
             .and_then(|pieces| {
                 pieces
                     .iter()
-                    .map(|piece| {
-                        prism_cylinder(&piece.vertices).or_else(|| {
-                            SharedShape::convex_hull(
-                                &piece
-                                    .vertices
-                                    .iter()
-                                    .map(|point| vector(*point))
-                                    .collect::<Vec<_>>(),
-                            )
-                        })
-                    })
+                    .map(|piece| prism_cylinder(&piece.vertices).or_else(|| piece_shape(piece)))
                     .collect::<Option<Vec<_>>>()
             })
             .filter(|shapes| !shapes.is_empty())
@@ -1703,19 +1660,7 @@ impl Physics {
                 )]
             });
         let mass = solid.mass.max(0.001);
-        // VPhysics takes the inertia precomputed in the collision model (IVP compact
-        // surface, per kilogram) rather than one derived from the hull it simulates.
-        let masses = match solid.compact_inertia {
-            Some((center, inertia)) if inertia.is_finite() && inertia.min_element() > 0. => {
-                let inertia = inertia * mass * solid.inertia;
-                MassProperties::new(
-                    vector(center),
-                    mass,
-                    Vec3::new(inertia.x, inertia.y, inertia.z),
-                )
-            }
-            _ => authored_mass_properties(&shapes, mass, solid.inertia),
-        };
+        let masses = solid_masses(solid.compact_inertia, &shapes, mass, solid.inertia);
         let angular = rotation * (local_angular_degrees * std::f32::consts::PI / 180.);
         let body = self.bodies.insert(
             RigidBodyBuilder::dynamic()
@@ -1805,31 +1750,9 @@ impl Physics {
     ) -> Vec<RigidBodyHandle> {
         let mut handles = Vec::with_capacity(model.bodies.len());
         for (body, &(position, rotation)) in model.bodies.iter().zip(poses) {
-            let shapes: Vec<SharedShape> = body
-                .pieces
-                .iter()
-                .filter_map(|piece| {
-                    SharedShape::convex_hull(
-                        &piece
-                            .vertices
-                            .iter()
-                            .map(|p| vector(*p))
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .collect();
+            let shapes: Vec<SharedShape> = body.pieces.iter().filter_map(piece_shape).collect();
             let mass = body.mass.max(0.001);
-            let masses = match body.compact_inertia {
-                Some((center, inertia)) if inertia.is_finite() && inertia.min_element() > 0. => {
-                    let inertia = inertia * mass * body.inertia;
-                    MassProperties::new(
-                        vector(center),
-                        mass,
-                        Vec3::new(inertia.x, inertia.y, inertia.z),
-                    )
-                }
-                _ => authored_mass_properties(&shapes, mass, body.inertia),
-            };
+            let masses = solid_masses(body.compact_inertia, &shapes, mass, body.inertia);
             let handle = self.bodies.insert(
                 RigidBodyBuilder::dynamic()
                     .additional_mass_properties(masses)

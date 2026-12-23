@@ -171,6 +171,10 @@ pub struct World {
     /// PHYSCOLLIDE lump text): what a func_physbox's body is made from.
     #[serde(default)]
     pub brush_model_physics: std::collections::BTreeMap<usize, PhysicsSolid>,
+    /// The convex pieces of that solid (VBSP's shrunk brushes, model space), each with its
+    /// brush's contents, for the models of func_physbox entities.
+    #[serde(default)]
+    pub brush_model_collision: std::collections::BTreeMap<usize, Vec<(ConvexPiece, u32)>>,
     /// A static prop's .phy solid surfaceprop per model asset key: what a VPhysics trace
     /// against its hull reports (static props have no `model_physics` entry).
     #[serde(default)]

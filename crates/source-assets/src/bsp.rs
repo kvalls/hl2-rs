@@ -229,9 +229,8 @@ impl Bsp {
                 maxs: vec3(record, 12)?,
             });
         }
-        match crate::physcollide::brush_model_solids(self.lump(29)) {
-            Ok(solids) => world.brush_model_physics = solids,
-            Err(e) => world.warnings.push(format!("PHYSCOLLIDE lump: {e:#}")),
+        if let Err(e) = crate::physcollide::add_solids(&mut world, self.lump(29), self.lump(18)) {
+            world.warnings.push(format!("PHYSCOLLIDE lump: {e:#}"));
         }
         match self.model_lighting() {
             Ok(lighting) => world.lighting = Some(std::sync::Arc::new(lighting)),
