@@ -116,3 +116,38 @@ fn props_parent_to_entities_and_follow_animated_attachments() {
         .keys()
         .any(|k| k.contains("missing-attachment")));
 }
+
+#[test]
+fn what_hangs_on_a_door_that_starts_open_opens_with_it() {
+    // d1_trainstation_01's razor_train_gate_2 and its fence, both placed closed in the map.
+    let entity = |class: &str, more: &[(&str, &str)]| Entity {
+        properties: ([("classname", class)].iter().chain(more))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    };
+    let gate = |flags| {
+        let gate = [
+            ("targetname", "gate"),
+            ("origin", "100 0 0"),
+            ("movedir", "0 180 0"),
+            ("lip", "-50"),
+            ("spawnflags", flags),
+        ];
+        let fence = [("origin", "120 0 0"), ("parentname", "gate")];
+        World {
+            entities: vec![entity("func_door", &gate), entity("prop_dynamic", &fence)],
+            ..Default::default()
+        }
+    };
+    let world = gate("1");
+    let mut scene = Scene::new(&world);
+    let travel = scene.states[0].origin.x - 100.;
+    assert!(travel < -40., "{travel}");
+    assert!((scene.states[1].origin.x - 120. - travel).abs() < 0.01);
+    // Closed, the fence is where the map has it.
+    scene.states[0].origin = scene.states[0].base_origin;
+    scene.follow_parents(&world);
+    assert!((scene.states[1].origin.x - 120.).abs() < 0.01);
+    let shut = Scene::new(&gate("0"));
+    assert_eq!(shut.states[1].origin.x, 120.);
+}

@@ -347,7 +347,24 @@ impl Scene {
             }
             if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
                 self.set_parent(world, id, parent, attachment, true);
+                self.hang_on_closed_pose(world, id, parent);
             }
         }
+    }
+
+    /// Source sets the parents before anything spawns, so a door that starts open takes along
+    /// what the map hangs on its closed pose (CBaseDoor::Spawn moves it to m_vecPosition2).
+    fn hang_on_closed_pose(&mut self, world: &World, id: usize, parent: usize) {
+        let travel = self.travel_offset(world, parent);
+        let Some(held) = &mut self.states[id].parent else {
+            return;
+        };
+        if travel == Mat4::IDENTITY || held.attachment.is_some() {
+            return;
+        }
+        let local = travel * Mat4::from_rotation_translation(held.rotation, held.origin);
+        let (_, rotation, origin) = local.to_scale_rotation_translation();
+        (held.rotation, held.origin) = (rotation.normalize(), origin);
+        self.follow_parent(world, id);
     }
 }
