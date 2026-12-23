@@ -85,7 +85,14 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
                         ("MaxRange", "100"),
                         ("SpeakerName", "speaker"),
                         ("StartDisabled", microphone_disabled),
+                        ("ListenFilter", "kleiner_only"),
+                        ("spawnflags", "80"),
                     ],
+                ),
+                entity(
+                    "filter_activator_class",
+                    "kleiner_only",
+                    &[("filterclass", "npc_kleiner")],
                 ),
                 entity("info_target", "speaker", &[("origin", "20 0 0")]),
             ],
@@ -105,6 +112,20 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
         scene.send(0, "Start", "");
         scene.tick(&world, Vec3::ZERO, 0.015);
         scene.tick(&world, Vec3::ZERO, 0.1);
+        // The line sounds at Kleiner, and through the microphone beside him at its speaker.
+        let origin = scene.sounds[0].origin.expect("a place");
+        assert_eq!(origin, Vec3::new(6000., 0., 64.));
+        let at = |actor, origin, level| scene.speakers(&world, Some(actor), origin, level);
+        assert!(at(1, origin, 0.).is_empty(), "not a sound without distance");
+        assert!(at(1, origin + Vec3::X * 101., 75.).is_empty());
+        assert!(at(0, origin, 75.).is_empty(), "its filter wants Kleiner");
+        let routes = at(1, origin, 75.);
+        assert_eq!(routes.len(), usize::from(microphone_disabled == "0"));
+        for route in &routes {
+            assert!(route.swallow);
+            assert_eq!(route.origin, Vec3::X * 20.);
+        }
+        drop(routes);
         scene
     };
     let scene = run("0");

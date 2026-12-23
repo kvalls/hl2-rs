@@ -141,7 +141,7 @@
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2240,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2239,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1017,
   "crates/hl2-simulation/src/physics.rs": 2676,
@@ -156,7 +156,7 @@
    203
   ],
   "crates/hl2-bevy/src/audio.rs::queue": [
-   273
+   271
   ],
   "crates/hl2-bevy/src/bloom.rs::source_bloom": [
    114
@@ -234,7 +234,7 @@
    107
   ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   338
+   337
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
    150

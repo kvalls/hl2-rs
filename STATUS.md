@@ -2444,6 +2444,29 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 78 (2026-12-23)
+
+Branch wip/session78-20261223 off main (514e0990). One job at a time (JOBS=1). PR #5 (@OrbitalMan) was fetched and searched for every item at the start: three of its commits are picked with their author (d8fce26f the motor's heading, 58a34972 directional strides, 3fad2e01 legs that follow move_yaw); nothing else overlaps, but see "For merging PR #5" below. Every played scene is now recorded at 4 pictures a second and looked at (owner request); the single pictures are deleted afterwards.
+
+**NPCs (DESIGN "14z-z4" to "14z-z6", "14z-z8", "14z-z10"; Source SDK, retail strings, native recordings and per-tick positions, packaged).**
+
+- An NPC that turns round as it sets off plans that turn (47b9c8c9): Barney's second walk in the pen lasts 1.75 s as natively, d1_trainstation_01's pacer walks its round in 15.8 s (native 15.75).
+- What an NPC wears stays on it while it walks (96f6a74b; owner report: Barney's forehead came through his mask at the pen door). Seen packaged, mask whole on the whole walk.
+- A walking NPC turns its body to whom it faces (facing queue). A scene's face, gesture and expression events also run on while the scene waits at a section (they used to stop, so Barney turned away for that time): he now backs into the corridor with his face to the player, as natively.
+- An act-busy hint needs room for the NPC (d5b0b3d1).
+- The sequence a script moves its actor with (m_iszCustomMove) is loaded. d1_trainstation_01's pacer slid along in his rest pose; natively he walks with crossed arms and bowed head. Seventeen scripts in nine maps name such a walk.
+- Companions step aside when the player walks into them. In d1_trainstation_02's side corridor two citizens start 1.0 s after the player, take native's line and stop within 1 unit of native's places; one says its line. Left: the one that the player touches on its way stops there natively and steps away a second time.
+
+**Picture (DESIGN "14z-z5", "14z-z7", "14z-z9").**
+
+- Textures are filtered in linear light with the mips their files hold, fences and grates keep their coverage with anti-aliasing on (`$allowalphatocoverage`). d1_trainstation_04's lift floor was 22 to 28 % too bright or dark against native, now 8 %; the rest is per-vertex light. Native with its own settings (16x anisotropic, 4x MSAA) and ours with the same settings match on the station's fences; the default settings filter less.
+- A model's light fades to its new value (r_lightinterp, rate 5) instead of jumping from picture to picture.
+- A lamp's light cone (point_spotlight, scanners) has native's width, fade and color, and the halo is on. At the pen's lamp ours is 15 to 20 % dimmer than native; it was a narrow pink wedge three times too bright.
+- Decals stand upright (DESIGN "14z-z11"; retail engine.dll and StudioRender.dll, native picture): posters, graffiti and stains were mirrored on every wall that faces west or north, and bullet and blood marks had a made-up turn.
+- Marks run on round corners and blood keeps its red on dark walls (DESIGN "14z-z12"; retail engine.dll). A companion pushed again while it slows down steps aside anew (Source SDK). LOOK_STATE
+
+**For merging PR #5:** its decals.rs flips mirrored static decals back but keeps the wall texture's direction and the turned impact marks: keep this session's axes. It has `$detail` textures, which are still missing here (native's walls have a fine grain, seen at d1_trainstation_02's storefront). its BC texture upload and `gpu_image_filtered` have to pass the sRGB flag and the file's mips on; `process_faces` runs during a pause here and not there.
+
 ## Current session 77 (2026-12-23)
 
 Branch wip/session77-20261223-push off main (d72e1d8e: session 76 complete, CI 51185533695 passed, main fast-forwarded). One job at a time (JOBS=1, cargo at below-normal priority). PR #5 (@OrbitalMan) was fetched and searched in full at the start: no overlap with this session's commits, but it reworked `physics/shadow_push.rs`, so merging it later conflicts there.
@@ -3123,12 +3146,15 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
+Session 78 (details in "Current session 78"):
+- Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.
+- `$detail` textures are missing (PR #5 has them).
+- The pacer's lip sync was not compared with native sound by sound; the passengers' light next to another NPC was not compared.
+- Seen, not looked into: d2_coast_01 has no fog and no detail grass, its water is magenta and some displacement slopes are dark; the halo of d1_town_02's start lamp is missing.
+
 Session 77 (details in "Current session 77"):
 - Pushing: the native crate is shoved on at 55 units/s for its first second, ours keeps 36; a light box natively shifts up to 8 units under the feet of a player walking on it, ours stays; a map's own props still take their inertia from the hull (add_model_instance), not from the compiled solid.
-- d1_trainstation_04's elevator: the floor plate is 8 to 14 steps darker than native (view eye (-7780,-3930,450) 10 down yaw -60); the rest of both views matches.
 - Walking: the slower climb on slopes and stairs has a native measurement downhill only; SimplifyPathBacktrack, ShouldOptimizeInitialPathSegment and the longer delay outside the PVS are not modeled.
-- An act-busy hint has to have room for the NPC's hull unless its activity says "teleport" (SDK ai_behavior_actbusy.cpp FValidateHintType, a MASK_SOLID hull trace): ours has no such check, so an NPC can choose a blocked hint.
-- An NPC that turns round as it sets off walks slower natively until it faces its way (Barney's second walk in the pen: 46 units/s for 0.7 s, ours reaches 75): not modeled; the pen scene ends 0.45 s early.
 - The resume rule (b1d758b5) changes every scene with a "resume" walk; the start sequences of d1_trainstation_02 to 06 have not been diffed against native with it yet.
 - d1_trainstation_04's native log cancels doorBracer_Struggle 36 to 134 times: not explained, not looked at in ours.
 
@@ -3138,7 +3164,7 @@ Session 76 (details in "Current session 76"):
 - background_reveal (UI check) fails: the first frame of a new map is the menu over a black world (mean 1.9 against 85.8), also on session 75's build. PR #5 holds the loading screen until the new map's pipelines are compiled (073ecd7d), which should end it: not tested. For its review: its audio/playback.rs still passes fractional pitches on (f52a2337's overflow).
 - World blur (optional, not retail): a flying rocket never shows object motion in the blur pass (0 pixels in 9 frames at each of ticks 139, 141, 143 and 146, although it crosses about 6 pixels a tick at 130 units), and the grenade in only 1 of 9 frames. The cause is not known; frames between two ticks have no motion until PR #5's interpolation. Reproduce with check_world_blur.py.
 - Not modelled in the busy behavior: safe zones, see entities, combat busies' enemy distances, slumped zombies; a leaver vanishes one tick later instead of 0.1 s.
-- Not modelled in scenes: MOVETO, FACE and SEQUENCE taking an NPC out of an interruptable scripted_sequence; AddFacingTarget for walking NPCs; natively an NPC keeps its state and enemy through a scene.
+- Not modelled in scenes: MOVETO, FACE and SEQUENCE taking an NPC out of an interruptable scripted_sequence; natively an NPC keeps its state and enemy through a scene.
 - Runtime projectiles do not touch 0x40 triggers; InputForgetEntity is not checked against the SDK.
 - PR #5's portal windows lack GetFOVDistanceAdjustFactor, hide a rendermode 10 target that native draws (d2_prison_06), ignore `$alpha` and default to 128/512/0.2 instead of 0 (for its review).
 
@@ -3266,7 +3292,7 @@ Session 55 (details in "Current session 55"):
 Session 54 (rendering and lighting; details in "Current session 54"):
 - Fixed in session 55: static decals sharing a material and lightmap page were dropped by the world surface merge (the plaza leaves, trash decals, a wall poster).
 - Viewmodel: the halo of the gravity gun's core is smaller and less yellow than native's; the sway is not compared frame by frame with native; the shake's 10% on the viewmodel is not in.
-- point_spotlight: native's warm haze over the spawn lamp's cage and the halo's pixel visibility (ours off).
+- point_spotlight: native's warm haze over the spawn lamp's cage (the halo is on since session 78).
 - SpinBlades' playback rate needs a per-entity animation rate.
 
 Ragdolls and physics:

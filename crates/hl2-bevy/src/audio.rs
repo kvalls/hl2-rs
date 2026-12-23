@@ -60,6 +60,7 @@ pub struct PreparedAudio {
 pub(crate) mod deferred;
 #[cfg(test)]
 mod deferred_tests;
+mod placed;
 mod preparation;
 pub(crate) mod reuse;
 
@@ -208,6 +209,7 @@ pub struct SoundPlayer {
     volume: f32,
     /// Source origin and soundlevel for distance gain (SDK GetDistGainFromSoundLevel).
     spatial: Option<(glam::Vec3, f32)>,
+    follows: Option<placed::Follows>,
     /// The ambient_generic entity this sound belongs to.
     ambient: Option<usize>,
     /// The soundscape loop handle this sound belongs to.
@@ -218,6 +220,14 @@ pub struct SoundPlayer {
     ui: bool,
     /// The emitting entity/handle and cue, for StopSound and sound patches.
     emitter: Option<(u64, String)>,
+}
+/// What a new sound belongs to, and whether it starts paused.
+#[derive(Clone, Copy, Default)]
+struct Owner {
+    paused: bool,
+    ambient: Option<usize>,
+    soundscape: Option<u64>,
+    follows: Option<placed::Follows>,
 }
 impl Audio {
     /// The volume a new player starts with: spatial sounds already carry their distance
@@ -236,7 +246,7 @@ impl Audio {
         request: &SoundRequest,
         looped: bool,
         (volume, pitch, spatial): (f32, f32, Option<(glam::Vec3, f32)>),
-        (paused, ambient, soundscape): (bool, Option<usize>, Option<u64>),
+        owner: Owner,
     ) -> Option<String> {
         let wave = match self.library.resolve_wave(request) {
             Ok(wave) => wave,
@@ -287,8 +297,9 @@ impl Audio {
                 observed: false,
                 volume,
                 spatial,
-                ambient,
-                soundscape,
+                follows: owner.follows,
+                ambient: owner.ambient,
+                soundscape: owner.soundscape,
                 music,
                 ui: request.ui,
                 emitter: request.emitter.map(|e| (e, request.name.clone())),
@@ -297,7 +308,7 @@ impl Audio {
             PlaybackSettings {
                 volume: self.output(self.start_volume(volume, spatial) * self.mix(music)),
                 speed: wav::playback_speed(pitch),
-                paused,
+                paused: owner.paused,
                 ..settings
             },
         ));
@@ -344,6 +355,7 @@ impl Audio {
                 observed: false,
                 volume,
                 spatial,
+                follows: None,
                 ambient: None,
                 soundscape: None,
                 music: false,
@@ -436,7 +448,10 @@ pub fn install(
             &ambient.request,
             ambient.looped,
             (ambient.volume, ambient.pitch, Some(ambient.spatial)),
-            (false, Some(id), None),
+            Owner {
+                ambient: Some(id),
+                ..default()
+            },
         ) && let Some(caption) =
             audio.caption(&ambient.request, &path, None, (None, glam::Vec3::ZERO))
         {
@@ -513,11 +528,14 @@ fn update_player(
         .and_then(|h| audio.soundscape_volumes.get(&h).copied())
         .unwrap_or(player.volume);
     let mix = audio.mix(player.music) * ctx.mix_scale;
-    if let (false, None, Some(sink)) = (patched, player.spatial, sink.as_deref_mut()) {
+    let placed = player.spatial.map(|(origin, soundlevel)| {
+        let origin = placed::position(origin, player.follows, ctx.states);
+        (origin, soundlevel)
+    });
+    if let (false, None, Some(sink)) = (patched, placed, sink.as_deref_mut()) {
         sink.set_volume(audio.output(base.clamp(0., 1.) * mix));
     }
-    if let (false, Some((origin, soundlevel)), Some(sink)) =
-        (patched, player.spatial, sink.as_deref_mut())
+    if let (false, Some((origin, soundlevel)), Some(sink)) = (patched, placed, sink.as_deref_mut())
     {
         let gain = hl2_simulation::sounds::dist_gain(soundlevel, ctx.listener.distance(origin));
         let volume = (base * gain).clamp(0., 1.);
@@ -612,6 +630,10 @@ pub fn queue(
     let player = glam::Vec3::from_array(simulation.eye().to_array());
     let paused = !simulation.world_running();
     update_pause_state(&mut audio, paused);
+    let running = Owner {
+        paused,
+        ..default()
+    };
     let mut count = 0;
     audio.spatial.clear();
     let mut owned = Vec::new();
@@ -676,7 +698,7 @@ pub fn queue(
                                 &request,
                                 true,
                                 (volume, pitch.max(1.), spatial),
-                                (paused, None, None),
+                                running,
                             )
                         {
                             count += 1;
@@ -719,7 +741,10 @@ pub fn queue(
                     &ambient.request,
                     ambient.looped,
                     (ambient.volume, ambient.pitch, Some(ambient.spatial)),
-                    (paused, Some(id), None),
+                    Owner {
+                        ambient: Some(id),
+                        ..running
+                    },
                 )
             {
                 // EmitAmbientSound captions the start of the sound, at any distance.
@@ -741,19 +766,7 @@ pub fn queue(
         if count >= MAX_PLAYERS {
             audio.capacity_rejections += 1;
             game.unplayed_sounds += 1;
-        } else if let Some(path) = {
-            // EmitSound: script volume/pitch drawn per emission unless the caller set the
-            // volume; positioned requests use the script soundlevel for distance gain.
-            let (volume, pitch, soundlevel) = audio.library.draw_params(&request.name);
-            let spatial = request.origin.map(|o| (o, soundlevel));
-            audio.emit(
-                &mut commands,
-                &request,
-                false,
-                (request.volume.unwrap_or(volume), pitch, spatial),
-                (if request.ui { false } else { paused }, None, None),
-            )
-        } {
+        } else if let Some(path) = audio.emit_placed(&mut commands, &request, &mut game, paused) {
             count += 1;
             captions.extend(audio.caption(&request, &path, None, (request.origin, player)));
             // Actor speech drives lip sync from the chosen wave's phonemes.
@@ -808,7 +821,10 @@ pub fn queue(
                         &wave.into(),
                         true,
                         (volume, pitch, spatial),
-                        (paused, None, Some(handle)),
+                        Owner {
+                            soundscape: Some(handle),
+                            ..running
+                        },
                     );
                 }
             }
@@ -841,7 +857,7 @@ pub fn queue(
                         &wave.into(),
                         false,
                         (volume, pitch.max(1.), spatial),
-                        (paused, None, None),
+                        running,
                     )
                     .is_some()
                 {

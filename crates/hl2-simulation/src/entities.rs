@@ -15,6 +15,8 @@ mod inputs;
 mod io;
 mod io_trace;
 pub use io_trace::IoTrace;
+mod microphones;
+pub use microphones::Speaker;
 mod movers;
 mod next_script;
 mod parenting;

@@ -79,6 +79,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_dynamic", lights::dynamic),
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
+    ("env_microphone", super::microphones::input),
 ];
 
 pub(super) use lights::spawn_lights;

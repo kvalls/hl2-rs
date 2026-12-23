@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 session 78: the owner's d1_trainstation_01 leftovers; pictures and decals closer to Source; allies step aside (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Three commits by @OrbitalMan are picked from PR #5 with their author: d8fce26f, 58a34972, 3fad2e01.
+- Changed: wip/session78-20261223: d1bf440b, 47b9c8c9 NPCs turn at their class's speed and plan the turn a walk starts with; d5b0b3d1 act-busy hints need room; 96f6a74b what an NPC wears stays on it while it walks; bbdf9a88 textures in linear light with their own mips, alpha to coverage; a15caeb2 the facing queue, and a paused scene's faces and gestures run on; c60da8f1 a model's light fades; 2760bfbb lamp cones and halo; e93f5ba6 companions step aside when pushed; 36697d3b decals stand upright; 1df75754 a script's custom move is loaded.
+- Why: the session prompt's order (what session 77 merged without running, then the owner's priority d1_trainstation_01); two owner requests of the day: Barney's forehead came through his mask at the pen door, and played scenes are to be recorded and looked at.
+- Tested how: Source SDK 2013 and private analysis of the retail binaries for each rule; native pictures (movie capture), positions per tick and schedules; ours packaged at the same places, recorded at 4 to 10 pictures a second; unit tests per rule; VALIDATION
+- Result: see STATUS "Current session 78".
+- Still broken or not tested: the session 78 block of STATUS's open issues; macOS only through CI.
+- Next: artifacts/s78/next-session-prompt.txt.
+
 ## 2026-12-23 session 77: pushing objects and walking stairs as in Source (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.

@@ -14,6 +14,8 @@ const LAST_LOCK: f32 = 0.2;
 /// What the running scenes do to their actors.
 #[derive(Default)]
 pub(in crate::entities) struct SceneActors {
+    /// The map's env_microphones, which hear what the actors say.
+    pub microphones: Vec<crate::entities::microphones::Mic>,
     /// m_flSceneTime per NPC, and the scene that set it.
     until: BTreeMap<usize, (f64, usize)>,
     /// NPCs whose AI does not give in to a scene now (EnterSceneSequence answered false).

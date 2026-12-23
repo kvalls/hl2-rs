@@ -3,8 +3,8 @@
 //! scene playback.
 
 use super::{
-    angle_diff, clamp_yaw, glob, number, scene_actor_class, Choreography, ChoreographyState,
-    Playback, Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand, ScenePause,
+    angle_diff, clamp_yaw, glob, scene_actor_class, Choreography, ChoreographyState, Playback,
+    Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand, ScenePause,
 };
 use crate::physics;
 use glam::Vec3;
@@ -13,6 +13,9 @@ use source_assets::scenes::{Cache, ChoreoScene, EventType};
 use source_assets::vpk::Vfs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// How far above its feet an actor speaks.
+const MOUTH_HEIGHT: f32 = 64.;
 
 mod actors;
 pub(super) mod control;
@@ -166,6 +169,8 @@ impl Scene {
         cue: &str,
     ) -> crate::sounds::SoundRequest {
         crate::sounds::SoundRequest {
+            // At the mouth (C_BaseFlex::GetSoundSpatialization); a standing human's is 64 up.
+            origin: Some(self.states[actor].origin + Vec3::Z * MOUTH_HEIGHT),
             actor: Some(crate::sounds::SoundActor {
                 name: self
                     .ent(world, actor)
@@ -191,7 +196,6 @@ impl Scene {
     /// that hear it), unless the event suppresses that check.
     fn scene_caption(
         &mut self,
-        world: &World,
         scene: &source_assets::scenes::ChoreoScene,
         index: usize,
         actor: usize,
@@ -202,7 +206,7 @@ impl Scene {
         };
         if !crate::captions::suppresses_attenuation(scene, index) {
             let origins =
-                crate::captions::sound_origins(self.states[actor].origin, &self.microphones(world));
+                crate::captions::sound_origins(self.states[actor].origin, &self.caption_mics());
             let view = self
                 .view_control
                 .active()
@@ -221,47 +225,6 @@ impl Scene {
             from_player: false,
             actor: speaker,
         });
-    }
-
-    /// Enabled env_microphones with a speaker, for caption sound origins.
-    fn microphones(&self, world: &World) -> Vec<crate::captions::Microphone> {
-        let named = |name: &str| {
-            if name.eq_ignore_ascii_case("!player") {
-                return Some(self.player_feet);
-            }
-            world
-                .entities
-                .iter()
-                .position(|e| {
-                    e.get("targetname")
-                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                })
-                .filter(|&id| !self.states[id].killed)
-                .map(|id| self.states[id].origin)
-        };
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(id, e)| {
-                e.class() == "env_microphone"
-                    && self.states[*id].enabled
-                    && !self.states[*id].killed
-            })
-            .filter_map(|(id, e)| {
-                let speaker = named(e.get("SpeakerName").filter(|s| !s.is_empty())?)?;
-                let measure = e
-                    .get("target")
-                    .filter(|t| !t.is_empty())
-                    .and_then(named)
-                    .unwrap_or(self.states[id].origin);
-                Some(crate::captions::Microphone {
-                    measure,
-                    max_range: number(e, "MaxRange", 0.),
-                    speaker,
-                })
-            })
-            .collect()
     }
 
     /// Precache SPEAK cues from every loaded scene without advancing playback.
@@ -742,7 +705,6 @@ impl Scene {
                                             // (CSceneEntity::DispatchStartSpeak).
                                             request.caption = false;
                                             self.scene_caption(
-                                                world,
                                                 &scene.data,
                                                 index,
                                                 actor,
