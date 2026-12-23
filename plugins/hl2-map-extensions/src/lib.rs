@@ -55,6 +55,8 @@ mod lower_tests;
 mod measure;
 mod miniature;
 mod nav;
+#[cfg(feature = "bevy")]
+mod nav_status;
 mod offered;
 #[cfg(test)]
 mod opening_tests;

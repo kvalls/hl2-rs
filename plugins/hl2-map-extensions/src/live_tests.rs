@@ -248,6 +248,7 @@ fn map_ext_arguments_parse() {
     assert_eq!(parse(&words("load some/dir night")), Some(load));
     assert_eq!(parse(&words("builtin")), Some(Op::Builtin));
     assert_eq!(parse(&words("status")), Some(Op::Status));
+    assert_eq!(parse(&words("nav 64")), Some(Op::Nav(Some("64".into()))));
     assert_eq!(parse(&words("wall")), Some(Op::Wall));
     assert_eq!(parse(&words("push")), None);
     assert_eq!(parse(&words("load a b c")), None);

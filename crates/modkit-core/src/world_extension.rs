@@ -66,6 +66,17 @@ pub struct NavLadder {
     pub yaw: f32,
 }
 
+/// The added walk nodes and their links, as they stand now.
+pub struct NavAdded {
+    /// Where each stands, and whether a walking route from the map's own graph gets to it.
+    pub nodes: Vec<(Vec3, bool)>,
+    /// Two nodes by their place in `nodes`, or past its end for a node of the map, and whether
+    /// the link between them is climbed.
+    pub links: Vec<(usize, usize, bool)>,
+    /// Whether every link has been tried.
+    pub done: bool,
+}
+
 impl AmbientVolume {
     pub fn holds(&self, point: Vec3) -> bool {
         point.cmpge(self.min).all() && point.cmple(self.max).all()

@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-23 - `map_ext status` counts walk nodes, `map_ext nav` lists them
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: `map_ext status` adds the count of added nodes and links and the rooms no walking
+  route reaches; `map_ext nav [radius]` lists the nodes and links around the player.
+- Why: backlog 21.
+- Tested how: the same tests, Clippy and architecture; in the game on the ladder test file and
+  the station's.
+- Result: a closed test building is named as unreached; on the station, the attic and the sauna.
+- Still broken or not tested: why the sauna is unreached; links are all made anew on a reload.
+  Windows not tested.
+- Next: full checks and the report.
+
 ## 2026-12-23 - NPCs climb the ladders of map files
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

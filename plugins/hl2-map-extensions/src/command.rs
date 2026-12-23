@@ -22,6 +22,8 @@ pub enum Op {
     /// Use the built-in files.
     Builtin,
     Status,
+    /// The walk nodes added around the player, within this many units.
+    Nav(Option<String>),
     /// The words of a `brush_*` command (`hl2_map_edit::command`): a query, or an edit stored in the map's
     /// `edits` file and shown on the running map.
     Brush(Vec<String>),
@@ -70,6 +72,10 @@ const OPS: &[(&str, &str)] = &[
     ),
     ("status", "print the set in use and where it comes from"),
     (
+        "nav",
+        "nav [radius]: list the walk nodes added around you (256 units) and what each is linked to",
+    ),
+    (
         "props",
         "props [radius]: list the map's static props around you (256 units), as a map file's remove_static_props names them",
     ),
@@ -86,7 +92,7 @@ const OPS: &[(&str, &str)] = &[
 pub fn spec() -> Spec<hl2_ui::console::Console> {
     Spec {
         name: "map_ext",
-        help: "map_ext <enabled|load|clear|push|reload|builtin|status|props|wall|style> [0|1|file|folder|json|style|radius]: load map extensions and edit them live",
+        help: "map_ext <enabled|load|clear|push|reload|builtin|status|nav|props|wall|style> [0|1|file|folder|json|style|radius]: load map extensions and edit them live",
         args: &[Arg::Choices(OPS), Arg::Free],
         run,
         value: None,
@@ -129,6 +135,8 @@ pub fn parse(args: &[String]) -> Option<Op> {
         ("status", []) => Op::Status,
         ("wall", []) => Op::Wall,
         ("style", []) => Op::Style,
+        ("nav", []) => Op::Nav(None),
+        ("nav", [radius]) if radius.parse::<f32>().is_ok() => Op::Nav(Some(radius.clone())),
         ("props", []) => Op::Props(None),
         ("props", [radius]) if radius.parse::<f32>().is_ok() => Op::Props(Some(radius.clone())),
         _ => return None,

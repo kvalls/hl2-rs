@@ -10,3 +10,5 @@ shot climbing
 wait 8
 shot arrived
 do map_dump near -3400 -848 208 40
+do map_ext status
+do map_ext nav 160

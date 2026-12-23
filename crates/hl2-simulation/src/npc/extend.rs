@@ -7,7 +7,7 @@ use super::{Controller, GoalState, STALE_RECHECK_TIME};
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, GroundConfig, NpcCollisionWorld, Query};
 use glam::Vec3;
-use modkit_core::world_extension::{NavLadder, NavSpace};
+use modkit_core::world_extension::{NavAdded, NavLadder, NavSpace};
 use source_assets::navigation::{Graph, Link, Node};
 
 /// Points dropped to the ground and links tried in one movement tick.
@@ -121,6 +121,46 @@ impl Extension {
             self.graph.nodes.len() - self.installed.0,
             self.graph.links.len() - self.installed.1,
         )
+    }
+    fn listed(&self) -> NavAdded {
+        let count = self.graph.nodes.len();
+        let first = self.installed.0;
+        let mut beside = vec![Vec::new(); count];
+        for link in self
+            .graph
+            .links
+            .iter()
+            .filter(|l| super::graph::ground_link(l, HullType::Human))
+        {
+            beside[link.source].push(link.destination);
+            beside[link.destination].push(link.source);
+        }
+        let mut reached: Vec<bool> = (0..count).map(|n| n < first).collect();
+        let mut open: Vec<usize> = (0..first).collect();
+        while let Some(from) = open.pop() {
+            for &to in &beside[from] {
+                if !std::mem::replace(&mut reached[to], true) {
+                    open.push(to);
+                }
+            }
+        }
+        let nodes = (first..count)
+            .filter_map(|n| Some((self.stand(n)?, reached[n])))
+            .collect();
+        // Added nodes are numbered from none, the map's after them.
+        let place = |n: usize| match n.checked_sub(first) {
+            Some(added) => added,
+            None => count - first + n,
+        };
+        let links = self.graph.links[self.installed.1..].iter().map(|l| {
+            let climbed = l.accepted_move_types[0] & CLIMB_MOVE != 0;
+            (place(l.source), place(l.destination), climbed)
+        });
+        NavAdded {
+            nodes,
+            links: links.collect(),
+            done: self.done(),
+        }
     }
     fn place<W: NpcCollisionWorld>(&mut self, world: &W, config: GroundConfig, query: Query<'_>) {
         let Some(point) = self.points.pop() else {
@@ -250,6 +290,10 @@ impl Controller {
     /// Added nodes and links so far, and whether all are tried.
     pub fn nav_extension(&self) -> Option<((usize, usize), bool)> {
         self.extension.as_ref().map(|e| (e.added(), e.done()))
+    }
+    /// What was added to the map's node graph; none for a map as installed.
+    pub fn nav_added(&self) -> Option<NavAdded> {
+        self.extension.as_ref().map(Extension::listed)
     }
     /// Before the goals move: the clock, a few more links, and the updates that waited.
     pub(super) fn begin_tick<W: NpcCollisionWorld>(

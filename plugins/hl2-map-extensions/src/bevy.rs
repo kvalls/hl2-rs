@@ -175,7 +175,13 @@ impl Live {
     fn run(&mut self, context: &mut Context<'_>, op: Op) -> Result<Done, String> {
         let reads = matches!(
             op,
-            Op::Enabled(None) | Op::Status | Op::Materials(_) | Op::Props(_) | Op::Wall | Op::Style
+            Op::Enabled(None)
+                | Op::Status
+                | Op::Nav(_)
+                | Op::Materials(_)
+                | Op::Props(_)
+                | Op::Wall
+                | Op::Style
         );
         // A map on its way in takes a changed set afterwards; brushes need it there.
         let edits = matches!(op, Op::Brush(_) | Op::Undo);
@@ -204,10 +210,26 @@ impl Live {
             Op::Undo => self.undo(context),
             Op::Brush(words) => self.brush(context, &words),
             Op::Status => {
-                let layers = context.gameplay.as_deref();
-                let layers = layers.and_then(|game| circuits::status(&game.world));
+                let game = context.gameplay.as_deref();
+                let layers = game.and_then(|game| circuits::status(&game.world));
+                let added = game.and_then(|game| Some((game, game.npcs.nav_added()?)));
+                let walks =
+                    added.map(|(game, added)| crate::nav_status::summary(&game.world, &added));
                 let lines = [self.extensions.status()].into_iter().chain(layers);
+                let lines = lines.chain(walks);
                 Ok(Done::Report(lines.collect()))
+            }
+            Op::Nav(radius) => {
+                let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);
+                let added = context
+                    .gameplay
+                    .as_deref()
+                    .and_then(|game| game.npcs.nav_added());
+                let near = (context.simulation.eye(), radius);
+                Ok(Done::Report(crate::nav_status::listing(
+                    added.as_ref(),
+                    near,
+                )))
             }
             Op::Materials(pattern) => Ok(Done::Report(self.materials(&pattern))),
             Op::Wall => match context.gameplay.as_deref() {
