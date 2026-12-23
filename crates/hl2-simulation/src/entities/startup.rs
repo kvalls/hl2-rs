@@ -248,7 +248,7 @@ impl Scene {
             animation_done: None,
             scene_animation: None,
             movement_animation: None,
-            ai_move_facing: None,
+            facing: Default::default(),
             script_actor: None,
             scripted_by: None,
             script_post_idle: None,

@@ -10,6 +10,7 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 mod color_correction;
+mod facing_queue;
 mod inputs;
 mod io;
 mod io_trace;
@@ -221,9 +222,8 @@ pub struct State {
     animation_done: Option<f64>,
     scene_animation: Option<SceneAnimation>,
     movement_animation: Option<MovementAnimation>,
-    /// The AI motor's facing target while moving (AddFacingTarget: point, expiry); the
-    /// body turns to it and move_yaw keeps the legs on the path.
-    pub ai_move_facing: Option<(Vec3, f64)>,
+    /// Whom the body turns to while the NPC walks.
+    pub facing: facing_queue::FacingQueue,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT

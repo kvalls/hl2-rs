@@ -207,6 +207,37 @@ fn a_face_that_locks_the_body_or_meets_a_busy_npc_only_twists_it() {
     assert!(scene.scene_actors.twists[&1].spine > 29.);
 }
 #[test]
+fn a_face_turns_the_body_of_a_walking_npc_by_its_intensity() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    let key = crate::npc::GoalKey {
+        scene: crate::npc::AI_SCENE,
+        event: 0,
+        actor: 1,
+    };
+    scene.ai_register_move(key);
+    let walk = |scene: &mut Scene, seconds: f32| {
+        let mut yaw = 0.;
+        for _ in 0..(seconds * 100.).round() as usize {
+            scene.apply_movement(key, Vec3::ZERO, 0., Some(("Walk", 0.1)), false);
+            yaw = face_for(&world, scene, 0.01);
+        }
+        yaw
+    };
+    // Along +X past a target at +Y: half way up the ramp the body faces between the two.
+    let yaw = walk(&mut scene, 0.25);
+    assert!((30. ..60.).contains(&yaw), "{yaw}");
+    let yaw = walk(&mut scene, 0.75);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    // A pause stops the scene's clock, not the turn (a section waiting for this very walk).
+    scene.send(0, "Pause", "");
+    let yaw = walk(&mut scene, 3.);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    scene.send(0, "Resume", "");
+    // The event ends at 2 s and its target 0.2 s later: the body turns back to the path.
+    let yaw = walk(&mut scene, 1.7);
+    assert!(yaw.abs() < 0.1, "{yaw}");
+}
+#[test]
 fn a_scene_holds_an_npc_only_while_its_turns_moves_and_sequences_last() {
     // Looking, gesturing and speaking go over whatever the NPC's AI does.
     let quiet = [EventType::LookAt, EventType::Gesture, EventType::Speak];

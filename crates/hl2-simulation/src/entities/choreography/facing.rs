@@ -99,8 +99,8 @@ impl Scene {
         });
     }
 
-    /// The scene's running FACE events. An actor on the move only gets the twist: turning toward
-    /// a target while walking (AddFacingTarget) is not implemented.
+    /// The scene's running FACE events. They turn a standing actor's feet here; a walking one
+    /// takes its facing targets into account at its next step (`facing_queue`).
     pub(super) fn process_faces(
         &mut self,
         world: &World,
@@ -145,6 +145,10 @@ impl Scene {
             }
             facing.moving = moving;
             let intensity = face_intensity(&scene.data, event, play.elapsed as f32);
+            if !event.lock_body_facing() {
+                let queue = &mut self.states[actor].facing;
+                queue.add((self.time, 0.2), target, position, intensity);
+            }
             // The upper body makes up for what the feet have left to turn.
             let weight = 1. - (1. - intensity).powf(dt / THINK);
             let missing = Twist::of(angle_diff(facing.target, yaw));

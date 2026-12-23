@@ -431,7 +431,9 @@ mod tests {
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 0., 0.6),
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 90., 0.6),
         ] {
-            scene.states[0].ai_move_facing = Some((feet + Vec3::X * 64., 1.));
+            let ahead = crate::attention::Target::Entity(1);
+            let facing = &mut scene.states[0].facing;
+            facing.add((0., 1.), ahead, feet + Vec3::X * 64., 1.);
             let step = crate::npc::MotorStep {
                 feet,
                 yaw_degrees: yaw,

@@ -952,11 +952,11 @@ impl Scene {
                     }
                     self.process_looks(id, &scene, &play);
                     self.lock_scene_actors(id, &scene, &play);
-                    if play.pause.is_none() {
-                        self.process_gestures(id, &scene, &play);
-                        self.process_faces(world, &scene, &mut play, dt);
-                        self.process_flex_animation(&scene, &play);
-                    }
+                    // A pause stops the scene's clock only: the actors keep processing the events
+                    // that run (PauseThink; CBaseFlex::ProcessSceneEvents runs with their think).
+                    self.process_gestures(id, &scene, &play);
+                    self.process_faces(world, &scene, &mut play, dt);
+                    self.process_flex_animation(&scene, &play);
                     if play.pause.is_none()
                         && play.next == scene.order.len()
                         && play.elapsed > scene.data.stop_time() as f64

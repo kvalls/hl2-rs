@@ -415,12 +415,14 @@ pub(super) fn move_and_shoot(
         actor.move_fire += 1;
     }
     let lkp = ctx.enemy_lkp.or(ctx.enemy.map(|(_, p)| p));
-    motor.scene.states[id].ai_move_facing = match (out.face_enemy, lkp) {
-        (true, Some(point)) => Some((point, now + 0.8)),
-        _ => motor.scene.states[id]
-            .ai_move_facing
-            .filter(|(_, until)| now < *until),
-    };
+    if let (true, Some(point), Some((enemy, _))) = (out.face_enemy, lkp, ctx.enemy) {
+        let enemy = match enemy {
+            PLAYER => crate::attention::Target::Player,
+            id => crate::attention::Target::Entity(id),
+        };
+        let facing = &mut motor.scene.states[id].facing;
+        facing.add((now, 0.8), enemy, point, 1.);
+    }
 }
 
 /// The active weapon's firing data, unless it is the RPG.

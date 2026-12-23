@@ -65,21 +65,16 @@ impl Scene {
         // class's yaw speed (`npc/turning.rs`); move_yaw keeps the legs on the path.
         let forward = self.states[key.actor].rotation * Vec3::X;
         let current = forward.y.atan2(forward.x).to_degrees();
-        // CAI_BaseNPC::OverrideMoveFacing: an active facing target (move and shoot) turns
-        // the body toward it instead of the path.
-        let facing = self.states[key.actor]
-            .ai_move_facing
-            .filter(|(_, until)| self.time < *until && key.scene == crate::npc::AI_SCENE)
-            .map(|(point, _)| {
-                let d = point - feet;
-                d.y.atan2(d.x).to_degrees()
-            });
+        // Facing targets (a scene's FACE events, move and shoot) take their share of the turn
+        // where the walk has a move_yaw to keep the legs on the path with.
+        let planned = planned.unwrap_or(yaw_degrees);
+        let ideal = if stride.is_some() || key.scene == crate::npc::AI_SCENE {
+            state.facing.yaw(self.time, feet, planned)
+        } else {
+            planned
+        };
         let body = if animation.is_some() {
-            clamp_yaw(
-                yaw_speed * self.tick_dt,
-                current,
-                facing.or(planned).unwrap_or(yaw_degrees),
-            )
+            clamp_yaw(yaw_speed * self.tick_dt, current, ideal)
         } else {
             yaw_degrees
         };
