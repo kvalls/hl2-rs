@@ -1,6 +1,9 @@
 //! A static prop's VPhysics collision as the map loader reads it.
+use super::{read_physics, ModelReport};
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
+use modkit_core::{ConvexPiece, ModelInstance};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A static prop's convex pieces (identity root) and its first solid's surfaceprop (the .phy
 /// "solid" block, "default" without one): the static prop's VPhysics object reports it to
@@ -21,6 +24,51 @@ pub fn read_static_collision(
         .and_then(|entries| crate::phy::first_solid(&entries))
         .map_or_else(|| "default".into(), |solid| solid.surfaceprop);
     Ok(Some((pieces, surfaceprop)))
+}
+
+/// The collision a map instance takes from its `.phy` as it loads. A static prop with solid
+/// mode 6 takes its pieces and surfaceprop; other solid modes warn once. A rotating door
+/// takes its pieces (CBasePropDoor::Spawn is SOLID_VPHYSICS), so hardware drawn on the
+/// panel, such as handles, does not block; one without a `.phy` keeps its drawn mesh.
+pub(super) fn append_map_collision(
+    collision: &mut BTreeMap<String, Vec<ConvexPiece>>,
+    surfaceprops: &mut BTreeMap<String, String>,
+    vfs: &Vfs,
+    instance: &ModelInstance,
+    report: &mut ModelReport,
+    collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
+    collision_attempted: &mut BTreeSet<String>,
+) {
+    let door = instance.kind == "prop_door_rotating";
+    if !instance.solid || !(door || instance.kind == "static_prop") || instance.background {
+        return;
+    }
+    if !door && instance.solid_mode != Some(6) {
+        if collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
+            report.collision_warnings.push(format!(
+                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
+                instance.model, instance.solid_mode
+            ));
+        }
+        return;
+    }
+    if !collision_attempted.insert(instance.asset_key()) {
+        return;
+    }
+    if door {
+        match read_physics(vfs, &instance.model).and_then(|read| read.map(|r| r.1).transpose()) {
+            Ok(Some(pieces)) => {
+                collision.insert(instance.asset_key(), pieces);
+            }
+            Ok(None) => (),
+            Err(error) => report
+                .collision_warnings
+                .push(format!("{}: {error:#}", instance.model)),
+        }
+    } else if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
+        collision.insert(instance.asset_key(), pieces);
+        surfaceprops.insert(instance.asset_key(), prop);
+    }
 }
 
 /// What a model's shape is for the map compiler (Source SDK `utils/vrad/vradstaticprops.cpp`): its
@@ -67,6 +115,36 @@ pub(super) fn static_collision(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn a_door_collides_with_its_panel_not_its_handles() {
+        use super::{append_map_collision, ModelInstance, ModelReport, Vfs};
+        use std::collections::{BTreeMap, BTreeSet};
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let door = ModelInstance {
+            kind: "prop_door_rotating".into(),
+            model: "models/props_c17/door01_left.mdl".into(),
+            solid: true,
+            ..Default::default()
+        };
+        let mut collision = BTreeMap::new();
+        append_map_collision(
+            &mut collision,
+            &mut BTreeMap::new(),
+            &vfs,
+            &door,
+            &mut ModelReport::default(),
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+        );
+        let thickness = collision[&door.asset_key()]
+            .iter()
+            .flat_map(|piece| &piece.vertices)
+            .fold(0f32, |most, vertex| most.max(vertex.x.abs()));
+        assert!((0.9..1.1).contains(&thickness), "{thickness}");
+    }
+
     /// Owned files: the station bench and the plaza tree report their .phy surfaceprops.
     #[test]
     #[ignore]

@@ -327,7 +327,7 @@ pub use chunks::{
     brush_break_sound, brush_chunk_set, brush_material, has_prop_data, shoot_model, shooter_models,
     used_chunk_models,
 };
-use collision::static_collision;
+use collision::append_map_collision;
 pub mod ai_activities;
 mod entity_rigs;
 mod geometry;
@@ -520,38 +520,6 @@ fn record_npc_mass(
     }
 }
 
-/// Static-prop render collision: unsupported solid modes warn once; a proved
-/// identity-root transform (mode 6) loads its .phy convex pieces.
-fn append_static_collision(
-    collision: &mut BTreeMap<String, Vec<modkit_core::ConvexPiece>>,
-    surfaceprops: &mut BTreeMap<String, String>,
-    vfs: &Vfs,
-    instance: &ModelInstance,
-    report: &mut ModelReport,
-    collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
-    collision_attempted: &mut BTreeSet<String>,
-) {
-    if !instance.solid || instance.kind != "static_prop" || instance.background {
-        return;
-    }
-    if instance.solid_mode != Some(6) {
-        if collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
-            report.collision_warnings.push(format!(
-                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
-                instance.model, instance.solid_mode
-            ));
-        }
-        return;
-    }
-    if !collision_attempted.insert(instance.asset_key()) {
-        return;
-    }
-    if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
-        collision.insert(instance.asset_key(), pieces);
-        surfaceprops.insert(instance.asset_key(), prop);
-    }
-}
-
 /// VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
 /// the authored convex pieces as stored (PhysModelCreate: entity space, any root).
 fn append_instance_physics(
@@ -671,7 +639,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             continue;
         };
         model.store(instance, (&mut world.model_assets, &mut world.model_lods));
-        append_static_collision(
+        append_map_collision(
             &mut world.model_collision,
             &mut world.model_surfaceprops,
             vfs,

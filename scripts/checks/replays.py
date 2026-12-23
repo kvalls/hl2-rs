@@ -641,9 +641,10 @@ def check_background_reveal():
                "--width", "1024", "--height", "768", "--frames", "30")
     installed = run.capture.with_name("background_reveal-installed.png")
     holds("actual install-frame capture exists", installed.exists())
-    changes = pixel_changes(installed, run.capture, threshold=35)
-    # Animated leaves/sky can change; a whole-camera jump changes most of the frame.
-    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 768 * 0.05, changes)
+    # Only the street below the menu: the sun glare and the monument's screen appear after the
+    # first frame, while a camera jump changes the paving and posts too.
+    changes = pixel_changes(installed, run.capture, threshold=35, region=(0, 640, 1024, 768))
+    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 128 * 0.05, changes)
 
 
 def check_background_fov_independence():
@@ -1291,7 +1292,7 @@ def check_options_status():
         else:
             expect("Advanced subdialog", options["sub"], "VideoAdvanced")
             holds("completed rendering controls unmarked", not {"ModelDetail", "TextureDetail", "ShadowDetail",
-                  "ColorCorrection", "MotionBlur", "AntialiasingMode", "FilteringMode", "VSync"}
+                  "ColorCorrection", "WaterDetail", "MotionBlur", "AntialiasingMode", "FilteringMode", "VSync"}
                   .intersection(options["development_controls"]))
             expect("finished model has no tooltip", run.sample("completed-model")["console"]["options"]["tooltip"], None)
             if SYSTEM != "Windows":

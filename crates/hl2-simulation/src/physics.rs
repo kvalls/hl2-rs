@@ -972,8 +972,7 @@ impl Physics {
         let authored = (motion.has_body || motion.pickup)
             .then(|| world.model_physics.get(&instance.asset_key()))
             .flatten();
-        let native_eligible = (instance.kind == "static_prop" && instance.solid_mode == Some(6))
-            || authored.is_some();
+        let native_eligible = model_colliders::map_pieces(instance) || authored.is_some();
         let key = (
             instance.asset_key(),
             motion.has_body,

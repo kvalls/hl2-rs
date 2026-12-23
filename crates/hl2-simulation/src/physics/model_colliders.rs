@@ -27,6 +27,13 @@ fn entity_f32(world: &World, entity: Option<usize>, key: &str) -> f32 {
         .unwrap_or(0.)
 }
 
+/// Instances whose `.phy` pieces are their collision without a simulated body: static props
+/// with solid mode 6, and rotating doors (a door's handles are only drawn).
+pub(super) fn map_pieces(instance: &ModelInstance) -> bool {
+    instance.kind == "static_prop" && instance.solid_mode == Some(6)
+        || instance.kind == "prop_door_rotating"
+}
+
 pub(super) fn prevent_prop_pickup(world: &World, id: usize) -> bool {
     world
         .entities
