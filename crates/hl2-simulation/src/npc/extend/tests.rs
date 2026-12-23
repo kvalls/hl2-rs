@@ -151,3 +151,22 @@ fn a_climber_goes_down_an_added_ladder() {
         );
     }
 }
+
+#[test]
+fn what_hangs_on_a_door_is_left_out_of_links_with_it() {
+    let entity = |pairs: [(&str, &str); 2]| modkit_core::Entity {
+        properties: pairs.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
+    };
+    let mut map = world(Vec::new());
+    map.entities = vec![
+        entity([("classname", "prop_door_rotating"), ("targetname", "door")]),
+        entity([("classname", "func_breakable"), ("parentname", "door")]),
+        entity([("classname", "func_breakable"), ("parentname", "cart")]),
+    ];
+    let mut controller = make_controller(None);
+    controller.set_doors(&map);
+    assert_eq!(
+        controller.door_parts.iter().copied().collect::<Vec<_>>(),
+        [1]
+    );
+}

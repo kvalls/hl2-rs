@@ -251,7 +251,7 @@ impl Extension {
             step_height: LIFT,
             step_down_multiplier: 1.,
         };
-        // A door does not stand in a link: NPCs open the doors on their routes.
+        // A door and what hangs on it do not stand in a link: NPCs open the doors on their routes.
         let query = Query {
             contents_mask: npc_probe::NPC_BRUSH_ONLY_MASK,
             excluded_entities: doors,
@@ -310,7 +310,7 @@ impl Controller {
     }
     fn extend_graph<W: NpcCollisionWorld>(&mut self, world: &W) {
         if let Some(extension) = self.extension.as_mut() {
-            let doors: Vec<usize> = self.doors.iter().copied().collect();
+            let doors: Vec<usize> = self.doors.union(&self.door_parts).copied().collect();
             extension.step(world, &doors);
         }
     }

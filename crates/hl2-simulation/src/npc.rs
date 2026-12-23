@@ -5,13 +5,14 @@
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, ActorHull, GroundConfig, Hull, NpcCollisionWorld, Query};
 use glam::Vec3;
-use modkit_core::{animation::RootMotion, World};
+use modkit_core::animation::RootMotion;
 use serde::Serialize;
 use source_assets::{models::MotionSequence, navigation::Graph, vpk::Vfs};
 use std::collections::{BTreeMap, BTreeSet};
 mod air;
 mod backaway;
 pub(crate) mod blended;
+mod doors;
 mod embedded;
 mod exclusions;
 mod extend;
@@ -378,6 +379,8 @@ pub struct Controller {
     pending: Vec<MoveUpdate>,
     /// Door entities NPC routes may pass through by opening them.
     doors: BTreeSet<usize>,
+    /// What hangs on a door, such as its window panes.
+    door_parts: BTreeSet<usize>,
     /// Actors in HL2COLLISION_GROUP_HEADCRAB (CHalfLife2::ShouldCollide: never with
     /// each other): their moves pass the other crabs.
     headcrabs: BTreeSet<usize>,
@@ -422,21 +425,6 @@ impl Controller {
     pub fn graph(&self) -> Option<&Graph> {
         self.graph.as_ref()
     }
-    /// Doors that block a graph link do not invalidate it; NPCs open them on contact.
-    pub fn set_doors(&mut self, world: &World) {
-        self.doors = world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                matches!(
-                    e.class(),
-                    "prop_door_rotating" | "func_door" | "func_door_rotating"
-                )
-            })
-            .map(|(id, _)| id)
-            .collect();
-    }
     /// info_node_link / info_node_link_controller TurnOn / TurnOff.
     pub fn set_dynamic_link(&mut self, entity: usize, on: bool) -> bool {
         self.restrictions.set_dynamic(entity, on)
@@ -450,6 +438,7 @@ impl Controller {
             goals: BTreeMap::new(),
             pending: Vec::new(),
             doors: BTreeSet::new(),
+            door_parts: BTreeSet::new(),
             headcrabs: BTreeSet::new(),
             stats: PathStats::default(),
             clock: 0.,
@@ -1065,6 +1054,7 @@ fn advance<W: NpcCollisionWorld>(
 pub(crate) mod tests {
     use super::*;
     use crate::physics::Physics;
+    use modkit_core::World;
     use modkit_core::{animation::MovementRecord, Brush, Entity, Plane};
     use source_assets::navigation::{Link, Node};
 
