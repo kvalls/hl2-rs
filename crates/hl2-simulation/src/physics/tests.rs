@@ -1777,7 +1777,7 @@ fn npc_ground_probe_rejects_embedded_nan_and_excessive_travel() {
     }
 }
 /// A free box resting on a floor plate (synthetic values, not game data).
-fn shadow_scene(mass: f32, gravity: bool, z: f32) -> (Physics, RigidBodyHandle) {
+pub(super) fn shadow_scene(mass: f32, gravity: bool, z: f32) -> (Physics, RigidBodyHandle) {
     let mut physics = Physics::new(&World::default());
     physics.colliders.insert(
         ColliderBuilder::cuboid(2000. / 39.37, 2000. / 39.37, 8. / 39.37)
@@ -1836,6 +1836,20 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     );
     assert!((stack_gap - 0.5).abs() < 0.1, "stack gap {stack_gap}");
 }
+/// A standing player held at `feet` who walks toward +x.
+fn walking(feet: Vec3, speed: f32, held: Option<usize>) -> ShadowMove {
+    ShadowMove {
+        old_feet: feet,
+        feet,
+        velocity: Vec3::ZERO,
+        swept: Vec3::new(speed, 0., 0.),
+        crouched: false,
+        grounded: true,
+        step_height: 0.,
+        wish_velocity: Vec3::new(speed, 0., 0.),
+        held,
+    }
+}
 #[test]
 fn player_shadow_shoves_light_props_but_not_heavy_ones() {
     for (mass, moves) in [(20., true), (500., false)] {
@@ -1844,16 +1858,7 @@ fn player_shadow_shoves_light_props_but_not_heavy_ones() {
         // keeps walking into it; movement leaves the feet where they are.
         let feet = Vec3::new(15.9, 0., 0.);
         for _ in 0..40 {
-            physics.update_player_shadow(
-                feet,
-                feet,
-                false,
-                true,
-                0.,
-                Vec3::new(190., 0., 0.),
-                None,
-                TICK,
-            );
+            physics.update_player_shadow(&walking(feet, 190., None), TICK);
             physics.tick(TICK);
         }
         let x = physics.bodies[body].translation().x * 39.37;
@@ -1870,16 +1875,7 @@ fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
     physics.dynamic.insert(7, body);
     let feet = Vec3::new(15.9, 0., 0.);
     for _ in 0..40 {
-        physics.update_player_shadow(
-            feet,
-            feet,
-            false,
-            true,
-            0.,
-            Vec3::new(190., 0., 0.),
-            Some(7),
-            TICK,
-        );
+        physics.update_player_shadow(&walking(feet, 190., Some(7)), TICK);
         physics.tick(TICK);
     }
     assert!(physics.bodies[body].translation().x * 39.37 < 40.5);
@@ -1891,7 +1887,12 @@ fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
         let z = (40. - tick as f32 * 6.).max(16.);
         let feet = Vec3::new(40., 0., z);
         let old = Vec3::new(40., 0., (46. - tick as f32 * 6.).max(16.));
-        physics.update_player_shadow(old, feet, false, z <= 16., 0., Vec3::ZERO, None, TICK);
+        let standing = ShadowMove {
+            old_feet: old,
+            grounded: z <= 16.,
+            ..walking(feet, 0., None)
+        };
+        physics.update_player_shadow(&standing, TICK);
         physics.tick(TICK);
     }
     let z = physics.bodies[body].translation().z * 39.37;

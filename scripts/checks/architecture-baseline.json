@@ -9,7 +9,7 @@
   "hl2-simulation": {
    "glob imports": 11,
    "mutable statics": 2,
-   "too_many_arguments allowances": 32
+   "too_many_arguments allowances": 31
   },
   "hl2-ui": {
    "glob imports": 4,
@@ -145,7 +145,7 @@
   "crates/hl2-simulation/src/entities/choreography.rs": 1106,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1093,
-  "crates/hl2-simulation/src/physics.rs": 3009,
+  "crates/hl2-simulation/src/physics.rs": 2676,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
@@ -193,7 +193,7 @@
    123
   ],
   "crates/hl2-bevy/src/simulation.rs::step": [
-   167
+   117
   ],
   "crates/hl2-bevy/src/studio_decals.rs::present": [
    156
@@ -292,19 +292,13 @@
    173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   240
-  ],
-  "crates/hl2-simulation/src/physics.rs::add_runtime_body": [
-   107
+   223
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
-   124
+   102
   ],
   "crates/hl2-simulation/src/physics.rs::trace_hull": [
-   132
-  ],
-  "crates/hl2-simulation/src/physics.rs::update_player_shadow": [
-   234
+   123
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    198

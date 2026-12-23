@@ -214,18 +214,78 @@ impl Simulation {
             && !(self.background_level && self.background_audio_pending)
             && (!self.paused || self.background_level)
     }
-    /// The player takes no input: a menu background level, or a point_viewcontrol with
-    /// `SF_CAMERA_PLAYER_TAKECONTROL`.
-    /// The player's own move, or the tongue that holds him.
-    fn move_player(&mut self, input: Input, mut game: Option<&mut crate::gameplay::Gameplay>) {
+    /// Moves the player for one tick (their own move, or the tongue that holds them); returns
+    /// the feet after what carried them (a train or lift) and before that move.
+    fn move_player(
+        &mut self,
+        input: Input,
+        mut game: Option<&mut crate::gameplay::Gameplay>,
+    ) -> glam::Vec3 {
+        let feet = self.player.feet;
         if let Some(game) = game.as_deref_mut() {
             ride::apply(self, game);
         }
+        let carried = self.player.feet;
+        self.physics.carry_player_shadow(carried - feet);
         match game.and_then(|game| game.ai.barnacle_hold()) {
             Some(by) => self.player.carried(by, &self.physics, TICK),
             None => self.player.step(input, &self.physics, TICK),
         }
+        carried
     }
+    /// One tick of a player on foot: what the physics step did to their shadow, their own
+    /// move and where the shadow goes next.
+    fn walk(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
+        let before = hl2_simulation::footsteps::State {
+            velocity: self.player.velocity,
+            grounded: self.player.grounded,
+            crouched: self.player.crouched,
+            noclip: false,
+        };
+        self.physics.player_shadow_feedback(&mut self.player);
+        let feet = self.player.feet;
+        // NPC hits push the player (ApplyAbsVelocityImpulse) before the move.
+        if let Some(game) = game.as_deref_mut() {
+            self.player.velocity += std::mem::take(&mut game.player_impulse);
+        }
+        // SetMaxSpeed from the weapons stage (gravity gun load) for this step.
+        self.input.max_speed = game
+            .as_deref()
+            .and_then(|game| game.inventory.player_max_speed());
+        self.input.surface = game
+            .as_deref()
+            .filter(|_| self.player.grounded)
+            .map(|game| game.ground_surface(&self.physics, feet))
+            .unwrap_or_default();
+        // A scripted camera (point_viewcontrol) freezes the player in place.
+        let input = if self.frozen() {
+            Input {
+                yaw: self.yaw,
+                ..Input::default()
+            }
+        } else {
+            self.input
+        };
+        let carried = self.move_player(input, game.as_deref_mut());
+        self.eye = self.player.eye();
+        // The player's VPhysics shadow pushes and weighs down movable props.
+        let held = game.as_deref().and_then(|game| {
+            game.inventory.physcannon.held.or(game
+                .inventory
+                .carry
+                .as_ref()
+                .map(|carry| carry.entity))
+        });
+        self.physics.update_player_shadow(
+            &hl2_simulation::physics::ShadowMove::new(&self.player, carried, held),
+            TICK,
+        );
+        if let Some(game) = game {
+            commentary::finish_ground_step(self, game, before, feet);
+        }
+    }
+    /// The player takes no input: a menu background level, or a point_viewcontrol with
+    /// `SF_CAMERA_PLAYER_TAKECONTROL`.
     fn frozen(&self) -> bool {
         self.background_level || self.view_control.is_some_and(|v| v.freeze_player)
     }
@@ -667,59 +727,9 @@ impl Simulation {
                     + glam::Vec3::Z * vertical)
                     .normalize_or_zero();
                 self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
+                self.physics.remove_player_shadow();
             } else {
-                let before = hl2_simulation::footsteps::State {
-                    velocity: self.player.velocity,
-                    grounded: self.player.grounded,
-                    crouched: self.player.crouched,
-                    noclip: false,
-                };
-                let feet = self.player.feet;
-                // NPC hits push the player (ApplyAbsVelocityImpulse) before the move.
-                if let Some(game) = game.as_deref_mut() {
-                    self.player.velocity += std::mem::take(&mut game.player_impulse);
-                }
-                // SetMaxSpeed from the weapons stage (gravity gun load) for this step.
-                self.input.max_speed = game
-                    .as_deref()
-                    .and_then(|game| game.inventory.player_max_speed());
-                self.input.surface = game
-                    .as_deref()
-                    .filter(|_| self.player.grounded)
-                    .map(|game| game.ground_surface(&self.physics, feet))
-                    .unwrap_or_default();
-                // A scripted camera (point_viewcontrol) freezes the player in place.
-                let input = if self.frozen() {
-                    Input {
-                        yaw: self.yaw,
-                        ..Input::default()
-                    }
-                } else {
-                    self.input
-                };
-                self.move_player(input, game.as_deref_mut());
-                self.eye = self.player.eye();
-                // The player's VPhysics shadow pushes and weighs down movable props.
-                let held = game.as_deref().and_then(|game| {
-                    game.inventory.physcannon.held.or(game
-                        .inventory
-                        .carry
-                        .as_ref()
-                        .map(|carry| carry.entity))
-                });
-                self.physics.update_player_shadow(
-                    feet,
-                    self.player.feet,
-                    self.player.crouched,
-                    self.player.grounded && !self.player.dead,
-                    self.player.step_height,
-                    self.player.wish_velocity,
-                    held,
-                    TICK,
-                );
-                if let Some(game) = game.as_deref_mut() {
-                    commentary::finish_ground_step(self, game, before, feet);
-                }
+                self.walk(game.as_deref_mut());
             }
             if let Some(game) = game.as_deref_mut() {
                 commentary::after_gameplay_step(self, game);

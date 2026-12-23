@@ -2,7 +2,7 @@
 //! collisions, clip brushes, logic_collision_pair, sleeping bodies) and the per-side
 //! world materials and shared margin applied to solver contacts.
 
-use super::{Physics, WorldSideMaterials, PLAYER_PUSH_MASS_LIMIT};
+use super::{Physics, WorldSideMaterials};
 use rapier3d::prelude::{
     ActiveHooks, ColliderHandle, ContactModificationContext, ModifiableContacts, PairFilterContext,
     PhysicsHooks, RigidBodyHandle, SolverFlags,
@@ -48,8 +48,7 @@ impl Physics {
 
 impl PhysicsHooks for WorldSideMaterials {
     /// The player controller's contact filter: the shadow touches only movable
-    /// (dynamic) bodies within the push mass limit, never world geometry, doors or
-    /// the object the player holds.
+    /// (dynamic) bodies, never world geometry, doors or the object the player holds.
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
         if sleeping_on_fixed(context) {
             return None;
@@ -108,10 +107,8 @@ impl PhysicsHooks for WorldSideMaterials {
             return Some(SolverFlags::COMPUTE_RIGID_IMPULSES);
         };
         let (handle, body) = other.and_then(|h| context.bodies.get(h).map(|b| (h, b)))?;
-        (body.is_dynamic()
-            && body.mass() <= PLAYER_PUSH_MASS_LIMIT
-            && !self.shadow_excluded.contains(&handle))
-        .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
+        (body.is_dynamic() && !self.shadow_excluded.contains(&handle))
+            .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         // VPhysics keeps one collision margin per contact pair, but Rapier adds both
