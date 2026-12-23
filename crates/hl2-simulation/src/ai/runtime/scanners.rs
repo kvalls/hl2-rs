@@ -5,8 +5,8 @@
 use super::super::conditions::{
     clear_range_complaints, Conditions, COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_SEE_ENEMY,
 };
-use super::super::host::PhysicsSight;
-use super::super::host::{clamp_yaw, yaw_of};
+use super::super::host::{clamp_yaw, yaw_of, PhysicsSight};
+use super::super::hover;
 use super::super::metropolice::{CopRequest, PLAYER};
 use super::super::relationships::{classify, Class};
 use super::super::scanner::damage;
@@ -93,7 +93,7 @@ fn pass_corner(s: &mut Scanner, world: &World, scene: &mut Scene, id: usize) {
     let Some(corner) = s.corner.filter(|_| s.route.is_empty()) else {
         return;
     };
-    scene.fire(corner, "OnPass", id);
+    scene.pass_corner(corner, id);
     s.corner = next_corner(world, corner);
     s.route.extend(s.corner.map(|c| world.entities[c].origin()));
 }
@@ -166,7 +166,7 @@ fn search(s: &mut Scanner, air: &Air, scene: &Scene, list: &[Candidate]) {
 /// One think of flight: where it wants to be, the thrust that takes it there, and its sounds.
 fn steer(s: &mut Scanner, air: &Air, scene: &mut Scene, state: NpcState) {
     let origin = scene.states[air.id].origin;
-    let interval = THINK_INTERVAL as f32;
+    let interval = hover::INTERVAL;
     let after = s.inspect_at.or(s.enemy_at);
     s.fly_blocked = after.map(|at| blocked(air, origin, at));
     s.can_photograph = can_photograph(s, air, scene);
@@ -434,7 +434,7 @@ fn die(s: &mut Scanner, air: &Air, scene: &mut Scene, player: PlayerState) -> bo
     let now = scene.time;
     if now >= s.next_steer {
         s.next_steer = now + THINK_INTERVAL;
-        s.hover.fly_dive(dive.direction, THINK_INTERVAL as f32);
+        s.hover.fly_dive(dive.direction, hover::INTERVAL);
         s.hover
             .add_noise(s.bob, scanner::NOISE * scanner::DIVE_NOISE, now as f32);
         s.hover.limit(scanner::DIVE_SPEED);

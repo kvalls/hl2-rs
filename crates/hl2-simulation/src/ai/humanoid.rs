@@ -257,9 +257,6 @@ pub struct Humanoid {
     pub requests: Vec<CopRequest>,
     /// CAI_AssaultBehavior (ai_goal_assault).
     pub assault: Option<Assault>,
-    /// The aiscripted_schedule goal (position, run).
-    #[serde(skip)]
-    pub script_goal: Option<(Vec3, bool)>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
@@ -352,7 +349,6 @@ impl Humanoid {
             requests: Vec::new(),
             assault: None,
             actbusy: Default::default(),
-            script_goal: None,
             running_assault: false,
             now: 0.,
             armed,
@@ -855,15 +851,6 @@ impl Behavior for Humanoid {
                     TaskStatus::Running
                 }
             }
-            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => match self.script_goal.take() {
-                Some((goal, run)) if motor.path_to(goal, run) => {
-                    let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
-                    npc.activity = activity.into();
-                    motor.set_activity(activity);
-                    TaskStatus::Complete
-                }
-                _ => TaskStatus::Failed,
-            },
             // CNPC_Combine::StartTask: a burst of GetRandomBurst() shots, the first now;
             // no shot regulator.
             "TASK_RANGE_ATTACK1" if self.kind == Kind::Combine => {

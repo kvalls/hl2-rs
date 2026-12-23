@@ -310,7 +310,7 @@ pub struct AiActor {
     squad_name: Option<String>,
     /// The squad joined (CAI_SquadManager::FindCreateSquad).
     pub squad: Option<String>,
-    /// SetEnemy by SquadNewEnemy since the last think (COND_NEW_ENEMY).
+    /// SetEnemy by SquadNewEnemy or a script since the last think (COND_NEW_ENEMY).
     #[serde(skip)]
     squad_new_enemy: bool,
     /// ChooseEnemy's serial and fail timer.
@@ -852,7 +852,7 @@ impl AiRuntime {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
         self.play_delayed_sounds(scene);
-        self.inputs(world, scene, controller);
+        self.inputs(world, scene, controller, player.feet);
         self.think_script_conditions(world, scene, physics, player);
         // PhysicsStep's gravity runs whether or not the NPC thinks (ai_disable).
         self.step_falls_and_links(world, scene, controller, physics, player);

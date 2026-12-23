@@ -248,7 +248,6 @@ pub struct Scanner {
     #[serde(skip)]
     pub requests: Vec<CopRequest>,
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     pub hover: Hover,
     pub mode: Mode,
     /// m_flNextAttack.
@@ -387,6 +386,12 @@ impl Scanner {
     pub fn clear_follow(&mut self) {
         self.inspect = None;
         self.mode = Mode::Patrol;
+    }
+    /// ScheduledFollowPath: along the path_corners from this one on.
+    pub fn follow_corners(&mut self, npc: &mut AiNpc, corner: usize, at: Vec3) {
+        self.corner = Some(corner);
+        self.route = vec![at];
+        npc.force_schedule(CORNERS);
     }
     fn drop_route(&mut self) {
         self.route.clear();
@@ -825,6 +830,11 @@ impl Behavior for Scanner {
                 let route =
                     (self.inspect_at).and_then(|goal| motor.fly_route(goal, self.tolerance));
                 self.follow(route)
+            }
+            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => {
+                self.tolerance = END_TOLERANCE;
+                let goal = npc.script_goal.take();
+                self.follow(goal.and_then(|(goal, _)| motor.fly_route(goal, END_TOLERANCE)))
             }
             "TASK_SET_TOLERANCE_DISTANCE" => {
                 self.tolerance = argument.number();

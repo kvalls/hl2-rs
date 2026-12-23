@@ -224,8 +224,6 @@ pub struct Metropolice {
     /// (a think starts with cleared conditions; GatherConditions sets it).
     #[serde(skip)]
     pub physobject_assault: bool,
-    /// An aiscripted_schedule's goal position and run flag (StartSchedule).
-    pub script_goal: Option<(Vec3, bool)>,
     /// NPC_TranslateActivity's angry idle (weapon drawn, in combat or baton on) as
     /// last applied to the idle activity.
     pub idle_angry: bool,
@@ -883,15 +881,6 @@ impl Behavior for Metropolice {
             }
             "TASK_METROPOLICE_GET_PATH_TO_PRECHASE" => match self.pre_chase {
                 Some((origin, _)) if motor.path_to(origin, false) => TaskStatus::Complete,
-                _ => TaskStatus::Failed,
-            },
-            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => match self.script_goal.take() {
-                Some((goal, run)) if motor.path_to(goal, run) => {
-                    let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
-                    npc.activity = activity.into();
-                    motor.set_activity(activity);
-                    TaskStatus::Complete
-                }
                 _ => TaskStatus::Failed,
             },
             "TASK_METROPOLICE_CLEAR_PRECHASE" => {

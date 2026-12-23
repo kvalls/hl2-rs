@@ -66,7 +66,13 @@ impl AiRuntime {
 
     /// SetPoliceGoal / ActivateBaton on cops and EnableKnockOut / DisableKnockOut on
     /// ai_goal_police (processed even while the AI is off, so map-spawn inputs stick).
-    pub(super) fn inputs(&mut self, world: &World, scene: &mut Scene, controller: &mut Controller) {
+    pub(super) fn inputs(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        controller: &mut Controller,
+        player_feet: Vec3,
+    ) {
         self.start_goals(world, scene);
         self.refresh_relationships(world, scene);
         for (target, input, parameter, activator) in std::mem::take(&mut scene.ai_inputs) {
@@ -93,7 +99,7 @@ impl AiRuntime {
                 continue;
             }
             if class == "aiscripted_schedule" {
-                self.scripted_schedule_input(world, scene, target, &input);
+                self.scripted_schedule_input(world, scene, (target, &input), player_feet);
                 continue;
             }
             if class == "ai_goal_actbusy_queue"

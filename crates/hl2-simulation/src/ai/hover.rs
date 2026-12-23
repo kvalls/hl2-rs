@@ -23,6 +23,10 @@ const SCANNER_DECAY: f32 = 0.15;
 const AHEAD: f32 = 0.25;
 /// With nothing to fly at, the share of its speed kept is this times the think's length.
 const COAST: f32 = 9.5;
+/// A move covers the time since the last one (CAI_BaseNPC::PerformMovement). An NPC thinks
+/// again 0.1 s later, which comes at the seventh 15 ms tick. It matters to COAST: what does not
+/// fly anywhere keeps 0.9975 of its speed a think, so a waiting scanner drifts far on its noise.
+pub const INTERVAL: f32 = 0.105;
 /// Running into something pushes it back along the surface's normal by this share of its speed.
 const BOUNCE: f32 = 0.5;
 
@@ -111,6 +115,19 @@ mod tests {
     use super::*;
 
     const THINK: f32 = 0.1;
+
+    #[test]
+    fn with_nowhere_to_fly_a_hovering_npc_hardly_brakes() {
+        let mut hover = Hover {
+            velocity: Vec3::Z * 100.,
+        };
+        // Ten seconds; natively d1_canals_01's waiting scanners climb and drift for as long as
+        // they wait.
+        for _ in 0..95 {
+            hover.coast(INTERVAL);
+        }
+        assert!((hover.velocity.z - 78.8).abs() < 0.1, "{}", hover.velocity);
+    }
 
     #[test]
     fn with_no_thrust_speed_fades_to_the_decay_share_in_a_second() {

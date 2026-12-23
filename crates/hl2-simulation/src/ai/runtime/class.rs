@@ -8,7 +8,6 @@ use super::{
     assault, headcrab, humanoid, zombie, Behavior, CopRequest, Headcrab, Humanoid, Metropolice,
     Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
 };
-use glam::Vec3;
 use serde::Serialize;
 
 /// What an actor is, with what only that class keeps.
@@ -71,29 +70,6 @@ impl AiClass {
             Self::Bird(b) => &mut b.assault,
             Self::Scanner(s) => &mut s.assault,
             Self::Manhack(m) => &mut m.assault,
-        }
-    }
-    /// The aiscripted_schedule goal (position, run).
-    pub fn script_goal(&self) -> Option<(Vec3, bool)> {
-        match self {
-            Self::Metropolice(cop) => cop.script_goal,
-            Self::Humanoid(h) => h.script_goal,
-            Self::Zombie(z) => z.script_goal,
-            Self::Headcrab(h) => h.script_goal,
-            Self::Bird(b) => b.script_goal,
-            Self::Scanner(s) => s.script_goal,
-            Self::Manhack(m) => m.script_goal,
-        }
-    }
-    pub(super) fn script_goal_mut(&mut self) -> &mut Option<(Vec3, bool)> {
-        match self {
-            Self::Metropolice(cop) => &mut cop.script_goal,
-            Self::Humanoid(h) => &mut h.script_goal,
-            Self::Zombie(z) => &mut z.script_goal,
-            Self::Headcrab(h) => &mut h.script_goal,
-            Self::Bird(b) => &mut b.script_goal,
-            Self::Scanner(s) => &mut s.script_goal,
-            Self::Manhack(m) => &mut m.script_goal,
         }
     }
     pub(super) fn requests_mut(&mut self) -> &mut Vec<CopRequest> {

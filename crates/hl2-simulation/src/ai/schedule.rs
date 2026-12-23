@@ -5,6 +5,7 @@
 //! trait) and the generic tasks. Movement, facing and activities go through `Motor`,
 //! which the host implements over npc.rs. SDK behavior, retail not compared.
 mod context;
+mod interrupt;
 mod paths;
 mod select;
 use super::conditions::{
@@ -14,6 +15,7 @@ use super::state::NpcState;
 use crate::npc::Tolerance;
 pub use context::Context;
 use glam::Vec3;
+pub use interrupt::{Ignored, Interruptability};
 pub use select::{base_combat_schedule, base_select_schedule, default_select_schedule};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -268,6 +270,11 @@ pub struct AiNpc {
     pub task: usize,
     task_started: bool,
     pub fail_schedule: Option<String>,
+    #[serde(skip)]
+    pub(super) ignored: Ignored,
+    /// Where an aiscripted_schedule sends it, and whether it runs.
+    #[serde(skip)]
+    pub script_goal: Option<(Vec3, bool)>,
     /// TASK_SET_TOLERANCE_DISTANCE of the running schedule.
     path_tolerance: Option<f32>,
     wait_until: f64,
@@ -446,6 +453,7 @@ impl AiNpc {
         self.task_started = false;
         self.fail_schedule = None;
         self.path_tolerance = None;
+        self.ignored = Ignored::default();
         // SetSchedule's m_Conditions.ClearAll(): one raised while selecting does not interrupt.
         let in_pvs = self.conditions.has(COND_IN_PVS);
         self.conditions = Conditions::default();
@@ -462,6 +470,7 @@ impl AiNpc {
         ctx: &Context,
         motor: &mut dyn Motor,
     ) {
+        self.hold_ignored();
         for _ in 0..MAX_TASKS_PER_THINK {
             let current = self.schedule.as_ref().and_then(|n| schedules.0.get(n));
             let failed = self.conditions.has(COND_TASK_FAILED);
@@ -530,6 +539,7 @@ impl AiNpc {
                     self.task += 1;
                     self.task_started = false;
                     if self.task >= schedule.tasks.len() {
+                        self.release_ignored();
                         self.conditions.set(COND_SCHEDULE_DONE);
                     }
                 }
@@ -553,6 +563,9 @@ impl AiNpc {
     ) -> TaskStatus {
         if let Some(status) = behavior.start_task(self, task, arg, ctx, motor) {
             return status;
+        }
+        if task == "TASK_AISCRIPTED_GET_PATH_TO_GOAL" {
+            return self.path_to_script_goal(motor);
         }
         if task == "TASK_SET_TOLERANCE_DISTANCE" {
             self.path_tolerance = Some(arg.number().trunc());

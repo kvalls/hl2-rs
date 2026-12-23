@@ -3,6 +3,7 @@
 //! round what stands in the way yet, so a wall stops it until its enemy moves.
 
 use super::super::host::PhysicsSight;
+use super::super::hover;
 use super::super::manhack::{self, body, Bumped, Manhack};
 use super::super::metropolice::{CopRequest, PLAYER};
 use super::super::relationships::{classify, Class, Disposition, Relationships};
@@ -11,6 +12,8 @@ use super::super::senses::SightWorld;
 use super::super::squad::{Squad, SLOT_ATTACK1, SLOT_ATTACK2};
 use super::birds::Air;
 use super::crabs::fall_hull;
+use super::equipment::SF_NPC_WAIT_FOR_SCRIPT;
+use super::goal_inputs::scripted;
 use super::scanners::{break_body, strikes_player};
 use super::{AiActor, AiClass, AiRuntime, MeleeHit, PlayerHit, PlayerState, THINK_INTERVAL};
 use crate::entities::Scene;
@@ -24,6 +27,9 @@ use modkit_core::World;
 use std::collections::BTreeMap;
 
 mod contact;
+
+/// How close to where a script sent it counts as there.
+const WAY_END: f32 = 32.;
 
 /// sk_manhack_melee_dmg where skill.cfg leaves it out.
 const CUT_DAMAGE: f32 = 20.;
@@ -92,7 +98,7 @@ fn collide(m: &mut Manhack, air: &Air, origin: Vec3, hit: Option<Cut>, now: f64)
     if let Some(cut) = hit {
         return Some(cut);
     }
-    let reach = m.body * THINK_INTERVAL as f32;
+    let reach = m.body * hover::INTERVAL;
     let ahead = air.trace(origin, origin + reach);
     let met = if ahead.trace.fraction < 1. || ahead.trace.start_solid {
         Some(Bumped {
@@ -146,7 +152,7 @@ fn blade_contact(
     player: &PlayerState,
     now: f64,
 ) -> Option<Cut> {
-    let mut reach = m.body * THINK_INTERVAL as f32;
+    let mut reach = m.body * hover::INTERVAL;
     if m.held && near_carrier(player, origin) {
         reach = player.facing.normalize_or_zero() * CARRIER_REACH;
     }
@@ -337,7 +343,7 @@ fn steer(
 ) -> Option<Cut> {
     let (id, now) = (air.id, scene.time);
     let origin = scene.states[id].origin;
-    let interval = THINK_INTERVAL as f32;
+    let interval = hover::INTERVAL;
     // SpinBlades: the blade shows while the blades are slow, the blur once they are fast.
     if !m.blade_shut {
         m.blade_out = true;
@@ -347,9 +353,11 @@ fn steer(
             scene.set_bodygroup(air.world, id, BLUR_GROUP, blur as i32);
         }
     }
-    // A burst holds its line at the enemy; otherwise a swarm's move leads.
-    let swarming = m.swarm.flying_at(now).filter(|_| !m.bursting(now));
-    m.target = swarming.or(enemy.map(|e| e.eyes));
+    // A burst holds its line at the enemy; otherwise a script's way or a swarm's move leads.
+    m.way = m.way.filter(|way| way.distance(origin) > WAY_END);
+    let leads = m.way.or_else(|| m.swarm.flying_at(now));
+    let leads = leads.filter(|_| !m.bursting(now));
+    m.target = leads.or(enemy.map(|e| e.eyes));
     check_swarm_line(m, air, origin);
     m.update_panels(now);
     if scene.manhack_panels.get(&id) != Some(&m.panels) {
@@ -499,9 +507,6 @@ fn smoke(scene: &mut Scene, id: usize, velocity: Vec3) {
     }
 }
 
-/// SF_NPC_WAIT_FOR_SCRIPT.
-const SF_NPC_WAIT_FOR_SCRIPT: u32 = 128;
-
 impl AiRuntime {
     /// InputUnpack and InputDisableSwarm.
     pub(super) fn manhack_input(&mut self, id: usize, input: &str) {
@@ -596,16 +601,18 @@ impl AiRuntime {
             relationships: &self.relationships,
             precriminal: scene.globals.is_on("gordon_precriminal"),
         };
-        let rate = (per_second, THINK_INTERVAL as f32);
+        let rate = (per_second, hover::INTERVAL);
         let mut cuts = Vec::new();
         let mut asks = Vec::new();
         for (&id, actor) in self.actors.iter_mut() {
             let enemy = enemy_of(actor, world, scene, &player);
             let (enemy_id, state) = (actor.npc.enemy, actor.npc.state);
+            let sent = scripted::on_the_way(&actor.npc);
             let AiClass::Manhack(m) = &mut actor.class else {
                 continue;
             };
             m.state_changed(state);
+            m.way = m.way.filter(|_| sent);
             actor.fall = None;
             let squad = actor.squad.as_deref();
             if scene.states[id].killed || scene.states[id].corpse {

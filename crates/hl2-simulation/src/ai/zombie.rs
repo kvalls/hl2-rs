@@ -477,7 +477,6 @@ pub struct Zombie {
     pub requests: Vec<CopRequest>,
     /// Hosted behaviors the shared code expects on every class (never set here yet).
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     /// m_flNextMoanSound (Spawn: now + U(1, 4)).
     pub next_moan: Option<f64>,
     /// CNPC_PoisonZombie's breathing patches (Spawn creates them) and m_bNearEnemy.
@@ -530,7 +529,6 @@ impl Zombie {
             torso: false,
             requests: Vec::new(),
             assault: None,
-            script_goal: None,
             next_moan: None,
             breathing: false,
             near_enemy: false,

@@ -300,7 +300,6 @@ pub struct Headcrab {
     #[serde(skip)]
     pub requests: Vec<CopRequest>,
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     /// m_flNextAttack.
     pub next_attack: f64,
     /// m_bMidJump.
@@ -393,7 +392,6 @@ impl Headcrab {
         Self {
             requests: Vec::new(),
             assault: None,
-            script_goal: None,
             next_attack: 0.,
             mid_jump: false,
             committed_jump: None,

@@ -2189,7 +2189,14 @@ Owner report: in d1_trainstation_01's Security Pen queue the citizens pile up an
 - Source (SDK scripted.cpp CAI_ScriptedSchedule, ai_navigator.cpp AdvancePath, pathcorner.cpp): `aiscripted_schedule` 4 and 5 walk or run along the path_corners that start at the goal. Each corner sends itself InPass with the NPC as activator, and its OnPass fires. The queue's last corners remove whoever reaches them. Ours counted both schedules as unknown; 153 of them are in the campaign.
 - hl2-simulation: `ai/runtime/goal_inputs/scripted.rs` holds the whole class. A `PathWalk` per NPC names the corner it is on its way to; within 64 units of one with a successor the walk goes on when the NPC would brake for it, so it does not stop between two corners (in Source the next corner is already part of the route).
 - A door that starts open takes along what the map hangs on its closed pose (SDK mapentities.cpp sets the parents before anything spawns; CBaseDoor::Spawn then moves the door to m_vecPosition2). `parenting.rs hang_on_closed_pose`. The fence of razor_train_gate_2 stood across the open gate and stopped the second citizen.
-- Not yet: schedule 3 (the goal becomes the enemy, nothing else) and goals found by hint group.
+- Schedules 3 and 6 make the goal the enemy, known where it stands; 6 also runs there. A goal of `!player` was unknown to ours, and 206 of the campaign's scripts have it.
+- `interruptability` (SDK SetScriptedScheduleIgnoreConditions): `ai/schedule/interrupt.rs` holds back the conditions the script does not want noticed while its schedule runs, and gives them back when it is done.
+- Every class walks: the task is the shared one (`schedule/paths.rs path_to_script_goal`). A scanner flies its own corner route, a manhack straight to its `way`, ahead of its swarm and behind a burst.
+- SF_NPC_WAIT_FOR_SCRIPT (SDK StartNPC): 262 placed NPCs start in SCHED_WAIT_FOR_SCRIPT and do nothing until a script takes them or they are hurt (`runtime/equipment.rs wait_for_script`). Only packed manhacks did. The retail function was not found in the private index; natively d1_canals_01's five scanners stay put until their trigger.
+- Not yet: goals found by hint group, FindScriptEntity's check that the NPC can be interrupted, and classes without this AI (striders, gunships, antlion guards, stalkers).
+
+- A corner hears of who passes it by its own InPass input (`Scene::pass_corner`), so an I/O trace shows the times at which an NPC passes, as Source's developer log does.
+- `npc_maker` (SDK CNPCMaker::MakeNPC): `npc_makers.rs` makes a copy of the hidden entity of its NPCType (`ai/spawn.rs append_pool`, the spawn menu's) with the maker's name, squad, hint group and weapon; it always falls to the ground unless its class flies. Its limits, its thinks and its outputs are the template maker's.
 
 14z-z15. An NPC's body pushes at the NPC's speed (2026-12-23)
 

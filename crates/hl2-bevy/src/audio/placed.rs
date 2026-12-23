@@ -1,7 +1,7 @@
 //! A sound at its place: at whoever makes it, and through the env_microphones that hear it at their
 //! speakers (SDK game/server/envmicrophone.cpp, routed as @OrbitalMan does in `Scene::speakers`).
 use super::{Audio, Owner, SoundRequest};
-use bevy::prelude::{default, Commands};
+use bevy::prelude::{Commands, default};
 
 /// An entity's sound goes where the entity goes: its id and the sound's offset from its origin.
 pub(super) type Follows = (usize, glam::Vec3);

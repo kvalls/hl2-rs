@@ -2,6 +2,7 @@
 //! and weapon definitions.
 
 use super::super::bird::Kind;
+use super::super::manhack::SF_PACKED_UP;
 use super::{
     headcrab, humanoid, is_elite_model, zombie, AiActor, AiClass, AiNpc, AiRuntime, Headcrab,
     Humanoid, Metropolice, PlayerState, Zombie, COP_CHATTER_ASK_QUESTION, PLAYER, SF_NPC_GAG,
@@ -13,6 +14,18 @@ use crate::npc_weapons::NpcWeapon;
 use crate::npc_weapons::NpcWeaponDef;
 use glam::Vec3;
 use std::collections::BTreeMap;
+
+/// The NPC waits for a script to take it.
+pub(super) const SF_NPC_WAIT_FOR_SCRIPT: u32 = 128;
+
+/// StartNPC: placed to wait for a script, an NPC does nothing of its own until one takes it or it
+/// is hurt. A packed manhack knows its own way of waiting.
+fn wait_for_script(npc: &mut AiNpc, spawnflags: u32, manhack: bool) {
+    let packed = manhack && spawnflags & SF_PACKED_UP != 0;
+    if spawnflags & SF_NPC_WAIT_FOR_SCRIPT != 0 && !packed {
+        npc.force_schedule("SCHED_WAIT_FOR_SCRIPT");
+    }
+}
 
 impl AiRuntime {
     /// A uniform value in [-1, 1) from the AI's stream (shot spread, blood noise).
@@ -72,6 +85,7 @@ impl AiRuntime {
             .as_ref()
             .is_some_and(|w| w.class == "weapon_stunstick");
         let mut npc = AiNpc::new(id);
+        wait_for_script(&mut npc, flags, blade);
         npc.shot_regulator = Self::regulator(e.class(), weapon.as_ref(), defs, id);
         let class = match kind {
             _ if crab => AiClass::Headcrab(Box::new(Headcrab::for_class(e.class()))),

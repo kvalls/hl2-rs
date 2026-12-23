@@ -368,7 +368,7 @@ impl AiRuntime {
             } else {
                 world.entities[exit].origin()
             };
-            *actor.class.script_goal_mut() = Some((at, false));
+            actor.npc.script_goal = Some((at, false));
             actor.npc.force_schedule("SCHED_AISCRIPTED_MOVE_TO_GOAL");
         }
         scene.fire(goal, "OnNPCLeftQueue", npc);

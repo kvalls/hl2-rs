@@ -529,8 +529,10 @@ fn assault_goal_and_scripted_schedule_inputs_reach_the_cop() {
         actor.npc.schedule.as_deref(),
         Some("SCHED_AISCRIPTED_MOVE_TO_GOAL")
     );
-    let cop = actor.class.cop().expect("cop");
-    assert_eq!(cop.script_goal, Some((Vec3::new(376., -60., 0.), true)));
+    assert_eq!(
+        actor.npc.script_goal,
+        Some((Vec3::new(376., -60., 0.), true))
+    );
     r.ai.actors.get_mut(&0).unwrap().npc.schedule = None;
     r.scene
         .ai_inputs
@@ -1626,7 +1628,7 @@ fn a_scripted_path_leads_from_corner_to_corner() {
         .ai_inputs
         .push((1, "startschedule".into(), String::new(), usize::MAX));
     run(&mut r, 1, far);
-    let goal = |r: &Rig| r.ai.actors[&0].class.script_goal();
+    let goal = |r: &Rig| r.ai.actors[&0].npc.script_goal;
     assert_eq!(goal(&r), Some((Vec3::new(300., 0., 0.), false)));
     // Passing the first corner sends it on to the second.
     r.scene.states[0].origin = Vec3::new(305., 0., 0.);
@@ -1638,4 +1640,89 @@ fn a_scripted_path_leads_from_corner_to_corner() {
     r.ai.think_path_walks(&r.world, &mut r.scene, &r.controller);
     r.scene.tick(&r.world, Vec3::ZERO, 0.1);
     assert!(r.scene.states[0].killed);
+}
+
+#[test]
+fn a_script_makes_the_player_an_enemy_and_a_run_that_nothing_interrupts() {
+    // d1_canals_01a's sewercop_sched (3, combat) and ss_room3_cop2_hate_player (6, death only).
+    let rig = |schedule: &str, more: [(&str, &str); 2]| {
+        let script = [
+            ("classname", "aiscripted_schedule"),
+            ("m_iszEntity", "cop1"),
+            ("goalent", "!player"),
+            ("schedule", schedule),
+        ];
+        let script: Vec<_> = script.into_iter().chain(more).collect();
+        let world = World {
+            entities: vec![
+                entity(&[
+                    ("classname", "npc_metropolice"),
+                    ("targetname", "cop1"),
+                    ("origin", "450 0 0"),
+                ]),
+                entity(&script),
+            ],
+            ..Default::default()
+        };
+        let mut r = Rig {
+            scene: Scene::new(&world),
+            physics: Physics::new(&world),
+            controller: Controller::new(None, Default::default()),
+            ai: AiRuntime::new(&world, None),
+            world,
+        };
+        let start = (1, "startschedule".into(), String::new(), usize::MAX);
+        r.scene.ai_inputs.push(start);
+        run(&mut r, 1, player_at(-900.));
+        r
+    };
+    let r = rig("3", [("forcestate", "3"), ("interruptability", "0")]);
+    let npc = &r.ai.actors[&0].npc;
+    assert_eq!((npc.enemy, npc.state), (Some(PLAYER), NpcState::Combat));
+    assert!(npc.enemies.known() == [(PLAYER, Vec3::new(-900., 0., 0.))]);
+    assert_eq!(npc.schedule, None);
+    assert_eq!(r.ai.actors[&0].npc.script_goal, None);
+
+    let mut r = rig("6", [("forcestate", "0"), ("interruptability", "2")]);
+    let actor = r.ai.actors.get_mut(&0).unwrap();
+    assert_eq!(actor.npc.enemy, Some(PLAYER));
+    let goal = Some((Vec3::new(-900., 0., 0.), true));
+    assert_eq!(actor.npc.script_goal, goal);
+    assert_eq!(
+        actor.npc.schedule.as_deref(),
+        Some("SCHED_AISCRIPTED_MOVE_TO_GOAL")
+    );
+}
+
+#[test]
+fn an_npc_placed_to_wait_for_a_script_waits_until_it_is_hurt() {
+    let soldier = |flags: &str| {
+        let soldier = entity(&[
+            ("classname", "npc_combine_s"),
+            ("origin", "450 0 0"),
+            ("spawnflags", flags),
+        ]);
+        let world = World {
+            entities: vec![soldier],
+            ..Default::default()
+        };
+        let mut r = Rig {
+            scene: Scene::new(&world),
+            physics: Physics::new(&world),
+            controller: Controller::new(None, Default::default()),
+            ai: AiRuntime::new(&world, None),
+            world,
+        };
+        r.ai.enabled = true;
+        run(&mut r, 60, player_at(900.));
+        let waiting = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
+        r.ai.actors.get_mut(&0).unwrap().damage_taken = 5.;
+        run(&mut r, 20, player_at(900.));
+        let after = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
+        [waiting, after]
+    };
+    let [waiting, hurt] = soldier("128");
+    assert_eq!(waiting, "SCHED_WAIT_FOR_SCRIPT");
+    assert_ne!(hurt, "SCHED_WAIT_FOR_SCRIPT");
+    assert_ne!(soldier("0")[0], "SCHED_WAIT_FOR_SCRIPT");
 }

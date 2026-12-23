@@ -96,6 +96,19 @@ pub(super) fn cover_from_sound(ctx: &Context, motor: &mut dyn Motor) -> TaskStat
 }
 
 impl AiNpc {
+    /// An aiscripted_schedule's walk: ScheduledMoveToGoalEntity with the script's activity.
+    pub(super) fn path_to_script_goal(&mut self, motor: &mut dyn Motor) -> TaskStatus {
+        let Some((goal, run)) = self.script_goal.take() else {
+            return TaskStatus::Failed;
+        };
+        if !motor.path_to(goal, run) {
+            return TaskStatus::Failed;
+        }
+        let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
+        self.activity = activity.into();
+        motor.set_activity(activity);
+        TaskStatus::Complete
+    }
     /// TASK_GET_PATH_TO_ENEMY: unreachable fails at once; a failed path request
     /// remembers the enemy as unreachable (RememberUnreachable).
     pub(super) fn path_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {

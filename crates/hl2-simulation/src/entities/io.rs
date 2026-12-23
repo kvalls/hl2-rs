@@ -81,6 +81,14 @@ impl Scene {
         });
     }
 
+    /// AdvancePath: `who` passes a path corner, which hears of it by its own InPass input.
+    pub fn pass_corner(&mut self, corner: usize, who: usize) {
+        self.send(corner, "InPass", "");
+        if let Some(pending) = self.queue.last_mut() {
+            pending.activator = who;
+        }
+    }
+
     /// Console input uses the normal deferred I/O queue and target-name matching.
     pub fn send_named(&mut self, target: &str, input: &str, parameter: &str, delay: f64) -> bool {
         if target.is_empty()
@@ -240,7 +248,7 @@ impl Scene {
         }
         // AI inputs (step 14): npc_metropolice SetPoliceGoal / baton inputs and the
         // ai_goal_police knock-out switches go to the AI runtime.
-        if class == "npc_template_maker" {
+        if matches!(class, "npc_maker" | "npc_template_maker") {
             self.maker_inputs.push((id, input, p.parameter.clone()));
             return;
         }

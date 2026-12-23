@@ -227,7 +227,6 @@ pub struct Bird {
     #[serde(skip)]
     pub requests: Vec<CopRequest>,
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     /// The `deaf` keyvalue: it hears nothing.
     pub deaf: bool,
     /// The `hintgroup` keyvalue.
@@ -274,7 +273,6 @@ impl Bird {
             kind,
             requests: Vec::new(),
             assault: None,
-            script_goal: None,
             deaf,
             group,
             flying,

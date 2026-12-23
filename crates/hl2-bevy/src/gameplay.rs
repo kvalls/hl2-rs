@@ -909,7 +909,7 @@ impl Gameplay {
             }
         }
         self.scene.tick(&self.world, player.feet, TICK);
-        // npc_template_maker spawns and CAI_BaseNPC::StartNPC floor drops (DESIGN 14s).
+        // NPC maker spawns and CAI_BaseNPC::StartNPC floor drops (DESIGN 14s).
         hl2_simulation::npc_makers::tick(
             &self.world,
             &mut self.scene,
@@ -930,7 +930,7 @@ impl Gameplay {
                     request.template,
                     request.origin,
                     request.yaw,
-                    &[("spawnflags", request.spawnflags.to_string())],
+                    &request.keys,
                     physics,
                 )
                 .ok();
