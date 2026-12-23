@@ -1,6 +1,6 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
-use super::entities::{Added, Lineup, line_up, live_class, refused};
+use super::entities::{Added, Lineup, line_up, live_brush_class, live_class, refused};
 use super::outdoors::{self, Outdoors};
 use super::triangles::Triangles;
 use crate::assets::{
@@ -273,6 +273,10 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
             }
             _ => bail!("the map's own entities change"),
         };
+        // Only a brush entity is taken off the running map, or put on it, whole.
+        if !live_brush_class(whole.class()) {
+            bail!("a {} of the map goes or comes back", whole.class());
+        }
         let name = whole.get("targetname").filter(|name| !name.is_empty());
         let follows = |e: &Entity| {
             let parent = e.get("parentname");

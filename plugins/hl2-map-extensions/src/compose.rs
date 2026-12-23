@@ -34,7 +34,9 @@ pub(crate) fn apply(
     catalog: &Catalog,
     world: &mut World,
 ) -> (usize, Vec<String>, Vec<Leaf>) {
-    let (removed, mut problems) = crate::props::remove(ext, world);
+    let (changed, mut problems) = crate::entities::apply(ext, world);
+    let (removed, missing) = crate::props::remove(ext, world);
+    problems.extend(missing);
     let (dressed, missing) = crate::props::dress(ext, world);
     problems.extend(missing);
     let mut cut = Vec::new();
@@ -58,7 +60,7 @@ pub(crate) fn apply(
     }
     let file = ext.stem();
     problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
-    (removed + dressed + edits, problems, leaves)
+    (changed + removed + dressed + edits, problems, leaves)
 }
 
 /// Builds the file's buildings of one space.

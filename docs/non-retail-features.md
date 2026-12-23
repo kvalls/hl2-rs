@@ -170,6 +170,10 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 - `getpos_feet` (debug tools only): prints the player feet origin as `setpos x y z; setang pitch yaw 0`, paste-ready for playtest plans. Retail `getpos` prints the eye, so pasting it into `setpos` lifts the player by the eye height; the F1 overlay footer prints the feet line.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
 - `say_context [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
+- A map file's `entities` list (at its top or in a style) removes, moves or changes the
+  installed map's own entities by Hammer ID (`map_dump` shows them), keeping names and outputs.
+  A character or point entity that changes on a running map loads the map again where you
+  stand; `map_ext clear` brings the originals back.
 - `chat_mode <0|1|2|3>` selects no prefix, `say `, `say_context ` or `prompt `. Erase the prefix to enter a command.
 - `agent_status [--speaker <name>] <thinking|waiting|clear|text>`: updates or clears the replaceable inline console status line (`thinking` / `waiting` presets or custom status text, pinned as the last line beneath incoming console output until replaced, cleared, or superseded by a remote `say`; `agent_status` is omitted from `sv_rcon_log` output).
   The name labels the console status and its gameplay caption. Pass `--speaker <name>` to the
@@ -242,8 +246,7 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
 - Its tools are served by the game on loopback for that one request behind its own token: run a
   console command, look at the snapshot's pictures, and list, read and edit the running map's
   extension files (in the folder `map_ext` uses; an edit that does not load is refused, and
-  `map_ext reload` shows it). No other files, shell or web. A map file cannot remove a
-  character of the installed map.
+  `map_ext reload` shows it). No other files, shell or web.
 - It may run every command, cheats too (after `sv_cheats 1`; the answer says if that was
   turned on), except those in one table in `plugins/hl2-debug/src/prompt.rs`: `quit`, `exec`,
   `bind`, `alias`, `prompt*`, RCON settings and others that end the game, outlast the request,

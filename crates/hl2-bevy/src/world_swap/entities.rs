@@ -95,6 +95,12 @@ pub(crate) fn line_up(before: &[Added], after: &[Added], lost: &[usize]) -> Line
     }
 }
 
+/// A brush entity that the live map can make, or take off whole.
+pub(super) fn live_brush_class(class: &str) -> bool {
+    let class = class.to_ascii_lowercase();
+    class.starts_with("func_") && LIVE.contains(&class.as_str())
+}
+
 pub(super) fn live_class(entity: &Added) -> bool {
     let class = entity.entity.class().to_ascii_lowercase();
     LIVE.contains(&class.as_str())

@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-23 — Map files change the map's own entities
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — `entities` in map files and styles (`hl2-map-extensions`); `map_dump` shows
+  Hammer IDs. Core: the world swap takes only brush entities off or onto a running map, so
+  anything else loads the map again.
+- Why — Owner: remove Breen from a map by its file.
+- Tested how — Tests of `hl2-map-extensions` (272), `hl2-bevy` world swap, strict Clippy,
+  fmt, the architecture check.
+- Still broken or not tested — Full validation and replays.
+
 ## 2026-12-23 — `prompt`: visible lines, map files, `chat_mode 3`
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

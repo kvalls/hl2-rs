@@ -35,6 +35,7 @@ mod curve_tests;
 mod door_light;
 #[cfg(test)]
 mod door_tests;
+mod entities;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]

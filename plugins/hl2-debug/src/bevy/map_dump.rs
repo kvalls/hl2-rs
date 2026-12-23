@@ -73,6 +73,7 @@ pub(super) fn dump(
                 let entity = &game.world.entities[id];
                 json!({
                     "id": id, "class": entity.class(), "name": entity.get("targetname"),
+                    "hammerid": entity.get("hammerid"),
                     "initial_origin": entity.get("origin").and_then(modkit_core::parse_vec3),
                     "origin": origin(id), "distance": distance,
                     "killed": game.scene.states.get(id).map(|s| s.killed),

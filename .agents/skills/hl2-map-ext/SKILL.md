@@ -67,6 +67,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | another look of the map | `"styles": [{ "style": "night", "skybox": "...", "materials": {} }]` beside `buildings`; it may add buildings too; check it with `--style night` |
 | something far off, past the level: a tower, a skyline | `"in": "sky"` on a building, a `brushes` entry, a `models` entry or a static prop, in coordinates as seen from the map; nothing there moves or is solid |
 | a model standing by itself | `models` beside `buildings`: `{ "model", "origin", "angles", "scale" }` |
+| a character, door, prop or other entity of the map removed, moved or changed | top-level (or a style's) `entities`: `{ "hammerid": 1234, "model", "origin", "angles", "keys": {} }`, or `"op": "remove"`; `map_dump near x y z r` gives the Hammer ID. Names and outputs stay (`keys` may not set `classname`, `hammerid`, `targetname`). A scene or script that needs a removed one goes without it |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | a chair, door or lamp model painted or glowing | `"look": { "tint": [200, 80, 60] }` where it is placed, or in its entity, prop or fixture descriptor (a door's is `door.wood`, not the opening `door.plain`); also `opacity`, `gloss`, `glow` |
 | a tree or bench of the map recoloured | `look_static_props`: `{ "model", "origin", "look" }`; find them with `map_ext props` |

@@ -532,6 +532,9 @@ pub struct MapExtension {
     /// Models standing by themselves.
     #[serde(default)]
     pub models: Vec<crate::placing::Model>,
+    /// The map's own entities removed or changed, by Hammer ID.
+    #[serde(default)]
+    pub entities: Vec<crate::entities::EntityEdit>,
     /// Static props of the map taken out (`map_ext props` lists those nearby).
     #[serde(default)]
     pub remove_static_props: Vec<StaticProp>,
@@ -625,6 +628,7 @@ impl MapExtension {
             buildings: Vec::new(),
             brushes: Default::default(),
             models: Vec::new(),
+            entities: Vec::new(),
             remove_static_props: Vec::new(),
             look_static_props: Vec::new(),
             remove_brush_doors: Vec::new(),
