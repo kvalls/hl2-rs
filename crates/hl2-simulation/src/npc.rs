@@ -22,9 +22,11 @@ mod simplify;
 mod steer;
 mod tolerance;
 mod tracks;
+mod update;
 pub use restrictions::NavRestrictions;
 pub use tolerance::Tolerance;
 use tracks::checked_track;
+pub use update::{MoveUpdate, Progress};
 pub mod links;
 mod tactical;
 #[cfg(test)]
@@ -118,18 +120,6 @@ impl GoalState {
     }
 }
 #[derive(Clone, Debug, Serialize)]
-pub struct MoveUpdate {
-    pub key: GoalKey,
-    pub feet: Vec3,
-    pub yaw_degrees: f32,
-    pub sequence: Option<String>,
-    pub animation_time: f32,
-    pub state: GoalState,
-    pub contact_normal: Vec3,
-    /// Door this NPC is blocked by and should open (AI navigator door handling).
-    pub door: Option<usize>,
-}
-#[derive(Clone, Debug, Serialize)]
 pub struct GoalSnapshot {
     pub key: GoalKey,
     pub target_entity: usize,
@@ -143,7 +133,7 @@ pub struct GoalSnapshot {
     pub next_waypoint: usize,
     pub sequence: Option<String>,
     pub animation_time: f32,
-    /// Unknown motor ETA must never satisfy a scene's readiness test.
+    /// Seconds the rest of a walk takes.
     pub motor_eta: Option<f32>,
     pub contact_normal: Vec3,
     /// "jump", "climb" or empty.
@@ -586,7 +576,7 @@ impl Controller {
             if goal.state != GoalState::Canceled {
                 blended::carry(self.actors.get_mut(&key.actor), goal, self.clock);
                 goal.state = GoalState::Canceled;
-                self.pending.push(update(key, goal, &self.doors, None));
+                self.pending.push(update::of(key, goal, &self.doors, None));
                 if goal.link.label() == "climb" {
                     goal.link.traversal = links::Traversal::None;
                     self.drops.push(key.actor);
@@ -688,7 +678,7 @@ impl Controller {
                 }),
                 traversal: goal.link.label(),
                 animation_time: goal.animation_time,
-                motor_eta: None,
+                motor_eta: goal.motor.time_left.filter(|_| goal.state.is_moving()),
                 contact_normal: goal.contact_normal,
             })
             .collect()
@@ -794,7 +784,7 @@ impl Controller {
                 .actors
                 .get(&key.actor)
                 .map(|a| a.locomotion.played_name(goal.request.style, a.aiming));
-            self.pending.push(update(key, &goal, &self.doors, name));
+            self.pending.push(update::of(key, &goal, &self.doors, name));
         }
         self.goals.insert(key, goal);
         self.status(key).cloned().unwrap()
@@ -805,7 +795,7 @@ impl Controller {
                 let owned = goal.state != GoalState::Blocked(GoalBlockReason::ActorBusy);
                 goal.state = GoalState::Canceled;
                 if owned {
-                    self.pending.push(update(*key, goal, &self.doors, None));
+                    self.pending.push(update::of(*key, goal, &self.doors, None));
                 }
             }
         }
@@ -839,7 +829,7 @@ impl Controller {
                     .actors
                     .get(&key.actor)
                     .map(|a| a.locomotion.played_name(goal.request.style, a.aiming));
-                updates.push(update(*key, goal, &self.doors, name));
+                updates.push(update::of(*key, goal, &self.doors, name));
                 continue;
             }
             let outcome = (|| {
@@ -918,7 +908,7 @@ impl Controller {
                 .actors
                 .get(&key.actor)
                 .map(|a| links::sequence(goal, a));
-            updates.push(update(*key, goal, &self.doors, name));
+            updates.push(update::of(*key, goal, &self.doors, name));
             self.launches
                 .extend(goal.link.launch.take().map(|v| (key.actor, v)));
         }
@@ -937,39 +927,6 @@ fn hold_pause(goal: &mut Goal, actor: &Actor, dt: f32) -> bool {
         goal.animation_time += dt;
     }
     pause
-}
-fn update(key: GoalKey, goal: &Goal, doors: &BTreeSet<usize>, name: Option<String>) -> MoveUpdate {
-    // Navigators open a route door ahead of contact: request it while walking the door
-    // segment or within 96 units of its start.
-    let ahead = |index: usize| goal.route.doors.get(index).copied().flatten();
-    let lookahead = ahead(goal.next).or_else(|| {
-        goal.route
-            .feet
-            .get(goal.next)
-            .filter(|start| start.distance(goal.feet) <= 96.)
-            .and_then(|_| ahead(goal.next + 1))
-    });
-    let door = match &goal.state {
-        GoalState::Blocked(GoalBlockReason::Collision {
-            blocker: Some(blocker),
-            ..
-        }) if doors.contains(blocker) => Some(*blocker),
-        GoalState::Moving => lookahead,
-        _ => None,
-    };
-    MoveUpdate {
-        door,
-        key,
-        feet: goal.feet,
-        yaw_degrees: goal.yaw,
-        sequence: goal
-            .state
-            .is_moving()
-            .then(|| name.unwrap_or_else(|| goal.request.style.sequence().to_owned())),
-        animation_time: goal.animation_time,
-        state: goal.state.clone(),
-        contact_normal: goal.contact_normal,
-    }
 }
 /// The mover itself, or every crab for a crab (HL2COLLISION_GROUP_HEADCRAB).
 fn advance<W: NpcCollisionWorld>(

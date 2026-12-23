@@ -33,11 +33,11 @@ impl Scene {
                 .movement_animation
                 .as_ref()
                 .is_some_and(|m| m.key.scene != crate::npc::AI_SCENE)
-            || self.movement_ready.iter().any(|(k, arrived)| {
+            || self.movement_ready.iter().any(|(k, walk)| {
                 // Once its actor is there, a scene's move only holds it by the scene lock.
                 k.actor == id
                     && k.scene != crate::npc::AI_SCENE
-                    && !(*arrived && self.choreography.contains_key(&k.scene))
+                    && !(walk.arrived && self.choreography.contains_key(&k.scene))
             })
     }
 
@@ -143,7 +143,7 @@ impl Scene {
 
     /// Accept movement updates for an AI goal (apply_movement only follows known keys).
     pub fn ai_register_move(&mut self, key: crate::npc::GoalKey) {
-        self.movement_ready.insert(key, false);
+        self.movement_ready.insert(key, Default::default());
     }
 
     pub fn ai_forget_move(&mut self, key: crate::npc::GoalKey) {
@@ -401,7 +401,7 @@ impl Scene {
                 self.states[id].script_actor = Some(actor);
                 self.states[id].script_move = Some(key);
                 self.states[id].script_plant_at = None;
-                self.movement_ready.insert(key, false);
+                self.movement_ready.insert(key, Default::default());
                 self.movement_commands.push(SceneMoveCommand::Start {
                     key,
                     request: crate::npc::MoveRequest {
@@ -454,7 +454,7 @@ impl Scene {
         let Some(key) = self.states[id].script_move else {
             return;
         };
-        if !self.movement_ready.get(&key).copied().unwrap_or(false) {
+        if !self.movement_ready.get(&key).is_some_and(|w| w.arrived) {
             return;
         }
         let now = self.time;

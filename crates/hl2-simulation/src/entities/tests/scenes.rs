@@ -555,6 +555,7 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     data.events[0].actor = Some(0);
     data.events[0].parameters[1] = "run".into();
     data.events[0].flags |= 1;
+    data.events[0].end = Some(1.);
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
         active: true,
@@ -597,7 +598,7 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     assert_eq!(scene.animation_time(1), 0.4);
     scene.states[1].scripted_by = Some(99);
     scene.apply_movement(key, Vec3::new(100., 0., 0.), 0., None, true);
-    assert!(!scene.movement_ready[&key]);
+    assert!(!scene.movement_ready[&key].arrived);
     assert_eq!(scene.states[1].origin.x, 40.);
     scene.states[1].scripted_by = None;
     scene.states[1].animation = "idle".into();
@@ -625,6 +626,26 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
         .any(|c| matches!(c, SceneMoveCommand::CancelScene(0))));
     scene.apply_movement(key, Vec3::new(100., 0., 0.), 0., None, true);
     assert_eq!(scene.states[1].origin.x, 20.);
+    // The scene goes on before the arrival once the rest of the walk fits into the event's own
+    // rest, 0.9 s from the section (d1_trainstation_01's security_pen_01, natively).
+    scene.send(0, "Start", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.2);
+    for (time_left, count) in [(None, 1.), (Some(0.), 1.), (Some(1.2), 1.), (Some(0.8), 2.)] {
+        let walk = crate::npc::Progress {
+            arrived: false,
+            time_left,
+        };
+        scene.apply_movement(
+            key,
+            Vec3::new(50., 0., 0.),
+            0.,
+            Some(("run_all", 0.1)),
+            walk,
+        );
+        scene.tick(&world, Vec3::ZERO, 0.2);
+        assert_eq!(scene.states[3].value, count, "{time_left:?}");
+    }
 }
 #[test]
 fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {

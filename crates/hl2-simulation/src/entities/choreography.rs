@@ -19,6 +19,7 @@ mod actors;
 pub(super) mod control;
 pub(super) mod facing;
 mod pose;
+mod resume;
 pub(super) mod scene_lock;
 
 impl Scene {
@@ -538,8 +539,9 @@ impl Scene {
         feet: Vec3,
         yaw_degrees: f32,
         animation: Option<(&str, f32)>,
-        arrived: bool,
+        progress: impl Into<crate::npc::Progress>,
     ) {
+        let progress = progress.into();
         let Some(ready) = self.movement_ready.get_mut(&key) else {
             return;
         };
@@ -549,7 +551,7 @@ impl Scene {
             .as_ref()
             .is_some_and(|m| m.key != key)
         {
-            *ready = arrived;
+            *ready = progress;
             return;
         }
         if state.killed
@@ -558,11 +560,11 @@ impl Scene {
             || !feet.is_finite()
             || !yaw_degrees.is_finite()
         {
-            *ready = false;
+            *ready = Default::default();
             self.restore_movement_animation(key.actor);
             return;
         }
-        *ready = arrived;
+        *ready = progress;
         // CAI_Motor::MoveFacing/UpdateYaw: the body turns toward the path direction at
         // MaxYawSpeed x 10 degrees per second; move_yaw keeps the legs on the path.
         // AI goals belong to npc_metropolice (CNPC_MetroPolice::MaxYawSpeed: ACT_RUN 15,
@@ -621,27 +623,6 @@ impl Scene {
         } else {
             self.restore_movement_animation(key.actor);
         }
-    }
-
-    fn section_blocked(&self, id: usize, scene: &ChoreoScene, play: &Playback, at: f64) -> bool {
-        scene.events.iter().enumerate().any(|(event, e)| {
-            if !e.active() || !e.resume_condition() || e.start as f64 > at {
-                return false;
-            }
-            let Some(actor) = e.actor.and_then(|a| play.actors[a]) else {
-                return false;
-            };
-            e.kind != EventType::MoveTo
-                || !self
-                    .movement_ready
-                    .get(&crate::npc::GoalKey {
-                        scene: id,
-                        event,
-                        actor,
-                    })
-                    .copied()
-                    .unwrap_or(false)
-        })
     }
 
     pub(super) fn start_choreography(&mut self, world: &World, id: usize, activator: usize) {
@@ -930,7 +911,7 @@ impl Scene {
                                             crate::npc::MoveStyle::parse(&event.parameters[1]),
                                         ) {
                                             (Some(target), Ok(style)) => {
-                                                self.movement_ready.insert(key, false);
+                                                self.movement_ready.insert(key, Default::default());
                                                 self.movement_commands.push(
                                                     SceneMoveCommand::Start {
                                                         key,

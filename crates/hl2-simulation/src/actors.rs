@@ -424,7 +424,7 @@ pub fn tick_npcs(
                 .sequence
                 .as_deref()
                 .map(|s| (s, update.animation_time)),
-            update.state.is_arrived(),
+            update.progress(),
         );
     }
     for pose in poses {

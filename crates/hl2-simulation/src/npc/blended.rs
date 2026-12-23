@@ -72,6 +72,8 @@ const MIN_ACCEL: f32 = 0.001;
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Motor {
     speed: f32,
+    /// Seconds the rest of the walk takes (GetTimeToNavGoal).
+    pub(super) time_left: Option<f32>,
     slope: slopes::Slope,
 }
 
@@ -128,9 +130,6 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     dt: f32,
 ) -> Result<f32, GoalBlockReason> {
     let full = dt * actor.playback_rate;
-    let Some(rule) = actor.accel else {
-        return Ok(full);
-    };
     let duration = track
         .duration()
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?;
@@ -143,6 +142,13 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
         return Ok(full);
     }
+    let waypoints = goal.route.feet.get(goal.next..).unwrap_or(&[]);
+    let Some(rule) = actor.accel else {
+        let legs = std::iter::once(&goal.feet).chain(waypoints).zip(waypoints);
+        let path: f32 = legs.map(|(a, b)| a.truncate().distance(b.truncate())).sum();
+        goal.motor.time_left = Some(path / ideal);
+        return Ok(full);
+    };
     slopes::tick(world, actor, goal, query, (ideal, dt));
     let yaw = goal.yaw.to_radians();
     let current = goal.motor.speed;
@@ -156,19 +162,21 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
     };
-    let (distance, speed) = step(&plan, dt);
+    let (distance, speed, left) = step(&plan, dt);
     goal.motor.speed = speed;
+    goal.motor.time_left = Some(left);
     Ok(full * (distance / (ideal * dt)).clamp(0., 1.))
 }
 
-/// This tick's distance along the path and the speed at its end.
-pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32) {
+/// This tick's distance along the path, the speed at its end, and the seconds the whole rest of
+/// the walk takes.
+pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32, f32) {
     let mut nodes = waypoint_nodes(plan);
     let ideal = plan.ideal * plan.share;
-    if nodes.len() < 2 || plan.accel < MIN_ACCEL {
-        return (ideal * dt, ideal);
-    }
     let total: f32 = nodes.windows(2).map(|w| w[0].at.distance(w[1].at)).sum();
+    if nodes.len() < 2 || plan.accel < MIN_ACCEL {
+        return (ideal * dt, ideal, total / ideal);
+    }
     if plan.arrival_distance > 0. {
         insert_slowdown(&mut nodes, total - plan.arrival_distance);
     }
@@ -177,7 +185,32 @@ pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32) {
     nodes[0].speed *= first.dot(plan.heading).clamp(0., 1.);
     clamp_speeds(&mut nodes, plan.accel);
     insert_ideal_nodes(&mut nodes, ideal, plan.accel);
-    integrate(&mut nodes, dt)
+    let left = total_time(&mut nodes, plan.arrival_distance);
+    let (distance, speed) = integrate(&mut nodes, dt);
+    (distance, speed, left)
+}
+
+/// The seconds of the script's leg `i`; one between two standstills creeps.
+fn leg_time(nodes: &mut [Node], i: usize) -> f32 {
+    if nodes[i].speed <= 0. && nodes[i + 1].speed <= 0. {
+        nodes[i + 1].speed = SLOWDOWN_SPEED;
+    }
+    let (v0, v1) = (nodes[i].speed.max(0.), nodes[i + 1].speed.max(0.));
+    nodes[i].at.distance(nodes[i + 1].at) / (0.5 * (v0 + v1))
+}
+
+/// The seconds to the script's end (GetMoveScriptTotalTime). An arrival distance ends it at the
+/// node before the legs that cover the distance; the goal's own node counts as an empty leg.
+fn total_time(nodes: &mut [Node], arrival_distance: f32) -> f32 {
+    let mut end = nodes.len() - 1;
+    let mut inside = arrival_distance;
+    while end > 0 && inside > 1. {
+        if end + 1 < nodes.len() {
+            inside -= nodes[end].at.distance(nodes[end + 1].at);
+        }
+        end -= 1;
+    }
+    (0..end).map(|i| leg_time(nodes, i)).sum()
 }
 
 /// The script's nodes: here, one move interval ahead, each waypoint by its turn, the goal at
@@ -299,17 +332,13 @@ fn integrate(nodes: &mut [Node], dt: f32) -> (f32, f32) {
     let mut left = dt;
     let mut distance = 0.;
     for i in 0..nodes.len() - 1 {
-        let length = nodes[i].at.distance(nodes[i + 1].at);
-        if nodes[i].speed <= 0. && nodes[i + 1].speed <= 0. {
-            nodes[i + 1].speed = SLOWDOWN_SPEED;
-        }
+        let time = leg_time(nodes, i);
         let (v0, v1) = (nodes[i].speed.max(0.), nodes[i + 1].speed.max(0.));
-        let time = length / (0.5 * (v0 + v1));
         if left < time {
             let speed = v0 + (v1 - v0) * left / time;
             return (distance + 0.5 * (v0 + speed) * left, speed);
         }
-        distance += length;
+        distance += nodes[i].at.distance(nodes[i + 1].at);
         left -= time;
     }
     (distance, nodes[nodes.len() - 1].speed.max(0.))

@@ -586,7 +586,7 @@ impl Controller {
             goal.next += 1;
             finish(actor, goal);
             if goal.state.is_arrived() {
-                self.pending.push(update(*key, goal, &self.doors, None));
+                self.pending.push(update::of(*key, goal, &self.doors, None));
             }
         }
     }

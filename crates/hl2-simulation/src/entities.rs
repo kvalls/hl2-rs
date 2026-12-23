@@ -406,7 +406,7 @@ pub struct Scene {
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
-    movement_ready: BTreeMap<crate::npc::GoalKey, bool>,
+    movement_ready: BTreeMap<crate::npc::GoalKey, crate::npc::Progress>,
     scene_actors: choreography::scene_lock::SceneActors,
     pub look_targets: crate::attention::LookTargets,
     pub gestures: crate::gestures::GestureLayers,
