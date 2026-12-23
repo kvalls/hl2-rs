@@ -1,5 +1,6 @@
-//! The activities each AI class's rig preloads.
+//! The activities each AI class's rig preloads, and the sequences a map's entities name.
 use modkit_core::{ModelInstance, World};
+use std::collections::BTreeSet;
 
 /// Activities every npc_* class may set through the shared AI (the base schedules and
 /// tasks, flinches, natural attacks, deaths, jumps and leaps), loaded for every NPC
@@ -237,3 +238,44 @@ pub const HUMANOID_AI_ACTIVITIES: &[&str] = &[
     "ACT_BUSY_LEAN_BACK_ENTRY",
     "ACT_BUSY_LEAN_BACK_EXIT",
 ];
+
+/// The sequences the map's entities name: what props and scripts play, and what a
+/// scripted_sequence moves its actor with (m_iszCustomMove).
+pub fn placed_sequences(world: &World) -> BTreeSet<String> {
+    const KEYS: [&str; 6] = [
+        "DefaultAnim",
+        "m_iszPlay",
+        "m_iszIdle",
+        "m_iszPostIdle",
+        "m_iszCustomMove",
+        "animation",
+    ];
+    (world.entities.iter())
+        .flat_map(|e| KEYS.iter().filter_map(|key| e.get(key)))
+        .map(str::to_lowercase)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// d1_trainstation_01's pacer slid along in his bind pose: his ss_pace scripts move him
+    /// with pace_all, which nothing asked for.
+    #[test]
+    fn a_scripts_custom_move_is_loaded_with_its_other_sequences() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: [
+                ("classname", "scripted_sequence"),
+                ("m_iszPlay", "d1_t01_BreakRoom_WatchClock"),
+                ("m_iszCustomMove", "Pace_All"),
+            ]
+            .map(|(k, v)| (k.into(), v.into()))
+            .into(),
+        });
+        let wanted = placed_sequences(&world);
+        assert!(wanted.contains("pace_all"), "{wanted:?}");
+        assert!(wanted.contains("d1_t01_breakroom_watchclock"));
+        assert_eq!(wanted.len(), 2);
+    }
+}

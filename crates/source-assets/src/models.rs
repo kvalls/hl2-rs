@@ -713,19 +713,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
                     wanted.insert(first.to_lowercase());
                 }
             }
-            for e in &world.entities {
-                for key in [
-                    "DefaultAnim",
-                    "m_iszPlay",
-                    "m_iszIdle",
-                    "m_iszPostIdle",
-                    "animation",
-                ] {
-                    if let Some(name) = e.get(key) {
-                        wanted.insert(name.to_lowercase());
-                    }
-                }
-            }
+            wanted.extend(ai_activities::placed_sequences(world));
             match crate::animation::load(vfs, &instance.model, &wanted) {
                 Ok(rig) => {
                     report.rigs_loaded += 1;
