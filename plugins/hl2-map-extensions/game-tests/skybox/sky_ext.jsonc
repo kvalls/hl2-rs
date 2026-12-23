@@ -1,0 +1,24 @@
+// A tower and a hall in the station's 3D skybox, a skybox prop gone, and a style that adds a
+// second tower, for steps.txt beside this.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "brushes": [
+    { "op": "add", "in": "sky", "min": [2400, -1300, 0], "max": [2800, -900, 2600],
+      "material": "brick/brickwall001a", "texture": { "repeat": 512 } }
+  ],
+  "buildings": [{
+    "building_id": "hall", "kit": "room.basic", "in": "sky",
+    "storeys": [{ "storey_id": "ground", "z": [0, 400],
+      "rooms": [{ "room_id": "hall", "min": [3000, -200], "max": [3600, 400] }] }]
+  }],
+  "remove_static_props": [
+    { "in": "sky", "model": "models/props_buildings/row_upscale.mdl", "origin": [1552, -752, 0] }
+  ],
+  "styles": [{
+    "style": "two",
+    "brushes": [
+      { "op": "add", "in": "sky", "min": [2400, -600, 0], "max": [2700, -300, 2000], "material": "metal/metalwall048a" }
+    ]
+  }]
+}
