@@ -1,0 +1,23 @@
+// The same rooms and ladder with Barney sent down it, to a spot on the lower floor.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "entities": [{ "op": "add", "class": "npc_barney", "origin": [-3400, -848, 209], "angles": [0, 0, 0],
+                 "keys": { "targetname": "guest" } },
+               { "op": "add", "class": "scripted_sequence", "origin": [-3200, -848, 64],
+                 "keys": { "targetname": "go", "m_iszEntity": "guest", "m_fMoveTo": "2", "spawnflags": "96" } }],
+  "buildings": [{
+    "building_id": "test", "kit": "room.basic",
+    "storeys": [
+      { "storey_id": "ground", "z": [64, 200], "rooms": [
+          { "room_id": "below", "min": [-3488, -928], "max": [-3104, -768],
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "x": 100, "y": 80 }] },
+            "links": [{ "link": "ladder.metal", "x": 192, "y": 160, "yaw": 270 }] }
+        ] },
+      { "storey_id": "attic", "z": [208, 320], "rooms": [
+          { "room_id": "above", "min": [-3488, -928], "max": [-3104, -768],
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "x": 100, "y": 80 }] } }
+        ] }
+    ]
+  }]
+}

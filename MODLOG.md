@@ -5,8 +5,8 @@
 - Agent/model: Claude Code desktop, claude-sonnet-5-6.
 - Changed: the map extension plugin (`ladder_climb.rs`) gives people the climbing part of Alyx's `ladderwork_climb` from the installed game. New generic contracts: `WorldExtension::rigged` with `ModelClips`, and `NavSpace::climbers`, which the NPC controller turns into climbing of added ladders alone.
 - Why: retail has no ladder animation for people; the owner chose the game's own (2026-12-23). It lives in the plugin because retail characters do not climb these ladders.
-- Tested how: unit tests (contract, retargeting, ladder links); `game-tests/ladder` in a hidden game: Barney climbs on the rungs.
-- Still broken or not tested: going down, other people than Barney, following the player up a ladder. No mount or dismount animation.
+- Tested how: unit tests (contract, retargeting, ladder links); in a hidden game: Barney and a male and a female citizen climb on the rungs, and Barney comes down (`game-tests/ladder-people`).
+- Still broken or not tested: following the player up a ladder; people created while the map runs do not climb. No mount or dismount animation. Replays not rerun.
 
 ## 2026-12-23 - Map extension task 19 closed
 

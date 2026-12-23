@@ -105,3 +105,49 @@ fn a_ladder_of_added_space_is_routed_up_by_climbers_alone() {
     assert!(walked(ends[0]) > 0 && walked(ends[2]) > 0, "{graph:?}");
     assert_eq!(walked(ends[1]), 0);
 }
+
+/// A climber goes down a ladder of added space as it goes up it.
+#[test]
+fn a_climber_goes_down_an_added_ladder() {
+    let physics = Physics::new(&world(vec![
+        cube(Vec3::new(-600., -600., -16.), Vec3::new(600., 600., 0.)),
+        cube(Vec3::new(100., -600., 112.), Vec3::new(600., 600., 128.)),
+    ]));
+    let below = (-4..=1).map(|x| Vec3::new(x as f32 * 56., 0., 0.));
+    let above = (0..=4).map(|x| Vec3::new(160. + x as f32 * 56., 0., 128.));
+    let ladder = NavLadder {
+        foot: Vec3::new(72., 0., 0.),
+        head: Vec3::new(72., 0., 130.),
+        exit: Vec3::new(140., 0., 128.),
+        yaw: 0.,
+    };
+    for (from, to) in [
+        (Vec3::new(-200., 0., 0.), Vec3::new(330., 0., 128.)),
+        (Vec3::new(330., 0., 128.), Vec3::new(-200., 0., 0.)),
+    ] {
+        let mut controller = make_controller(None);
+        controller.set_climbers(&[modkit_core::world_extension::NavClimber {
+            entity: 7,
+            up: "up".to_owned(),
+            down: "down".to_owned(),
+            speed: 60.,
+        }]);
+        controller.set_nav_space(&NavSpace {
+            points: below.clone().chain(above.clone()).collect(),
+            ladders: vec![ladder],
+            ..Default::default()
+        });
+        built(&physics, &mut controller);
+        let state = controller.request(key(1), request(to), pose(from), &physics, &[]);
+        let mut feet = from;
+        for _ in 0..1500 {
+            let updates = controller.tick(&physics, &[pose(feet)], &[], 0.02, false);
+            let Some(update) = updates.last() else { break };
+            feet = update.feet;
+        }
+        assert!(
+            feet.distance(to) < 20.,
+            "{from} to {to}: {state:?} at {feet}"
+        );
+    }
+}

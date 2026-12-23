@@ -1,0 +1,24 @@
+# Barney climbs a built ladder, then comes down it: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load people_ext.jsonc
+do sv_cheats 1
+do notarget
+look -3440,-900,300,45,20
+wait 5
+do ent_fire go BeginSequence
+wait 4
+shot climbing
+wait 0.5
+shot climbing2
+wait 10
+shot arrived
+do map_dump near -3400 -848 208 40
+load down_ext.jsonc
+do sv_cheats 1
+do notarget
+look -3440,-900,300,45,20
+wait 5
+do ent_fire go BeginSequence
+wait 3
+shot descending
+wait 10
+do map_dump near -3200 -848 64 40
