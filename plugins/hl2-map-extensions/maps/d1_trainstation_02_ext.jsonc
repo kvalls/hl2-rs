@@ -5,6 +5,10 @@
 {
   "game": "hl2",
   "map": "d1_trainstation_02",
+  // The map's own entities, by Hammer ID. This is Dr. Breen, who is filmed for the screens.
+  "entities": [
+    { "hammerid": 944514, "op": "remove" }
+  ],
   // Reflection strength of the map's own materials, per lowercase path. 0 turns reflections
   // off, 1 preserves authored strength, >1 boosts it. Positive values also enable nearby cubemap
   // reflections on plain surfaces and props. What this file places has "gloss" in its look.
@@ -663,6 +667,8 @@
     "circuits"              { "hall": { "on": true } }: lamps join one with "circuit". "ent_fire hall_off Trigger" and
                             "ent_fire hall_on Trigger" switch it. "on" is how it starts; a reload leaves it as it is
                             switched. A name is made of a-z, 0-9, "_", "-" and ".", and is used once in a map
+    "entities"              the map's own entities: { "hammerid": required, "model", "origin", "angles", "keys": {} } or
+                            { "hammerid": required, "op": "remove" }; "map_dump near x y z r" gives the Hammer ID
     "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
     "look_static_props"     { "model": required, "origin": required, "look": required }: static props shown otherwise
     "models"                models standing by themselves: { "model": required, "origin": required, "angles": [0, 0, 0],
@@ -695,6 +701,7 @@
       "style"               required; its name
       "materials", "reflections", "skybox", "sun", "fog"
                             as above; only what differs, and null takes a key back to the installed map
-      "buildings", "descriptors", "circuits", "brushes", "models", "remove_static_props", "look_static_props"
+      "buildings", "descriptors", "circuits", "brushes", "models", "entities", "remove_static_props",
+      "look_static_props"
                             as in the file: added after its own, and gone with the style
 */
