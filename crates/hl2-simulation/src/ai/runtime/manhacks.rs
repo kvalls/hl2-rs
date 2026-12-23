@@ -152,6 +152,7 @@ fn blade_contact(
     }
     let query = Query {
         excluded_entities: &[air.id],
+        debris: true,
         ..Default::default()
     };
     let hit = air

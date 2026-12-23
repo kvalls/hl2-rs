@@ -70,6 +70,7 @@ pub(super) fn check_furniture(
             && hull.is_some_and(|hull| {
                 let query = Query {
                     excluded_entities: &[id],
+                    debris: true,
                     ..Default::default()
                 };
                 !npc_probe::fits(physics, origin, hull, query)

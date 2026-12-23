@@ -40,6 +40,9 @@ pub struct Query<'a> {
     pub contents_mask: u32,
     pub excluded_entities: &'a [usize],
     pub transients: &'a [ActorHull],
+    /// Meet debris props (SF_PHYSPROP_DEBRIS) too: what a trace for no collision group
+    /// (COLLISION_GROUP_NONE) does. An NPC's own moves never do (CGameRules::ShouldCollide).
+    pub debris: bool,
 }
 impl Default for Query<'_> {
     fn default() -> Self {
@@ -47,6 +50,7 @@ impl Default for Query<'_> {
             contents_mask: NPC_SOLID_MASK,
             excluded_entities: &[],
             transients: &[],
+            debris: false,
         }
     }
 }

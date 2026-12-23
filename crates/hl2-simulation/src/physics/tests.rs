@@ -426,7 +426,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     );
     assert_eq!(gone.fraction, 1.);
 }
-fn native_prop_world() -> World {
+pub(super) fn native_prop_world() -> World {
     let instance = modkit_core::ModelInstance {
         background: false,
         model: "synthetic_separated_prop.mdl".into(),

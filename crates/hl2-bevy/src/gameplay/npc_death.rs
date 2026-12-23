@@ -36,7 +36,6 @@ impl Gameplay {
             });
             let yaw = 360. * roll(0);
             {
-                use hl2_simulation::npc_probe::NpcCollisionWorld;
                 // HeadcrabFits ignores only the new crab and the zombie: a crab ejected
                 // a moment ago (or the released head crab) blocks an overlapping nest
                 // spot, so the later crab is removed (native blast kills mostly leave
@@ -54,20 +53,7 @@ impl Gameplay {
                             a.cmplt(hi).all() && z.cmpgt(lo).all()
                         })
                 });
-                let fits = !blocked
-                    && !physics
-                        .npc_trace_hull(
-                            origin,
-                            origin - Vec3::Z,
-                            hl2_simulation::ai_hull::HullType::Tiny.bounds(),
-                            hl2_simulation::npc_probe::Query {
-                                excluded_entities: &[zombie],
-                                ..Default::default()
-                            },
-                        )
-                        .trace
-                        .start_solid;
-                if !fits {
+                if blocked || !super::zombies::headcrab_fits(physics, origin, zombie) {
                     self.zombie_split_failures
                         .push(format!("{zombie} nest crab {i} does not fit"));
                     continue;

@@ -163,7 +163,10 @@ fn candidates<W: NpcCollisionWorld>(
                         mins: Vec3::ZERO,
                         maxs: Vec3::ZERO,
                     },
-                    query,
+                    Query {
+                        debris: true,
+                        ..query
+                    },
                 )
                 .clear_path();
             (visible

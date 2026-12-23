@@ -3,8 +3,8 @@
 use super::{
     and_groups, player_convex, pose, trace_brushes, vector, ActorHull, Brush, Collider,
     ColliderHandle, Cuboid, Group, Hull, HullTrace, InteractionGroups, NpcCollisionWorld, Physics,
-    Quat, Query, QueryFilter, ShapeCastOptions, Trace, Vec3, CONTENTS_MONSTER, HULL_GROUP,
-    PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP, WEAPON_GROUP,
+    Quat, Query, QueryFilter, ShapeCastOptions, Trace, Vec3, CONTENTS_MONSTER, DEBRIS_GROUP,
+    HULL_GROUP, PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP, WEAPON_GROUP,
 };
 
 /// What an NPC's body box stops. A bird's stops nothing: HL2COLLISION_GROUP_CROW passes the player,
@@ -123,14 +123,16 @@ impl Physics {
         query: Query<'_>,
     ) -> bool {
         let entity = entity_of(collider);
+        let group = collider.collision_groups().memberships;
         collider.is_enabled()
             && !collider.is_sensor()
             // Client ragdolls never block server traces (the convex path below does
             // not apply QUERY_GROUPS).
             && !matches!(
-                collider.collision_groups().memberships,
+                group,
                 PROJECTILE_GROUP | SHADOW_GROUP | HULL_GROUP | WEAPON_GROUP | RAGDOLL_GROUP
             )
+            && (query.debris || group != DEBRIS_GROUP)
             && entity.is_none_or(|id| !query.excluded_entities.contains(&id))
             // Explicit actor bounds supersede an NPC's render-mesh collider.
             && !entity.is_some_and(|id| {
@@ -287,7 +289,7 @@ impl NpcCollisionWorld for Physics {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{npc_config, npc_floor_world};
+    use super::super::tests::{native_prop_world, npc_config, npc_floor_world};
     use super::*;
 
     #[test]
@@ -326,5 +328,31 @@ mod tests {
         let blocked = trace_with(&[actor(30.)]);
         assert!(blocked.trace.fraction < 1. && blocked.transient);
         assert_eq!(blocked.entity, Some(7));
+    }
+    #[test]
+    fn an_npcs_moves_pass_debris_props_which_only_a_groupless_trace_meets() {
+        let hull = npc_config().hull;
+        for (spawnflags, debris, met) in
+            [("0", false, true), ("4", false, false), ("4", true, true)]
+        {
+            let mut world = native_prop_world();
+            world.model_instances[0].kind = "prop_physics".into();
+            world.model_instances[0].entity = Some(0);
+            let keys = [("classname", "prop_physics"), ("spawnflags", spawnflags)];
+            world.entities.push(modkit_core::Entity {
+                properties: keys.map(|(k, v)| (k.into(), v.into())).to_vec(),
+            });
+            let query = Query {
+                debris,
+                ..Default::default()
+            };
+            let (start, end) = (Vec3::new(0., 200., 20.), Vec3::new(200., 200., 20.));
+            let hit = Physics::new(&world).npc_trace_hull(start, end, hull, query);
+            let told = hit.entity == Some(0) && hit.trace.fraction < 1.;
+            assert_eq!(
+                told, met,
+                "spawnflags {spawnflags}, debris {debris}: {hit:?}"
+            );
+        }
     }
 }

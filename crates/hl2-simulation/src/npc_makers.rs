@@ -12,7 +12,7 @@ use glam::Vec3;
 use modkit_core::{Entity, World};
 
 use crate::entities::Scene;
-use crate::npc_probe::{ActorHull, Hull, NpcCollisionWorld, Query, NPC_SOLID_MASK};
+use crate::npc_probe::{ActorHull, Hull, NpcCollisionWorld, Query};
 use crate::physics::{npc_hull, Physics};
 
 /// SF_NPC_FALL_TO_GROUND (ai_basenpc.h).
@@ -352,9 +352,9 @@ impl NpcMakers {
             at + Vec3::Z,
             HUMAN,
             Query {
-                contents_mask: NPC_SOLID_MASK,
-                excluded_entities: &[],
                 transients,
+                debris: true,
+                ..Default::default()
             },
         );
         trace.trace.fraction >= 1. && !trace.trace.start_solid
@@ -400,9 +400,9 @@ impl NpcMakers {
                     end,
                     HUMAN,
                     Query {
-                        contents_mask: NPC_SOLID_MASK,
-                        excluded_entities: &[],
                         transients: &transients,
+                        debris: true,
+                        ..Default::default()
                     },
                 );
                 let endpos = start + (end - start) * down.trace.fraction;
@@ -536,9 +536,10 @@ impl NpcMakers {
                 hit.position + Vec3::Z * 10.,
                 hull,
                 Query {
-                    contents_mask: NPC_SOLID_MASK,
                     excluded_entities: &[npc],
                     transients: &transients,
+                    debris: true,
+                    ..Default::default()
                 },
             );
             if trace.trace.fraction >= 1. && !trace.trace.start_solid {
@@ -803,9 +804,8 @@ impl NpcMakers {
                 end,
                 Hull { mins, maxs },
                 Query {
-                    contents_mask: NPC_SOLID_MASK,
                     excluded_entities: &[id],
-                    transients: &[],
+                    ..Default::default()
                 },
             );
             if trace.trace.start_solid {
@@ -859,9 +859,8 @@ pub fn floor_point(
     };
     let excluded = [exclude];
     let query = Query {
-        contents_mask: NPC_SOLID_MASK,
         excluded_entities: &excluded,
-        transients: &[],
+        ..Default::default()
     };
     let down = Vec3::new(start.x, start.y, start.z + end_z);
     let mut up = Vec3::new(start.x, start.y, start.z + start_z + MOVE_HEIGHT_EPSILON);
