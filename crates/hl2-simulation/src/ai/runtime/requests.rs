@@ -2,9 +2,10 @@
 //! objects, +USE, missiles, lasers, combat sounds and dispositions.
 
 use super::{
-    center_z, classify, eye_z, senses, yaw_of, zombie, AiClass, AiRuntime, Class, Context,
+    center_z, classify, eye_z, senses, speech, yaw_of, zombie, AiClass, AiRuntime, Class, Context,
     CopRequest, Disposition, MeleeHit, PhysicsSight, PlayerHit, PlayerState, SightWorld, PLAYER,
 };
+use crate::ai::host::EYE_HEIGHT;
 use crate::entities::Scene;
 use crate::npc::Controller;
 use crate::physics::Physics;
@@ -35,6 +36,22 @@ struct Claw {
 }
 
 impl AiRuntime {
+    /// An ally's line for `concept`, with what the response rules ask about the player.
+    fn ally_concept(
+        &mut self,
+        id: usize,
+        concept: &'static str,
+        world: &World,
+        scene: &mut Scene,
+        physics: &Physics,
+        player: PlayerState,
+    ) {
+        let feet = scene.states[id].origin;
+        let sight = PhysicsSight { physics, world };
+        let seen = speech::looks_at(player, feet)
+            && sight.visible(player.eye(), feet + Vec3::Z * EYE_HEIGHT, &[id]);
+        self.ally_say(id, concept, world, scene, (player, seen));
+    }
     /// Would a stunstick hit knock the player out (the cop's policing goal)?
     pub(super) fn knock_out_player(
         &self,
@@ -240,7 +257,7 @@ impl AiRuntime {
                     self.say(id, group, world, scene);
                 }
                 CopRequest::Concept(concept) => {
-                    self.ally_say(id, concept, world, scene, player);
+                    self.ally_concept(id, concept, world, scene, physics, player);
                 }
                 CopRequest::LookAtPlayer {
                     importance,

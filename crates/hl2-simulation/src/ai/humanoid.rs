@@ -11,13 +11,14 @@
 mod behaviors;
 
 mod announce;
+mod push;
 pub(crate) mod train;
 use super::assault::Assault;
 use super::conditions::{
     Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_HEAR_DANGER, COND_HEAR_MOVE_AWAY, COND_HEAR_PHYSICS_DANGER,
     COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NO_PRIMARY_AMMO,
-    COND_SEE_ENEMY, COND_TOO_FAR_TO_ATTACK, LAST_SHARED_CONDITION,
+    COND_PLAYER_PUSHING, COND_SEE_ENEMY, COND_TOO_FAR_TO_ATTACK, LAST_SHARED_CONDITION,
 };
 use super::metropolice::CopRequest;
 use super::schedule::{
@@ -493,11 +494,10 @@ impl Humanoid {
         if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() {
             return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
         }
-        if npc.conditions.has(COND_HEAR_MOVE_AWAY) {
+        // The latter is SelectSchedulePriorityAction's SelectSchedulePlayerPush.
+        if npc.conditions.has(COND_HEAR_MOVE_AWAY) || npc.conditions.has(COND_PLAYER_PUSHING) {
             return "SCHED_MOVE_AWAY".into();
         }
-        // SelectSchedulePriorityAction: player pushing (COND_PLAYER_PUSHING) is not
-        // gathered yet.
         if let Some(schedule) = self.behavior_select(npc, ctx) {
             return schedule;
         }
@@ -797,9 +797,9 @@ impl Behavior for Humanoid {
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
         let mut c = Conditions::default();
         // CNPC_Combine::BuildScheduleTestBits: fire interrupts all but the burning stand.
-        if self.kind == Kind::Combine
-            && npc.schedule.as_deref() != Some("SCHED_COMBINE_BURNING_STAND")
-        {
+        if self.kind != Kind::Combine {
+            c = push::interrupts(npc);
+        } else if npc.schedule.as_deref() != Some("SCHED_COMBINE_BURNING_STAND") {
             c.set(COND_COMBINE_ON_FIRE);
         }
         c.union(super::assault::running_interrupts(

@@ -182,6 +182,16 @@ pub trait Motor {
     fn find_backaway(&mut self, _threat: Vec3) -> Option<Vec3> {
         None
     }
+    /// The mapper's place to step out of the player's way, if one is near.
+    fn step_aside(&mut self, _player: Vec3) -> Option<Vec3> {
+        None
+    }
+    /// TASK_MOVE_AWAY_PATH's place to run to, `distance` away.
+    fn find_move_away(&mut self, _distance: f32) -> Option<Vec3> {
+        None
+    }
+    /// For 2 s the body stays turned as it is while the NPC walks.
+    fn hold_facing(&mut self) {}
     /// A route in NAV_FLY: the legs to `goal` (the last may stop within `tolerance` of it), or None.
     fn fly_route(&mut self, _goal: Vec3, _tolerance: f32) -> Option<Vec<Vec3>> {
         None
@@ -369,18 +379,6 @@ impl AiNpc {
                 && now <= u.expires
                 && position.distance(u.location) <= UNREACHABLE_DIST_TOLERANCE
         })
-    }
-    /// TASK_FIND_BACKAWAY_FROM_SAVEPOSITION: FindBackAwayPos(m_vSavePosition) and a run goal
-    /// there; no enemy (FAIL_NO_ENEMY), no place (FAIL_NO_BACKAWAY_NODE) or no route
-    /// (FAIL_NO_ROUTE) fails the task.
-    fn find_backaway(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let (Some(_), Some(threat)) = (ctx.enemy, self.save_position) else {
-            return TaskStatus::Failed;
-        };
-        match motor.find_backaway(threat) {
-            Some(goal) if motor.path_to(goal, true) => TaskStatus::Complete,
-            _ => TaskStatus::Failed,
-        }
     }
     /// SetSchedule from outside the selection (scripted schedules).
     pub fn force_schedule(&mut self, name: &str) {
@@ -705,7 +703,10 @@ impl AiNpc {
                 self.last_position = None;
                 Complete
             }
-            "TASK_FIND_BACKAWAY_FROM_SAVEPOSITION" => self.find_backaway(ctx, motor),
+            "TASK_FIND_BACKAWAY_FROM_SAVEPOSITION" => {
+                paths::backaway(self.save_position, ctx, motor)
+            }
+            "TASK_MOVE_AWAY_PATH" => paths::move_away(arg.number(), ctx, motor),
             "TASK_STORE_ENEMY_POSITION_IN_SAVEPOSITION" => {
                 // GetEnemy()->GetAbsOrigin(), not the LKP.
                 self.save_position = ctx.enemy.map(|e| e.1);
@@ -713,11 +714,7 @@ impl AiNpc {
             }
             "TASK_STORE_BESTSOUND_REACTORIGIN_IN_SAVEPOSITION" => {
                 self.save_position = ctx.best_sound;
-                if ctx.best_sound.is_some() {
-                    Complete
-                } else {
-                    Failed
-                }
+                ctx.best_sound.map_or(Failed, |_| Complete)
             }
             "TASK_GET_CHASE_PATH_TO_ENEMY" => {
                 // The enemy itself when it is within flTaskData of its last known

@@ -296,6 +296,29 @@ pub fn ground_ahead<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, true).end
 }
 
+/// `ground_move`, a blocked one as close to what blocks it as it gets (TestGroundMove). The others
+/// stop at the last whole step of 16 units.
+pub fn ground_reach<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> GroundMove {
+    let mut moved = ground_move(world, start, end, config, query);
+    let step = ((end - moved.end) * Vec3::new(1., 1., 0.)).clamp_length_max(LOCAL_STEP_SIZE);
+    if moved.completed || step == Vec3::ZERO {
+        return moved;
+    }
+    let from = moved.end + Vec3::Z * MOVE_HEIGHT_EPSILON;
+    let ahead = world.npc_trace_hull(from, from + step, config.hull, query);
+    if !ahead.trace.start_solid {
+        let closer = moved.end + step * ahead.trace.fraction;
+        moved.end = ground_move(world, moved.end, closer, config, query).end;
+    }
+    moved
+}
+
 /// GroundMoveLimit's steps; `shaky` skips the stand test of each one.
 fn ground_steps<W: NpcCollisionWorld>(
     world: &W,

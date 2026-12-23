@@ -138,10 +138,10 @@
  ],
  "files": {
   "crates/hl2-bevy/src/gameplay.rs": 1591,
-  "crates/hl2-bevy/src/rendering.rs": 1365,
+  "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2329,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2240,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1017,
   "crates/hl2-simulation/src/physics.rs": 2676,
@@ -203,9 +203,6 @@
   "crates/hl2-bevy/src/visibility.rs::present": [
    115
   ],
-  "crates/hl2-simulation/src/ai/ally_speech.rs::speak": [
-   119
-  ],
   "crates/hl2-simulation/src/ai/enemy_choice.rs::best_enemy": [
    103
   ],
@@ -213,10 +210,10 @@
    126
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1116
+   1103
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
-   244
+   238
   ],
   "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::assault_goal_input": [
    167
@@ -228,7 +225,7 @@
    268
   ],
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
-   248
+   247
   ],
   "crates/hl2-simulation/src/ai/spawn.rs::parse": [
    101

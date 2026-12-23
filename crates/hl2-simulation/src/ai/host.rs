@@ -1,9 +1,11 @@
 //! Host adapters for the AI core: `Motor` over the npc.rs ground controller and the
 //! scene's actor animation, and `SightWorld` over the Rapier world queries.
+use super::runtime::push::Spots;
 use super::schedule::{Goal, Motor, MoveStatus};
 use super::senses::SightWorld;
 use crate::{
     ai_hull::HullType,
+    attention::Target,
     entities::Scene,
     npc::{ActorPose, Controller, GoalKey, GoalState, MoveRequest, MoveStyle, Tolerance, AI_SCENE},
     npc_probe::{
@@ -47,6 +49,8 @@ pub struct SceneMotor<'a> {
     pub weapon_activity: Option<(String, f32)>,
     /// The path tolerance of the running schedule.
     pub tolerance: Tolerance,
+    /// Where a companion steps out of the player's way.
+    pub step_aside: &'a mut Spots,
     /// Diagnostics: refused move requests by reason.
     pub blocked_moves: &'a mut std::collections::BTreeMap<String, u32>,
 }
@@ -310,6 +314,31 @@ impl Motor for SceneMotor<'_> {
                 ..Default::default()
             },
         )
+    }
+    fn step_aside(&mut self, player: Vec3) -> Option<Vec3> {
+        let feet = self.scene.states[self.entity].origin;
+        self.step_aside.take(feet, player, self.scene.time)
+    }
+    /// AddFacingTarget(EyePosition + BodyDirection2D * 240, 1, 2).
+    fn hold_facing(&mut self) {
+        let state = &mut self.scene.states[self.entity];
+        let ahead = state.origin + state.rotation * Vec3::X * 240.;
+        let until = (self.scene.time, 2.);
+        state.facing.add(until, Target::Position(ahead), ahead, 1.);
+    }
+    /// The first way open in the order of `Controller::find_move_away`.
+    fn find_move_away(&mut self, distance: f32) -> Option<Vec3> {
+        let me = self.entity;
+        let state = &self.scene.states[me];
+        let (feet, forward) = (state.origin, state.rotation * Vec3::X);
+        let excluded = [me];
+        let query = Query {
+            excluded_entities: &excluded,
+            transients: self.transients,
+            ..Default::default()
+        };
+        self.controller
+            .find_move_away(self.physics, me, (feet, forward, distance), query)
     }
     /// From just off the ground, so that a bird standing on it can leave.
     fn fly_route(&mut self, goal: Vec3, tolerance: f32) -> Option<Vec<Vec3>> {

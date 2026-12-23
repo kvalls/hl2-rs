@@ -48,6 +48,39 @@ pub(super) fn cover(task: &str, ctx: &Context, motor: &mut dyn Motor) -> TaskSta
     }
 }
 
+/// TASK_FIND_BACKAWAY_FROM_SAVEPOSITION: FindBackAwayPos(m_vSavePosition) and a run goal
+/// there; no enemy (FAIL_NO_ENEMY), no place (FAIL_NO_BACKAWAY_NODE) or no route
+/// (FAIL_NO_ROUTE) fails the task.
+pub(super) fn backaway(threat: Option<Vec3>, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
+    let (Some(_), Some(threat)) = (ctx.enemy, threat) else {
+        return Failed;
+    };
+    match motor.find_backaway(threat) {
+        Some(goal) if motor.path_to(goal, true) => Complete,
+        _ => Failed,
+    }
+}
+
+/// TASK_MOVE_AWAY_PATH: out of the way, else to cover from where the NPC stands. Without an enemy
+/// it keeps facing as it does (CNPC_PlayerCompanion::RunTask). An ally would turn to a pushing
+/// player first (CAI_PlayerAlly::StartTask), but SetSchedule has cleared COND_PLAYER_PUSHING by
+/// now.
+pub(super) fn move_away(distance: f32, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
+    let spot = ctx.player.and_then(|player| motor.step_aside(player));
+    if !spot.is_some_and(|spot| motor.path_to(spot, true)) {
+        let eye = ctx.origin + Vec3::Z * 64.;
+        let away = motor.find_move_away(distance);
+        let goal = away.or_else(|| motor.find_cover(ctx.origin, eye, 0., 1024.));
+        if !goal.is_some_and(|goal| motor.path_to(goal, true)) {
+            return Failed;
+        }
+    }
+    if ctx.enemy.is_none() {
+        motor.hold_facing();
+    }
+    Complete
+}
+
 pub(super) fn cover_from_sound(ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
     // FindCoverPos(sound react origin, same, MIN(volume, 120), 1024).
     match ctx.best_sound {

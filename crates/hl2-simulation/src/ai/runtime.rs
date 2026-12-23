@@ -13,9 +13,10 @@ use super::conditions::{
     clear_range_complaints, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1,
     COND_ENEMY_DEAD, COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL,
     COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOST_ENEMY, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY,
-    COND_NONE, COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_PROVOKED,
-    COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
-    COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS, COND_WEAPON_SIGHT_OCCLUDED,
+    COND_NONE, COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO,
+    COND_PLAYER_PUSHING, COND_PROVOKED, COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE,
+    COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK, COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS,
+    COND_WEAPON_SIGHT_OCCLUDED,
 };
 use super::headcrab::{self, Headcrab};
 use super::host::{yaw_of, PhysicsSight, SceneMotor};
@@ -44,6 +45,7 @@ use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
 mod class;
+mod context;
 mod crabs;
 mod equipment;
 mod events;
@@ -51,6 +53,7 @@ mod gather;
 mod goal_inputs;
 mod manhacks;
 mod navlinks;
+pub(super) mod push;
 use gather::EnemyChoice;
 use navlinks::overlaps;
 pub use toss::{vec_check_throw, vec_check_toss};
@@ -195,6 +198,8 @@ pub struct PlayerState {
     pub suit: bool,
     /// flying/noclip players are not sensed.
     pub noclip: bool,
+    /// A move key is down.
+    pub walks: bool,
     /// The view direction (EyeDirection2D uses its yaw).
     pub facing: Vec3,
 }
@@ -453,6 +458,8 @@ pub struct AiRuntime {
     /// The enabled ai_script_conditions entities (script_conditions.rs).
     #[serde(skip)]
     script_conditions: script_conditions::ScriptConditions,
+    /// The companions the player pushed.
+    pushes: push::Pushes,
     pub diagnostics: Diagnostics,
     random: u64,
     /// Debug (F4): the AI does not sense the player (ai_ignoreplayers / notarget).
@@ -782,6 +789,7 @@ impl AiRuntime {
             manhack_marks: Default::default(),
             delayed_sounds: Vec::new(),
             script_conditions: Default::default(),
+            pushes: push::Pushes::new(world),
             diagnostics: Diagnostics::default(),
             random: 0x9e37_79b9_7f4a_7c15,
         }
@@ -858,18 +866,12 @@ impl AiRuntime {
             return;
         }
         self.was_enabled = true;
-        let player = if self.ignore_player {
-            PlayerState {
-                noclip: true,
-                ..player
-            }
-        } else {
-            player
-        };
+        let player = self.sensed(player);
         let now = scene.time;
         self.sounds.purge(now);
         let precriminal = scene.globals.is_on("gordon_precriminal");
         self.update_squads(world, scene);
+        self.note_pushes(world, scene, player, precriminal);
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         for id in ids {
@@ -1076,84 +1078,6 @@ impl AiRuntime {
             self.speak_idle_lines(world, scene);
         }
     }
-    fn context(
-        &mut self,
-        id: usize,
-        _world: &World,
-        scene: &Scene,
-        player: PlayerState,
-        now: f64,
-        _dt: f32,
-    ) -> Context {
-        let actor = &self.actors[&id];
-        let enemy = actor.npc.enemy.map(|e| {
-            let position = if e == PLAYER {
-                player.feet
-            } else {
-                scene.states[e].origin
-            };
-            (e, position)
-        });
-        let enemy_eye = actor.npc.enemy.map(|e| {
-            if e == PLAYER {
-                player.eye()
-            } else {
-                scene.states[e].origin + Vec3::Z * super::host::EYE_HEIGHT
-            }
-        });
-        let enemy_lkp = actor
-            .npc
-            .enemy
-            .and_then(|e| actor.npc.enemies.find(Some(e)))
-            .map(|m| m.last_known);
-        let fire = actor
-            .weapon
-            .as_ref()
-            .and_then(|w| self.weapon_def(&w.class))
-            .and_then(|d| d.fire);
-        let weapon_range = fire.map(|f| (f.min_range, f.max_range));
-        let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
-        let is_cop = actor.class.cop().is_some();
-        let cop_target = actor.class.cop().and_then(|c| c.target_entity);
-        let airborne = !actor.on_ground();
-        let innate_range = matches!(actor.class, AiClass::Headcrab(_))
-            .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
-        let fly_hints = matches!(actor.class, AiClass::Bird(_)).then(|| self.bird_hints.clone());
-        let random = self.roll_for(id);
-        Context {
-            now,
-            origin: scene.states[id].origin,
-            enemy,
-            // SetTarget(player): the cop's target is the player while precriminal; an
-            // NPC enemy after SetTarget(GetEnemy()) in combat.
-            target: match cop_target {
-                Some(t) if t != PLAYER => scene.states.get(t).map(|s| s.origin),
-                _ => (is_cop && !player.noclip).then_some(player.feet),
-            },
-            best_sound: None,
-            player: (!player.noclip).then_some(player.feet),
-            yaw: yaw_of(scene, id),
-            random,
-            enemy_eye,
-            enemy_lkp,
-            weapon_range,
-            weapon_burst,
-            best_sound_volume: 0.,
-            best_sound_alarms: false,
-            // m_flDistTooFar (SF_NPC_LONG_RANGE is not read yet).
-            dist_too_far: 1024.,
-            enemy_sees_me: self.enemy_sees(id, scene, player),
-            airborne,
-            innate_range,
-            fly_hints,
-        }
-    }
-    /// `enemy_sees_me` for the current enemy (see [`enemy_sees_me`]).
-    fn enemy_sees(&self, id: usize, scene: &Scene, player: PlayerState) -> Option<bool> {
-        let enemy = self.actors.get(&id)?.npc.enemy?;
-        let fov = self.actors.get(&enemy).map(|a| a.class.field_of_view());
-        enemy_sees_me(id, enemy, fov, scene, player)
-    }
     #[allow(clippy::too_many_arguments)]
     fn think(
         &mut self,
@@ -1296,19 +1220,9 @@ impl AiRuntime {
             self.weapon_def(&w.class)
                 .is_some_and(|d| d.fire.is_some() && w.clip1 > 0 && w.clip1 < d.max_clip1 / 4 + 1)
         });
-        // Enemies' fields of view for TASK_ANNOUNCE_ATTACK (combine soldiers only), read
-        // before this actor is borrowed: sensing below may pick a new enemy.
-        let enemy_fovs: Vec<(usize, f32)> = if matches!(
-            &self.actors[&id].class,
-            AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine
-        ) {
-            self.actors
-                .iter()
-                .map(|(&e, a)| (e, a.class.field_of_view()))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Read before this actor is borrowed: sensing below may pick a new enemy.
+        let enemy_fovs = self.enemy_fovs(id);
+        let pushed = self.take_push(id, world, scene, player, precriminal);
         // IRelationType/IRelationPriority (and IsAlive) of every NPC this think may weigh
         // in BestEnemy: remembered ones, sighted ones and the attacker.
         let npc_relations: BTreeMap<usize, (Disposition, i32)> = {
@@ -1348,6 +1262,9 @@ impl AiRuntime {
         actor.npc.conditions = Conditions::default();
         if provoked {
             actor.npc.conditions.set(COND_PROVOKED);
+        }
+        if pushed {
+            actor.npc.conditions.set(COND_PLAYER_PUSHING);
         }
         // CheckAmmo: an empty clip (NPCs have unlimited reserve ammunition), and
         // CAI_BaseHumanoid::CheckAmmo's low clip (below a quarter of the clip plus one).
@@ -2192,6 +2109,7 @@ impl AiRuntime {
             on_fire,
             weapon_activity: None,
             tolerance: Default::default(),
+            step_aside: &mut self.pushes.spots,
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
         let burning = ["ACT_WALK", "ACT_RUN", "ACT_IDLE"];
@@ -2212,17 +2130,10 @@ impl AiRuntime {
                 enemy,
             });
         }
-        // CAI_PlayerAlly::OnStartSchedule: TLK_HIDEANDRELOAD.
-        if matches!(&actor.class, AiClass::Humanoid(h) if matches!(h.kind, humanoid::Kind::Companion { .. }))
-            && self
-                .ally
-                .schedule_started(id, actor.npc.schedule.as_deref())
-            && actor.npc.schedule.as_deref() == Some("SCHED_HIDE_AND_RELOAD")
-        {
-            actor
-                .class
-                .requests_mut()
-                .push(CopRequest::Concept("TLK_HIDEANDRELOAD"));
+        let schedule = actor.npc.schedule.as_deref();
+        if push::companion(&actor.class) && self.ally.schedule_started(id, schedule) {
+            let concept = push::concept(schedule, pushed).map(CopRequest::Concept);
+            actor.class.requests_mut().extend(concept);
         }
         let (defs, schedules) = (&self.weapon_defs, &self.schedules);
         gather::move_and_shoot(actor, &mut motor, schedules, defs, &ctx, id);
