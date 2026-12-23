@@ -8,6 +8,9 @@
   // The map's own entities, by Hammer ID. This is Dr. Breen, who is filmed for the screens.
   "entities": [
     { "hammerid": 944514, "op": "remove" },
+    // The poplar's ivy decal, a little out from the wall: the frames keep it outside, not on their room side.
+    { "hammerid": 674063, "op": "remove" },
+    { "op": "add", "class": "infodecal", "origin": [-1287.36, -1180.88, 127.437], "keys": { "texture": "decals/ivy03" } },
     // Barney in the round room of the bay.
     { "op": "add", "class": "npc_barney", "origin": [-1040, -1296, 66], "angles": [0, 180, 0],
       "keys": { "targetname": "barney_bay", "additionalequipment": "weapon_smg1" } },
@@ -23,6 +26,12 @@
     "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 1
   },
   "descriptors": [
+    // Over the plasma TV's screen: its whole square picture, as the widescreen image is squeezed into it.
+    { "id": "tv.screen.whole", "kind": "fixture", "parts": [
+      { "min": [-52, 2, 3.5], "max": [52, 61, 3.6], "material": "tools/toolsblack",
+        "picture": { "material": { "base": "vgui/appchooser/background_hl2_widescreen", "gloss": 0.7, "glow": 0.9 },
+                     "texture_px": [1024, 1024], "face_px": [0, 0, 1024, 1024] } }
+    ] },
     // Cap the street surface just inside the doors, up to the first riser.
     { "id": "entry.tile", "kind": "fixture", "parts": [
       { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
@@ -39,21 +48,12 @@
       "picture": { "material": "building_template/building_template014i",
                    "texture_px": [512, 512], "face_px": [384, 64, 128, 512], "painted_handle": "right" } }
     ,
-    // Thin invisible plates over the square windows, where the poplar's decal was cut.
-    // "out" is placed from the street side of the wall, "in" from the room side.
-    // The second part of each is its share of the 256 x 256 ivy decal, laid over the yellow.
-    { "id": "poplar.left.out", "kind": "fixture", "parts": [
-      { "min": [0, 0, 288.85], "max": [64, 80, 288.95], "material": { "base": "tools/toolsnodraw", "opacity": 0.5 } },
-      { "min": [0, 0, 288.97], "max": [64, 80, 289.02], "material": { "base": "tools/toolsnodraw", "opacity": 0 },
-        "picture": { "material": "decals/ivy03", "texture_px": [256, 256], "face_px": [31, 79, 95, 159] } }
-    ] },
-    { "id": "poplar.right.out", "kind": "fixture", "parts": [
-      { "min": [0, 0, 208.85], "max": [64, 80, 208.95], "material": { "base": "tools/toolsnodraw", "opacity": 0.5 } },
-      { "min": [0, 0, 208.97], "max": [64, 80, 209.02], "material": { "base": "tools/toolsnodraw", "opacity": 0 },
-        "picture": { "material": "decals/ivy03", "texture_px": [256, 256], "face_px": [159, 79, 223, 159] } }
-    ] },
-    { "id": "poplar.left.in", "kind": "fixture", "parts": [ { "min": [0, 0, -24.1], "max": [64, 80, -24.0], "material": { "base": "tools/toolsnodraw", "opacity": 0 } } ] },
-    { "id": "poplar.right.in", "kind": "fixture", "parts": [ { "min": [0, 0, -24.1], "max": [64, 80, -24.0], "material": { "base": "tools/toolsnodraw", "opacity": 0 } } ] }
+    // Breakable panes of the square windows where the poplar stood: clear, with its ivy on the glass itself.
+    { "id": "glass.poplar", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
+      "material": { "base": "decals/ivy03", "gloss": 0 },
+      // One 256-unit ivy across both windows, where the poplar's decal had it.
+      "texture": { "repeat": 256, "offset": [-65, 255] },
+      "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" } }
   ],
   // The lock on the diagonal entrance has a separate invisible use and collision brush.
   "remove_brush_doors": [1023548],
@@ -62,6 +62,7 @@
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
   ],
+  "circuits": { "hall": { "on": true }, "bathroom": { "on": true }, "tv": { "on": true } },
   "buildings": [
     {
       "building_id": "station_west",
@@ -186,10 +187,12 @@
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
                 "openings": [{ "opening": "door.sliding", "x": 88, "to": "bathroom" }],
-                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80 }, { "fixture": "couch", "x": 290, "y": 0 }]
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80, "circuit": "hall" }, { "fixture": "couch", "x": 290, "y": 0 }]
               },
+              // By the front door: switches the hall lamp.
+              "wall_max_x": { "fixtures": [{ "fixture": "switch.wall", "x": 45, "y": 60, "controls": ["hall"] }] },
               "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
-              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }, { "fixture": "tv.screen.whole", "x": 60, "y": 45, "controls": ["tv"], "switch": true }] },
               // On a floor or ceiling, x and y start at the room's "min".
               "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
             },
@@ -199,7 +202,7 @@
               "max": [-3104, -936],
               "style": { "walls": "wall.indoor.tile" },
               "floor": { "panel": "floor.tile", "fixtures": [{ "fixture": "bathtub", "x": 52, "y": 15 }, { "fixture": "toilet", "x": 207, "y": 20 }] },
-              "ceiling": { "panel": "ceiling.plaster.worn" },
+              "ceiling": { "panel": "ceiling.plaster.worn", "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "bathroom" }] },
               "wall_min_x": {
                 "openings": [{
                   "opening": "door.hinged",
@@ -211,7 +214,7 @@
                 }]
               },
               "wall_min_y": { "fixtures": [{ "fixture": "washing.machine", "x": 76, "y": 0 }] },
-              "wall_max_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "x": 64, "y": 80 }, { "fixture": "sink.pedestal", "x": 179, "y": 22.8 }] }
+              "wall_max_y": { "fixtures": [{ "fixture": "switch.wall", "x": 89, "y": 56, "controls": ["bathroom"] }, { "fixture": "sink.pedestal", "x": 179, "y": 22.8 }] }
             },
             {
               "room_id": "sauna",
@@ -343,14 +346,14 @@
         "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
         "width": 132, "height": 128, "thickness": 24,
         "openings": [
-          { "opening": "window.arched", "x": 50, "y": 32, "depth": 1.35, "to": "window_room" }
+          { "opening": "window.arched", "x": 50, "y": 32, "depth": 1.35, "to": "window_room", "glass": "glass.poplar" }
         ]
       }, {
         // The next bay toward the door, over the window painted behind the poplar.
         "facade_id": "square_arch_left", "corner": [-16.8, -64, 64], "facing": 180,
         "width": 110, "height": 128, "thickness": 24,
         "openings": [
-          { "opening": "window.arched", "x": 32, "y": 32, "depth": 1.35, "to": "cross_hall" }
+          { "opening": "window.arched", "x": 32, "y": 32, "depth": 1.35, "to": "cross_hall", "glass": "glass.poplar" }
         ]
       }, {
         // The stair runs inside the vestibule. Its top step is the full landing.
@@ -374,15 +377,11 @@
           {
             "room_id": "cross_hall", "min": [20, -166], "max": [272, -72],
             "wall_min_y": { "openings": [{ "opening": "passage", "x": 136, "to": "window_room" }] },
-            "wall_max_x": { "fixtures": [{ "fixture": "poplar.left.out", "x": 24, "y": 32 }] },
-            "wall_min_x": { "fixtures": [{ "fixture": "poplar.left.in", "x": 6, "y": 32 }] },
             "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
           },
           {
             "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
             "wall_min_y": { "openings": [{ "opening": "passage", "x": 56, "to": "bay_link" }] },
-            "wall_max_x": { "fixtures": [{ "fixture": "poplar.right.out", "x": 50, "y": 32 }] },
-            "wall_min_x": { "fixtures": [{ "fixture": "poplar.right.in", "x": 18, "y": 32 }] },
             "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
           },
           {
@@ -524,6 +523,8 @@
                  "x", "y"   its bottom left corner, from that of the door, inside it
                  "glass"    "glass.window"
                  "angle"    0
+    A "glass" descriptor shows its material once across each pane. With "texture": { "repeat", "offset" } (T of
+    the brush commands) it tiles instead, in the wall's own units, x to the right as seen from its front and y up.
     Add these two descriptors in entities/windows.json for a window with one red pane:
       { "id": "glass.red", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
         "material": { "base": "models/props_c17/frostedglass_01a", "tint": [255, 40, 40] },

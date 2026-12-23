@@ -9,8 +9,17 @@ use serde_json::{Value, json};
 
 /// What a built-in map file keeps to itself: only what is fitted to one place of its map.
 const PRIVATE: &[(&str, &str)] = &[
+    (
+        "tv.screen.whole",
+        "shows one picture on this map's plasma screen",
+    ),
     ("entry.tile", "caps the street just inside one doorway"),
     ("door.square", "shows the door painted on one facade"),
+    (
+        "handle.square.painted",
+        "covers the handles painted on that door",
+    ),
+    ("glass.poplar", "shows its share of one decal of the map"),
 ];
 
 #[test]
