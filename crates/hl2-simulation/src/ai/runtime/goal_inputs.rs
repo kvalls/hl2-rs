@@ -1,7 +1,7 @@
 //! Map inputs to AI goals: ai_goal_actbusy, ai_goal_assault, ai_relationship,
 //! aiscripted_schedule and the other inputs the runtime takes.
 
-use super::{assault, yaw_keyvalue, AiClass, AiRuntime, Disposition, NpcState, Policing, PLAYER};
+use super::{assault, yaw_keyvalue, AiClass, AiRuntime, Disposition, Policing, PLAYER};
 use crate::entities::Scene;
 use crate::npc::Controller;
 use glam::Vec3;
@@ -9,6 +9,7 @@ use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
 pub(super) mod hint_groups;
+pub(super) mod scripted;
 pub(super) use actbusy_queue::ActBusyGoals;
 
 /// The pairs each active ai_relationship applied.
@@ -148,6 +149,7 @@ impl AiRuntime {
             }
         }
         self.think_actbusy_queues(world, scene);
+        self.think_path_walks(world, scene, controller);
     }
 
     /// SetPoliceGoal: the cop polices the named ai_goal_police (CAI_PolicingBehavior::Enable
@@ -632,128 +634,6 @@ impl AiRuntime {
     /// UnlockRallyPoint for an NPC.
     fn release_rally(&mut self, id: usize) {
         self.rally_locks.retain(|_, holder| *holder != id);
-    }
-
-    /// aiscripted_schedule StartSchedule/StopSchedule (CAI_ScriptedSchedule): walk or run
-    /// the m_iszEntity NPC(s) to the goal entity (ScheduledMoveToGoalEntity with
-    /// SCHED_IDLE_WALK interrupts); forcestate sets the NPC state first.
-    fn scripted_schedule_input(
-        &mut self,
-        world: &World,
-        scene: &mut Scene,
-        script: usize,
-        input: &str,
-    ) {
-        let e = &world.entities[script];
-        let name = e.get("m_iszEntity").unwrap_or("").to_lowercase();
-        let graball = e.get("graball").is_some_and(|v| v.trim() == "1");
-        let flags = e
-            .get("spawnflags")
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(0);
-        // InputStartSchedule: once, unless SF_SCRIPT_REPEATABLE (4); StopSchedule does
-        // nothing before the first start.
-        let fired = self.scripted_fired.contains(&script);
-        if (input == "startschedule" && fired && flags & 4 == 0)
-            || (input == "stopschedule" && !fired)
-        {
-            return;
-        }
-        // Acquisition: live NPCs matching the selector within m_flRadius of the
-        // controller (0: anywhere).
-        let radius = e
-            .get("m_flRadius")
-            .and_then(|v| v.trim().parse::<f32>().ok())
-            .unwrap_or(0.);
-        let at = e.origin();
-        let mut targets: Vec<usize> = self
-            .actors
-            .keys()
-            .copied()
-            .filter(|&id| {
-                !scene.states[id].killed
-                    && scene.states[id].visible
-                    && (radius <= 0. || scene.states[id].origin.distance(at) <= radius)
-                    && world.entities.get(id).is_some_and(|a| {
-                        crate::entities::glob(
-                            &name,
-                            &a.get("targetname").unwrap_or("").to_lowercase(),
-                        ) || crate::entities::glob(&name, a.class())
-                    })
-            })
-            .collect();
-        if !graball {
-            targets.truncate(1);
-        }
-        if input == "startschedule" {
-            if targets.is_empty() {
-                // ScriptThink: no actor yet, try again in a second.
-                scene.send_delayed(script, "StartSchedule", "", 1.);
-                return;
-            }
-            self.scripted_fired.insert(script);
-        }
-        let schedule = e
-            .get("schedule")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-            .unwrap_or(0);
-        let goal_name = e.get("goalent").unwrap_or("");
-        let goal = world.entities.iter().enumerate().find_map(|(id, g)| {
-            g.get("targetname")
-                .is_some_and(|n| n.eq_ignore_ascii_case(goal_name))
-                .then(|| {
-                    if scene.states.get(id).is_some_and(|s| s.origin != Vec3::ZERO) {
-                        scene.states[id].origin
-                    } else {
-                        g.origin()
-                    }
-                })
-        });
-        let state = match e
-            .get("forcestate")
-            .and_then(|v| v.trim().parse::<i32>().ok())
-        {
-            Some(1) => Some(NpcState::Idle),
-            Some(2) => Some(NpcState::Alert),
-            Some(3) => Some(NpcState::Combat),
-            _ => None,
-        };
-        for id in targets {
-            let actor = self.actors.get_mut(&id).expect("actor");
-            if input == "stopschedule" {
-                if actor.class.script_goal_mut().take().is_some() {
-                    actor.npc.schedule = None;
-                }
-                continue;
-            }
-            let Some(goal) = goal else {
-                *self
-                    .diagnostics
-                    .unknown_goals
-                    .entry(format!("aiscripted goal {goal_name}"))
-                    .or_default() += 1;
-                continue;
-            };
-            // SCHED_SCRIPT_WALK_TO_GOAL 1, RUN_TO_GOAL 2, ENEMY_IS_GOAL_AND_RUN_TO_GOAL 6;
-            // path goals (4, 5) and enemy-is-goal (3) are not modeled.
-            let run = match schedule {
-                1 => false,
-                2 | 6 => true,
-                other => {
-                    *self
-                        .diagnostics
-                        .unknown_goals
-                        .entry(format!("aiscripted schedule {other}"))
-                        .or_default() += 1;
-                    continue;
-                }
-            };
-            if let Some(state) = state {
-                actor.npc.set_state(state);
-            }
-            *actor.class.script_goal_mut() = Some((goal, run));
-            actor.npc.force_schedule("SCHED_AISCRIPTED_MOVE_TO_GOAL");
-        }
     }
 
     /// The PoliceTarget: "!player" or a named entity (resolved each think).

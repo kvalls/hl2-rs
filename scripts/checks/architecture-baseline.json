@@ -141,7 +141,7 @@
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2239,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2238,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
   "crates/hl2-simulation/src/npc.rs": 1017,
   "crates/hl2-simulation/src/physics.rs": 2676,
@@ -217,9 +217,6 @@
   ],
   "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::assault_goal_input": [
    167
-  ],
-  "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::scripted_schedule_input": [
-   118
   ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
    268

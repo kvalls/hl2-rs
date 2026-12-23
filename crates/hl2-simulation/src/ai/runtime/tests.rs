@@ -1582,3 +1582,60 @@ fn leaping_headcrabs_stop_at_the_player_box_instead_of_entering_it() {
     ai.step_falls(&world, &mut scene, &physics, player_at(50.));
     assert!(scene.states[0].origin.z < 71.9);
 }
+
+#[test]
+fn a_scripted_path_leads_from_corner_to_corner() {
+    let corner = |name: &str, origin: &str, target: &str, on_pass: &str| {
+        entity(&[
+            ("classname", "path_corner"),
+            ("targetname", name),
+            ("origin", origin),
+            ("target", target),
+            ("OnPass", on_pass),
+        ])
+    };
+    let world = World {
+        entities: vec![
+            entity(&[
+                ("classname", "npc_metropolice"),
+                ("targetname", "cop1"),
+                ("origin", "450 0 0"),
+            ]),
+            entity(&[
+                ("classname", "aiscripted_schedule"),
+                ("m_iszEntity", "npc_metropolice"),
+                ("m_flRadius", "68"),
+                ("origin", "440 0 0"),
+                ("goalent", "c1"),
+                ("schedule", "4"),
+            ]),
+            corner("c1", "300 0 0", "c2", ""),
+            corner("c2", "300 200 0", "", "!activator,Kill,,0,-1"),
+        ],
+        ..Default::default()
+    };
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        ai: AiRuntime::new(&world, None),
+        world,
+    };
+    let far = player_at(-2000.);
+    r.scene
+        .ai_inputs
+        .push((1, "startschedule".into(), String::new(), usize::MAX));
+    run(&mut r, 1, far);
+    let goal = |r: &Rig| r.ai.actors[&0].class.script_goal();
+    assert_eq!(goal(&r), Some((Vec3::new(300., 0., 0.), false)));
+    // Passing the first corner sends it on to the second.
+    r.scene.states[0].origin = Vec3::new(305., 0., 0.);
+    r.ai.think_path_walks(&r.world, &mut r.scene, &r.controller);
+    assert_eq!(goal(&r), Some((Vec3::new(300., 200., 0.), false)));
+    assert!(!r.scene.states[0].killed);
+    // The last corner's OnPass removes it.
+    r.scene.states[0].origin = Vec3::new(300., 195., 0.);
+    r.ai.think_path_walks(&r.world, &mut r.scene, &r.controller);
+    r.scene.tick(&r.world, Vec3::ZERO, 0.1);
+    assert!(r.scene.states[0].killed);
+}

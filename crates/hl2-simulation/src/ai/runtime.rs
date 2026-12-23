@@ -487,9 +487,8 @@ pub struct AiRuntime {
     /// StartActive ai_goal_assault entities were activated.
     #[serde(skip)]
     goals_started: bool,
-    /// aiscripted_schedule controllers that found their actor (m_bDidFireOnce).
     #[serde(skip)]
-    scripted_fired: std::collections::BTreeSet<usize>,
+    scripted: goal_inputs::scripted::ScriptedSchedules,
     /// F4 per-spawn allegiance toward the player of any NPC (AI or not): its side in
     /// NPC-vs-NPC fights (DESIGN 14n step 1).
     pub allegiances: BTreeMap<usize, Disposition>,
@@ -742,7 +741,7 @@ impl AiRuntime {
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
             goals_started: false,
-            scripted_fired: Default::default(),
+            scripted: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
             relationship_overrides: BTreeMap::new(),
