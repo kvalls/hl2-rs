@@ -593,6 +593,11 @@ pub struct HintCandidate {
     pub max_state: i32,
 }
 impl HintCandidate {
+    /// FValidateHintType: whoever is to walk to the hint needs room to stand on it; a "teleport"
+    /// hint is taken as it is.
+    pub fn has_room(&self, clear: impl Fn(Vec3) -> bool) -> bool {
+        teleport::split_activity(&self.activity).1 || clear(self.origin)
+    }
     fn usable(&self, kind: i32, group: &str, state: i32) -> bool {
         self.hint_type == kind
             && !self.disabled
@@ -607,11 +612,12 @@ pub fn find_exit_hint(
     hints: &[HintCandidate],
     group: &str,
     state: i32,
+    free: impl Fn(&HintCandidate) -> bool,
     random: f32,
 ) -> Option<BusyHint> {
     let exits: Vec<&HintCandidate> = hints
         .iter()
-        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, group, state))
+        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, group, state) && free(h))
         .collect();
     let index = (random * exits.len() as f32) as usize;
     let pick = exits.get(index.min(exits.len().saturating_sub(1)))?;
@@ -646,7 +652,7 @@ pub fn find_hint(
     origin: Vec3,
     range: f32,
     state: i32,
-    locked: impl Fn(usize) -> bool,
+    free: impl Fn(&HintCandidate) -> bool,
     nearest: bool,
     random: f32,
 ) -> Option<BusyHint> {
@@ -655,7 +661,7 @@ pub fn find_hint(
         .filter(|h| {
             h.usable(HINT_WORLD_WORK_POSITION, group, state)
                 && h.origin.distance(origin) <= range
-                && !locked(h.entity)
+                && free(h)
         })
         .filter_map(|h| Some((h, find_busy_anim(anims, &h.activity)?)))
         .collect();
@@ -726,6 +732,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_teleport_hint_may_be_without_room() {
+        let mut hint = hints().remove(0);
+        assert!(hint.has_room(|at| at == hint.origin));
+        assert!(!hint.has_room(|_| false));
+        hint.activity.push_str(" teleport");
+        assert!(hint.has_room(|_| false));
+    }
+
+    #[test]
     fn busy_anims_and_hint_search() {
         let anims = stand();
         assert_eq!(anims.len(), 2);
@@ -758,7 +773,7 @@ mod tests {
             origin,
             9999.,
             2,
-            |_| false,
+            |_| true,
             true,
             0.9,
         );
@@ -770,7 +785,7 @@ mod tests {
             origin,
             9999.,
             2,
-            |_| false,
+            |_| true,
             false,
             0.9,
         );
@@ -782,12 +797,12 @@ mod tests {
             origin,
             9999.,
             2,
-            |e| e != 825,
+            |h| h.entity == 825,
             false,
             0.,
         );
         assert_eq!(unlocked.unwrap().entity, 825);
-        assert!(find_hint(&h, &anims, "", origin, 9999., 2, |_| false, false, 0.).is_none());
+        assert!(find_hint(&h, &anims, "", origin, 9999., 2, |_| true, false, 0.).is_none());
         assert!(find_hint(
             &h,
             &anims,
@@ -795,7 +810,7 @@ mod tests {
             origin,
             100.,
             2,
-            |_| false,
+            |_| true,
             false,
             0.
         )
@@ -826,7 +841,7 @@ mod tests {
             Some("SCHED_IDLE_STAND")
         );
         assert!(a.wants_hint(0.));
-        a.candidate = find_exit_hint(&exits, "", 1, 0.9);
+        a.candidate = find_exit_hint(&exits, "", 1, |_| true, 0.9);
         let exit = a.candidate.clone().unwrap();
         assert_eq!((exit.entity, exit.exit), (824, true));
         // It starts walking even right beside the exit it picks.
@@ -848,7 +863,7 @@ mod tests {
         );
         assert!(a.remove);
         assert_eq!(a.outputs, vec!["OnNPCLeft"]);
-        assert!(find_exit_hint(&exits, "other", 1, 0.).is_none());
+        assert!(find_exit_hint(&exits, "other", 1, |_| true, 0.).is_none());
     }
 
     #[test]
@@ -873,7 +888,7 @@ mod tests {
             Vec3::ZERO,
             1e5,
             1,
-            |_| false,
+            |_| true,
             true,
             0.,
         );

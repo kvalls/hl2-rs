@@ -40,6 +40,7 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
 mod class;
@@ -2036,16 +2037,13 @@ impl AiRuntime {
         actor.yaw = yaw_of(scene, id);
         actor.next_think = now + THINK_INTERVAL;
         // CZombie::PrescheduleThink's idle moans.
-        // CAI_ActBusyBehavior::FindActBusyHintNode for a behavior about to search.
-        let npc_state = actor.npc.state;
-        if let Some(busy) = actor.class.actbusy_mut() {
-            actbusy_host::HintSearch {
-                hints: &self.busy_hints,
-                anims: &self.busy_anims,
-                locks: &self.hint_locks,
-            }
-            .offer(busy, (world, scene, id), (origin, now), npc_state, roll);
-        }
+        let room = (controller.actor_hull(id), physics);
+        HintSearch::new(&self.busy_hints, &self.busy_anims, &self.hint_locks, room).offer(
+            actor,
+            (world, scene, id),
+            (origin, now, &player),
+            roll,
+        );
         zombies::think_sounds(actor, id, world, scene, &player, now);
         zombies::poison_stage(actor, id, world, scene, &player, now);
         // MaxYawSpeed and NPC_TranslateActivity's ACT_IDLE_ANGRY by class.

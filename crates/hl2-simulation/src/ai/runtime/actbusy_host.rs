@@ -10,7 +10,7 @@ use super::super::actbusy::{
     find_exit_hint, find_hint, named_hint, ActBusy, BusyAnim, HintCandidate,
 };
 use super::super::senses::{self, SightWorld, Sound, SoundEnt};
-use super::{AiActor, AiClass, NpcState};
+use super::{AiActor, AiClass, NpcState, PlayerState};
 use crate::entities::Scene;
 use crate::npc_probe::{self, Hull, Query};
 use crate::physics::Physics;
@@ -86,17 +86,56 @@ pub(super) struct HintSearch<'a> {
     pub hints: &'a [HintCandidate],
     pub anims: &'a [BusyAnim],
     pub locks: &'a BTreeMap<usize, usize>,
+    /// The searcher's hull and what it stands among.
+    pub room: (Option<Hull>, &'a Physics),
 }
-impl HintSearch<'_> {
-    /// Offers a hint to a behavior about to search this think.
+impl<'a> HintSearch<'a> {
+    pub fn new(
+        hints: &'a [HintCandidate],
+        anims: &'a [BusyAnim],
+        locks: &'a BTreeMap<usize, usize>,
+        room: (Option<Hull>, &'a Physics),
+    ) -> Self {
+        Self {
+            hints,
+            anims,
+            locks,
+            room,
+        }
+    }
+
+    /// Whether nothing solid is where the searcher would stand: the map, props, other NPCs and
+    /// the player alike (MASK_SOLID for no collision group).
+    fn clear(&self, id: usize, player: &PlayerState, at: Vec3) -> bool {
+        let Some(hull) = self.room.0 else {
+            return true;
+        };
+        let query = Query {
+            contents_mask: npc_probe::SOLID_MASK,
+            excluded_entities: &[id],
+            debris: true,
+            ..Default::default()
+        };
+        let apart = (at + (hull.mins + hull.maxs) / 2. - player.center()).abs();
+        let half = Vec3::new(16., 16., (player.center() - player.feet).z);
+        let reach = (hull.maxs - hull.mins) / 2. + half;
+        let on_player = !player.noclip && apart.cmplt(reach).all();
+        !on_player && npc_probe::fits(self.room.1, at, hull, query)
+    }
+
+    /// CAI_ActBusyBehavior::FindActBusyHintNode: offers a hint to a behavior about to search this
+    /// think.
     pub fn offer(
         &self,
-        busy: &mut ActBusy,
+        actor: &mut AiActor,
         (world, scene, id): (&World, &Scene, usize),
-        (origin, now): (Vec3, f64),
-        state: NpcState,
+        (origin, now, player): (Vec3, f64, &PlayerState),
         roll: f32,
     ) {
+        let state = actor.npc.state;
+        let Some(busy) = actor.class.actbusy_mut() else {
+            return;
+        };
         busy.candidate = None;
         let goal = busy.goal.and_then(|goal| world.entities.get(goal));
         busy.in_queue = goal.is_some_and(|e| e.class() == "ai_goal_actbusy_queue");
@@ -110,8 +149,9 @@ impl HintSearch<'_> {
             _ => 1,
         };
         let free = |hint: &usize| self.locks.get(hint).is_none_or(|&holder| holder == id);
+        let room = |hint: &HintCandidate| hint.has_room(|at| self.clear(id, player, at));
         busy.candidate = if busy.leaving {
-            find_exit_hint(self.hints, group, state, roll)
+            find_exit_hint(self.hints, group, state, room, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
             named_hint(self.hints, self.anims, hint)
         } else {
@@ -122,7 +162,7 @@ impl HintSearch<'_> {
                 origin,
                 busy.search_range,
                 state,
-                |hint| self.locks.get(&hint).is_some_and(|&holder| holder != id),
+                |hint| free(&hint.entity) && room(hint),
                 busy.use_nearest,
                 roll,
             )

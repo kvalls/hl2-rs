@@ -9,6 +9,8 @@ use modkit_core::Trace;
 pub const NPC_SOLID_MASK: u32 = 0x0202_400b;
 /// Retail nearest-node/IGNORE_NPCS probes use this brush/prop mask.
 pub const NPC_BRUSH_ONLY_MASK: u32 = 0x0002_400b;
+/// MASK_SOLID: what stands in the way of everyone; a monster clip only stops an NPC's moves.
+pub const SOLID_MASK: u32 = 0x0200_400b;
 pub const CONTENTS_MONSTER: u32 = 0x0200_0000;
 
 #[derive(Clone, Copy, Debug)]
