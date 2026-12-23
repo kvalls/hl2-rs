@@ -14,16 +14,19 @@
     mesh, so the player stopped 4.9 units early. Fixed above (the Source SDK makes these doors
     `SOLID_VPHYSICS`). A ray exactly on the seam of a double door now reports the other leaf.
   - `player-walk-into-boxes`: `64085c44`; the step up keeps the raised slide's velocity, as
-    Source SDK `CGameMovement::StepMove` does.
-  - The two pallet checks: `753c0e23` (30 Hz hitboxes); the debris now also breaks one junk
-    prop.
+    Source SDK `CGameMovement::StepMove` does. Reverting it together with that commit's
+    repeated-plane guard in `slide` gives the old values exactly; the guard alone changes
+    nothing on the current code, and Source SDK `TryPlayerMove` has no such guard.
+  - The two pallet checks: `753c0e23` (30 Hz hitboxes, a performance change); as a side
+    effect the debris now also breaks one junk prop.
   - `options_status`: `27e8ca51` removed the Water detail hint the check hovered.
   - `background_reveal`: the sun glare appears after the first frame; no camera jump.
 - Tested how: packaged replays on macOS, M1 Pro; an owned-install test of the door's pieces;
   validation.
 - Result: all 119 checks pass.
-- Still broken or not tested: which commit added the glare is not traced. Walking through
-  doors by hand, maps other than the replayed ones and Windows **not tested**.
+- Still broken or not tested: which commit added the glare is not traced. Every rotating door
+  model the installed maps place has a `.phy` within 1 unit of its idle-posed panel. Walking
+  through doors by hand, play on other maps and Windows **not tested**.
 - Next: none.
 
 ## 2026-12-23 — People climb the ladders map files build
