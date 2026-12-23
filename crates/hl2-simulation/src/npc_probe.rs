@@ -263,6 +263,17 @@ pub fn ground_move_from_valid<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, false)
 }
 
+/// How far a ground move from `start` would get, and at what height (without the stand tests).
+pub fn ground_ahead<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    desired_end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> Vec3 {
+    ground_steps(world, start, desired_end, config, query, true).end
+}
+
 /// GroundMoveLimit's steps; `shaky` skips the stand test of each one.
 fn ground_steps<W: NpcCollisionWorld>(
     world: &W,

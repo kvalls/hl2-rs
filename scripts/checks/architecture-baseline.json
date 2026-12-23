@@ -141,10 +141,10 @@
   "crates/hl2-bevy/src/rendering.rs": 1365,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2334,
-  "crates/hl2-simulation/src/entities/choreography.rs": 1106,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2331,
+  "crates/hl2-simulation/src/entities/choreography.rs": 1104,
   "crates/hl2-simulation/src/gameplay.rs": 2825,
-  "crates/hl2-simulation/src/npc.rs": 1093,
+  "crates/hl2-simulation/src/npc.rs": 1091,
   "crates/hl2-simulation/src/physics.rs": 2676,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -214,7 +214,7 @@
    126
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1122
+   1119
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    244
@@ -238,7 +238,7 @@
    107
   ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   340
+   338
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
    150
@@ -277,7 +277,7 @@
    114
   ],
   "crates/hl2-simulation/src/npc.rs::tick": [
-   115
+   114
   ],
   "crates/hl2-simulation/src/npc_weapons.rs::fire_spec": [
    106

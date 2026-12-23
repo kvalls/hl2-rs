@@ -9,13 +9,16 @@
 //! its goal (an arrival distance), 1 u/s there. The speeds are then limited by the acceleration
 //! forward and backward, the stretches where the ideal speed is reached get its nodes, and this
 //! tick's distance is read off the script. Retail server.dll carries the same three `ai_path_*`
-//! cvars (their defaults, 1, are assumed). Not modeled: the slowdown at an obstruction the direct
-//! trace meets, the slope speed adjustment (npc_height_adjust), the companions' doubled
+//! cvars (their defaults, 1, are assumed). Slopes and stairs lower the ideal speed (`slopes`).
+//! Not modeled: the slowdown at an obstruction the direct trace meets, the companions' doubled
 //! acceleration when stepping out of the player's way, and the idle layer the motor blends in
 //! by 1 - speed/ideal (ours slows the move's cycle instead).
 use super::{Actor, Goal, GoalBlockReason};
+use crate::npc_probe::{NpcCollisionWorld, Query};
 use glam::{Vec2, Vec3};
 use modkit_core::animation::RootMotion;
+
+mod slopes;
 
 /// GetIdealAccel per class (speed change per second).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +68,13 @@ const SLOWDOWN_SPEED: f32 = 1.;
 /// Accelerations below this are treated as none (a still actor).
 const MIN_ACCEL: f32 = 0.001;
 
+/// What the motor keeps between a goal's ticks.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Motor {
+    speed: f32,
+    slope: slopes::Slope,
+}
+
 /// A move's state as the motor sees it.
 pub(super) struct Plan<'a> {
     pub feet: Vec3,
@@ -74,6 +84,8 @@ pub(super) struct Plan<'a> {
     /// The waypoints left, the goal last.
     pub waypoints: &'a [Vec3],
     pub ideal: f32,
+    /// The share of the ideal speed the ground allows (`slopes`).
+    pub share: f32,
     pub accel: f32,
     /// Distance short of the goal where the move ends (0: at the goal).
     pub arrival_distance: f32,
@@ -85,41 +97,39 @@ struct Node {
     speed: f32,
 }
 
-/// A cancelled moving goal leaves its speed on the actor: the AI cancels and re-requests in
+/// A cancelled moving goal leaves its motor on the actor: the AI cancels and re-requests in
 /// the same tick when it re-paths, and the motor's velocity outlives the path (only MoveStop,
 /// at arrival or a failure, zeroes it).
 pub(super) fn carry(actor: Option<&mut Actor>, goal: &Goal, clock: f64) {
     if let Some(actor) = actor.filter(|_| goal.state == super::GoalState::Moving) {
-        actor.carried = Some((goal.speed, clock));
+        actor.carried = Some((goal.motor, clock));
     }
 }
 
-/// A new goal's starting speed: the one it replaces if that is moving, else a speed carried
-/// from a goal cancelled on this clock, else at rest.
-pub(super) fn starting_speed(
-    previous: Option<&Goal>,
-    actor: Option<&mut Actor>,
-    clock: f64,
-) -> f32 {
+/// A new goal's motor: the one it replaces if that is moving, else the one carried from a goal
+/// cancelled on this clock, else at rest.
+pub(super) fn starting(previous: Option<&Goal>, actor: Option<&mut Actor>, clock: f64) -> Motor {
     if let Some(goal) = previous.filter(|g| g.state == super::GoalState::Moving) {
-        return goal.speed;
+        return goal.motor;
     }
     actor
         .and_then(|a| a.carried.take())
         .filter(|&(_, at)| at == clock)
-        .map_or(0., |(speed, _)| speed)
+        .map_or(Motor::default(), |(motor, _)| motor)
 }
 
-/// The share of this tick's full-speed root-motion travel the motor allows; updates the goal's
-/// speed. 1 for an actor without the blended motor.
-pub(super) fn throttle(
+/// The root motion's time this tick covers: `dt` at the playback rate, less what the motor holds
+/// back (nothing for an actor without the blended motor). Updates the goal's motor.
+pub(super) fn motion_time<W: NpcCollisionWorld>(
+    (world, query): (&W, Query<'_>),
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
     dt: f32,
 ) -> Result<f32, GoalBlockReason> {
+    let full = dt * actor.playback_rate;
     let Some(rule) = actor.accel else {
-        return Ok(1.);
+        return Ok(full);
     };
     let duration = track
         .duration()
@@ -131,28 +141,32 @@ pub(super) fn throttle(
         .x;
     let ideal = cycle * actor.scale * actor.playback_rate / duration;
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
-        return Ok(1.);
+        return Ok(full);
     }
+    slopes::tick(world, actor, goal, query, (ideal, dt));
     let yaw = goal.yaw.to_radians();
+    let current = goal.motor.speed;
     let plan = Plan {
         feet: goal.feet,
-        heading: Vec2::new(yaw.cos(), yaw.sin()) * if goal.speed > 0. { 1. } else { 0. },
-        speed: goal.speed,
+        heading: Vec2::new(yaw.cos(), yaw.sin()) * if current > 0. { 1. } else { 0. },
+        speed: current,
         waypoints: goal.route.feet.get(goal.next..).unwrap_or(&[]),
         ideal,
+        share: goal.motor.slope.share(),
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
     };
     let (distance, speed) = step(&plan, dt);
-    goal.speed = speed;
-    Ok((distance / (ideal * dt)).clamp(0., 1.))
+    goal.motor.speed = speed;
+    Ok(full * (distance / (ideal * dt)).clamp(0., 1.))
 }
 
 /// This tick's distance along the path and the speed at its end.
 pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32) {
     let mut nodes = waypoint_nodes(plan);
+    let ideal = plan.ideal * plan.share;
     if nodes.len() < 2 || plan.accel < MIN_ACCEL {
-        return (plan.ideal * dt, plan.ideal);
+        return (ideal * dt, ideal);
     }
     let total: f32 = nodes.windows(2).map(|w| w[0].at.distance(w[1].at)).sum();
     if plan.arrival_distance > 0. {
@@ -162,7 +176,7 @@ pub(super) fn step(plan: &Plan, dt: f32) -> (f32, f32) {
     let first = (nodes[1].at - nodes[0].at).normalize_or_zero();
     nodes[0].speed *= first.dot(plan.heading).clamp(0., 1.);
     clamp_speeds(&mut nodes, plan.accel);
-    insert_ideal_nodes(&mut nodes, plan.ideal, plan.accel);
+    insert_ideal_nodes(&mut nodes, ideal, plan.accel);
     integrate(&mut nodes, dt)
 }
 
@@ -190,7 +204,7 @@ fn waypoint_nodes(plan: &Plan) -> Vec<Node> {
                 }
                 let out = (next - at).normalize_or_zero();
                 let into = (at - nodes[nodes.len() - 1].at).normalize_or_zero();
-                plan.ideal * (out.dot(into) + TURN_DOT_BIAS).clamp(0., 1.)
+                plan.ideal * plan.share * (out.dot(into) + TURN_DOT_BIAS).clamp(0., 1.)
             }
             // The arrival sequence's entry speed: the actors' arrivals here are idles.
             None => 0.,

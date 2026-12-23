@@ -314,8 +314,8 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
-    /// A moving goal's speed and the clock when it was cancelled (`blended::carry`).
-    carried: Option<(f32, f64)>,
+    /// A moving goal's motor and the clock when it was cancelled (`blended::carry`).
+    carried: Option<(blended::Motor, f64)>,
 }
 struct Goal {
     request: MoveRequest,
@@ -338,8 +338,8 @@ struct Goal {
     link: links::GoalLink,
     /// This tick's start hangs over an edge (STEP_ON_INVALID_GROUND).
     shaky: bool,
-    /// The motor's current speed (`blended`).
-    speed: f32,
+    /// The motor's speed and ground (`blended`).
+    motor: blended::Motor,
 }
 impl Goal {
     fn destination(&self) -> Destination {
@@ -753,7 +753,7 @@ impl Controller {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: blended::starting_speed(
+            motor: blended::starting(
                 self.goals.get(&key),
                 self.actors.get_mut(&key.actor),
                 self.clock,
@@ -997,7 +997,7 @@ fn advance<W: NpcCollisionWorld>(
         .duration()
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?;
     // The playback rate scales the run's distance and its cycle together.
-    let mut remaining = dt * actor.playback_rate * blended::throttle(actor, goal, track, dt)?;
+    let mut remaining = blended::motion_time((world, query), actor, goal, track, dt)?;
     let mut start_validated = !goal.shaky;
     let mut think = steer::Think::new(walking);
     // Budget is ours, not an engine constant; failing never releases SECTION.
@@ -1257,7 +1257,7 @@ pub(crate) mod tests {
             paused: false,
             link: Default::default(),
             shaky: false,
-            speed: 0.,
+            motor: Default::default(),
         };
         // Every scan point lies beyond 12 ft: the first (forced) pass skips to the next
         // reachable waypoint.
