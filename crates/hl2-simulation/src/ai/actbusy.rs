@@ -4,7 +4,8 @@
 //! (random, or the nearest), walks there, faces along the hint, plays the hint's busy
 //! activity from scripts/actbusy.txt for U(min_time, max_time) seconds (forever without a
 //! max time) and then searches again. A forced leave (ForceActBusyLeave) walks to a random
-//! HINT_NPC_EXIT_POINT and removes the NPC there. SDK behavior; entry/exit animations, sounds,
+//! HINT_NPC_EXIT_POINT and removes the NPC there. SDK behavior; entry and exit activities play
+//! when actbusy.txt and the model have them. Sounds,
 //! see entities, queues, combat actbusies, teleports and the exit hint's hull-clear check are
 //! not reconstructed.
 use super::conditions::COND_PROVOKED;

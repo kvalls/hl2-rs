@@ -327,6 +327,13 @@ pub struct Fixture {
     /// The circuits that a switch is for, in place of its descriptor's.
     #[serde(default)]
     pub controls: Option<Vec<String>>,
+    /// What its seats' hints are called: `<seat_name>_seat<n>`.
+    #[serde(default)]
+    pub seat_name: Option<String>,
+    /// The hint group of the characters that sit there by themselves, in place of the
+    /// building's `<building_id>_seats`.
+    #[serde(default)]
+    pub seat_group: Option<String>,
     /// Over that of its descriptor, key by key.
     #[serde(default)]
     pub look: crate::looks::ModelLook,

@@ -7,7 +7,8 @@ One step a line; `#` starts a comment. A failed check does not stop the ones aft
 game is the one of map_check.py (`map_check.py --stop` closes it).
 
     load FILE [STYLE]      load a map file live; fails if it has an error. FILE is relative to the
-                           steps; one outside a maps/ folder gets the plugin's own entities/
+                           steps, or names one of the plugin's maps; one outside a maps/
+                           folder gets the plugin's own entities/
     look PLACE             stand at a place of map_check.py: a room, a facade, x,y,z,yaw,pitch
     use [SECONDS]          press the Use key on what is in the middle of the view
     do COMMAND             run a console command
@@ -87,6 +88,8 @@ class Test:
     def step_load(self, argument: str) -> tuple[bool, str]:
         path, _, self.style = argument.partition(" ")
         file = (self.folder / path).resolve()
+        if not file.exists():
+            file = map_check.MAPS / path
         self.data = json.loads(map_check.strip_jsonc(file.read_text(encoding="utf-8")))
         self.game.ready(self.data["map"])
         if file.parent.name != "maps":

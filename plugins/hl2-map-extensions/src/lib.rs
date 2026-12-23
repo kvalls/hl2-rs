@@ -66,15 +66,18 @@ mod outdoors;
 mod outdoors_tests;
 mod overlays;
 mod partitions;
+mod people;
 mod placed;
 mod placing;
 mod plan;
+mod press;
 mod profile;
 mod props;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
 mod round_tests;
+mod seats;
 mod slide;
 mod steps;
 #[cfg(test)]
@@ -453,6 +456,7 @@ impl WorldExtension for MapExtensions {
     }
     fn rigged(&self, world: &mut World, models: &dyn ModelClips) {
         ladder_climb::grant(world, models);
+        press::grant(world, models);
     }
 }
 

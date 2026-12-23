@@ -178,5 +178,6 @@ pub struct RoomFixture {
     /// Of its descriptor under that of its entry, over those of its models.
     pub look: crate::looks::ModelLook,
     /// Of its entry in the map file, for errors.
+    pub seats: crate::seats::Named,
     pub path: String,
 }

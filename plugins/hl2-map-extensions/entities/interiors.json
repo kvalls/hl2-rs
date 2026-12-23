@@ -8,28 +8,36 @@
     "lamp": {"use": "prop", "light": {"color": [255, 190, 120], "brightness": 110, "fifty_percent": 90, "zero_percent": 300, "offset": [0, 58, 11]}}
   },
   "descriptors": [
-    {"id": "armchair", "use": "prop", "model": "models/props_interiors/furniture_couch02a.mdl", "offset": [0, 21.8, 20]},
+    {"id": "armchair", "seats": [{"offset": [0, 0, 62]}], "use": "prop", "model": "models/props_interiors/furniture_couch02a.mdl", "offset": [0, 21.8, 20]},
     {"id": "bathtub", "use": "prop", "model": "models/props_interiors/bathtub01a.mdl", "offset": [0, 0, 10]},
-    {"id": "bench.sauna", "kind": "fixture", "parts": [
+    {"id": "bench.sauna", "seats": [{"offset": [-40, 0, 78]}, {"offset": [40, 0, 78]}], "kind": "fixture", "parts": [
       {"min": [-78, 0, 40], "max": [78, 16, 60], "material": "wood/woodfloor007a", "texture": {"repeat": 96, "angle": 90}},
       {"min": [-78, 0, 20], "max": [78, 32, 40], "material": "wood/woodfloor007a", "texture": {"repeat": 96, "angle": 90}},
       {"min": [-78, 0, 0], "max": [78, 48, 20], "material": "wood/woodfloor007a", "texture": {"repeat": 96, "angle": 90}}
     ]},
-    {"id": "bench.station", "use": "prop", "model": "models/props_trainstation/bench_indoor001a.mdl", "offset": [0, 19.2, 17]},
+    {"id": "bench.station", "seats": [{"offset": [-22, 0, 52]}, {"offset": [22, 0, 52]}], "use": "prop", "model": "models/props_trainstation/bench_indoor001a.mdl", "offset": [0, 19.2, 17]},
     {"id": "bucket", "use": "prop", "model": "models/props_junk/metalbucket01a.mdl", "offset": [0, 0, 8.3]},
     {"id": "ceiling.plaster.worn", "use": "panel", "material": "plaster/plasterceiling003a"},
+    {"id": "chair", "use": "prop", "model": "models/props_interiors/furniture_chair03a.mdl", "offset": [0, 20, 12], "seats": [{"offset": [0, 0, 42]}]},
     {"id": "clock.wall", "kind": "fixture", "entities": ["clock.wall.model"], "parts": [
       {"min": [-0.2, -0.4, 1.3], "max": [0.2, 5.4, 1.5], "material": "tools/toolsblack"},
       {"min": [-0.4, -0.25, 1.3], "max": [3.8, 0.25, 1.5], "material": "tools/toolsblack"}
     ]},
     {"id": "clock.wall.model", "use": "model", "model": "models/props_trainstation/trainstation_clock001.mdl", "offset": [0, 0, 0.6], "keyvalues": {"solid": "0", "modelscale": "0.25"}},
-    {"id": "couch", "use": "prop", "model": "models/props_interiors/furniture_couch01a.mdl", "offset": [0, 21.6, 22]},
+    {"id": "couch", "seats": [{"offset": [-20, 0, 62]}, {"offset": [20, 0, 62]}], "use": "prop", "model": "models/props_interiors/furniture_couch01a.mdl", "offset": [0, 21.6, 22]},
     {"id": "doll.hula", "use": "decor", "model": "models/props_lab/huladoll.mdl", "offset": [0, 0.3, 9], "keyvalues": {"_lightingheight": "3.2", "_noselfillum": "1"}},
     {"id": "drawers", "use": "prop", "model": "models/props_interiors/furniture_cabinetdrawer01a.mdl", "offset": [0, 29.3, 12]},
     {"id": "floor.tile", "use": "panel", "material": "tile/tilefloor011a"},
     {"id": "heater", "use": "prop", "model": "models/props_c17/furnitureradiator001a.mdl", "offset": [0, 18.5, 7]},
     {"id": "lamp.floor", "use": "lamp", "model": "models/props_interiors/furniture_lamp01a.mdl", "offset": [0, 33.6, 11]},
     {"id": "lamp.wall.cage.dim", "kind": "fixture", "entities": ["lamp.wall.cage.model"], "off": "models/props_c17/light_cagelight02_off.mdl", "light": {"color": [255, 150, 70], "brightness": 60, "fifty_percent": 70, "zero_percent": 220, "offset": [0, -6, 5]}},
+    {"id": "lounge.set", "kind": "fixture", "entities": ["lounge.couch", "lounge.chair.left", "lounge.chair.right"], "seats": [
+      {"offset": [-20, 0, 62]}, {"offset": [20, 0, 62]},
+      {"offset": [44, 0, 90], "yaw": -90}, {"offset": [-44, 0, 90], "yaw": 90}
+    ]},
+    {"id": "lounge.couch", "use": "model", "model": "models/props_interiors/furniture_couch01a.mdl", "offset": [0, 21.6, 22]},
+    {"id": "lounge.chair.left", "use": "model", "model": "models/props_interiors/furniture_chair03a.mdl", "offset": [-72, 20, 90], "yaw": 90},
+    {"id": "lounge.chair.right", "use": "model", "model": "models/props_interiors/furniture_chair03a.mdl", "offset": [72, 20, 90], "yaw": -90},
     {"id": "picture", "use": "decor", "model": "models/props_c17/frame002a.mdl", "offset": [0, 0, 1]},
     {"id": "shelf", "kind": "fixture", "entities": ["shelf.model", "shelf.radio"]},
     {"id": "shelf.model", "use": "model", "model": "models/props_interiors/furniture_shelf01a.mdl", "offset": [0, 43.6, 10]},

@@ -346,7 +346,7 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Ladders:** a built ladder is three climb nodes (foot, head, landing). `npc_fastzombie` climbs it with its own animations. People (`PEOPLE` in the plugin's `ladder_climb.rs`) climb it with the game's (owner, 2026-12-23): the climbing quarter of Alyx's `ladderwork_climb` (`models/alyx_animations.mdl`), looped, reversed to go down, put on their skeletons by bone name and leant in onto the rungs. In a game Barney, a male and a female citizen and a fast zombie sent by a `scripted_sequence` go up a built ladder, and Barney comes down it (`game-tests/ladder`, `game-tests/ladder-people`; the citizens were watched once from files not kept).
   - Limits: no mounting or dismounting animation, so the character changes pose at once at both ends; hands and feet are not fitted to the rungs; going down is the same motion backwards. Characters that are not people do not climb, except the fast zombie, whose hands stop short of the rungs. People created while the map runs (`npc_create`, `npc_maker`) do not climb: the capability is given at map load. A live change that does not load the map again gives a new ladder no climbers.
   - Not chosen: `ladderwork_descend` (slides more than it climbs) and `vortigaunt_anims.mdl`'s `ep2_climb_ladder` (another skeleton: 5 bones in common). Counter-Strike: Source's models have no climb sequences.
-- **Seen with:** `map_ext status` counts the added nodes and links and names the rooms no walking route reaches; on the station those are the attic (ladder only) and the sauna, whose cause was not looked into. `map_ext nav [radius]` lists the nodes around you and their links; there is no drawing of them.
+- **Seen with:** `map_ext status` counts the added nodes and links and names the rooms no walking route reaches; on the station that is the attic (ladder only). `map_ext nav [radius]` lists the nodes around you and their links; there is no drawing of them.
 - **Not done:** a reload links everything anew, not only what changed.
 - **Chosen:** links are made in the movement tick, a few at a time, not on the swap's worker, as they need the game's physics. On the station that is 47 ms spread over 179 ticks (0.26 ms mean, 0.88 ms worst); until then routes use what is linked so far. A route that neither starts nor ends near an added node uses the map's graph alone. Added links are tried with the human hull and offered to hulls no larger.
 - **Found on the way:** an NPC in added space was out of the visibility data's sight, as drawing was in item 20. Fixed for both.
@@ -354,6 +354,15 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Not tested:** other maps, many NPCs on a large added graph, and a saved game.
 
 - **Done when:** on the station, Barney follows the player from the round room through its doors, up the stairs and a ladder, out to the street and back; an NPC outside walks into the rooms; the map's own routes and scripted scenes behave as before; with no map file, routes and frame time are as now; a reload that moves a door or wall updates routes without loading the map.
+
+### 22. Furniture NPCs use (done 2026-12-23)
+
+- A fixture's `seats` are hints the game's actbusy uses; the spot is where a character stands
+  before sitting back, clear of the furniture by the human hull. `seat_name` and `seat_group`
+  name them per placement. Check: `game-tests/furniture`.
+- The station: a citizen presses the plasma TV on (`hl2rs_press`, the game's button gesture over
+  idle), watches from the couch, gets up and presses it off; others sit in the sauna and attic.
+- Not done: NPCs using wall switches, stoves or bathtubs; new hints and goals of a live load.
 
 ## Where map styles are going (owner's draft idea, 2026-12-22; nothing decided, no task yet)
 

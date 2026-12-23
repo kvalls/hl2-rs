@@ -84,6 +84,10 @@ pub fn furnish(room: &str, levels: &[Level], catalog: &Catalog, world: &mut Worl
         if goes_out {
             join(&mut world.entities[first..], placed, &name);
         }
+        let spot = |offset| frame.point(offset);
+        let group = format!("{room}_seats");
+        let own = (name.as_str(), group.as_str());
+        crate::seats::add(world, &fixture.seats, &placed.seats, own, (spot, frame.yaw));
         if let Some(switch) = &placed.switch {
             let entities = world.entities.len() - first;
             let point = Aabb {
@@ -344,6 +348,7 @@ mod tests {
             health: None,
             effects: Default::default(),
             switch: None,
+            seats: Default::default(),
             path: String::new(),
             look: Default::default(),
         };
@@ -376,6 +381,7 @@ mod tests {
             health: None,
             effects: Default::default(),
             switch: None,
+            seats: Default::default(),
             path: String::new(),
             look: Default::default(),
         };

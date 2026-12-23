@@ -357,6 +357,9 @@ pub struct Fixture {
     /// Boxes it is made of as brushes, in the same frame: a thermometer, a screen, benches.
     #[serde(default)]
     pub parts: Vec<FixturePart>,
+    /// Where characters sit on it (`seats`).
+    #[serde(default)]
+    pub seats: Vec<crate::seats::Seat>,
     #[serde(default)]
     pub light: Option<LampLight>,
     /// The circuit of the map file that switches its light, unless the placed one names another.

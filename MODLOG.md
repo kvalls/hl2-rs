@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-23 - Citizens sit on added furniture and switch the TV on and off
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: map fixtures may have `seats` (an `info_node_hint` and a walk point each); `chair` and
+  `lounge.set` are new; a `hl2rs_press` sequence for scripted button presses; the station's map
+  file has a TV routine and citizens in the sauna and attic. Core: walk links ignore what is
+  parented to a door, as they ignore the door.
+- Why: owner request. The sauna was unreached because the door's window pane stopped the link.
+- Tested how: plugin and `hl2-simulation` tests, clippy; a hidden game on `d1_trainstation_02`:
+  citizens sit on the couch, a lounge chair and the sauna bench and stand up again; the TV is
+  pressed on, watched and pressed off; with the first couch seat taken the viewer takes the other;
+  Use on a seated citizen changes nothing.
+- Still broken or not tested: a seated citizen under attack (**not tested**; actbusy.txt's
+  `interrupts` are not ported); no NPC uses the wall switches; live `map_ext load` of a running
+  game does not register new hints or goals; a citizen who hears combat stays alert and does not
+  sit until it wears off; other maps, saved games, Windows.
+
 ## 2026-12-23 - Vending machines dispense more than one can
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
@@ -9,8 +26,8 @@
   can) gave a single can; repeat spawns were unimplemented.
 - Tested how: `cargo test --locked -p hl2-simulation point_template`; packaged
   `d1_trainstation_02`, ten presses of `soda_machine_1`: four cans (the count is random, at
-  most six). Also watched: the ration dispenser's animation and package, and the food queue
-  advancing on `MoveQueueUp` (no change needed).
+  most six). Also watched: the ration dispenser's animation and package. The food queue does
+  not work (see retail-differences).
 - Still broken or not tested: sounds by ear, saved games, Windows. No retail-differences row
   matched either item.
 

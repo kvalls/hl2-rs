@@ -2,9 +2,10 @@
 //! borrowed for characters whose models do not include it. Only on a map with such ladders.
 
 use crate::links::CLIMBER;
+use crate::people::retargeted;
 use glam::Vec3;
 use modkit_core::World;
-use modkit_core::animation::{Bone, Clip, ClipLayer, Pose, Rig};
+use modkit_core::animation::{Clip, ClipLayer, Rig};
 use modkit_core::world_extension::{ModelClips, NavClimber};
 use std::collections::BTreeSet;
 
@@ -15,21 +16,6 @@ const SEQUENCE: &str = "ladderwork_climb";
 const CLIMBING: (f32, f32) = (0.25, 0.5);
 const UP: &str = "hl2rs_ladder_up";
 const DOWN: &str = "hl2rs_ladder_down";
-/// People, whose skeletons the animation is made for.
-const PEOPLE: [&str; 12] = [
-    "npc_alyx",
-    "npc_barney",
-    "npc_breen",
-    "npc_citizen",
-    "npc_combine_s",
-    "npc_eli",
-    "npc_fisherman",
-    "npc_gman",
-    "npc_kleiner",
-    "npc_metropolice",
-    "npc_monk",
-    "npc_mossman",
-];
 
 /// Gives the people among the map's characters the ladder animation, on a map with added
 /// ladders.
@@ -44,15 +30,12 @@ pub(crate) fn grant(world: &mut World, models: &dyn ModelClips) {
         world.warnings.push(line);
         return;
     };
-    let people: Vec<(usize, String)> = (world.model_instances.iter())
-        .filter_map(|i| Some((i.entity?, i.asset_key())))
-        .filter(|(e, _)| PEOPLE.contains(&world.entities[*e].class()))
-        .collect();
+    let people = crate::people::instances(world);
     for (entity, key) in people {
         let Some(rig) = world.rigs.get_mut(&key) else {
             continue;
         };
-        let Some(up) = retargeted(&clip, &source.bones, &rig.bones) else {
+        let Some(up) = retargeted(&clip, &source.bones, &rig.bones, Vec3::X * CLIMBER) else {
             continue;
         };
         let mut down = up.clone();
@@ -88,45 +71,6 @@ fn climbing(source: &Rig) -> Option<(Clip, f32)> {
             layer: ClipLayer::default(),
         };
         (looped, rise / seconds)
-    })
-}
-
-/// The clip on another skeleton: each bone turns as the source's of the same name does, and
-/// keeps its own length, so no body takes the source's proportions; the hips move as they do
-/// there. None for a body without the hips and hands of the source's.
-fn retargeted(clip: &Clip, from: &[Bone], to: &[Bone]) -> Option<Clip> {
-    let same = |name: &str| from.iter().position(|b| b.name.eq_ignore_ascii_case(name));
-    let places: Vec<Option<usize>> = to.iter().map(|b| same(&b.name)).collect();
-    let has = |part: &str| {
-        to.iter()
-            .zip(&places)
-            .any(|(b, place)| place.is_some() && b.name.ends_with(part))
-    };
-    if !["Bip01_Pelvis", "Bip01_L_Hand", "Bip01_R_Hand"]
-        .iter()
-        .all(|part| has(part))
-    {
-        return None;
-    }
-    let pose = |frame: &Vec<Pose>| {
-        let bones = to.iter().zip(&places);
-        bones
-            .map(|(bone, place)| match place.and_then(|p| frame.get(p)) {
-                Some(theirs) => Pose {
-                    position: match bone.name.ends_with("Bip01_Pelvis") {
-                        // A climber is routed `CLIMBER` out from the ladder; the body leans back in.
-                        true => theirs.position + Vec3::X * CLIMBER,
-                        false => bone.bind.position,
-                    },
-                    rotation: theirs.rotation,
-                },
-                None => bone.bind.clone(),
-            })
-            .collect()
-    };
-    Some(Clip {
-        frames: clip.frames.iter().map(pose).collect(),
-        ..clip.clone()
     })
 }
 

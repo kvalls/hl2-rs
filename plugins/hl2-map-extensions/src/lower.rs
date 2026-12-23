@@ -628,6 +628,10 @@ fn lower_fixtures<'a>(
                 effects,
                 switch,
                 look,
+                seats: crate::seats::Named {
+                    name: f.seat_name.clone(),
+                    group: f.seat_group.clone(),
+                },
                 path,
             })
         })

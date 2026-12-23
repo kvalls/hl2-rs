@@ -1,0 +1,15 @@
+# Citizens sit on the station's added furniture, one presses the TV on, and every room but the
+# ladder-only attic is reached on foot (read the status line and the pictures). Fresh game:
+# python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load d1_trainstation_02_ext.jsonc
+wait 24
+do map_ext status
+look -3440,-945,128,330,20
+shot sauna
+look -3400,-785,400,335,25
+shot attic
+look -3360,-776,132,200,15
+shot hall
+do ent_fire tv_press_start BeginSequence
+wait 1
+shot press

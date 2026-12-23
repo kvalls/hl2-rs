@@ -16,7 +16,35 @@
       "keys": { "targetname": "barney_bay", "additionalequipment": "weapon_smg1" } },
     // He follows the player.
     { "op": "add", "class": "ai_goal_follow", "origin": [-1040, -1296, 66],
-      "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } }
+      "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } },
+    // The TV evening in the hall: tv_viewer walks to the plasma TV, presses it on, sits on the couch
+    // for half a minute, gets up, walks back and presses it off; every 90 s again. Seats that are
+    // taken are passed over for another of the group; the timer starts the evening over.
+    { "op": "add", "class": "npc_citizen", "origin": [-3200, -848, 64], "angles": [0, 180, 0],
+      "keys": { "targetname": "tv_viewer", "hintgroup": "tv_seats" } },
+    { "op": "add", "class": "logic_timer", "origin": [-3200, -848, 120],
+      "keys": { "targetname": "tv_timer", "RefireTime": "90", "StartDisabled": "0",
+                "OnTimer": "tv_press_start,BeginSequence,,0,-1" } },
+    { "op": "add", "class": "logic_auto", "origin": [-3200, -848, 130],
+      "keys": { "OnMapSpawn": "tv_press_start,BeginSequence,,8,-1" } },
+    { "op": "add", "class": "scripted_sequence", "origin": [-3428, -800, 64], "angles": [0, 90, 0],
+      "keys": { "targetname": "tv_press_start", "m_iszEntity": "tv_viewer", "m_iszPlay": "hl2rs_press", "m_fMoveTo": "1",
+                "OnBeginSequence": "tv_on,Trigger,,0.6,-1",
+                "OnEndSequence": "tv_goal,ForceNPCToActBusy,tv_viewer tv_sofa_seat0 30,0.5,-1" } },
+    { "op": "add", "class": "ai_goal_actbusy", "origin": [-3200, -848, 140],
+      "keys": { "targetname": "tv_goal", "actor": "tv_viewer", "busysearchrange": "512", "StartActive": "0",
+                "OnNPCFinishedBusy": "tv_press_stop,BeginSequence,,1,-1" } },
+    { "op": "add", "class": "scripted_sequence", "origin": [-3428, -800, 64], "angles": [0, 90, 0],
+      "keys": { "targetname": "tv_press_stop", "m_iszEntity": "tv_viewer", "m_iszPlay": "hl2rs_press", "m_fMoveTo": "1",
+                "OnBeginSequence": "tv_off,Trigger,,0.6,-1",
+                "OnEndSequence": "tv_goal,Deactivate,,0,-1" } },
+    // Citizens who sit down by themselves wherever a seat of their group is free.
+    { "op": "add", "class": "npc_citizen", "origin": [-3400, -975, 64],
+      "keys": { "targetname": "sitter_sauna", "hintgroup": "sauna_seats" } },
+    { "op": "add", "class": "npc_citizen", "origin": [-3150, -820, 320],
+      "keys": { "targetname": "sitter_attic", "hintgroup": "attic_seats" } },
+    { "op": "add", "class": "ai_goal_actbusy", "origin": [-3200, -848, 150],
+      "keys": { "targetname": "sitters", "actor": "sitter_*", "busysearchrange": "400", "StartActive": "1" } }
   ],
   // Reflection strength of the map's own materials, per lowercase path. 0 turns reflections
   // off, 1 preserves authored strength, >1 boosts it. Positive values also enable nearby cubemap
@@ -187,7 +215,7 @@
               // Room walls list only doors to other rooms, once per door.
               "wall_min_y": {
                 "openings": [{ "opening": "door.sliding", "x": 88, "to": "bathroom" }],
-                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80, "circuit": "hall" }, { "fixture": "couch", "x": 290, "y": 0 }]
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80, "circuit": "hall" }, { "fixture": "couch", "x": 290, "y": 0, "seat_name": "tv_sofa", "seat_group": "tv_seats" }]
               },
               // By the front door: switches the hall lamp.
               "wall_max_x": { "fixtures": [{ "fixture": "switch.wall", "x": 45, "y": 60, "controls": ["hall"] }] },
@@ -228,7 +256,7 @@
                 { "fixture": "clock.wall", "x": 79, "y": 93 },
                 { "fixture": "thermometer", "x": 102, "y": 93 }
               ] },
-              "wall_min_y": { "fixtures": [{ "fixture": "bench.sauna", "x": 78, "y": 0 }] }
+              "wall_min_y": { "fixtures": [{ "fixture": "bench.sauna", "x": 78, "y": 0, "seat_group": "sauna_seats" }] }
             }
           ]
         },
@@ -268,7 +296,8 @@
               "room_id": "attic",
               "min": [-3424, -928],
               "max": [-3088, -768],
-              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "lounge.set", "x": 200, "y": 0, "seat_group": "attic_seats" }] }
             }
           ]
         }
@@ -590,6 +619,8 @@
     lamp.floor           for walls; "y" 0 stands it on the floor
     couch                for walls; "y" 0 stands it on the floor
     armchair             for walls; "y" 0 stands it on the floor
+    chair                for walls; "y" 0 stands it on the floor, facing into the room
+    lounge.set           for walls; "y" 0 stands it on the floor: a couch with a chair at each end
     shelf                for walls; "y" 0 stands it on the floor
     drawers              for walls; "y" 0 stands it on the floor, a radio on them
     tv                   for walls; "y" 0 stands it on the floor, on a low table
@@ -604,6 +635,9 @@
     switch.wall          for walls: a light switch; "y" 48 puts it at hand. Needs "controls"
     button.wall          for walls: a red button that switches for 20 seconds. Needs "controls"
       "x", "y"   the middle of the surface; give both or neither
+      "seat_name"  of furniture to sit on: its seats' hints are "<seat_name>_seat0", "_seat1" ...
+      "seat_group" of the same: the "hintgroup" of characters who sit there by themselves;
+                 "<building_id>_seats" without it
       "circuit"  none; of a lamp: the one of "circuits" (below) that switches it. Its light is then baked apart
                  and does not bounce. Without one a lamp stays on
                  A box of the fixture that glows, such as a screen, shows only while the circuit is on
