@@ -530,9 +530,11 @@ impl Gather<'_> {
         let mut cube = [Vec3::ZERO; 6];
         for ((axis, cube), layers) in CUBE_AXES.into_iter().zip(&mut cube).zip(&mut layers) {
             let normals = [axis; 4];
-            let lit = self.gather(&[point(axis)], &normals);
+            let points = [point(axis)];
+            let lit = self.gather(&points, &normals);
             let light = self.finish(&lit, &normals, plain);
             *layers = self.through(&lit, &normals, solved, &light);
+            layers.extend(self.switched(&points, &normals));
             *cube = light[0];
         }
         (cube, layers)

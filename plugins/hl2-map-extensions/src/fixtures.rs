@@ -262,16 +262,15 @@ pub(crate) fn set(entity: &mut Entity, key: &str, value: &str) {
     own.push((key.to_owned(), value.to_owned()));
 }
 
-/// Marks the entities of a lamp that goes out by its circuit and, if it breaks, by the lamp. The
-/// baked light of models has none of its light, so its `light_dynamic` lights them all, and no
-/// walls. What is switched has the circuit's name before its own: a building of another file may
+/// Marks the entities of a lamp that goes out by its circuit and, if it breaks, by the lamp. Its
+/// `light_dynamic` lights no walls, which have its light in layers, as baked models do: it is for
+/// the models without baked light. What is switched has the circuit's name before its own: a building of another file may
 /// have the same id.
 fn join(entities: &mut [Entity], placed: &RoomFixture, name: &str) {
     let circuit = placed.circuit.as_ref();
     let full = |name: &str| circuit.map_or(name.to_owned(), |circuit| format!("{circuit}.{name}"));
     for entity in entities {
         if entity.class() == "light_dynamic" {
-            entity.properties.retain(|(k, _)| k != "_baked");
             set(entity, "spawnflags", "1");
         }
         if let Some(own) = entity

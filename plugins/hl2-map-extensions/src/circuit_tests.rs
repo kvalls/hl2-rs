@@ -52,7 +52,8 @@ fn a_circuit_switches_every_part_of_its_lamps() {
         let starts = |shown: bool| Some(if shown { "0" } else { "1" });
         assert_eq!(part("_light").get("style"), Some("64"));
         assert_eq!(part("_light").get("spawnflags"), starts(on));
-        assert_eq!(part("_dynamic").get("_baked"), None);
+        // Baked models have its light in their cubes; the `light_dynamic` is for the others.
+        assert_eq!(part("_dynamic").get("_baked"), Some("1"));
         assert_eq!(part("_lit").get("StartDisabled"), starts(on));
         assert_eq!(part("_unlit").get("StartDisabled"), starts(!on));
         let model = part("_unlit").get("model").unwrap();
@@ -90,9 +91,12 @@ fn with_its_circuit_off_a_room_is_lit_as_one_without_the_lamp() {
     let table = |world: &World| {
         let mut props = world.entities.iter();
         let id = props.position(|e| e.get("targetname").is_some_and(|n| n.contains("table")));
-        format!("{:?}", world.model_ambient[&id.unwrap()].cube)
+        world.model_ambient[&id.unwrap()].clone()
     };
-    assert_eq!(table(&dark), table(&world));
+    assert_eq!(table(&dark).cube, table(&world).cube);
+    // The switched lamp's light on a prop is a layer of its own, in the circuit's style.
+    let layers = table(&world).styles;
+    assert_eq!(layers.iter().map(|l| l.0).collect::<Vec<_>>(), [64]);
     assert!(circuits::status(&dark).is_none());
     let status = circuits::status(&world).unwrap();
     assert!(
@@ -457,7 +461,10 @@ fn the_number_of_its_layer_does_not_make_a_lamp_another() {
 fn a_lamp_with_no_health_needs_no_model() {
     let catalog = crate::Catalog::parse(crate::DESCRIPTORS).unwrap();
     let tv = catalog.fixture("tv.plasma").unwrap();
-    assert!(tv.check_lamp((None, None, Some(0)), &catalog).is_ok());
+    assert!(
+        tv.check_lamp((Some(&"1".to_owned()), None, Some(0)), &catalog)
+            .is_ok()
+    );
     assert!(tv.check_lamp((None, None, Some(5)), &catalog).is_err());
 }
 

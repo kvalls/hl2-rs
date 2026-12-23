@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23: props follow lamps that switch or move
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6.
+- Changed: a fixed prop's baked cube now has the light of each circuit's lamps as layers in the circuit's style, shadowed as on walls. The `light_dynamic` of a circuit's or breakable lamp keeps `_baked`, so it lights only models without baked light. Fixed a test of the previous change that did not compile (`a_lamp_with_no_health_needs_no_model`).
+- Why: the cubes held none of that light and the `light_dynamic`s gave it instead, with no walls: props stayed bright in a dark room (other rooms' lamps) and hardly changed when a lamp was changed or moved.
+- Tested how: map extension tests (274 passed) and Clippy; the station in a hidden game with the bathroom lamp as a ceiling dome and, after a live load, as a wall cage, on and off. Mean grey of the washing machine, on: 128 and 69 (before: 70 and 63); off: 24 and 25 (before: 50).
+- Result: the bathtub and washing machine darken with the lamp off and follow its kind and place.
+- Still broken or not tested: the map's own static props, characters and moving things still get `light_dynamic` through walls. A lamp of the `edits` file does not light the props of the map file. The owned-file test `owned_square_stairs_reach_the_landing` fails, with and without this change. Full validation, replays and Windows not tested.
+
 ## 2026-12-23 — A screen goes dark with its circuit
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.
