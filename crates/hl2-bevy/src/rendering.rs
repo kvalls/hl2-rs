@@ -749,9 +749,8 @@ fn spawn_model_batch(
         MeshMaterial3d(material),
         ctx.transform,
         SourceEntity(ctx.id),
-        crate::visibility::PvsDraw::default(),
-        DrawTriangles(triangles),
     ));
+    insert_space(&mut draw, ctx, triangles);
     if ctx.fx_entry.is_some() {
         draw.insert(render_fx::RenderFxDraw {
             entity: ctx.id,
@@ -779,6 +778,19 @@ fn spawn_model_batch(
             ));
         }
         animation.insert_into(&mut draw);
+    }
+}
+
+/// A model of the 3D skybox is drawn with it; others are culled by the map's visibility.
+fn insert_space(draw: &mut EntityCommands, ctx: &ModelBatchBuild<'_>, triangles: usize) {
+    if ctx.world.background_entities.contains(&ctx.id) {
+        let layer = bevy::camera::visibility::RenderLayers::layer(4);
+        draw.insert((layer, crate::sky::SkyDraw));
+    } else {
+        draw.insert((
+            crate::visibility::PvsDraw::default(),
+            DrawTriangles(triangles),
+        ));
     }
 }
 

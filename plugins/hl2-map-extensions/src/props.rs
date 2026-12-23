@@ -1,6 +1,7 @@
 //! The map's own static props: taken out by a map file, and listed for writing one.
 
 use crate::format::{MapExtension, StaticProp};
+use crate::miniature::{Miniature, Space};
 use glam::Vec3;
 use modkit_core::{ModelInstance, World};
 
@@ -38,10 +39,7 @@ pub(crate) fn remove(file: &MapExtension, world: &mut World) -> (usize, Vec<Stri
         }
     }
     for (n, prop) in file.remove_static_props.iter().enumerate() {
-        let found = placed(world)
-            .filter(|(i, p)| !world.removed_static_props.contains(i) && is(prop, p))
-            .map(|(i, _)| i)
-            .next();
+        let found = find(world, prop);
         match found {
             Some(index) => {
                 world.removed_static_props.insert(index);
@@ -66,13 +64,11 @@ pub(crate) fn dress(file: &MapExtension, world: &mut World) -> (usize, Vec<Strin
     let mut dressed = 0;
     for (n, prop) in file.look_static_props.iter().enumerate() {
         let id = StaticProp {
+            space: prop.space,
             model: prop.model.clone(),
             origin: prop.origin,
         };
-        let found = placed(world)
-            .filter(|(i, p)| !world.removed_static_props.contains(i) && is(&id, p))
-            .map(|(i, _)| i)
-            .next();
+        let found = find(world, &id);
         let Some(index) = found else {
             problems.push(format!(
                 "map_ext: {} look_static_props {}: no {} at {:?}",
@@ -91,16 +87,36 @@ pub(crate) fn dress(file: &MapExtension, world: &mut World) -> (usize, Vec<Strin
     (dressed, problems)
 }
 
-fn is(prop: &StaticProp, instance: &ModelInstance) -> bool {
-    instance.model.eq_ignore_ascii_case(&prop.model)
-        && instance.origin.distance(Vec3::from(prop.origin)) <= NEAR
+/// The place of the static prop a file names and has not taken out: in the skybox by where it
+/// appears from the map.
+fn find(world: &World, prop: &StaticProp) -> Option<usize> {
+    let sky = prop.space == Space::Sky;
+    let camera = Miniature::of(world);
+    let (at, near) = match (sky, camera) {
+        (false, _) => (Vec3::from(prop.origin), NEAR),
+        (true, Some(c)) => (c.placed(Vec3::from(prop.origin)), NEAR / c.scale()),
+        (true, None) => return None,
+    };
+    let mut there = placed(world).filter(|(i, p)| {
+        !world.removed_static_props.contains(i)
+            && p.background == sky
+            && p.model.eq_ignore_ascii_case(&prop.model)
+            && p.origin.distance(at) <= near
+    });
+    there.next().map(|(i, _)| i)
 }
 
 #[cfg(any(test, feature = "bevy"))]
 /// The static props within `radius` of `from`, nearest first, as a map file names them.
 pub(crate) fn near(world: &World, from: Vec3, radius: f32) -> Vec<String> {
+    // One of the skybox is where it appears from the map.
+    let camera = Miniature::of(world);
+    let seen = |p: &ModelInstance| match camera.filter(|_| p.background) {
+        Some(c) => (c.seen(p.origin), r#""in": "sky", "#),
+        None => (p.origin, ""),
+    };
     let mut found: Vec<(f32, &ModelInstance)> = placed(world)
-        .map(|(_, p)| (p.origin.distance(from), p))
+        .map(|(_, p)| (seen(p).0.distance(from), p))
         .filter(|(d, _)| *d <= radius)
         .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -114,9 +130,10 @@ pub(crate) fn near(world: &World, from: Vec3, radius: f32) -> Vec<String> {
         }
     )];
     lines.extend(found.iter().take(LISTED).map(|(d, p)| {
-        let [x, y, z] = p.origin.to_array();
+        let (origin, space) = seen(p);
+        let [x, y, z] = origin.to_array();
         format!(
-            r#"{{ "model": "{}", "origin": [{x}, {y}, {z}] }}  ({d:.0} units away)"#,
+            r#"{{ {space}"model": "{}", "origin": [{x}, {y}, {z}] }}  ({d:.0} units away)"#,
             p.model
         )
     }));

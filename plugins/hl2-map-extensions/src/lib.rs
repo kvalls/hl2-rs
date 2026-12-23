@@ -51,6 +51,7 @@ mod lower;
 mod lower_tests;
 #[cfg(any(test, feature = "bevy"))]
 mod measure;
+mod miniature;
 #[cfg(test)]
 mod opening_tests;
 mod outdoors;
@@ -59,6 +60,7 @@ mod outdoors_tests;
 mod overlays;
 mod partitions;
 mod placed;
+mod placing;
 mod plan;
 mod profile;
 mod props;
@@ -498,13 +500,16 @@ impl Library {
                 world.reflections.insert(key.clone(), *value);
                 applied.edits += 1;
             }
-            let relights =
-                !file.buildings.is_empty() || file.brushes.iter().any(|edit| edit.relights(world));
+            let relights = !file.buildings.is_empty()
+                || !file.models.is_empty()
+                || !file.brushes.sky.is_empty()
+                || file.brushes.iter().any(|edit| edit.relights(world));
             let before = bake::Before::new(world, relights);
             let (edits, uncut, leaves) =
                 compose::apply(file, file.local.as_deref().unwrap_or(&self.catalog), world);
             applied.edits += edits;
             applied.problems.extend(uncut);
+            applied.edit_sky(file, world);
             let clashes = circuits::wire(&file.circuits, world, before.entities());
             applied.problems.extend(clashes);
             let unguarded = breaks::guard(world, before.entities(), models);
@@ -533,7 +538,7 @@ impl Library {
             applied.styled = (0..world.brushes.len()).filter(other).collect();
             // A side may show the same material otherwise.
             let added = self.added().filter(|(file, _)| file.is_for(game, map));
-            let named = added.flat_map(|(file, _)| &file.brushes);
+            let named = added.flat_map(|(file, _)| file.brushes.iter());
             let named =
                 named.filter_map(|edit| hl2_map_edit::edit::named(world, edit.brush()?).ok());
             applied.styled.extend(named);
@@ -549,6 +554,30 @@ impl Library {
 }
 
 impl Applied {
+    /// Makes a file's brush edits of the 3D skybox, on its copy as seen from the map.
+    fn edit_sky(&mut self, file: &MapExtension, world: &mut World) {
+        if file.brushes.sky.is_empty() {
+            return;
+        }
+        let failed = |i: usize, e: &str| {
+            let file = file.stem();
+            format!("map_ext: {file} skybox brush edit {}: {e}", i + 1)
+        };
+        let found = miniature::within(world, |sky| {
+            let mut sides = overlays::Sides::default();
+            for (i, edit) in file.brushes.sky.iter().enumerate() {
+                match sides.edit(sky, edit) {
+                    Ok(n) => self.edits += n,
+                    Err(e) => self.problems.push(failed(i, &e)),
+                }
+            }
+            sides
+        });
+        if !found {
+            self.problems.push(failed(0, miniature::NO_SKY));
+        }
+    }
+
     /// Makes a file's brush edits. One that fails is reported and skipped.
     fn edit_brushes(&mut self, file: &MapExtension, world: &mut World) -> overlays::Sides {
         let mut sides = overlays::Sides::default();

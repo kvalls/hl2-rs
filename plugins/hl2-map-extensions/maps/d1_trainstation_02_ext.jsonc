@@ -614,6 +614,14 @@
     with thickness 1, made for frames:
       trim.wood            trim.metal     trim.painted          trim.station
 
+  THE 3D SKYBOX
+    "in": "sky"     on a building, a "brushes" entry, a model or a static prop entry puts it in the map's 3D
+                    skybox, or takes it from there. Coordinates and sizes are those seen from the map; the
+                    plugin makes them smaller by the scale of the map's sky_camera. Nothing there is solid,
+                    moves or can be used: doors stay shut, panes are one face that cannot break, lamps stay
+                    lit. It has the light and fog of the skybox. A map without one is an error.
+                    "brush_* look" and "@look" act on the skybox when the crosshair is on the sky
+
   BUILDING
     "building_id"   required
     "kit"           required; room.basic is the only one: walls wall.plaster, floor floor.wood,
@@ -657,6 +665,8 @@
                             switched. A name is made of a-z, 0-9, "_", "-" and ".", and is used once in a map
     "remove_static_props"   { "model": required, "origin": required }; "map_ext props" lists those around you
     "look_static_props"     { "model": required, "origin": required, "look": required }: static props shown otherwise
+    "models"                models standing by themselves: { "model": required, "origin": required, "angles": [0, 0, 0],
+                            "skin": 0, "scale": 1, "look": none, "in": "map" }. In the map solid where it has a shape
     "brushes"               changes to the map's own brushes, in order; "brush" is [min, max] of an existing one
       { "op": "add", "min": required, "max": required, "material": required, "sides": none or { "+z": "a/material" }, "texture": T }
       { "op": "remove", "brush": required }
@@ -685,6 +695,6 @@
       "style"               required; its name
       "materials", "reflections", "skybox", "sun", "fog"
                             as above; only what differs, and null takes a key back to the installed map
-      "buildings", "descriptors", "circuits", "brushes", "remove_static_props", "look_static_props"
+      "buildings", "descriptors", "circuits", "brushes", "models", "remove_static_props", "look_static_props"
                             as in the file: added after its own, and gone with the style
 */

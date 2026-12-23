@@ -40,9 +40,13 @@ impl Live {
             direction: context.simulation.forward(),
             grid: self.grid,
         };
+        let map = game.world.name.clone();
+        let looks = words.iter().any(|w| matches!(w.as_str(), "look" | "@look"));
+        if let Some(sky) = looks.then(|| skyward(&game.world, view)).flatten() {
+            return self.brush_sky(&map, &command, (&sky, view));
+        }
         let outcome = hl2_map_edit::command::resolve(&command, &game.world, view)
             .map_err(|e| format!("brush: {e}"))?;
-        let map = game.world.name.clone();
         match outcome {
             Outcome::Spawn(spec) => {
                 self.check_entity_material(Some(&spec.material))?;
@@ -83,6 +87,26 @@ impl Live {
                     None => self.extensions.brush_edit(&map, &edit).map(Done::Edited),
                 }
             }
+        }
+    }
+
+    /// Runs a command aimed at the 3D skybox, on its copy as seen from the map.
+    fn brush_sky(
+        &mut self,
+        map: &str,
+        command: &hl2_map_edit::command::Command,
+        (sky, view): (&World, View),
+    ) -> Result<Done, String> {
+        const HERE: &str = "brush: in the 3D skybox, coordinates as seen from the map";
+        let outcome = hl2_map_edit::command::resolve(command, sky, view)
+            .map_err(|e| format!("brush: in the 3D skybox: {e}"))?;
+        match outcome {
+            Outcome::Report(lines) => Ok(Done::Report([vec![HERE.to_owned()], lines].concat())),
+            Outcome::Edit(edit) => {
+                self.check_materials(&edit)?;
+                self.extensions.brush_edit_sky(map, &edit).map(Done::Edited)
+            }
+            _ => Err("brush: nothing in the 3D skybox can be moved or spawned".into()),
         }
     }
 
@@ -146,6 +170,21 @@ impl Live {
         }
         lines
     }
+}
+
+/// The copy of the 3D skybox, when the crosshair is on the sky and so on what is seen there.
+fn skyward(world: &World, view: View) -> Option<World> {
+    let ray = (view.origin, view.direction);
+    let range = hl2_map_edit::command::LOOK_RANGE;
+    let hit = hl2_map_edit::brush::hit(world, ray, range, hl2_map_edit::brush::VISIBLE);
+    let on_sky = hit.is_none_or(|hit| {
+        let sides = world.brush_side_materials.get(hit.brush);
+        sides.is_some_and(|m| m.iter().any(|m| hl2_map_edit::sky::is_sky(m)))
+    });
+    on_sky
+        .then(|| crate::miniature::copy(world))
+        .flatten()
+        .map(|c| c.world)
 }
 
 /// Refuses a material that a style cannot name.

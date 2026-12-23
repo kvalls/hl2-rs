@@ -41,7 +41,7 @@ One owner each, so that no two tasks solve the same thing:
 | 15 | Map styles and `map_ext reload [style]` | 16, 17 | M | open: all but sunlight |
 | 16 | The sky of a map file: 2D sky, sun disc, fog | none | M | done |
 | 17 | Sunlight of a map file: the whole map relit | 8, 16 | XL | open |
-| 18 | Building in the 3D skybox | none | L | open |
+| 18 | Building in the 3D skybox | none | L | done (2026-12-23) |
 | 19 | `prompt`: an agent carries out one request with console commands | none | L | open |
 | 20 | Light that follows doors | 8 | L | open for characters and loose props |
 
@@ -242,6 +242,9 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **Done when:** the installed values give the installed picture; a low sun throws long shadows in the right direction, indoors through windows too; a character is lit like the wall beside them; brush edits made in that style match it; going back to `default` restores the installed light exactly; with `sunset` and `night` baked, going back and forth bakes nothing; changing the sun of `night` twice bakes only `night` and leaves one file for it, and removing `night` deletes only its file; changing only the 2D sky bakes nothing; time, memory and cache size are recorded.
 
 ### 18. Building in the 3D skybox
+
+- **Done (2026-12-23):** `"in": "sky"` on buildings, brush edits, static prop entries and the new `models` list; `brush_* look` acts on the skybox (DESIGN.md "Building in the 3D skybox").
+- **Limits:** a brush command given by six numbers means the map; circuit lamps there stay lit; panes and leaves lose entity render keys (tint and opacity of a look written into the material stay).
 
 - **Do:** Buildings, brush edits, fixtures and models in the 3D skybox with the same keys as in the map: `"in": "sky"` on a building, a `brushes` entry or a model. Coordinates and sizes are those seen from the map; the plugin makes them smaller by the scale of the map's `sky_camera` (16 on the station) and puts them there. `remove_static_props` takes props of the skybox out. It works in map files and in styles.
 - **How:** What is built there is marked as background in faces, overlays, models and entities. Today everything the plugin makes is marked as map, and carving and the overlays skip the skybox (`ext/angled.rs`, `ext/overlays.rs`). A swap clears the list of background entities for what it adds (`read_models`, `host/world_swap/build.rs`). Thickness, texture repeat and lamp reach shrink with it.

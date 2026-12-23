@@ -65,6 +65,8 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | a material all over the map, how strongly materials reflect | `materials`, `reflections` beside `buildings` |
 | the sky, sun disc and fog | `skybox`, `sun`, `fog` beside `buildings` or in a style; `--do "map_ext style"` prints the map's as keys to start from. No new light |
 | another look of the map | `"styles": [{ "style": "night", "skybox": "...", "materials": {} }]` beside `buildings`; it may add buildings too; check it with `--style night` |
+| something far off, past the level: a tower, a skyline | `"in": "sky"` on a building, a `brushes` entry, a `models` entry or a static prop, in coordinates as seen from the map; nothing there moves or is solid |
+| a model standing by itself | `models` beside `buildings`: `{ "model", "origin", "angles", "scale" }` |
 | a tree, bench or post of the map | `remove_static_props`; `--do "map_ext props 200"` beside it lists them ready to paste |
 | a chair, door or lamp model painted or glowing | `"look": { "tint": [200, 80, 60] }` where it is placed, or in its entity, prop or fixture descriptor (a door's is `door.wood`, not the opening `door.plain`); also `opacity`, `gloss`, `glow` |
 | a tree or bench of the map recoloured | `look_static_props`: `{ "model", "origin", "look" }`; find them with `map_ext props` |

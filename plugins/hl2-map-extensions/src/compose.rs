@@ -5,6 +5,7 @@ use crate::building::FacadeCut;
 use crate::format::{MapExtension, Panel};
 use crate::geometry::{Aabb, Facing, Rect, triangle_in_rect, triangle_minus_rect};
 use crate::leaf::Leaf;
+use crate::miniature::{NO_SKY, Space};
 use crate::plan::{Building, Facade, InteriorDoor, PlacedOpening};
 use crate::wall::sides::Hole;
 use glam::Vec3;
@@ -38,11 +39,42 @@ pub(crate) fn apply(
     problems.extend(missing);
     let mut cut = Vec::new();
     let mut leaves = Vec::new();
+    let mut edits = build(ext, catalog, Space::Map, (world, &mut leaves), &mut cut);
+    edits += crate::placing::models(&ext.models, Space::Map, world);
+    let skyward = |b: &crate::layout::Building| b.space == Space::Sky;
+    if ext.buildings.iter().any(skyward) || ext.models.iter().any(|m| m.space == Space::Sky) {
+        let found = crate::miniature::within(world, |sky| {
+            // The leaves of its doors never move, and are not lit as if they did.
+            edits += build(ext, catalog, Space::Sky, (sky, &mut Vec::new()), &mut cut);
+            edits += crate::placing::models(&ext.models, Space::Sky, sky);
+            Default::default()
+        });
+        if !found {
+            let buildings = ext.buildings.iter().filter(|b| skyward(b));
+            cut.extend(buildings.map(|b| format!("{}: {NO_SKY}", b.id)));
+            let models = ext.models.iter().filter(|m| m.space == Space::Sky);
+            cut.extend(models.map(|m| format!("{}: {NO_SKY}", m.model)));
+        }
+    }
+    let file = ext.stem();
+    problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
+    (removed + dressed + edits, problems, leaves)
+}
+
+/// Builds the file's buildings of one space.
+fn build(
+    ext: &MapExtension,
+    catalog: &Catalog,
+    space: Space,
+    (world, leaves): (&mut World, &mut Vec<Leaf>),
+    cut: &mut Vec<String>,
+) -> usize {
     let first = world.brushes.len();
     let all = &ext.buildings;
     let edits = (0..all.len())
+        .filter(|&n| all[n].space == space)
         .filter_map(|n| Some((crate::lower::building(all, n, catalog).ok()?, all[n].pose)))
-        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut leaves), &mut cut, pose))
+        .map(|(b, pose)| apply_building(&b, catalog, (world, &mut *leaves), cut, pose))
         .sum::<usize>();
     // What is built around them takes every wall for a solid one.
     for (brush, sides) in
@@ -50,9 +82,7 @@ pub(crate) fn apply(
     {
         brush.contents = hl2_map_edit::brush::contents(brush.contents, sides);
     }
-    let file = ext.stem();
-    problems.extend(cut.iter().map(|p| format!("map_ext: {file} {p}")));
-    (removed + dressed + edits, problems, leaves)
+    edits
 }
 
 /// Cuts a building's facades, then builds its storeys of rooms behind them.

@@ -235,7 +235,9 @@ impl Gameplay {
         let own = own.map(|id| extended.returned.remove(&id).unwrap_or(id));
         let gone: Vec<usize> = gone.chain(own).collect();
         for &id in &gone {
-            Arc::make_mut(&mut self.world).model_ambient.remove(&id);
+            let world = Arc::make_mut(&mut self.world);
+            world.model_ambient.remove(&id);
+            world.background_entities.retain(|&sky| sky != id);
             self.scene.remove_now(id);
             physics.remove_brush_entity(id);
             let state = &self.scene.states[id];
@@ -313,6 +315,9 @@ impl Gameplay {
                 id
             }
         };
+        if added.background {
+            Arc::make_mut(&mut self.world).background_entities.push(id);
+        }
         if let Some(cube) = added.ambient {
             let world = Arc::make_mut(&mut self.world);
             world.model_ambient.insert(id, cube);

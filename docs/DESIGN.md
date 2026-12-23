@@ -4770,3 +4770,15 @@ Deferred as slice 1: smoke trail particle visuals and the `SmokeTrail` key, fly-
 re-emit, `damagefilter` hand-off and full NPC sensing.
 Verification: synthetic tests (strength-0 straight flight, envelope
 steering into the target); packaged check **not tested**.
+
+## Building in the 3D skybox (2026-12-23)
+
+A file gives what it places in the skybox as seen from the map. `miniature.rs` copies the
+skybox at `sky_camera` scale (background faces, the brushes within their reach, background
+overlays), runs the ordinary builders and brush edits on the copy, and writes back only what
+changed, scaled down and marked background. Texture repeat and thickness shrink with it; the
+light is baked afterwards in the real world, so luxels are those of the skybox. Brush entities
+become faces where they stood, models become unsolid `prop_dynamic`s at `modelscale / scale`,
+lamp reach is divided by the scale, and other entities are dropped. What is added is listed in
+`World::opened`, so the map's visibility data does not cull it. `brush_* look` and `@look` run
+against the copy when the crosshair is on the sky.

@@ -134,6 +134,14 @@ impl Version {
         // Wound back: `Gameplay::insert_brush_entity` takes a model as decoded.
         crate::assets::render_winding(models.values_mut().flat_map(|m| &mut m.surfaces));
         let entities = world.entities.split_off(base.entities);
+        let mut sky = std::mem::take(&mut world.background_entities);
+        let added: BTreeSet<usize> = sky
+            .iter()
+            .copied()
+            .filter(|&i| i >= base.entities)
+            .collect();
+        sky.retain(|i| !added.contains(i));
+        world.background_entities = sky;
         let entities = entities.into_iter().enumerate().map(|(i, entity)| {
             let model = entity.get("model").and_then(|m| m.strip_prefix('*'));
             let model = model.and_then(|id| id.parse::<usize>().ok());
@@ -141,6 +149,7 @@ impl Version {
                 ambient: world.model_ambient.remove(&(base.entities + i)),
                 brush: model.and_then(|id| models.remove(&id)),
                 instance: None,
+                background: added.contains(&(base.entities + i)),
                 entity,
             }
         });
@@ -180,7 +189,9 @@ impl Version {
             (other.contains(i) || relooked.contains(i)) && !self.removed_props.contains(i)
         };
         world.removed_static_props = props.filter(|i| !shown(i)).collect();
-        world.background_entities.clear();
+        let sky = fresh.iter().enumerate();
+        let sky = sky.filter(|(_, i)| self.entities[**i].background);
+        world.background_entities = sky.map(|(n, _)| n).collect();
         world.entities = fresh
             .iter()
             .map(|&i| self.entities[i].entity.clone())
@@ -334,6 +345,7 @@ fn own_brush_entity(world: &World, id: usize) -> Result<Added> {
         ambient: world.model_ambient.get(&id).cloned(),
         brush,
         instance: None,
+        background: world.background_entities.contains(&id),
         entity,
     };
     if added.brush.is_none() || !live_class(&added) {

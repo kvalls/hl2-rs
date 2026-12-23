@@ -19,6 +19,9 @@ pub struct Building {
     #[serde(rename = "building_id")]
     pub id: String,
     pub kit: String,
+    /// The map, or its 3D skybox with everything still.
+    #[serde(default, rename = "in")]
+    pub(crate) space: crate::miniature::Space,
     /// Map x, y and yaw of the building's local coordinate system.
     #[serde(default)]
     pub pose: Option<[f32; 3]>,

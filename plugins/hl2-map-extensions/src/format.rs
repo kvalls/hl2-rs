@@ -528,7 +528,10 @@ pub struct MapExtension {
     pub buildings: Vec<crate::layout::Building>,
     /// Brush edits, applied in order after this file's buildings.
     #[serde(default)]
-    pub brushes: Vec<hl2_map_edit::edit::Edit>,
+    pub brushes: crate::placing::Brushes,
+    /// Models standing by themselves.
+    #[serde(default)]
+    pub models: Vec<crate::placing::Model>,
     /// Static props of the map taken out (`map_ext props` lists those nearby).
     #[serde(default)]
     pub remove_static_props: Vec<StaticProp>,
@@ -582,6 +585,8 @@ fn lit() -> bool {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaticProp {
+    #[serde(default, rename = "in")]
+    pub(crate) space: crate::miniature::Space,
     pub model: String,
     pub origin: [f32; 3],
 }
@@ -590,6 +595,8 @@ pub struct StaticProp {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LookedProp {
+    #[serde(default, rename = "in")]
+    pub(crate) space: crate::miniature::Space,
     pub model: String,
     pub origin: [f32; 3],
     pub look: crate::looks::ModelLook,
@@ -616,7 +623,8 @@ impl MapExtension {
             descriptors: Vec::new(),
             local: None,
             buildings: Vec::new(),
-            brushes: Vec::new(),
+            brushes: Default::default(),
+            models: Vec::new(),
             remove_static_props: Vec::new(),
             look_static_props: Vec::new(),
             remove_brush_doors: Vec::new(),
@@ -634,7 +642,7 @@ impl MapExtension {
     /// Refuses malformed brush edits, placed brushes outside the `edits` file, ones that cannot
     /// be built, ids that do not name one record and malformed reflections.
     pub fn check_edits(&self) -> Result<(), String> {
-        for (i, edit) in self.brushes.iter().enumerate() {
+        for (i, edit) in self.brushes.iter().chain(&self.brushes.sky).enumerate() {
             hl2_map_edit::edit::check(edit)
                 .map_err(|e| format!("{} brush edit {}: {e}", self.stem(), i + 1))?;
         }

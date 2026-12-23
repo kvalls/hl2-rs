@@ -7,6 +7,7 @@
 
 use crate::format::{EDITS, MapExtension};
 use crate::live::{DEFAULT_FOLDER, State};
+use crate::placing::Brushes;
 use crate::{Library, MapExtensions};
 use hl2_map_edit::baked::Lit;
 use hl2_map_edit::edit::Edit;
@@ -37,6 +38,15 @@ impl MapExtensions {
     /// Appends `edit` to the `edits` file of `map`, the gameplay map the last load extended.
     pub fn brush_edit(&self, map: &str, edit: &Edit) -> Result<String, String> {
         self.record(map, edit, false)
+    }
+
+    /// `brush_edit` for an edit of the 3D skybox, given as seen from the map.
+    pub fn brush_edit_sky(&self, map: &str, edit: &Edit) -> Result<String, String> {
+        hl2_map_edit::edit::check(edit).map_err(|e| format!("brush: {e}"))?;
+        let add = |doc: &mut Doc| doc.brushes.sky.push(edit.clone());
+        let (name, ()) = self.change(map, false, add)?;
+        let edit = serde_json::to_string(edit).unwrap_or_default();
+        Ok(format!("brush: {name} edit of the 3D skybox {edit}"))
     }
 
     /// `brush_edit` for an edit already made to the live map: the file is written now, as no
@@ -270,7 +280,7 @@ impl State {
 /// An `edits` file taken apart: its placed brushes, its edits and its other fields.
 struct Doc {
     rest: serde_json::Map<String, serde_json::Value>,
-    brushes: Vec<Edit>,
+    brushes: Brushes,
     placed: Vec<Placed>,
 }
 
@@ -337,8 +347,7 @@ impl Doc {
             let value = serde_json::to_string(value).map_err(show)?;
             fields.push(format!("  {}: {value}", serde_json::Value::from(&**key)));
         }
-        let edits = self.brushes.iter().map(serde_json::to_string);
-        let edits = edits.collect::<Result<Vec<_>, _>>().map_err(show)?;
+        let edits = self.brushes.lines().map_err(show)?;
         let placed = self.placed.iter().map(serde_json::to_string);
         let placed = placed.collect::<Result<Vec<_>, _>>().map_err(show)?;
         for (key, lines) in [("brushes", edits), ("placed", placed)] {

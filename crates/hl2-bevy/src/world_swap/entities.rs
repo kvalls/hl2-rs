@@ -30,6 +30,8 @@ const LIVE: &[&str] = &[
 #[derive(Clone, Debug)]
 pub(crate) struct Added {
     pub(crate) entity: Entity,
+    /// Whether it is of the 3D skybox.
+    pub(crate) background: bool,
     /// Its brush model, wound as a decoded map's.
     pub(crate) brush: Option<BrushModel>,
     pub(crate) instance: Option<ModelInstance>,
@@ -45,7 +47,7 @@ impl Added {
             .filter(|(k, v)| !(k.eq_ignore_ascii_case("model") && v.starts_with('*')))
             .collect();
         let brush = self.brush.as_ref().map(|b| (&b.surfaces, &b.brushes));
-        format!("{own:?}{brush:?}{:?}", self.ambient)
+        format!("{own:?}{brush:?}{:?}{}", self.ambient, self.background)
     }
 }
 
@@ -115,6 +117,7 @@ mod tests {
         let own = pairs.iter().map(|&(k, v)| (k.into(), v.into()));
         let (mins, maxs) = (glam::Vec3::ZERO, glam::Vec3::splat(size));
         Added {
+            background: false,
             entity: Entity {
                 properties: own.collect(),
             },

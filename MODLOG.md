@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-23 — Building in the 3D skybox
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — Map extension task 18: `"in": "sky"` and a `models` list. Core: a
+  swap keeps added entities of the skybox as background, and a model added in
+  play there is drawn with the skybox (it was drawn as part of the map).
+- Why — Owner request.
+- Tested how — macOS, Apple M1 Pro. Unit tests of `hl2-map-extensions` and
+  `hl2-bevy`, strict Clippy, fmt, the architecture check. Hidden game on
+  d1_trainstation_02: a tower, a box and a barrel in the skybox, added and
+  removed live and seen again after a load; `brush_look` on them.
+- Result — Seen where the map coordinates say, with the skybox's light; live and
+  loaded captures look the same. A tall tower behind the plaza is mostly hidden
+  by the buildings.
+- Still broken or not tested — Full validation and replays deferred to after the
+  last map extension task; Windows **not tested**. Buildings, brush edits by
+  command and static prop removal in the skybox: unit tests only or **not
+  tested** in the game. No timings (nothing runs per frame).
+- Next — Map extension task 19.
+
 ## 2026-12-23 — Wavy rooms, curved floors and ceilings
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.
