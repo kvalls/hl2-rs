@@ -71,17 +71,19 @@ impl mcp::Tools for Bridge {
     }
 
     fn files(&self) -> Result<String, String> {
-        let mut names = Vec::new();
+        let mut names = vec![files::CONSOLE_LOG.to_owned()];
+        // A contributor with nothing to offer now does not hide the log.
         for files in &self.files {
-            names.extend(files.list()?);
-        }
-        if names.is_empty() {
-            return Err("There are no files to edit.".into());
+            names.extend(files.list().unwrap_or_default());
         }
         Ok(names.join("\n"))
     }
 
     fn read_file(&self, name: &str) -> Result<String, String> {
+        if name == files::CONSOLE_LOG {
+            let log = std::fs::read_to_string(self.folder.join(name));
+            return log.map_err(|e| e.to_string());
+        }
         self.offering(name)?.read(name)
     }
 
@@ -122,6 +124,7 @@ struct Job {
     agent: Agent,
     limits: Limits,
     message: String,
+    console_log: String,
     cheats: bool,
     started: Instant,
     running: Option<Running>,
@@ -155,6 +158,7 @@ impl Control {
             agent,
             limits: prompt::limits(&ui.source),
             message: text.to_owned(),
+            console_log: files::console_log(ui),
             cheats: ui.source.cheats,
             started: Instant::now(),
             running: None,
@@ -302,6 +306,8 @@ impl Job {
         };
         let server =
             mcp::Server::start(token.clone(), Arc::new(bridge)).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join(files::CONSOLE_LOG), &self.console_log)
+            .map_err(|e| e.to_string())?;
         let instruction = files::instruction(&ui.source);
         let message = files::message(&self.message, folder);
         let run = Run {

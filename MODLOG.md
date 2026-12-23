@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 — `prompt` gives the agent the console
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — Each request's snapshot has `console.log` (last 200 lines, repeats collapsed,
+  secrets removed), which the agent is told to read first as data.
+- Why — Owner request.
+- Tested how — `hl2-debug` tests, strict Clippy, fmt.
+- Still broken or not tested — With a real agent. A secret under no such word, other than the
+  RCON password, is not recognized.
+
 ## 2026-12-23 — Follow goals apply on the running map
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

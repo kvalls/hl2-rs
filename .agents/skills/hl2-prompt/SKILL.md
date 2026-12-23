@@ -19,7 +19,7 @@ change the code, use `/hl2-session` instead.
 4. Tell the user:
    - `prompt make this wall brick` from the console, or a key: `bind F7 "prompt ..."`.
      Scripts, config files, map logic and RCON are refused.
-   - The text and a snapshot of the view, picture included, go to the agent's provider, and
+   - The text, the console's recent lines and a snapshot of the view, picture included, go to the agent's provider, and
      each request costs what the agent's plan charges.
    - `prompt_cancel` stops it. `prompt_time_limit` (seconds, 120) and `prompt_max_commands`
      (40) limit it.

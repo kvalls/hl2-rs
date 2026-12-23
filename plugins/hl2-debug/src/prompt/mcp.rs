@@ -174,7 +174,7 @@ fn result(message: &Value, tools: &dyn Tools) -> Option<Value> {
             },
             {
                 "name": "files",
-                "description": "The names of the files you may read and edit.",
+                "description": "The names of the files you may read; all but console.log may be edited.",
                 "inputSchema": {"type": "object", "properties": {}}
             },
             {

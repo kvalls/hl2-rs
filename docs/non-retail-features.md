@@ -241,6 +241,8 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
 - Only you start it: a line typed in the local console (sent as written, quotes and semicolons
   too) or a key you bound (there a `;` ends the text, as for any command). Config files, `+`
   startup lines, map logic, replays and RCON are refused, since it costs money.
+- It also gets the console's last 200 lines (`console.log`, repeats collapsed, what follows
+  "password", "token" and the like removed), which go to its provider too.
 - "This" and "here" mean what you look at when you send it (the `say_context` snapshot). The
   status line shows that it works; the commands it runs are printed as `prompt: ] ...`.
 - Your request shows in the console as chat does (`Player: ...`) and, like chat, is kept in the
