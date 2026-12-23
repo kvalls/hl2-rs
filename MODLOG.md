@@ -10,6 +10,8 @@
 - Tested how — macOS, Apple M1 Pro. Tests of `hl2-debug` (184) and `hl2-map-extensions`,
   `hl2-ui` extension and buffer tests, strict Clippy, fmt, the architecture check. The new
   file tools with a real agent are **not tested**, as is the game run of these changes.
+  Later: the owner used `chat_mode 3` in the game; the lines showed as `Player: ...` and
+  `claude` answered about the map file. A file edit by a real agent is **not tested**.
 - Still broken or not tested — A map file cannot remove a character of the installed map.
   Full validation and replays.
 
