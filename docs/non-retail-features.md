@@ -250,7 +250,7 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
 - Your request shows in the console as chat does (`Player: ...`) and, like chat, is kept in the
   console's history for that run only.
 - Its tools are served by the game on loopback for that one request behind its own token: run a
-  console command, look at the snapshot's pictures, and list, read and edit the running map's
+  console command, take new pictures of your view (to check its work), and list, read and edit the running map's
   extension files (in the folder `map_ext` uses; an edit that does not load is refused, and
   `map_ext reload` shows it). No other files, shell or web.
 - It may run every command, cheats too (after `sv_cheats 1`; the answer says if that was

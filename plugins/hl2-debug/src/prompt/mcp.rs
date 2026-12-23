@@ -1,6 +1,6 @@
 //! The agent's one door into the game: a Model Context Protocol server over HTTP on loopback,
 //! for one request and behind its own token. Its tools are `console` (run a command, read its
-//! answer), `look` (the pictures taken when the request was sent), and `files`, `read_file` and
+//! answer), `look` (new pictures of the player's view), and `files`, `read_file` and
 //! `edit_file` for the text files the game's contributors offer.
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
@@ -169,7 +169,7 @@ fn result(message: &Value, tools: &dyn Tools) -> Option<Value> {
             },
             {
                 "name": "look",
-                "description": "The pictures of the player's view, taken when they sent the request.",
+                "description": "New pictures of the player's view as it is now, as after a change you made.",
                 "inputSchema": {"type": "object", "properties": {}}
             },
             {

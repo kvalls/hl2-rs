@@ -10,7 +10,10 @@
     { "hammerid": 944514, "op": "remove" },
     // Barney in the round room of the bay.
     { "op": "add", "class": "npc_barney", "origin": [-1040, -1296, 66], "angles": [0, 180, 0],
-      "keys": { "targetname": "barney_bay" } }
+      "keys": { "targetname": "barney_bay", "additionalequipment": "weapon_smg1" } },
+    // He follows the player.
+    { "op": "add", "class": "ai_goal_follow", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } }
   ],
   // Reflection strength of the map's own materials, per lowercase path. 0 turns reflections
   // off, 1 preserves authored strength, >1 boosts it. Positive values also enable nearby cubemap
@@ -24,9 +27,33 @@
     { "id": "entry.tile", "kind": "fixture", "parts": [
       { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
     ] },
+    // Pull handles over those painted on the entrance door: a grip on two posts, with room for fingers behind it.
+    { "id": "handle.square.painted", "kind": "fixture", "parts": [
+      { "min": [-0.7, -4, 0], "max": [0.7, 4, 0.25], "material": "metal/metalpipe009a" },
+      { "min": [-0.45, 2.6, 0.25], "max": [0.45, 3.6, 2.1], "material": "metal/metalpipe009a" },
+      { "min": [-0.45, -3.6, 0.25], "max": [0.45, -2.6, 2.1], "material": "metal/metalpipe009a" },
+      { "min": [-0.5, -3.6, 2.1], "max": [0.5, 3.6, 3], "material": "metal/metalpipe009a" }
+    ] },
     { "id": "door.square", "use": "hinged", "paired": true,
+      "handle": { "fixture": "handle.square.painted", "at": 61.55, "inset": 1.29 },
       "picture": { "material": "building_template/building_template014i",
                    "texture_px": [512, 512], "face_px": [384, 64, 128, 512], "painted_handle": "right" } }
+    ,
+    // Thin invisible plates over the square windows, where the poplar's decal was cut.
+    // "out" is placed from the street side of the wall, "in" from the room side.
+    // The second part of each is its share of the 256 x 256 ivy decal, laid over the yellow.
+    { "id": "poplar.left.out", "kind": "fixture", "parts": [
+      { "min": [0, 0, 288.85], "max": [64, 80, 288.95], "material": { "base": "tools/toolsnodraw", "opacity": 0.5 } },
+      { "min": [0, 0, 288.97], "max": [64, 80, 289.02], "material": { "base": "tools/toolsnodraw", "opacity": 0 },
+        "picture": { "material": "decals/ivy03", "texture_px": [256, 256], "face_px": [31, 79, 95, 159] } }
+    ] },
+    { "id": "poplar.right.out", "kind": "fixture", "parts": [
+      { "min": [0, 0, 208.85], "max": [64, 80, 208.95], "material": { "base": "tools/toolsnodraw", "opacity": 0.5 } },
+      { "min": [0, 0, 208.97], "max": [64, 80, 209.02], "material": { "base": "tools/toolsnodraw", "opacity": 0 },
+        "picture": { "material": "decals/ivy03", "texture_px": [256, 256], "face_px": [159, 79, 223, 159] } }
+    ] },
+    { "id": "poplar.left.in", "kind": "fixture", "parts": [ { "min": [0, 0, -24.1], "max": [64, 80, -24.0], "material": { "base": "tools/toolsnodraw", "opacity": 0 } } ] },
+    { "id": "poplar.right.in", "kind": "fixture", "parts": [ { "min": [0, 0, -24.1], "max": [64, 80, -24.0], "material": { "base": "tools/toolsnodraw", "opacity": 0 } } ] }
   ],
   // The lock on the diagonal entrance has a separate invisible use and collision brush.
   "remove_brush_doors": [1023548],
@@ -280,6 +307,15 @@
         "openings": [
           { "opening": "window.arched", "x": 19, "y": 32, "width": 61, "depth": 1.35, "to": "bay_room" }
         ]
+      }, {
+        // The second window, over the one painted on the south side. The same brick faces as bay_arch,
+        // turned 67.5 degrees about the round room, so here they slant away from a -y wall.
+        "facade_id": "bay_arch_south", "corner": [-82.56, -96, 64], "facing": 270,
+        "profile": [[2.349,42.55], [29.22,16.18], [63.88,1.44], [101.32,1.68]],
+        "width": 104, "height": 128,
+        "openings": [
+          { "opening": "window.arched", "x": 25.4, "y": 32, "width": 58, "depth": 1.35, "to": "bay_room" }
+        ]
       }],
       "storeys": [{
         "storey_id": "bay", "z": [64, 184],
@@ -310,6 +346,13 @@
           { "opening": "window.arched", "x": 50, "y": 32, "depth": 1.35, "to": "window_room" }
         ]
       }, {
+        // The next bay toward the door, over the window painted behind the poplar.
+        "facade_id": "square_arch_left", "corner": [-16.8, -64, 64], "facing": 180,
+        "width": 110, "height": 128, "thickness": 24,
+        "openings": [
+          { "opening": "window.arched", "x": 32, "y": 32, "depth": 1.35, "to": "cross_hall" }
+        ]
+      }, {
         // The stair runs inside the vestibule. Its top step is the full landing.
         "facade_id": "hall_passage", "corner": [272, -63.875, 0], "facing": 90,
         "width": 252, "height": 184, "thickness": 8.125,
@@ -331,17 +374,20 @@
           {
             "room_id": "cross_hall", "min": [20, -166], "max": [272, -72],
             "wall_min_y": { "openings": [{ "opening": "passage", "x": 136, "to": "window_room" }] },
+            "wall_max_x": { "fixtures": [{ "fixture": "poplar.left.out", "x": 24, "y": 32 }] },
+            "wall_min_x": { "fixtures": [{ "fixture": "poplar.left.in", "x": 6, "y": 32 }] },
             "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
           },
           {
             "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
             "wall_min_y": { "openings": [{ "opening": "passage", "x": 56, "to": "bay_link" }] },
+            "wall_max_x": { "fixtures": [{ "fixture": "poplar.right.out", "x": 50, "y": 32 }] },
+            "wall_min_x": { "fixtures": [{ "fixture": "poplar.right.in", "x": 18, "y": 32 }] },
             "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
           },
           {
             // The brick outside stands at x = 51 here.
-            "room_id": "bay_link", "min": [60, -358], "max": [152, -314],
-            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome.dim" }] }
+            "room_id": "bay_link", "min": [60, -358], "max": [152, -314]
           }
         ] }
       ]

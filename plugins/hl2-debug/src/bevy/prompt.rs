@@ -1,6 +1,7 @@
 //! `prompt` in the game (`crate::prompt`): once the snapshot is written, the agent runs beside
 //! the game. Its commands arrive on the server's threads and run here one at a time, as the
 //! remote console's do, and it gets each answer once the console has been quiet.
+use super::messages::Messages;
 use crate::prompt::launch::{self, Run};
 use crate::prompt::{self, Agent, Limits, mcp};
 use bevy::prelude::{App, IntoScheduleConfigs, Res, ResMut, Resource, Update};
@@ -24,8 +25,16 @@ const ANSWER_LIMIT: usize = 12 * 1024;
 struct Call {
     command: String,
     reply: SyncSender<Result<String, String>>,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Command,
     /// A file was edited: `command` says which, and nothing is run.
-    edit: bool,
+    Edit,
+    /// The game is pictured anew; the answer is the folder with the pictures.
+    Look,
 }
 
 /// The server's side of the tools.
@@ -37,12 +46,12 @@ struct Bridge {
 
 impl Bridge {
     /// Hands a call to the game's thread and waits for its answer.
-    fn ask(&self, command: String, edit: bool) -> Result<String, String> {
+    fn ask(&self, command: String, kind: Kind) -> Result<String, String> {
         let (reply, answer) = sync_channel(1);
         let call = Call {
             command,
             reply,
-            edit,
+            kind,
         };
         let calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
         calls
@@ -67,7 +76,7 @@ impl Bridge {
 
 impl mcp::Tools for Bridge {
     fn console(&self, command: &str) -> Result<String, String> {
-        self.ask(command.to_owned(), false)
+        self.ask(command.to_owned(), Kind::Command)
     }
 
     fn files(&self) -> Result<String, String> {
@@ -89,7 +98,7 @@ impl mcp::Tools for Bridge {
 
     fn edit_file(&self, name: &str, old: &str, new: &str) -> Result<String, String> {
         // Asked first, so a request that is over or at its limit changes nothing.
-        self.ask(format!("edit {name}"), true)?;
+        self.ask(format!("edit {name}"), Kind::Edit)?;
         self.offering(name)?.replace(name, old, new)?;
         Ok(format!(
             "{name} is written. Run `map_ext reload` to see it."
@@ -97,7 +106,10 @@ impl mcp::Tools for Bridge {
     }
 
     fn look(&self) -> Vec<Vec<u8>> {
-        files::pictures(&self.folder)
+        // Past the limit, or with the request over, the pictures of its start are left.
+        let shot = self.ask("look".to_owned(), Kind::Look);
+        let folder = shot.map(PathBuf::from);
+        files::pictures(folder.as_deref().unwrap_or(&self.folder))
     }
 }
 
@@ -117,6 +129,9 @@ struct Running {
     calls: Mutex<Receiver<Call>>,
     _server: mcp::Server,
     waiting: Option<Waiting>,
+    /// A `look` that waits for its pictures.
+    looking: Option<SyncSender<Result<String, String>>>,
+    shot_asked: bool,
     commands: u32,
 }
 
@@ -218,6 +233,7 @@ fn drive(
     mut ui: ResMut<Console>,
     mut sim: ResMut<Simulation>,
     mut game: Option<ResMut<Gameplay>>,
+    messages: Option<Res<Messages>>,
 ) {
     let mut state = control.state();
     let folder = state.folder.take();
@@ -225,6 +241,11 @@ fn drive(
         return;
     };
     drop(state);
+    let host = (messages.as_deref(), &*sim);
+    let folder = job
+        .running
+        .as_mut()
+        .map_or(folder.clone(), |running| running.pictured(folder, host));
     let outcome = job.step(folder, &mut ui, &mut sim, game.as_deref_mut());
     let Some(outcome) = outcome else {
         control.state().job = Some(job);
@@ -324,12 +345,40 @@ impl Job {
             calls: Mutex::new(received),
             _server: server,
             waiting: None,
+            looking: None,
+            shot_asked: false,
             commands: 0,
         })
     }
 }
 
 impl Running {
+    /// Asks for the pictures a `look` waits for and hands them over; a folder that no `look`
+    /// waits for is returned.
+    fn pictured(
+        &mut self,
+        folder: Option<Result<PathBuf, String>>,
+        (messages, sim): (Option<&Messages>, &Simulation),
+    ) -> Option<Result<PathBuf, String>> {
+        let Some(reply) = &self.looking else {
+            return folder;
+        };
+        match folder {
+            Some(folder) => {
+                let path = folder.map(|f| f.to_string_lossy().into_owned());
+                let _ = reply.send(path);
+                self.looking = None;
+                self.shot_asked = false;
+            }
+            None if !self.shot_asked => {
+                messages.into_iter().for_each(|m| m.picture_for_prompt(sim));
+                self.shot_asked = true;
+            }
+            None => {}
+        }
+        None
+    }
+
     /// Answers the command that waits, or runs the next one.
     fn serve(
         &mut self,
@@ -338,6 +387,9 @@ impl Running {
         sim: &mut Simulation,
         game: Option<&mut Gameplay>,
     ) {
+        if self.looking.is_some() {
+            return;
+        }
         if let Some(mut waiting) = self.waiting.take() {
             let later = files::since(ui, &waiting.mark);
             if later.len() != waiting.later {
@@ -364,7 +416,17 @@ impl Running {
             Ok(call) => call,
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
         };
-        if call.edit {
+        if let Kind::Look = call.kind {
+            if self.commands < limit {
+                self.commands += 1;
+                ui.source.log("prompt: look".to_owned());
+                self.looking = Some(call.reply);
+            } else {
+                let _ = call.reply.send(Err("The command limit is reached.".into()));
+            }
+            return;
+        }
+        if let Kind::Edit = call.kind {
             let done = if self.commands < limit {
                 self.commands += 1;
                 ui.source

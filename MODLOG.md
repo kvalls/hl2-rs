@@ -1,5 +1,14 @@
 # MODLOG
 
+## 2026-12-23 — The prompt's agent sees new pictures
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — `look` pictures the game anew instead of showing the request's pictures, and counts
+  against the command limit.
+- Why — Owner: the agent said it could not open the screenshots it took.
+- Tested how — `hl2-debug` tests, strict Clippy, fmt.
+- Still broken or not tested — With a real agent.
+
 ## 2026-12-23 — Map files add and remove decals on the running map
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

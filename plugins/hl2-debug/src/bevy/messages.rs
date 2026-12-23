@@ -79,9 +79,21 @@ impl RuntimeExtension for Inbox {
 }
 
 #[derive(Resource)]
-struct Messages {
+pub(super) struct Messages {
     queue: Queue,
     worker: worker::Worker,
+}
+
+impl Messages {
+    /// Has the coming frame pictured for `prompt`; its folder follows as the request's did.
+    pub(super) fn picture_for_prompt(&self, sim: &Simulation) {
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.push_back(Sent {
+            text: String::new(),
+            player: player(sim),
+            prompt: true,
+        });
+    }
 }
 
 pub(super) fn install(app: &mut App) {
