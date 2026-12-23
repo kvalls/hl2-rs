@@ -193,6 +193,8 @@ fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) ->
 }
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+    // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
+    // DecalModulate, whose texture stays in gamma.
     var base = textureSample(base_texture, base_sampler, mesh.uv);
     let base_alpha = base.a;
     if material.parameters.w > 0.5 {
@@ -211,9 +213,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if material.parameters.w < -2.5 { base.a = 1.0; }
     }
     // Static-prop vertex colour is baked illumination, not emissive albedo.
+    // $color and the vertex light are gamma values (SDK GammaToLinear: 2.2); the camera and
+    // two-texture variants' tint is linear already.
     let material_albedo = base.rgb;
-    base *= material.tint * vertex_color;
-    if base.a < material.parameters.x { discard; }
+    let gamma = vec3(select(2.2, 1.0, material.parameters.w < -0.5 || material.parameters.z > 1.5));
+    base *= vec4(pow(max(material.tint.rgb * vertex_color.rgb, vec3(0.0)), gamma), material.tint.a * vertex_color.a);
+    // With antialiasing, $allowalphatocoverage lets the alpha cover samples instead of cutting.
+    @if(!ALPHA_TO_COVERAGE) {
+        if base.a < material.parameters.x { discard; }
+    }
     // Alpha-test survivors are opaque. Retaining texture alpha blends the sky back
     // through cutout edges when later cameras compose the frame, creating bright rims.
     @if(MAY_DISCARD) {
@@ -227,21 +235,20 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
 
     let baked = select(textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb, vec3(1.0), material.parameters.w > 0.5);
     // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
-    // Procedural camera images are sampled through an sRGB view and are already linear.
-    var rgb = select(srgb_to_linear(base.rgb) * baked, base.rgb, material.parameters.w < -0.5);
+    var rgb = base.rgb * select(baked, vec3(1.0), material.parameters.w < -0.5);
     if lit {
         let p = (material.lighting.basis * vec4(mesh.world_position.xyz, 1.0)).xyz;
         let n = normalize((material.lighting.basis * vec4(mesh.world_normal, 0.0)).xyz);
-        rgb = srgb_to_linear(base.rgb) * model_light(p, n);
+        rgb = base.rgb * model_light(p, n);
     }
     if material.lighting.params.w > 1.5 && material.parameters.z < 0.5 && material.parameters.w > -0.5 {
-        rgb += srgb_to_linear(base.rgb) * viewmodel_flashlight_color(mesh.world_position.xyz, mesh.world_normal);
+        rgb += base.rgb * viewmodel_flashlight_color(mesh.world_position.xyz, mesh.world_normal);
     } else if material.lighting.params.w < 0.5 {
-        rgb += srgb_to_linear(base.rgb) * flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
+        rgb += base.rgb * flashlight(mesh.world_position, normalize(mesh.world_normal), mesh.position.xy);
     }
     // SDK $selfillum: diffuse = lerp(diffuse, material.tint * albedo, base alpha), before specular.
     if material.self_illum.w > 0.5 {
-        rgb = mix(rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material.tint.rgb), base_alpha);
+        rgb = mix(rgb, material.self_illum.xyz * material_albedo * pow(max(material.tint.rgb, vec3(0.0)), vec3(2.2)), base_alpha);
     }
     if material.envmap_tint.w > 0.5 {
         rgb += envmap_specular(mesh, base_alpha);

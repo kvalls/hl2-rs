@@ -172,6 +172,7 @@ const HELP_LINES: &[&str] = &[
     "      --borderless                    Start in borderless windowed mode (native full-screen Space on macOS)",
     "      --capture <path.png>            Save screenshot of the final rendered frame to a PNG file",
     "      --capture-burst <count>         Capture a sequence of N frames to PNG files (requires --map)",
+    "      --capture-every <seconds>       Save the final rendered frame every so many seconds of game time beside the --capture file",
     "      --capture-live                  Capture frames live during interactive execution (requires --map)",
     "      --capture-monitor <path.png>    Capture an in-game camera monitor texture to a PNG file (requires --map)",
     "      --capture-window                Capture the presented OS window buffer rather than the internal game viewport",

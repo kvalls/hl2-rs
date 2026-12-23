@@ -1,7 +1,7 @@
 //! The GPU textures and material definitions of the loaded map, kept for models drawn after the
 //! map load.
 
-use super::{MaterialData, image_filtered};
+use super::{MaterialData, texture_image};
 use bevy::{
     asset::{Assets, Handle},
     ecs::resource::Resource,
@@ -42,31 +42,33 @@ impl ModelCache {
     ) {
         for (name, mut material) in loaded {
             type Decoded = Option<std::sync::Arc<source_assets::vtf::Image>>;
-            let mut upload = |image: &Decoded, path: &Option<String>, repeat: bool| {
-                let (Some(image), Some(path)) = (image, path) else {
+            let mut upload = |image: &Decoded, key: Option<(String, bool)>, repeat: bool| {
+                let (Some(image), Some((key, linear_light))) = (image, key) else {
                     return;
                 };
-                self.textures.entry(path.clone()).or_insert_with(|| {
-                    let rgba = image.rgba.clone();
-                    images.add(image_filtered(
-                        image.width,
-                        image.height,
-                        rgba,
-                        repeat,
-                        filtering,
-                    ))
+                self.textures.entry(key).or_insert_with(|| {
+                    images.add(texture_image(image, repeat, linear_light, filtering))
                 });
             };
-            upload(&material.base, &material.base_path, true);
-            upload(&material.iris, &material.iris_path, false);
+            upload(&material.base, material.base_key(), true);
+            upload(
+                &material.iris,
+                material.iris_key().map(|k| (k, true)),
+                false,
+            );
             // The mask uses the base UVs, so it repeats as the base does.
-            upload(&material.envmap_mask, &material.envmap_mask_path, true);
+            let mask = material.envmap_mask_path.clone();
+            upload(&material.envmap_mask, mask.map(|k| (k, false)), true);
             strip_pixels(&mut material);
             self.definitions.entry(name).or_insert(material);
         }
     }
 }
 impl ModelCache {
+    /// A definition's base texture, once it is on the GPU.
+    pub fn base_texture(&self, definition: &MaterialData) -> Option<&Handle<Image>> {
+        self.textures.get(&definition.base_key()?.0)
+    }
     /// A late model's light state. It reflects the sample near it when the map's own draws
     /// would: an `env_cubemap` material whose mask, when it names one, is on the GPU, since a
     /// reflection without its mask is far too strong.

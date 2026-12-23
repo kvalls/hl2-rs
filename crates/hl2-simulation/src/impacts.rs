@@ -899,6 +899,7 @@ fn load_decal(vfs: &Vfs, material: &str) -> anyhow::Result<Texture> {
             rgba,
             format: atlas_image.format,
             translucent: atlas_image.translucent,
+            mips: Vec::new(),
         }),
         translucent: alpha_blended(vfs, &atlas),
     })
@@ -1038,6 +1039,7 @@ mod tests {
             rgba: vec![128; 16 * 16 * 4],
             format: 0,
             translucent: false,
+            mips: Vec::new(),
         });
         for i in 1..=5 {
             impacts.textures.insert(

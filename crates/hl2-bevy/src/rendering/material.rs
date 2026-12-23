@@ -117,6 +117,32 @@ pub(super) fn image_filtered(
     image
 }
 
+/// A decoded texture with its authored lower levels. `linear_light` is Source's EnableSRGBRead:
+/// the sampler decodes each texel first, so texels blend in linear light. Blended in gamma, a
+/// contrasty texture (gratings, gravel, foliage) comes out up to a quarter too dark.
+pub(crate) fn texture_image(
+    texture: &source_assets::vtf::Image,
+    repeat: bool,
+    linear_light: bool,
+    filtering: hl2_ui::config::Filtering,
+) -> Image {
+    // One allocation for the whole chain; Image::new checks the first level only, and the lower
+    // levels follow it in the same buffer.
+    let mut pixels = Vec::with_capacity(texture.bytes());
+    pixels.extend_from_slice(&texture.rgba);
+    let mut image = image_filtered(texture.width, texture.height, pixels, repeat, filtering);
+    if linear_light {
+        image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+    }
+    if let Some(data) = &mut image.data {
+        for level in &texture.mips {
+            data.extend_from_slice(level);
+        }
+    }
+    image.texture_descriptor.mip_level_count = texture.mips.len() as u32 + 1;
+    image
+}
+
 /// Samples these textures without filtering when a video policy's render budget asks.
 pub(super) fn unfilter<'a>(
     images: &mut Assets<Image>,
@@ -260,6 +286,13 @@ pub(crate) fn make_material(
     }
 }
 
+/// Drawn in the blended pass, back to front.
+pub(super) fn blends(definition: &MaterialData) -> bool {
+    matches!(
+        alpha_mode(definition),
+        AlphaMode::Blend | AlphaMode::Add | AlphaMode::Multiply
+    )
+}
 pub(super) fn alpha_mode(material: &MaterialData) -> AlphaMode {
     if material.modulate {
         // Bevy Multiply blends Dst x Src + Dst x (1 - SrcAlpha): opaque output is Dst x Src.
@@ -267,7 +300,12 @@ pub(super) fn alpha_mode(material: &MaterialData) -> AlphaMode {
     } else if material.additive {
         AlphaMode::Add
     } else if let Some(cutoff) = material.alpha_cutoff {
-        AlphaMode::Mask(cutoff)
+        // Without antialiasing Bevy draws AlphaToCoverage as a mask: the shader's alpha test.
+        if material.alpha_to_coverage {
+            AlphaMode::AlphaToCoverage
+        } else {
+            AlphaMode::Mask(cutoff)
+        }
     } else if material.translucent || material.opacity < 1. {
         AlphaMode::Blend
     } else {
@@ -285,11 +323,13 @@ pub(crate) fn fallback_images(
     let missing = vec![
         255, 0, 255, 255, 30, 30, 30, 255, 30, 30, 30, 255, 255, 0, 255, 255,
     ];
+    let mut checker = image_filtered(2, 2, missing, true, filtering);
+    checker.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
     (
         images.add(image_filtered(1, 1, vec![255; 4], false, filtering)),
         images.add(black_cube()),
         images.add(crate::flashlight::cookie_image(cookie)),
-        images.add(image_filtered(2, 2, missing, true, filtering)),
+        images.add(checker),
     )
 }
 
@@ -377,6 +417,31 @@ fn faces_culled(current: Option<Face>, two_sided: bool, mesh_key: MeshPipelineKe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_uploads_its_authored_levels_and_colors_as_linear_light() {
+        let texture = source_assets::vtf::Image {
+            width: 4,
+            height: 2,
+            rgba: vec![5; 32],
+            format: 0,
+            translucent: false,
+            mips: vec![vec![7; 8], vec![9; 4]],
+        };
+        let trilinear = hl2_ui::config::Filtering::Trilinear;
+        let color = texture_image(&texture, true, true, trilinear);
+        assert_eq!(color.texture_descriptor.mip_level_count, 3);
+        assert_eq!(
+            color.texture_descriptor.format,
+            TextureFormat::Rgba8UnormSrgb
+        );
+        assert_eq!(
+            color.data.unwrap(),
+            [vec![5; 32], vec![7; 8], vec![9; 4]].concat()
+        );
+        let mask = texture_image(&texture, true, false, trilinear);
+        assert_eq!(mask.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+    }
 
     #[test]
     fn motion_prepass_culls_like_the_colour_pass_and_shadows_keep_both_faces() {

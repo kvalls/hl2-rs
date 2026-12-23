@@ -27,7 +27,8 @@ use vmt_vars::{direct_properties, material_properties};
 
 const MAX_TEXTURE_DIMENSION: usize = 2048;
 const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
+/// 512 MiB of largest levels and the third their mip chains add.
+pub(crate) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024 / 3 * 4;
 const MAX_MATERIALS: usize = 16384;
 /// Animation frames, each with its authored mip chain (largest first).
 pub type TextureFrames = Arc<Vec<Arc<Vec<Image>>>>;
@@ -79,12 +80,12 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
             m.base_path
                 .as_ref()
                 .zip(m.base.as_ref())
-                .map(|(k, i)| (k.clone(), i.rgba.len()))
+                .map(|(k, i)| (k.clone(), i.bytes()))
         })
         .collect();
     serde_json::json!({"loading_ms":loaded.load_timings,"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
         "spawn_sky_visibility":format!("{:?}",loaded.bsp.sky_visibility(loaded.world.spawn().0)),
-        "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":512*1024*1024,
+        "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":MAX_DECODED_BYTES,
             "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(n,_)|n).collect::<Vec<_>>()}})
 }
 
@@ -100,6 +101,9 @@ pub struct MaterialData {
     /// behind it, unlit, alpha-tested above 0.
     pub modulate: bool,
     pub alpha_cutoff: Option<f32>,
+    /// $allowalphatocoverage: with antialiasing on, the alpha-tested texture's alpha covers
+    /// that share of a pixel's samples, so thin things (fences) fade with distance.
+    pub alpha_to_coverage: bool,
     pub translucent: bool,
     pub additive: bool,
     pub two_sided: bool,
@@ -139,6 +143,25 @@ pub struct MaterialData {
     pub two_texture: Option<TwoTexture>,
 }
 
+impl MaterialData {
+    /// The base texture's upload key, and whether the sampler decodes it to linear light.
+    /// DecalModulate alone reads it in gamma (SDK EnableSRGBRead false).
+    pub fn base_key(&self) -> Option<(String, bool)> {
+        let path = self.base_path.as_ref()?;
+        Some((color_key(path, !self.modulate), !self.modulate))
+    }
+    pub fn iris_key(&self) -> Option<String> {
+        self.iris_path.as_ref().map(|path| color_key(path, true))
+    }
+}
+/// A texture's upload key: colors decoded by the sampler and raw data (masks) are two images.
+pub fn color_key(path: &str, linear_light: bool) -> String {
+    if linear_light {
+        format!("{path}#srgb")
+    } else {
+        path.to_owned()
+    }
+}
 impl Default for MaterialData {
     fn default() -> Self {
         Self {
@@ -149,6 +172,7 @@ impl Default for MaterialData {
             eye_fallback: false,
             modulate: false,
             alpha_cutoff: None,
+            alpha_to_coverage: false,
             translucent: false,
             additive: false,
             two_sided: false,
@@ -452,6 +476,7 @@ fn metadata(definition: &Definition) -> Result<MaterialData> {
     if scalar(p, "$alphatest", 0.)?.trunc() != 0. {
         let reference = scalar(p, "$alphatestreference", 0.5)?;
         material.alpha_cutoff = Some(if reference > 0. { reference } else { 0.5 });
+        material.alpha_to_coverage = scalar(p, "$allowalphatocoverage", 0.)?.trunc() != 0.;
     }
     if let Some(color) = p.get("$color") {
         let bytes = color.trim().starts_with('{');
@@ -617,7 +642,7 @@ fn load_envmap(
         .checked_add(cube.bytes())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 512 MiB");
+        bail!("map decoded texture budget exceeds 683 MiB");
     }
     *decoded_bytes = total;
     Ok(Some((path, cube)))
@@ -783,7 +808,7 @@ fn load_material(
                 }
                 let bytes = images.iter().flatten().map(|i| i.rgba.len()).sum::<usize>();
                 if bytes > MAX_DECODED_BYTES.saturating_sub(*decoded_bytes) {
-                    bail!("map decoded texture budget exceeds 512 MiB");
+                    bail!("map decoded texture budget exceeds 683 MiB");
                 }
                 *decoded_bytes += bytes;
                 let images = Arc::new(images.into_iter().map(Arc::new).collect::<Vec<_>>());
@@ -912,13 +937,13 @@ fn cached_texture(
     if (width.max(height) >> (mips - 1)) > MAX_TEXTURE_DIMENSION {
         bail!("VTF has no mip within the 2048 dimension limit: {path}");
     }
-    let image = vtf::decode_picmip(&data, MAX_TEXTURE_DIMENSION, picmip)
+    let image = vtf::decode_chain_picmip(&data, MAX_TEXTURE_DIMENSION, picmip)
         .with_context(|| format!("decode {path}"))?;
     let total = decoded_bytes
-        .checked_add(image.rgba.len())
+        .checked_add(image.bytes())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 512 MiB");
+        bail!("map decoded texture budget exceeds 683 MiB");
     }
     *decoded_bytes = total;
     let image = Arc::new(image);
@@ -947,6 +972,7 @@ mod tests {
             rgba: vec![0; 4],
             format: 15,
             translucent,
+            mips: Vec::new(),
         };
         let lit = definition("LightmappedGeneric", &[("$selfillum", "1")]);
         assert_eq!(self_illum(&lit, Some(&image(true))).unwrap(), Some([1.; 3]));
@@ -1211,6 +1237,7 @@ mod tests {
             "$alpha" "0.4" "$nocull" "1" "$color" "{128 64 255}"
             "$basetexturetransform" "center 0 0 scale 2 3 translate 0.1 -0.2"
             "$translucent" "1" "$alphatest" "1" "$alphatestreference" "0.3"
+            "$AllowAlphaToCoverage" "1"
         }"#,
         )
         .unwrap();
@@ -1222,6 +1249,7 @@ mod tests {
         let material = metadata(&definition).unwrap();
         assert!(material.translucent && material.two_sided);
         assert_eq!(material.alpha_cutoff, Some(0.3));
+        assert!(material.alpha_to_coverage);
         assert_eq!(material.opacity, 0.4);
         assert_eq!(material.tint, [128. / 255., 64. / 255., 1.]);
         assert_eq!(material.uv_transform, [[2., 0., 0.1], [0., 3., -0.2]]);

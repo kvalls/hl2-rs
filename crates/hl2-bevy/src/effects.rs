@@ -134,10 +134,8 @@ impl Effects {
                         .definitions
                         .get(&surface.material)
                         .unwrap_or(&fallback);
-                    let base = definition
-                        .base_path
-                        .as_ref()
-                        .and_then(|p| cache.textures.get(p))
+                    let base = cache
+                        .base_texture(definition)
                         .unwrap_or(&cache.white)
                         .clone();
                     let material = materials.add(rendering::make_material(
@@ -313,7 +311,7 @@ pub fn install(
             .or_insert_with(|| {
                 definition.base.as_ref().map_or_else(
                     || white.clone(),
-                    |i| images.add(rendering::image(i.width, i.height, i.rgba.clone(), true)),
+                    |i| images.add(rendering::texture_image(i, true, true, TRILINEAR)),
                 )
             })
             .clone();

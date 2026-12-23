@@ -146,12 +146,8 @@ fn spawn_skybox_faces(
             );
             (images.add(image), true)
         } else {
-            let image = rendering::image(
-                data.image.width,
-                data.image.height,
-                data.image.rgba.clone(),
-                false,
-            );
+            let trilinear = hl2_ui::config::Filtering::Trilinear;
+            let image = rendering::texture_image(&data.image, false, true, trilinear);
             (images.add(image), false)
         };
         commands.spawn((

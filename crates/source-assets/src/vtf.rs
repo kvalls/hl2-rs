@@ -11,6 +11,14 @@ pub struct Image {
     /// TEXTUREFLAGS_ONEBITALPHA | EIGHTBITALPHA: the material system's IsTranslucent(), which
     /// LightmappedGeneric uses to keep $selfillum and $basealphaenvmapmask.
     pub translucent: bool,
+    /// The authored levels below this one, largest first, for a texture read with its chain.
+    pub mips: Vec<Vec<u8>>,
+}
+impl Image {
+    /// Decoded bytes of every level held.
+    pub fn bytes(&self) -> usize {
+        self.rgba.len() + self.mips.iter().map(Vec::len).sum::<usize>()
+    }
 }
 fn size(format: u32, w: usize, h: usize) -> Result<usize> {
     Ok(match format {
@@ -197,6 +205,19 @@ pub fn decode(data: &[u8], max_dimension: usize) -> Result<Image> {
 pub fn decode_picmip(data: &[u8], max_dimension: usize, picmip: i32) -> Result<Image> {
     let l = layout_picmip(data, max_dimension, picmip)?;
     decode_face(data, &l, 0)
+}
+/// The first frame with its authored levels below the chosen one: Source samples those with
+/// distance instead of making its own.
+pub fn decode_chain_picmip(data: &[u8], max_dimension: usize, picmip: i32) -> Result<Image> {
+    let top = layout_picmip(data, max_dimension, picmip)?;
+    let mut image = decode_face(data, &top, 0)?;
+    image.mips = (1..=top.smaller_mips)
+        .map(|below| {
+            let level = layout_level_picmip(data, max_dimension, picmip, below)?;
+            Ok(decode_face(data, &level, 0)?.rgba)
+        })
+        .collect::<Result<_>>()?;
+    Ok(image)
 }
 /// All frames of a 2D texture at one mip, checked against the caller's decoded budget
 /// before allocating. VTF storage orders each mip by frame, then cube face.
@@ -436,6 +457,7 @@ fn decode_face(data: &[u8], l: &Layout, face: usize) -> Result<Image> {
         rgba,
         format,
         translucent: l.flags & (0x1000 | 0x2000) != 0,
+        mips: Vec::new(),
     })
 }
 /// One frame of a sheet sequence: its duration and up to four images' texture
@@ -642,6 +664,22 @@ mod tests {
         // picmip 2 on texture with IGNORE_PICMIP should remain at full (4, 2)
         let img_ignored = decode_picmip(&d_ignored, 512, 2).unwrap();
         assert_eq!((img_ignored.width, img_ignored.height), (4, 2));
+    }
+    #[test]
+    fn a_texture_keeps_its_authored_lower_levels() {
+        // 4x2 with levels 4x2, 2x1 and 1x1, stored smallest first.
+        let mut d = header(4, 2, 1, 3);
+        d.extend_from_slice(&[9; 4]);
+        d.extend_from_slice(&[7; 8]);
+        d.extend_from_slice(&[5; 32]);
+        let image = decode_chain_picmip(&d, 512, 0).unwrap();
+        assert_eq!((image.width, image.height), (4, 2));
+        assert_eq!(image.rgba, vec![5; 32]);
+        assert_eq!(image.mips, vec![vec![7; 8], vec![9; 4]]);
+        assert_eq!(image.bytes(), 44);
+        // A smaller texture detail starts further down the same chain.
+        let low = decode_chain_picmip(&d, 512, 1).unwrap();
+        assert_eq!((low.rgba, low.mips), (vec![7; 8], vec![vec![9; 4]]));
     }
     #[test]
     fn a_cube_keeps_its_mip_chain_face_by_face() {

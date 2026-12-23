@@ -270,7 +270,7 @@ impl MapSummary {
                     .base_path
                     .as_ref()
                     .zip(material.base.as_ref())
-                    .map(|(key, image)| (key.clone(), image.rgba.len()))
+                    .map(|(key, image)| (key.clone(), image.bytes()))
             })
             .collect();
         Self {
@@ -279,7 +279,7 @@ impl MapSummary {
             models: loaded.models.clone(),
             textures: serde_json::json!({
                 "source_materials": loaded.materials.len(), "unique_base_textures": unique_textures.len(),
-                "decoded_base_bytes": unique_textures.values().sum::<usize>(), "decoded_base_budget": 512 * 1024 * 1024,
+                "decoded_base_bytes": unique_textures.values().sum::<usize>(), "decoded_base_budget": assets::MAX_DECODED_BYTES,
                 "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(name,_)|name).collect::<Vec<_>>(),
             }),
             texture_errors: loaded.texture_errors.clone(),

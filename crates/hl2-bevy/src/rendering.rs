@@ -10,7 +10,7 @@ use bevy::{
     mesh::Indices,
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{AsBindGroup, PrimitiveTopology, ShaderType, TextureFormat},
+    render::render_resource::{AsBindGroup, PrimitiveTopology, ShaderType},
 };
 use hl2_ui::extensions::RenderBudget;
 use modkit_core::Surface;
@@ -37,7 +37,8 @@ mod placement;
 pub(crate) use placement::draw_hidden;
 mod runtime;
 use map_draw::{MapDrawContext, insert_map_draw_components};
-use material::{alpha_mode, cube_image_filtered, image_filtered, mip_image_filtered, unfilter};
+pub(crate) use material::texture_image;
+use material::{alpha_mode, blends, cube_image_filtered, mip_image_filtered, unfilter};
 pub(crate) use material::{black_cube, fallback_images, image, make_material, sampler_descriptor};
 pub use model_cache::ModelCache;
 use model_cache::strip_pixels;
@@ -694,17 +695,11 @@ pub fn spawn_map_filtered(
             let handle = if material.camera {
                 camera_target.clone()
             } else {
-                match (&material.base, &material.base_path) {
-                    (Some(base), Some(path)) => texture_handles
-                        .entry(path.clone())
+                match (&material.base, material.base_key()) {
+                    (Some(base), Some((key, linear_light))) => texture_handles
+                        .entry(key)
                         .or_insert_with(|| {
-                            images.add(image_filtered(
-                                base.width,
-                                base.height,
-                                base.rgba.clone(),
-                                true,
-                                filtering,
-                            ))
+                            images.add(texture_image(base, true, linear_light, filtering))
                         })
                         .clone(),
                     _ => missing.clone(),
@@ -717,24 +712,13 @@ pub fn spawn_map_filtered(
         .materials
         .iter()
         .filter_map(|(name, m)| {
-            m.iris
-                .as_ref()
-                .zip(m.iris_path.as_ref())
-                .map(|(image, path)| {
-                    let handle = texture_handles
-                        .entry(path.clone())
-                        .or_insert_with(|| {
-                            images.add(self::image_filtered(
-                                image.width,
-                                image.height,
-                                image.rgba.clone(),
-                                false,
-                                filtering,
-                            ))
-                        })
-                        .clone();
-                    (name.clone(), handle)
-                })
+            m.iris.as_ref().zip(m.iris_key()).map(|(image, key)| {
+                let handle = texture_handles
+                    .entry(key)
+                    .or_insert_with(|| images.add(texture_image(image, false, true, filtering)))
+                    .clone();
+                (name.clone(), handle)
+            })
         })
         .collect();
     let overlays: BTreeMap<_, _> = loaded
@@ -748,17 +732,9 @@ pub fn spawn_map_filtered(
                     // UnlitTwoTexture reads $texture2 through an sRGB view (SDK
                     // EnableSRGBRead), so the camera branch multiplies linear colors.
                     let handle = texture_handles
-                        .entry(format!("{path}#srgb"))
+                        .entry(crate::assets::color_key(path, true))
                         .or_insert_with(|| {
-                            let mut overlay = image_filtered(
-                                overlay.width,
-                                overlay.height,
-                                overlay.rgba.clone(),
-                                true,
-                                filtering,
-                            );
-                            overlay.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
-                            images.add(overlay)
+                            images.add(texture_image(overlay, true, true, filtering))
                         })
                         .clone();
                     (name.clone(), handle)
@@ -807,15 +783,7 @@ pub fn spawn_map_filtered(
             let (mask, path) = m.envmap_mask.as_ref().zip(m.envmap_mask_path.as_ref())?;
             let handle = texture_handles
                 .entry(path.clone())
-                .or_insert_with(|| {
-                    images.add(image_filtered(
-                        mask.width,
-                        mask.height,
-                        mask.rgba.clone(),
-                        true,
-                        filtering,
-                    ))
-                })
+                .or_insert_with(|| images.add(texture_image(mask, true, false, filtering)))
                 .clone();
             Some((name.clone(), handle))
         })
@@ -921,9 +889,7 @@ pub fn spawn_map_filtered(
         .flat_map(|(key, batch)| {
             let partition = world_partition
                 && key.0 == Owner::World
-                && loaded.materials.get(&key.1).is_none_or(|m| {
-                    matches!(alpha_mode(m), AlphaMode::Opaque | AlphaMode::Mask(_))
-                });
+                && loaded.materials.get(&key.1).is_none_or(|m| !blends(m));
             let chunks = if partition {
                 batch.spatial_chunks()
             } else {
@@ -1366,6 +1332,7 @@ pub(crate) fn mesh_from_surface(surface: &Surface, definition: &MaterialData) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::render::render_resource::TextureFormat;
     use bevy::render::render_resource::{Extent3d, TextureDimension};
     fn partition_fixture() -> Batch {
         let positions = vec![
