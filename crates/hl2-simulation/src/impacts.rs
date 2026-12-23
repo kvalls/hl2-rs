@@ -67,6 +67,8 @@ fn receiver(
 }
 struct Located<'a> {
     surfaces: std::borrow::Cow<'a, [Surface]>,
+    /// A face of the world or a brush model, not a model's mesh.
+    face: bool,
     center: GVec3,
     normal: GVec3,
     scale: f32,
@@ -420,12 +422,14 @@ impl Impacts {
             return Err(true);
         };
         let prop = self.hit_prop(hit, physics, &receiver.material);
+        let face = receiver.lightmap.is_some();
         let surfaces = match posed {
             Some(posed) => std::borrow::Cow::Owned(posed),
             None => std::borrow::Cow::Borrowed(surfaces),
         };
         Ok(Located {
             surfaces,
+            face,
             center,
             normal,
             scale,
@@ -779,14 +783,8 @@ impl Impacts {
                 return;
             }
         };
-        let Located {
-            surfaces,
-            center,
-            normal,
-            scale,
-            ..
-        } = located;
-        let surfaces = &surfaces[..];
+        let (surfaces, scale) = (&located.surfaces[..], located.scale);
+        let (center, normal) = (located.center, located.normal);
         let Some(texture) = self.textures.get(material) else {
             return;
         };
@@ -808,12 +806,9 @@ impl Impacts {
         } else {
             [1.; 3]
         };
-        let vertices = decals::project(
-            surfaces,
-            center,
-            normal,
-            f32::from(texture.image.width) * factor * 0.5 / scale,
-        );
+        let project = [decals::project, decals::on_faces][usize::from(located.face)];
+        let radius = f32::from(texture.image.width) * factor * 0.5 / scale;
+        let vertices = project(surfaces, center, normal, radius);
         if vertices.is_empty() {
             self.unclippable += 1;
             return;

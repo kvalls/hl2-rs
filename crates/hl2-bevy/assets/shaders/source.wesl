@@ -191,6 +191,14 @@ fn flashlight(world_position: vec4<f32>, n: vec3<f32>, frag_coord: vec2<f32>) ->
     }
     return vec3(0.0);
 }
+// DecalModulate multiplies the frame's gamma values by 2 x texture (mod2x, no sRGB write); this
+// target blends in linear light. A linear factor can only agree for one brightness of the frame:
+// this one is right on a surface of gamma 0.3, an ordinary wall indoors, and near it elsewhere.
+// Gray 0.5 leaves every surface as it is.
+fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
+    let frame = vec3(0.3);
+    return srgb_to_linear(2.0 * texel * frame) / srgb_to_linear(frame);
+}
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
@@ -231,7 +239,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
     // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
     // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
-    if material.parameters.z > 1.5 { return vec4(0.5 * srgb_to_linear(base.rgb * 2.0), 1.0); }
+    if material.parameters.z > 1.5 { return vec4(0.5 * mod2x_factor(base.rgb), 1.0); }
 
     let baked = select(textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb, vec3(1.0), material.parameters.w > 0.5);
     // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.

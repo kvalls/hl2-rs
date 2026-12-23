@@ -56,6 +56,11 @@ impl Frame {
         {
             return 0;
         }
+        self.cut(p, out)
+    }
+    /// The part of triangle `p` inside the mark's square, seen along the mark's normal; output as
+    /// in `clip`.
+    fn cut(&self, p: [Vec3; 3], out: &mut [DecalVertex; 16]) -> usize {
         let mut len = 3;
         for (i, position) in p.into_iter().enumerate() {
             let offset = position - self.center;
@@ -93,7 +98,58 @@ impl Frame {
         }
         len
     }
+    /// Appends the first `len` corners of a clipped polygon as triangles, lifted off the surface.
+    fn push(
+        &self,
+        polygon: &[DecalVertex; 16],
+        len: usize,
+        lift: Vec3,
+        out: &mut Vec<DecalVertex>,
+    ) {
+        for i in 1..len.saturating_sub(1) {
+            for mut vertex in [polygon[0], polygon[i], polygon[i + 1]] {
+                vertex.position += lift;
+                vertex.uv = vertex.uv / (self.radius * 2.) + Vec2::splat(0.5);
+                out.push(vertex);
+            }
+        }
+    }
 }
+/// How near a face's plane has to be to a mark's center to take it (retail engine.dll 0x10151f10
+/// and 0x10152680).
+const FACE_DISTANCE: f32 = 4.;
+/// A mark on the world's or a brush model's faces. As in the engine every face near its center
+/// takes the mark, upright by its own normal and centered on the point nearest the hit, so a mark
+/// beside a corner runs on over the next wall, and one on a thin wall shows on its back as well.
+/// Faces turned less than about 30 degrees from the one that was hit keep that one's axes: terrain
+/// is cut into triangles here where the engine has one face.
+pub fn on_faces(surfaces: &[Surface], center: Vec3, normal: Vec3, radius: f32) -> Vec<DecalVertex> {
+    let mut result = Vec::new();
+    let Some(hit) = Frame::new(center, normal, radius) else {
+        return result;
+    };
+    let mut polygon = EMPTY_POLYGON;
+    for surface in surfaces
+        .iter()
+        .filter(|s| s.lightmap.is_some() && !s.background)
+    {
+        for tri in surface.indices.as_chunks::<3>().0 {
+            let p = tri.map(|i| surface.vertices[i as usize].position);
+            let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+            if face == Vec3::ZERO || (center - p[0]).dot(face).abs() >= FACE_DISTANCE {
+                continue;
+            }
+            let own = (face.dot(hit.normal) < 0.85)
+                .then(|| Frame::new(center, face, radius))
+                .flatten();
+            let frame = own.as_ref().unwrap_or(&hit);
+            let len = frame.cut(p, &mut polygon);
+            frame.push(&polygon, len, face * 0.06, &mut result);
+        }
+    }
+    result
+}
+/// A mark on a model's drawn mesh: only what lies flat in the mark's plane takes it.
 pub fn project(surfaces: &[Surface], center: Vec3, normal: Vec3, radius: f32) -> Vec<DecalVertex> {
     let Some(frame) = Frame::new(center, normal, radius) else {
         return Vec::new();
@@ -106,13 +162,7 @@ pub fn project(surfaces: &[Surface], center: Vec3, normal: Vec3, radius: f32) ->
                 tri.map(|i| surface.vertices[i as usize].position),
                 &mut polygon,
             );
-            for i in 1..len.saturating_sub(1) {
-                for mut vertex in [polygon[0], polygon[i], polygon[i + 1]] {
-                    vertex.position += frame.normal * 0.06;
-                    vertex.uv = vertex.uv / (radius * 2.) + Vec2::splat(0.5);
-                    result.push(vertex);
-                }
-            }
+            frame.push(&polygon, len, frame.normal * 0.06, &mut result);
         }
     }
     result
@@ -279,6 +329,68 @@ mod tests {
         assert!(!touches(&surface, Vec3::new(20., 20., 0.), Vec3::Z, 0.15));
         assert!(!touches(&surface, Vec3::new(1., 1., 0.), Vec3::X, 0.15));
         assert!(project(&[surface], Vec3::new(1., 1., 3.), Vec3::Z, 3.).is_empty());
+    }
+    /// A floor (z = 0) that ends at a wall (x = 0), the wall's back 3 units behind it and another
+    /// face 5 units behind.
+    #[test]
+    fn a_mark_beside_a_corner_runs_on_over_the_next_wall() {
+        let face = |corners: [Vec3; 3]| Surface {
+            flex_source: None,
+            background: false,
+            material: String::new(),
+            lightmap: Some(0),
+            vertices: corners
+                .map(|position| crate::Vertex {
+                    normal: Vec3::ZERO,
+                    position,
+                    uv: Vec2::ZERO,
+                    color: [255; 4],
+                    light_uv: Vec2::ZERO,
+                    skin: None,
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+        };
+        let wall = |x: f32, y: f32| {
+            face([
+                Vec3::new(x, -y, 0.),
+                Vec3::new(x, y, 0.),
+                Vec3::new(x, 0., 90.),
+            ])
+        };
+        let floor = face([
+            Vec3::ZERO,
+            Vec3::new(90., -90., 0.),
+            Vec3::new(90., 90., 0.),
+        ]);
+        let mut world = [floor, wall(0., 50.), wall(-3., -50.), wall(-5., -50.)];
+        // On the wall, 1 unit above the floor and 2 units wide to each side.
+        let marks = on_faces(&world, Vec3::new(0., 0., 1.), Vec3::X, 2.);
+        let on = |x: f32| {
+            marks
+                .iter()
+                .filter(move |v| (v.position.x - x).abs() < 0.07)
+        };
+        assert!(
+            on(0.06).filter(|v| v.position.z > 0.1).count() >= 3,
+            "{marks:?}"
+        );
+        assert!(
+            on(-3.06).count() >= 3,
+            "the back of a thin wall takes it too"
+        );
+        assert_eq!(on(-5.06).count(), 0, "a face 5 units away does not");
+        let floor = marks
+            .iter()
+            .filter(|v| (v.position.z - 0.06).abs() < 1e-3 && v.position.x > 0.5);
+        assert!(floor.clone().count() >= 1);
+        assert!(floor.clone().all(|v| v.position.x <= 2.01));
+        // The wall's piece keeps its height on the texture: v runs down, the floor is below.
+        let lowest = on(0.06).map(|v| v.uv.y).fold(0., f32::max);
+        assert!((lowest - 0.75).abs() < 0.01, "{lowest}");
+        // Faces without a lightmap (models among the world's surfaces) take nothing.
+        world.iter_mut().for_each(|s| s.lightmap = None);
+        assert!(on_faces(&world, Vec3::new(0., 0., 1.), Vec3::X, 2.).is_empty());
     }
     #[test]
     fn static_decal_is_upright_clips_to_its_rectangle_and_keeps_lightmap() {

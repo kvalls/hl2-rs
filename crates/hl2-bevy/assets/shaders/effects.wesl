@@ -9,6 +9,14 @@ fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
 fn linear_to_srgb(color: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
 }
+// DecalModulate multiplies the frame's gamma values by 2 x texture (mod2x, no sRGB write); this
+// target blends in linear light. A linear factor can only agree for one brightness of the frame:
+// this one is right on a surface of gamma 0.3, an ordinary wall indoors, and near it elsewhere.
+// Gray 0.5 leaves every surface as it is.
+fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
+    let frame = vec3(0.3);
+    return srgb_to_linear(2.0 * texel * frame) / srgb_to_linear(frame);
+}
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var color = textureSample(effect_texture, effect_sampler, mesh.uv);
@@ -20,7 +28,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // exposure applies.
     if parameters.w > 1.5 {
         if color.a < parameters.x { discard; }
-        return vec4(0.5 * srgb_to_linear(color.rgb * parameters.z), 1.0);
+        return vec4(0.5 * mod2x_factor(color.rgb * parameters.z * 0.5), 1.0);
     }
     // Lit decals (w = 1, DecalBaseTimesLightmapAlphaBlend): texture x the linear light
     // of the surface beneath (vertex colour) x exposure, as the world is lit.
