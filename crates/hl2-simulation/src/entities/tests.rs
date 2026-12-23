@@ -15,6 +15,7 @@ use source_assets::vpk::Vfs;
 mod lifecycle;
 mod next_script;
 mod outputs;
+mod parenting;
 mod scenes;
 mod touch;
 mod trains;
@@ -961,108 +962,6 @@ fn head_and_body_flexes_offset_actor_pose_parameters() {
     );
     let p = scene.actor_pose_values(&rig, 0);
     assert!((p[0] - (25. + 30.) / 60.).abs() < 1e-6 && (p[1] - 0.75).abs() < 1e-6);
-}
-#[test]
-fn props_parent_to_entities_and_follow_animated_attachments() {
-    use modkit_core::{
-        animation::{Attachment, Bone, Pose, Rig},
-        ModelInstance,
-    };
-    let w = World {
-        entities: vec![
-            entity("npc_barney", "barney", &[("origin", "100 0 0")]),
-            entity(
-                "prop_dynamic",
-                "helmet",
-                &[("origin", "100 0 50"), ("parentname", "barney")],
-            ),
-            entity(
-                "prop_dynamic",
-                "plate",
-                &[("origin", "0 0 0"), ("StartDisabled", "1")],
-            ),
-        ],
-        model_instances: vec![ModelInstance {
-            background: false,
-            model: "barney.mdl".into(),
-            origin: Vec3::new(100., 0., 0.),
-            angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
-            scale: 1.,
-            kind: "npc_barney".into(),
-            solid: false,
-            solid_mode: None,
-            entity: Some(0),
-        }],
-        rigs: BTreeMap::from([(
-            "barney.mdl#0".into(),
-            Rig {
-                bones: vec![Bone {
-                    name: "root".into(),
-                    parent: None,
-                    bind: Pose {
-                        position: Vec3::ZERO,
-                        rotation: Quat::IDENTITY,
-                    },
-                    inverse_bind: Mat4::IDENTITY,
-                }],
-                attachments: vec![Attachment {
-                    name: "helmet_attachment".into(),
-                    bone: 0,
-                    local: Mat4::from_translation(Vec3::new(2., 0., 64.)),
-                }],
-                ..Default::default()
-            },
-        )]),
-        ..Default::default()
-    };
-    let mut scene = Scene::new(&w);
-    // Map-spawn parentname keeps the authored world offset; StartDisabled hides props.
-    assert_eq!(scene.states[1].parent.as_ref().map(|p| p.entity), Some(0));
-    assert!(!scene.states[2].visible);
-    scene.states[0].origin = Vec3::new(110., 0., 0.);
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert!(scene.states[1]
-        .origin
-        .abs_diff_eq(Vec3::new(110., 0., 50.), 1e-4));
-    // SetParent then SetParentAttachment snaps onto the attachment (logic_barney_init).
-    scene.send(2, "SetParent", "barney");
-    scene.send(2, "SetParentAttachment", "helmet_attachment");
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    let parent = scene.states[2].parent.clone().unwrap();
-    assert_eq!(parent.attachment.as_deref(), Some("helmet_attachment"));
-    assert!(scene.states[2]
-        .origin
-        .abs_diff_eq(Vec3::new(112., 0., 64.), 1e-4));
-    // The child follows the parent's rotation and position.
-    scene.states[0].rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert!(scene.states[2]
-        .origin
-        .abs_diff_eq(Vec3::new(110., 2., 64.), 1e-4));
-    assert!(scene.states[2]
-        .rotation
-        .abs_diff_eq(scene.states[0].rotation, 1e-5));
-    // TurnOn/TurnOff toggle drawing; ClearParent keeps the last world pose.
-    scene.send(2, "TurnOn", "");
-    scene.send(2, "ClearParent", "");
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert!(scene.states[2].visible && scene.states[2].parent.is_none());
-    scene.states[0].origin = Vec3::ZERO;
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert!(scene.states[2]
-        .origin
-        .abs_diff_eq(Vec3::new(110., 2., 64.), 1e-4));
-    // An unknown attachment is reported and leaves the parent unchanged.
-    scene.send(1, "SetParentAttachment", "missing");
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert_eq!(scene.states[1].parent.as_ref().unwrap().attachment, None);
-    assert!(scene
-        .diagnostics
-        .unsupported
-        .keys()
-        .any(|k| k.contains("missing-attachment")));
 }
 #[test]
 fn setting_default_animation_preserves_playback_and_completion() {

@@ -443,6 +443,7 @@ pub fn tick_npcs(
         }
         scene.apply_motor_step(update.key, &controller.motor_step(&update));
     }
+    scene.follow_walkers(world);
     for pose in poses {
         let s = &scene.states[pose.entity];
         physics.set_entity(pose.entity, s.origin, s.rotation, s.collides());

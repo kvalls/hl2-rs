@@ -17,6 +17,7 @@ pub use io_trace::IoTrace;
 mod movers;
 mod next_script;
 mod parenting;
+pub use parenting::Parent;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
@@ -288,15 +289,6 @@ impl State {
             && self.visible
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
-}
-/// A child follows its parent's origin/rotation, or one of its animated attachments,
-/// with a fixed local offset.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Parent {
-    pub entity: usize,
-    pub attachment: Option<String>,
-    pub origin: Vec3,
-    pub rotation: Quat,
 }
 /// Classes whose own movement code positions them; map-spawn `parentname` is not
 /// applied to them here (moving hierarchies remain unfinished).
