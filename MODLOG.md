@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-23 — Map files add and remove decals on the running map
+
+- Agent/model — Claude Code desktop, claude-sonnet-5-6.
+- Changed — An added or removed `infodecal` without a name no longer loads the map again.
+- Why — Owner: `map_ext reload` said "it adds a infodecal".
+- Tested how — World swap unit tests and a hidden game on d1_trainstation_02.
+- Still broken or not tested — A decal with a name, or one on a map's brush entity, not tried.
+
 ## 2026-12-23 — Map files add, change and remove NPCs on the running map
 
 - Agent/model — Claude Code desktop, claude-sonnet-5-6.

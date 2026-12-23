@@ -122,7 +122,14 @@ pub(crate) fn npc_kind(entity: &Entity) -> Option<NpcKind> {
 
 pub(super) fn live_class(entity: &Added) -> bool {
     let class = entity.entity.class().to_ascii_lowercase();
-    LIVE.contains(&class.as_str())
+    LIVE.contains(&class.as_str()) || load_decal(&entity.entity)
+}
+
+/// A decal applied at map load: it lives in the faces alone, which a swap compares and makes
+/// anew. One with a name waits for an input.
+pub(super) fn load_decal(entity: &Entity) -> bool {
+    entity.class().eq_ignore_ascii_case("infodecal")
+        && entity.get("targetname").is_none_or(str::is_empty)
 }
 
 /// Why the live map cannot take one of the entities that come, if it cannot.
@@ -230,6 +237,9 @@ mod tests {
             None,
             "its class can be loaded"
         );
+        let decal = [added(&[("classname", "infodecal")], 0.)];
+        let lineup = line_up(&[], &decal, &[]);
+        assert_eq!(refused(&decal, &lineup, &none), None, "a face");
     }
 
     /// Glass broken in play comes back on its sash, which stays; a lost sash takes its glass

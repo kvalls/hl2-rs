@@ -1,7 +1,8 @@
 //! The worker's part of a swap: the map as an extension left it and as it would leave it now,
 //! both built by the load's own steps, and the difference between them.
 use super::entities::{
-    Added, Lineup, NpcKind, line_up, live_brush_class, live_class, live_goal_class, refused,
+    Added, Lineup, NpcKind, line_up, live_brush_class, live_class, live_goal_class, load_decal,
+    refused,
 };
 use super::outdoors::{self, Outdoors};
 use super::triangles::Triangles;
@@ -253,12 +254,13 @@ fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
         bail!("water or ladder brushes change");
     }
     let entities = old.entities.iter().zip(&new.entities);
-    // A decal applied at map load lives in the faces alone, which are made anew.
-    let loaded =
-        |e: &Entity| e.class() == "infodecal" && e.get("targetname").is_none_or(str::is_empty);
+    // A load decal that changes, goes or comes back is all in the faces.
+    let gone = |e: &Entity| load_decal(e) || e.class() == "info_null";
+    let faces_only =
+        |a: &Entity, b: &Entity| (load_decal(a) || load_decal(b)) && gone(a) && gone(b);
     let changed = entities
         .enumerate()
-        .filter(|(_, (a, b))| a.properties != b.properties && !(loaded(a) && loaded(b)));
+        .filter(|(_, (a, b))| a.properties != b.properties && !faces_only(a, b));
     let mut own = OwnChanges::default();
     for (id, (before, after)) in changed {
         if outdoors::follows(before, after) {
