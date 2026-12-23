@@ -1,6 +1,7 @@
 //! Startup-only drawing selection; automatic direct mode is limited to measured hardware.
 use bevy::{
     light::cluster::GlobalClusterSettings,
+    pbr::ScreenSpaceTransmission,
     prelude::{Camera3d, World},
     render::{renderer::RenderAdapterInfo, view::NoIndirectDrawing},
 };
@@ -42,6 +43,8 @@ pub(crate) fn configure(world: &mut World) {
     if direct {
         world.register_required_components::<Camera3d, NoIndirectDrawing>();
     }
+    // The frame below for materials that read it: copied only in views with one in sight.
+    world.register_required_components::<Camera3d, ScreenSpaceTransmission>();
     if let Some(performance) = world.get_resource::<crate::performance::Performance>() {
         performance.set_camera_drawing(direct);
     }

@@ -23,12 +23,9 @@ const MOST_TURN: f32 = 1.;
 /// How fast the end chases the point the beam lands on, per unit away; past `END_JUMP` it jumps.
 const END_CHASE: f32 = 10.;
 const END_JUMP: f32 = 200.;
-/// The share of the beam's length a think takes in.
-const LENGTH_TAKEN: f32 = 0.2;
 /// How bright the beam is at its start, of 255: its 32 at SetHDRColorScale's 0.75, since the owned
-/// game runs with HDR. And how many pieces carry its fade.
+/// game runs with HDR.
 const BRIGHTNESS: f32 = 24.;
-const PIECES: usize = 12;
 /// SetHaloScale, and the HDR scale the halo's white takes as the beam's color does.
 const HALO_SIZE: f32 = 32.;
 const HDR_SCALE: f32 = 0.75;
@@ -54,8 +51,6 @@ pub struct Spotlight {
     /// The end of the beam (the spotlight_end entity) and its speed.
     pub end: Vec3,
     pub end_velocity: Vec3,
-    /// m_flSpotlightCurLength, how far the beam shows before it fades.
-    pub length: f32,
     /// SpotlightLength.
     pub reach: f32,
 }
@@ -66,11 +61,9 @@ pub struct Beam {
     pub entity: usize,
     pub start: Vec3,
     pub end: Vec3,
-    /// Its width at the start and at the end.
+    /// Half of what it is drawn wide, at the start and at the end (DrawSegs doubles a width).
     pub width: f32,
     pub end_width: f32,
-    /// How far along the beam it fades out.
-    pub fade_length: f32,
     /// Its color, and its brightness of 255 with the HDR color scale applied.
     pub color: [u8; 3],
     pub intensity: f32,
@@ -87,7 +80,6 @@ impl Spotlight {
             turning: Vec3::ZERO,
             end,
             end_velocity: Vec3::ZERO,
-            length: reach,
             reach,
         }
     }
@@ -106,8 +98,8 @@ impl Spotlight {
         2. * self.reach
     }
     /// Where the beam now lands: the end sets off for it, or jumps there when it is far off, as
-    /// over the edge of a roof. The beam's shown length eases toward its new length.
-    pub fn land(&mut self, origin: Vec3, landing: Vec3) {
+    /// over the edge of a roof.
+    pub fn land(&mut self, landing: Vec3) {
         let away = landing - self.end;
         let chase = away * END_CHASE;
         if chase.length() > END_JUMP {
@@ -116,8 +108,6 @@ impl Spotlight {
         } else {
             self.end_velocity = chase;
         }
-        let beam = self.end.distance(origin);
-        self.length += (beam - self.length) * LENGTH_TAKEN;
     }
     /// A tick of the end's travel.
     pub fn carry(&mut self, dt: f32) {
@@ -132,7 +122,6 @@ impl Spotlight {
             end: self.end,
             width,
             end_width: width,
-            fade_length: self.length.min(self.reach),
             color: [255; 3],
             intensity: BRIGHTNESS,
             halo_size: HALO_SIZE,
@@ -206,44 +195,32 @@ impl Beam {
                 .clamp(1., 8.),
         })
     }
-    /// How bright it is `along` the way from its start, from 1 down to 0 at the fade length.
-    fn brightness(&self, along: f32) -> f32 {
-        let length = self.start.distance(self.end).max(1.);
-        let fade = (self.fade_length / length).clamp(1e-6, 1.);
-        (1. - along / fade).clamp(0., 1.)
-    }
-    /// A strip cut into pieces that share their edges, each edge facing the view and each piece
-    /// as bright as its start: a quad has one color and the beam fades along its length.
-    pub fn quads(&self, eye: Vec3) -> Vec<Quad> {
+    /// DrawBeamWithHalo's two segments make one strip whose edges face the view. FBEAM_SHADEOUT
+    /// takes its color from full at the start to none at the end whatever the fade length, since
+    /// the end is never short of it; the texture's v runs along with it and the host's shader
+    /// fades by that.
+    pub fn quad(&self, eye: Vec3) -> Option<Quad> {
         let run = self.end - self.start;
-        let at = |piece: usize| piece as f32 / PIECES as f32;
-        let edge = |piece: usize| {
-            let point = self.start + run * at(piece);
-            let width = self.width + (self.end_width - self.width) * at(piece);
-            let side = run.cross(point - eye).normalize_or_zero() * width * 0.5;
-            [point - side, point + side]
-        };
+        let side = |point: Vec3, width: f32| run.cross(point - eye).normalize_or_zero() * width;
+        let near = side(self.start, self.width);
+        let far = side(self.end, self.end_width);
         let dimming = self.dimming(eye) * lamp_beam_alpha(self.start, eye);
-        if dimming <= 0. {
-            return Vec::new();
+        if dimming <= 0. || near == Vec3::ZERO || far == Vec3::ZERO {
+            return None;
         }
-        let lit = (0..PIECES).filter(|&piece| self.brightness(at(piece)) > 0.);
-        lit.filter_map(|piece| {
-            let ([a, b], [c, d]) = (edge(piece), edge(piece + 1));
-            if a == b || c == d {
-                return None;
-            }
-            let (near, far) = (at(piece), at(piece + 1));
-            let shade = self.brightness(near) * dimming * self.intensity / 255.;
-            let [red, green, blue] = self.color.map(|c| (f32::from(c) * shade).round() as u8);
-            Some(Quad {
-                material: BEAM_SPRITE.into(),
-                positions: [a, b, d, c],
-                color: [red, green, blue, 255],
-                uv: [[1., near], [0., near], [0., far], [1., far]],
-            })
+        let shade = dimming * self.intensity / 255.;
+        let [red, green, blue] = self.color.map(|c| (f32::from(c) * shade).round() as u8);
+        Some(Quad {
+            material: BEAM_SPRITE.into(),
+            positions: [
+                self.start - near,
+                self.start + near,
+                self.end + far,
+                self.end - far,
+            ],
+            color: [red, green, blue, 255],
+            uv: [[1., 0.], [0., 0.], [0., 1.], [1., 1.]],
         })
-        .collect()
     }
 }
 
@@ -332,47 +309,33 @@ mod tests {
     fn the_end_chases_a_near_landing_and_jumps_to_a_far_one() {
         let mut light = pointing_down();
         let start = light.end;
-        light.land(Vec3::ZERO, start + Vec3::X * 10.);
+        light.land(start + Vec3::X * 10.);
         assert_eq!(light.end, start);
         assert_eq!(light.end_velocity, Vec3::X * 100.);
         light.carry(0.05);
         assert_eq!(light.end, start + Vec3::X * 5.);
 
         let far = start + Vec3::X * 300.;
-        light.land(Vec3::ZERO, far);
+        light.land(far);
         assert_eq!(light.end, far);
         assert!((light.end_velocity.length() - END_JUMP).abs() < 1e-3);
     }
 
     #[test]
-    fn the_shown_length_eases_toward_the_beam() {
-        let mut light = pointing_down();
-        assert_eq!(light.length, 500.);
-        light.land(Vec3::ZERO, light.end);
-        assert_eq!(light.length, 440.);
-    }
-
-    #[test]
-    fn the_width_grows_with_the_length_and_the_fade_stops_at_its_reach() {
+    fn the_width_grows_with_the_length() {
         let mut light = Spotlight::new(Vec3::NEG_Z, Vec3::NEG_Z * 250., 500.);
         assert_eq!(light.beam(3, Vec3::ZERO).width, 16.);
         light.end = Vec3::NEG_Z * 1000.;
-        light.length = 900.;
-        let beam = light.beam(3, Vec3::ZERO);
-        assert_eq!(beam.width, 64.);
-        assert_eq!(beam.fade_length, 500.);
-        light.length = 120.;
-        assert_eq!(light.beam(3, Vec3::ZERO).fade_length, 120.);
+        assert_eq!(light.beam(3, Vec3::ZERO).width, 64.);
     }
 
-    fn beam(fade_length: f32) -> Beam {
+    fn beam() -> Beam {
         Beam {
             entity: 3,
             start: Vec3::ZERO,
             end: Vec3::NEG_Z * 400.,
             width: 32.,
             end_width: 32.,
-            fade_length,
             color: [255; 3],
             intensity: BRIGHTNESS,
             halo_size: HALO_SIZE,
@@ -381,58 +344,42 @@ mod tests {
     }
 
     #[test]
-    fn the_beam_is_brightest_at_the_eye_and_fades_along_its_length() {
-        let quads = beam(400.).quads(Vec3::new(300., 0., -200.));
-        assert_eq!(quads.len(), PIECES);
+    fn the_beam_is_one_strip_twice_its_width_whose_texture_runs_along_it() {
+        let quad = beam().quad(Vec3::new(300., 0., -200.)).expect("in view");
         // 24 before the lampbeam alpha, which is 1 - 200 / 360.6 from this view.
-        assert_eq!(quads[0].color[0], 11);
-        let shades: Vec<_> = quads.iter().map(|q| q.color[0]).collect();
-        assert!(
-            shades.windows(2).all(|pair| pair[0] >= pair[1]) && shades[0] > shades[PIECES - 1],
-            "{shades:?}"
-        );
-    }
-
-    #[test]
-    fn past_the_fade_length_nothing_is_drawn() {
-        // Fading out at a quarter of the way: three pieces of twelve.
-        assert_eq!(beam(100.).quads(Vec3::new(300., 0., -200.)).len(), 3);
-    }
-
-    #[test]
-    fn its_pieces_share_their_edges() {
-        let quads = beam(400.).quads(Vec3::new(300., 0., -200.));
-        for pair in quads.windows(2) {
-            assert_eq!(pair[0].positions[2], pair[1].positions[1]);
-            assert_eq!(pair[0].positions[3], pair[1].positions[0]);
-        }
+        assert_eq!(quad.color, [11, 11, 11, 255]);
+        let [a, b, c, d] = quad.positions;
+        assert!((a.distance(b) - 64.).abs() < 1e-3 && (c.distance(d) - 64.).abs() < 1e-3);
+        assert_eq!((a + b) / 2., Vec3::ZERO);
+        assert_eq!((c + d) / 2., Vec3::NEG_Z * 400.);
+        assert_eq!(quad.uv.map(|uv| uv[1]), [0., 0., 1., 1.]);
     }
 
     #[test]
     fn seen_straight_along_its_length_it_has_no_width_to_draw() {
-        assert!(beam(400.).quads(Vec3::Z * 100.).is_empty());
+        assert_eq!(beam().quad(Vec3::Z * 100.), None);
     }
 
     #[test]
     fn a_beam_wholly_behind_the_view_is_not_ahead_of_it() {
         let side = Vec3::new(-300., 0., -200.);
-        assert!(beam(400.).ahead_of(side, Vec3::X));
-        assert!(!beam(400.).ahead_of(side, Vec3::NEG_X));
+        assert!(beam().ahead_of(side, Vec3::X));
+        assert!(!beam().ahead_of(side, Vec3::NEG_X));
         // One end in front is enough.
-        assert!(beam(400.).ahead_of(Vec3::Z * -200., Vec3::Z));
+        assert!(beam().ahead_of(Vec3::Z * -200., Vec3::Z));
     }
 
     #[test]
     fn it_dims_out_as_the_view_nears_its_line() {
         // The beam runs down the z axis, 32 wide: dimming starts at 128 units and ends at 32.
         let at = |x: f32| Vec3::new(x, 0., -200.);
-        assert_eq!(beam(400.).dimming(at(128.)), 1.);
-        assert_eq!(beam(400.).dimming(at(500.)), 1.);
-        assert_eq!(beam(400.).dimming(at(80.)), 0.5);
-        assert_eq!(beam(400.).dimming(at(32.)), 0.);
-        assert_eq!(beam(400.).dimming(at(5.)), 0.);
-        assert!(beam(400.).quads(at(20.)).is_empty());
-        let shade = |x: f32| beam(400.).quads(at(x))[0].color[0];
+        assert_eq!(beam().dimming(at(128.)), 1.);
+        assert_eq!(beam().dimming(at(500.)), 1.);
+        assert_eq!(beam().dimming(at(80.)), 0.5);
+        assert_eq!(beam().dimming(at(32.)), 0.);
+        assert_eq!(beam().dimming(at(5.)), 0.);
+        assert_eq!(beam().quad(at(20.)), None);
+        let shade = |x: f32| beam().quad(at(x)).expect("lit").color[0];
         // Half of 24, times the lampbeam alpha 1 - 200 / 215.4 this close under the light.
         assert_eq!(shade(80.), 1);
     }
@@ -447,29 +394,23 @@ mod tests {
 
     #[test]
     fn behind_the_light_there_is_no_halo() {
-        assert_eq!(beam(400.).halo(Vec3::Z * 50.), None);
-        assert_eq!(beam(400.).halo(Vec3::new(100., 0., 50.)), None);
+        assert_eq!(beam().halo(Vec3::Z * 50.), None);
+        assert_eq!(beam().halo(Vec3::new(100., 0., 50.)), None);
     }
 
     #[test]
     fn the_halo_grows_toward_the_line_and_stays_at_the_light() {
-        let far = beam(400.)
-            .halo(Vec3::new(200., 0., -600.))
-            .expect("in front");
+        let far = beam().halo(Vec3::new(200., 0., -600.)).expect("in front");
         assert_eq!(far.size, HALO_SIZE);
         assert_eq!(far.at, Vec3::ZERO);
-        let on_line = beam(400.).halo(Vec3::new(4., 0., -300.)).expect("in front");
+        let on_line = beam().halo(Vec3::new(4., 0., -300.)).expect("in front");
         assert_eq!(on_line.size, HALO_SIZE * 2.);
     }
 
     #[test]
     fn the_halo_brightens_as_the_view_comes_round_to_face_the_light() {
-        let side = beam(400.)
-            .halo(Vec3::new(400., 0., -100.))
-            .expect("in front");
-        let ahead = beam(400.)
-            .halo(Vec3::new(10., 0., -300.))
-            .expect("in front");
+        let side = beam().halo(Vec3::new(400., 0., -100.)).expect("in front");
+        let ahead = beam().halo(Vec3::new(10., 0., -300.)).expect("in front");
         assert!(side.brightness < ahead.brightness);
         assert_eq!(ahead.brightness, HDR_SCALE);
     }

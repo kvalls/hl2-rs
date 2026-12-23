@@ -1,10 +1,13 @@
 import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_view_bindings::{view, view_transmission_texture};
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var effect_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var effect_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> parameters: vec4<f32>;
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + vec3(0.055)) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
+}
+fn linear_to_srgb(color: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
 }
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
@@ -25,10 +28,14 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if color.a < parameters.x { discard; }
         return vec4(srgb_to_linear(color.rgb) * mesh.color.rgb * view.exposure, color.a);
     }
-    // Dim beams (w = -1): sprites add in gamma space, so a dim color is a few levels on any
-    // background. Converting the product as below would leave a third of that.
+    // Spotlights (w = -1): Source's Sprite shader reads and writes without sRGB, so its sprites add
+    // to the frame's gamma values (sprite_dx9 $nosrgb, TONEMAP_SCALE_GAMMA). Returned is what that
+    // adds in linear light over the frame below. A beam fades out along its texture's v.
     if parameters.w < -0.5 {
-        return vec4(srgb_to_linear(color.rgb) * mesh.color.rgb * view.exposure, color.a);
+        let shade = select(1.0, 1.0 - mesh.uv.y, parameters.w < -1.5);
+        let light = color.rgb * mesh.color.rgb * color.a * shade * pow(view.exposure, 1.0 / 2.2);
+        let below = saturate(textureLoad(view_transmission_texture, vec2<i32>(mesh.position.xy), 0).rgb);
+        return vec4(srgb_to_linear(saturate(linear_to_srgb(below) + light)) - below, 1.0);
     }
     color *= mesh.color;
     if color.a < parameters.x { discard; }

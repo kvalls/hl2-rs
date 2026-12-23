@@ -275,7 +275,7 @@ fn spotlight_think(s: &mut Scanner, air: &Air, scene: &Scene) {
         s.next_spotlight = now + spotlight::OFF_WHEN_BEHIND;
         return;
     }
-    light.land(origin, lands);
+    light.land(lands);
     let frame = scene.attachment_frames(air.world, id, &[flash::EYE_ATTACHMENT]);
     if let Some(frame) = frame.first().copied().flatten() {
         let from_body = frame.w_axis.truncate() - origin;
