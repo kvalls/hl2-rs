@@ -83,6 +83,30 @@ fn push_back_moves(
     moves
 }
 
+/// MoveQueueUpThink's moves as (NPC, node index): each empty node from the front takes the
+/// nearest NPC behind it, but nobody from the far side of the player. The node that NPC held is
+/// empty at once (ForceActBusy unlocks it), so one think moves the whole line up.
+fn move_up_moves(
+    holders: &[Option<(usize, bool)>],
+    nodes: &[Option<usize>],
+    blocked: &[bool],
+) -> Vec<(usize, usize)> {
+    let mut held: Vec<Option<usize>> = holders.iter().map(|h| h.map(|h| h.0)).collect();
+    let is_blocked = |i: usize| blocked.get(i) == Some(&true);
+    let mut moves = Vec::new();
+    for empty in 0..held.len().saturating_sub(1) {
+        if held[empty].is_some() || nodes[empty].is_none() || is_blocked(empty) {
+            continue;
+        }
+        let npc = (empty + 1..held.len())
+            .take_while(|&i| !is_blocked(i))
+            .find_map(|i| held[i].take());
+        moves.extend(npc.map(|npc| (npc, empty)));
+        held[empty] = npc;
+    }
+    moves
+}
+
 /// RecalculateQueueCount: the nodes more than one past the last held node are disabled; the
 /// node just behind the line (the entry) is the only actbusy hint (HINT_WORLD_WORK_POSITION)
 /// and the held ones are HINT_NONE, so an NPC outside the queue joins at its back instead of
@@ -355,28 +379,11 @@ impl AiRuntime {
         queue.move_up_at.get_or_insert(now + jitter);
     }
 
-    /// MoveQueueUpThink: for each empty node from the front, the nearest NPC behind it (in this
-    /// think's snapshot) is forced onto it; the node it leaves counts as held until the next
-    /// think, so each NPC moves one gap per think.
+    /// MoveQueueUpThink: the line closes its gaps.
     fn move_queue_up(&mut self, goal: usize, holders: &[Option<(usize, bool)>], now: f64) {
         let queue = &self.actbusy_ranges.queues[&goal];
-        let (nodes, blocked) = (queue.nodes.clone(), queue.player_blocked.clone());
-        let is_blocked = |i: usize| blocked.get(i) == Some(&true);
-        let mut moved = BTreeSet::new();
-        for empty in 0..holders.len().saturating_sub(1) {
-            if holders[empty].is_some() || nodes[empty].is_none() || is_blocked(empty) {
-                continue;
-            }
-            // Nobody comes forward from the far side of the player.
-            let behind = (empty + 1..holders.len())
-                .take_while(|&i| !is_blocked(i))
-                .filter_map(|i| holders[i])
-                .map(|h| h.0)
-                .find(|id| !moved.contains(id));
-            let Some(npc) = behind else {
-                continue;
-            };
-            moved.insert(npc);
+        let nodes = queue.nodes.clone();
+        for (npc, empty) in move_up_moves(holders, &nodes, &queue.player_blocked) {
             self.force_onto_node(goal, npc, nodes[empty], now);
         }
     }
@@ -459,6 +466,31 @@ mod tests {
     /// The player standing on node 2 of a line of three: the node counts as held, its NPC moves
     /// to node 3 and node 3's to node 4 (a free node ends the chain); with nodes 2 and 3 both
     /// blocked, node 2's NPC skips to node 4. A blocked node past the line extends the count.
+    #[test]
+    fn one_think_moves_the_whole_line_up() {
+        // d1_trainstation_01's customs queue after its first citizen has left: natively the
+        // second and the third set off 0.07 s apart.
+        let holders = [
+            None,
+            Some((7, true)),
+            Some((8, true)),
+            Some((9, false)),
+            None,
+        ];
+        let nodes = [Some(1), Some(2), Some(3), Some(4), None];
+        let free = [false; 5];
+        assert_eq!(
+            move_up_moves(&holders, &nodes, &free),
+            [(7, 0), (8, 1), (9, 2)]
+        );
+        // Nobody passes the player, who stands on the second node.
+        let blocked = [false, true, false, false, false];
+        assert!(move_up_moves(&holders, &nodes, &blocked).is_empty());
+        // Two gaps: each citizen comes up to the front-most one left.
+        let gaps = [None, None, Some((8, true)), Some((9, true)), None];
+        assert_eq!(move_up_moves(&gaps, &nodes, &free), [(8, 0), (9, 1)]);
+    }
+
     #[test]
     fn a_node_the_player_blocks_pushes_its_npcs_back() {
         let holders = [Some((7, true)), Some((8, true)), Some((9, false))];
