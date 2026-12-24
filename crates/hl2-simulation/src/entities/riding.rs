@@ -32,7 +32,7 @@ impl Scene {
                 let state = &self.states[id];
                 let feet = state.origin;
                 let near = feet.cmpge(low - reach).all() && feet.cmple(high + reach).all();
-                if !near || !entity.class().starts_with("npc_") {
+                if !near || !entity.is_actor() {
                     continue;
                 }
                 if state.killed || !state.visible || state.parent.is_some() {

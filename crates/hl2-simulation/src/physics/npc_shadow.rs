@@ -20,6 +20,19 @@ pub(super) struct NpcShadow {
     maxs: Vec3,
 }
 
+/// The hull box of an instance's entity: its class's, or the one a plain actor names.
+pub(super) fn instance_hull(
+    world: &modkit_core::World,
+    instance: &modkit_core::ModelInstance,
+) -> Option<(Vec3, Vec3)> {
+    let actor = instance.entity.and_then(|id| world.entities.get(id));
+    match actor.filter(|e| e.is_plain_actor()) {
+        Some(actor) => {
+            crate::ai_hull::entity_hull(actor).map(|t| (t.bounds().mins, t.bounds().maxs))
+        }
+        None => super::npc_hull(&instance.kind),
+    }
+}
 impl NpcShadow {
     /// SetTeleportDistance: half the hull's width; farther than that it is put there.
     fn teleport_distance(&self) -> f32 {

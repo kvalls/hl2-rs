@@ -419,13 +419,12 @@ pub fn append_models(world: &mut World, vfs: &Vfs) -> ModelReport {
 /// item's or the class's default.
 fn append_entity_models(world: &mut World, vfs: &Vfs) {
     for (entity_id, entity) in world.entities.iter().enumerate() {
-        if !entity.class().starts_with("npc_")
+        if !entity.is_actor()
             && !entity.class().starts_with("weapon_")
             && !entity.class().starts_with("item_")
             && !matches!(
                 entity.class(),
-                "cycler_actor"
-                    | "prop_physics"
+                "prop_physics"
                     | "prop_physics_multiplayer"
                     | "prop_dynamic"
                     | "prop_dynamic_override"
@@ -573,12 +572,10 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             }
         }
         // CAI_BaseNPC::SetupVPhysicsHull sets the shadow's mass from the studio header.
-        if instance.entity.is_some_and(|id| {
-            world
-                .entities
-                .get(id)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-        }) && !world.model_mass.contains_key(&instance.asset_key())
+        if instance
+            .entity
+            .is_some_and(|id| world.entities.get(id).is_some_and(|e| e.is_actor()))
+            && !world.model_mass.contains_key(&instance.asset_key())
         {
             if let Some(mass) = vfs
                 .read(&instance.model)
@@ -685,7 +682,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             ) {
                 wanted.extend(HUMANOID_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
             }
-            if instance.kind.starts_with("npc_") {
+            if modkit_core::is_actor_class(&instance.kind) {
                 wanted.extend(NPC_BASE_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
             }
             wanted.extend(
@@ -718,7 +715,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         // NPC deaths become ragdolls (C_BaseAnimating::BecomeRagdollOnClient); map
         // prop_ragdolls are ragdolls from the start (CRagdollProp::Spawn). Another instance
         // of the model (a prop_physics mattress) may have loaded the rig first.
-        if (instance.kind.starts_with("npc_")
+        if (modkit_core::is_actor_class(&instance.kind)
             || instance.kind == "prop_ragdoll"
             || instance.kind == "raggib")
             && !ragdolls_read.contains(&instance.asset_key())

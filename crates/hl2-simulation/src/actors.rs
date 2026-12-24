@@ -57,7 +57,7 @@ pub const GROUND_HUMANS: [&str; 2] = ["npc_barney", "npc_kleiner"];
 /// Human-hull NPC classes registered for AI goals (step 14); scenes and scripted_sequences
 /// move them too while they own the actor. SetHullType(HULL_HUMAN) in CNPC_MetroPolice,
 /// CNPC_Combine and CNPC_PlayerCompanion (npc_citizen, npc_alyx) Spawn.
-pub const AI_GROUND_HUMANS: [&str; 16] = [
+pub const AI_GROUND_HUMANS: [&str; 17] = [
     "npc_metropolice",
     "npc_combine_s",
     "npc_citizen",
@@ -75,6 +75,8 @@ pub const AI_GROUND_HUMANS: [&str; 16] = [
     "npc_seagull",
     // Moved by scenes and scripts (d1_trainstation_01's sweeping vort_sweepy); no AI layer.
     "npc_vortigaunt",
+    // CGenericActor (d1_trainstation_05's Lamarr runs to her jump); no AI layer.
+    "generic_actor",
 ];
 /// AI movers' walk/run per weapon class ("" unarmed): Weapon_TranslateActivity of
 /// ACT_WALK/ACT_RUN when the model has the result (else the base activity), played as
@@ -237,6 +239,14 @@ fn load_graph(
     }
     graph
 }
+/// A plain actor whose model has neither a walk nor a run (a face on a screen).
+fn stands_only(world: &World, instance: &modkit_core::ModelInstance) -> bool {
+    let actor = instance.entity.map(|id| &world.entities[id]);
+    actor.is_some_and(modkit_core::Entity::is_plain_actor)
+        && !world.rigs.get(&instance.asset_key()).is_some_and(|rig| {
+            (rig.sequences.iter()).any(|s| matches!(s.activity.as_str(), "ACT_WALK" | "ACT_RUN"))
+        })
+}
 pub fn prepare_npcs(
     world: &mut World,
     vfs: &Vfs,
@@ -261,11 +271,12 @@ pub fn prepare_npcs(
         };
         let class = world.entities[actor].class();
         let ai_only = AI_GROUND_HUMANS.contains(&class);
-        if !GROUND_HUMANS.contains(&class) && !ai_only {
+        if !GROUND_HUMANS.contains(&class) && !ai_only || stands_only(world, instance) {
             continue;
         }
         let loaded = (|| -> anyhow::Result<_> {
-            let hull = crate::ai_hull::class_hull(class).unwrap_or(crate::ai_hull::HullType::Human);
+            let hull = crate::ai_hull::entity_hull(&world.entities[actor])
+                .unwrap_or(crate::ai_hull::HullType::Human);
             let ground = crate::npc::ground_for_hull(hull, instance.scale, 18., 1.)
                 .map_err(|e| anyhow::anyhow!("{e:?}"))?;
             let wanted = if ai_only {
@@ -396,7 +407,7 @@ pub fn tick_npcs(
         .enumerate()
         .filter_map(|(entity, e)| {
             let s = &scene.states[entity];
-            if !e.class().starts_with("npc_") || s.killed || !s.visible {
+            if !e.is_actor() || s.killed || !s.visible {
                 return None;
             }
             let forward = s.rotation * glam::Vec3::X;

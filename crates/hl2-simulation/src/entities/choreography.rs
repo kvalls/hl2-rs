@@ -102,12 +102,7 @@ impl Scene {
             .entities
             .iter()
             .enumerate()
-            .find(|(id, e)| {
-                e.class().starts_with("npc_")
-                    && !self.states[*id].killed
-                    && e.get("targetname")
-                        .is_some_and(|n| n.eq_ignore_ascii_case(target))
-            })
+            .find(|(id, e)| e.is_actor() && !self.states[*id].killed && e.is_named(target))
             .map(|(id, _)| id)
         else {
             return false;

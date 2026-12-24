@@ -82,11 +82,27 @@ pub struct FlexSource {
 pub struct Entity {
     pub properties: Vec<(String, String)>,
 }
+fn is_plain_actor_class(class: &str) -> bool {
+    matches!(class, "generic_actor" | "cycler_actor")
+}
+/// `Entity::is_actor` by class.
+pub fn is_actor_class(class: &str) -> bool {
+    class.starts_with("npc_") || is_plain_actor_class(class)
+}
 impl Entity {
     /// Whether this is its targetname; names have no case in Source.
     pub fn is_named(&self, name: &str) -> bool {
         self.get("targetname")
             .is_some_and(|own| own.eq_ignore_ascii_case(name))
+    }
+    /// Whether scripts and scenes may take it: an NPC, or an actor without a mind of its own
+    /// (genericactor.cpp; Lamarr in Kleiner's lab is one).
+    pub fn is_actor(&self) -> bool {
+        is_actor_class(self.class())
+    }
+    /// The actors of genericactor.cpp.
+    pub fn is_plain_actor(&self) -> bool {
+        is_plain_actor_class(self.class())
     }
     pub fn get(&self, key: &str) -> Option<&str> {
         self.properties

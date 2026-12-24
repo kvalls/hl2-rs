@@ -62,6 +62,23 @@ impl HullType {
             maxs: maxs * scale,
         }
     }
+    /// NAI_Hull::LookupId: the hull of that name, else the human one.
+    pub fn named(name: &str) -> Self {
+        const NAMES: [&str; 10] = [
+            "HUMAN_HULL",
+            "SMALL_CENTERED_HULL",
+            "WIDE_HUMAN_HULL",
+            "TINY_HULL",
+            "WIDE_SHORT_HULL",
+            "MEDIUM_HULL",
+            "TINY_CENTERED_HULL",
+            "LARGE_HULL",
+            "LARGE_CENTERED_HULL",
+            "MEDIUM_TALL_HULL",
+        ];
+        (NAMES.iter().position(|n| n.eq_ignore_ascii_case(name)))
+            .map_or(Self::Human, |i| HULL_TYPES[i])
+    }
     /// The table hull with these (scaled) bounds.
     pub fn from_bounds(hull: Hull, scale: f32) -> Option<Self> {
         HULL_TYPES.into_iter().find(|t| {
@@ -91,6 +108,19 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_vortigaunt" => Some(HullType::WideHuman),
         _ => None,
     }
+}
+
+/// An entity's hull: its class's, or the one a plain actor names (CGenericActor::Spawn,
+/// hull_name; the human hull without one).
+pub fn entity_hull(entity: &modkit_core::Entity) -> Option<HullType> {
+    if !entity.is_plain_actor() {
+        return class_hull(entity.class());
+    }
+    Some(
+        entity
+            .get("hull_name")
+            .map_or(HullType::Human, HullType::named),
+    )
 }
 
 /// The box an NPC's body collides with. A barnacle's hangs under its origin and has no hull type:
@@ -150,5 +180,7 @@ mod tests {
         assert_eq!(HullType::from_bounds(HullType::Tiny.bounds(), 1.2), None);
         assert_eq!(class_hull("npc_zombie_torso"), Some(HullType::Tiny));
         assert_eq!(class_hull("npc_zombie"), Some(HullType::Human));
+        assert_eq!(HullType::named("tiny_hull"), HullType::Tiny);
+        assert_eq!(HullType::named("no such hull"), HullType::Human);
     }
 }
