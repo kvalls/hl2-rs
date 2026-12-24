@@ -69,7 +69,7 @@ use map_draw::{MapDrawContext, insert_map_draw_components};
 pub(crate) use map_geometry::MapGeometry;
 pub(crate) use material::{
     alpha_mode, black_cube, fallback_bump_array, fallback_images, gpu_image_filtered, image,
-    make_material, sampler_descriptor,
+    make_material, sampler_descriptor, texture_image,
 };
 pub use model_cache::ModelCache;
 use model_cache::strip_pixels;

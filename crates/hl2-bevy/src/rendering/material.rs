@@ -4,6 +4,7 @@ use super::{MaterialData, ModelLighting, SourceMaterial};
 use crate::assets::{Modulate, self_illum::Mode as SelfIllumMode};
 mod pipeline_state;
 pub(crate) mod refract;
+mod upload;
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -14,6 +15,7 @@ use bevy::{
     },
 };
 use pipeline_state::{casts_depth, faces_culled, mod2x_blend, multiply_blend};
+pub(super) use upload::{UploadedTextures, upload_map_textures, upload_textures};
 
 /// Fallback for materials without an envmap (never sampled; envmap_tint.w is 0). Held by a
 /// strong handle like the white fallback: a UUID handle does not keep the image alive, and
@@ -144,6 +146,28 @@ pub(super) fn image_filtered(
         RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::Descriptor(sampler_descriptor(repeat, filtering));
+    image
+}
+
+/// A decoded texture with its authored lower levels (`linear_light`: SDK EnableSRGBRead).
+pub(crate) fn texture_image(
+    texture: &source_assets::vtf::Image,
+    repeat: bool,
+    linear_light: bool,
+    filtering: hl2_ui::config::Filtering,
+) -> Image {
+    let mut pixels = Vec::with_capacity(texture.bytes());
+    pixels.extend_from_slice(&texture.rgba);
+    let mut image = image_filtered(texture.width, texture.height, pixels, repeat, filtering);
+    if linear_light {
+        image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+    }
+    if let Some(data) = &mut image.data {
+        for level in &texture.mips {
+            data.extend_from_slice(level);
+        }
+    }
+    image.texture_descriptor.mip_level_count = texture.mips.len() as u32 + 1;
     image
 }
 
@@ -688,299 +712,6 @@ impl bevy::pbr::Material for SourceMaterial {
     }
 }
 
-/// A texture's GPU image, uploaded once per texture path; bases repeat, the iris does not.
-pub(super) fn texture_handle(
-    handles: &mut std::collections::BTreeMap<String, Handle<Image>>,
-    images: &mut Assets<Image>,
-    (path, image, repeat): (&str, &source_assets::vtf::GpuImage, bool),
-    filtering: hl2_ui::config::Filtering,
-) -> Handle<Image> {
-    handles
-        .entry(path.to_owned())
-        .or_insert_with(|| images.add(gpu_image_filtered(image.clone(), repeat, false, filtering)))
-        .clone()
-}
-
-/// Owned variant of [`texture_handle`], moving `GpuImage` into Bevy without cloning.
-pub(super) fn texture_handle_owned(
-    handles: &mut std::collections::BTreeMap<String, Handle<Image>>,
-    images: &mut Assets<Image>,
-    (path, image, repeat, srgb): (&str, source_assets::vtf::GpuImage, bool, bool),
-    filtering: hl2_ui::config::Filtering,
-) -> Handle<Image> {
-    if let Some(handle) = handles.get(path) {
-        return handle.clone();
-    }
-    let handle = images.add(gpu_image_filtered(image, repeat, srgb, filtering));
-    handles.insert(path.to_owned(), handle.clone());
-    handle
-}
-
-#[derive(Default)]
-pub(super) struct UploadedTextures {
-    pub handles: std::collections::BTreeMap<String, Handle<Image>>,
-    pub bases: std::collections::BTreeMap<String, Handle<Image>>,
-    pub seconds: std::collections::BTreeMap<String, Handle<Image>>,
-    pub irises: std::collections::BTreeMap<String, Handle<Image>>,
-    pub overlays: std::collections::BTreeMap<String, Handle<Image>>,
-    pub two_textures: super::map_draw::TwoTextures,
-    pub envmaps: std::collections::BTreeMap<String, Handle<Image>>,
-    pub envmap_masks: std::collections::BTreeMap<String, Handle<Image>>,
-    pub auxes: std::collections::BTreeMap<String, Handle<Image>>,
-    pub bumps2: std::collections::BTreeMap<String, Handle<Image>>,
-    pub details: std::collections::BTreeMap<String, Handle<Image>>,
-    pub phong_exponents: std::collections::BTreeMap<String, Handle<Image>>,
-}
-
-impl UploadedTextures {
-    /// The maps from a material name to one of its textures, in a fixed order.
-    pub(super) fn by_material(
-        &mut self,
-    ) -> [&mut std::collections::BTreeMap<String, Handle<Image>>; 10] {
-        [
-            &mut self.bases,
-            &mut self.seconds,
-            &mut self.irises,
-            &mut self.overlays,
-            &mut self.envmaps,
-            &mut self.envmap_masks,
-            &mut self.auxes,
-            &mut self.bumps2,
-            &mut self.details,
-            &mut self.phong_exponents,
-        ]
-    }
-}
-
-type PendingGpuImages =
-    std::collections::BTreeMap<String, (std::sync::Arc<source_assets::vtf::GpuImage>, bool, bool)>;
-
-#[derive(Default)]
-struct DrainedSlots {
-    pending: PendingGpuImages,
-    bases: std::collections::BTreeMap<String, Handle<Image>>,
-    base_keys: Vec<(String, String)>,
-    second_keys: Vec<(String, String)>,
-    iris_keys: Vec<(String, String)>,
-    overlay_keys: Vec<(String, String)>,
-    mask_keys: Vec<(String, String)>,
-    aux_keys: Vec<(String, String)>,
-    bump_keys: Vec<(String, String)>,
-    detail_keys: Vec<(String, String)>,
-    phong_keys: Vec<(String, String)>,
-}
-
-fn drain_material_gpu_images(
-    materials: &mut std::collections::BTreeMap<String, MaterialData>,
-    camera_target: &Handle<Image>,
-    missing: &Handle<Image>,
-) -> DrainedSlots {
-    let mut slots = DrainedSlots::default();
-    let mut queue =
-        |key: &str, arc: std::sync::Arc<source_assets::vtf::GpuImage>, repeat: bool, srgb: bool| {
-            slots
-                .pending
-                .entry(key.to_owned())
-                .and_modify(|(_, existing_repeat, existing_srgb)| {
-                    *existing_repeat |= repeat;
-                    *existing_srgb |= srgb;
-                })
-                .or_insert((arc, repeat, srgb));
-        };
-
-    for (name, material) in materials {
-        if material.camera {
-            slots.bases.insert(name.clone(), camera_target.clone());
-            let _ = material.base.take();
-        } else if let (Some(arc), Some(path)) = (material.base.take(), material.base_path.as_ref())
-        {
-            queue(path, arc, true, false);
-            slots.base_keys.push((name.clone(), path.clone()));
-            // Flipbook frames upload as the base does, beside it.
-            for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(material) {
-                queue(&key, frame, true, false);
-            }
-        } else {
-            slots.bases.insert(name.clone(), missing.clone());
-        }
-        if let Some((path, arc)) = material.base2.take() {
-            queue(&path, arc, true, false);
-            slots.second_keys.push((name.clone(), path));
-        }
-        if let (Some(arc), Some(path)) = (material.iris.take(), material.iris_path.as_ref()) {
-            queue(path, arc, false, false);
-            slots.iris_keys.push((name.clone(), path.clone()));
-        }
-        if let (Some(arc), Some(path)) = (
-            material.camera_overlay.take(),
-            material.camera_overlay_path.as_ref(),
-        ) {
-            let key = format!("{path}#srgb");
-            queue(&key, arc, true, true);
-            slots.overlay_keys.push((name.clone(), key));
-        }
-        if let (Some(arc), Some(path)) = (
-            material.envmap_mask.take(),
-            material.envmap_mask_path.as_ref(),
-        ) {
-            queue(path, arc, true, false);
-            slots.mask_keys.push((name.clone(), path.clone()));
-        }
-        if let Some((path, arc)) = material.bump2.take() {
-            queue(&path, arc, true, false);
-            slots.bump_keys.push((name.clone(), path));
-        }
-        // Masks and blend modulation are data, read at the base UVs.
-        if let (Some(arc), Some(path)) = (material.aux.take(), material.aux_path.as_ref()) {
-            queue(path, arc, true, false);
-            slots.aux_keys.push((name.clone(), path.clone()));
-        }
-        if let Some(detail) = &mut material.detail
-            && let Some(arc) = detail.texture.take()
-        {
-            let key = detail.gpu_key();
-            queue(&key, arc, true, detail.srgb);
-            slots.detail_keys.push((name.clone(), key));
-        }
-        // The exponent texture is data (red exponent, green tint mask), read linearly.
-        if let Some(phong) = &mut material.phong
-            && let (Some(arc), Some(path)) = (
-                phong.exponent_texture.take(),
-                phong.exponent_texture_path.clone(),
-            )
-        {
-            queue(&path, arc, true, false);
-            slots.phong_keys.push((name.clone(), path));
-        }
-    }
-    slots
-}
-
-pub(super) fn upload_map_textures(
-    loaded: &mut crate::assets::LoadedMap,
-    images: &mut Assets<Image>,
-    camera_target: &Handle<Image>,
-    (filtering, nearest): (hl2_ui::config::Filtering, bool),
-    missing: &Handle<Image>,
-) -> UploadedTextures {
-    let fallbacks = (camera_target, missing);
-    let materials = &mut loaded.materials;
-    let uploaded = upload_textures(materials, Default::default(), images, fallbacks, filtering);
-    unfilter(images, uploaded.handles.values(), nearest);
-    uploaded
-}
-
-/// Uploads the decoded textures of `materials` that `handles` does not hold yet; returns
-/// `handles` with them and each material's own.
-pub(super) fn upload_textures(
-    materials: &mut std::collections::BTreeMap<String, MaterialData>,
-    mut handles: std::collections::BTreeMap<String, Handle<Image>>,
-    images: &mut Assets<Image>,
-    (camera_target, missing): (&Handle<Image>, &Handle<Image>),
-    filtering: hl2_ui::config::Filtering,
-) -> UploadedTextures {
-    let mut drained = drain_material_gpu_images(materials, camera_target, missing);
-    for (key, (arc, repeat, srgb)) in drained.pending {
-        match std::sync::Arc::try_unwrap(arc) {
-            Ok(owned) => {
-                texture_handle_owned(&mut handles, images, (&key, owned, repeat, srgb), filtering);
-            }
-            Err(shared) if !srgb => {
-                texture_handle(&mut handles, images, (&key, &shared, repeat), filtering);
-            }
-            Err(shared) => {
-                texture_handle_owned(
-                    &mut handles,
-                    images,
-                    (&key, (*shared).clone(), repeat, true),
-                    filtering,
-                );
-            }
-        }
-    }
-    for (name, key) in drained.base_keys {
-        drained.bases.insert(name, handles[&key].clone());
-    }
-    let resolve =
-        |keys: Vec<(String, String)>| -> std::collections::BTreeMap<String, Handle<Image>> {
-            keys.into_iter()
-                .map(|(name, key)| (name, handles[&key].clone()))
-                .collect()
-        };
-    let seconds = resolve(drained.second_keys);
-    let irises = resolve(drained.iris_keys);
-    let overlays = resolve(drained.overlay_keys);
-    let envmap_masks = resolve(drained.mask_keys);
-    let auxes = resolve(drained.aux_keys);
-    let bumps2 = resolve(drained.bump_keys);
-    let details = resolve(drained.detail_keys);
-    let phong_exponents = resolve(drained.phong_keys);
-    let two_textures = upload_two_textures(materials, &mut handles, images, filtering);
-    let envmaps = upload_envmaps(materials, &mut handles, images, filtering);
-    UploadedTextures {
-        handles,
-        bases: drained.bases,
-        seconds,
-        irises,
-        overlays,
-        two_textures,
-        envmaps,
-        envmap_masks,
-        auxes,
-        bumps2,
-        details,
-        phong_exponents,
-    }
-}
-
-fn upload_two_textures(
-    materials: &std::collections::BTreeMap<String, MaterialData>,
-    handles: &mut std::collections::BTreeMap<String, Handle<Image>>,
-    images: &mut Assets<Image>,
-    filtering: hl2_ui::config::Filtering,
-) -> super::map_draw::TwoTextures {
-    materials
-        .iter()
-        .filter_map(|(name, m)| {
-            let textures = m.two_texture.as_ref()?;
-            let mut upload = |path: &str, frames: &crate::assets::TextureFrames| {
-                frames
-                    .iter()
-                    .enumerate()
-                    .map(|(i, chain)| {
-                        handles
-                            .entry(format!("{path}#frame{i}#mips#srgb"))
-                            .or_insert_with(|| images.add(mip_image_filtered(chain, filtering)))
-                            .clone()
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let base = upload(m.base_path.as_deref()?, &textures.base_frames);
-            let second = upload(&textures.second_path, &textures.second_frames);
-            Some((name.clone(), (base, second)))
-        })
-        .collect()
-}
-
-fn upload_envmaps(
-    materials: &std::collections::BTreeMap<String, MaterialData>,
-    handles: &mut std::collections::BTreeMap<String, Handle<Image>>,
-    images: &mut Assets<Image>,
-    filtering: hl2_ui::config::Filtering,
-) -> std::collections::BTreeMap<String, Handle<Image>> {
-    materials
-        .iter()
-        .filter_map(|(name, m)| {
-            let (cube, path) = m.envmap.as_ref().zip(m.envmap_path.as_ref())?;
-            let handle = handles
-                .entry(format!("{path}#cube"))
-                .or_insert_with(|| images.add(cube_image_filtered(cube, filtering)))
-                .clone();
-            Some((name.clone(), handle))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -988,6 +719,31 @@ mod tests {
     use bevy::render::render_resource::{
         BlendComponent, BlendFactor, BlendOperation, BlendState, Face,
     };
+
+    #[test]
+    fn a_texture_uploads_its_authored_levels_and_colors_as_linear_light() {
+        let texture = source_assets::vtf::Image {
+            width: 4,
+            height: 2,
+            rgba: vec![5; 32],
+            format: 0,
+            translucent: false,
+            mips: vec![vec![7; 8], vec![9; 4]],
+        };
+        let trilinear = hl2_ui::config::Filtering::Trilinear;
+        let color = texture_image(&texture, true, true, trilinear);
+        assert_eq!(color.texture_descriptor.mip_level_count, 3);
+        assert_eq!(
+            color.texture_descriptor.format,
+            TextureFormat::Rgba8UnormSrgb
+        );
+        assert_eq!(
+            color.data.unwrap(),
+            [vec![5; 32], vec![7; 8], vec![9; 4]].concat()
+        );
+        let mask = texture_image(&texture, true, false, trilinear);
+        assert_eq!(mask.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+    }
 
     #[test]
     fn aux_features_turn_on_only_with_their_texture() {

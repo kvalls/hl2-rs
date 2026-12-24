@@ -201,14 +201,16 @@ pub struct MaterialData {
 }
 
 impl MaterialData {
+    /// Whether the base texture is sRGB color (SDK EnableSRGBRead). Modulate/DecalModulate
+    /// stay in gamma, and Refract/Water bind a linear normal map as their base.
+    pub fn base_srgb(&self) -> bool {
+        !self.modulate.is_active() && self.refract.is_none() && self.water.is_none()
+    }
     /// The base texture's upload key, and whether the sampler decodes it to linear light.
-    /// DecalModulate alone reads it in gamma (SDK EnableSRGBRead false).
     pub fn base_key(&self) -> Option<(String, bool)> {
         let path = self.base_path.as_ref()?;
-        Some((
-            color_key(path, !self.modulate.is_active()),
-            !self.modulate.is_active(),
-        ))
+        let srgb = self.base_srgb();
+        Some((color_key(path, srgb), srgb))
     }
     pub fn iris_key(&self) -> Option<String> {
         self.iris_path.as_ref().map(|path| color_key(path, true))

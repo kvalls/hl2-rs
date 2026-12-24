@@ -183,10 +183,8 @@ pub(crate) fn part_material(
 ) -> Handle<rendering::SourceMaterial> {
     let fallback = crate::assets::MaterialData::default();
     let definition = cache.definitions.get(material_name).unwrap_or(&fallback);
-    let base = definition
-        .base_path
-        .as_ref()
-        .and_then(|p| cache.textures.get(p))
+    let base = cache
+        .base_texture(definition)
         .unwrap_or(&cache.white)
         .clone();
     let mut mat = rendering::make_material(
@@ -409,7 +407,7 @@ pub fn install(
                         images.add(rendering::gpu_image_filtered(
                             i.as_ref().clone(),
                             true,
-                            true,
+                            definition.base_srgb(),
                             TRILINEAR,
                         ))
                     },

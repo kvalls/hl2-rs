@@ -317,10 +317,10 @@ fn refract(mesh: VertexOutput) -> vec4<f32> {
         return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0);
     }
     if (flags & 2u) != 0u {
-        // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB). The second slot clamps,
-        // so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.
+        // REFRACTTINTTEXTURE: 2 x $refracttint x the texture (sRGB hardware-decoded). The second
+        // slot clamps, so the scrolled coordinate wraps here, with its unwrapped gradients for the mips.
         let tinted = textureSampleGrad(iris_texture, iris_sampler, fract(uv), dpdx(uv), dpdy(uv));
-        tint *= 2.0 * srgb_to_linear(tinted.rgb);
+        tint *= 2.0 * tinted.rgb;
     }
     var rgb = refraction_frame(warp);
     if (flags & 1u) != 0u {
@@ -658,6 +658,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if no_fog { return refracted; }
         return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
     }
+    // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
+    // DecalModulate/Modulate, whose texture stays in gamma.
     var base = textureSample(base_texture, base_sampler, mesh.uv + fract(material.base_scroll.xy * scene_time()));
     // DecalModulate (z = 2) and Modulate (z = 4 for 1x, z = 5 for mod2x): unlit and without
     // exposure (TONEMAP_SCALE_NONE), because the lit frame behind it is the multiplicand.
@@ -724,7 +726,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         detail_texel = vec4(detail_raw.rgb * material.detail_tint.rgb, detail_raw.a);
         let combined = detail_combine(
             detail_mode,
-            vec4(srgb_to_linear(base.rgb), base.a),
+            base,
             detail_texel,
             material.detail_params.z,
         );
@@ -754,7 +756,11 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // $color and the vertex light are gamma values (SDK GammaToLinear: 2.2); the camera and
     // two-texture variants' tint is linear already.
     let material_albedo = base.rgb;
-    base *= material_tint() * vertex_color;
+    let tint = material_tint();
+    let gamma = vec3(select(2.2, 1.0, material.parameters.w < -0.5));
+    let linear_tint = pow(max(tint.rgb, vec3(0.0)), gamma);
+    let linear_tint_vc = pow(max(tint.rgb * vertex_color.rgb, vec3(0.0)), gamma);
+    base = vec4(base.rgb * linear_tint_vc, base.a * tint.a * vertex_color.a);
     // With antialiasing, $allowalphatocoverage lets the alpha cover samples instead of cutting.
     @if(!ALPHA_TO_COVERAGE) {
         @if(SOURCE_MAY_DISCARD) {
@@ -767,7 +773,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         base.a = 1.0;
     }
     var linear_base = base.rgb;
-    var rgb = base.rgb;
+    @if(SOURCE_DETAIL) {
+        linear_base = detail_linear * linear_tint_vc;
+    }
+    var rgb = linear_base;
     if material.parameters.w >= -0.5 {
         var baked = vec3(1.0);
         @if(SOURCE_MODEL_LIT) {
@@ -790,13 +799,6 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
         // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
-        // Procedural camera images are sampled through an sRGB view and are already linear.
-        @if(SOURCE_DETAIL) {
-            linear_base = detail_linear * srgb_to_linear(max(material_tint().rgb * vertex_color.rgb, vec3(0.0)));
-        }
-        @if(!SOURCE_DETAIL) {
-            linear_base = srgb_to_linear(base.rgb);
-        }
         rgb = linear_base * baked;
     }
     var surface = mesh.world_normal;
@@ -824,7 +826,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
                 // The viewmodel camera is at the draw-space origin. Rotate the
                 // eye ray into lighting space without the basis translation.
                 v = normalize((basis * vec4(view.world_position.xyz - mesh.world_position.xyz, 0.0)).xyz);
-                var albedo = srgb_to_linear(material_albedo);
+                var albedo = material_albedo;
                 @if(SOURCE_DETAIL) { albedo = detail_linear; }
                 terms = phong_resolve(albedo, base_alpha, normal_alpha, mesh.uv, n, v);
                 specular = model_specular(lslot, p, n, v, terms.exponent) * terms.scale * terms.tint;
@@ -852,12 +854,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let beam = flashlight(mesh.world_position, face, mesh.position.xy, eye_dir, terms.exponent);
         if any(beam.rgb > vec3(0.0)) {
             // The flashlight adds light to albedo. Baked vertex light only affects the base pass.
-            @if(SOURCE_DETAIL) {
-                rgb += detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))) * beam.rgb;
-            }
-            @if(!SOURCE_DETAIL) {
-                rgb += srgb_to_linear(material_albedo * material_tint().rgb) * beam.rgb;
-            }
+            var flash_albedo = material_albedo;
+            @if(SOURCE_DETAIL) { flash_albedo = detail_linear; }
+            rgb += flash_albedo * linear_tint * beam.rgb;
             // SDK DoSpecularFlashlight: the same beam times pow(R·L) (in beam.a), not
             // multiplied by the albedo. Lit models only: brush draws have no skin
             // flashlight specular, and their exponent texture is never bound.
@@ -873,12 +872,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     // SDK $selfillum and its modes (self_illumination), before specular.
     if material.self_illum.w > 0.5 && lparams.x < 1.5 {
-        @if(SOURCE_DETAIL) {
-            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * detail_linear * srgb_to_linear(max(material_tint().rgb, vec3(0.0))), base_alpha);
-        }
-        @if(!SOURCE_DETAIL) {
-            rgb = self_illumination(mesh, rgb, material.self_illum.xyz * srgb_to_linear(material_albedo * material_tint().rgb), base_alpha);
-        }
+        var illum_albedo = material_albedo;
+        @if(SOURCE_DETAIL) { illum_albedo = detail_linear; }
+        rgb = self_illumination(mesh, rgb, material.self_illum.xyz * illum_albedo * linear_tint, base_alpha);
     }
     @if(SOURCE_PHONG) { rgb += specular; }
     @if(SOURCE_ENVMAP) {

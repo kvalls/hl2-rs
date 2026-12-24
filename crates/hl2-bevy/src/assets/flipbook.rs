@@ -26,7 +26,7 @@ impl Flipbook {
 
     /// Takes the decoded frames 1.. with their GPU keys, for upload.
     pub(crate) fn take_frames(material: &mut MaterialData) -> Vec<(String, Arc<GpuImage>)> {
-        let (Some(path), Some(flipbook)) = (material.base_path.as_deref(), &mut material.flipbook)
+        let (Some((base_key, _)), Some(flipbook)) = (material.base_key(), &mut material.flipbook)
         else {
             return Vec::new();
         };
@@ -36,7 +36,7 @@ impl Flipbook {
         frames
             .iter()
             .enumerate()
-            .map(|(i, frame)| (Self::key(path, i + 1), Arc::clone(frame)))
+            .map(|(i, frame)| (Self::key(&base_key, i + 1), Arc::clone(frame)))
             .collect()
     }
 }
@@ -257,12 +257,31 @@ mod tests {
         let keys: Vec<_> = taken.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(
             keys,
-            ["materials/a.vtf#flipbook1", "materials/a.vtf#flipbook2"]
+            [
+                "materials/a.vtf#srgb#flipbook1",
+                "materials/a.vtf#srgb#flipbook2"
+            ]
         );
         assert!(
             Flipbook::take_frames(&mut material).is_empty(),
             "frames upload once"
         );
         assert_eq!(material.flipbook.map(|f| f.count), Some(3));
+
+        let mut linear = MaterialData {
+            base_path: Some("materials/a.vtf".into()),
+            modulate: crate::assets::Modulate::Mod2x,
+            flipbook: Some(Flipbook {
+                rate: 10.,
+                count: 2,
+                frames: Some(Arc::new(vec![Arc::new(frame(1))])),
+            }),
+            ..MaterialData::default()
+        };
+        let linear_keys: Vec<_> = Flipbook::take_frames(&mut linear)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(linear_keys, ["materials/a.vtf#flipbook1"]);
     }
 }

@@ -122,7 +122,7 @@ pub(crate) fn configure(world: &mut World) {
         world.register_required_components::<Camera3d, NoIndirectDrawing>();
     }
     // The frame below for materials that read it: copied only in views with one in sight.
-    world.register_required_components::<Camera3d, ScreenSpaceTransmission>();
+    let _ = world.try_register_required_components::<Camera3d, ScreenSpaceTransmission>();
     if let Some(performance) = world.get_resource::<crate::performance::Performance>() {
         performance.set_camera_drawing(direct);
     }

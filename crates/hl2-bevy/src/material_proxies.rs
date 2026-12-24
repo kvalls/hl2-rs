@@ -116,18 +116,19 @@ pub fn tag_flipbooks(
         let Some(definition) = cache.definitions.get(name.as_str()) else {
             continue;
         };
-        let (Some(flipbook), Some(path)) = (
+        let (Some(flipbook), Some((base_key, _)), Some(path)) = (
             definition.flipbook.as_ref().filter(|f| f.count > 1),
+            definition.base_key(),
             definition.base_path.as_deref(),
         ) else {
             continue;
         };
         let frames = (0..flipbook.count)
             .map(|i| match i {
-                0 => cache.textures.get(path).cloned(),
+                0 => cache.textures.get(&base_key).cloned(),
                 i => cache
                     .textures
-                    .get(&crate::assets::flipbook::Flipbook::key(path, i))
+                    .get(&crate::assets::flipbook::Flipbook::key(&base_key, i))
                     .cloned(),
             })
             .collect::<Option<Vec<_>>>();

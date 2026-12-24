@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-24 - Integrate hardware sRGB linear-light texture filtering and verify packaged replays
+
+- Agent/model: Antigravity (Gemini Neon).
+- Changed:
+  - `crates/hl2-bevy/src/assets.rs`: added `MaterialData::base_srgb` (`!modulate && refract.is_none() && water.is_none()`) and used it in `base_key` so color bases upload as sRGB while `Modulate`/`DecalModulate` stay in gamma and `Refract`/`Water` normal maps stay linear.
+  - `crates/hl2-bevy/src/assets/flipbook.rs` & `crates/hl2-bevy/src/material_proxies.rs`: keyed flipbook frames off `MaterialData::base_key()` so sRGB and linear bases never collide, and updated `tag_flipbooks` lookups and tests.
+  - `crates/hl2-bevy/src/rendering/material.rs` & `rendering/material/upload.rs`: extracted map texture upload into child module `rendering/material/upload.rs` (keeping `material.rs` under the 1,000-line limit), uploaded `base`, `base2`, `iris`, and flipbook frames in sRGB when color (keeping `envmap_mask`, `bump2`, `aux`, and `phong` exponent maps linear), and added `texture_image` for authored mip chains.
+  - `crates/hl2-bevy/src/rendering/model_cache.rs` & `crates/hl2-bevy/src/effects.rs`: updated late-loaded/prebuilt model texture uploads and `ModelCache::base_texture` / `part_material` / effect model uploads to use `base_key`, `base_srgb`, and `iris_key`.
+  - `crates/source-assets/src/sky.rs` & `crates/hl2-bevy/src/sky.rs`: decoded LDR skybox faces with `vtf::decode_chain_picmip` and uploaded them in sRGB with authored mip chains via `rendering::texture_image`.
+  - `crates/hl2-bevy/assets/shaders/source.wesl`: removed post-sample `srgb_to_linear` decodes on hardware-sRGB `base`, `iris` (`$refracttinttexture`), `SOURCE_DETAIL`, `SOURCE_PHONG`, flashlight, and `$selfillum` paths, converting gamma `$color` and vertex light with `pow(max(..., 0.0), 2.2)` while keeping `DecalModulate`/`Modulate` and linear camera/two-texture paths intact.
+  - `crates/hl2-bevy/assets/shaders/bloom.wesl`: preserved `frame.a` in `composite` and `composite_cc` while keeping the hardware bilinear `shaped_tap`.
+  - `crates/hl2-bevy/src/rendering/drawing.rs`: switched `Camera3d -> ScreenSpaceTransmission` registration to `try_register_required_components` to avoid a `DuplicateRegistration` startup panic alongside `rendering/water.rs`.
+  - `scripts/checks/replays.py` & `test-inputs/expected/*.json`: updated `check_lamp_emission`'s shader marker for the linear-light `$selfillum` expression and updated 57 shifted `test-inputs/expected/*.json` replay baselines from the `upstream/main` merge.
+- Why: Match Source's hardware sRGB linear-light filtering (`EnableSRGBRead`) on `orbitalman/retail-fidelity`'s `GpuImage` pipeline, unblock packaged replay startup, and refresh shifted upstream-merge replay expectations.
+- Tested how: macOS, Apple M1 Pro. Full workspace validation (fmt, strict Clippy, architecture check, 3,369 Rust unit tests + 195 Python check tests, isolation check), release build (`bash scripts/build-bevy.sh --no-clean`), owned-file ignored tests (`cargo test --locked -- --ignored`), and packaged replays (`scripts/checks/replays.py` full run + targeted `lamp_emission` and 57 updated baselines).
+- Result: Full validation and release build passed with 0 errors. `lamp_emission` and all 57 updated gameplay/visual replay baselines passed. Owned-file ignored tests: 66 passed, 3 failed (unrelated pre-existing physics/sim: `owned_frag_throws_follow_native_samples`, `owned_sun_depth`, `canals_swim`).
+- Still broken or **not tested**: 4 unrelated replay failures from the `upstream/main` merge (`options` focus order, `motion_blur_options` `KeyError: 'video'`, `soundscapes` passer-by ID shift, `test_manhacks` finale timing); Windows and interactive play **not tested**.
+- Next: Triage the 4 remaining replay failures (`options`, `motion_blur_options`, `soundscapes`, `test_manhacks`) and the 3 ignored physics/sim tests in a fresh session.
+
 ## 2026-12-24 - Restore remaining upstream retail behaviors (awakening, impact inflictors, maker keys, r_lightinterp, audio trace)
 
 - Agent/model: Antigravity (Gemini family, exact ID not recorded).

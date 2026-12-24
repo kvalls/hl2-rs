@@ -475,7 +475,7 @@ fn load_using(
         if smallest > max_dimension {
             bail!("sky {name} face {suffix} has no mip within dimension limit");
         }
-        let image = vtf::decode(&data, max_dimension)
+        let image = vtf::decode_chain_picmip(&data, max_dimension, 0)
             .with_context(|| format!("decode sky {name} face {suffix}"))?;
         let transform = props
             .transform

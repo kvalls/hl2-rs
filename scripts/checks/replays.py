@@ -1311,7 +1311,7 @@ def check_lamp_emission():
     holds("completed", normal.report["render"]["simulation"]["script_finished"])
     shader = game_dir() / "bevy-assets/shaders/source.wesl"
     original = shader.read_text(encoding="utf-8")
-    marker = "srgb_to_linear(material_albedo * material_tint().rgb), base_alpha"
+    marker = "illum_albedo * linear_tint, base_alpha"
     holds("emissive albedo control exists", marker in original)
     try:
         shader.write_text(original.replace(marker, "base.rgb, base_alpha"),

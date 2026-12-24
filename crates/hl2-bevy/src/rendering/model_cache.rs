@@ -66,14 +66,16 @@ impl ModelCache {
                     images.add(gpu_image_filtered(owned, repeat, srgb, filtering)),
                 );
             };
-            if let Some(p) = material.base_path.as_deref() {
-                upload(material.base.take(), p, true, false);
+            if let Some((key, srgb)) = material.base_key() {
+                upload(material.base.take(), &key, true, srgb);
+                for (frame_key, frame) in
+                    crate::assets::flipbook::Flipbook::take_frames(&mut material)
+                {
+                    upload(Some(frame), &frame_key, true, srgb);
+                }
             }
-            for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(&mut material) {
-                upload(Some(frame), &key, true, false);
-            }
-            if let Some(p) = material.iris_path.as_deref() {
-                upload(material.iris.take(), p, false, false);
+            if let Some(key) = material.iris_key() {
+                upload(material.iris.take(), &key, false, true);
             }
             // The mask uses the base UVs, so it repeats as the base does.
             if let Some(p) = material.envmap_mask_path.as_deref() {
@@ -138,7 +140,7 @@ impl ModelCache {
 impl ModelCache {
     /// A definition's base texture, once it is on the GPU.
     pub fn base_texture(&self, definition: &MaterialData) -> Option<&Handle<Image>> {
-        self.textures.get(definition.base_path.as_deref()?)
+        self.textures.get(&definition.base_key()?.0)
     }
     /// A late model's light state. It reflects the sample near it when the map's own draws
     /// would: an `env_cubemap` material whose mask, when it names one, is on the GPU, since a
@@ -191,21 +193,16 @@ pub(crate) fn prebuild_materials(
                 gpu_image_filtered(owned, repeat, srgb, filtering),
             ));
         };
-        convert(
-            material.base.take(),
-            material.base_path.as_deref(),
-            true,
-            false,
-        );
-        for (key, frame) in crate::assets::flipbook::Flipbook::take_frames(&mut material) {
-            convert(Some(frame), Some(&key), true, false);
+        if let Some((key, srgb)) = material.base_key() {
+            convert(material.base.take(), Some(&key), true, srgb);
+            for (frame_key, frame) in crate::assets::flipbook::Flipbook::take_frames(&mut material)
+            {
+                convert(Some(frame), Some(&frame_key), true, srgb);
+            }
         }
-        convert(
-            material.iris.take(),
-            material.iris_path.as_deref(),
-            false,
-            false,
-        );
+        if let Some(key) = material.iris_key() {
+            convert(material.iris.take(), Some(&key), false, true);
+        }
         convert(
             material.envmap_mask.take(),
             material.envmap_mask_path.as_deref(),
