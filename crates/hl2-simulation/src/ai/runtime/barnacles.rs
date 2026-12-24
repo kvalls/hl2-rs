@@ -192,7 +192,20 @@ impl AiRuntime {
         }
     }
 
-    pub(super) fn tick_barnacles(
+    /// What hangs from ceilings beside the schedule actors.
+    pub(super) fn tick_fixtures(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        controller: &mut Controller,
+        physics: &Physics,
+        player: PlayerState,
+    ) {
+        self.tick_barnacles(world, scene, controller, physics, player);
+        self.tick_cameras(world, scene, physics, player);
+    }
+
+    fn tick_barnacles(
         &mut self,
         world: &World,
         scene: &mut Scene,

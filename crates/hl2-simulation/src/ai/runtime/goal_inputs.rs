@@ -86,6 +86,10 @@ impl AiRuntime {
                 self.barnacle_input(target, &input, parameter.trim().parse().unwrap_or(0.));
                 continue;
             }
+            if class == "npc_combine_camera" {
+                self.camera_input(world, scene, target, &input);
+                continue;
+            }
             if class == "npc_cscanner" {
                 let message = (input.as_str(), parameter.as_str(), activator);
                 self.scanner_input(world, scene.time, target, message);
@@ -614,6 +618,10 @@ impl AiRuntime {
                     continue;
                 }
                 pairs.push((a, b));
+                // Said anew, it stands over what the camera made of them (AddEntityRelationship).
+                if let Some(camera) = self.cameras.get_mut(&a) {
+                    camera.accepted.remove(&b);
+                }
                 if reciprocal {
                     pairs.push((b, a));
                 }

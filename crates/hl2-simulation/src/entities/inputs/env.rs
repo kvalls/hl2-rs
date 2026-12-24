@@ -290,7 +290,7 @@ pub(super) fn ambient_generic(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// CNPC_CombineCamera Enable / Disable / Toggle drive its open/closed activity.
+/// CNPC_CombineCamera Enable / Disable / Toggle ; its next think deploys or retracts it.
 pub(super) fn combine_camera(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
     let enabled = match d.input {
@@ -299,10 +299,7 @@ pub(super) fn combine_camera(scene: &mut Scene, d: &Delivery) -> bool {
         "toggle" => !scene.states[id].enabled,
         _ => return false,
     };
-    if enabled != scene.states[id].enabled {
-        scene.states[id].enabled = enabled;
-        scene.camera_activity(d.world, id, true);
-    }
+    scene.states[id].enabled = enabled;
     true
 }
 

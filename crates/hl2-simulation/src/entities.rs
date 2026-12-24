@@ -9,6 +9,7 @@ use std::sync::Arc;
 mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
+pub use parts::MovingParts;
 mod color_correction;
 mod door_sounds;
 mod door_use;
@@ -24,6 +25,7 @@ pub use microphones::Speaker;
 mod movers;
 mod next_script;
 mod parenting;
+mod parts;
 pub use parenting::Parent;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
@@ -518,13 +520,11 @@ pub struct Scene {
     pub ragdoll_matrices: BTreeMap<usize, Vec<glam::Mat4>>,
     /// Barnacle ropes, written over the tongue bones in `actor_matrices`.
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
-    /// Scanners' faceplates, tails, dynamos and flaps, over the model's pose parameters.
-    pub scanner_poses: BTreeMap<usize, crate::ai::scanner::pose::Pose>,
-    /// Each manhack's panels, in degrees (`ai::manhack::PANELS`), this tick's gravity gun hand on
-    /// NPCs, and the NPCs it may hold, listed by the AI stage.
-    pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+    /// The parts that machines among the NPCs turn themselves.
+    pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
     ai_auto_motion_time: BTreeMap<usize, (String, f64)>,
+    /// This tick's gravity gun hand on NPCs, and the NPCs it may hold, listed by the AI stage.
     pub npc_physgun: Vec<(usize, crate::weapon_physcannon::NpcPhysgun)>,
     pub physgun_npcs: Vec<crate::weapon_physcannon::PhysgunNpc>,
     /// Advances every ragdoll update (render pose cache key).
@@ -747,8 +747,7 @@ impl Scene {
             physics_attackers: BTreeMap::new(),
             ragdoll_matrices: BTreeMap::new(),
             tongues: BTreeMap::new(),
-            scanner_poses: BTreeMap::new(),
-            manhack_panels: BTreeMap::new(),
+            parts: MovingParts::default(),
             npc_physgun: Vec::new(),
             physgun_npcs: Vec::new(),
             ragdoll_frame: 0,

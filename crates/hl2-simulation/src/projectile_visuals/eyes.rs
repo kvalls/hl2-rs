@@ -1,20 +1,27 @@
-//! Eyes drawn as sprites: scanners' kRenderGlow eyes, and manhacks' eye and light.
+//! Eyes drawn as sprites: scanners' and cameras' kRenderGlow eyes, and manhacks' eye and light.
 use super::{ProjectileVisuals, GLOW_SUFFIX};
 use crate::ai::manhack::{
     GLOW_BRIGHTNESS, GLOW_COLOR, GLOW_SCALE, GLOW_SPRITE, STUNNED_COLOR, STUNNED_SCALE,
 };
-use crate::ai::scanner::flash::EYE_SPRITE;
+use crate::ai::scanner::flash::EyeFlare;
 use crate::physics::Physics;
 use glam::Vec3;
 
+/// A sprite's color at `brightness` of 1: SRC_ALPHA scales the light it adds, not the color's
+/// gamma value.
+pub(crate) fn dimmed(color: [u8; 3], brightness: f32) -> [u8; 3] {
+    let share = brightness.clamp(0., 1.).powf(1. / 2.2);
+    color.map(|c| (f32::from(c) * share).round() as u8)
+}
+
 impl ProjectileVisuals {
-    /// Scanners' lit eyes: kRenderGlow sprites, drawn without a depth test once a line from the
+    /// Scanners' and cameras' lit eyes: kRenderGlow sprites, drawn without a depth test once a line from the
     /// view shows them. The SDK asks the renderer how much of the sprite shows; here it is all or
     /// nothing, and a body seen from behind hides its eye.
     pub(super) fn eye_quads(&mut self, axes: (Vec3, Vec3), view: Vec3, physics: &Physics) {
         let flares = std::mem::take(&mut self.eye_flares);
-        let width = self.sprites.get(EYE_SPRITE).map(|s| s.image.width as f32);
-        for flare in flares.iter().filter(|f| f.forward.dot(view - f.at) > 0.) {
+        let shows = |f: &&EyeFlare| f.forward.is_none_or(|front| front.dot(view - f.at) > 0.);
+        for flare in flares.iter().filter(shows) {
             if physics
                 .projectile_ray(view, flare.at, &[flare.entity])
                 .is_some()
@@ -22,8 +29,9 @@ impl ProjectileVisuals {
                 continue;
             }
             let before = self.quads.len();
+            let width = self.sprites.get(flare.sprite).map(|s| s.image.width as f32);
             let size = width.unwrap_or(0.) * 0.5 * flare.eye.scale;
-            self.quad(EYE_SPRITE, flare.at, axes, size, 0., 1.);
+            self.quad(flare.sprite, flare.at, axes, size, 0., 1.);
             if let Some(quad) = self.quads.get_mut(before) {
                 quad.material.push_str(GLOW_SUFFIX);
                 let [r, g, b] = flare.eye.color;
@@ -50,7 +58,7 @@ impl ProjectileVisuals {
             let before = self.quads.len();
             self.quad(GLOW_SPRITE, at, axes, width * 0.5 * scale, 0., 1.);
             if let Some(quad) = self.quads.get_mut(before) {
-                let [r, g, b] = color.map(|c| (f32::from(c) * GLOW_BRIGHTNESS).round() as u8);
+                let [r, g, b] = dimmed(color, GLOW_BRIGHTNESS);
                 quad.color = [r, g, b, 255];
             }
         }

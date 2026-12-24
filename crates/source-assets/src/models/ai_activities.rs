@@ -93,6 +93,13 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
             "ACT_CROW_SOAR",
             "ACT_CROW_LAND",
         ],
+        "npc_combine_camera" => &[
+            "ACT_COMBINE_CAMERA_OPEN_IDLE",
+            "ACT_COMBINE_CAMERA_CLOSED_IDLE",
+            "ACT_COMBINE_CAMERA_CLOSE",
+            "deploy",
+            "retract",
+        ],
         "npc_cscanner" => &["ACT_SCANNER_FLARE_START", "ACT_SCANNER_FLARE_END"],
         "npc_manhack" => &["ACT_FLY", "ACT_MANHACK_UNPACK"],
         "npc_barnacle" => &[

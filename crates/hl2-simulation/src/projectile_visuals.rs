@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use glam::Vec3;
 use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
-mod eyes;
+pub(crate) mod eyes;
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
     "effects/ar2_altfire1b",

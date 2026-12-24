@@ -360,8 +360,8 @@ fn steer(
     m.target = leads.or(enemy.map(|e| e.eyes));
     check_swarm_line(m, air, origin);
     m.update_panels(now);
-    if scene.manhack_panels.get(&id) != Some(&m.panels) {
-        scene.manhack_panels.insert(id, m.panels);
+    if scene.parts.manhack_panels.get(&id) != Some(&m.panels) {
+        scene.parts.manhack_panels.insert(id, m.panels);
     }
     // Held, the grab steers it; stalled, MoveToTarget returns and it flies on as it was thrown.
     // CheckCollisions sees everything its hull meets then.

@@ -60,8 +60,9 @@ impl Eye {
 pub struct EyeFlare {
     pub entity: usize,
     pub at: Vec3,
-    /// The way the body faces: the eye is on its front.
-    pub forward: Vec3,
+    /// The way the body faces, where the eye is on its front.
+    pub forward: Option<Vec3>,
+    pub sprite: &'static str,
     pub eye: Eye,
 }
 

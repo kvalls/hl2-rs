@@ -59,6 +59,7 @@ impl PreparedAudio {
                 .chain(hl2_simulation::ai::headcrab::SOUNDS.iter().copied())
                 .chain(hl2_simulation::ai::barnacle::SOUNDS.iter().copied())
                 .chain(hl2_simulation::ai::bird::SOUNDS.iter().copied())
+                .chain(hl2_simulation::ai::combine_camera::SOUNDS.iter().copied())
                 .chain(hl2_simulation::ai::manhack::SOUNDS.iter().copied())
                 .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
                 .chain(hl2_simulation::fire::SOUNDS.iter().copied())

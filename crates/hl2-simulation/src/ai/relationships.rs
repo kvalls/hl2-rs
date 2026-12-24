@@ -785,7 +785,8 @@ pub fn classify(classname: &str, precriminal: bool) -> Class {
         "npc_combinegunship" | "npc_helicopter" | "npc_combinedropship" => CombineGunship,
         "npc_sniper" => Protosniper,
         "npc_crow" | "npc_pigeon" | "npc_seagull" => EarthFauna,
-        "npc_strider" | "npc_turret_floor" | "npc_combine_camera" | "npc_turret_ceiling" => Combine,
+        "npc_strider" | "npc_turret_floor" | "npc_turret_ceiling" => Combine,
+        "npc_combine_camera" => Military,
         _ => None,
     }
 }

@@ -1,0 +1,13 @@
+//! The parts that machines among the NPCs turn themselves, over their models' pose parameters.
+
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Default)]
+pub struct MovingParts {
+    /// Scanners' faceplates, tails, dynamos and flaps.
+    pub scanners: BTreeMap<usize, crate::ai::scanner::pose::Pose>,
+    /// Where Combine cameras' lenses are turned.
+    pub cameras: BTreeMap<usize, crate::ai::combine_camera::Aim>,
+    /// Each manhack's panels, in degrees (`ai::manhack::PANELS`).
+    pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+}

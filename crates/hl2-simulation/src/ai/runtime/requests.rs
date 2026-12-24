@@ -706,6 +706,16 @@ impl AiRuntime {
         )
     }
 
+    /// IRelationPriority by class.
+    pub(super) fn priority(&self, subject: Class, target: Class) -> i32 {
+        self.relationships.get(subject, target).1
+    }
+
+    /// Whether the class table makes `subject` hate `target`.
+    pub(super) fn hates(&self, subject: Class, target: Class) -> bool {
+        self.relationships.get(subject, target).0 == Disposition::HT
+    }
+
     /// IRelationType of NPC `subject` toward NPC `target`. F4 allegiances make sides: two
     /// NPCs with allegiances hate each other when they differ and like each other when
     /// they match; one with an allegiance hates an NPC whose class (SDK table) hates the

@@ -293,9 +293,7 @@ impl Scene {
         self.states[id].animation_done = None;
         self.fire(id, "OnAnimationDone", usize::MAX);
         let class = self.ent(world, id).class();
-        if class == "npc_combine_camera" {
-            self.camera_activity(world, id, false);
-        } else if class.starts_with("prop_dynamic") {
+        if class.starts_with("prop_dynamic") {
             let default = self.states[id].default_animation.clone();
             if !default.is_empty() {
                 self.set_animation(world, id, &default);
@@ -303,30 +301,15 @@ impl Scene {
         }
     }
 
-    /// Combine camera activity for its enabled state (MaintainActivity toward the ideal
-    /// activity): open idle when enabled; when disabled the close transition plays first
-    /// (if `transition`), then closed idle. The reversed opening transition is not modeled.
-    /// CNPC_CombineCamera::Spawn: deployed (open idle) unless spawnflag 0x80 (StartInactive),
-    /// which keeps it closed and disabled.
+    /// CNPC_CombineCamera::Spawn: enabled unless spawnflag 0x80 (StartInactive); it deploys in its
+    /// first think (`ai::combine_camera`).
     pub(super) fn spawn_combine_cameras(&mut self, world: &World) {
         for id in 0..world.entities.len() {
             if world.entities[id].class() == "npc_combine_camera" {
-                let enabled =
-                    super::number(&world.entities[id], "spawnflags", 0.) as u32 & 0x80 == 0;
-                self.states[id].enabled = enabled;
-                self.camera_activity(world, id, false);
+                let flags = super::number(&world.entities[id], "spawnflags", 0.) as u32;
+                self.states[id].enabled = flags & 0x80 == 0;
+                self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSED_IDLE", false);
             }
-        }
-    }
-
-    pub(super) fn camera_activity(&mut self, world: &World, id: usize, transition: bool) {
-        let open = self.states[id].animation.eq_ignore_ascii_case("idlealert");
-        if self.states[id].enabled {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_OPEN_IDLE", false);
-        } else if transition && open {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSE", true);
-        } else {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSED_IDLE", false);
         }
     }
 

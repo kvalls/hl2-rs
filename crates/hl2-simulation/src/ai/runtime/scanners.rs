@@ -359,7 +359,7 @@ fn gib(s: &mut Scanner, air: &Air, scene: &mut Scene) {
     let blast = (origin, 1., 2., false, Attacker::Entity(id));
     scene.prop_explosions.push(blast);
     break_body(air, scene, (s.hover.velocity, Vec3::ZERO));
-    scene.scanner_poses.remove(&id);
+    scene.parts.scanners.remove(&id);
 }
 
 /// The end of a flying body: its pieces take its speed and it is gone.
@@ -451,7 +451,8 @@ fn die(s: &mut Scanner, air: &Air, scene: &mut Scene, player: PlayerState) -> bo
     }
     let dt = air.step(&mut s.hover.velocity, &mut s.last_step, scene);
     scene
-        .scanner_poses
+        .parts
+        .scanners
         .insert(id, s.pose_now(now, THINK_INTERVAL));
     s.roll += dive.spin * dt;
     scene.states[id].rotation = angles(Vec3::new(0., yaw_of(scene, id), s.roll));
@@ -530,7 +531,8 @@ impl AiRuntime {
                 light.carry(dt);
             }
             scene
-                .scanner_poses
+                .parts
+                .scanners
                 .insert(id, s.pose_now(now, THINK_INTERVAL));
         }
         let damage = scene.skill.get("sk_scanner_dmg_dive", DIVE_DAMAGE);
@@ -587,7 +589,8 @@ impl AiRuntime {
             Some(EyeFlare {
                 entity: id,
                 at,
-                forward,
+                forward: Some(forward),
+                sprite: flash::EYE_SPRITE,
                 eye,
             })
         })
