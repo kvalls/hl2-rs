@@ -132,6 +132,25 @@ Every open or partial row was re-read against the code and its recorded evidence
 
 Use the [current gates](optimization-backlog.md#fidelity-gates) when scheduling optimisation. O33 is rejected. Saves and achievements stay P3 by owner priority.
 
+## Reported in play on 2026-12-24
+
+Reported by the owner. Where the report asks what retail does, settle that first: "retail does
+not do this" closes the row without code.
+
+| Map | Priority | Report | Status |
+| --- | --- | --- | --- |
+| Lost Coast, new game | P1 | The player cannot move after a new game starts. | open |
+| Episode One, first maps | P1 | After the title fades in and out in the middle of the screen, the picture stays black while the audio plays. | open |
+| any door | P1 | A door that opens or closes traps the player inside its next collision box. Retail: a door pushes the player along, or refuses to move on while the player stands in its way. | open |
+| `d1_trainstation_02` | P2 | Trash can scene: once the can is in the bin, retail's Metrocop lets the player through at once. Here he stays longer, or until the player pushes him, and lets the player through after hitting them. | open |
+| maps with water | P2 | Cardboard boxes stop dead in water when released or punted, as if its drag were infinite, and neither float up nor sink. | open |
+| maps with water | P2 | Question: do crates sink under the player's weight in retail? Port order rank 8 lists player-weight sink and tilt as done; check it against retail and correct whichever is wrong. | open |
+| any | P2 | Cardboard boxes disappear when hit instead of breaking apart. | open |
+| all games | P2 | The flashlight should have its own energy, apart from the suit's auxiliary power, as in Episode Two; the owner reports that current retail does this in every game, the original included. | open |
+| any | P2 | Friendly invulnerable citizens bleed when hit; in retail they do not. | open |
+| any | P2 | Question: can the player "use" a friendly NPC in retail to make them follow or stop following? If so, implement it (the +USE toggle left open in the Player squad HUD and commands row). | open |
+| any door | P2 | Door handles do not move when a door is used. | open |
+
 ## Reported in play on 2026-12-06
 
 | Map | Priority | Report | Status |
